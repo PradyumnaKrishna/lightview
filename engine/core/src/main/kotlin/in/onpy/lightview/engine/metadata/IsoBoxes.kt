@@ -18,14 +18,14 @@ import java.io.InputStream
  * Only box headers and these small boxes are read; media data is skipped.
  */
 internal object IsoBoxes {
+    /** Never throws: these facts supplement metadata-extractor's, and a bad box must not discard the rest. */
     fun read(stream: InputStream, length: Long): Map<String, String> {
         val reader = BoxReader(stream)
         val found = Found()
         try {
-            if (!looksLikeIsoBmff(reader)) return emptyMap()
-            reader.walk(length, found)
-        } catch (_: EOFException) {
-            // Truncated file: keep what was found.
+            if (looksLikeIsoBmff(reader)) reader.walk(length, found)
+        } catch (_: Exception) {
+            // Untrusted bytes: keep what was found up to the problem.
         }
         return found.toTags()
     }

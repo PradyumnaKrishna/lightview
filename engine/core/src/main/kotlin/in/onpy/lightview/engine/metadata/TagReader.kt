@@ -1,36 +1,57 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.metadata
 
+import `in`.onpy.lightview.engine.io.ReadAllowance
+import `in`.onpy.lightview.engine.io.SourceInputStream
+import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.source.SourceFile
 import com.drew.imaging.ImageMetadataReader
 import com.drew.lang.Rational
 import com.drew.metadata.StringValue
 import com.drew.metadata.xmp.XmpDirectory
-import java.io.InputStream
 import java.util.Date
 
+/** Outcome of reading one file's tags. */
+sealed interface TagReadResult {
+    data class Read(val tags: RawTags) : TagReadResult
+
+    data class Unreadable(val reason: String) : TagReadResult
+
+    data class SourceFailed(val failure: SourceException) : TagReadResult
+}
+
 /**
- * Reads all tags from a media stream with metadata-extractor.
+ * The media-bytes boundary: reads all tags from a file with metadata-extractor,
+ * plus [IsoBoxes] for what the library does not expose.
  *
  * Bump [EXTRACTOR_VERSION] whenever this output can change (library upgrade or
  * formatting change): kept tag dumps from older versions are then re-parsed from
  * kept header blocks, without downloading.
  */
 object TagReader {
-    const val EXTRACTOR_VERSION = 1L
+    const val EXTRACTOR_VERSION = 2L
 
     /** Values longer than this are dropped; they are embedded data, not metadata. */
     private const val MAX_VALUE_LENGTH = 4096
 
-    /**
-     * Reads [open]'s stream with metadata-extractor, then (for MP4, MOV and HEIF)
-     * a second stream with [IsoBoxes] for what the library does not expose.
-     *
-     * @param open returns a fresh stream from the start of the file; called twice.
-     * @throws Exception when the format is unknown or the file is malformed; the
-     *   library throws a variety of runtime exceptions for corrupt input.
-     */
-    fun read(open: () -> InputStream, length: Long): RawTags {
-        val metadata = open().use { ImageMetadataReader.readMetadata(it, length) }
+    /** A source failure wins over the parser's error, because truncated input says nothing about the file. */
+    fun read(file: SourceFile, maxReadBytes: Long = 16L * 1024 * 1024): TagReadResult {
+        val allowance = ReadAllowance(maxReadBytes)
+        val streams = mutableListOf<SourceInputStream>()
+
+        fun open() = SourceInputStream(file, allowance).also(streams::add)
+
+        fun sourceFailure() = streams.firstNotNullOfOrNull { it.sourceFailure }
+
+        val metadata =
+            try {
+                open().use { ImageMetadataReader.readMetadata(it, file.size) }
+            } catch (e: Exception) {
+                sourceFailure()?.let { return TagReadResult.SourceFailed(it) }
+                return TagReadResult.Unreadable(
+                    if (allowance.exhausted) "Needs more than $maxReadBytes bytes of headers" else describe(e),
+                )
+            }
         val values = linkedMapOf<String, String>()
         for (directory in metadata.directories) {
             for (tag in directory.tags) {
@@ -44,10 +65,13 @@ object TagReader {
                 }
             }
         }
-        // Supplementary and best-effort: a malformed box must not lose the main tags.
-        runCatching { open().use { IsoBoxes.read(it, length) } }.getOrNull()?.let(values::putAll)
-        return RawTags(values)
+        values.putAll(open().use { IsoBoxes.read(it, file.size) })
+        // Parsers record read errors and return partial tags; never trust those.
+        sourceFailure()?.let { return TagReadResult.SourceFailed(it) }
+        return TagReadResult.Read(RawTags(values))
     }
+
+    private fun describe(e: Exception) = "${e.javaClass.simpleName}: ${e.message}".take(500)
 
     private fun format(value: Any?): String? {
         val text =

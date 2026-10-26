@@ -6,15 +6,13 @@ import `in`.onpy.lightview.engine.catalog.db.Asset_metadata
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Pending
 import `in`.onpy.lightview.engine.catalog.db.Processing_state
-import `in`.onpy.lightview.engine.io.SourceInputStream
 import `in`.onpy.lightview.engine.kept.CachingSourceFile
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
-import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.source.SourceError
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -33,13 +31,20 @@ import java.time.ZoneOffset
  * 3. the original → read headers through [source], keeping the blocks and dump.
  *
  * Newest files go first. Before each item that may download, the [budget] is
- * checked; an item in progress always finishes. A source failure stops the run
- * without recording anything for that item, so it is retried next time; a file
- * the extractor cannot parse is recorded as unreadable for this extractor
- * version (its blocks are kept, so a future extractor retries without downloading).
+ * checked; an item in progress always finishes. Outcomes per item:
+ * - derived: metadata written;
+ * - unreadable: recorded for this extractor version, falling back to the file time;
+ *   blocks are kept, so a future extractor retries without downloading;
+ * - a per-file source failure ([SourceError.perFile], e.g. deleted since the scan):
+ *   skipped and left pending; the run continues with other files;
+ * - a source-wide failure: the run stops, nothing recorded for the item.
  *
- * @param readLimit cap on bytes read from one file, bounding unusual files such as
- *   JPEGs with large embedded XMP.
+ * Kept data is written before catalog data, so a crash between them costs no
+ * re-download.
+ *
+ * @param maxReadBytes header bytes one file may cost (see [TagReader.read]).
+ * @param maxConsecutiveFileFailures per-file failures in a row taken as the source
+ *   failing as a whole, so a dropped connection does not cycle through every file.
  */
 class MetadataProcessor(
     private val catalog: CatalogDatabase,
@@ -47,7 +52,8 @@ class MetadataProcessor(
     private val clock: Clock = Clock.systemUTC(),
     private val deviceZone: ZoneId = ZoneId.systemDefault(),
     private val batchSize: Long = 50,
-    private val readLimit: Long = 16L * 1024 * 1024,
+    private val maxReadBytes: Long = 16L * 1024 * 1024,
+    private val maxConsecutiveFileFailures: Int = 5,
     private val extractorVersion: Long = TagReader.EXTRACTOR_VERSION,
     private val rulesVersion: Long = MediaRules.RULES_VERSION,
 ) {
@@ -62,25 +68,38 @@ class MetadataProcessor(
         shouldContinue: () -> Boolean = { true },
     ): ProcessReport {
         var report = ProcessReport()
+        val skipped = mutableSetOf<String>()
+        var failuresInARow = 0
         while (true) {
             val batch =
                 catalog.assetMetadataQueries
-                    .pending(sourceId, extractorVersion, rulesVersion, batchSize)
+                    .pending(sourceId, extractorVersion, rulesVersion, batchSize + skipped.size)
                     .executeAsList()
+                    .filterNot { it.id in skipped }
             if (batch.isEmpty()) return report.copy(stop = StopReason.Done)
             val results = mutableListOf<Result>()
             for (item in batch) {
                 currentCoroutineContext().ensureActive()
                 if (!shouldContinue()) return report.saved(results).copy(stop = StopReason.TimeUp)
-                val result =
-                    try {
-                        processOne(item, source, budget)
-                    } catch (e: SourceException) {
-                        return report.saved(results).copy(stop = StopReason.SourceUnavailable, error = e.message)
-                    } catch (e: IOException) {
-                        return report.saved(results).copy(stop = StopReason.SourceUnavailable, error = e.message)
-                    } ?: return report.saved(results).copy(stop = StopReason.BudgetSpent)
-                results += result
+                when (val outcome = processOne(item, source, budget)) {
+                    is Outcome.Derived -> {
+                        results += outcome.result
+                        failuresInARow = 0
+                    }
+
+                    Outcome.Deferred -> {
+                        return report.saved(results).copy(stop = StopReason.BudgetSpent)
+                    }
+
+                    is Outcome.SourceFailed -> {
+                        val error = outcome.error
+                        if (!error.perFile || ++failuresInARow >= maxConsecutiveFileFailures) {
+                            return report.saved(results).copy(stop = StopReason.SourceUnavailable(error))
+                        }
+                        skipped += item.id
+                        report = report.copy(skipped = report.skipped + 1)
+                    }
+                }
             }
             report = report.saved(results)
         }
@@ -94,19 +113,21 @@ class MetadataProcessor(
         val readFromSource: Boolean,
     )
 
-    /** Returns null when the item would need a download but the budget is spent. */
-    private fun processOne(item: Pending, source: MediaSource, budget: DownloadBudget?): Result? {
-        // Kept stores are keyed by the file, not the asset, so a rebuilt catalog finds
-        // them again. A file processed before and since moved keeps its original key.
+    private sealed interface Outcome {
+        class Derived(val result: Result) : Outcome
+
+        /** Would need a download, but today's budget is spent. */
+        data object Deferred : Outcome
+
+        class SourceFailed(val error: SourceError) : Outcome
+    }
+
+    private fun processOne(item: Pending, source: MediaSource, budget: DownloadBudget?): Outcome {
+        // Kept stores are keyed by the file (`locator|size|modified_at`), never by the
+        // asset, so a rebuilt catalog finds them again. A file processed before and
+        // since moved keeps the key it was first stored under.
         val sameContent = item.content_size == item.size && item.content_modified_at == item.modified_at
         val contentKey = item.content_key?.takeIf { sameContent } ?: "${item.locator}|${item.size}|${item.modified_at}"
-        if (sameContent &&
-            item.content_key != null
-        ) {
-            item.content_key
-        } else {
-            "${item.id}/${item.size}/${item.modified_at}"
-        }
         val kind = if (item.kind == "video") MediaKind.Video else MediaKind.Image
 
         val dump = kept.keptQueries.dumpFor(contentKey).executeAsOneOrNull()
@@ -114,46 +135,37 @@ class MetadataProcessor(
             if (dump != null && dump.extractor_version == extractorVersion) {
                 Triple(RawTags.decode(dump.tags), dump.error, false)
             } else {
+                // Even with kept blocks, a newer extractor may need more of the file.
+                if (budget != null && !budget.hasRoomForAnotherItem()) return Outcome.Deferred
                 val cached =
                     kept.keptQueries.blocksFor(contentKey).executeAsList().associate {
                         it.block_index to
                             it.data_
                     }
-                if (cached.isEmpty() && budget != null && !budget.hasRoomForAnotherItem()) return null
-                extract(contentKey, item, cached, source)
+                val file = CachingSourceFile(item.size, cached) { source.open(item.locator) }
+                val read = file.use { TagReader.read(it, maxReadBytes) }
+                val (tags, error) =
+                    when (read) {
+                        is TagReadResult.Read -> read.tags to null
+
+                        is TagReadResult.Unreadable -> RawTags(emptyMap()) to read.reason
+
+                        // Nothing is kept: the blocks fetched so far may be incomplete.
+                        is TagReadResult.SourceFailed -> return Outcome.SourceFailed(read.failure.error)
+                    }
+                keep(contentKey, file, tags, error)
+                Triple(tags, error, file.fetched.isNotEmpty())
             }
         val metadata = MediaRules.derive(tags, kind, Instant.ofEpochMilli(item.modified_at), deviceZone)
-        return Result(item, contentKey, metadata, error, readFromSource)
+        return Outcome.Derived(Result(item, contentKey, metadata, error, readFromSource))
     }
 
-    /** Parses the file through the block cache and keeps the blocks and dump. */
-    private fun extract(
-        contentKey: String,
-        item: Pending,
-        cached: Map<Long, ByteArray>,
-        source: MediaSource,
-    ): Triple<RawTags, String?, Boolean> {
-        val file = CachingSourceFile(item.size, cached) { source.open(item.locator) }
-        val streams = mutableListOf<SourceInputStream>()
-        val (tags, error) =
-            file.use {
-                val parsed =
-                    runCatching {
-                        TagReader.read({ SourceInputStream(file, readLimit).also(streams::add) }, item.size)
-                    }
-                // A read failure can surface as a parse error or as quietly truncated tags.
-                streams.firstNotNullOfOrNull { it.failure }?.let { throw it }
-                parsed.fold(
-                    onSuccess = { it to null },
-                    onFailure = { RawTags(emptyMap()) to "${it.javaClass.simpleName}: ${it.message}".take(500) },
-                )
-            }
+    private fun keep(contentKey: String, file: CachingSourceFile, tags: RawTags, error: String?) {
         val bytesRead = file.fetched.values.sumOf { it.size.toLong() }
         kept.transaction {
             file.fetched.forEach { (index, data) -> kept.keptQueries.putBlock(contentKey, index, data) }
             kept.keptQueries.putDump(contentKey, extractorVersion, tags.encode(), bytesRead, error)
         }
-        return Triple(tags, error, file.fetched.isNotEmpty())
     }
 
     private fun ProcessReport.saved(results: List<Result>): ProcessReport {
@@ -219,8 +231,17 @@ data class ProcessReport(
     val processed: Int = 0,
     val readFromSource: Int = 0,
     val unreadable: Int = 0,
+    /** Items left pending after a per-file source failure, e.g. deleted since the scan. */
+    val skipped: Int = 0,
     val stop: StopReason = StopReason.Done,
-    val error: String? = null,
 )
 
-enum class StopReason { Done, BudgetSpent, SourceUnavailable, TimeUp }
+sealed interface StopReason {
+    data object Done : StopReason
+
+    data object BudgetSpent : StopReason
+
+    data object TimeUp : StopReason
+
+    data class SourceUnavailable(val error: SourceError) : StopReason
+}

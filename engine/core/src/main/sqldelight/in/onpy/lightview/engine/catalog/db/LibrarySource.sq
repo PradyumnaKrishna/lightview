@@ -1,11 +1,20 @@
 -- A folder the user selected as a library root.
 CREATE TABLE library_source (
     id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL,          -- 'local' | 'rsaf' | 'rclone'
+    kind TEXT NOT NULL,          -- 'local' | 'saf' | 'rclone'
     root TEXT NOT NULL,          -- path, tree URI, or remote:path, depending on kind
     display_name TEXT NOT NULL,
     created_at INTEGER NOT NULL  -- epoch millis
 );
+
+-- A folder can be in the library once; duplicates would share one grant and list every file twice.
+CREATE UNIQUE INDEX library_source_root ON library_source(kind, root);
+
+byRoot:
+SELECT id FROM library_source WHERE kind = ? AND root = ?;
+
+byId:
+SELECT * FROM library_source WHERE id = ?;
 
 insert:
 INSERT INTO library_source(kind, root, display_name, created_at) VALUES (?, ?, ?, ?);
@@ -34,7 +43,8 @@ SELECT
     r.missing,
     r.reappeared,
     r.ignored,
-    r.error
+    r.error,
+    r.cause
 FROM library_source s
 LEFT JOIN scan_run r ON r.id = (SELECT max(id) FROM scan_run WHERE source_id = s.id)
 ORDER BY s.id;

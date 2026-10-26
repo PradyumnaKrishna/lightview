@@ -13,7 +13,8 @@ CREATE TABLE scan_run (
     missing INTEGER NOT NULL DEFAULT 0,
     reappeared INTEGER NOT NULL DEFAULT 0,
     ignored INTEGER NOT NULL DEFAULT 0,
-    error TEXT
+    error TEXT,
+    cause TEXT                   -- SourceError name when a walk was incomplete, else NULL
 );
 
 start:
@@ -30,7 +31,8 @@ WHERE source_id = :sourceId AND status = 'running';
 finish:
 UPDATE scan_run
 SET status = :status, finished_at = :finishedAt, seen = :seen, added = :added, changed = :changed,
-    moved = :moved, missing = :missing, reappeared = :reappeared, ignored = :ignored, error = :error
+    moved = :moved, missing = :missing, reappeared = :reappeared, ignored = :ignored, error = :error,
+    cause = :cause
 WHERE id = :id;
 
 byId:

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android
 
+import `in`.onpy.lightview.engine.scan.ScanStatus
+import `in`.onpy.lightview.engine.source.SourceError
 import java.time.Instant
 
 data class EngineStatus(
@@ -20,11 +22,13 @@ data class FolderStatus(
     val pendingMetadata: Long,
     val unreadableFiles: Long,
     val lastScan: ScanSummary?,
-)
+) {
+    val needsRepick: Boolean get() = lastScan?.cause == SourceError.PermissionRevoked
+}
 
 data class ScanSummary(
-    /** One of `running`, `complete`, `incomplete`, `failed`, `interrupted`. */
-    val status: String,
+    val status: ScanStatus,
+    val cause: SourceError?,
     val startedAt: Instant,
     val finishedAt: Instant?,
     val seen: Long,

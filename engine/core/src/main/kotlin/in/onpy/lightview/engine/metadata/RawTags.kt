@@ -13,7 +13,7 @@ value class RawTags(val values: Map<String, String>) {
 
     fun first(vararg keys: String): String? = keys.firstNotNullOfOrNull { values[it] }
 
-    /** gzip-compressed `key<TAB>value` lines, with backslash escapes. */
+    /** gzip-compressed `key<TAB>value` lines, escaped so multi-line values round-trip exactly. */
     fun encode(): ByteArray {
         val out = ByteArrayOutputStream()
         GZIPOutputStream(out).bufferedWriter().use { writer ->
@@ -32,14 +32,19 @@ value class RawTags(val values: Map<String, String>) {
         fun decode(bytes: ByteArray): RawTags {
             val text = GZIPInputStream(ByteArrayInputStream(bytes)).bufferedReader().use { it.readText() }
             return RawTags(
-                text.lineSequence().filter { it.isNotEmpty() }.associate { line ->
+                text.split('\n').filter { it.isNotEmpty() }.associate { line ->
                     val tab = line.indexOf('\t')
                     unescape(line.substring(0, tab)) to unescape(line.substring(tab + 1))
                 },
             )
         }
 
-        private fun escape(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
+        private fun escape(s: String) =
+            s
+                .replace("\\", "\\\\")
+                .replace("\t", "\\t")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
 
         private fun unescape(s: String): String {
             val out = StringBuilder(s.length)
@@ -51,6 +56,7 @@ value class RawTags(val values: Map<String, String>) {
                         when (s[i + 1]) {
                             't' -> '\t'
                             'n' -> '\n'
+                            'r' -> '\r'
                             else -> s[i + 1]
                         },
                     )

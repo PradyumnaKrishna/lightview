@@ -2,14 +2,11 @@
 package `in`.onpy.lightview.engine.metadata
 
 import `in`.onpy.lightview.engine.source.MediaKind
+import java.time.Duration
 import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
-import java.time.format.DateTimeParseException
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -43,9 +40,9 @@ data class MediaMetadata(
 )
 
 /**
- * Immich's metadata rules (server `metadata.service.ts`, v3.3.5), ported to run on
- * [RawTags] from metadata-extractor instead of ExifTool. Pure and deterministic:
- * the same tags always produce the same result.
+ * Immich's metadata rules (server `metadata.service.ts`, v3.3.5), ported to work on
+ * typed [MediaTags] instead of ExifTool output. Pure decisions with no parsing:
+ * the same tags, kind, file time and zone always give the same result.
  *
  * Offsets are decided in exiftool-vendored's order, which Immich uses: the date's own or an EXIF
  * offset tag; the zone at the GPS position (right on that date, daylight saving included); the
@@ -60,283 +57,112 @@ data class MediaMetadata(
 object MediaRules {
     const val RULES_VERSION = 1L
 
-    fun derive(tags: RawTags, kind: MediaKind, fileModifiedAt: Instant, deviceZone: ZoneId): MediaMetadata {
-        val orientation = orientation(tags, kind)
+    fun derive(raw: RawTags, kind: MediaKind, fileModifiedAt: Instant, deviceZone: ZoneId): MediaMetadata =
+        derive(MediaTags.from(raw), kind, fileModifiedAt, deviceZone)
+
+    fun derive(tags: MediaTags, kind: MediaKind, fileModifiedAt: Instant, deviceZone: ZoneId): MediaMetadata {
         val date = captureDate(tags)
-        val (local, instant, offset, source) =
-            if (date != null) {
-                val offset = date.offset ?: backfilledOffset(tags) ?: offsetFromGpsTime(tags, date.local)
-                val instant = date.local.toInstant(offset ?: ZoneOffset.UTC)
-                Resolved(date.local, instant, offset?.totalSeconds?.div(60), date.source)
-            } else {
-                Resolved(LocalDateTime.ofInstant(fileModifiedAt, deviceZone), fileModifiedAt, null, "FileModified")
-            }
-        val (latitude, longitude) = gps(tags)
+        val offset = date?.let { it.offset ?: tags.exifOffset ?: offsetFromGpsClock(tags.gpsTime, it.local) }
+        val size = if (kind == MediaKind.Video) tags.videoSize else imageSize(tags)
+        val position = tags.exifPosition ?: tags.iso6709Position
         return MediaMetadata(
-            localDateTime = local,
-            dateTimeOriginal = instant,
-            utcOffsetMinutes = offset,
-            dateSource = source,
-            width = dimension(tags, kind, "Width"),
-            height = dimension(tags, kind, "Height"),
-            orientation = orientation,
-            durationMs = if (kind == MediaKind.Video) duration(tags) else null,
-            make = tags.first("Exif IFD0/Make", "QuickTime Metadata/Make")?.trim(),
-            model = tags.first("Exif IFD0/Model", "QuickTime Metadata/Model")?.trim(),
-            lens = tags["Exif SubIFD/Lens Model"]?.trim(),
-            iso =
-                tags
-                    .first("Exif SubIFD/Recommended Exposure Index", "Exif SubIFD/ISO Speed Ratings")
-                    ?.substringBefore(' ')
-                    ?.toIntOrNull()
-                    ?.takeIf { it > 0 },
-            fNumber = tags["Exif SubIFD/F-Number"]?.let(::rational)?.takeIf { it > 0 },
-            exposureTime = tags["Exif SubIFD/Exposure Time"],
-            focalLength = tags["Exif SubIFD/Focal Length"]?.let(::rational)?.takeIf { it > 0 },
-            latitude = latitude,
-            longitude = longitude,
-            rating =
-                tags
-                    .first("XMP/xmp:Rating", "Exif IFD0/Rating")
-                    ?.toDoubleOrNull()
-                    ?.toInt()
-                    ?.takeIf { it in 1..5 },
-            description =
-                tags
-                    .first("Exif IFD0/Image Description", "XMP/dc:description[1]")
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() },
-            livePhotoId = tags.firstEndingWith("/Content Identifier", "/Media Group UUID"),
-            burstId =
-                tags.first("XMP/GCamera:BurstID", "Apple Makernote/Burst UUID", "XMP/MicrosoftPhoto:CameraBurstID")
-                    ?: tags.firstEndingWith("/Media Unique ID"),
-            motionVideoLength = motionVideoLength(tags),
-            mimeType = tags["File Type/Detected MIME Type"],
+            localDateTime = date?.local ?: LocalDateTime.ofInstant(fileModifiedAt, deviceZone),
+            dateTimeOriginal = date?.local?.toInstant(offset ?: ZoneOffset.UTC) ?: fileModifiedAt,
+            utcOffsetMinutes = offset?.totalSeconds?.div(60),
+            dateSource = date?.source ?: "FileModified",
+            width = size?.width,
+            height = size?.height,
+            orientation = orientation(tags, kind),
+            durationMs =
+                tags.videoDuration?.takeIf { kind == MediaKind.Video }?.toDouble()?.takeIf { it > 0 }?.let {
+                    (
+                        it *
+                            1000
+                    ).roundToInt().toLong()
+                },
+            make = tags.make,
+            model = tags.model,
+            lens = tags.lens,
+            iso = tags.iso?.takeIf { it > 0 },
+            fNumber = tags.fNumber?.toDouble()?.takeIf { it > 0 },
+            exposureTime = tags.exposureTime?.toString(),
+            focalLength = tags.focalLength?.toDouble()?.takeIf { it > 0 },
+            // Immich treats 0,0 as "no location"; cameras write it when they have no fix.
+            latitude = position?.takeUnless { it.latitude == 0.0 && it.longitude == 0.0 }?.latitude,
+            longitude = position?.takeUnless { it.latitude == 0.0 && it.longitude == 0.0 }?.longitude,
+            rating = tags.rating?.takeIf { it in 1..5 },
+            description = tags.description,
+            livePhotoId = tags.livePhotoId,
+            burstId = tags.burstId,
+            motionVideoLength = tags.motionVideoLength?.takeIf { tags.isMotionPhoto },
+            mimeType = tags.mimeType,
         )
     }
 
-    private data class Resolved(
-        val local: LocalDateTime,
-        val instant: Instant,
-        val offsetMinutes: Int?,
-        val source: String,
-    )
-
-    private class Candidate(val local: LocalDateTime, val offset: ZoneOffset?, val source: String)
+    private class CaptureDate(val local: LocalDateTime, val offset: ZoneOffset?, val source: String)
 
     /**
-     * Immich's `EXIF_DATE_TAGS` priority, with each ExifTool tag mapped to the
-     * metadata-extractor tags that carry it.
+     * Immich's `EXIF_DATE_TAGS` priority: the first plausible date wins. Header dates
+     * from videos are UTC (Immich reads them with `defaultVideosToUTC`).
      */
-    private fun captureDate(tags: RawTags): Candidate? =
-        sequence {
-            yield(exifDate(tags, "Original", "SubSecDateTimeOriginal"))
-            yield(exifDate(tags, "Digitized", "SubSecCreateDate"))
-            yield(isoDate(tags["XMP/exif:DateTimeOriginal"], "DateTimeOriginal"))
-            yield(isoDate(tags["QuickTime Metadata/Creation Date"], "CreationDate"))
-            yield(isoDate(tags["XMP/xmp:CreateDate"], "CreateDate"))
-            yield(videoUtcDate(tags.first("QuickTime/Creation Time", "MP4/Creation Time"), "CreateDate"))
-            yield(
-                videoUtcDate(tags.first("QuickTime Video/Creation Time", "MP4 Video/Creation Time"), "MediaCreateDate"),
-            )
-            yield(isoDate(tags["XMP/photoshop:DateCreated"], "DateTimeCreated"))
-            yield(iptcDate(tags))
-            yield(gpsDate(tags)?.let { Candidate(it, ZoneOffset.UTC, "GPSDateTime") })
-        }.firstOrNull { it != null }
+    private fun captureDate(tags: MediaTags): CaptureDate? {
+        fun TagDateTime?.named(source: String) = this?.let { CaptureDate(it.local, it.offset, source) }
 
-    /** EXIF date plus its sub-seconds and offset tags, as ExifTool's SubSec composites. */
-    private fun exifDate(tags: RawTags, which: String, source: String): Candidate? {
-        val local = exifLocal(tags["Exif SubIFD/Date/Time $which"]) ?: return null
-        val subSec = tags["Exif SubIFD/Sub-Sec Time $which"]?.filter(Char::isDigit)?.take(9)
-        val withSubSec = if (subSec.isNullOrEmpty()) local else local.withNano(subSec.padEnd(9, '0').toInt())
-        return Candidate(withSubSec, offset(tags["Exif SubIFD/Time Zone $which"]), source)
+        fun Instant?.utc(source: String) =
+            this?.let {
+                CaptureDate(LocalDateTime.ofInstant(it, ZoneOffset.UTC), ZoneOffset.UTC, source)
+            }
+        return listOfNotNull(
+            tags.exifOriginal.named("SubSecDateTimeOriginal"),
+            tags.exifDigitized.named("SubSecCreateDate"),
+            tags.xmpDateTimeOriginal.named("DateTimeOriginal"),
+            tags.quickTimeCreationDate.named("CreationDate"),
+            tags.xmpCreateDate.named("CreateDate"),
+            tags.movieCreated.utc("CreateDate"),
+            tags.trackCreated.utc("MediaCreateDate"),
+            tags.photoshopDateCreated.named("DateTimeCreated"),
+            tags.iptcCreated.named("DateTimeCreated"),
+            tags.gpsTime?.let { CaptureDate(it, ZoneOffset.UTC, "GPSDateTime") },
+        ).firstOrNull { it.local.year in 1850..2200 }
     }
 
-    private fun exifLocal(text: String?): LocalDateTime? {
-        val match = EXIF_DATE.matchEntire(text?.trim() ?: return null) ?: return null
-        val (y, mo, d, h, mi, s) = match.destructured
-        return runCatching { LocalDateTime.of(y.toInt(), mo.toInt(), d.toInt(), h.toInt(), mi.toInt(), s.toInt()) }
-            .getOrNull()
-            ?.takeIf(::plausible)
-    }
-
-    /** ISO 8601 with optional offset, as XMP and QuickTime metadata write dates. */
-    private fun isoDate(text: String?, source: String): Candidate? {
-        val value = text?.trim()?.replace(Regex("([+-]\\d{2})(\\d{2})$"), "$1:$2") ?: return null
-        return try {
-            val parsed = OffsetDateTime.parse(value)
-            Candidate(parsed.toLocalDateTime(), parsed.offset, source)
-        } catch (_: DateTimeParseException) {
-            runCatching { LocalDateTime.parse(value) }
-                .recoverCatching { LocalDate.parse(value).atStartOfDay() }
-                .getOrNull()
-                ?.let { Candidate(it, null, source) }
-        }?.takeIf { plausible(it.local) }
-    }
-
-    /** QuickTime header dates are UTC (Immich reads them with `defaultVideosToUTC`). */
-    private fun videoUtcDate(text: String?, source: String): Candidate? {
-        val instant = runCatching { Instant.parse(text ?: return null) }.getOrNull() ?: return null
-        if (instant == QUICKTIME_EPOCH) return null
-        return LocalDateTime.ofInstant(instant, ZoneOffset.UTC).takeIf(::plausible)?.let {
-            Candidate(it, ZoneOffset.UTC, source)
-        }
-    }
-
-    private fun iptcDate(tags: RawTags): Candidate? {
-        val date = tags["IPTC/Date Created"]?.filter(Char::isDigit)?.takeIf { it.length == 8 } ?: return null
-        val local =
-            runCatching { LocalDate.parse("${date.take(4)}-${date.substring(4, 6)}-${date.takeLast(2)}") }.getOrNull()
-                ?: return null
-        val time = tags["IPTC/Time Created"]?.trim()
-        val match = time?.let { IPTC_TIME.matchEntire(it) }
-        return if (match == null) {
-            Candidate(local.atStartOfDay(), null, "DateTimeCreated")
-        } else {
-            val (h, mi, s, off) = match.destructured
-            Candidate(local.atTime(h.toInt(), mi.toInt(), s.toInt()), offset(off), "DateTimeCreated")
-        }
-    }
-
-    private fun gpsDate(tags: RawTags): LocalDateTime? {
-        val date = tags["GPS/GPS Date Stamp"]?.trim()?.replace(':', '-') ?: return null
-        val parts = tags["GPS/GPS Time-Stamp"]?.split(' ')?.map(::rational) ?: return null
-        if (parts.size != 3 || parts.any { it == null }) return null
-        val seconds = parts[0]!! * 3600 + parts[1]!! * 60 + parts[2]!!
-        val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: return null
-        return day.atStartOfDay().plusNanos((seconds * 1e9).toLong()).takeIf(::plausible)
-    }
-
-    /** Another offset tag in the file applies to an offset-less date (exiftool-vendored `backfillTimezones`). */
-    private fun backfilledOffset(tags: RawTags): ZoneOffset? =
-        offset(tags.first("Exif SubIFD/Time Zone Original", "Exif SubIFD/Time Zone Digitized", "Exif SubIFD/Time Zone"))
-
-    /**
-     * Offset implied by the GPS clock (UTC) against the camera's wall clock, rounded
-     * to 15 minutes (exiftool-vendored `inferTimezoneFromDatestamps`). Only trusted
-     * when the two are within 14 hours, i.e. plausibly the same moment.
-     */
-    private fun offsetFromGpsTime(tags: RawTags, local: LocalDateTime): ZoneOffset? {
-        val utc = gpsDate(tags) ?: return null
-        val minutes =
-            java.time.Duration
-                .between(utc, local)
-                .toMinutes()
+    /** As exiftool-vendored's `inferTimezoneFromDatestamps`: beyond 14 hours the clocks are not the same moment. */
+    private fun offsetFromGpsClock(gpsTime: LocalDateTime?, local: LocalDateTime): ZoneOffset? {
+        val minutes = Duration.between(gpsTime ?: return null, local).toMinutes()
         val rounded = (minutes / 15.0).roundToInt() * 15
         return if (abs(rounded) <= 14 * 60) ZoneOffset.ofTotalSeconds(rounded * 60) else null
     }
 
-    private fun offset(text: String?): ZoneOffset? {
-        val value = text?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        if (value == "Z") return ZoneOffset.UTC
-        return runCatching { ZoneOffset.of(value) }.getOrNull()
-    }
+    /** For HEIF, the primary item's size: EXIF sizes can be stale and the first item may be a grid tile. */
+    private fun imageSize(tags: MediaTags) =
+        tags.jpegSize ?: tags.heifPrimarySize ?: tags.exifSize ?: tags.heifFirstItemSize ?: tags.pngSize ?: tags.gifSize
+            ?: tags.webpSize
 
-    private fun plausible(local: LocalDateTime) = local.year in 1850..2200
-
-    private fun dimension(tags: RawTags, kind: MediaKind, axis: String): Int? {
-        val keys =
-            when (kind) {
-                MediaKind.Video -> {
-                    listOf("MP4 Video/$axis", "QuickTime Video/$axis", "ISOBMFF/Track $axis")
-                }
-
-                // For HEIF, the primary item's size: EXIF sizes can be stale and the
-                // HEIF directory reports the first grid tile.
-                MediaKind.Image -> {
-                    listOf(
-                        "JPEG/Image $axis",
-                        "ISOBMFF/Primary $axis",
-                        "Exif SubIFD/Exif Image $axis",
-                        "HEIF/$axis",
-                        "PNG-IHDR/Image $axis",
-                        "GIF Header/Image $axis",
-                        "WebP/Image $axis",
-                    )
+    private fun orientation(tags: MediaTags, kind: MediaKind): Int? =
+        when {
+            kind == MediaKind.Video -> {
+                when (((tags.videoRotation ?: return null) % 360 + 360) % 360) {
+                    0 -> 1
+                    90 -> 8
+                    180 -> 3
+                    270 -> 6
+                    else -> null
                 }
             }
-        return keys.firstNotNullOfOrNull { tags[it]?.toDoubleOrNull()?.toInt() }?.takeIf { it > 0 }
-    }
 
-    private fun orientation(tags: RawTags, kind: MediaKind): Int? {
-        if (kind == MediaKind.Video) {
-            val degrees =
-                tags.first("MP4/Rotation", "QuickTime/Rotation")?.toDoubleOrNull()?.roundToInt() ?: return null
-            return when (((degrees % 360) + 360) % 360) {
-                0 -> 1
-                90 -> 8
-                180 -> 3
-                270 -> 6
-                else -> null
+            // HEIF orientation comes from irot; Immich ignores the EXIF tag there.
+            tags.heifRotation != null -> {
+                when (tags.heifRotation) {
+                    0 -> 1
+                    1 -> 8
+                    2 -> 3
+                    3 -> 6
+                    else -> null
+                }
+            }
+
+            else -> {
+                tags.exifOrientation?.takeIf { it in 1..8 }
             }
         }
-        // HEIF orientation comes from the irot box; Immich ignores the EXIF tag there.
-        tags["HEIF/Rotation"]?.toIntOrNull()?.let { irot ->
-            return when (if (irot > 3) irot / 90 % 4 else irot) {
-                0 -> 1
-                1 -> 8
-                2 -> 3
-                3 -> 6
-                else -> null
-            }
-        }
-        return tags["Exif IFD0/Orientation"]?.toIntOrNull()?.takeIf { it in 1..8 }
-    }
-
-    private fun duration(tags: RawTags): Long? =
-        tags
-            .first("MP4/Duration in Seconds", "QuickTime/Duration in Seconds")
-            ?.let(::rational)
-            ?.takeIf { it > 0 }
-            ?.let { (it * 1000).roundToInt().toLong() }
-
-    private fun gps(tags: RawTags): Pair<Double?, Double?> {
-        val fromExif =
-            dms(tags["GPS/GPS Latitude"], tags["GPS/GPS Latitude Ref"], "S")?.let { lat ->
-                dms(tags["GPS/GPS Longitude"], tags["GPS/GPS Longitude Ref"], "W")?.let { lat to it }
-            }
-        val position = fromExif ?: iso6709(tags.firstEndingWith("/ISO 6709"))
-        // Immich treats 0,0 as "no location"; cameras write it when they have no fix.
-        return if (position == null || (position.first == 0.0 && position.second == 0.0)) null to null else position
-    }
-
-    private fun dms(text: String?, ref: String?, negative: String): Double? {
-        val parts = text?.split(' ')?.map(::rational) ?: return null
-        if (parts.isEmpty() || parts.any { it == null }) return null
-        val value = parts[0]!! + (parts.getOrNull(1) ?: 0.0) / 60 + (parts.getOrNull(2) ?: 0.0) / 3600
-        return if (ref?.trim()?.uppercase() == negative) -value else value
-    }
-
-    private fun iso6709(text: String?): Pair<Double, Double>? {
-        val match = ISO_6709.find(text ?: return null) ?: return null
-        return match.groupValues[1].toDouble() to match.groupValues[2].toDouble()
-    }
-
-    private fun motionVideoLength(tags: RawTags): Long? {
-        val isMotion = tags["XMP/GCamera:MotionPhoto"] == "1" || tags["XMP/GCamera:MicroVideo"] == "1"
-        if (!isMotion) return null
-        tags["XMP/GCamera:MicroVideoOffset"]?.toLongOrNull()?.let { return it }
-        val item =
-            tags.values.entries.firstOrNull { (key, value) ->
-                key.startsWith("XMP/Container:Directory[") && key.endsWith("/Item:Semantic") && value == "MotionPhoto"
-            } ?: return null
-        val prefix = item.key.removeSuffix("/Item:Semantic")
-        return tags["$prefix/Item:Length"]?.toLongOrNull()?.takeIf { it > 0 }
-    }
-
-    private fun rational(text: String): Double? {
-        val parts = text.trim().split('/')
-        val numerator = parts[0].toDoubleOrNull() ?: return null
-        if (parts.size == 1) return numerator
-        val denominator = parts[1].toDoubleOrNull()?.takeIf { it != 0.0 } ?: return null
-        return numerator / denominator
-    }
-
-    private fun RawTags.firstEndingWith(vararg suffixes: String): String? =
-        suffixes.firstNotNullOfOrNull { suffix -> values.entries.firstOrNull { it.key.endsWith(suffix) }?.value }
-
-    private val EXIF_DATE = Regex("(\\d{4})[:-](\\d{2})[:-](\\d{2})[ T](\\d{2}):(\\d{2}):(\\d{2}).*")
-    private val IPTC_TIME = Regex("(\\d{2}):?(\\d{2}):?(\\d{2})([+-]\\d{2}:?\\d{2})?")
-    private val ISO_6709 = Regex("([+-]\\d+(?:\\.\\d+)?)([+-]\\d+(?:\\.\\d+)?)")
-    private val QUICKTIME_EPOCH = Instant.parse("1904-01-01T00:00:00Z")
 }

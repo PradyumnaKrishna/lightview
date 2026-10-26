@@ -4,7 +4,6 @@ package `in`.onpy.lightview.engine.metadata
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
-import `in`.onpy.lightview.engine.io.SourceInputStream
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.LocalFolderSource
 import `in`.onpy.lightview.engine.source.MediaKind
@@ -54,16 +53,24 @@ class GroundTruthTest {
             val kind = MediaKind.fromName(path) ?: continue
             val file = File(fixtures, path)
             val tags =
-                try {
-                    source.open(path).use { file -> TagReader.read({ SourceInputStream(file) }, file.size) }
-                } catch (e: Exception) {
-                    // Unparseable files fall back to the modified time; ExifTool must also lack a date.
-                    if (expectedDate(entry) !=
-                        null
-                    ) {
-                        mismatches += "$path parse: ${e.javaClass.simpleName} but ExifTool has a date"
+                when (val read = source.open(path).use { TagReader.read(it) }) {
+                    is TagReadResult.Read -> {
+                        read.tags
                     }
-                    continue
+
+                    // Unparseable files fall back to the modified time; ExifTool must also lack a date.
+                    is TagReadResult.Unreadable -> {
+                        if (expectedDate(entry) !=
+                            null
+                        ) {
+                            mismatches += "$path unreadable (${read.reason}) but ExifTool has a date"
+                        }
+                        continue
+                    }
+
+                    is TagReadResult.SourceFailed -> {
+                        error("local fixture read failed: ${read.failure}")
+                    }
                 }
             val actual = MediaRules.derive(tags, kind, Instant.ofEpochMilli(file.lastModified()), ZoneOffset.UTC)
             compared++
@@ -143,10 +150,10 @@ class GroundTruthTest {
             val source = LocalFolderSource(fixtures.resolve("public").toPath())
             val generated = LocalFolderSource(fixtures.resolve("generated").toPath())
             var files = 0
-            for (folder in listOf(source, generated)) {
+            for ((root, folder) in listOf("public" to source, "generated" to generated)) {
                 val id =
                     catalog.db.transactionWithResult {
-                        catalog.db.librarySourceQueries.insert("local", "fixtures", "fixtures", 0)
+                        catalog.db.librarySourceQueries.insert("local", root, root, 0)
                         catalog.db.librarySourceQueries
                             .lastInsertedId()
                             .executeAsOne()

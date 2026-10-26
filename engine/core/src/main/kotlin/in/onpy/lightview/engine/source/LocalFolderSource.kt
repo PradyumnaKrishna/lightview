@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.file.AccessDeniedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
@@ -25,14 +26,20 @@ class LocalFolderSource(private val root: Path) : MediaSource {
         if (!Files.isDirectory(root)) return WalkResult.Incomplete(listOf(""), SourceError.NotFound)
 
         val failedDirs = mutableListOf<String>()
+        var cause: SourceError? = null
         val pending = ArrayDeque(listOf(""))
         while (pending.isNotEmpty()) {
             val dir = pending.removeFirst()
             val children =
                 try {
                     withContext(Dispatchers.IO) { listDirectory(dir) }
+                } catch (e: AccessDeniedException) {
+                    failedDirs += dir
+                    cause = cause ?: SourceError.PermissionRevoked
+                    continue
                 } catch (e: IOException) {
                     failedDirs += dir
+                    cause = cause ?: SourceError.Unknown
                     continue
                 }
             for ((path, attributes) in children) {
@@ -54,7 +61,14 @@ class LocalFolderSource(private val root: Path) : MediaSource {
                 }
             }
         }
-        return if (failedDirs.isEmpty()) WalkResult.Complete else WalkResult.Incomplete(failedDirs, SourceError.Unknown)
+        return if (failedDirs.isEmpty()) {
+            WalkResult.Complete
+        } else {
+            WalkResult.Incomplete(
+                failedDirs,
+                cause ?: SourceError.Unknown,
+            )
+        }
     }
 
     override fun open(locator: String): SourceFile {
@@ -63,13 +77,20 @@ class LocalFolderSource(private val root: Path) : MediaSource {
                 FileChannel.open(root.resolve(locator), StandardOpenOption.READ)
             } catch (e: NoSuchFileException) {
                 throw SourceException(SourceError.NotFound, "No such file: $locator", e)
+            } catch (e: AccessDeniedException) {
+                throw SourceException(SourceError.PermissionRevoked, "No access to $locator", e)
             } catch (e: IOException) {
-                throw SourceException(SourceError.Unknown, "Cannot open $locator", e)
+                throw SourceException(SourceError.ReadFailed, "Cannot open $locator", e)
             }
         return object : SourceFile {
             override val size: Long = channel.size()
 
-            override fun read(position: Long, dst: ByteBuffer): Int = channel.read(dst, position)
+            override fun read(position: Long, dst: ByteBuffer): Int =
+                try {
+                    channel.read(dst, position)
+                } catch (e: IOException) {
+                    throw SourceException(SourceError.ReadFailed, "Reading $locator failed", e)
+                }
 
             override fun close() = channel.close()
         }

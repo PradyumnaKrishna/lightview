@@ -13,13 +13,22 @@ class LibraryPage extends StatelessWidget {
 
   static const budgetChoicesGb = [2, 5, 10, 20, 50];
 
-  /// Runs an engine call, reporting failures instead of letting them vanish.
-  Future<void> _run(BuildContext context, Future<void> Function() call) async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await call();
-    } catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text('$error')));
+  static void _tell(BuildContext context, String message) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+
+  Future<void> _addFolder(BuildContext context) async {
+    final message = switch (await api.addFolder()) {
+      AddFolderOutcome.added => 'Folder added; indexing has started.',
+      AddFolderOutcome.alreadyAdded => 'That folder is already in your library; indexing it again.',
+      AddFolderOutcome.permissionRejected => 'That folder cannot be opened for reading. Try choosing it again.',
+      AddFolderOutcome.cancelled => null,
+    };
+    if (message != null && context.mounted) _tell(context, message);
+  }
+
+  Future<void> _setBudget(BuildContext context, int gb) async {
+    if (await api.setDailyBudget(gb * 1000000000) == SetBudgetOutcome.invalidBudget && context.mounted) {
+      _tell(context, 'Choose a budget above zero.');
     }
   }
 
@@ -35,8 +44,8 @@ class LibraryPage extends StatelessWidget {
         ],
       ),
     );
-    if (confirmed == true && context.mounted) {
-      await _run(context, () => api.removeFolder(folder.id));
+    if (confirmed == true && await api.removeFolder(folder.id) == RemoveFolderOutcome.notFound && context.mounted) {
+      _tell(context, 'That folder was already removed.');
     }
   }
 
@@ -54,7 +63,7 @@ class LibraryPage extends StatelessWidget {
               IconButton(
                 tooltip: 'Index now',
                 icon: const Icon(Icons.sync),
-                onPressed: hasFolders && !status!.indexing ? () => _run(context, api.indexNow) : null,
+                onPressed: hasFolders && !status!.indexing ? api.indexNow : null,
               ),
             ],
             bottom: status?.indexing ?? false
@@ -63,7 +72,7 @@ class LibraryPage extends StatelessWidget {
           ),
           floatingActionButton: hasFolders
               ? FloatingActionButton.extended(
-                  onPressed: () => _run(context, api.addFolder),
+                  onPressed: () => _addFolder(context),
                   icon: const Icon(Icons.create_new_folder_outlined),
                   label: const Text('Add folder'),
                 )
@@ -74,14 +83,18 @@ class LibraryPage extends StatelessWidget {
             final status => ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
               children: [
-                if (!hasFolders) _EmptyLibrary(onChoose: () => _run(context, api.addFolder)),
+                if (!hasFolders) _EmptyLibrary(onChoose: () => _addFolder(context)),
                 for (final folder in status.folders)
-                  _FolderCard(folder: folder, onRemove: () => _confirmRemove(context, folder)),
+                  _FolderCard(
+                    folder: folder,
+                    onRemove: () => _confirmRemove(context, folder),
+                    onRepick: () => _addFolder(context),
+                  ),
                 const SizedBox(height: 16),
                 _DailyIndexSettings(
                   status: status,
-                  onWifiOnlyChanged: (value) => _run(context, () => api.setWifiOnly(value)),
-                  onBudgetChanged: (gb) => _run(context, () => api.setDailyBudget(gb * 1000000000)),
+                  onWifiOnlyChanged: api.setWifiOnly,
+                  onBudgetChanged: (gb) => _setBudget(context, gb),
                 ),
               ],
             ),
@@ -127,10 +140,13 @@ class _EmptyLibrary extends StatelessWidget {
 }
 
 class _FolderCard extends StatelessWidget {
-  const _FolderCard({required this.folder, required this.onRemove});
+  const _FolderCard({required this.folder, required this.onRemove, required this.onRepick});
 
   final FolderMessage folder;
   final VoidCallback onRemove;
+
+  /// Opens the picker so the user can choose this folder again and restore access.
+  final VoidCallback onRepick;
 
   @override
   Widget build(BuildContext context) {
@@ -150,6 +166,16 @@ class _FolderCard extends StatelessWidget {
             subtitle: Text(counts),
             trailing: IconButton(tooltip: 'Remove folder', icon: const Icon(Icons.delete_outline), onPressed: onRemove),
           ),
+          if (folder.needsRepick)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Row(
+                children: [
+                  const Expanded(child: Text('Light View can no longer read this folder.')),
+                  TextButton(onPressed: onRepick, child: const Text('Grant access again')),
+                ],
+              ),
+            ),
           if (folder.lastScan case final scan?)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -180,20 +206,28 @@ class ScanSummaryLine extends StatelessWidget {
       if (scan.missing > 0) '${scan.missing} now missing',
     ];
     final (IconData icon, Color color, String text) = switch (scan.status) {
-      'running' => (Icons.sync, colors.primary, 'Indexing… ${scan.seen} files listed so far'),
-      'complete' => (
+      ScanState.running => (Icons.sync, colors.primary, 'Indexing… ${scan.seen} files listed so far'),
+      ScanState.complete => (
         Icons.check_circle_outline,
         colors.primary,
         'Indexed $when${changes.isEmpty ? ' · no changes' : ' · ${changes.join(', ')}'}',
       ),
-      'incomplete' => (
+      ScanState.incomplete => (
         Icons.warning_amber,
         colors.tertiary,
         'Partly indexed $when: some folders could not be read'
             '${scan.error == null ? '' : ' (${scan.error})'}. Nothing was marked missing.',
       ),
-      'interrupted' => (Icons.pause_circle_outline, colors.tertiary, 'Interrupted $when; the next run continues.'),
-      _ => (Icons.error_outline, colors.error, 'Indexing failed $when${scan.error == null ? '' : ': ${scan.error}'}'),
+      ScanState.interrupted => (
+        Icons.pause_circle_outline,
+        colors.tertiary,
+        'Interrupted $when; the next run continues.',
+      ),
+      ScanState.failed => (
+        Icons.error_outline,
+        colors.error,
+        'Indexing failed $when${scan.error == null ? '' : ': ${scan.error}'}',
+      ),
     };
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,

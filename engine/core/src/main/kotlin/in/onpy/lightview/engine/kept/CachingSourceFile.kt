@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.kept
 
+import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import java.nio.ByteBuffer
 
@@ -42,7 +44,7 @@ class CachingSourceFile(
         while (buffer.hasRemaining()) {
             if (file.read(start + buffer.position(), buffer) < 0) break
         }
-        check(!buffer.hasRemaining()) { "Original shorter than its listed size" }
+        if (buffer.hasRemaining()) throw SourceException(SourceError.Changed, "Original shorter than its listed size")
         fetched[index] = block
         return block
     }

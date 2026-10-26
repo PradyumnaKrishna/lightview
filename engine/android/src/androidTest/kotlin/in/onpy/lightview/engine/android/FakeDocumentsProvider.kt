@@ -62,7 +62,7 @@ class FakeDocumentsProvider : DocumentsProvider() {
             .add(Document.COLUMN_DOCUMENT_ID, id)
             .add(Document.COLUMN_DISPLAY_NAME, id.substringAfterLast('/'))
             .add(Document.COLUMN_MIME_TYPE, if (isDir) Document.MIME_TYPE_DIR else "image/jpeg")
-            .add(Document.COLUMN_SIZE, files[id]?.size?.toLong())
+            .add(Document.COLUMN_SIZE, if (id in sizeless) null else files[id]?.size?.toLong())
             .add(Document.COLUMN_LAST_MODIFIED, MODIFIED_AT)
     }
 
@@ -83,6 +83,9 @@ class FakeDocumentsProvider : DocumentsProvider() {
         val directories = mutableSetOf<String>()
         val nullDirs = mutableSetOf<String>()
         val throwingDirs = mutableSetOf<String>()
+
+        /** Files listed without a size, as a misbehaving provider might. */
+        val sizeless = mutableSetOf<String>()
         val openedModes = mutableListOf<String>()
 
         @Volatile var revoked = false
@@ -105,6 +108,7 @@ class FakeDocumentsProvider : DocumentsProvider() {
             directories.clear()
             nullDirs.clear()
             throwingDirs.clear()
+            sizeless.clear()
             openedModes.clear()
             revoked = false
         }

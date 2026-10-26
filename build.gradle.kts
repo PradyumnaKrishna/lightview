@@ -9,12 +9,13 @@ plugins {
 spotless {
     kotlin {
         target("engine/**/src/**/*.kt", "app/android/app/src/**/*.kt")
-        targetExclude("**/*.g.kt")
+        targetExclude("**/*.g.kt", "**/build/**")
         ktlint(libs.versions.ktlint.get())
         licenseHeader("// SPDX-License-Identifier: GPL-3.0-or-later\n")
     }
     kotlinGradle {
         target("*.gradle.kts", "engine/**/*.gradle.kts", "app/android/**/*.gradle.kts")
+        targetExclude("**/build/**")
         ktlint(libs.versions.ktlint.get())
     }
 }

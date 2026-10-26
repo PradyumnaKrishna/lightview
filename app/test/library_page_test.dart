@@ -13,6 +13,7 @@ StatusMessage statusWith(ScanMessage scan) => StatusMessage(
       missingFiles: 0,
       pendingMetadata: 0,
       unreadableFiles: 0,
+      needsRepick: false,
       lastScan: scan,
     ),
   ],
@@ -23,7 +24,7 @@ StatusMessage statusWith(ScanMessage scan) => StatusMessage(
   downloadedTodayBytes: 0,
 );
 
-ScanMessage scan(String status, {String? error}) => ScanMessage(
+ScanMessage scan(ScanState status, {String? error}) => ScanMessage(
   status: status,
   startedAtMillis: 1761300000000,
   finishedAtMillis: 1761300060000,
@@ -43,7 +44,7 @@ void main() {
       MaterialApp(
         home: LibraryPage(
           api: EngineHostApi(),
-          statusStream: Stream.value(statusWith(scan('incomplete', error: 'Offline: 1 folder(s) unreadable'))),
+          statusStream: Stream.value(statusWith(scan(ScanState.incomplete, error: 'Offline: 1 folder(s) unreadable'))),
         ),
       ),
     );

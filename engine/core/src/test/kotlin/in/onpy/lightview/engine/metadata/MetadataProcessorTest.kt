@@ -7,6 +7,7 @@ import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.kept.CachingSourceFile
 import `in`.onpy.lightview.engine.scan.Scanner
+import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.testKept
 import kotlinx.coroutines.test.runTest
 import java.time.Clock
@@ -15,6 +16,7 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class MetadataProcessorTest {
     private val catalog = TestCatalog()
@@ -37,7 +39,7 @@ class MetadataProcessorTest {
     private fun localDateTime(locator: String, on: TestCatalog = catalog): LocalDateTime {
         val id = on.assetAt(locator)!!.id
         val millis =
-            on.db.assetMetadataQueries
+            on.db.browseQueries
                 .details(id)
                 .executeAsOne()
                 .local_date_time
@@ -124,15 +126,42 @@ class MetadataProcessorTest {
     fun `a dropped connection leaves the photo pending`() =
         runTest {
             source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
-            source.failingReads += "a.jpg"
+            source.failingReads["a.jpg"] = SourceError.Offline
 
             val failed = scanAndProcess()
             source.failingReads.clear()
             val retried = scanAndProcess()
 
-            assertEquals(0 to StopReason.SourceUnavailable, failed.processed to failed.stop)
+            assertEquals(0 to StopReason.SourceUnavailable(SourceError.Offline), failed.processed to failed.stop)
             assertEquals(1, retried.processed)
             assertEquals(LocalDateTime.parse("2025-07-14T18:32:10"), localDateTime("a.jpg"))
+        }
+
+    @Test
+    fun `a long video with its index at the end keeps its metadata`() =
+        runTest {
+            val video = testMp4(creationTime = Instant.parse("2024-02-03T04:05:06Z"), mediaBytes = 40 * 1024 * 1024)
+            source.put("big.mp4", video)
+            val budget = budgetOn("2025-08-01")
+
+            scanAndProcess(budget = budget)
+
+            assertEquals(LocalDateTime.parse("2024-02-03T04:05:06"), localDateTime("big.mp4"))
+            assertTrue(budget.usedToday() < 1024 * 1024, "read ${budget.usedToday()} bytes")
+        }
+
+    @Test
+    fun `a file that fails on its own is skipped and the rest are processed`() =
+        runTest {
+            source.put("new.jpg", testJpeg("2025:07:14 10:00:00"), modifiedAt = Instant.parse("2025-07-14T10:00:00Z"))
+            source.put("old.jpg", testJpeg("2020:01:01 10:00:00"), modifiedAt = Instant.parse("2020-01-01T10:00:00Z"))
+            source.failingReads["new.jpg"] = SourceError.ReadFailed
+
+            val report = scanAndProcess()
+
+            assertEquals(1 to 1, report.processed to report.skipped)
+            assertEquals(StopReason.Done, report.stop)
+            assertEquals(LocalDateTime.parse("2020-01-01T10:00:00"), localDateTime("old.jpg"))
         }
 
     @Test

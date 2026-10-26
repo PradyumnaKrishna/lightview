@@ -63,6 +63,19 @@ class DocumentTreeSourceTest {
         }
 
     @Test
+    fun aFileListedWithoutSizeIsLeftOutAndItsFolderCountsAsIncomplete() =
+        runTest {
+            FakeDocumentsProvider.put("trip/a.jpg")
+            FakeDocumentsProvider.put("trip/b.jpg")
+            FakeDocumentsProvider.sizeless += "$ROOT/trip/b.jpg"
+
+            val (result, entries) = walk()
+
+            assertEquals(listOf("a.jpg"), entries.map { it.name })
+            assertEquals(listOf("trip"), (result as WalkResult.Incomplete).failedDirs)
+        }
+
+    @Test
     fun revokedGrantEndsTheWalk() =
         runTest {
             FakeDocumentsProvider.put("a.jpg")

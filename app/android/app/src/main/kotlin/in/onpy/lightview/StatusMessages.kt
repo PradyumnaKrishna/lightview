@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.android.ItemDetails
 import `in`.onpy.lightview.engine.android.MonthBucket
 import `in`.onpy.lightview.engine.android.ScanSummary
 import `in`.onpy.lightview.engine.android.TimelineItem
+import `in`.onpy.lightview.engine.scan.ScanStatus
 import java.time.ZoneOffset
 
 // Engine types → Pigeon messages. Instants travel as epoch milliseconds; wall-clock
@@ -31,12 +32,13 @@ private fun FolderStatus.toMessage() =
         missingFiles = missingFiles,
         pendingMetadata = pendingMetadata,
         unreadableFiles = unreadableFiles,
+        needsRepick = needsRepick,
         lastScan = lastScan?.toMessage(),
     )
 
 private fun ScanSummary.toMessage() =
     ScanMessage(
-        status = status,
+        status = status.toMessage(),
         startedAtMillis = startedAt.toEpochMilli(),
         finishedAtMillis = finishedAt?.toEpochMilli(),
         seen = seen,
@@ -92,3 +94,12 @@ internal fun ItemDetails.toMessage() =
         mimeType = mimeType,
         unreadableReason = unreadableReason,
     )
+
+private fun ScanStatus.toMessage() =
+    when (this) {
+        ScanStatus.Running -> ScanState.RUNNING
+        ScanStatus.Complete -> ScanState.COMPLETE
+        ScanStatus.Incomplete -> ScanState.INCOMPLETE
+        ScanStatus.Failed -> ScanState.FAILED
+        ScanStatus.Interrupted -> ScanState.INTERRUPTED
+    }

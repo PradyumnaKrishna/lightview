@@ -146,6 +146,23 @@ class ScannerTest {
         }
 
     @Test
+    fun `a failing write is recorded as a failed run with its error`() =
+        runTest {
+            source.put("a.jpg")
+            source.reportTwice = "a.jpg"
+
+            val report = scan()
+
+            assertEquals(ScanStatus.Failed, report.status)
+            val run =
+                catalog.db.scanRunQueries
+                    .byId(report.runId)
+                    .executeAsOne()
+            assertEquals(ScanStatus.Failed.dbValue, run.status)
+            assertNotNull(run.error)
+        }
+
+    @Test
     fun `indexes a full-size synthetic library`() =
         runTest {
             val count = 15_700

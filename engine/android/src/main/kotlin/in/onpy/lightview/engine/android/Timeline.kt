@@ -21,7 +21,7 @@ class Timeline internal constructor(private val db: CatalogDatabase) {
     /** Months that contain media, newest first. */
     suspend fun months(sourceId: Long? = null): List<MonthBucket> =
         withContext(Dispatchers.IO) {
-            db.assetMetadataQueries.months(sourceId).executeAsList().map {
+            db.browseQueries.months(sourceId).executeAsList().map {
                 MonthBucket(YearMonth.of(it.year!!.toInt(), it.month!!.toInt()), it.count)
             }
         }
@@ -42,7 +42,7 @@ class Timeline internal constructor(private val db: CatalogDatabase) {
                     .atStartOfDay()
                     .toInstant(ZoneOffset.UTC)
                     .toEpochMilli()
-            db.assetMetadataQueries
+            db.browseQueries
                 .inRange(from, to, sourceId)
                 .executeAsList()
                 .map { it.toItem() }
@@ -51,7 +51,7 @@ class Timeline internal constructor(private val db: CatalogDatabase) {
     /** Folders that contain media, as paths relative to each library folder. */
     suspend fun folders(): List<FolderEntry> =
         withContext(Dispatchers.IO) {
-            db.assetMetadataQueries.folders().executeAsList().map {
+            db.browseQueries.folders().executeAsList().map {
                 FolderEntry(
                     it.source_id,
                     it.parent_path,
@@ -65,7 +65,7 @@ class Timeline internal constructor(private val db: CatalogDatabase) {
         withContext(
             Dispatchers.IO,
         ) {
-            db.assetMetadataQueries
+            db.browseQueries
                 .inFolder(sourceId, path)
                 .executeAsList()
                 .map { it.toItem() }
@@ -74,7 +74,7 @@ class Timeline internal constructor(private val db: CatalogDatabase) {
     /** Everything known about one item, or null if it is gone. */
     suspend fun details(assetId: String): ItemDetails? =
         withContext(Dispatchers.IO) {
-            db.assetMetadataQueries.details(assetId).executeAsOneOrNull()?.let { row ->
+            db.browseQueries.details(assetId).executeAsOneOrNull()?.let { row ->
                 ItemDetails(
                     item =
                         TimelineItem(

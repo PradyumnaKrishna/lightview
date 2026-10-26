@@ -36,11 +36,11 @@ class Scanner(
      * Scans [source], registered as library source [sourceId].
      *
      * Any earlier run of the same source still marked running is recorded as
-     * interrupted first.
+     * interrupted first. The run is recorded in `scan_run` whatever happens.
      *
-     * @return counts and outcome of this run, also stored in `scan_run`.
-     * @throws CancellationException after recording the run as interrupted, when the
-     *   caller cancels the scan.
+     * @return counts and outcome of this run. An unexpected failure is recorded and
+     *   returned as [ScanStatus.Failed]; work already committed stands.
+     * @throws CancellationException after recording the run as interrupted.
      */
     suspend fun scan(sourceId: Long, source: MediaSource): ScanReport {
         val runId =
@@ -50,71 +50,96 @@ class Scanner(
                 db.scanRunQueries.lastInsertedId().executeAsOne()
             }
         val tally = Tally()
+        return try {
+            val result = walkAndRecord(sourceId, runId, source, tally)
+            db.transaction {
+                if (result is WalkResult.Complete) {
+                    relinkMoves(sourceId, runId, tally)
+                    tally.missing =
+                        db.sourceObjectQueries.markMissing(now = millis(), sourceId = sourceId, scan = runId).value
+                }
+                createAssets(sourceId)
+            }
+            val incomplete = result as? WalkResult.Incomplete
+            val status = if (incomplete == null) ScanStatus.Complete else ScanStatus.Incomplete
+            val error = incomplete?.let { "${it.cause}: ${it.failedDirs.size} folder(s) unreadable" }
+            finish(runId, status, tally, error, incomplete?.cause)
+            report(runId, status, tally, incomplete?.failedDirs.orEmpty(), incomplete?.cause, error)
+        } catch (e: CancellationException) {
+            finish(runId, ScanStatus.Interrupted, tally, error = null)
+            throw e
+        } catch (e: Exception) {
+            val error = "${e.javaClass.simpleName}: ${e.message}".take(500)
+            finish(runId, ScanStatus.Failed, tally, error)
+            report(runId, ScanStatus.Failed, tally, emptyList(), null, error)
+        }
+    }
 
+    /** Walks [source], committing entries in batches; returns the walk's outcome. */
+    private suspend fun walkAndRecord(sourceId: Long, runId: Long, source: MediaSource, tally: Tally): WalkResult {
         // Loaded once so the walk needs no per-file lookup query.
         val known =
             db.sourceObjectQueries
                 .knownForSource(sourceId)
                 .executeAsList()
                 .associateBy { it.locator }
-        val batch = ArrayList<SourceEntry>(batchSize)
-        val flush = {
-            db.transaction { batch.forEach { record(sourceId, runId, it, known[it.locator], tally) } }
-            batch.clear()
-        }
+        val batch = ArrayList<Pair<SourceEntry, MediaKind>>(batchSize)
 
-        val result =
+        fun flush() {
             try {
-                source
-                    .walk { entry ->
-                        if (MediaKind.fromName(entry.name) == null) {
-                            tally.ignored++
-                        } else {
-                            batch += entry
-                            if (batch.size >= batchSize) flush()
-                        }
-                    }.also { flush() }
-            } catch (e: CancellationException) {
-                flush()
-                finish(runId, ScanStatus.Interrupted, tally, error = null)
-                throw e
-            } catch (e: Exception) {
-                flush()
-                finish(runId, ScanStatus.Failed, tally, error = e.message ?: e.javaClass.name)
-                throw e
+                db.transaction {
+                    batch.forEach { (entry, kind) ->
+                        record(sourceId, runId, entry, kind, known[entry.locator], tally)
+                    }
+                }
+            } finally {
+                batch.clear()
             }
-
-        db.transaction {
-            if (result is WalkResult.Complete) {
-                relinkMoves(sourceId, runId, tally)
-                tally.missing =
-                    db.sourceObjectQueries.markMissing(now = millis(), sourceId = sourceId, scan = runId).value
-            }
-            createAssets(sourceId)
         }
-
-        val status = if (result is WalkResult.Complete) ScanStatus.Complete else ScanStatus.Incomplete
-        val error =
-            (result as? WalkResult.Incomplete)?.let {
-                "${it.cause}: ${it.failedDirs.size} folder(s) unreadable"
+        val result =
+            source.walk { entry ->
+                val kind = MediaKind.fromName(entry.name)
+                if (kind == null) {
+                    tally.ignored++
+                } else {
+                    batch += entry to kind
+                    if (batch.size >= batchSize) flush()
+                }
             }
-        finish(runId, status, tally, error)
-        return ScanReport(
-            runId = runId,
-            status = status,
-            seen = tally.seen,
-            added = tally.added - tally.moved,
-            changed = tally.changed,
-            moved = tally.moved,
-            missing = tally.missing,
-            reappeared = tally.reappeared,
-            ignored = tally.ignored,
-            failedDirs = (result as? WalkResult.Incomplete)?.failedDirs.orEmpty(),
-            cause = (result as? WalkResult.Incomplete)?.cause,
-        )
+        flush()
+        return result
     }
 
-    private fun record(sourceId: Long, runId: Long, entry: SourceEntry, existing: KnownForSource?, tally: Tally) {
+    private fun report(
+        runId: Long,
+        status: ScanStatus,
+        tally: Tally,
+        failedDirs: List<String>,
+        cause: SourceError?,
+        error: String?,
+    ) = ScanReport(
+        runId = runId,
+        status = status,
+        seen = tally.seen,
+        added = tally.added - tally.moved,
+        changed = tally.changed,
+        moved = tally.moved,
+        missing = tally.missing,
+        reappeared = tally.reappeared,
+        ignored = tally.ignored,
+        failedDirs = failedDirs,
+        cause = cause,
+        error = error,
+    )
+
+    private fun record(
+        sourceId: Long,
+        runId: Long,
+        entry: SourceEntry,
+        kind: MediaKind,
+        existing: KnownForSource?,
+        tally: Tally,
+    ) {
         tally.seen++
         val modifiedAt = entry.modifiedAt.toEpochMilli()
         when {
@@ -125,7 +150,7 @@ class Scanner(
                     remote_id = entry.remoteId,
                     name = entry.name,
                     parent_path = entry.parentPath,
-                    kind = MediaKind.fromName(entry.name)!!.dbValue,
+                    kind = kind.dbValue,
                     size = entry.size,
                     modified_at = modifiedAt,
                     mime_type = entry.mimeType,
@@ -191,7 +216,7 @@ class Scanner(
         }
     }
 
-    private fun finish(runId: Long, status: ScanStatus, tally: Tally, error: String?) {
+    private fun finish(runId: Long, status: ScanStatus, tally: Tally, error: String?, cause: SourceError? = null) {
         db.scanRunQueries.finish(
             status = status.dbValue,
             finishedAt = millis(),
@@ -203,6 +228,7 @@ class Scanner(
             reappeared = tally.reappeared,
             ignored = tally.ignored,
             error = error,
+            cause = cause?.name,
             id = runId,
         )
     }
@@ -232,14 +258,23 @@ data class ScanReport(
     val reappeared: Long,
     val ignored: Long,
     val failedDirs: List<String>,
+    /** Why the walk was incomplete; null when complete or failed. */
     val cause: SourceError?,
+    val error: String?,
 )
 
 enum class ScanStatus(val dbValue: String) {
+    /** Still in progress; only ever read back from the catalog, never returned by [Scanner.scan]. */
+    Running("running"),
     Complete("complete"),
     Incomplete("incomplete"),
     Failed("failed"),
     Interrupted("interrupted"),
+    ;
+
+    companion object {
+        fun fromDb(value: String): ScanStatus = entries.first { it.dbValue == value }
+    }
 }
 
 private val MediaKind.dbValue: String

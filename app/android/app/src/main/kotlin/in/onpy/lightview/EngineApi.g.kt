@@ -200,14 +200,64 @@ class FlutterError (
   val details: Any? = null
 ) : RuntimeException()
 
+enum class AddFolderOutcome(val raw: Int) {
+  ADDED(0),
+  /** The folder was already in the library; access is re-granted and it is indexed again. */
+  ALREADY_ADDED(1),
+  CANCELLED(2),
+  /** The picker returned no persistable read grant. */
+  PERMISSION_REJECTED(3);
+
+  companion object {
+    fun ofRaw(raw: Int): AddFolderOutcome? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+enum class RemoveFolderOutcome(val raw: Int) {
+  REMOVED(0),
+  NOT_FOUND(1);
+
+  companion object {
+    fun ofRaw(raw: Int): RemoveFolderOutcome? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+enum class SetBudgetOutcome(val raw: Int) {
+  UPDATED(0),
+  INVALID_BUDGET(1);
+
+  companion object {
+    fun ofRaw(raw: Int): SetBudgetOutcome? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+enum class ScanState(val raw: Int) {
+  RUNNING(0),
+  COMPLETE(1),
+  INCOMPLETE(2),
+  FAILED(3),
+  INTERRUPTED(4);
+
+  companion object {
+    fun ofRaw(raw: Int): ScanState? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 /**
  * The latest scan of one folder.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class ScanMessage (
-  /** One of `running`, `complete`, `incomplete`, `failed`, `interrupted`. */
-  val status: String,
+  val status: ScanState,
   val startedAtMillis: Long,
   val finishedAtMillis: Long? = null,
   val seen: Long,
@@ -222,7 +272,7 @@ data class ScanMessage (
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): ScanMessage {
-      val status = pigeonVar_list[0] as String
+      val status = pigeonVar_list[0] as ScanState
       val startedAtMillis = pigeonVar_list[1] as Long
       val finishedAtMillis = pigeonVar_list[2] as Long?
       val seen = pigeonVar_list[3] as Long
@@ -296,6 +346,8 @@ data class FolderMessage (
   val pendingMetadata: Long,
   /** Files the extractor could not parse; shown by their file date. */
   val unreadableFiles: Long,
+  /** Access was revoked; picking the folder again restores it. */
+  val needsRepick: Boolean,
   val lastScan: ScanMessage? = null
 )
  {
@@ -307,8 +359,9 @@ data class FolderMessage (
       val missingFiles = pigeonVar_list[3] as Long
       val pendingMetadata = pigeonVar_list[4] as Long
       val unreadableFiles = pigeonVar_list[5] as Long
-      val lastScan = pigeonVar_list[6] as ScanMessage?
-      return FolderMessage(id, displayName, presentFiles, missingFiles, pendingMetadata, unreadableFiles, lastScan)
+      val needsRepick = pigeonVar_list[6] as Boolean
+      val lastScan = pigeonVar_list[7] as ScanMessage?
+      return FolderMessage(id, displayName, presentFiles, missingFiles, pendingMetadata, unreadableFiles, needsRepick, lastScan)
     }
   }
   fun toList(): List<Any?> {
@@ -319,6 +372,7 @@ data class FolderMessage (
       missingFiles,
       pendingMetadata,
       unreadableFiles,
+      needsRepick,
       lastScan,
     )
   }
@@ -330,7 +384,7 @@ data class FolderMessage (
       return true
     }
     val other = other as FolderMessage
-    return EngineApiPigeonUtils.deepEquals(this.id, other.id) && EngineApiPigeonUtils.deepEquals(this.displayName, other.displayName) && EngineApiPigeonUtils.deepEquals(this.presentFiles, other.presentFiles) && EngineApiPigeonUtils.deepEquals(this.missingFiles, other.missingFiles) && EngineApiPigeonUtils.deepEquals(this.pendingMetadata, other.pendingMetadata) && EngineApiPigeonUtils.deepEquals(this.unreadableFiles, other.unreadableFiles) && EngineApiPigeonUtils.deepEquals(this.lastScan, other.lastScan)
+    return EngineApiPigeonUtils.deepEquals(this.id, other.id) && EngineApiPigeonUtils.deepEquals(this.displayName, other.displayName) && EngineApiPigeonUtils.deepEquals(this.presentFiles, other.presentFiles) && EngineApiPigeonUtils.deepEquals(this.missingFiles, other.missingFiles) && EngineApiPigeonUtils.deepEquals(this.pendingMetadata, other.pendingMetadata) && EngineApiPigeonUtils.deepEquals(this.unreadableFiles, other.unreadableFiles) && EngineApiPigeonUtils.deepEquals(this.needsRepick, other.needsRepick) && EngineApiPigeonUtils.deepEquals(this.lastScan, other.lastScan)
   }
 
   override fun hashCode(): Int {
@@ -341,11 +395,12 @@ data class FolderMessage (
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.missingFiles)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.pendingMetadata)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.unreadableFiles)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.needsRepick)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.lastScan)
     return result
   }
   override fun toString(): String {
-    return "FolderMessage(id=$id, displayName=$displayName, presentFiles=$presentFiles, missingFiles=$missingFiles, pendingMetadata=$pendingMetadata, unreadableFiles=$unreadableFiles, lastScan=$lastScan)"
+    return "FolderMessage(id=$id, displayName=$displayName, presentFiles=$presentFiles, missingFiles=$missingFiles, pendingMetadata=$pendingMetadata, unreadableFiles=$unreadableFiles, needsRepick=$needsRepick, lastScan=$lastScan)"
   }
 }
 
@@ -712,36 +767,56 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
       129.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          ScanMessage.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          AddFolderOutcome.ofRaw(it.toInt())
         }
       }
       130.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          FolderMessage.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          RemoveFolderOutcome.ofRaw(it.toInt())
         }
       }
       131.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          StatusMessage.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          SetBudgetOutcome.ofRaw(it.toInt())
         }
       }
       132.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          MonthMessage.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          ScanState.ofRaw(it.toInt())
         }
       }
       133.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          FolderEntryMessage.fromList(it)
+          ScanMessage.fromList(it)
         }
       }
       134.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ItemMessage.fromList(it)
+          FolderMessage.fromList(it)
         }
       }
       135.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          StatusMessage.fromList(it)
+        }
+      }
+      136.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          MonthMessage.fromList(it)
+        }
+      }
+      137.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          FolderEntryMessage.fromList(it)
+        }
+      }
+      138.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          ItemMessage.fromList(it)
+        }
+      }
+      139.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           ItemDetailsMessage.fromList(it)
         }
@@ -751,32 +826,48 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
   }
   override fun writeValue(stream: ByteArrayOutputStream, value: Any?)   {
     when (value) {
-      is ScanMessage -> {
+      is AddFolderOutcome -> {
         stream.write(129)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is FolderMessage -> {
+      is RemoveFolderOutcome -> {
         stream.write(130)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is StatusMessage -> {
+      is SetBudgetOutcome -> {
         stream.write(131)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is MonthMessage -> {
+      is ScanState -> {
         stream.write(132)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is FolderEntryMessage -> {
+      is ScanMessage -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is ItemMessage -> {
+      is FolderMessage -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is ItemDetailsMessage -> {
+      is StatusMessage -> {
         stream.write(135)
+        writeValue(stream, value.toList())
+      }
+      is MonthMessage -> {
+        stream.write(136)
+        writeValue(stream, value.toList())
+      }
+      is FolderEntryMessage -> {
+        stream.write(137)
+        writeValue(stream, value.toList())
+      }
+      is ItemMessage -> {
+        stream.write(138)
+        writeValue(stream, value.toList())
+      }
+      is ItemDetailsMessage -> {
+        stream.write(139)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -793,11 +884,11 @@ val EngineApiPigeonMethodCodec = StandardMethodCodec(EngineApiPigeonCodec())
  * Generated interface from Pigeon that represents a handler of messages from Flutter.
  */
 interface EngineHostApi {
-  /** Opens the system folder picker; returns false if the user cancelled. */
-  suspend fun addFolder(): Boolean
-  suspend fun removeFolder(folderId: Long)
+  /** Opens the system folder picker and adds the chosen folder. */
+  suspend fun addFolder(): AddFolderOutcome
+  suspend fun removeFolder(folderId: Long): RemoveFolderOutcome
   suspend fun indexNow()
-  suspend fun setDailyBudget(bytes: Long)
+  suspend fun setDailyBudget(bytes: Long): SetBudgetOutcome
   suspend fun setWifiOnly(wifiOnly: Boolean)
   /** Months with media, newest first; [folderId] null means all folders. */
   suspend fun timelineMonths(folderId: Long?): List<MonthMessage>
@@ -840,8 +931,7 @@ interface EngineHostApi {
             val folderIdArg = args[0] as Long
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                api.removeFolder(folderIdArg)
-                listOf(null)
+                listOf(api.removeFolder(folderIdArg))
               } catch (exception: Throwable) {
                 EngineApiPigeonUtils.wrapError(exception)
               }
@@ -878,8 +968,7 @@ interface EngineHostApi {
             val bytesArg = args[0] as Long
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                api.setDailyBudget(bytesArg)
-                listOf(null)
+                listOf(api.setDailyBudget(bytesArg))
               } catch (exception: Throwable) {
                 EngineApiPigeonUtils.wrapError(exception)
               }

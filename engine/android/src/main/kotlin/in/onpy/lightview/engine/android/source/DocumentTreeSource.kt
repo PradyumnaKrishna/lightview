@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.FileInputStream
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.time.Instant
 
@@ -28,10 +29,14 @@ import java.time.Instant
  * read-only persisted grant this keeps originals untouchable even though RSAF
  * itself supports writes.
  *
- * Provider failures are classified so the scanner never mistakes them for an empty
- * folder: a null cursor (RSAF's answer for a missing folder), an error or
- * still-loading cursor, or any other exception marks that folder unreadable, while
- * a [SecurityException] means the grant is gone and ends the walk.
+ * Provider failures are classified here, once, so the scanner never mistakes them
+ * for an empty folder. Expected failures and their classes:
+ * - a lost grant ([SecurityException]) → [SourceError.PermissionRevoked], ending the walk;
+ * - rclone and network errors, which RSAF rethrows as [IllegalStateException] → [SourceError.Offline];
+ * - a null, error or still-loading cursor → the folder is unreadable ([SourceError.Unknown]);
+ * - an entry without a document ID, name, size or modified time is not reported and
+ *   its folder counts as unreadable, so it can never be marked missing.
+ * Any other exception is a bug and propagates.
  */
 class DocumentTreeSource(private val resolver: ContentResolver, private val treeUri: Uri) : MediaSource {
     private val rootDocumentId: String = DocumentsContract.getTreeDocumentId(treeUri)
@@ -44,41 +49,49 @@ class DocumentTreeSource(private val resolver: ContentResolver, private val tree
 
         while (pending.isNotEmpty()) {
             val (dirId, dirPath) = pending.removeFirst()
-            val children =
-                try {
-                    withContext(Dispatchers.IO) { listChildren(dirId) }
-                } catch (e: SecurityException) {
-                    return WalkResult.Incomplete(
-                        failedDirs + dirPath + pending.map { it.second },
-                        SourceError.PermissionRevoked,
-                    )
-                } catch (e: UnreadableFolderException) {
-                    failedDirs += dirPath
-                    cause = cause ?: SourceError.Unknown
-                    continue
-                } catch (e: RuntimeException) {
-                    // RSAF rethrows rclone and network failures as IllegalStateException.
-                    failedDirs += dirPath
-                    cause = cause ?: SourceError.Offline
-                    continue
-                }
+            val listing = withContext(Dispatchers.IO) { listChildren(dirId) }
+            if (listing is Listing.Failed && listing.error == SourceError.PermissionRevoked) {
+                return WalkResult.Incomplete(
+                    failedDirs + dirPath + pending.map { it.second },
+                    SourceError.PermissionRevoked,
+                )
+            }
+            val folder =
+                when (listing) {
+                    is Listing.Failed -> {
+                        failedDirs += dirPath
+                        cause = cause ?: listing.error
+                        continue
+                    }
 
-            for (child in children) {
+                    is Listing.Folder -> {
+                        listing
+                    }
+                }
+            if (folder.skippedEntries) {
+                failedDirs += dirPath
+                cause = cause ?: SourceError.Unknown
+            }
+            for (child in folder.children) {
                 val path = if (dirPath.isEmpty()) child.name else "$dirPath/${child.name}"
-                if (child.isDirectory) {
-                    pending += child.documentId to path
-                } else {
-                    visit(
-                        SourceEntry(
-                            locator = child.documentId,
-                            remoteId = null,
-                            name = child.name,
-                            parentPath = dirPath,
-                            size = child.size,
-                            modifiedAt = Instant.ofEpochMilli(child.lastModified),
-                            mimeType = child.mimeType,
-                        ),
-                    )
+                when (child) {
+                    is Child.Directory -> {
+                        pending += child.documentId to path
+                    }
+
+                    is Child.File -> {
+                        visit(
+                            SourceEntry(
+                                locator = child.documentId,
+                                remoteId = null,
+                                name = child.name,
+                                parentPath = dirPath,
+                                size = child.size,
+                                modifiedAt = Instant.ofEpochMilli(child.lastModified),
+                                mimeType = child.mimeType,
+                            ),
+                        )
+                    }
                 }
             }
         }
@@ -101,59 +114,88 @@ class DocumentTreeSource(private val resolver: ContentResolver, private val tree
                 throw SourceException(SourceError.NotFound, "No such document: $locator", e)
             } catch (e: SecurityException) {
                 throw SourceException(SourceError.PermissionRevoked, "No access to $locator", e)
-            } catch (e: RuntimeException) {
-                throw SourceException(SourceError.Offline, "Cannot open $locator", e)
+            } catch (e: IllegalStateException) {
+                throw SourceException(SourceError.Offline, "Cannot open $locator: ${e.message}", e)
             } ?: throw SourceException(SourceError.NotFound, "Provider returned no file for $locator")
-        return DescriptorFile(descriptor)
+        return DescriptorFile(descriptor, locator)
     }
 
-    private fun listChildren(documentId: String): List<Child> {
+    private sealed interface Listing {
+        /** [skippedEntries]: some entries lacked required columns and were left out. */
+        class Folder(val children: List<Child>, val skippedEntries: Boolean) : Listing
+
+        class Failed(val error: SourceError) : Listing
+    }
+
+    private fun listChildren(documentId: String): Listing {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
-        val cursor = resolver.query(uri, PROJECTION, null, null, null) ?: throw UnreadableFolderException()
+        val cursor =
+            try {
+                resolver.query(uri, PROJECTION, null, null, null)
+            } catch (_: SecurityException) {
+                return Listing.Failed(SourceError.PermissionRevoked)
+            } catch (_: IllegalStateException) {
+                return Listing.Failed(SourceError.Offline)
+            } ?: return Listing.Failed(SourceError.Unknown)
         return cursor.use {
             val extras = it.extras
             if (extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
                 extras.getString(DocumentsContract.EXTRA_ERROR) != null
             ) {
-                throw UnreadableFolderException()
+                return Listing.Failed(SourceError.Unknown)
             }
-            buildList(it.count) {
-                while (it.moveToNext()) add(it.toChild())
+            val children = ArrayList<Child>(it.count)
+            var skipped = false
+            while (it.moveToNext()) {
+                val child = it.toChild()
+                if (child == null) skipped = true else children += child
             }
+            Listing.Folder(children, skipped)
         }
     }
 
-    private fun Cursor.toChild() =
-        Child(
-            documentId = getString(0),
-            name = getString(1),
-            mimeType = getString(2),
-            size = if (isNull(3)) 0 else getLong(3),
-            lastModified = if (isNull(4)) 0 else getLong(4),
-        )
-
-    private class Child(
-        val documentId: String,
-        val name: String,
-        val mimeType: String?,
-        val size: Long,
-        val lastModified: Long,
-    ) {
-        val isDirectory get() = mimeType == Document.MIME_TYPE_DIR
+    /** Null when the provider left out a column the catalog needs. */
+    private fun Cursor.toChild(): Child? {
+        val documentId = getString(0) ?: return null
+        val name = getString(1)?.takeIf { it.isNotEmpty() } ?: return null
+        val mimeType = getString(2)
+        if (mimeType == Document.MIME_TYPE_DIR) return Child.Directory(documentId, name)
+        if (isNull(3) || isNull(4)) return null
+        return Child.File(documentId, name, mimeType, size = getLong(3), lastModified = getLong(4))
     }
 
-    private class UnreadableFolderException : Exception()
+    private sealed interface Child {
+        val documentId: String
+        val name: String
+
+        class Directory(override val documentId: String, override val name: String) : Child
+
+        class File(
+            override val documentId: String,
+            override val name: String,
+            val mimeType: String?,
+            val size: Long,
+            val lastModified: Long,
+        ) : Child
+    }
 
     /**
      * Positional reads through `pread`, which RSAF's proxy file descriptors support,
      * so reading the end of a file does not stream everything before it.
      */
-    private class DescriptorFile(private val descriptor: ParcelFileDescriptor) : SourceFile {
+    private class DescriptorFile(private val descriptor: ParcelFileDescriptor, private val locator: String) :
+        SourceFile {
         private val channel = FileInputStream(descriptor.fileDescriptor).channel
 
         override val size: Long = descriptor.statSize.takeIf { it >= 0 } ?: channel.size()
 
-        override fun read(position: Long, dst: ByteBuffer): Int = channel.read(dst, position)
+        override fun read(position: Long, dst: ByteBuffer): Int =
+            try {
+                channel.read(dst, position)
+            } catch (e: IOException) {
+                // RSAF reports rclone read failures (network, undecryptable block) as EIO.
+                throw SourceException(SourceError.ReadFailed, "Reading $locator failed: ${e.message}", e)
+            }
 
         override fun close() {
             channel.close()

@@ -1,30 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.io
 
+import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 
 /**
- * Sequential view of a [SourceFile] for parsers that expect an [InputStream].
- *
- * [skip] moves the position without reading, so a parser that skips over image or
- * video data (as metadata-extractor does with JPEG scans and MP4 `mdat` boxes)
- * only causes the bytes it actually inspects to be fetched. Reads stop at
- * [limit], which bounds what one malformed or unusual file can cost.
- *
- * Parsers often swallow I/O errors and return partial results, so the first
- * failure is kept in [failure]; callers must check it before trusting the output.
+ * [skip] moves without reading, so a parser skipping image or video data fetches only the bytes it inspects.
+ * Parsers often swallow I/O errors, so check [sourceFailure] before trusting their output.
  */
-class SourceInputStream(private val file: SourceFile, private val limit: Long = file.size) : InputStream() {
+class SourceInputStream(private val file: SourceFile, private val allowance: ReadAllowance) : InputStream() {
     private var position = 0L
 
-    /** The first read error, if any. A non-null value means the parse saw truncated data. */
-    var failure: IOException? = null
+    var sourceFailure: SourceException? = null
         private set
-
-    private val end get() = minOf(limit, file.size)
 
     override fun read(): Int {
         val one = ByteArray(1)
@@ -33,16 +24,15 @@ class SourceInputStream(private val file: SourceFile, private val limit: Long = 
 
     override fun read(b: ByteArray, off: Int, len: Int): Int {
         if (len == 0) return 0
-        if (position >= end) return -1
+        if (position >= file.size) return -1
+        val wanted = minOf(len.toLong(), file.size - position).toInt()
+        allowance.take(wanted)
         val n =
             try {
-                file.read(position, ByteBuffer.wrap(b, off, minOf(len.toLong(), end - position).toInt()))
-            } catch (e: IOException) {
-                failure = failure ?: e
-                throw e
-            } catch (e: Exception) {
-                // Source failures (SourceException and runtime errors) surface as I/O failures.
-                throw IOException(e.message, e).also { failure = failure ?: it }
+                file.read(position, ByteBuffer.wrap(b, off, wanted))
+            } catch (e: SourceException) {
+                sourceFailure = sourceFailure ?: e
+                throw IOException(e.message, e)
             }
         if (n > 0) position += n
         return n
@@ -50,10 +40,29 @@ class SourceInputStream(private val file: SourceFile, private val limit: Long = 
 
     override fun skip(n: Long): Long {
         if (n <= 0) return 0
-        val skipped = minOf(n, end - position).coerceAtLeast(0)
+        val skipped = minOf(n, file.size - position).coerceAtLeast(0)
         position += skipped
         return skipped
     }
 
     override fun available(): Int = 0
 }
+
+/** Bounds what an unusual file (a JPEG with megabytes of embedded XMP) costs a parse, across all its streams. */
+class ReadAllowance(val maxBytes: Long) {
+    var used = 0L
+        private set
+
+    var exhausted = false
+        private set
+
+    fun take(bytes: Int) {
+        if (used + bytes > maxBytes) {
+            exhausted = true
+            throw ReadAllowanceSpent(maxBytes)
+        }
+        used += bytes
+    }
+}
+
+class ReadAllowanceSpent(maxBytes: Long) : IOException("Needs more than $maxBytes bytes of headers")

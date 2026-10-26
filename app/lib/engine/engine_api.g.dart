@@ -88,6 +88,23 @@ int _deepHash(Object? value) {
   return value.hashCode;
 }
 
+enum AddFolderOutcome {
+  added,
+
+  /// The folder was already in the library; access is re-granted and it is indexed again.
+  alreadyAdded,
+  cancelled,
+
+  /// The picker returned no persistable read grant.
+  permissionRejected,
+}
+
+enum RemoveFolderOutcome { removed, notFound }
+
+enum SetBudgetOutcome { updated, invalidBudget }
+
+enum ScanState { running, complete, incomplete, failed, interrupted }
+
 /// The latest scan of one folder.
 class ScanMessage {
   ScanMessage({
@@ -104,8 +121,7 @@ class ScanMessage {
     this.error,
   });
 
-  /// One of `running`, `complete`, `incomplete`, `failed`, `interrupted`.
-  String status;
+  ScanState status;
 
   int startedAtMillis;
 
@@ -150,7 +166,7 @@ class ScanMessage {
   static ScanMessage decode(Object result) {
     result as List<Object?>;
     return ScanMessage(
-      status: result[0]! as String,
+      status: result[0]! as ScanState,
       startedAtMillis: result[1]! as int,
       finishedAtMillis: result[2] as int?,
       seen: result[3]! as int,
@@ -205,6 +221,7 @@ class FolderMessage {
     required this.missingFiles,
     required this.pendingMetadata,
     required this.unreadableFiles,
+    required this.needsRepick,
     this.lastScan,
   });
 
@@ -222,10 +239,22 @@ class FolderMessage {
   /// Files the extractor could not parse; shown by their file date.
   int unreadableFiles;
 
+  /// Access was revoked; picking the folder again restores it.
+  bool needsRepick;
+
   ScanMessage? lastScan;
 
   List<Object?> _toList() {
-    return <Object?>[id, displayName, presentFiles, missingFiles, pendingMetadata, unreadableFiles, lastScan];
+    return <Object?>[
+      id,
+      displayName,
+      presentFiles,
+      missingFiles,
+      pendingMetadata,
+      unreadableFiles,
+      needsRepick,
+      lastScan,
+    ];
   }
 
   Object encode() {
@@ -241,7 +270,8 @@ class FolderMessage {
       missingFiles: result[3]! as int,
       pendingMetadata: result[4]! as int,
       unreadableFiles: result[5]! as int,
-      lastScan: result[6] as ScanMessage?,
+      needsRepick: result[6]! as bool,
+      lastScan: result[7] as ScanMessage?,
     );
   }
 
@@ -260,6 +290,7 @@ class FolderMessage {
         _deepEquals(missingFiles, other.missingFiles) &&
         _deepEquals(pendingMetadata, other.pendingMetadata) &&
         _deepEquals(unreadableFiles, other.unreadableFiles) &&
+        _deepEquals(needsRepick, other.needsRepick) &&
         _deepEquals(lastScan, other.lastScan);
   }
 
@@ -269,7 +300,7 @@ class FolderMessage {
 
   @override
   String toString() {
-    return 'FolderMessage(id: $id, displayName: $displayName, presentFiles: $presentFiles, missingFiles: $missingFiles, pendingMetadata: $pendingMetadata, unreadableFiles: $unreadableFiles, lastScan: $lastScan)';
+    return 'FolderMessage(id: $id, displayName: $displayName, presentFiles: $presentFiles, missingFiles: $missingFiles, pendingMetadata: $pendingMetadata, unreadableFiles: $unreadableFiles, needsRepick: $needsRepick, lastScan: $lastScan)';
   }
 }
 
@@ -711,26 +742,38 @@ class _PigeonCodec extends StandardMessageCodec {
     if (value is int) {
       buffer.putUint8(4);
       buffer.putInt64(value);
-    } else if (value is ScanMessage) {
+    } else if (value is AddFolderOutcome) {
       buffer.putUint8(129);
-      writeValue(buffer, value.encode());
-    } else if (value is FolderMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is RemoveFolderOutcome) {
       buffer.putUint8(130);
-      writeValue(buffer, value.encode());
-    } else if (value is StatusMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is SetBudgetOutcome) {
       buffer.putUint8(131);
-      writeValue(buffer, value.encode());
-    } else if (value is MonthMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is ScanState) {
       buffer.putUint8(132);
-      writeValue(buffer, value.encode());
-    } else if (value is FolderEntryMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is ScanMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is ItemMessage) {
+    } else if (value is FolderMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is ItemDetailsMessage) {
+    } else if (value is StatusMessage) {
       buffer.putUint8(135);
+      writeValue(buffer, value.encode());
+    } else if (value is MonthMessage) {
+      buffer.putUint8(136);
+      writeValue(buffer, value.encode());
+    } else if (value is FolderEntryMessage) {
+      buffer.putUint8(137);
+      writeValue(buffer, value.encode());
+    } else if (value is ItemMessage) {
+      buffer.putUint8(138);
+      writeValue(buffer, value.encode());
+    } else if (value is ItemDetailsMessage) {
+      buffer.putUint8(139);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -741,18 +784,30 @@ class _PigeonCodec extends StandardMessageCodec {
   Object? readValueOfType(int type, ReadBuffer buffer) {
     switch (type) {
       case 129:
-        return ScanMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : AddFolderOutcome.values[value];
       case 130:
-        return FolderMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : RemoveFolderOutcome.values[value];
       case 131:
-        return StatusMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : SetBudgetOutcome.values[value];
       case 132:
-        return MonthMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ScanState.values[value];
       case 133:
-        return FolderEntryMessage.decode(readValue(buffer)!);
+        return ScanMessage.decode(readValue(buffer)!);
       case 134:
-        return ItemMessage.decode(readValue(buffer)!);
+        return FolderMessage.decode(readValue(buffer)!);
       case 135:
+        return StatusMessage.decode(readValue(buffer)!);
+      case 136:
+        return MonthMessage.decode(readValue(buffer)!);
+      case 137:
+        return FolderEntryMessage.decode(readValue(buffer)!);
+      case 138:
+        return ItemMessage.decode(readValue(buffer)!);
+      case 139:
         return ItemDetailsMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -776,8 +831,8 @@ class EngineHostApi {
 
   final String pigeonVar_messageChannelSuffix;
 
-  /// Opens the system folder picker; returns false if the user cancelled.
-  Future<bool> addFolder() async {
+  /// Opens the system folder picker and adds the chosen folder.
+  Future<AddFolderOutcome> addFolder() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.addFolder$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -792,10 +847,10 @@ class EngineHostApi {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as bool;
+    return pigeonVar_replyValue! as AddFolderOutcome;
   }
 
-  Future<void> removeFolder(int folderId) async {
+  Future<RemoveFolderOutcome> removeFolder(int folderId) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.lightview.EngineHostApi.removeFolder$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -806,7 +861,12 @@ class EngineHostApi {
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[folderId]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
-    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as RemoveFolderOutcome;
   }
 
   Future<void> indexNow() async {
@@ -822,7 +882,7 @@ class EngineHostApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  Future<void> setDailyBudget(int bytes) async {
+  Future<SetBudgetOutcome> setDailyBudget(int bytes) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.lightview.EngineHostApi.setDailyBudget$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -833,7 +893,12 @@ class EngineHostApi {
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[bytes]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
-    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as SetBudgetOutcome;
   }
 
   Future<void> setWifiOnly(bool wifiOnly) async {

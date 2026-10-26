@@ -48,8 +48,25 @@ sealed interface WalkResult {
     data class Incomplete(val failedDirs: List<String>, val cause: SourceError) : WalkResult
 }
 
-/** Failure classes a source reports distinctly, so the app can react to each. */
-enum class SourceError { Offline, AuthExpired, PermissionRevoked, NotFound, Unknown }
+/**
+ * Failure classes a source reports distinctly, so the app can react to each.
+ *
+ * @property perFile true when the failure concerns one file and the rest of the
+ *   source is still usable; false when it affects the whole source.
+ */
+enum class SourceError(val perFile: Boolean) {
+    Offline(perFile = false),
+    AuthExpired(perFile = false),
+    PermissionRevoked(perFile = false),
+    Unknown(perFile = false),
+
+    NotFound(perFile = true),
+
+    Changed(perFile = true),
+
+    /** Reading this file failed while the source otherwise works, e.g. a crypt block that will not decrypt. */
+    ReadFailed(perFile = true),
+}
 
 class SourceException(val error: SourceError, message: String, cause: Throwable? = null) : Exception(message, cause)
 

@@ -1,0 +1,11 @@
+-- Schema 2 → 3: a folder can be in the library only once.
+-- Earlier duplicates are merged into the oldest copy; the newer copies' catalog rows
+-- are dropped (their files are the same and are relisted by the next scan).
+DELETE FROM asset WHERE source_object_id IN (
+    SELECT id FROM source_object WHERE source_id NOT IN (SELECT min(id) FROM library_source GROUP BY kind, root)
+);
+DELETE FROM source_object WHERE source_id NOT IN (SELECT min(id) FROM library_source GROUP BY kind, root);
+DELETE FROM scan_run WHERE source_id NOT IN (SELECT min(id) FROM library_source GROUP BY kind, root);
+DELETE FROM library_source WHERE id NOT IN (SELECT min(id) FROM library_source GROUP BY kind, root);
+
+CREATE UNIQUE INDEX library_source_root ON library_source(kind, root);

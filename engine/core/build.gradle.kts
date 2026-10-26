@@ -15,6 +15,11 @@ sqldelight {
         create("CatalogDatabase") {
             packageName.set("in.onpy.lightview.engine.catalog.db")
             srcDirs("src/main/sqldelight")
+            // Snapshots of every released schema; `verifyMigrations` checks that migrating
+            // each one yields exactly the current schema. Generate the next snapshot with
+            // `generateMainCatalogDatabaseSchema` whenever the version changes.
+            schemaOutputDirectory.set(file("src/main/sqldelight/databases"))
+            verifyMigrations.set(true)
             // Android 11 (API 30) ships SQLite 3.28; stay within 3.24 features.
             dialect(libs.sqldelight.dialect.sqlite324)
         }

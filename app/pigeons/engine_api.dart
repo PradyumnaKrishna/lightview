@@ -12,6 +12,23 @@ import 'package:pigeon/pigeon.dart';
     copyrightHeader: 'pigeons/copyright.txt',
   ),
 )
+enum AddFolderOutcome {
+  added,
+
+  /// The folder was already in the library; access is re-granted and it is indexed again.
+  alreadyAdded,
+  cancelled,
+
+  /// The picker returned no persistable read grant.
+  permissionRejected,
+}
+
+enum RemoveFolderOutcome { removed, notFound }
+
+enum SetBudgetOutcome { updated, invalidBudget }
+
+enum ScanState { running, complete, incomplete, failed, interrupted }
+
 /// The latest scan of one folder.
 class ScanMessage {
   ScanMessage({
@@ -28,8 +45,7 @@ class ScanMessage {
     required this.error,
   });
 
-  /// One of `running`, `complete`, `incomplete`, `failed`, `interrupted`.
-  String status;
+  ScanState status;
   int startedAtMillis;
   int? finishedAtMillis;
   int seen;
@@ -51,6 +67,7 @@ class FolderMessage {
     required this.missingFiles,
     required this.pendingMetadata,
     required this.unreadableFiles,
+    required this.needsRepick,
     required this.lastScan,
   });
 
@@ -64,6 +81,9 @@ class FolderMessage {
 
   /// Files the extractor could not parse; shown by their file date.
   int unreadableFiles;
+
+  /// Access was revoked; picking the folder again restores it.
+  bool needsRepick;
   ScanMessage? lastScan;
 }
 
@@ -189,18 +209,18 @@ class ItemDetailsMessage {
 /// Commands the UI sends to the engine.
 @HostApi()
 abstract class EngineHostApi {
-  /// Opens the system folder picker; returns false if the user cancelled.
+  /// Opens the system folder picker and adds the chosen folder.
   @async
-  bool addFolder();
+  AddFolderOutcome addFolder();
 
   @async
-  void removeFolder(int folderId);
+  RemoveFolderOutcome removeFolder(int folderId);
 
   @async
   void indexNow();
 
   @async
-  void setDailyBudget(int bytes);
+  SetBudgetOutcome setDailyBudget(int bytes);
 
   @async
   void setWifiOnly(bool wifiOnly);

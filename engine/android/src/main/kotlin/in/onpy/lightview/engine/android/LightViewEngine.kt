@@ -6,40 +6,27 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
-import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import androidx.work.WorkQuery
-import app.cash.sqldelight.coroutines.asFlow
-import app.cash.sqldelight.coroutines.mapToList
-import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.android.source.DocumentTreeSource
 import `in`.onpy.lightview.engine.android.work.IndexWork
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.catalog.openCatalog
-import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
-import `in`.onpy.lightview.engine.metadata.MediaRules
 import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.ProcessReport
 import `in`.onpy.lightview.engine.metadata.StopReason
-import `in`.onpy.lightview.engine.metadata.TagReader
 import `in`.onpy.lightview.engine.scan.ScanReport
 import `in`.onpy.lightview.engine.scan.Scanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
-import `in`.onpy.lightview.engine.catalog.db.FolderStatus as FolderStatusRow
 
 /**
  * The library engine as seen by the app: folders, indexing, status and [timeline].
@@ -49,8 +36,8 @@ import `in`.onpy.lightview.engine.catalog.db.FolderStatus as FolderStatusRow
  * at once.
  *
  * @example
- *   val engine = LightViewEngine.get(context)
- *   engine.addFolder(treeUriFromPicker)   // persists read-only access, starts indexing
+ *   val engine = LightViewEngine.get(context)   // off the main thread: opens databases
+ *   engine.addFolder(treeUriFromPicker)          // persists read-only access, starts indexing
  *   engine.status().collect { render(it) }
  */
 class LightViewEngine internal constructor(
@@ -60,9 +47,11 @@ class LightViewEngine internal constructor(
     private val settingsStore: SettingsStore,
     private val workManager: WorkManager,
     private val grants: UriGrants = ResolverUriGrants(resolver),
-    private val clock: Clock = Clock.systemDefaultZone(),
+    /** Timestamps only; calendar days follow the device's zone at the time of use. */
+    private val clock: Clock = Clock.systemUTC(),
 ) {
     private val indexLock = Mutex()
+    private val statusFeed = StatusFeed(database, settingsStore, workManager)
 
     /** Read-only views of the catalog for browsing. */
     val timeline = Timeline(database)
@@ -71,43 +60,53 @@ class LightViewEngine internal constructor(
      * Adds a folder chosen with `ACTION_OPEN_DOCUMENT_TREE` and starts indexing it.
      *
      * Only read access is persisted, even though the picker also grants write.
-     *
-     * @return the new library source ID.
-     * @throws SecurityException when the URI carries no persistable grant.
+     * Picking a folder already in the library re-persists its grant and indexes it
+     * again; this is how access is restored after it was revoked.
      */
-    suspend fun addFolder(treeUri: Uri): Long {
-        grants.persistRead(treeUri)
-        val id =
+    suspend fun addFolder(treeUri: Uri): AddFolderResult {
+        try {
+            grants.persistRead(treeUri)
+        } catch (_: SecurityException) {
+            return AddFolderResult.GrantRejected
+        }
+        val result =
             withContext(Dispatchers.IO) {
-                val name = displayNameOf(treeUri)
-                database.transactionWithResult {
-                    database.librarySourceQueries.insert(SOURCE_KIND_SAF, treeUri.toString(), name, clock.millis())
-                    database.librarySourceQueries.lastInsertedId().executeAsOne()
+                val root = treeUri.toString()
+                database.transactionWithResult<AddFolderResult> {
+                    database.librarySourceQueries.byRoot(SOURCE_KIND_SAF, root).executeAsOneOrNull()?.let {
+                        return@transactionWithResult AddFolderResult.AlreadyAdded(it)
+                    }
+                    database.librarySourceQueries.insert(SOURCE_KIND_SAF, root, displayNameOf(treeUri), clock.millis())
+                    AddFolderResult.Added(database.librarySourceQueries.lastInsertedId().executeAsOne())
                 }
             }
-        indexNow()
-        return id
+        if (result !is AddFolderResult.GrantRejected) indexNow()
+        return result
     }
 
-    /** Removes a folder, its catalog entries and its persisted grant. */
-    suspend fun removeFolder(sourceId: Long) {
-        indexLock.withLock {
-            val root =
-                withContext(Dispatchers.IO) {
-                    database.transactionWithResult {
-                        val root =
-                            database.librarySourceQueries
-                                .all()
-                                .executeAsList()
-                                .firstOrNull { it.id == sourceId }
-                                ?.root
+    /**
+     * Removes a folder, its catalog entries and its persisted grant. Does not wait for
+     * a running index pass, which skips folders removed while it runs.
+     */
+    suspend fun removeFolder(sourceId: Long): RemoveFolderResult {
+        val root =
+            withContext(Dispatchers.IO) {
+                database.transactionWithResult<String?> {
+                    val root =
+                        database.librarySourceQueries
+                            .byId(sourceId)
+                            .executeAsOneOrNull()
+                            ?.root
+                    if (root != null) {
                         database.librarySourceQueries.deleteAssetsOf(sourceId)
                         database.librarySourceQueries.delete(sourceId)
-                        root
                     }
+                    root
                 }
-            root?.let { grants.release(Uri.parse(it)) }
-        }
+            } ?: return RemoveFolderResult.NotFound
+        // Folder roots are unique, so no other folder relies on this grant.
+        grants.release(Uri.parse(root))
+        return RemoveFolderResult.Removed
     }
 
     /** Starts an index pass now unless one is already queued or running. */
@@ -120,52 +119,21 @@ class LightViewEngine internal constructor(
     suspend fun ensureScheduled() =
         IndexWork.scheduleDaily(workManager, settingsStore.current(), ExistingPeriodicWorkPolicy.KEEP)
 
-    /** Changes settings and reschedules the daily pass so new constraints apply. */
-    suspend fun updateSettings(transform: (EngineSettings) -> EngineSettings): EngineSettings {
-        val updated = settingsStore.update(transform)
-        IndexWork.scheduleDaily(workManager, updated, ExistingPeriodicWorkPolicy.UPDATE)
-        return updated
+    /** Sets the daily download budget and reschedules the daily pass. */
+    suspend fun setDailyBudget(bytes: Long): SetBudgetResult {
+        if (bytes <= 0) return SetBudgetResult.InvalidBudget
+        reschedule(settingsStore.update { it.copy(dailyBudgetBytes = bytes) })
+        return SetBudgetResult.Updated
     }
 
+    /** Restricts daily and on-demand indexing to unmetered networks, or lifts it. */
+    suspend fun setWifiOnly(wifiOnly: Boolean) = reschedule(settingsStore.update { it.copy(wifiOnly = wifiOnly) })
+
+    private fun reschedule(settings: EngineSettings) =
+        IndexWork.scheduleDaily(workManager, settings, ExistingPeriodicWorkPolicy.UPDATE)
+
     /** Live status. Emits on catalog changes (including each committed scan batch), settings and work state. */
-    fun status(): Flow<EngineStatus> =
-        combine(
-            database.librarySourceQueries
-                .folderStatus()
-                .asFlow()
-                .mapToList(Dispatchers.IO),
-            database.downloadUsageQueries
-                .recent()
-                .asFlow()
-                .mapToList(Dispatchers.IO),
-            database.assetMetadataQueries
-                .progress(TagReader.EXTRACTOR_VERSION, MediaRules.RULES_VERSION)
-                .asFlow()
-                .mapToList(Dispatchers.IO),
-            settingsStore.settings,
-            workManager.getWorkInfosFlow(
-                WorkQuery.fromUniqueWorkNames(IndexWork.DAILY, IndexWork.NOW, IndexWork.CONTINUE),
-            ),
-        ) { folders, usage, progress, settings, work ->
-            val today = LocalDate.now(clock).toString()
-            val progressBySource = progress.associateBy { it.source_id }
-            EngineStatus(
-                folders =
-                    folders.map { row ->
-                        val p = progressBySource[row.id]
-                        row.toFolderStatus(pending = p?.pending ?: 0, unreadable = p?.unreadable ?: 0)
-                    },
-                indexing = work.any { it.state == WorkInfo.State.RUNNING },
-                nextDailyRunAt =
-                    work
-                        .firstOrNull { it.periodicityInfo != null }
-                        ?.nextScheduleTimeMillis
-                        ?.takeIf { it != Long.MAX_VALUE }
-                        ?.let(Instant::ofEpochMilli),
-                settings = settings,
-                downloadedTodayBytes = usage.firstOrNull { it.day == today }?.bytes ?: 0,
-            )
-        }
+    fun status(): Flow<EngineStatus> = statusFeed.flow()
 
     /**
      * One index pass, called by the index worker: scans every library folder, then
@@ -181,20 +149,27 @@ class LightViewEngine internal constructor(
     suspend fun indexAll(deadline: Instant = Instant.MAX): IndexResult =
         indexLock.withLock {
             withContext(Dispatchers.IO) {
-                val sources = database.librarySourceQueries.all().executeAsList()
                 val scanner = Scanner(database, clock)
-                val scans = sources.map { scanner.scan(it.id, DocumentTreeSource(resolver, Uri.parse(it.root))) }
+                val scans =
+                    database.librarySourceQueries.all().executeAsList().mapNotNull { source ->
+                        if (!stillPresent(source.id)) return@mapNotNull null
+                        scanner.scan(source.id, DocumentTreeSource(resolver, Uri.parse(source.root)))
+                    }
 
-                val budget = DownloadBudget(database, settingsStore.current().dailyBudgetBytes, clock)
+                val budget =
+                    DownloadBudget(database, settingsStore.current().dailyBudgetBytes, Clock.systemDefaultZone())
                 val processor = MetadataProcessor(database, kept, clock, ZoneId.systemDefault())
                 val metadata =
-                    sources.map { source ->
+                    database.librarySourceQueries.all().executeAsList().map { source ->
                         val reading = MeteredMediaSource(DocumentTreeSource(resolver, Uri.parse(source.root)), budget)
                         processor.process(source.id, reading, budget) { clock.instant() < deadline }
                     }
                 IndexResult(scans, metadata)
             }
         }
+
+    /** A folder may be removed while a pass runs; [removeFolder] does not wait for it. */
+    private fun stillPresent(sourceId: Long) = database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() != null
 
     private fun displayNameOf(treeUri: Uri): String {
         val documentId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -205,79 +180,22 @@ class LightViewEngine internal constructor(
             ?: documentId
     }
 
-    private fun FolderStatusRow.toFolderStatus(pending: Long, unreadable: Long) =
-        FolderStatus(
-            id = id,
-            displayName = display_name,
-            presentFiles = present,
-            missingFiles = missing_now,
-            pendingMetadata = pending,
-            unreadableFiles = unreadable,
-            lastScan =
-                status?.let {
-                    ScanSummary(
-                        status = it,
-                        startedAt = Instant.ofEpochMilli(started_at!!),
-                        finishedAt = finished_at?.let(Instant::ofEpochMilli),
-                        seen = seen ?: 0,
-                        added = added ?: 0,
-                        changed = changed ?: 0,
-                        moved = moved ?: 0,
-                        missing = missing ?: 0,
-                        reappeared = reappeared ?: 0,
-                        ignored = ignored ?: 0,
-                        error = error,
-                    )
-                },
-        )
-
     companion object {
         private const val SOURCE_KIND_SAF = "saf"
-        private const val CATALOG_FILE = "catalog.db"
-        private const val KEPT_FILE = "kept.db"
 
         @Volatile private var instance: LightViewEngine? = null
 
-        /** The process-wide engine, created on first use. */
+        /** The process-wide engine, created on first use. Opens databases: call off the main thread. */
         fun get(context: Context): LightViewEngine =
             instance ?: synchronized(this) {
                 instance ?: create(context.applicationContext).also { instance = it }
             }
 
         private fun create(context: Context): LightViewEngine {
-            val driver =
-                AndroidSqliteDriver(
-                    schema = CatalogDatabase.Schema,
-                    context = context,
-                    name = CATALOG_FILE,
-                    callback =
-                        object : AndroidSqliteDriver.Callback(CatalogDatabase.Schema) {
-                            override fun onConfigure(db: SupportSQLiteDatabase) {
-                                db.setForeignKeyConstraintsEnabled(true)
-                                db.enableWriteAheadLogging()
-                            }
-                        },
-                    // The catalog holds decrypted file names; keep it out of device backups.
-                    useNoBackupDirectory = true,
-                )
-            // Kept stores hold decrypted header bytes and must survive catalog rebuilds
-            // and cache clearing, so they live beside the catalog, not in the cache.
-            val keptDriver =
-                AndroidSqliteDriver(
-                    schema = KeptDatabase.Schema,
-                    context = context,
-                    name = KEPT_FILE,
-                    callback =
-                        object : AndroidSqliteDriver.Callback(KeptDatabase.Schema) {
-                            override fun onConfigure(db: SupportSQLiteDatabase) {
-                                db.enableWriteAheadLogging()
-                            }
-                        },
-                    useNoBackupDirectory = true,
-                )
+            val (catalog, kept) = EngineDatabases.open(context)
             return LightViewEngine(
-                database = openCatalog(driver),
-                kept = openKept(keptDriver),
+                database = catalog,
+                kept = kept,
                 resolver = context.contentResolver,
                 settingsStore = SettingsStore(context),
                 workManager = WorkManager.getInstance(context),
@@ -307,3 +225,24 @@ private class ResolverUriGrants(private val resolver: ContentResolver) : UriGran
 data class IndexResult(val scans: List<ScanReport>, val metadata: List<ProcessReport>) {
     val moreWork: Boolean get() = metadata.any { it.stop == StopReason.TimeUp }
 }
+
+/** Outcome of [LightViewEngine.addFolder]. */
+sealed interface AddFolderResult {
+    data class Added(val sourceId: Long) : AddFolderResult
+
+    /** The folder was already in the library; nothing changed. */
+    data class AlreadyAdded(val sourceId: Long) : AddFolderResult
+
+    /** The picker's URI carried no persistable read grant. */
+    data object GrantRejected : AddFolderResult
+}
+
+/** Outcome of [LightViewEngine.removeFolder]. */
+sealed interface RemoveFolderResult {
+    data object Removed : RemoveFolderResult
+
+    data object NotFound : RemoveFolderResult
+}
+
+/** Outcome of [LightViewEngine.setDailyBudget]. */
+enum class SetBudgetResult { Updated, InvalidBudget }

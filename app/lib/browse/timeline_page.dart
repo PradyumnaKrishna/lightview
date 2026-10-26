@@ -29,6 +29,7 @@ class _TimelinePageState extends State<TimelinePage> {
   Object? _error;
   final _items = <String, List<ItemMessage>>{};
   final _loading = <String>{};
+  final _reloadAfterLoad = <String>{};
   StreamSubscription<void>? _changes;
 
   /// Month top offsets and the content width they were computed for.
@@ -109,9 +110,15 @@ class _TimelinePageState extends State<TimelinePage> {
     }
   }
 
+  /// Loads one month's items. A forced reload requested while that month is
+  /// already loading runs again afterwards, so a catalog change is never missed.
   Future<void> _load(MonthMessage month, {bool force = false}) async {
     final key = _key(month);
-    if (_loading.contains(key) || (!force && _items.containsKey(key))) return;
+    if (_loading.contains(key)) {
+      if (force) _reloadAfterLoad.add(key);
+      return;
+    }
+    if (!force && _items.containsKey(key)) return;
     _loading.add(key);
     try {
       final items = await widget.api.timelineMonth(month.year, month.month, null);
@@ -119,6 +126,7 @@ class _TimelinePageState extends State<TimelinePage> {
     } finally {
       _loading.remove(key);
     }
+    if (_reloadAfterLoad.remove(key) && mounted) await _load(month, force: true);
   }
 
   @override

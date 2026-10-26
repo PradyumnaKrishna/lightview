@@ -12,6 +12,7 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
+import `in`.onpy.lightview.engine.scan.ScanStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,18 +72,35 @@ class LightViewEngineTest {
                     .single()
             assertEquals(2, folder.presentFiles)
             assertEquals(0, folder.missingFiles)
-            assertEquals("incomplete", folder.lastScan?.status)
+            assertEquals(ScanStatus.Incomplete, folder.lastScan?.status)
         }
 
     @Test
     fun removingAFolderReleasesItsGrant() =
         runTest {
-            val id = engine.addFolder(FakeDocumentsProvider.treeUri)
+            val id = (engine.addFolder(FakeDocumentsProvider.treeUri) as AddFolderResult.Added).sourceId
 
             engine.removeFolder(id)
 
             assertEquals(listOf(FakeDocumentsProvider.treeUri), grants.released)
             assertEquals(emptyList(), engine.status().first().folders)
+        }
+
+    @Test
+    fun addingAFolderTwiceKeepsOneCopy() =
+        runTest {
+            val first = engine.addFolder(FakeDocumentsProvider.treeUri) as AddFolderResult.Added
+
+            val second = engine.addFolder(FakeDocumentsProvider.treeUri)
+
+            assertEquals(AddFolderResult.AlreadyAdded(first.sourceId), second)
+            assertEquals(
+                1,
+                engine
+                    .status()
+                    .first()
+                    .folders.size,
+            )
         }
 
     private class RecordingGrants : UriGrants {

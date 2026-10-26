@@ -32,14 +32,15 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             val engine = LightViewEngine.get(applicationContext)
             val result = engine.indexAll(deadline = Instant.now().plus(PASS_DURATION))
             if (result.moreWork) engine.continueIndexing()
-            // Scan outcomes, including incomplete ones, are recorded in the catalog and
-            // shown to the user; retrying here would only repeat a failing listing.
+            // Every expected outcome (incomplete scans, unreadable files, a spent budget) is
+            // recorded in the catalog and shown to the user, so the pass succeeded.
             Result.success()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // Unexpected: retry with the configured exponential backoff.
             Log.e(TAG, "Index pass failed", e)
-            Result.failure()
+            Result.retry()
         }
 
     private companion object {
