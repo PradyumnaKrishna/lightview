@@ -20,7 +20,8 @@ class PreviewFiles(private val masterDir: File, private val thumbnailDir: File) 
     /** A reader sees either the old file or the complete new one; record it in a database only after this returns. */
     fun write(target: File, bytes: ByteArray) {
         target.parentFile.mkdirs()
-        val temp = File(target.parentFile, "${target.name}.tmp")
+        // A unique temp name, as two passes may render the same thumbnail at once.
+        val temp = File.createTempFile(target.name, ".tmp", target.parentFile)
         FileOutputStream(temp).use {
             it.write(bytes)
             it.fd.sync()

@@ -10,6 +10,7 @@ import '../browse/item_details_sheet.dart';
 import '../browse/item_tile.dart';
 import '../browse/thumb_hash.dart';
 import '../engine/engine_api.g.dart';
+import '../formatting.dart';
 
 /// Full-screen viewer over [items], starting at [initialIndex]: swipe between items,
 /// pinch to zoom photos, play videos and motion photos, and show details.
@@ -94,13 +95,60 @@ class _ViewerItem extends StatefulWidget {
   State<_ViewerItem> createState() => _ViewerItemState();
 }
 
+/// What opening an item gave, checked once where it crosses the Pigeon bridge.
+sealed class _Opened {
+  const _Opened();
+
+  factory _Opened.from(OpenItemMessage message) => switch (message.outcome) {
+    OpenOutcome.photo => _Photo(message.masterPath!, message.width!, message.height!, message.motionClipUri),
+    OpenOutcome.video => _Video(message.videoUri!, message.posterPath),
+    OpenOutcome.undecodable => _Failed('This phone cannot display this file.\n${message.reason ?? ''}'),
+    OpenOutcome.unavailable => _Failed(
+      'The original cannot be read right now (${message.reason ?? 'unavailable'}).',
+      canRetry: true,
+    ),
+    OpenOutcome.gone => const _Failed('This file is no longer in the library.'),
+  };
+}
+
+class _Photo extends _Opened {
+  const _Photo(this.masterPath, this.width, this.height, this.motionClipUri);
+
+  final String masterPath;
+  final int width;
+  final int height;
+  final String? motionClipUri;
+}
+
+class _Video extends _Opened {
+  const _Video(this.uri, this.posterPath);
+
+  final String uri;
+  final String? posterPath;
+}
+
+class _Failed extends _Opened {
+  const _Failed(this.message, {this.canRetry = false});
+
+  final String message;
+
+  /// The failure may pass (offline, for example), so trying again makes sense.
+  final bool canRetry;
+}
+
 class _ViewerItemState extends State<_ViewerItem> {
-  late final Future<OpenItemMessage> _opened = widget.api.openItem(widget.item.id);
+  late Future<_Opened> _opened = _open();
   bool _playingMotion = false;
+
+  Future<_Opened> _open() async => _Opened.from(await widget.api.openItem(widget.item.id));
+
+  void _retry() => setState(() {
+    _opened = _open();
+  });
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<OpenItemMessage>(
+    return FutureBuilder<_Opened>(
       future: _opened,
       builder: (context, snapshot) {
         final opened = snapshot.data;
@@ -110,29 +158,29 @@ class _ViewerItemState extends State<_ViewerItem> {
             children: [
               _Placeholder(item: widget.item),
               if (snapshot.hasError)
-                _Notice('Could not open this item: ${snapshot.error}')
+                _Notice('Could not open this item: ${snapshot.error}', onRetry: _retry)
               else
                 const Center(child: CircularProgressIndicator()),
             ],
           );
         }
-        return switch (opened.outcome) {
-          OpenOutcome.photo => Stack(
+        return switch (opened) {
+          _Photo(:final motionClipUri) => Stack(
             fit: StackFit.expand,
             children: [
               _ZoomablePhoto(
-                path: opened.masterPath!,
-                width: opened.width!,
-                height: opened.height!,
+                path: opened.masterPath,
+                width: opened.width,
+                height: opened.height,
                 onZoomChanged: widget.onZoomChanged,
               ),
-              if (_playingMotion)
+              if (_playingMotion && motionClipUri != null)
                 _VideoView(
-                  uri: opened.motionClipUri!,
+                  uri: motionClipUri,
                   autoplay: true,
                   onFinished: () => setState(() => _playingMotion = false),
                 ),
-              if (opened.motionClipUri != null && !_playingMotion)
+              if (motionClipUri != null && !_playingMotion)
                 Positioned(
                   bottom: 32,
                   left: 0,
@@ -147,27 +195,22 @@ class _ViewerItemState extends State<_ViewerItem> {
                 ),
             ],
           ),
-          OpenOutcome.video => _VideoView(uri: opened.videoUri!, posterPath: opened.posterPath),
-          OpenOutcome.undecodable => _withPlaceholder('This phone cannot display this file.\n${opened.reason ?? ''}'),
-          OpenOutcome.unavailable => _withPlaceholder(
-            'The original cannot be read right now (${opened.reason ?? 'unavailable'}). Check the connection and try again.',
+          _Video(:final uri, :final posterPath) => _VideoView(uri: uri, posterPath: posterPath),
+          _Failed(:final message, :final canRetry) => Stack(
+            fit: StackFit.expand,
+            children: [
+              _Placeholder(item: widget.item),
+              _Notice(message, onRetry: canRetry ? _retry : null),
+            ],
           ),
-          OpenOutcome.gone => _withPlaceholder('This file is no longer in the library.'),
         };
       },
     );
   }
-
-  Widget _withPlaceholder(String message) => Stack(
-    fit: StackFit.expand,
-    children: [
-      _Placeholder(item: widget.item),
-      _Notice(message),
-    ],
-  );
 }
 
-/// The grid thumbnail (or its ThumbHash), scaled to fit, while the master loads.
+/// The grid thumbnail (or its ThumbHash), scaled to fit, while the master loads. It
+/// uses the grid's image provider, so a thumbnail already on screen shows at once.
 class _Placeholder extends StatelessWidget {
   const _Placeholder({required this.item});
 
@@ -175,27 +218,40 @@ class _Placeholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final path = item.thumbnailPath;
+    final thumbnail = thumbnailImage(item, MediaQuery.devicePixelRatioOf(context));
     final hash = item.thumbHash;
-    if (path != null) return Image.file(File(path), fit: BoxFit.contain, gaplessPlayback: true);
+    if (thumbnail != null) return Image(image: thumbnail, fit: BoxFit.contain, gaplessPlayback: true);
     if (hash != null) return Image(image: ThumbHashImage(hash), fit: BoxFit.contain);
     return const SizedBox.expand();
   }
 }
 
 class _Notice extends StatelessWidget {
-  const _Notice(this.message);
+  const _Notice(this.message, {this.onRetry});
 
   final String message;
 
+  /// Shown as a Retry button when set.
+  final VoidCallback? onRetry;
+
   @override
   Widget build(BuildContext context) {
+    final onRetry = this.onRetry;
     return Center(
       child: Container(
         margin: const EdgeInsets.all(24),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
-        child: Text(message, textAlign: TextAlign.center),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(message, textAlign: TextAlign.center),
+            if (onRetry != null) ...[
+              const SizedBox(height: 12),
+              FilledButton.tonal(onPressed: onRetry, child: const Text('Retry')),
+            ],
+          ],
+        ),
       ),
     );
   }

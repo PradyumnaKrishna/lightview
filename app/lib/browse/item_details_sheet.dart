@@ -2,8 +2,7 @@
 import 'package:flutter/material.dart';
 
 import '../engine/engine_api.g.dart';
-import '../library/formatting.dart';
-import 'item_tile.dart';
+import '../formatting.dart';
 
 /// Shows everything known about one item in a bottom sheet.
 Future<void> showItemDetails(BuildContext context, EngineHostApi api, String id) {

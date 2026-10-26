@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.android
 import `in`.onpy.lightview.engine.catalog.db.Browse_item
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.preview.PreviewFiles
+import `in`.onpy.lightview.engine.source.MediaKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -80,7 +81,7 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
                     item =
                         TimelineItem(
                             id = row.id,
-                            isVideo = row.kind == "video",
+                            isVideo = MediaKind.fromDb(row.kind) == MediaKind.Video,
                             localDateTime = wallClock(row.local_date_time),
                             name = row.name,
                             durationMs = row.duration_ms,
@@ -119,7 +120,7 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
     private fun Browse_item.toItem() =
         TimelineItem(
             id = id,
-            isVideo = kind == "video",
+            isVideo = MediaKind.fromDb(kind) == MediaKind.Video,
             localDateTime = wallClock(local_date_time),
             name = name,
             durationMs = duration_ms,

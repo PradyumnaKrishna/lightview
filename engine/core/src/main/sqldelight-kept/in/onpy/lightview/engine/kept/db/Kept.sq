@@ -51,9 +51,6 @@ SELECT * FROM tag_dump WHERE content_key = ?;
 putDump:
 INSERT OR REPLACE INTO tag_dump(content_key, extractor_version, tags, bytes_read, error) VALUES (?, ?, ?, ?, ?);
 
-storedBytes:
-SELECT coalesce(sum(length(data)), 0) FROM block;
-
 masterFor:
 SELECT * FROM master WHERE content_key = ?;
 

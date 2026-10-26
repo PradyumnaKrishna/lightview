@@ -276,10 +276,3 @@ enum class ScanStatus(val dbValue: String) {
         fun fromDb(value: String): ScanStatus = entries.first { it.dbValue == value }
     }
 }
-
-private val MediaKind.dbValue: String
-    get() =
-        when (this) {
-            MediaKind.Image -> "image"
-            MediaKind.Video -> "video"
-        }

@@ -4,8 +4,8 @@ import 'dart:async';
 import '../engine/engine_api.g.dart';
 
 /// Emits whenever indexing has changed what browsing pages show: files added,
-/// removed or moved, metadata read, or thumbnails made. Bursts of status updates during an index
-/// pass are coalesced so pages reload at most once per [quietPeriod].
+/// removed or moved, metadata read, or thumbnails made. Changes are batched so pages
+/// reload at most once per [quietPeriod], and still reload during a long index pass.
 Stream<void> catalogChanges(Stream<StatusMessage> status, {Duration quietPeriod = const Duration(seconds: 2)}) {
   String? last;
   Timer? pending;
@@ -17,7 +17,7 @@ Stream<void> catalogChanges(Stream<StatusMessage> status, {Duration quietPeriod 
         final signature = message.folders
             .map(
               (f) =>
-                  '${f.id}:${f.presentFiles}:${f.pendingMetadata}:${f.pendingThumbnails}:${f.pendingMasters}'
+                  '${f.id}:${f.presentFiles}:${f.pendingMetadata}:${f.pendingThumbnails}'
                   ':${f.lastScan?.startedAtMillis}',
             )
             .join(',');
@@ -25,8 +25,11 @@ Stream<void> catalogChanges(Stream<StatusMessage> status, {Duration quietPeriod 
         final first = last == null;
         last = signature;
         if (first) return; // pages load once on their own when first shown
-        pending?.cancel();
-        pending = Timer(quietPeriod, () => controller.add(null));
+        // Throttle, not debounce: a steady stream of changes must not postpone the reload.
+        pending ??= Timer(quietPeriod, () {
+          pending = null;
+          controller.add(null);
+        });
       });
     },
     onCancel: () async {

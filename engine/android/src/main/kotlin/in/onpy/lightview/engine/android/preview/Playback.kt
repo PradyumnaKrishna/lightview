@@ -59,23 +59,35 @@ internal class Playback(
         return AssetFileDescriptor(descriptor.fd, start, length)
     }
 
-    private fun acquire(assetId: String, original: PlayableOriginal): Entry =
-        synchronized(this) {
-            val entry =
-                open.remove(assetId) ?: try {
-                    Entry(ReadAheadFile(original.open(), readAheadBytes))
-                } catch (e: SourceException) {
-                    throw FileNotFoundException("Cannot open $assetId: ${e.error}").apply { initCause(e) }
-                }
-            open[assetId] = entry // most recently used last
-            entry.readers++
-            while (open.size > maxOpen) {
-                val idle = open.entries.firstOrNull { it.value.readers == 0 } ?: break
-                open.remove(idle.key)
-                idle.value.file.close()
+    private fun acquire(assetId: String, original: PlayableOriginal): Entry {
+        synchronized(this) { open[assetId]?.let { return use(assetId, it) } }
+        // Opening reaches the provider and may be slow; do it outside the lock, which
+        // release() on the descriptors' threads also takes.
+        val fresh =
+            try {
+                Entry(ReadAheadFile(original.open(), readAheadBytes))
+            } catch (e: SourceException) {
+                throw FileNotFoundException("Cannot open $assetId: ${e.error}").apply { initCause(e) }
             }
-            entry
+        synchronized(this) {
+            val existing = open[assetId]
+            if (existing != null) fresh.file.close() // another open won the race
+            return use(assetId, existing ?: fresh)
         }
+    }
+
+    // Hold the lock.
+    private fun use(assetId: String, entry: Entry): Entry {
+        open.remove(assetId)
+        open[assetId] = entry
+        entry.readers++
+        while (open.size > maxOpen) {
+            val idle = open.entries.firstOrNull { it.value.readers == 0 } ?: break
+            open.remove(idle.key)
+            idle.value.file.close()
+        }
+        return entry
+    }
 
     private fun release(assetId: String, entry: Entry) {
         synchronized(this) { entry.readers-- }

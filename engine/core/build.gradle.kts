@@ -20,7 +20,7 @@ sqldelight {
             // `generateMainCatalogDatabaseSchema` whenever the version changes.
             schemaOutputDirectory.set(file("src/main/sqldelight/databases"))
             verifyMigrations.set(true)
-            // Android 11 (API 30) ships SQLite 3.28; stay within 3.24 features.
+            // minSdk 31 ships SQLite 3.32; the 3.24 dialect is a safe floor (no DROP COLUMN, 3.35).
             dialect(libs.sqldelight.dialect.sqlite324)
         }
         // Kept stores live in their own file: the catalog is rebuildable, these are not.

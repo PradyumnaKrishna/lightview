@@ -17,9 +17,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.YearMonth
 
 /**
@@ -31,8 +31,14 @@ import java.time.YearMonth
  * Result API.
  */
 class MainActivity : FlutterFragmentActivity() {
-    /** The first call opens and may migrate the databases, so it happens off the main thread. */
-    private suspend fun engine() = withContext(Dispatchers.IO) { (application as EngineHost).engine }
+    /**
+     * The engine, resolved once off the main thread (the first use opens and may migrate
+     * the databases). Awaiting a completed Deferred does not suspend, so calls keep their order.
+     * Lazy, because `application` is set only once the activity is attached, after construction.
+     */
+    private val engineReady by lazy { lifecycleScope.async(Dispatchers.IO) { (application as EngineHost).engine } }
+
+    private suspend fun engine() = engineReady.await()
 
     private var pendingPick: CompletableDeferred<Uri?>? = null
     private val pickFolder =
@@ -60,7 +66,7 @@ class MainActivity : FlutterFragmentActivity() {
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         val prefs = getPreferences(MODE_PRIVATE)
         if (prefs.getBoolean(ASKED_NOTIFICATIONS, false)) return
-        engine().status().first { status -> status.folders.any { it.pendingMasters > 0 } }
+        engine().previewsPending().first { it }
         prefs.edit().putBoolean(ASKED_NOTIFICATIONS, true).apply()
         askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }

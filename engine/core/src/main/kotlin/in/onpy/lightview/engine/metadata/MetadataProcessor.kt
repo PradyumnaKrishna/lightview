@@ -126,7 +126,7 @@ class MetadataProcessor(
         // Kept stores are keyed by the file, never by the asset, so a rebuilt catalog
         // finds them again; the `asset_content` view owns the key rule.
         val contentKey = item.content_key
-        val kind = if (item.kind == "video") MediaKind.Video else MediaKind.Image
+        val kind = MediaKind.fromDb(item.kind)
 
         val dump = kept.keptQueries.dumpFor(contentKey).executeAsOneOrNull()
         val (tags, error, readFromSource) =

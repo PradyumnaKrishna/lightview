@@ -11,7 +11,8 @@ CREATE TABLE source_object (
     size INTEGER NOT NULL,
     modified_at INTEGER NOT NULL,    -- epoch millis
     mime_type TEXT,
-    -- Bumped whenever size or modified time changes; processing compares against it.
+    -- Bumped whenever size or modified time changes; a count of content changes, for
+    -- diagnosis. Processing compares size and modified time itself (asset_content).
     revision INTEGER NOT NULL DEFAULT 1,
     first_seen_scan INTEGER NOT NULL,
     last_seen_scan INTEGER NOT NULL,

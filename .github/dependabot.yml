@@ -12,3 +12,11 @@ updates:
     directory: /app
     schedule:
       interval: weekly
+  # The Flutter host's Gradle build pins its own plugin and library versions.
+  - package-ecosystem: gradle
+    directory: /app/android
+    schedule:
+      interval: weekly
+    ignore:
+      # Must match what Flutter's integration_test plugin puts on the app's classpath.
+      - dependency-name: "androidx.test*"

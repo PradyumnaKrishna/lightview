@@ -5,20 +5,16 @@ import java.nio.ByteBuffer
 
 /** The smallest HEIF declaring a bare thumbnail item as its primary image, so a platform decoder can decode it. */
 object HeifContainer {
-    /**
-     * @param properties the item's property boxes, concatenated, as found in the
-     *   original file's `ipco` (see [EmbeddedPreview.properties]).
-     */
-    fun wrap(data: ByteArray, properties: ByteArray, itemType: String = "hvc1"): ByteArray {
+    fun wrap(data: ByteArray, properties: ByteArray): ByteArray {
         val ftyp = box("ftyp", "heic".ascii() + int(0) + "mif1".ascii() + "heic".ascii())
         // The data offset is a fixed-width field, so the meta size does not depend on it.
-        val probe = meta(itemType, properties, dataOffset = 0, dataLength = data.size)
+        val probe = meta(properties, dataOffset = 0, dataLength = data.size)
         val dataOffset = ftyp.size + probe.size + 8
-        val meta = meta(itemType, properties, dataOffset, data.size)
+        val meta = meta(properties, dataOffset, data.size)
         return ftyp + meta + box("mdat", data)
     }
 
-    private fun meta(itemType: String, properties: ByteArray, dataOffset: Int, dataLength: Int): ByteArray {
+    private fun meta(properties: ByteArray, dataOffset: Int, dataLength: Int): ByteArray {
         val hdlr = fullBox("hdlr", int(0) + "pict".ascii() + ByteArray(12) + byteArrayOf(0))
         val pitm = fullBox("pitm", short(1))
         // iloc v0: 4-byte offsets and lengths, no base offset; one item, one extent.
@@ -27,7 +23,7 @@ object HeifContainer {
                 "iloc",
                 byteArrayOf(0x44, 0x00) + short(1) + short(1) + short(0) + short(1) + int(dataOffset) + int(dataLength),
             )
-        val infe = fullBox("infe", short(1) + short(0) + itemType.ascii() + byteArrayOf(0), version = 2)
+        val infe = fullBox("infe", short(1) + short(0) + "hvc1".ascii() + byteArrayOf(0), version = 2)
         val iinf = fullBox("iinf", short(1) + infe)
         val count = propertyCount(properties)
         // Every association is marked essential, as decoders may require for hvcC.

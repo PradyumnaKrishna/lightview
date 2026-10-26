@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.io
 
-import `in`.onpy.lightview.engine.kept.CachingSourceFile
-import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import java.nio.ByteBuffer
 
@@ -41,21 +38,11 @@ class ReadAheadFile(private val file: SourceFile, capacityBytes: Int = 16 shl 20
         return n
     }
 
-    private fun fetch(index: Long): ByteArray {
-        val start = index * BLOCK
-        val block = ByteArray(minOf(BLOCK.toLong(), size - start).toInt())
-        val buffer = ByteBuffer.wrap(block)
-        while (buffer.hasRemaining()) {
-            if (file.read(start + buffer.position(), buffer) < 0) break
-        }
-        if (buffer.hasRemaining()) throw SourceException(SourceError.Changed, "Original shorter than its size")
-        blocks[index] = block
-        return block
-    }
+    private fun fetch(index: Long): ByteArray = file.readBlock(index).also { blocks[index] = it }
 
     override fun close() = file.close()
 
     private companion object {
-        const val BLOCK = CachingSourceFile.BLOCK_SIZE
+        const val BLOCK = CRYPT_BLOCK_SIZE
     }
 }

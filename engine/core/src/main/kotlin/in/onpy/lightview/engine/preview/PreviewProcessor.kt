@@ -3,7 +3,7 @@ package `in`.onpy.lightview.engine.preview
 
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.kept.CachingSourceFile
+import `in`.onpy.lightview.engine.io.CRYPT_BLOCK_SIZE
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.kept.db.Master
 import `in`.onpy.lightview.engine.metadata.RawTags
@@ -86,10 +86,9 @@ class PreviewProcessor(
     ): MasterReport =
         fetch({ source }, budget, shouldContinue, onProgress) { skipped ->
             catalog.previewQueries
-                .pendingMasters(sourceId, batchSize + skipped.size)
+                .pendingMasters(sourceId, batchSize + skipped.size, ::MasterItem)
                 .executeAsList()
-                .filterNot { it.asset_id in skipped }
-                .map { MasterItem(it.asset_id, it.kind, it.source_id, it.locator, it.content_key, it.orientation) }
+                .filterNot { it.assetId in skipped }
         }
 
     /** Fetches masters for the given assets only (those on screen), within [budget]. */
@@ -102,18 +101,19 @@ class PreviewProcessor(
         // Every fetched item leaves preview_state.master set, so re-querying cannot loop.
         fetch(sources, budget, shouldContinue, onProgress = {}) { skipped ->
             catalog.previewQueries
-                .pendingMastersAmong(assetIds)
+                .pendingMastersAmong(assetIds, ::MasterItem)
                 .executeAsList()
-                .filterNot { it.asset_id in skipped }
-                .map { MasterItem(it.asset_id, it.kind, it.source_id, it.locator, it.content_key, it.orientation) }
+                .filterNot { it.assetId in skipped }
         }
 
     /**
      * The master for [assetId], fetching it from [sources] if it was never made. A user
-     * read: no budget applies.
+     * read: no budget applies. A kept master is returned at once, without waiting for
+     * a background fetch in progress.
      */
     fun openMaster(assetId: String, sources: (sourceId: Long) -> MediaSource): OpenedMaster {
         val content = catalog.previewQueries.contentOf(assetId).executeAsOneOrNull() ?: return OpenedMaster.Gone
+        keptMaster(content.content_key)?.let { return it }
         val item =
             MasterItem(
                 content.asset_id,
@@ -124,22 +124,20 @@ class PreviewProcessor(
                 content.orientation,
             )
         return when (val outcome = fetchOne(item, sources(item.sourceId), budget = null)) {
-            is FetchOutcome.SourceFailed -> {
-                OpenedMaster.SourceFailed(outcome.error)
-            }
-
-            else -> {
-                val row = kept.keptQueries.masterFor(item.contentKey).executeAsOne()
-                val failure = row.failure
-                if (failure != null) {
-                    OpenedMaster.Undecodable(failure)
-                } else {
-                    OpenedMaster.Ready(files.master(item.contentKey), row.width!!.toInt(), row.height!!.toInt())
-                }
-            }
+            is FetchOutcome.SourceFailed -> OpenedMaster.SourceFailed(outcome.error)
+            else -> keptMaster(item.contentKey)!!
         }
     }
 
+    /** The kept master's outcome; null when none is kept (or its file is gone). */
+    private fun keptMaster(contentKey: String): OpenedMaster? {
+        val row = kept.keptQueries.masterFor(contentKey).executeAsOneOrNull() ?: return null
+        row.failure?.let { return OpenedMaster.Undecodable(it) }
+        val file = files.master(contentKey)
+        return if (file.isFile) OpenedMaster.Ready(file, row.width!!.toInt(), row.height!!.toInt()) else null
+    }
+
+    // Constructor matches the columns of the pending-master queries, so it is their mapper.
     private class MasterItem(
         val assetId: String,
         val kind: String,
@@ -215,12 +213,19 @@ class PreviewProcessor(
             val existing = kept.keptQueries.masterFor(item.contentKey).executeAsOneOrNull()
             // A kept row whose file is gone (app data partly cleared) is fetched again.
             if (existing != null && (existing.failure != null || files.master(item.contentKey).isFile)) {
-                deriveThumbnail(item.contentKey, item.orientation)
+                // Kept before the catalog knew (a rebuilt catalog): mirror it once.
+                if (catalog.previewQueries
+                        .stateOf(item.contentKey)
+                        .executeAsOneOrNull()
+                        ?.master == null
+                ) {
+                    deriveThumbnail(item.contentKey, item.orientation)
+                }
                 return FetchOutcome.AlreadyKept
             }
             if (budget != null && !budget.hasRoomForAnotherItem()) return FetchOutcome.Deferred
 
-            val kind = if (item.kind == "video") MediaKind.Video else MediaKind.Image
+            val kind = MediaKind.fromDb(item.kind)
             var bytesRead = 0L
             val result =
                 try {
@@ -249,7 +254,7 @@ class PreviewProcessor(
                 is MasterResult.Encoded -> {
                     files.write(files.master(item.contentKey), result.image.bytes)
                     keep(item.contentKey, result.image, bytesRead, failure = null)
-                    deriveThumbnail(item.contentKey, item.orientation)
+                    deriveThumbnail(item.contentKey, item.orientation, masterWebp = result.image.bytes)
                     FetchOutcome.Kept(bytesRead)
                 }
             }
@@ -270,9 +275,12 @@ class PreviewProcessor(
         )
     }
 
-    /** Derives and records one thumbnail now (after a master was kept). */
-    private fun deriveThumbnail(contentKey: String, orientation: Long?) {
-        record(listOf(planThumbnail(contentKey, orientation)))
+    /**
+     * Derives and records one thumbnail now (after a master was kept).
+     * [masterWebp]: the master just written, so it is not read back from disk.
+     */
+    private fun deriveThumbnail(contentKey: String, orientation: Long?, masterWebp: ByteArray? = null) {
+        record(listOf(planThumbnail(contentKey, orientation, masterWebp)))
     }
 
     /**
@@ -298,7 +306,7 @@ class PreviewProcessor(
      * its embedded preview. Reads and decodes only; writes no catalog rows. Every plan
      * leaves the item not pending once recorded, so a pass cannot loop on it.
      */
-    private fun planThumbnail(contentKey: String, orientation: Long?): ThumbnailPlan {
+    private fun planThumbnail(contentKey: String, orientation: Long?, masterWebp: ByteArray? = null): ThumbnailPlan {
         val master = kept.keptQueries.masterFor(contentKey).executeAsOneOrNull()
         var mirrorMaster = false
         var masterState: String? = null
@@ -308,7 +316,11 @@ class PreviewProcessor(
         } else if (master != null) {
             val file = files.master(contentKey)
             val rendered =
-                if (file.isFile) render(contentKey, TIER_MASTER, ThumbnailInput.Master(file.readBytes())) else null
+                if (file.isFile) {
+                    render(contentKey, TIER_MASTER, ThumbnailInput.Master(masterWebp ?: file.readBytes()))
+                } else {
+                    null
+                }
             // Missing file: fetch again. Unrenderable master: never retried for this version.
             mirrorMaster = true
             masterState =
@@ -382,15 +394,15 @@ class PreviewProcessor(
     private fun embeddedPreview(contentKey: String, orientation: Long?): ThumbnailInput.Embedded? {
         val dump = kept.keptQueries.dumpFor(contentKey).executeAsOneOrNull() ?: return null
         val preview = EmbeddedPreview.locate(RawTags.decode(dump.tags)) ?: return null
-        val first = preview.offset / CachingSourceFile.BLOCK_SIZE
-        val last = (preview.offset + preview.length - 1) / CachingSourceFile.BLOCK_SIZE
+        val first = preview.offset / CRYPT_BLOCK_SIZE
+        val last = (preview.offset + preview.length - 1) / CRYPT_BLOCK_SIZE
         val blocks = kept.keptQueries.blocksBetween(contentKey, first, last).executeAsList()
         // Dumps from extractor 2 predate keeping these bytes; the item waits for re-extraction.
         if (blocks.size.toLong() != last - first + 1) return null
         val bytes = ByteArray(preview.length)
         var written = 0
         for (block in blocks) {
-            val blockStart = block.block_index * CachingSourceFile.BLOCK_SIZE
+            val blockStart = block.block_index * CRYPT_BLOCK_SIZE
             val from = maxOf(preview.offset - blockStart, 0).toInt()
             val n = minOf(block.data_.size - from, preview.length - written)
             if (n <= 0) return null

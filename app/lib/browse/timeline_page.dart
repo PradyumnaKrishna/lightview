@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -41,8 +40,6 @@ class _TimelinePageState extends State<TimelinePage> {
   /// Month top offsets and the content width they were computed for.
   List<double> _monthTops = const [];
   double _layoutWidth = 0;
-  int _columns = 1;
-  double _rowExtent = 1;
 
   /// Item IDs last reported as on screen, so unchanged sets are not resent.
   String _visibleSignature = '';
@@ -105,17 +102,14 @@ class _TimelinePageState extends State<TimelinePage> {
   /// Recomputes where each month starts for [width], mirroring [itemGridDelegate].
   void _layout(double width) {
     final months = _months ?? const [];
-    final columns = (width / (itemGridDelegate.maxCrossAxisExtent + itemGridDelegate.crossAxisSpacing)).ceil();
-    final tile = (width - itemGridDelegate.crossAxisSpacing * (columns - 1)) / columns;
-    _columns = columns;
-    _rowExtent = tile + itemGridDelegate.mainAxisSpacing;
+    final grid = itemGridMetrics(width);
     var top = 0.0;
     _monthTops = [
       for (final month in months)
         () {
           final start = top;
-          final rows = (month.count / columns).ceil();
-          top += _headerHeight + rows * tile + (rows - 1) * itemGridDelegate.mainAxisSpacing;
+          final rows = (month.count / grid.columns).ceil();
+          top += _headerHeight + rows * grid.rowExtent - itemGridDelegate.mainAxisSpacing;
           return start;
         }(),
       top,
@@ -146,12 +140,7 @@ class _TimelinePageState extends State<TimelinePage> {
       if (_monthTops[i + 1] < top || gridTop > bottom) continue;
       final items = _items[_key(months[i])];
       if (items == null) continue;
-      final firstRow = math.max(0, ((top - gridTop) / _rowExtent).floor());
-      final lastRow = ((bottom - gridTop) / _rowExtent).ceil();
-      final end = math.min(items.length, lastRow * _columns);
-      for (var j = firstRow * _columns; j < end; j++) {
-        ids.add(items[j].id);
-      }
+      ids.addAll(visibleItemIds(items, _layoutWidth, top - gridTop, bottom - gridTop));
     }
     final signature = ids.join(',');
     if (signature == _visibleSignature) return;

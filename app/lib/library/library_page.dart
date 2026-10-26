@@ -2,7 +2,7 @@
 import 'package:flutter/material.dart';
 
 import '../engine/engine_api.g.dart';
-import 'formatting.dart';
+import '../formatting.dart';
 
 /// Library folders, their indexing state, and the daily-index settings.
 class LibraryPage extends StatelessWidget {

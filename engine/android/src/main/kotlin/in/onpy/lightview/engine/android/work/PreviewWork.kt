@@ -8,13 +8,14 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.text.format.Formatter
 import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import `in`.onpy.lightview.engine.android.EngineSettings
@@ -23,6 +24,7 @@ import `in`.onpy.lightview.engine.android.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
@@ -41,7 +43,7 @@ class PreviewWorker(context: Context, params: WorkerParameters, private val engi
     override suspend fun doWork(): Result {
         val notifications = PreviewNotifications(applicationContext)
         return try {
-            val engine = engine()
+            val engine = withContext(Dispatchers.IO) { engine() } // the first use opens the databases
             notifications.show(kept = 0, bytes = 0)
             val result =
                 engine.fetchMasters(deadline = Instant.now().plus(PASS_DURATION)) { kept, bytes ->
@@ -65,12 +67,16 @@ class PreviewWorker(context: Context, params: WorkerParameters, private val engi
     }
 }
 
-/** The pass's progress notification, with a Pause action. Shown only if notifications are allowed. */
+/**
+ * The pass's progress notification, with a Pause action; tapping it opens the app.
+ * Shown only if notifications are allowed, and updated at most once a second (Android
+ * drops faster updates).
+ */
 internal class PreviewNotifications(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
+    private var lastShown = 0L
 
-    fun show(kept: Int, bytes: Long) {
-        if (!manager.areNotificationsEnabled()) return
+    private val builder by lazy {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "Preview downloads", NotificationManager.IMPORTANCE_LOW),
         )
@@ -81,17 +87,26 @@ internal class PreviewNotifications(private val context: Context) {
                 Intent(context, PausePreviewsReceiver::class.java),
                 PendingIntent.FLAG_IMMUTABLE,
             )
-        val notification =
-            Notification
-                .Builder(context, CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("Downloading previews")
-                .setContentText("$kept previews, ${Formatter.formatShortFileSize(context, bytes)} this pass")
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .addAction(Notification.Action.Builder(null, "Pause", pause).build())
-                .build()
-        manager.notify(ID, notification)
+        val open =
+            context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
+                PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
+            }
+        Notification
+            .Builder(context, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Downloading previews")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(Notification.Action.Builder(null, "Pause", pause).build())
+    }
+
+    fun show(kept: Int, bytes: Long) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastShown < 1_000 || !manager.areNotificationsEnabled()) return
+        lastShown = now
+        builder.setContentText("$kept previews, ${Formatter.formatShortFileSize(context, bytes)} this pass")
+        manager.notify(ID, builder.build())
     }
 
     fun dismiss() = manager.cancel(ID)
@@ -144,10 +159,14 @@ internal object PreviewWork {
         workManager.cancelUniqueWork(PREVIEWS)
     }
 
+    /** Whether a pass is running now. Blocks; call on an IO thread. */
+    fun isRunning(workManager: WorkManager) =
+        workManager.getWorkInfosForUniqueWork(PREVIEWS).get().any { it.state == WorkInfo.State.RUNNING }
+
     fun constraints(settings: EngineSettings): Constraints =
         Constraints
             .Builder()
-            .setRequiredNetworkType(if (settings.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+            .setRequiredNetworkType(IndexWork.networkType(settings))
             .setRequiresBatteryNotLow(true)
             .setRequiresCharging(settings.mastersWhileChargingOnly)
             .build()

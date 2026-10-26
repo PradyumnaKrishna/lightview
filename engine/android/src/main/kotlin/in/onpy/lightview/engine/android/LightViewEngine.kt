@@ -11,6 +11,8 @@ import android.provider.DocumentsContract
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
+import app.cash.sqldelight.coroutines.asFlow
+import app.cash.sqldelight.coroutines.mapToOne
 import `in`.onpy.lightview.engine.android.preview.AndroidPreviewCodec
 import `in`.onpy.lightview.engine.android.preview.MediaContentProvider
 import `in`.onpy.lightview.engine.android.preview.PlayableOriginal
@@ -33,6 +35,7 @@ import `in`.onpy.lightview.engine.preview.PreviewProcessor
 import `in`.onpy.lightview.engine.preview.ThumbnailReport
 import `in`.onpy.lightview.engine.scan.ScanReport
 import `in`.onpy.lightview.engine.scan.Scanner
+import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +44,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -126,15 +133,17 @@ class LightViewEngine internal constructor(
         val result =
             withContext(Dispatchers.IO) {
                 val root = treeUri.toString()
+                // A provider query; never made while holding the catalog's write lock.
+                val name = displayNameOf(treeUri)
                 database.transactionWithResult<AddFolderResult> {
                     database.librarySourceQueries.byRoot(SOURCE_KIND_SAF, root).executeAsOneOrNull()?.let {
                         return@transactionWithResult AddFolderResult.AlreadyAdded(it)
                     }
-                    database.librarySourceQueries.insert(SOURCE_KIND_SAF, root, displayNameOf(treeUri), clock.millis())
+                    database.librarySourceQueries.insert(SOURCE_KIND_SAF, root, name, clock.millis())
                     AddFolderResult.Added(database.librarySourceQueries.lastInsertedId().executeAsOne())
                 }
             }
-        if (result !is AddFolderResult.GrantRejected) indexNow()
+        indexNow()
         return result
     }
 
@@ -176,16 +185,17 @@ class LightViewEngine internal constructor(
     /** Sets the daily download budget and reschedules the daily pass. */
     suspend fun setDailyBudget(bytes: Long): SetBudgetResult {
         if (bytes <= 0) return SetBudgetResult.InvalidBudget
-        reschedule(settingsStore.update { it.copy(dailyBudgetBytes = bytes) })
+        // Passes check the budget before every item, so queued work needs no change.
+        settingsStore.update { it.copy(dailyBudgetBytes = bytes) }
         return SetBudgetResult.Updated
     }
 
     /** Restricts daily and on-demand indexing to unmetered networks, or lifts it. */
-    suspend fun setWifiOnly(wifiOnly: Boolean) = reschedule(settingsStore.update { it.copy(wifiOnly = wifiOnly) })
+    suspend fun setWifiOnly(wifiOnly: Boolean) = changeConstraints { it.copy(wifiOnly = wifiOnly) }
 
     /** Downloads masters in the background only while charging, or at any time. */
     suspend fun setMastersWhileChargingOnly(chargingOnly: Boolean) =
-        reschedule(settingsStore.update { it.copy(mastersWhileChargingOnly = chargingOnly) })
+        changeConstraints { it.copy(mastersWhileChargingOnly = chargingOnly) }
 
     /**
      * Pauses master downloads (a running pass finishes its current item), or resumes
@@ -198,20 +208,39 @@ class LightViewEngine internal constructor(
             synchronized(visibleLock) { visibleRequest?.cancel() }
             PreviewWork.cancel(workManager)
         } else {
-            enqueuePreviewsIfPending(settings, ExistingWorkPolicy.KEEP)
+            withContext(Dispatchers.IO) { enqueuePreviewsIfPending(settings, ExistingWorkPolicy.KEEP) }
         }
     }
 
-    /** Applies [settings]' constraints to every pass of ours that has not started yet. */
-    private suspend fun reschedule(settings: EngineSettings) {
-        IndexWork.scheduleDaily(workManager, settings, ExistingPeriodicWorkPolicy.UPDATE)
-        withContext(Dispatchers.IO) { IndexWork.updateWaiting(workManager, settings) }
-        enqueuePreviewsIfPending(settings, ExistingWorkPolicy.REPLACE)
+    /**
+     * Applies new constraints to our work: the daily pass and every pass not started
+     * yet. A running preview pass is replaced only when the rules got stricter (it may
+     * be downloading on a network or battery the user just excluded); otherwise it
+     * finishes, and its follow-up is queued with the new constraints.
+     */
+    private suspend fun changeConstraints(transform: (EngineSettings) -> EngineSettings) {
+        val before = settingsStore.current()
+        val after = settingsStore.update(transform)
+        val stricter =
+            (after.wifiOnly && !before.wifiOnly) || (after.mastersWhileChargingOnly && !before.mastersWhileChargingOnly)
+        IndexWork.scheduleDaily(workManager, after, ExistingPeriodicWorkPolicy.UPDATE)
+        withContext(Dispatchers.IO) {
+            IndexWork.updateWaiting(workManager, after)
+            if (stricter || !PreviewWork.isRunning(workManager)) {
+                enqueuePreviewsIfPending(after, ExistingWorkPolicy.REPLACE)
+            }
+        }
     }
 
-    private suspend fun enqueuePreviewsIfPending(settings: EngineSettings, policy: ExistingWorkPolicy) {
-        val pending = withContext(Dispatchers.IO) { database.previewQueries.anyPendingMaster().executeAsOne() }
-        if (pending) PreviewWork.enqueue(workManager, settings, policy)
+    /** Call on an IO thread: it queries the catalog. */
+    private fun enqueuePreviewsIfPending(settings: EngineSettings, policy: ExistingWorkPolicy) {
+        if (database.previewQueries.anyPendingMaster().executeAsOne()) {
+            PreviewWork.enqueue(
+                workManager,
+                settings,
+                policy,
+            )
+        }
     }
 
     /** Queues another preview pass to continue where the current one stopped. */
@@ -229,13 +258,13 @@ class LightViewEngine internal constructor(
         onProgress: (kept: Int, bytes: Long) -> Unit = { _, _ -> },
     ): PreviewPassResult =
         withContext(Dispatchers.IO) {
-            val budget = DownloadBudget(database, settingsStore.current().dailyBudgetBytes, Clock.systemDefaultZone())
+            val budget = budget(settingsStore.current().dailyBudgetBytes)
             // Totals of folders already finished; the current folder reports its own as it goes.
             var kept = 0
             var bytes = 0L
             val reports =
                 database.librarySourceQueries.all().executeAsList().map { source ->
-                    val reading = MeteredMediaSource(DocumentTreeSource(resolver, Uri.parse(source.root)), budget)
+                    val reading = MeteredMediaSource(sourceAt(source.root), budget)
                     previews
                         .fetchMasters(
                             source.id,
@@ -268,7 +297,7 @@ class LightViewEngine internal constructor(
                         val settings = settingsStore.current()
                         if (settings.previewsPaused) return@launch
                         if (settings.wifiOnly && isMeteredNetwork()) return@launch
-                        val budget = DownloadBudget(database, settings.dailyBudgetBytes, Clock.systemDefaultZone())
+                        val budget = budget(settings.dailyBudgetBytes)
                         // A pause stops the fetch before its next item.
                         previews.fetchMastersFor(assetIds, { meteredSource(it, budget) }, budget) { !previewsPaused }
                     }
@@ -285,7 +314,7 @@ class LightViewEngine internal constructor(
             val content =
                 database.previewQueries.contentOf(assetId).executeAsOneOrNull()
                     ?: return@withContext OpenResult.Gone
-            if (content.kind == "video") {
+            if (MediaKind.fromDb(content.kind) == MediaKind.Video) {
                 val poster = kept.keptQueries.masterFor(content.content_key).executeAsOneOrNull()
                 return@withContext OpenResult.Video(
                     uri = MediaContentProvider.assetUri(context, assetId).toString(),
@@ -327,16 +356,40 @@ class LightViewEngine internal constructor(
                 .byId(sourceId)
                 .executeAsOne()
                 .root
-        return MeteredMediaSource(DocumentTreeSource(resolver, Uri.parse(root)), budget)
+        return MeteredMediaSource(sourceAt(root), budget)
     }
 
+    private fun sourceAt(root: String) = DocumentTreeSource(resolver, Uri.parse(root))
+
+    /** Today's budget; days follow the device's zone at the time of use. */
+    private fun budget(dailyLimitBytes: Long) =
+        DownloadBudget(database, dailyLimitBytes, clock.withZone(ZoneId.systemDefault()))
+
     /** For user reads: counted in today's usage, never checked against the limit. */
-    private fun recordingOnly() = DownloadBudget(database, Long.MAX_VALUE, Clock.systemDefaultZone())
+    private fun recordingOnly() = budget(Long.MAX_VALUE)
 
     private fun isMeteredNetwork() = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
-    /** Live status. Emits on catalog changes (including each committed scan batch), settings and work state. */
-    fun status(): Flow<EngineStatus> = statusFeed.flow()
+    /**
+     * Live status, shared by every collector: emits on catalog changes (including each
+     * committed batch), settings and work state; bursts are conflated, and repeats of
+     * the same status are not emitted.
+     */
+    fun status(): Flow<EngineStatus> = sharedStatus
+
+    private val sharedStatus =
+        statusFeed
+            .flow()
+            .conflate()
+            .distinctUntilChanged()
+            .shareIn(onDemand, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
+    /** Whether any item still lacks a master; cheaper to watch than the whole status. */
+    fun previewsPending(): Flow<Boolean> =
+        database.previewQueries
+            .anyPendingMaster()
+            .asFlow()
+            .mapToOne(Dispatchers.IO)
 
     /**
      * One index pass, called by the index worker: scans every library folder, then
@@ -356,15 +409,14 @@ class LightViewEngine internal constructor(
                 val scans =
                     database.librarySourceQueries.all().executeAsList().mapNotNull { source ->
                         if (!stillPresent(source.id)) return@mapNotNull null
-                        scanner.scan(source.id, DocumentTreeSource(resolver, Uri.parse(source.root)))
+                        scanner.scan(source.id, sourceAt(source.root))
                     }
 
-                val budget =
-                    DownloadBudget(database, settingsStore.current().dailyBudgetBytes, Clock.systemDefaultZone())
+                val budget = budget(settingsStore.current().dailyBudgetBytes)
                 val processor = MetadataProcessor(database, kept, clock, ZoneId.systemDefault())
                 val metadata =
                     database.librarySourceQueries.all().executeAsList().map { source ->
-                        val reading = MeteredMediaSource(DocumentTreeSource(resolver, Uri.parse(source.root)), budget)
+                        val reading = MeteredMediaSource(sourceAt(source.root), budget)
                         processor.process(source.id, reading, budget) { clock.instant() < deadline }
                     }
                 // Local work only: thumbnails from kept masters and embedded previews.
@@ -380,13 +432,19 @@ class LightViewEngine internal constructor(
     /** A folder may be removed while a pass runs; [removeFolder] does not wait for it. */
     private fun stillPresent(sourceId: Long) = database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() != null
 
+    /** The folder's display name, or its document ID when the provider cannot say (offline, revoked). */
     private fun displayNameOf(treeUri: Uri): String {
         val documentId = DocumentsContract.getTreeDocumentId(treeUri)
         val documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
-        return resolver
-            .query(documentUri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
-            ?.use { if (it.moveToFirst()) it.getString(0) else null }
-            ?: documentId
+        return try {
+            resolver
+                .query(documentUri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        } catch (_: IllegalStateException) {
+            null // RSAF's rclone and network errors
+        } catch (_: SecurityException) {
+            null
+        } ?: documentId
     }
 
     companion object {

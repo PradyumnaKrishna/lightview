@@ -17,10 +17,9 @@ class SourceInputStream(private val file: SourceFile, private val allowance: Rea
     var sourceFailure: SourceException? = null
         private set
 
-    override fun read(): Int {
-        val one = ByteArray(1)
-        return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xff
-    }
+    private val one = ByteArray(1)
+
+    override fun read(): Int = if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xff
 
     override fun read(b: ByteArray, off: Int, len: Int): Int {
         if (len == 0) return 0

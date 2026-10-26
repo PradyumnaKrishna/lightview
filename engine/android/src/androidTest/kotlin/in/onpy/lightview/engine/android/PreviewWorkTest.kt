@@ -66,8 +66,8 @@ class PreviewWorkTest {
             )
     }
 
-    // Whether the pass then runs is the OS's decision: a foreground worker is stopped as
-    // soon as the real device stops charging, which the test driver cannot override.
+    // Whether the pass then runs is the OS's decision: WorkManager checks charging against
+    // the real battery, which the test driver cannot override for a running worker.
     @Test
     fun backgroundMastersRequireChargingOnlyWhenTheSettingSaysSo() =
         runBlocking {

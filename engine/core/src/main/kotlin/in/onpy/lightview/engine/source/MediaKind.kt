@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.source
 
-/** The media types the library catalogs; every other file is ignored by the scanner. */
-enum class MediaKind {
-    Image,
-    Video,
+enum class MediaKind(val dbValue: String) {
+    Image("image"),
+    Video("video"),
     ;
 
     companion object {
@@ -53,6 +52,9 @@ enum class MediaKind {
                 "mpeg",
                 "wmv",
             )
+
+        /** The kind stored in the catalog's `kind` column ([dbValue]). */
+        fun fromDb(value: String): MediaKind = if (value == "video") Video else Image
 
         /** macOS AppleDouble files (`._IMG_1.jpg`), left beside copied files, hold metadata, not media. */
         fun fromName(name: String): MediaKind? {

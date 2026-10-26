@@ -52,7 +52,17 @@ void main() {
 
     await _openFolder(tester, 'generated/2025/trip');
 
-    expect(_tileImage('PXL_20250714_130210123.jpg'), findsOneWidget);
+    expect(_thumbnailOf(tester, 'PXL_20250714_130210123.jpg'), contains('-embedded-'));
+    // HEIF thumbnail items are bare coded images; the device must decode them once wrapped.
+    await tester.pageBack();
+    await _openFolder(tester, 'public/heic');
+    final heif = {
+      for (final name in ['IMG_1034.heic', 'Issue 487.heic', 'cheers_1440x960.heic'])
+        name: _tile(name).evaluate().isEmpty
+            ? 'no tile'
+            : (tester.widget<ItemTile>(_tile(name)).item!.thumbnailPath ?? 'none'),
+    };
+    expect(heif.values.where((path) => path.contains('-embedded-')).length, 3, reason: '$heif');
     expect(_latest!.keptMasterBytes, 0);
   });
 
@@ -157,17 +167,35 @@ Future<void> _until(WidgetTester tester, bool Function() done, {Duration timeout
   final end = DateTime.now().add(timeout);
   var pumps = 0;
   while (!done()) {
-    if (DateTime.now().isAfter(end)) fail('timed out after $timeout ($pumps frames); last status: ${_describe()}');
+    if (DateTime.now().isAfter(end)) {
+      final texts = find.byType(Text).hitTestable().evaluate().map((e) => (e.widget as Text).data).whereType<String>();
+      fail('timed out after $timeout ($pumps frames); on screen: ${texts.join(' | ')}; last status: ${_describe()}');
+    }
     await tester.pump(const Duration(milliseconds: 250));
     pumps++;
   }
 }
 
 Future<void> _openFolder(WidgetTester tester, String path) async {
+  // Taps are ignored while a page is still animating closed.
+  await _until(tester, () => find.byType(FolderItemsPage).evaluate().isEmpty);
   await tester.tap(find.text('Folders').last);
-  await _until(tester, () => find.text(path).evaluate().isNotEmpty);
+  final folders = find.descendant(of: find.byType(FoldersPage), matching: find.byType(Scrollable));
+  await _until(
+    tester,
+    () => find.descendant(of: find.byType(FoldersPage), matching: find.byType(ListTile)).evaluate().isNotEmpty,
+  );
+  // The list builds only rows near the screen; scroll the folder into view first.
+  await tester.scrollUntilVisible(find.text(path), 200, scrollable: folders.first);
   await tester.tap(find.text(path));
-  await _until(tester, () => _inFolder(find.byType(ItemTile)).evaluate().isNotEmpty);
+  // Wait for this folder's page; a page being popped can still be in the tree.
+  await _until(
+    tester,
+    () =>
+        find.widgetWithText(AppBar, path).evaluate().isNotEmpty &&
+        _inFolder(find.byType(ItemTile)).evaluate().isNotEmpty &&
+        find.byType(FolderItemsPage).evaluate().length == 1,
+  );
 }
 
 /// Within the open folder's page; the timeline stays built offstage with tiles of its own.
@@ -175,15 +203,8 @@ Finder _inFolder(Finder finder) => find.descendant(of: find.byType(FolderItemsPa
 
 Finder _tile(String name) => _inFolder(find.byWidgetPredicate((w) => w is ItemTile && w.item?.name == name));
 
-/// The tile's thumbnail file image (decoded at tile size, so wrapped in a ResizeImage).
-Finder _tileImage(String name) => find.descendant(
-  of: _tile(name),
-  matching: find.byWidgetPredicate(
-    (w) =>
-        w is Image &&
-        (w.image is FileImage || (w.image is ResizeImage && (w.image as ResizeImage).imageProvider is FileImage)),
-  ),
-);
+/// The tile's thumbnail file, once it has one.
+String? _thumbnailOf(WidgetTester tester, String name) => tester.widget<ItemTile>(_tile(name)).item!.thumbnailPath;
 
 Future<void> _tapTile(WidgetTester tester, String name) async {
   await tester.scrollUntilVisible(_tile(name), 300, scrollable: _inFolder(find.byType(Scrollable)).first);

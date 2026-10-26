@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.metadata
 
 import `in`.onpy.lightview.engine.io.ReadAllowance
 import `in`.onpy.lightview.engine.io.SourceInputStream
+import `in`.onpy.lightview.engine.io.readUpTo
 import `in`.onpy.lightview.engine.preview.EmbeddedPreview
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
@@ -10,7 +11,6 @@ import com.drew.imaging.ImageMetadataReader
 import com.drew.lang.Rational
 import com.drew.metadata.StringValue
 import com.drew.metadata.xmp.XmpDirectory
-import java.nio.ByteBuffer
 import java.util.Date
 
 /** Outcome of reading one file's tags. */
@@ -27,7 +27,9 @@ sealed interface TagReadResult {
  * thumbnails need no download. Bump [EXTRACTOR_VERSION] whenever this output can change.
  */
 object TagReader {
-    const val EXTRACTOR_VERSION = 3L
+    // 4: release builds parsed nothing in most files until metadata-extractor's
+    // reflectively created classes were kept from shrinking; re-parse what they recorded.
+    const val EXTRACTOR_VERSION = 4L
 
     /** Values longer than this are dropped; they are embedded data, not metadata. */
     private const val MAX_VALUE_LENGTH = 4096
@@ -73,7 +75,7 @@ object TagReader {
                     if (relative != null) values[EmbeddedPreview.JPEG_OFFSET_TAG] = (tiff + relative).toString()
                 }
             }
-            EmbeddedPreview.locate(RawTags(values))?.let { readFully(file, it.offset, it.length) }
+            EmbeddedPreview.locate(RawTags(values))?.let { file.readUpTo(it.offset, it.length) }
         } catch (e: SourceException) {
             return TagReadResult.SourceFailed(e)
         }
@@ -82,25 +84,18 @@ object TagReader {
 
     /** EXIF thumbnail offsets are relative to this TIFF header, not the file. */
     private fun exifTiffStart(file: SourceFile): Long? {
-        if (!readFully(file, 0, 2).contentEquals(byteArrayOf(0xFF.toByte(), 0xD8.toByte()))) return null
+        if (!file.readUpTo(0, 2).contentEquals(byteArrayOf(0xFF.toByte(), 0xD8.toByte()))) return null
         var position = 2L
         repeat(MAX_JPEG_SEGMENTS) {
-            val header = readFully(file, position, 4)
+            val header = file.readUpTo(position, 4)
             if (header.size < 4 || header[0] != 0xFF.toByte()) return null
             val marker = header[1].toInt() and 0xFF
             val length = ((header[2].toInt() and 0xFF) shl 8) or (header[3].toInt() and 0xFF)
             if (marker == 0xDA || length < 2) return null // image data starts; no EXIF before it
-            if (marker == 0xE1 && readFully(file, position + 4, 6).contentEquals(EXIF_ID)) return position + 10
+            if (marker == 0xE1 && file.readUpTo(position + 4, 6).contentEquals(EXIF_ID)) return position + 10
             position += 2 + length
         }
         return null
-    }
-
-    /** Reads up to [length] bytes at [position]; fewer only at the end of the file. */
-    private fun readFully(file: SourceFile, position: Long, length: Int): ByteArray {
-        val buffer = ByteBuffer.allocate(length)
-        while (buffer.hasRemaining() && file.read(position + buffer.position(), buffer) > 0) Unit
-        return buffer.array().copyOf(buffer.position())
     }
 
     private const val MAX_JPEG_SEGMENTS = 32

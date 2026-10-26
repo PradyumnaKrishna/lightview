@@ -49,6 +49,12 @@ android {
         }
     }
 
+    // Test hooks exist in debug builds only (src/debug); the other builds share a no-op.
+    sourceSets {
+        getByName("release").kotlin.directories += "src/nondebug/kotlin"
+        getByName("profile").kotlin.directories += "src/nondebug/kotlin"
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")

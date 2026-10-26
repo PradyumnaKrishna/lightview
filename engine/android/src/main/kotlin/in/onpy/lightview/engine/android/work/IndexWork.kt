@@ -17,6 +17,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import `in`.onpy.lightview.engine.android.EngineSettings
 import `in`.onpy.lightview.engine.android.LightViewEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
@@ -31,7 +33,7 @@ class IndexWorker(context: Context, params: WorkerParameters, private val engine
     CoroutineWorker(context, params) {
     override suspend fun doWork(): Result =
         try {
-            val engine = engine()
+            val engine = withContext(Dispatchers.IO) { engine() } // the first use opens the databases
             val result = engine.indexAll(deadline = Instant.now().plus(PASS_DURATION))
             if (result.moreWork) engine.continueIndexing()
             // Every expected outcome (incomplete scans, unreadable files, a spent budget) is
@@ -119,6 +121,5 @@ internal object IndexWork {
             .setRequiresBatteryNotLow(true)
             .build()
 
-    private fun networkType(settings: EngineSettings) =
-        if (settings.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+    fun networkType(settings: EngineSettings) = if (settings.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
 }

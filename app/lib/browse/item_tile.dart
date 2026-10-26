@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:io';
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
-import 'dart:io';
-
 import '../engine/engine_api.g.dart';
+import '../formatting.dart';
 import 'item_details_sheet.dart';
 import 'thumb_hash.dart';
 
@@ -35,9 +37,8 @@ class ItemTile extends StatelessWidget {
     ).toColor();
     final duration = item.durationMs;
     final hash = item.thumbHash;
-    final path = item.thumbnailPath;
-    // Decode at the tile's physical size so the image cache holds small bitmaps only.
-    final cacheWidth = (itemGridDelegate.maxCrossAxisExtent * MediaQuery.devicePixelRatioOf(context)).round();
+    final placeholder = hash == null ? null : Image(image: ThumbHashImage(hash), fit: BoxFit.cover);
+    final thumbnail = thumbnailImage(item, MediaQuery.devicePixelRatioOf(context));
     return Semantics(
       label: item.name,
       button: true,
@@ -49,19 +50,19 @@ class ItemTile extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (hash == null && path == null)
-                Icon(item.isVideo ? Icons.movie_outlined : Icons.image_outlined, color: colors.onSurfaceVariant),
-              if (hash != null) Image(image: ThumbHashImage(hash), fit: BoxFit.cover, gaplessPlayback: true),
-              if (path != null)
-                Image.file(
-                  File(path),
-                  key: ValueKey(path),
+              if (thumbnail == null)
+                placeholder ??
+                    Icon(item.isVideo ? Icons.movie_outlined : Icons.image_outlined, color: colors.onSurfaceVariant)
+              else
+                Image(
+                  image: thumbnail,
+                  key: ValueKey(item.thumbnailPath),
                   fit: BoxFit.cover,
-                  cacheWidth: cacheWidth,
                   gaplessPlayback: true,
+                  // The ThumbHash shows only until the thumbnail's first frame.
                   frameBuilder: (context, child, frame, sync) =>
-                      sync ? child : AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: _fade, child: child),
-                  errorBuilder: (context, error, stack) => const SizedBox.shrink(),
+                      sync || frame != null ? child : placeholder ?? const SizedBox.shrink(),
+                  errorBuilder: (context, error, stack) => placeholder ?? const SizedBox.shrink(),
                 ),
               Positioned(
                 right: 4,
@@ -88,8 +89,6 @@ class ItemTile extends StatelessWidget {
   }
 }
 
-const _fade = Duration(milliseconds: 150);
-
 class _Badge extends StatelessWidget {
   const _Badge({this.icon, this.text});
 
@@ -109,13 +108,6 @@ class _Badge extends StatelessWidget {
   }
 }
 
-/// "0:07", "12:34", "1:02:03".
-String formatDuration(Duration d) {
-  final minutes = d.inMinutes.remainder(60).toString().padLeft(d.inHours > 0 ? 2 : 1, '0');
-  final seconds = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-  return d.inHours > 0 ? '${d.inHours}:$minutes:$seconds' : '$minutes:$seconds';
-}
-
 /// Grid layout shared by the timeline and folder views: about 110 px tiles, so
 /// phones get 3–4 columns and tablets more.
 const itemGridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
@@ -123,3 +115,34 @@ const itemGridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
   mainAxisSpacing: 2,
   crossAxisSpacing: 2,
 );
+
+/// Columns and row height (tile plus spacing) of [itemGridDelegate] at [width],
+/// mirroring its layout, so pages can tell which items are on screen without layout.
+({int columns, double rowExtent}) itemGridMetrics(double width) {
+  final columns = (width / (itemGridDelegate.maxCrossAxisExtent + itemGridDelegate.crossAxisSpacing)).ceil();
+  final tile = (width - itemGridDelegate.crossAxisSpacing * (columns - 1)) / columns;
+  return (columns: columns, rowExtent: tile + itemGridDelegate.mainAxisSpacing);
+}
+
+/// IDs of the [items] laid out by [itemGridDelegate] at [width] that intersect the
+/// vertical range [top]–[bottom], measured from the grid's top.
+List<String> visibleItemIds(List<ItemMessage> items, double width, double top, double bottom) {
+  final grid = itemGridMetrics(width);
+  final first = max(0, (top / grid.rowExtent).floor() * grid.columns);
+  final end = min(items.length, (bottom / grid.rowExtent).ceil() * grid.columns);
+  return [for (var i = first; i < end; i++) items[i].id];
+}
+
+/// The item's grid thumbnail, decoded with its short side at tile size (never larger),
+/// or null when it has none yet. The viewer's placeholder uses the same provider, so it
+/// finds the decoded image in the cache.
+ImageProvider? thumbnailImage(ItemMessage item, double devicePixelRatio) {
+  final path = item.thumbnailPath;
+  if (path == null) return null;
+  final side = (itemGridDelegate.maxCrossAxisExtent * devicePixelRatio).round();
+  final sideways = (item.orientation ?? 1) >= 5;
+  final width = sideways ? item.height : item.width;
+  final height = sideways ? item.width : item.height;
+  final landscape = width != null && height != null && width >= height;
+  return ResizeImage.resizeIfNeeded(landscape ? null : side, landscape ? side : null, FileImage(File(path)));
+}
