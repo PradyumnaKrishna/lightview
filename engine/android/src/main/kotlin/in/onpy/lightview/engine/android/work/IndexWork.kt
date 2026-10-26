@@ -12,6 +12,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import `in`.onpy.lightview.engine.android.EngineSettings
@@ -26,10 +27,11 @@ import kotlin.coroutines.cancellation.CancellationException
  * WorkManager's ~10 minute execution limit; if any remains, a follow-up pass is
  * queued under the daily pass's constraints.
  */
-class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+class IndexWorker(context: Context, params: WorkerParameters, private val engine: () -> LightViewEngine) :
+    CoroutineWorker(context, params) {
     override suspend fun doWork(): Result =
         try {
-            val engine = LightViewEngine.get(applicationContext)
+            val engine = engine()
             val result = engine.indexAll(deadline = Instant.now().plus(PASS_DURATION))
             if (result.moreWork) engine.continueIndexing()
             // Every expected outcome (incomplete scans, unreadable files, a spent budget) is
@@ -76,19 +78,39 @@ internal object IndexWork {
      * headers, so it honours the Wi-Fi-only setting, but not the battery condition.
      */
     fun runNow(workManager: WorkManager, settings: EngineSettings) {
-        val request =
-            OneTimeWorkRequestBuilder<IndexWorker>()
-                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType(settings)).build())
-                .build()
-        workManager.enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, request)
+        workManager.enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, nowRequest(settings))
     }
 
     /** Queues a follow-up pass after the current one, under the daily constraints. */
     fun continueLater(workManager: WorkManager, settings: EngineSettings) {
-        val request = OneTimeWorkRequestBuilder<IndexWorker>().setConstraints(dailyConstraints(settings)).build()
-        workManager.enqueueUniqueWork(CONTINUE, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        workManager.enqueueUniqueWork(CONTINUE, ExistingWorkPolicy.APPEND_OR_REPLACE, continueRequest(settings))
     }
+
+    private fun nowRequest(settings: EngineSettings) =
+        OneTimeWorkRequestBuilder<IndexWorker>()
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType(settings)).build())
+            .build()
+
+    private fun continueRequest(settings: EngineSettings) =
+        OneTimeWorkRequestBuilder<IndexWorker>().setConstraints(dailyConstraints(settings)).build()
+
+    /**
+     * Re-queues one-time passes still waiting to run with [settings]' constraints, so a
+     * stricter setting (for example Wi-Fi-only) also binds passes queued before it.
+     * A running pass is left alone.
+     */
+    fun updateWaiting(workManager: WorkManager, settings: EngineSettings) {
+        if (isWaiting(workManager, NOW)) {
+            workManager.enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, nowRequest(settings))
+        }
+        if (isWaiting(workManager, CONTINUE)) {
+            workManager.enqueueUniqueWork(CONTINUE, ExistingWorkPolicy.REPLACE, continueRequest(settings))
+        }
+    }
+
+    private fun isWaiting(workManager: WorkManager, name: String) =
+        workManager.getWorkInfosForUniqueWork(name).get().any { it.state == WorkInfo.State.ENQUEUED }
 
     fun dailyConstraints(settings: EngineSettings): Constraints =
         Constraints

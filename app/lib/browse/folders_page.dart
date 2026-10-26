@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../engine/engine_api.g.dart';
 import 'catalog_changes.dart';
+import '../viewer/viewer_page.dart';
 import 'item_tile.dart';
 
 /// Media by folder, mirroring the Drive layout under each library folder.
@@ -98,7 +99,15 @@ class FolderItemsPage extends StatelessWidget {
           return GridView.builder(
             gridDelegate: itemGridDelegate,
             itemCount: items.length,
-            itemBuilder: (context, index) => ItemTile(item: items[index], api: api),
+            itemBuilder: (context, index) => ItemTile(
+              item: items[index],
+              api: api,
+              onOpen: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ViewerPage(api: api, items: items, initialIndex: index),
+                ),
+              ),
+            ),
           );
         },
       ),

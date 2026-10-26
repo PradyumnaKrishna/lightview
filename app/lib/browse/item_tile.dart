@@ -1,17 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 
+import 'dart:io';
+
 import '../engine/engine_api.g.dart';
 import 'item_details_sheet.dart';
+import 'thumb_hash.dart';
 
-/// Grid tile for one item. Until thumbnails exist it is a placeholder
-/// whose tint is stable per item, so the grid stays recognisable while scrolling.
+/// Grid tile for one item: its ThumbHash at once, then its thumbnail file, decoded
+/// at tile size (never a master). Without either, a placeholder whose tint is stable
+/// per item keeps the grid recognisable while scrolling.
 class ItemTile extends StatelessWidget {
-  const ItemTile({super.key, required this.item, required this.api});
+  const ItemTile({super.key, required this.item, required this.api, required this.onOpen});
 
   /// Null while the month containing this tile is still loading.
   final ItemMessage? item;
   final EngineHostApi api;
+
+  /// Opens the item in the viewer; a long press shows its details instead.
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -27,17 +34,35 @@ class ItemTile extends StatelessWidget {
       Theme.of(context).brightness == Brightness.dark ? 0.25 : 0.82,
     ).toColor();
     final duration = item.durationMs;
+    final hash = item.thumbHash;
+    final path = item.thumbnailPath;
+    // Decode at the tile's physical size so the image cache holds small bitmaps only.
+    final cacheWidth = (itemGridDelegate.maxCrossAxisExtent * MediaQuery.devicePixelRatioOf(context)).round();
     return Semantics(
       label: item.name,
       button: true,
       child: InkWell(
-        onTap: () => showItemDetails(context, api, item.id),
+        onTap: onOpen,
+        onLongPress: () => showItemDetails(context, api, item.id),
         child: Ink(
           color: tint,
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Icon(item.isVideo ? Icons.movie_outlined : Icons.image_outlined, color: colors.onSurfaceVariant),
+              if (hash == null && path == null)
+                Icon(item.isVideo ? Icons.movie_outlined : Icons.image_outlined, color: colors.onSurfaceVariant),
+              if (hash != null) Image(image: ThumbHashImage(hash), fit: BoxFit.cover, gaplessPlayback: true),
+              if (path != null)
+                Image.file(
+                  File(path),
+                  key: ValueKey(path),
+                  fit: BoxFit.cover,
+                  cacheWidth: cacheWidth,
+                  gaplessPlayback: true,
+                  frameBuilder: (context, child, frame, sync) =>
+                      sync ? child : AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: _fade, child: child),
+                  errorBuilder: (context, error, stack) => const SizedBox.shrink(),
+                ),
               Positioned(
                 right: 4,
                 top: 4,
@@ -62,6 +87,8 @@ class ItemTile extends StatelessWidget {
     );
   }
 }
+
+const _fade = Duration(milliseconds: 150);
 
 class _Badge extends StatelessWidget {
   const _Badge({this.icon, this.text});

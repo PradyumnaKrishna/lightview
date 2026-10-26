@@ -1,0 +1,87 @@
+-- Which content has a content key, and what preview work is done for it.
+-- Rebuildable: it mirrors kept masters and derived thumbnails, so dropping it costs
+-- local work only.
+
+-- The key a file was first processed under while it is unchanged (so a moved file keeps it),
+-- otherwise `locator|size|modified_at`. The single definition of the content-key rule.
+CREATE VIEW asset_content AS
+SELECT a.id AS asset_id, a.kind, a.local_date_time, so.source_id, so.locator, so.size, so.modified_at,
+       coalesce(CASE WHEN ps.content_size = so.size AND ps.content_modified_at = so.modified_at THEN ps.content_key END,
+                so.locator || '|' || so.size || '|' || so.modified_at) AS content_key,
+       m.orientation, m.motion_video_length
+FROM asset a
+JOIN source_object so ON so.id = a.source_object_id
+LEFT JOIN processing_state ps ON ps.asset_id = a.id
+LEFT JOIN asset_metadata m ON m.asset_id = a.id
+WHERE so.missing_since IS NULL;
+
+-- thumb_tier NULL: no local source had a usable image, so the item waits for its master.
+CREATE TABLE preview_state (
+    content_key TEXT NOT NULL PRIMARY KEY,
+    thumb_version INTEGER,
+    thumb_tier TEXT,
+    thumb_width INTEGER,
+    thumb_height INTEGER,
+    thumbhash BLOB,
+    master TEXT
+);
+
+-- Thumbnails to (re)derive locally: never attempted, an older version, or made from
+-- an embedded preview while a master now exists. `progress` counts the same condition.
+pendingThumbnails:
+SELECT ac.asset_id, ac.kind, ac.content_key, ac.orientation
+FROM asset_content ac
+LEFT JOIN preview_state p ON p.content_key = ac.content_key
+WHERE ac.source_id = :sourceId
+  AND (p.content_key IS NULL OR p.thumb_version IS NULL OR p.thumb_version < :thumbVersion
+       OR (p.master = 'kept' AND (p.thumb_tier IS NULL OR p.thumb_tier != 'master')))
+ORDER BY ac.local_date_time DESC
+LIMIT :limit;
+
+-- Assets whose master was never fetched, newest first.
+pendingMasters:
+SELECT ac.asset_id, ac.kind, ac.source_id, ac.locator, ac.content_key, ac.orientation
+FROM asset_content ac
+LEFT JOIN preview_state p ON p.content_key = ac.content_key
+WHERE ac.source_id = :sourceId AND p.master IS NULL
+ORDER BY ac.local_date_time DESC
+LIMIT :limit;
+
+-- The same, restricted to the given assets (for example, those on screen).
+pendingMastersAmong:
+SELECT ac.asset_id, ac.kind, ac.source_id, ac.locator, ac.content_key, ac.orientation
+FROM asset_content ac
+LEFT JOIN preview_state p ON p.content_key = ac.content_key
+WHERE ac.asset_id IN :assetIds AND p.master IS NULL;
+
+contentOf:
+SELECT * FROM asset_content WHERE asset_id = ?;
+
+stateOf:
+SELECT * FROM preview_state WHERE content_key = ?;
+
+setThumbnail:
+INSERT INTO preview_state(content_key, thumb_version, thumb_tier, thumb_width, thumb_height, thumbhash)
+VALUES (:contentKey, :thumbVersion, :tier, :width, :height, :thumbhash)
+ON CONFLICT(content_key) DO UPDATE SET thumb_version = excluded.thumb_version, thumb_tier = excluded.thumb_tier,
+    thumb_width = excluded.thumb_width, thumb_height = excluded.thumb_height, thumbhash = excluded.thumbhash;
+
+setMaster:
+INSERT INTO preview_state(content_key, master) VALUES (:contentKey, :master)
+ON CONFLICT(content_key) DO UPDATE SET master = excluded.master;
+
+-- Per folder: thumbnails and masters still to do. Thumbnails use pendingThumbnails' condition.
+progress:
+SELECT ac.source_id,
+       CAST(sum(p.content_key IS NULL OR p.thumb_version IS NULL OR p.thumb_version < :thumbVersion
+           OR (p.master = 'kept' AND (p.thumb_tier IS NULL OR p.thumb_tier != 'master'))) AS INTEGER) AS pending_thumbnails,
+       CAST(sum(p.master IS NULL) AS INTEGER) AS pending_masters
+FROM asset_content ac
+LEFT JOIN preview_state p ON p.content_key = ac.content_key
+GROUP BY ac.source_id;
+
+anyPendingMaster:
+SELECT EXISTS (
+    SELECT 1 FROM asset_content ac LEFT JOIN preview_state p ON p.content_key = ac.content_key
+    WHERE p.master IS NULL
+);

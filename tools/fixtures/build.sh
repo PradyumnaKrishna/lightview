@@ -135,6 +135,14 @@ generate() {
 
   motion_photo "$g/2025/trip/PXL_20250815_021500000.MP.jpg"
 
+  # EXIF thumbnails, as most cameras write them (stored unrotated, like the image):
+  # instant grid previews from header bytes alone.
+  ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=160x120 -frames:v 1 -q:v 5 "$g/thumb.tmp.jpg"
+  for f in 2025/trip/PXL_20250714_130210123.jpg 2024/orientation-6.jpg 2025/trip/burst_01.jpg; do
+    tag "-ThumbnailImage<=$g/thumb.tmp.jpg" "$g/$f"
+  done
+  rm "$g/thumb.tmp.jpg"
+
   # XMP sidecar whose date must win over the file's own date
   photo "$g/2024/with-sidecar.jpg"
   tag "-DateTimeOriginal=2000:01:01 00:00:00" "$g/2024/with-sidecar.jpg"

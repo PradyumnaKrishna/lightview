@@ -12,6 +12,8 @@ data class EngineStatus(
     val nextDailyRunAt: Instant?,
     val settings: EngineSettings,
     val downloadedTodayBytes: Long,
+    val keptMasterBytes: Long,
+    val downloadingPreviews: Boolean,
 )
 
 data class FolderStatus(
@@ -21,6 +23,8 @@ data class FolderStatus(
     val missingFiles: Long,
     val pendingMetadata: Long,
     val unreadableFiles: Long,
+    val pendingThumbnails: Long,
+    val pendingMasters: Long,
     val lastScan: ScanSummary?,
 ) {
     val needsRepick: Boolean get() = lastScan?.cause == SourceError.PermissionRevoked

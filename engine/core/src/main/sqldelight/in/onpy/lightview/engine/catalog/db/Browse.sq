@@ -13,6 +13,12 @@ WHERE so.missing_since IS NULL
     WHERE still.live_photo_id = m.live_photo_id AND sa.kind = 'image'
   ));
 
+CREATE VIEW browse_item AS
+SELECT t.*, ac.content_key, p.thumb_tier, p.thumb_version, p.thumbhash
+FROM timeline_asset t
+JOIN asset_content ac ON ac.asset_id = t.id
+LEFT JOIN preview_state p ON p.content_key = ac.content_key;
+
 -- Month buckets, newest first. local_date_time is wall-clock millis read as UTC.
 months:
 SELECT CAST(strftime('%Y', local_date_time / 1000, 'unixepoch') AS INTEGER) AS year,
@@ -24,7 +30,7 @@ GROUP BY year, month
 ORDER BY year DESC, month DESC;
 
 inRange:
-SELECT * FROM timeline_asset
+SELECT * FROM browse_item
 WHERE local_date_time >= :fromMillis AND local_date_time < :toMillis
   AND (:sourceId IS NULL OR source_id = :sourceId)
 ORDER BY local_date_time DESC, id;
@@ -36,7 +42,7 @@ GROUP BY source_id, parent_path
 ORDER BY source_id, parent_path;
 
 inFolder:
-SELECT * FROM timeline_asset
+SELECT * FROM browse_item
 WHERE source_id = ? AND parent_path = ?
 ORDER BY local_date_time DESC, id;
 

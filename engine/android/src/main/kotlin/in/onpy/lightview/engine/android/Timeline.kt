@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android
 
+import `in`.onpy.lightview.engine.catalog.db.Browse_item
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.catalog.db.Timeline_asset
+import `in`.onpy.lightview.engine.preview.PreviewFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -17,7 +18,7 @@ import java.time.ZoneOffset
  *
  * @param sourceId restricts results to one library folder; null means all.
  */
-class Timeline internal constructor(private val db: CatalogDatabase) {
+class Timeline internal constructor(private val db: CatalogDatabase, private val files: PreviewFiles) {
     /** Months that contain media, newest first. */
     suspend fun months(sourceId: Long? = null): List<MonthBucket> =
         withContext(Dispatchers.IO) {
@@ -88,6 +89,8 @@ class Timeline internal constructor(private val db: CatalogDatabase) {
                             orientation = row.orientation,
                             isMotionPhoto = row.motion_video_length != null,
                             isLivePhoto = row.live_photo_id != null,
+                            thumbnailPath = null,
+                            thumbHash = null,
                         ),
                     folderPath = row.parent_path,
                     sizeBytes = row.size,
@@ -113,7 +116,7 @@ class Timeline internal constructor(private val db: CatalogDatabase) {
             }
         }
 
-    private fun Timeline_asset.toItem() =
+    private fun Browse_item.toItem() =
         TimelineItem(
             id = id,
             isVideo = kind == "video",
@@ -125,6 +128,8 @@ class Timeline internal constructor(private val db: CatalogDatabase) {
             orientation = orientation,
             isMotionPhoto = motion_video_length != null,
             isLivePhoto = live_photo_id != null,
+            thumbnailPath = thumb_tier?.let { files.thumbnail(content_key, it, thumb_version!!).path },
+            thumbHash = thumbhash,
         )
 
     private fun wallClock(millis: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneOffset.UTC)
@@ -147,6 +152,10 @@ data class TimelineItem(
     val orientation: Long?,
     val isMotionPhoto: Boolean,
     val isLivePhoto: Boolean,
+    /** The grid thumbnail file, once one exists. */
+    val thumbnailPath: String?,
+    /** ~25-byte placeholder to paint before [thumbnailPath] loads. */
+    val thumbHash: ByteArray?,
 )
 
 data class ItemDetails(

@@ -123,11 +123,9 @@ class MetadataProcessor(
     }
 
     private fun processOne(item: Pending, source: MediaSource, budget: DownloadBudget?): Outcome {
-        // Kept stores are keyed by the file (`locator|size|modified_at`), never by the
-        // asset, so a rebuilt catalog finds them again. A file processed before and
-        // since moved keeps the key it was first stored under.
-        val sameContent = item.content_size == item.size && item.content_modified_at == item.modified_at
-        val contentKey = item.content_key?.takeIf { sameContent } ?: "${item.locator}|${item.size}|${item.modified_at}"
+        // Kept stores are keyed by the file, never by the asset, so a rebuilt catalog
+        // finds them again; the `asset_content` view owns the key rule.
+        val contentKey = item.content_key
         val kind = if (item.kind == "video") MediaKind.Video else MediaKind.Image
 
         val dump = kept.keptQueries.dumpFor(contentKey).executeAsOneOrNull()

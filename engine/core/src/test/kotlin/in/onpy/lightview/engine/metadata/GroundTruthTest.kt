@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.metadata
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
+import `in`.onpy.lightview.engine.preview.EmbeddedPreview
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.LocalFolderSource
 import `in`.onpy.lightview.engine.source.MediaKind
@@ -32,6 +33,8 @@ class GroundTruthTest {
             "public/heic/Issue 487.heic date" to
                 "metadata-extractor finds no Exif item in this HEIF; falls back to the file time",
             "public/heic/Issue 487.heic size" to "same file: its item properties are not read",
+            "public/jpg/LG G3.jpg thumbnail" to
+                "metadata-extractor reports no offset for this EXIF thumbnail; the grid waits for the master",
             "generated/videos/IMG_0042.MOV live" to
                 "metadata-extractor skips ExifTool-written Keys in an ffmpeg MOV; Apple's own MOVs are read " +
                 "(public/mov/apple-livephoto-quicktime.mov)",
@@ -114,6 +117,12 @@ class GroundTruthTest {
                         actual.durationMs?.let { abs(it - seconds * 1000) < 50 } == true,
                     )
                 }
+            }
+
+            if (entry.has("IFD1:ThumbnailOffset") && entry.has("IFD1:ThumbnailLength") && path.endsWith(".jpg")) {
+                val expected = entry.getLong("IFD1:ThumbnailOffset") to entry.getInt("IFD1:ThumbnailLength")
+                val located = EmbeddedPreview.locate(tags)
+                check("thumbnail", expected, located?.let { it.offset to it.length } == expected)
             }
 
             if (entry.optString("XMP-GCamera:MotionPhoto") ==

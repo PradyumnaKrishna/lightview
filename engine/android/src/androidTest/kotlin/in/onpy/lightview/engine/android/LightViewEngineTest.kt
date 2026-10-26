@@ -39,7 +39,7 @@ class LightViewEngineTest {
             LightViewEngine(
                 database = openCatalog(AndroidSqliteDriver(CatalogDatabase.Schema, context, name = null)),
                 kept = openKept(AndroidSqliteDriver(KeptDatabase.Schema, context, name = null)),
-                resolver = context.contentResolver,
+                context = context,
                 settingsStore =
                     SettingsStore(
                         PreferenceDataStoreFactory.create(

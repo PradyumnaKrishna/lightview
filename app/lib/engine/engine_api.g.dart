@@ -105,6 +105,104 @@ enum SetBudgetOutcome { updated, invalidBudget }
 
 enum ScanState { running, complete, incomplete, failed, interrupted }
 
+/// What opening an item in the viewer gave.
+enum OpenOutcome {
+  /// [OpenItemMessage.masterPath] is the photo's master; [OpenItemMessage.motionClipUri] its motion clip, if any.
+  photo,
+
+  /// [OpenItemMessage.videoUri] plays the video; [OpenItemMessage.posterPath] is its frame, once fetched.
+  video,
+
+  /// This device cannot decode the original; [OpenItemMessage.reason] says why.
+  undecodable,
+
+  /// The original could not be read now (offline, access revoked, deleted).
+  unavailable,
+
+  /// The item is no longer in the library.
+  gone,
+}
+
+/// Result of [EngineHostApi.openItem]; fields beyond [outcome] are set as documented on [OpenOutcome].
+class OpenItemMessage {
+  OpenItemMessage({
+    required this.outcome,
+    this.masterPath,
+    this.width,
+    this.height,
+    this.motionClipUri,
+    this.videoUri,
+    this.posterPath,
+    this.reason,
+  });
+
+  OpenOutcome outcome;
+
+  String? masterPath;
+
+  int? width;
+
+  int? height;
+
+  String? motionClipUri;
+
+  String? videoUri;
+
+  String? posterPath;
+
+  String? reason;
+
+  List<Object?> _toList() {
+    return <Object?>[outcome, masterPath, width, height, motionClipUri, videoUri, posterPath, reason];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static OpenItemMessage decode(Object result) {
+    result as List<Object?>;
+    return OpenItemMessage(
+      outcome: result[0]! as OpenOutcome,
+      masterPath: result[1] as String?,
+      width: result[2] as int?,
+      height: result[3] as int?,
+      motionClipUri: result[4] as String?,
+      videoUri: result[5] as String?,
+      posterPath: result[6] as String?,
+      reason: result[7] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! OpenItemMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(outcome, other.outcome) &&
+        _deepEquals(masterPath, other.masterPath) &&
+        _deepEquals(width, other.width) &&
+        _deepEquals(height, other.height) &&
+        _deepEquals(motionClipUri, other.motionClipUri) &&
+        _deepEquals(videoUri, other.videoUri) &&
+        _deepEquals(posterPath, other.posterPath) &&
+        _deepEquals(reason, other.reason);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'OpenItemMessage(outcome: $outcome, masterPath: $masterPath, width: $width, height: $height, motionClipUri: $motionClipUri, videoUri: $videoUri, posterPath: $posterPath, reason: $reason)';
+  }
+}
+
 /// The latest scan of one folder.
 class ScanMessage {
   ScanMessage({
@@ -221,6 +319,8 @@ class FolderMessage {
     required this.missingFiles,
     required this.pendingMetadata,
     required this.unreadableFiles,
+    required this.pendingThumbnails,
+    required this.pendingMasters,
     required this.needsRepick,
     this.lastScan,
   });
@@ -239,6 +339,12 @@ class FolderMessage {
   /// Files the extractor could not parse; shown by their file date.
   int unreadableFiles;
 
+  /// Items without a current grid thumbnail.
+  int pendingThumbnails;
+
+  /// Items whose master preview was never downloaded.
+  int pendingMasters;
+
   /// Access was revoked; picking the folder again restores it.
   bool needsRepick;
 
@@ -252,6 +358,8 @@ class FolderMessage {
       missingFiles,
       pendingMetadata,
       unreadableFiles,
+      pendingThumbnails,
+      pendingMasters,
       needsRepick,
       lastScan,
     ];
@@ -270,8 +378,10 @@ class FolderMessage {
       missingFiles: result[3]! as int,
       pendingMetadata: result[4]! as int,
       unreadableFiles: result[5]! as int,
-      needsRepick: result[6]! as bool,
-      lastScan: result[7] as ScanMessage?,
+      pendingThumbnails: result[6]! as int,
+      pendingMasters: result[7]! as int,
+      needsRepick: result[8]! as bool,
+      lastScan: result[9] as ScanMessage?,
     );
   }
 
@@ -290,6 +400,8 @@ class FolderMessage {
         _deepEquals(missingFiles, other.missingFiles) &&
         _deepEquals(pendingMetadata, other.pendingMetadata) &&
         _deepEquals(unreadableFiles, other.unreadableFiles) &&
+        _deepEquals(pendingThumbnails, other.pendingThumbnails) &&
+        _deepEquals(pendingMasters, other.pendingMasters) &&
         _deepEquals(needsRepick, other.needsRepick) &&
         _deepEquals(lastScan, other.lastScan);
   }
@@ -300,7 +412,7 @@ class FolderMessage {
 
   @override
   String toString() {
-    return 'FolderMessage(id: $id, displayName: $displayName, presentFiles: $presentFiles, missingFiles: $missingFiles, pendingMetadata: $pendingMetadata, unreadableFiles: $unreadableFiles, needsRepick: $needsRepick, lastScan: $lastScan)';
+    return 'FolderMessage(id: $id, displayName: $displayName, presentFiles: $presentFiles, missingFiles: $missingFiles, pendingMetadata: $pendingMetadata, unreadableFiles: $unreadableFiles, pendingThumbnails: $pendingThumbnails, pendingMasters: $pendingMasters, needsRepick: $needsRepick, lastScan: $lastScan)';
   }
 }
 
@@ -313,6 +425,10 @@ class StatusMessage {
     required this.dailyBudgetBytes,
     required this.wifiOnly,
     required this.downloadedTodayBytes,
+    required this.mastersWhileChargingOnly,
+    required this.previewsPaused,
+    required this.downloadingPreviews,
+    required this.keptMasterBytes,
   });
 
   List<FolderMessage> folders;
@@ -327,8 +443,31 @@ class StatusMessage {
 
   int downloadedTodayBytes;
 
+  /// Background preview downloads run only while charging.
+  bool mastersWhileChargingOnly;
+
+  /// Preview downloads are paused until resumed.
+  bool previewsPaused;
+
+  /// A background preview pass is running.
+  bool downloadingPreviews;
+
+  /// Space taken by master previews on the phone.
+  int keptMasterBytes;
+
   List<Object?> _toList() {
-    return <Object?>[folders, indexing, nextDailyRunAtMillis, dailyBudgetBytes, wifiOnly, downloadedTodayBytes];
+    return <Object?>[
+      folders,
+      indexing,
+      nextDailyRunAtMillis,
+      dailyBudgetBytes,
+      wifiOnly,
+      downloadedTodayBytes,
+      mastersWhileChargingOnly,
+      previewsPaused,
+      downloadingPreviews,
+      keptMasterBytes,
+    ];
   }
 
   Object encode() {
@@ -344,6 +483,10 @@ class StatusMessage {
       dailyBudgetBytes: result[3]! as int,
       wifiOnly: result[4]! as bool,
       downloadedTodayBytes: result[5]! as int,
+      mastersWhileChargingOnly: result[6]! as bool,
+      previewsPaused: result[7]! as bool,
+      downloadingPreviews: result[8]! as bool,
+      keptMasterBytes: result[9]! as int,
     );
   }
 
@@ -361,7 +504,11 @@ class StatusMessage {
         _deepEquals(nextDailyRunAtMillis, other.nextDailyRunAtMillis) &&
         _deepEquals(dailyBudgetBytes, other.dailyBudgetBytes) &&
         _deepEquals(wifiOnly, other.wifiOnly) &&
-        _deepEquals(downloadedTodayBytes, other.downloadedTodayBytes);
+        _deepEquals(downloadedTodayBytes, other.downloadedTodayBytes) &&
+        _deepEquals(mastersWhileChargingOnly, other.mastersWhileChargingOnly) &&
+        _deepEquals(previewsPaused, other.previewsPaused) &&
+        _deepEquals(downloadingPreviews, other.downloadingPreviews) &&
+        _deepEquals(keptMasterBytes, other.keptMasterBytes);
   }
 
   @override
@@ -370,7 +517,7 @@ class StatusMessage {
 
   @override
   String toString() {
-    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, wifiOnly: $wifiOnly, downloadedTodayBytes: $downloadedTodayBytes)';
+    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, wifiOnly: $wifiOnly, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, previewsPaused: $previewsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes)';
   }
 }
 
@@ -478,6 +625,8 @@ class ItemMessage {
     this.orientation,
     required this.isMotionPhoto,
     required this.isLivePhoto,
+    this.thumbnailPath,
+    this.thumbHash,
   });
 
   String id;
@@ -501,6 +650,12 @@ class ItemMessage {
 
   bool isLivePhoto;
 
+  /// Grid thumbnail file, once one exists.
+  String? thumbnailPath;
+
+  /// ~25-byte ThumbHash placeholder painted before the thumbnail loads.
+  Uint8List? thumbHash;
+
   List<Object?> _toList() {
     return <Object?>[
       id,
@@ -513,6 +668,8 @@ class ItemMessage {
       orientation,
       isMotionPhoto,
       isLivePhoto,
+      thumbnailPath,
+      thumbHash,
     ];
   }
 
@@ -533,6 +690,8 @@ class ItemMessage {
       orientation: result[7] as int?,
       isMotionPhoto: result[8]! as bool,
       isLivePhoto: result[9]! as bool,
+      thumbnailPath: result[10] as String?,
+      thumbHash: result[11] as Uint8List?,
     );
   }
 
@@ -554,7 +713,9 @@ class ItemMessage {
         _deepEquals(height, other.height) &&
         _deepEquals(orientation, other.orientation) &&
         _deepEquals(isMotionPhoto, other.isMotionPhoto) &&
-        _deepEquals(isLivePhoto, other.isLivePhoto);
+        _deepEquals(isLivePhoto, other.isLivePhoto) &&
+        _deepEquals(thumbnailPath, other.thumbnailPath) &&
+        _deepEquals(thumbHash, other.thumbHash);
   }
 
   @override
@@ -563,7 +724,7 @@ class ItemMessage {
 
   @override
   String toString() {
-    return 'ItemMessage(id: $id, isVideo: $isVideo, localDateTimeMillis: $localDateTimeMillis, name: $name, durationMs: $durationMs, width: $width, height: $height, orientation: $orientation, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto)';
+    return 'ItemMessage(id: $id, isVideo: $isVideo, localDateTimeMillis: $localDateTimeMillis, name: $name, durationMs: $durationMs, width: $width, height: $height, orientation: $orientation, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, thumbnailPath: $thumbnailPath, thumbHash: $thumbHash)';
   }
 }
 
@@ -754,26 +915,32 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ScanState) {
       buffer.putUint8(132);
       writeValue(buffer, value.index);
-    } else if (value is ScanMessage) {
+    } else if (value is OpenOutcome) {
       buffer.putUint8(133);
-      writeValue(buffer, value.encode());
-    } else if (value is FolderMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is OpenItemMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is StatusMessage) {
+    } else if (value is ScanMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is MonthMessage) {
+    } else if (value is FolderMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is FolderEntryMessage) {
+    } else if (value is StatusMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is ItemMessage) {
+    } else if (value is MonthMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is ItemDetailsMessage) {
+    } else if (value is FolderEntryMessage) {
       buffer.putUint8(139);
+      writeValue(buffer, value.encode());
+    } else if (value is ItemMessage) {
+      buffer.putUint8(140);
+      writeValue(buffer, value.encode());
+    } else if (value is ItemDetailsMessage) {
+      buffer.putUint8(141);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -796,18 +963,23 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : ScanState.values[value];
       case 133:
-        return ScanMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : OpenOutcome.values[value];
       case 134:
-        return FolderMessage.decode(readValue(buffer)!);
+        return OpenItemMessage.decode(readValue(buffer)!);
       case 135:
-        return StatusMessage.decode(readValue(buffer)!);
+        return ScanMessage.decode(readValue(buffer)!);
       case 136:
-        return MonthMessage.decode(readValue(buffer)!);
+        return FolderMessage.decode(readValue(buffer)!);
       case 137:
-        return FolderEntryMessage.decode(readValue(buffer)!);
+        return StatusMessage.decode(readValue(buffer)!);
       case 138:
-        return ItemMessage.decode(readValue(buffer)!);
+        return MonthMessage.decode(readValue(buffer)!);
       case 139:
+        return FolderEntryMessage.decode(readValue(buffer)!);
+      case 140:
+        return ItemMessage.decode(readValue(buffer)!);
+      case 141:
         return ItemDetailsMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1009,6 +1181,68 @@ class EngineHostApi {
       isNullValid: true,
     );
     return pigeonVar_replyValue as ItemDetailsMessage?;
+  }
+
+  /// Opens an item in the viewer. A photo without a master is downloaded now (counted, never blocked by the budget).
+  Future<OpenItemMessage> openItem(String id) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.openItem$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as OpenItemMessage;
+  }
+
+  /// The items on screen; those still shown half a second later get their previews first.
+  Future<void> requestVisible(List<String> ids) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.requestVisible$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  Future<void> setMastersWhileChargingOnly(bool chargingOnly) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.setMastersWhileChargingOnly$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[chargingOnly]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  Future<void> setPreviewsPaused(bool paused) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.setPreviewsPaused$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[paused]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 }
 

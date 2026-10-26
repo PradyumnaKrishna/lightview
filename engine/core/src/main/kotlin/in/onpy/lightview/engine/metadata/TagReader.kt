@@ -3,12 +3,14 @@ package `in`.onpy.lightview.engine.metadata
 
 import `in`.onpy.lightview.engine.io.ReadAllowance
 import `in`.onpy.lightview.engine.io.SourceInputStream
+import `in`.onpy.lightview.engine.preview.EmbeddedPreview
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import com.drew.imaging.ImageMetadataReader
 import com.drew.lang.Rational
 import com.drew.metadata.StringValue
 import com.drew.metadata.xmp.XmpDirectory
+import java.nio.ByteBuffer
 import java.util.Date
 
 /** Outcome of reading one file's tags. */
@@ -21,15 +23,11 @@ sealed interface TagReadResult {
 }
 
 /**
- * The media-bytes boundary: reads all tags from a file with metadata-extractor,
- * plus [IsoBoxes] for what the library does not expose.
- *
- * Bump [EXTRACTOR_VERSION] whenever this output can change (library upgrade or
- * formatting change): kept tag dumps from older versions are then re-parsed from
- * kept header blocks, without downloading.
+ * Also reads the embedded preview's bytes, so they are kept with the header blocks and grid
+ * thumbnails need no download. Bump [EXTRACTOR_VERSION] whenever this output can change.
  */
 object TagReader {
-    const val EXTRACTOR_VERSION = 2L
+    const val EXTRACTOR_VERSION = 3L
 
     /** Values longer than this are dropped; they are embedded data, not metadata. */
     private const val MAX_VALUE_LENGTH = 4096
@@ -68,8 +66,45 @@ object TagReader {
         values.putAll(open().use { IsoBoxes.read(it, file.size) })
         // Parsers record read errors and return partial tags; never trust those.
         sourceFailure()?.let { return TagReadResult.SourceFailed(it) }
+        try {
+            if (values.containsKey("Exif Thumbnail/Thumbnail Offset")) {
+                exifTiffStart(file)?.let { tiff ->
+                    val relative = values["Exif Thumbnail/Thumbnail Offset"]?.toLongOrNull()
+                    if (relative != null) values[EmbeddedPreview.JPEG_OFFSET_TAG] = (tiff + relative).toString()
+                }
+            }
+            EmbeddedPreview.locate(RawTags(values))?.let { readFully(file, it.offset, it.length) }
+        } catch (e: SourceException) {
+            return TagReadResult.SourceFailed(e)
+        }
         return TagReadResult.Read(RawTags(values))
     }
+
+    /** EXIF thumbnail offsets are relative to this TIFF header, not the file. */
+    private fun exifTiffStart(file: SourceFile): Long? {
+        if (!readFully(file, 0, 2).contentEquals(byteArrayOf(0xFF.toByte(), 0xD8.toByte()))) return null
+        var position = 2L
+        repeat(MAX_JPEG_SEGMENTS) {
+            val header = readFully(file, position, 4)
+            if (header.size < 4 || header[0] != 0xFF.toByte()) return null
+            val marker = header[1].toInt() and 0xFF
+            val length = ((header[2].toInt() and 0xFF) shl 8) or (header[3].toInt() and 0xFF)
+            if (marker == 0xDA || length < 2) return null // image data starts; no EXIF before it
+            if (marker == 0xE1 && readFully(file, position + 4, 6).contentEquals(EXIF_ID)) return position + 10
+            position += 2 + length
+        }
+        return null
+    }
+
+    /** Reads up to [length] bytes at [position]; fewer only at the end of the file. */
+    private fun readFully(file: SourceFile, position: Long, length: Int): ByteArray {
+        val buffer = ByteBuffer.allocate(length)
+        while (buffer.hasRemaining() && file.read(position + buffer.position(), buffer) > 0) Unit
+        return buffer.array().copyOf(buffer.position())
+    }
+
+    private const val MAX_JPEG_SEGMENTS = 32
+    private val EXIF_ID = "Exif\u0000\u0000".toByteArray(Charsets.ISO_8859_1)
 
     private fun describe(e: Exception) = "${e.javaClass.simpleName}: ${e.message}".take(500)
 

@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.android.preview
+
+import android.content.res.AssetFileDescriptor
+import `in`.onpy.lightview.engine.io.ReadAheadFile
+import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.source.SourceFile
+import java.io.FileNotFoundException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** An original that can be played: its size, the motion clip's length if any, and how to open it. */
+internal class PlayableOriginal(val size: Long, val motionVideoLength: Long?, val open: () -> SourceFile)
+
+/**
+ * Opens originals for playback as descriptors over byte ranges: the whole file, or
+ * the video embedded at the end of a motion photo (players honour the range, so the
+ * clip is never copied).
+ *
+ * Players reopen their content URI on every seek, so the last [maxOpen] originals
+ * stay open with their [ReadAheadFile] blocks until [idleMillis] after the last
+ * reader closed them. Closing flushes the metered source's byte count.
+ *
+ * @param locate the original behind an asset ID; null when the asset is gone.
+ */
+internal class Playback(
+    private val descriptors: SourceDescriptors,
+    private val locate: (assetId: String) -> PlayableOriginal?,
+    private val maxOpen: Int = 2,
+    private val idleMillis: Long = 15_000,
+    private val readAheadBytes: Int = 8 shl 20,
+) {
+    private class Entry(val file: ReadAheadFile) {
+        var readers = 0
+    }
+
+    private val open = LinkedHashMap<String, Entry>()
+    private val closer = Executors.newSingleThreadScheduledExecutor()
+
+    /** @throws FileNotFoundException for every failure: the content-provider contract allows nothing else. */
+    fun open(assetId: String, motionClip: Boolean): AssetFileDescriptor {
+        val original = locate(assetId) ?: throw FileNotFoundException("No such item: $assetId")
+        val (start, length) =
+            if (motionClip) {
+                val clip = original.motionVideoLength ?: throw FileNotFoundException("No motion clip: $assetId")
+                original.size - clip to clip
+            } else {
+                0L to original.size
+            }
+        val entry = acquire(assetId, original)
+        val descriptor =
+            try {
+                descriptors.open(entry.file) { release(assetId, entry) }
+            } catch (e: Exception) {
+                // Otherwise the entry keeps a reader forever and is never closed.
+                release(assetId, entry)
+                throw FileNotFoundException("Cannot serve $assetId: ${e.message}").apply { initCause(e) }
+            }
+        return AssetFileDescriptor(descriptor.fd, start, length)
+    }
+
+    private fun acquire(assetId: String, original: PlayableOriginal): Entry =
+        synchronized(this) {
+            val entry =
+                open.remove(assetId) ?: try {
+                    Entry(ReadAheadFile(original.open(), readAheadBytes))
+                } catch (e: SourceException) {
+                    throw FileNotFoundException("Cannot open $assetId: ${e.error}").apply { initCause(e) }
+                }
+            open[assetId] = entry // most recently used last
+            entry.readers++
+            while (open.size > maxOpen) {
+                val idle = open.entries.firstOrNull { it.value.readers == 0 } ?: break
+                open.remove(idle.key)
+                idle.value.file.close()
+            }
+            entry
+        }
+
+    private fun release(assetId: String, entry: Entry) {
+        synchronized(this) { entry.readers-- }
+        closer.schedule({
+            synchronized(this) {
+                if (entry.readers == 0 && open[assetId] === entry) {
+                    open.remove(assetId)
+                    entry.file.close()
+                }
+            }
+        }, idleMillis, TimeUnit.MILLISECONDS)
+    }
+}

@@ -20,8 +20,17 @@ import kotlinx.coroutines.flow.map
  *
  * @property dailyBudgetBytes limit on bytes read from originals per local day.
  * @property wifiOnly run the daily index only on unmetered networks.
+ * @property mastersWhileChargingOnly download master previews in the background only
+ *   while charging. Items on screen and opened items are not affected.
+ * @property previewsPaused the user paused master downloads (from the notification or
+ *   the app) until they resume them. Opening an item still reads it.
  */
-data class EngineSettings(val dailyBudgetBytes: Long = 10_000_000_000, val wifiOnly: Boolean = true) {
+data class EngineSettings(
+    val dailyBudgetBytes: Long = 10_000_000_000,
+    val wifiOnly: Boolean = true,
+    val mastersWhileChargingOnly: Boolean = true,
+    val previewsPaused: Boolean = false,
+) {
     init {
         require(dailyBudgetBytes > 0) { "Daily budget must be positive" }
     }
@@ -42,6 +51,8 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             updated = transform(fromPreferences(prefs))
             prefs[DAILY_BUDGET] = updated.dailyBudgetBytes
             prefs[WIFI_ONLY] = updated.wifiOnly
+            prefs[MASTERS_WHILE_CHARGING_ONLY] = updated.mastersWhileChargingOnly
+            prefs[PREVIEWS_PAUSED] = updated.previewsPaused
         }
         return updated
     }
@@ -51,11 +62,15 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         return EngineSettings(
             dailyBudgetBytes = prefs[DAILY_BUDGET] ?: defaults.dailyBudgetBytes,
             wifiOnly = prefs[WIFI_ONLY] ?: defaults.wifiOnly,
+            mastersWhileChargingOnly = prefs[MASTERS_WHILE_CHARGING_ONLY] ?: defaults.mastersWhileChargingOnly,
+            previewsPaused = prefs[PREVIEWS_PAUSED] ?: defaults.previewsPaused,
         )
     }
 
     private companion object {
         val DAILY_BUDGET = longPreferencesKey("daily_budget_bytes")
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
+        val MASTERS_WHILE_CHARGING_ONLY = booleanPreferencesKey("masters_while_charging_only")
+        val PREVIEWS_PAUSED = booleanPreferencesKey("previews_paused")
     }
 }

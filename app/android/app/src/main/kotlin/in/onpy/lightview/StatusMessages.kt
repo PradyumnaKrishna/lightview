@@ -6,6 +6,7 @@ import `in`.onpy.lightview.engine.android.FolderEntry
 import `in`.onpy.lightview.engine.android.FolderStatus
 import `in`.onpy.lightview.engine.android.ItemDetails
 import `in`.onpy.lightview.engine.android.MonthBucket
+import `in`.onpy.lightview.engine.android.OpenResult
 import `in`.onpy.lightview.engine.android.ScanSummary
 import `in`.onpy.lightview.engine.android.TimelineItem
 import `in`.onpy.lightview.engine.scan.ScanStatus
@@ -22,6 +23,10 @@ internal fun EngineStatus.toMessage() =
         dailyBudgetBytes = settings.dailyBudgetBytes,
         wifiOnly = settings.wifiOnly,
         downloadedTodayBytes = downloadedTodayBytes,
+        mastersWhileChargingOnly = settings.mastersWhileChargingOnly,
+        previewsPaused = settings.previewsPaused,
+        downloadingPreviews = downloadingPreviews,
+        keptMasterBytes = keptMasterBytes,
     )
 
 private fun FolderStatus.toMessage() =
@@ -32,6 +37,8 @@ private fun FolderStatus.toMessage() =
         missingFiles = missingFiles,
         pendingMetadata = pendingMetadata,
         unreadableFiles = unreadableFiles,
+        pendingThumbnails = pendingThumbnails,
+        pendingMasters = pendingMasters,
         needsRepick = needsRepick,
         lastScan = lastScan?.toMessage(),
     )
@@ -68,7 +75,38 @@ internal fun TimelineItem.toMessage() =
         orientation = orientation,
         isMotionPhoto = isMotionPhoto,
         isLivePhoto = isLivePhoto,
+        thumbnailPath = thumbnailPath,
+        thumbHash = thumbHash,
     )
+
+internal fun OpenResult.toMessage(): OpenItemMessage =
+    when (this) {
+        is OpenResult.Photo -> {
+            OpenItemMessage(
+                outcome = OpenOutcome.PHOTO,
+                masterPath = masterPath,
+                width = width.toLong(),
+                height = height.toLong(),
+                motionClipUri = motionClipUri,
+            )
+        }
+
+        is OpenResult.Video -> {
+            OpenItemMessage(outcome = OpenOutcome.VIDEO, videoUri = uri, posterPath = posterPath)
+        }
+
+        is OpenResult.Undecodable -> {
+            OpenItemMessage(outcome = OpenOutcome.UNDECODABLE, reason = reason)
+        }
+
+        is OpenResult.Unavailable -> {
+            OpenItemMessage(outcome = OpenOutcome.UNAVAILABLE, reason = error.name)
+        }
+
+        OpenResult.Gone -> {
+            OpenItemMessage(outcome = OpenOutcome.GONE)
+        }
+    }
 
 internal fun ItemDetails.toMessage() =
     ItemDetailsMessage(

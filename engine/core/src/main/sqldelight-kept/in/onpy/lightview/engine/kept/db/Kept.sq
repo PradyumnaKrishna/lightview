@@ -20,8 +20,27 @@ CREATE TABLE tag_dump (
     error TEXT
 );
 
+-- One master preview per content key: a ~1440 px WebP of a photo, or a video's poster
+-- frame, stored as a file named after the key (see MasterStore). The row is written
+-- after the file, so a row always names a complete file. failure: the original could
+-- not be decoded at master_version; final for that version, so it is never downloaded
+-- again just to fail again.
+CREATE TABLE master (
+    content_key TEXT NOT NULL PRIMARY KEY,
+    master_version INTEGER NOT NULL,
+    width INTEGER,
+    height INTEGER,
+    bytes INTEGER,
+    source_bytes_read INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    failure TEXT
+);
+
 blocksFor:
 SELECT block_index, data FROM block WHERE content_key = ?;
+
+blocksBetween:
+SELECT block_index, data FROM block WHERE content_key = ? AND block_index BETWEEN ? AND ? ORDER BY block_index;
 
 putBlock:
 INSERT OR REPLACE INTO block(content_key, block_index, data) VALUES (?, ?, ?);
@@ -34,3 +53,12 @@ INSERT OR REPLACE INTO tag_dump(content_key, extractor_version, tags, bytes_read
 
 storedBytes:
 SELECT coalesce(sum(length(data)), 0) FROM block;
+
+masterFor:
+SELECT * FROM master WHERE content_key = ?;
+
+putMaster:
+INSERT OR REPLACE INTO master VALUES ?;
+
+masterBytes:
+SELECT CAST(coalesce(sum(bytes), 0) AS INTEGER) FROM master;

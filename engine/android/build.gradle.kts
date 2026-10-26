@@ -32,7 +32,7 @@ dependencies {
     implementation(libs.coroutines.core)
     implementation(libs.sqldelight.android.driver)
     implementation(libs.sqldelight.coroutines)
-    implementation(libs.work.runtime)
+    api(libs.work.runtime)
     implementation(libs.datastore.preferences)
 
     androidTestImplementation(libs.androidx.test.runner)

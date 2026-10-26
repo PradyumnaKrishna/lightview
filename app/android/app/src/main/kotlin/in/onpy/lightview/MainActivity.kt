@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import `in`.onpy.lightview.engine.android.AddFolderResult
-import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.android.EngineHost
 import `in`.onpy.lightview.engine.android.RemoveFolderResult
 import `in`.onpy.lightview.engine.android.SetBudgetResult
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -14,6 +17,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.YearMonth
@@ -28,7 +32,7 @@ import java.time.YearMonth
  */
 class MainActivity : FlutterFragmentActivity() {
     /** The first call opens and may migrate the databases, so it happens off the main thread. */
-    private suspend fun engine() = withContext(Dispatchers.IO) { LightViewEngine.get(applicationContext) }
+    private suspend fun engine() = withContext(Dispatchers.IO) { (application as EngineHost).engine }
 
     private var pendingPick: CompletableDeferred<Uri?>? = null
     private val pickFolder =
@@ -37,9 +41,28 @@ class MainActivity : FlutterFragmentActivity() {
             pendingPick = null
         }
 
+    /** Either answer is fine: without the permission, previews still download, just without a notification. */
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lifecycleScope.launch { engine().ensureScheduled() }
+        lifecycleScope.launch { askForNotificationsWhenPreviewsStart() }
+    }
+
+    /**
+     * Asks for the notification permission (Android 13+) in context: the first time
+     * there are previews to download, whose notification carries their Pause action.
+     * Asked at most once; the user can change it in system settings afterwards.
+     */
+    private suspend fun askForNotificationsWhenPreviewsStart() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = getPreferences(MODE_PRIVATE)
+        if (prefs.getBoolean(ASKED_NOTIFICATIONS, false)) return
+        engine().status().first { status -> status.folders.any { it.pendingMasters > 0 } }
+        prefs.edit().putBoolean(ASKED_NOTIFICATIONS, true).apply()
+        askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -97,6 +120,21 @@ class MainActivity : FlutterFragmentActivity() {
             engine().timeline.inFolder(folderId, path).map { it.toMessage() }
 
         override suspend fun itemDetails(id: String) = engine().timeline.details(id)?.toMessage()
+
+        override suspend fun openItem(id: String) = engine().open(id).toMessage()
+
+        override fun requestVisible(ids: List<String>) {
+            lifecycleScope.launch { engine().requestVisible(ids) }
+        }
+
+        override suspend fun setMastersWhileChargingOnly(chargingOnly: Boolean) =
+            engine().setMastersWhileChargingOnly(chargingOnly)
+
+        override suspend fun setPreviewsPaused(paused: Boolean) = engine().setPreviewsPaused(paused)
+    }
+
+    private companion object {
+        const val ASKED_NOTIFICATIONS = "asked_notifications"
     }
 
     private inner class StatusEvents : StatusStreamHandler() {

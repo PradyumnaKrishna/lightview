@@ -96,6 +96,14 @@ class LibraryPage extends StatelessWidget {
                   onWifiOnlyChanged: api.setWifiOnly,
                   onBudgetChanged: (gb) => _setBudget(context, gb),
                 ),
+                if (hasFolders) ...[
+                  const SizedBox(height: 16),
+                  _PreviewSettings(
+                    status: status,
+                    onChargingOnlyChanged: api.setMastersWhileChargingOnly,
+                    onPausedChanged: api.setPreviewsPaused,
+                  ),
+                ],
               ],
             ),
           },
@@ -236,6 +244,51 @@ class ScanSummaryLine extends StatelessWidget {
         const SizedBox(width: 8),
         Expanded(child: Text(text)),
       ],
+    );
+  }
+}
+
+/// Preview downloads: progress, pause and resume, and whether they wait for charging.
+class _PreviewSettings extends StatelessWidget {
+  const _PreviewSettings({required this.status, required this.onChargingOnlyChanged, required this.onPausedChanged});
+
+  final StatusMessage status;
+  final ValueChanged<bool> onChargingOnlyChanged;
+  final ValueChanged<bool> onPausedChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = status.folders.fold(0, (sum, f) => sum + f.pendingMasters);
+    final paused = status.previewsPaused;
+    final state = switch ((pending, paused, status.downloadingPreviews)) {
+      (0, _, _) => 'All previews downloaded',
+      (_, true, _) => 'Paused · $pending to download',
+      (_, _, true) => 'Downloading · $pending to go',
+      _ => '$pending to download${status.mastersWhileChargingOnly ? ' while charging' : ''}',
+    };
+    return Card.outlined(
+      child: Column(
+        children: [
+          ListTile(
+            title: const Text('Previews'),
+            subtitle: Text('$state\n${formatBytes(status.keptMasterBytes)} stored on this phone'),
+            isThreeLine: true,
+            trailing: pending == 0
+                ? null
+                : TextButton.icon(
+                    onPressed: () => onPausedChanged(!paused),
+                    icon: Icon(paused ? Icons.play_arrow : Icons.pause),
+                    label: Text(paused ? 'Resume' : 'Pause'),
+                  ),
+          ),
+          SwitchListTile(
+            title: const Text('Download previews only while charging'),
+            subtitle: const Text('Photos on screen and opened photos are always fetched'),
+            value: status.mastersWhileChargingOnly,
+            onChanged: onChargingOnlyChanged,
+          ),
+        ],
+      ),
     );
   }
 }

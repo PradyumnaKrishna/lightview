@@ -4,7 +4,7 @@ import 'dart:async';
 import '../engine/engine_api.g.dart';
 
 /// Emits whenever indexing has changed what browsing pages show: files added,
-/// removed or moved, or metadata read. Bursts of status updates during an index
+/// removed or moved, metadata read, or thumbnails made. Bursts of status updates during an index
 /// pass are coalesced so pages reload at most once per [quietPeriod].
 Stream<void> catalogChanges(Stream<StatusMessage> status, {Duration quietPeriod = const Duration(seconds: 2)}) {
   String? last;
@@ -15,7 +15,11 @@ Stream<void> catalogChanges(Stream<StatusMessage> status, {Duration quietPeriod 
     onListen: () {
       subscription = status.listen((message) {
         final signature = message.folders
-            .map((f) => '${f.id}:${f.presentFiles}:${f.pendingMetadata}:${f.lastScan?.startedAtMillis}')
+            .map(
+              (f) =>
+                  '${f.id}:${f.presentFiles}:${f.pendingMetadata}:${f.pendingThumbnails}:${f.pendingMasters}'
+                  ':${f.lastScan?.startedAtMillis}',
+            )
             .join(',');
         if (signature == last) return;
         final first = last == null;

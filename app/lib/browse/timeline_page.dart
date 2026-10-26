@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../engine/engine_api.g.dart';
+import '../viewer/viewer_page.dart';
 import 'catalog_changes.dart';
 import 'item_tile.dart';
 
@@ -35,6 +37,11 @@ class _TimelinePageState extends State<TimelinePage> {
   /// Month top offsets and the content width they were computed for.
   List<double> _monthTops = const [];
   double _layoutWidth = 0;
+  int _columns = 1;
+  double _rowExtent = 1;
+
+  /// Item IDs last reported as on screen, so unchanged sets are not resent.
+  String _visibleSignature = '';
 
   static const _headerHeight = 44.0;
 
@@ -84,6 +91,8 @@ class _TimelinePageState extends State<TimelinePage> {
     final months = _months ?? const [];
     final columns = (width / (itemGridDelegate.maxCrossAxisExtent + itemGridDelegate.crossAxisSpacing)).ceil();
     final tile = (width - itemGridDelegate.crossAxisSpacing * (columns - 1)) / columns;
+    _columns = columns;
+    _rowExtent = tile + itemGridDelegate.mainAxisSpacing;
     var top = 0.0;
     _monthTops = [
       for (final month in months)
@@ -108,6 +117,29 @@ class _TimelinePageState extends State<TimelinePage> {
     for (var i = 0; i < months.length; i++) {
       if (_monthTops[i + 1] >= from && _monthTops[i] <= to) unawaited(_load(months[i]));
     }
+    _reportVisible(position.pixels, position.pixels + position.viewportDimension);
+  }
+
+  /// Tells the engine which loaded items are on screen, so their previews come first.
+  void _reportVisible(double top, double bottom) {
+    final months = _months!;
+    final ids = <String>[];
+    for (var i = 0; i < months.length; i++) {
+      final gridTop = _monthTops[i] + _headerHeight;
+      if (_monthTops[i + 1] < top || gridTop > bottom) continue;
+      final items = _items[_key(months[i])];
+      if (items == null) continue;
+      final firstRow = math.max(0, ((top - gridTop) / _rowExtent).floor());
+      final lastRow = ((bottom - gridTop) / _rowExtent).ceil();
+      final end = math.min(items.length, lastRow * _columns);
+      for (var j = firstRow * _columns; j < end; j++) {
+        ids.add(items[j].id);
+      }
+    }
+    final signature = ids.join(',');
+    if (signature == _visibleSignature) return;
+    _visibleSignature = signature;
+    unawaited(widget.api.requestVisible(ids));
   }
 
   /// Loads one month's items. A forced reload requested while that month is
@@ -122,7 +154,10 @@ class _TimelinePageState extends State<TimelinePage> {
     _loading.add(key);
     try {
       final items = await widget.api.timelineMonth(month.year, month.month, null);
-      if (mounted) setState(() => _items[key] = items);
+      if (mounted) {
+        setState(() => _items[key] = items);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _loadVisible());
+      }
     } finally {
       _loading.remove(key);
     }
@@ -180,8 +215,15 @@ class _TimelinePageState extends State<TimelinePage> {
       SliverGrid(
         gridDelegate: itemGridDelegate,
         delegate: SliverChildBuilderDelegate(
-          (context, index) =>
-              ItemTile(item: items != null && index < items.length ? items[index] : null, api: widget.api),
+          (context, index) => ItemTile(
+            item: items != null && index < items.length ? items[index] : null,
+            api: widget.api,
+            onOpen: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ViewerPage(api: widget.api, items: items!, initialIndex: index),
+              ),
+            ),
+          ),
           childCount: month.count,
         ),
       ),

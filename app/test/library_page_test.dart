@@ -13,6 +13,8 @@ StatusMessage statusWith(ScanMessage scan) => StatusMessage(
       missingFiles: 0,
       pendingMetadata: 0,
       unreadableFiles: 0,
+      pendingThumbnails: 0,
+      pendingMasters: 0,
       needsRepick: false,
       lastScan: scan,
     ),
@@ -22,6 +24,10 @@ StatusMessage statusWith(ScanMessage scan) => StatusMessage(
   dailyBudgetBytes: 10000000000,
   wifiOnly: true,
   downloadedTodayBytes: 0,
+  mastersWhileChargingOnly: true,
+  previewsPaused: false,
+  downloadingPreviews: false,
+  keptMasterBytes: 0,
 );
 
 ScanMessage scan(ScanState status, {String? error}) => ScanMessage(

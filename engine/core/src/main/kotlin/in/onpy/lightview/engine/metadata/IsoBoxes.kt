@@ -4,18 +4,13 @@ package `in`.onpy.lightview.engine.metadata
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.util.Base64
 
 /**
- * Reads the few ISO base media file format (MP4, MOV, HEIF) facts that
- * metadata-extractor does not expose but Immich relies on via ExifTool:
- *
- * - `ISOBMFF/Primary Width|Height`: size of a HEIF's primary image (`pitm` → `ipma` →
- *   `ispe`). The first `ispe` is often a grid tile, and EXIF sizes can be stale.
- * - `ISOBMFF/Track Width|Height`: the first visual track's size (`tkhd`).
- * - `ISOBMFF/ISO 6709`: the location Android and many cameras write in `moov/udta/©xyz`,
- *   or the 3GPP `loci` box some phones and ffmpeg use.
- *
- * Only box headers and these small boxes are read; media data is skipped.
+ * ISO base media facts metadata-extractor does not expose but Immich relies on via ExifTool.
+ * A HEIF's primary size comes from `pitm` → `ipma` → `ispe`: the first `ispe` is often a grid
+ * tile, and EXIF sizes can be stale.
  */
 internal object IsoBoxes {
     /** Never throws: these facts supplement metadata-extractor's, and a bad box must not discard the rest. */
@@ -39,8 +34,11 @@ internal object IsoBoxes {
 
     private class Found {
         var primaryItem: Long? = null
-        val properties = mutableListOf<Pair<Int, Int>?>() // ipco entries; ispe as (w, h), others null
+        val properties = mutableListOf<Property>() // ipco entries, in order
         val associations = mutableMapOf<Long, List<Int>>() // item ID → 1-based ipco indexes
+        val itemTypes = mutableMapOf<Long, String>() // iinf
+        val thumbnails = mutableListOf<Pair<Long, List<Long>>>() // iref thmb: from → to
+        val extents = mutableMapOf<Long, List<Pair<Long, Long>>>() // iloc, file-based items: (offset, length)
         var trackSize: Pair<Int, Int>? = null
         var location: String? = null
 
@@ -48,8 +46,9 @@ internal object IsoBoxes {
             val tags = linkedMapOf<String, String>()
             val primary =
                 primaryItem?.let { item ->
-                    associations[item]?.firstNotNullOfOrNull { index -> properties.getOrNull(index - 1) }
+                    associations[item]?.firstNotNullOfOrNull { index -> properties.getOrNull(index - 1)?.size }
                 }
+            thumbnailTags(tags)
             primary?.let {
                 tags["ISOBMFF/Primary Width"] = it.first.toString()
                 tags["ISOBMFF/Primary Height"] = it.second.toString()
@@ -61,7 +60,31 @@ internal object IsoBoxes {
             location?.let { tags["ISOBMFF/ISO 6709"] = it }
             return tags
         }
+
+        private fun thumbnailTags(tags: MutableMap<String, String>) {
+            val primary = primaryItem ?: return
+            val (item, type, extent) =
+                thumbnails.firstNotNullOfOrNull { (from, to) ->
+                    val type = itemTypes[from]?.takeIf { primary in to && it in THUMBNAIL_TYPES }
+                    val extent = extents[from]?.singleOrNull()?.takeIf { it.second in 1..MAX_THUMBNAIL_BYTES }
+                    if (type != null && extent != null) Triple(from, type, extent) else null
+                } ?: return
+            val boxes = associations[item].orEmpty().mapNotNull { properties.getOrNull(it - 1)?.raw }
+            tags["ISOBMFF/Thumbnail Type"] = type
+            tags["ISOBMFF/Thumbnail Offset"] = extent.first.toString()
+            tags["ISOBMFF/Thumbnail Length"] = extent.second.toString()
+            if (boxes.isNotEmpty()) {
+                tags["ISOBMFF/Thumbnail Properties"] =
+                    Base64.getEncoder().encodeToString(boxes.reduce { a, b -> a + b })
+            }
+        }
     }
+
+    private class Property(val size: Pair<Int, Int>?, val raw: ByteArray?)
+
+    private val THUMBNAIL_TYPES = setOf("hvc1", "av01", "jpeg")
+    private const val MAX_THUMBNAIL_BYTES = 1L shl 20
+    private const val MAX_PROPERTY_BYTES = 4096
 
     private class BoxReader(stream: InputStream) {
         private val input = DataInputStream(stream)
@@ -126,6 +149,18 @@ internal object IsoBoxes {
                         readAssociations(found)
                     }
 
+                    "/meta/iinf" -> {
+                        readItemInfo(boxEnd, found)
+                    }
+
+                    "/meta/iref" -> {
+                        readReferences(boxEnd, found)
+                    }
+
+                    "/meta/iloc" -> {
+                        readLocations(found)
+                    }
+
                     "/moov/trak/tkhd" -> {
                         if (found.trackSize == null) readTrackHeader(found)
                     }
@@ -153,11 +188,18 @@ internal object IsoBoxes {
                 val type = fourCc()
                 if (size < 8) return
                 found.properties +=
-                    if (type == "ispe") {
-                        u32() // version and flags
-                        u32().toInt() to u32().toInt()
+                    if (size <= MAX_PROPERTY_BYTES) {
+                        val body = bytes((size - 8).toInt())
+                        val raw = ByteArray(size.toInt())
+                        ByteBuffer
+                            .wrap(raw)
+                            .putInt(size.toInt())
+                            .put(type.toByteArray(Charsets.ISO_8859_1))
+                            .put(body)
+                        val ispe = if (type == "ispe" && body.size >= 12) ByteBuffer.wrap(body, 4, 8) else null
+                        Property(ispe?.let { it.int to it.int }, raw)
                     } else {
-                        null
+                        Property(null, null)
                     }
                 skipBytes(start + size - position)
             }
@@ -175,6 +217,74 @@ internal object IsoBoxes {
                 found.associations[item] = indexes
             }
         }
+
+        private fun readItemInfo(end: Long, found: Found) {
+            val version = u8().also { bytes(3) }
+            if (version == 0) u16() else u32() // entry count; the boxes follow
+            while (position + 8 <= end) {
+                val start = position
+                val size = u32()
+                val type = fourCc()
+                if (size < 8) return
+                if (type == "infe") {
+                    val infeVersion = u8().also { bytes(3) }
+                    if (infeVersion >= 2) {
+                        val item = if (infeVersion == 2) u16().toLong() else u32()
+                        u16() // protection index
+                        found.itemTypes[item] = fourCc()
+                    }
+                }
+                skipBytes(start + size - position)
+            }
+        }
+
+        private fun readReferences(end: Long, found: Found) {
+            val version = u8().also { bytes(3) }
+
+            fun id() = if (version == 0) u16().toLong() else u32()
+            while (position + 8 <= end) {
+                val start = position
+                val size = u32()
+                val type = fourCc()
+                if (size < 8) return
+                val from = id()
+                val to = List(u16()) { id() }
+                if (type == "thmb") found.thumbnails += from to to
+                skipBytes(start + size - position)
+            }
+        }
+
+        private fun readLocations(found: Found) {
+            val version = u8().also { bytes(3) }
+            val sizes = u16()
+            val offsetSize = sizes shr 12
+            val lengthSize = (sizes shr 8) and 0xf
+            val baseOffsetSize = (sizes shr 4) and 0xf
+            val indexSize = if (version >= 1) sizes and 0xf else 0
+            val count = if (version < 2) u16().toLong() else u32()
+            for (i in 0 until count) {
+                val item = if (version < 2) u16().toLong() else u32()
+                val method = if (version >= 1) u16() and 0xf else 0
+                u16() // data reference index
+                val base = sized(baseOffsetSize)
+                val list =
+                    List(u16()) {
+                        sized(indexSize)
+                        val offset = sized(offsetSize)
+                        base + offset to sized(lengthSize)
+                    }
+                // Only construction method 0 (file offsets) can be read straight from the file.
+                if (method == 0) found.extents[item] = list
+            }
+        }
+
+        private fun sized(bytes: Int): Long =
+            when (bytes) {
+                0 -> 0
+                4 -> u32()
+                8 -> u64()
+                else -> throw EOFException("Unsupported iloc field size $bytes")
+            }
 
         private fun readLoci(end: Long, found: Found) {
             u32() // version and flags

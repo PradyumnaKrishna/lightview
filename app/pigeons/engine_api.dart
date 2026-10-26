@@ -29,6 +29,47 @@ enum SetBudgetOutcome { updated, invalidBudget }
 
 enum ScanState { running, complete, incomplete, failed, interrupted }
 
+/// What opening an item in the viewer gave.
+enum OpenOutcome {
+  /// [OpenItemMessage.masterPath] is the photo's master; [OpenItemMessage.motionClipUri] its motion clip, if any.
+  photo,
+
+  /// [OpenItemMessage.videoUri] plays the video; [OpenItemMessage.posterPath] is its frame, once fetched.
+  video,
+
+  /// This device cannot decode the original; [OpenItemMessage.reason] says why.
+  undecodable,
+
+  /// The original could not be read now (offline, access revoked, deleted).
+  unavailable,
+
+  /// The item is no longer in the library.
+  gone,
+}
+
+/// Result of [EngineHostApi.openItem]; fields beyond [outcome] are set as documented on [OpenOutcome].
+class OpenItemMessage {
+  OpenItemMessage({
+    required this.outcome,
+    required this.masterPath,
+    required this.width,
+    required this.height,
+    required this.motionClipUri,
+    required this.videoUri,
+    required this.posterPath,
+    required this.reason,
+  });
+
+  OpenOutcome outcome;
+  String? masterPath;
+  int? width;
+  int? height;
+  String? motionClipUri;
+  String? videoUri;
+  String? posterPath;
+  String? reason;
+}
+
 /// The latest scan of one folder.
 class ScanMessage {
   ScanMessage({
@@ -67,6 +108,8 @@ class FolderMessage {
     required this.missingFiles,
     required this.pendingMetadata,
     required this.unreadableFiles,
+    required this.pendingThumbnails,
+    required this.pendingMasters,
     required this.needsRepick,
     required this.lastScan,
   });
@@ -82,6 +125,12 @@ class FolderMessage {
   /// Files the extractor could not parse; shown by their file date.
   int unreadableFiles;
 
+  /// Items without a current grid thumbnail.
+  int pendingThumbnails;
+
+  /// Items whose master preview was never downloaded.
+  int pendingMasters;
+
   /// Access was revoked; picking the folder again restores it.
   bool needsRepick;
   ScanMessage? lastScan;
@@ -96,6 +145,10 @@ class StatusMessage {
     required this.dailyBudgetBytes,
     required this.wifiOnly,
     required this.downloadedTodayBytes,
+    required this.mastersWhileChargingOnly,
+    required this.previewsPaused,
+    required this.downloadingPreviews,
+    required this.keptMasterBytes,
   });
 
   List<FolderMessage> folders;
@@ -104,6 +157,18 @@ class StatusMessage {
   int dailyBudgetBytes;
   bool wifiOnly;
   int downloadedTodayBytes;
+
+  /// Background preview downloads run only while charging.
+  bool mastersWhileChargingOnly;
+
+  /// Preview downloads are paused until resumed.
+  bool previewsPaused;
+
+  /// A background preview pass is running.
+  bool downloadingPreviews;
+
+  /// Space taken by master previews on the phone.
+  int keptMasterBytes;
 }
 
 /// A month that contains media.
@@ -139,6 +204,8 @@ class ItemMessage {
     required this.orientation,
     required this.isMotionPhoto,
     required this.isLivePhoto,
+    required this.thumbnailPath,
+    required this.thumbHash,
   });
 
   String id;
@@ -153,6 +220,12 @@ class ItemMessage {
   int? orientation;
   bool isMotionPhoto;
   bool isLivePhoto;
+
+  /// Grid thumbnail file, once one exists.
+  String? thumbnailPath;
+
+  /// ~25-byte ThumbHash placeholder painted before the thumbnail loads.
+  Uint8List? thumbHash;
 }
 
 /// Everything known about one item.
@@ -240,6 +313,19 @@ abstract class EngineHostApi {
 
   @async
   ItemDetailsMessage? itemDetails(String id);
+
+  /// Opens an item in the viewer. A photo without a master is downloaded now (counted, never blocked by the budget).
+  @async
+  OpenItemMessage openItem(String id);
+
+  /// The items on screen; those still shown half a second later get their previews first.
+  void requestVisible(List<String> ids);
+
+  @async
+  void setMastersWhileChargingOnly(bool chargingOnly);
+
+  @async
+  void setPreviewsPaused(bool paused);
 }
 
 /// Live status pushed from the engine.

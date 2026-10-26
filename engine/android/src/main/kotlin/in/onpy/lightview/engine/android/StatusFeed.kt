@@ -6,10 +6,14 @@ import androidx.work.WorkManager
 import androidx.work.WorkQuery
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
+import app.cash.sqldelight.coroutines.mapToOne
 import `in`.onpy.lightview.engine.android.work.IndexWork
+import `in`.onpy.lightview.engine.android.work.PreviewWork
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.metadata.MediaRules
 import `in`.onpy.lightview.engine.metadata.TagReader
+import `in`.onpy.lightview.engine.preview.Previews
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.SourceError
 import kotlinx.coroutines.Dispatchers
@@ -21,10 +25,39 @@ import `in`.onpy.lightview.engine.catalog.db.FolderStatus as FolderStatusRow
 
 internal class StatusFeed(
     private val database: CatalogDatabase,
+    private val kept: KeptDatabase,
     private val settingsStore: SettingsStore,
     private val workManager: WorkManager,
 ) {
     fun flow(): Flow<EngineStatus> =
+        combine(
+            indexing(),
+            database.previewQueries
+                .progress(Previews.THUMB_VERSION)
+                .asFlow()
+                .mapToList(Dispatchers.IO),
+            kept.keptQueries
+                .masterBytes()
+                .asFlow()
+                .mapToOne(Dispatchers.IO),
+            workManager.getWorkInfosFlow(WorkQuery.fromUniqueWorkNames(PreviewWork.PREVIEWS)),
+        ) { status, previews, masterBytes, previewWork ->
+            val bySource = previews.associateBy { it.source_id }
+            status.copy(
+                folders =
+                    status.folders.map { folder ->
+                        val p = bySource[folder.id]
+                        folder.copy(
+                            pendingThumbnails = p?.pending_thumbnails ?: 0,
+                            pendingMasters = p?.pending_masters ?: 0,
+                        )
+                    },
+                keptMasterBytes = masterBytes,
+                downloadingPreviews = previewWork.any { it.state == WorkInfo.State.RUNNING },
+            )
+        }
+
+    private fun indexing(): Flow<EngineStatus> =
         combine(
             database.librarySourceQueries
                 .folderStatus()
@@ -61,6 +94,8 @@ internal class StatusFeed(
                         ?.let(Instant::ofEpochMilli),
                 settings = settings,
                 downloadedTodayBytes = usage.firstOrNull { it.day == today }?.bytes ?: 0,
+                keptMasterBytes = 0,
+                downloadingPreviews = false,
             )
         }
 
@@ -72,6 +107,8 @@ internal class StatusFeed(
             missingFiles = missing_now,
             pendingMetadata = pending,
             unreadableFiles = unreadable,
+            pendingThumbnails = 0,
+            pendingMasters = 0,
             lastScan = scanSummary(),
         )
 
