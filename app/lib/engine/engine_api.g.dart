@@ -203,6 +203,8 @@ class FolderMessage {
     required this.displayName,
     required this.presentFiles,
     required this.missingFiles,
+    required this.pendingMetadata,
+    required this.unreadableFiles,
     this.lastScan,
   });
 
@@ -214,10 +216,16 @@ class FolderMessage {
 
   int missingFiles;
 
+  /// Files whose metadata is not read yet (new, changed, or awaiting budget).
+  int pendingMetadata;
+
+  /// Files the extractor could not parse; shown by their file date.
+  int unreadableFiles;
+
   ScanMessage? lastScan;
 
   List<Object?> _toList() {
-    return <Object?>[id, displayName, presentFiles, missingFiles, lastScan];
+    return <Object?>[id, displayName, presentFiles, missingFiles, pendingMetadata, unreadableFiles, lastScan];
   }
 
   Object encode() {
@@ -231,7 +239,9 @@ class FolderMessage {
       displayName: result[1]! as String,
       presentFiles: result[2]! as int,
       missingFiles: result[3]! as int,
-      lastScan: result[4] as ScanMessage?,
+      pendingMetadata: result[4]! as int,
+      unreadableFiles: result[5]! as int,
+      lastScan: result[6] as ScanMessage?,
     );
   }
 
@@ -248,6 +258,8 @@ class FolderMessage {
         _deepEquals(displayName, other.displayName) &&
         _deepEquals(presentFiles, other.presentFiles) &&
         _deepEquals(missingFiles, other.missingFiles) &&
+        _deepEquals(pendingMetadata, other.pendingMetadata) &&
+        _deepEquals(unreadableFiles, other.unreadableFiles) &&
         _deepEquals(lastScan, other.lastScan);
   }
 
@@ -257,7 +269,7 @@ class FolderMessage {
 
   @override
   String toString() {
-    return 'FolderMessage(id: $id, displayName: $displayName, presentFiles: $presentFiles, missingFiles: $missingFiles, lastScan: $lastScan)';
+    return 'FolderMessage(id: $id, displayName: $displayName, presentFiles: $presentFiles, missingFiles: $missingFiles, pendingMetadata: $pendingMetadata, unreadableFiles: $unreadableFiles, lastScan: $lastScan)';
   }
 }
 
@@ -331,6 +343,367 @@ class StatusMessage {
   }
 }
 
+/// A month that contains media.
+class MonthMessage {
+  MonthMessage({required this.year, required this.month, required this.count});
+
+  int year;
+
+  int month;
+
+  int count;
+
+  List<Object?> _toList() {
+    return <Object?>[year, month, count];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static MonthMessage decode(Object result) {
+    result as List<Object?>;
+    return MonthMessage(year: result[0]! as int, month: result[1]! as int, count: result[2]! as int);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! MonthMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(year, other.year) && _deepEquals(month, other.month) && _deepEquals(count, other.count);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'MonthMessage(year: $year, month: $month, count: $count)';
+  }
+}
+
+/// A folder inside a library folder that directly contains media.
+class FolderEntryMessage {
+  FolderEntryMessage({required this.folderId, required this.path, required this.count});
+
+  int folderId;
+
+  /// Relative to the library folder; empty for its root.
+  String path;
+
+  int count;
+
+  List<Object?> _toList() {
+    return <Object?>[folderId, path, count];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static FolderEntryMessage decode(Object result) {
+    result as List<Object?>;
+    return FolderEntryMessage(folderId: result[0]! as int, path: result[1]! as String, count: result[2]! as int);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! FolderEntryMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(folderId, other.folderId) && _deepEquals(path, other.path) && _deepEquals(count, other.count);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'FolderEntryMessage(folderId: $folderId, path: $path, count: $count)';
+  }
+}
+
+/// One tile. Capture time is wall clock, sent as epoch millis read as UTC.
+class ItemMessage {
+  ItemMessage({
+    required this.id,
+    required this.isVideo,
+    required this.localDateTimeMillis,
+    required this.name,
+    this.durationMs,
+    this.width,
+    this.height,
+    this.orientation,
+    required this.isMotionPhoto,
+    required this.isLivePhoto,
+  });
+
+  String id;
+
+  bool isVideo;
+
+  int localDateTimeMillis;
+
+  String name;
+
+  int? durationMs;
+
+  int? width;
+
+  int? height;
+
+  /// EXIF orientation 1–8; 5–8 mean width and height display swapped.
+  int? orientation;
+
+  bool isMotionPhoto;
+
+  bool isLivePhoto;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      id,
+      isVideo,
+      localDateTimeMillis,
+      name,
+      durationMs,
+      width,
+      height,
+      orientation,
+      isMotionPhoto,
+      isLivePhoto,
+    ];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ItemMessage decode(Object result) {
+    result as List<Object?>;
+    return ItemMessage(
+      id: result[0]! as String,
+      isVideo: result[1]! as bool,
+      localDateTimeMillis: result[2]! as int,
+      name: result[3]! as String,
+      durationMs: result[4] as int?,
+      width: result[5] as int?,
+      height: result[6] as int?,
+      orientation: result[7] as int?,
+      isMotionPhoto: result[8]! as bool,
+      isLivePhoto: result[9]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ItemMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) &&
+        _deepEquals(isVideo, other.isVideo) &&
+        _deepEquals(localDateTimeMillis, other.localDateTimeMillis) &&
+        _deepEquals(name, other.name) &&
+        _deepEquals(durationMs, other.durationMs) &&
+        _deepEquals(width, other.width) &&
+        _deepEquals(height, other.height) &&
+        _deepEquals(orientation, other.orientation) &&
+        _deepEquals(isMotionPhoto, other.isMotionPhoto) &&
+        _deepEquals(isLivePhoto, other.isLivePhoto);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ItemMessage(id: $id, isVideo: $isVideo, localDateTimeMillis: $localDateTimeMillis, name: $name, durationMs: $durationMs, width: $width, height: $height, orientation: $orientation, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto)';
+  }
+}
+
+/// Everything known about one item.
+class ItemDetailsMessage {
+  ItemDetailsMessage({
+    required this.item,
+    required this.folderPath,
+    required this.sizeBytes,
+    required this.fileModifiedAtMillis,
+    this.capturedAtMillis,
+    this.utcOffsetMinutes,
+    this.dateSource,
+    this.make,
+    this.model,
+    this.lens,
+    this.iso,
+    this.fNumber,
+    this.exposureTime,
+    this.focalLength,
+    this.latitude,
+    this.longitude,
+    this.rating,
+    this.description,
+    this.burstId,
+    this.mimeType,
+    this.unreadableReason,
+  });
+
+  ItemMessage item;
+
+  String folderPath;
+
+  int sizeBytes;
+
+  int fileModifiedAtMillis;
+
+  int? capturedAtMillis;
+
+  int? utcOffsetMinutes;
+
+  /// Rule that set the date, e.g. `SubSecDateTimeOriginal`; `FileModified` when none was found.
+  String? dateSource;
+
+  String? make;
+
+  String? model;
+
+  String? lens;
+
+  int? iso;
+
+  double? fNumber;
+
+  String? exposureTime;
+
+  double? focalLength;
+
+  double? latitude;
+
+  double? longitude;
+
+  int? rating;
+
+  String? description;
+
+  String? burstId;
+
+  String? mimeType;
+
+  String? unreadableReason;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      item,
+      folderPath,
+      sizeBytes,
+      fileModifiedAtMillis,
+      capturedAtMillis,
+      utcOffsetMinutes,
+      dateSource,
+      make,
+      model,
+      lens,
+      iso,
+      fNumber,
+      exposureTime,
+      focalLength,
+      latitude,
+      longitude,
+      rating,
+      description,
+      burstId,
+      mimeType,
+      unreadableReason,
+    ];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ItemDetailsMessage decode(Object result) {
+    result as List<Object?>;
+    return ItemDetailsMessage(
+      item: result[0]! as ItemMessage,
+      folderPath: result[1]! as String,
+      sizeBytes: result[2]! as int,
+      fileModifiedAtMillis: result[3]! as int,
+      capturedAtMillis: result[4] as int?,
+      utcOffsetMinutes: result[5] as int?,
+      dateSource: result[6] as String?,
+      make: result[7] as String?,
+      model: result[8] as String?,
+      lens: result[9] as String?,
+      iso: result[10] as int?,
+      fNumber: result[11] as double?,
+      exposureTime: result[12] as String?,
+      focalLength: result[13] as double?,
+      latitude: result[14] as double?,
+      longitude: result[15] as double?,
+      rating: result[16] as int?,
+      description: result[17] as String?,
+      burstId: result[18] as String?,
+      mimeType: result[19] as String?,
+      unreadableReason: result[20] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ItemDetailsMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(item, other.item) &&
+        _deepEquals(folderPath, other.folderPath) &&
+        _deepEquals(sizeBytes, other.sizeBytes) &&
+        _deepEquals(fileModifiedAtMillis, other.fileModifiedAtMillis) &&
+        _deepEquals(capturedAtMillis, other.capturedAtMillis) &&
+        _deepEquals(utcOffsetMinutes, other.utcOffsetMinutes) &&
+        _deepEquals(dateSource, other.dateSource) &&
+        _deepEquals(make, other.make) &&
+        _deepEquals(model, other.model) &&
+        _deepEquals(lens, other.lens) &&
+        _deepEquals(iso, other.iso) &&
+        _deepEquals(fNumber, other.fNumber) &&
+        _deepEquals(exposureTime, other.exposureTime) &&
+        _deepEquals(focalLength, other.focalLength) &&
+        _deepEquals(latitude, other.latitude) &&
+        _deepEquals(longitude, other.longitude) &&
+        _deepEquals(rating, other.rating) &&
+        _deepEquals(description, other.description) &&
+        _deepEquals(burstId, other.burstId) &&
+        _deepEquals(mimeType, other.mimeType) &&
+        _deepEquals(unreadableReason, other.unreadableReason);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ItemDetailsMessage(item: $item, folderPath: $folderPath, sizeBytes: $sizeBytes, fileModifiedAtMillis: $fileModifiedAtMillis, capturedAtMillis: $capturedAtMillis, utcOffsetMinutes: $utcOffsetMinutes, dateSource: $dateSource, make: $make, model: $model, lens: $lens, iso: $iso, fNumber: $fNumber, exposureTime: $exposureTime, focalLength: $focalLength, latitude: $latitude, longitude: $longitude, rating: $rating, description: $description, burstId: $burstId, mimeType: $mimeType, unreadableReason: $unreadableReason)';
+  }
+}
+
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -347,6 +720,18 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is StatusMessage) {
       buffer.putUint8(131);
       writeValue(buffer, value.encode());
+    } else if (value is MonthMessage) {
+      buffer.putUint8(132);
+      writeValue(buffer, value.encode());
+    } else if (value is FolderEntryMessage) {
+      buffer.putUint8(133);
+      writeValue(buffer, value.encode());
+    } else if (value is ItemMessage) {
+      buffer.putUint8(134);
+      writeValue(buffer, value.encode());
+    } else if (value is ItemDetailsMessage) {
+      buffer.putUint8(135);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -361,6 +746,14 @@ class _PigeonCodec extends StandardMessageCodec {
         return FolderMessage.decode(readValue(buffer)!);
       case 131:
         return StatusMessage.decode(readValue(buffer)!);
+      case 132:
+        return MonthMessage.decode(readValue(buffer)!);
+      case 133:
+        return FolderEntryMessage.decode(readValue(buffer)!);
+      case 134:
+        return ItemMessage.decode(readValue(buffer)!);
+      case 135:
+        return ItemDetailsMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -455,6 +848,102 @@ class EngineHostApi {
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// Months with media, newest first; [folderId] null means all folders.
+  Future<List<MonthMessage>> timelineMonths(int? folderId) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.timelineMonths$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[folderId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<MonthMessage>();
+  }
+
+  Future<List<ItemMessage>> timelineMonth(int year, int month, int? folderId) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.timelineMonth$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[year, month, folderId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<ItemMessage>();
+  }
+
+  Future<List<FolderEntryMessage>> folderEntries() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.folderEntries$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<FolderEntryMessage>();
+  }
+
+  Future<List<ItemMessage>> folderItems(int folderId, String path) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.folderItems$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[folderId, path]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<ItemMessage>();
+  }
+
+  Future<ItemDetailsMessage?> itemDetails(String id) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.itemDetails$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as ItemDetailsMessage?;
   }
 }
 

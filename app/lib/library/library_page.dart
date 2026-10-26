@@ -137,6 +137,8 @@ class _FolderCard extends StatelessWidget {
     final counts = [
       '${folder.presentFiles} files',
       if (folder.missingFiles > 0) '${folder.missingFiles} missing',
+      if (folder.pendingMetadata > 0) '${folder.pendingMetadata} awaiting metadata',
+      if (folder.unreadableFiles > 0) '${folder.unreadableFiles} unreadable',
     ].join(' · ');
     return Card(
       child: Column(

@@ -73,7 +73,7 @@ motion_photo() {
   local out="$1" tmp; tmp="$(mktemp -d)"
   photo "$tmp/still.jpg"
   video "$tmp/clip.mp4" 2 -movflags +faststart
-  local len; len=$(stat -f %z "$tmp/clip.mp4")
+  local len; len=$(wc -c < "$tmp/clip.mp4" | tr -d " ")
   cat > "$tmp/motion.xmp" <<EOF
 <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
 <rdf:Description rdf:about="" xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/" GCamera:MotionPhoto="1" GCamera:MotionPhotoVersion="1" GCamera:MotionPhotoPresentationTimestampUs="1000000">

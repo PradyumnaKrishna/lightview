@@ -49,6 +49,8 @@ class FolderMessage {
     required this.displayName,
     required this.presentFiles,
     required this.missingFiles,
+    required this.pendingMetadata,
+    required this.unreadableFiles,
     required this.lastScan,
   });
 
@@ -56,6 +58,12 @@ class FolderMessage {
   String displayName;
   int presentFiles;
   int missingFiles;
+
+  /// Files whose metadata is not read yet (new, changed, or awaiting budget).
+  int pendingMetadata;
+
+  /// Files the extractor could not parse; shown by their file date.
+  int unreadableFiles;
   ScanMessage? lastScan;
 }
 
@@ -78,6 +86,106 @@ class StatusMessage {
   int downloadedTodayBytes;
 }
 
+/// A month that contains media.
+class MonthMessage {
+  MonthMessage({required this.year, required this.month, required this.count});
+
+  int year;
+  int month;
+  int count;
+}
+
+/// A folder inside a library folder that directly contains media.
+class FolderEntryMessage {
+  FolderEntryMessage({required this.folderId, required this.path, required this.count});
+
+  int folderId;
+
+  /// Relative to the library folder; empty for its root.
+  String path;
+  int count;
+}
+
+/// One tile. Capture time is wall clock, sent as epoch millis read as UTC.
+class ItemMessage {
+  ItemMessage({
+    required this.id,
+    required this.isVideo,
+    required this.localDateTimeMillis,
+    required this.name,
+    required this.durationMs,
+    required this.width,
+    required this.height,
+    required this.orientation,
+    required this.isMotionPhoto,
+    required this.isLivePhoto,
+  });
+
+  String id;
+  bool isVideo;
+  int localDateTimeMillis;
+  String name;
+  int? durationMs;
+  int? width;
+  int? height;
+
+  /// EXIF orientation 1–8; 5–8 mean width and height display swapped.
+  int? orientation;
+  bool isMotionPhoto;
+  bool isLivePhoto;
+}
+
+/// Everything known about one item.
+class ItemDetailsMessage {
+  ItemDetailsMessage({
+    required this.item,
+    required this.folderPath,
+    required this.sizeBytes,
+    required this.fileModifiedAtMillis,
+    required this.capturedAtMillis,
+    required this.utcOffsetMinutes,
+    required this.dateSource,
+    required this.make,
+    required this.model,
+    required this.lens,
+    required this.iso,
+    required this.fNumber,
+    required this.exposureTime,
+    required this.focalLength,
+    required this.latitude,
+    required this.longitude,
+    required this.rating,
+    required this.description,
+    required this.burstId,
+    required this.mimeType,
+    required this.unreadableReason,
+  });
+
+  ItemMessage item;
+  String folderPath;
+  int sizeBytes;
+  int fileModifiedAtMillis;
+  int? capturedAtMillis;
+  int? utcOffsetMinutes;
+
+  /// Rule that set the date, e.g. `SubSecDateTimeOriginal`; `FileModified` when none was found.
+  String? dateSource;
+  String? make;
+  String? model;
+  String? lens;
+  int? iso;
+  double? fNumber;
+  String? exposureTime;
+  double? focalLength;
+  double? latitude;
+  double? longitude;
+  int? rating;
+  String? description;
+  String? burstId;
+  String? mimeType;
+  String? unreadableReason;
+}
+
 /// Commands the UI sends to the engine.
 @HostApi()
 abstract class EngineHostApi {
@@ -88,6 +196,7 @@ abstract class EngineHostApi {
   @async
   void removeFolder(int folderId);
 
+  @async
   void indexNow();
 
   @async
@@ -95,6 +204,22 @@ abstract class EngineHostApi {
 
   @async
   void setWifiOnly(bool wifiOnly);
+
+  /// Months with media, newest first; [folderId] null means all folders.
+  @async
+  List<MonthMessage> timelineMonths(int? folderId);
+
+  @async
+  List<ItemMessage> timelineMonth(int year, int month, int? folderId);
+
+  @async
+  List<FolderEntryMessage> folderEntries();
+
+  @async
+  List<ItemMessage> folderItems(int folderId, String path);
+
+  @async
+  ItemDetailsMessage? itemDetails(String id);
 }
 
 /// Live status pushed from the engine.

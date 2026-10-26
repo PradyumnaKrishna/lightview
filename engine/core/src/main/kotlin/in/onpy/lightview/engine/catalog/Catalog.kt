@@ -3,38 +3,48 @@ package `in`.onpy.lightview.engine.catalog
 
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlSchema
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 
 /**
  * Opens the catalog on [driver], creating or migrating the schema as needed.
+ * The engine is the catalog's only writer.
+ */
+fun openCatalog(driver: SqlDriver): CatalogDatabase =
+    CatalogDatabase(driver).also { ensureSchema(driver, CatalogDatabase.Schema) }
+
+/** Opens the kept stores (header blocks and tag dumps); see `Kept.sq`. */
+fun openKept(driver: SqlDriver): KeptDatabase = KeptDatabase(driver).also { ensureSchema(driver, KeptDatabase.Schema) }
+
+/**
+ * Creates or migrates [schema] inside one transaction.
  *
- * The schema version lives in SQLite's `user_version`, the same place Android's
+ * The version lives in SQLite's `user_version`, where Android's
  * `SupportSQLiteOpenHelper` keeps it, so a driver that already created or migrated
- * the schema (as `AndroidSqliteDriver` does) leaves nothing to do here.
- * Foreign keys are enabled per connection because SQLite leaves them off by default.
+ * the schema (as `AndroidSqliteDriver` does) leaves nothing to do here. Foreign keys
+ * are enabled per connection because SQLite leaves them off by default.
  *
  * @throws IllegalStateException when the file was written by a newer schema version.
  */
-fun openCatalog(driver: SqlDriver): CatalogDatabase {
+private fun ensureSchema(driver: SqlDriver, schema: SqlSchema<QueryResult.Value<Unit>>) {
     driver.execute(null, "PRAGMA foreign_keys = ON", 0)
-    val target = CatalogDatabase.Schema.version
+    val target = schema.version
     val current =
         driver
             .executeQuery(null, "PRAGMA user_version", { cursor ->
                 QueryResult.Value(if (cursor.next().value) cursor.getLong(0) ?: 0L else 0L)
             }, 0)
             .value
-    check(current <= target) { "Catalog schema $current is newer than this app's $target" }
-    val db = CatalogDatabase(driver)
-    if (current < target) {
-        db.transaction {
-            if (current == 0L) {
-                CatalogDatabase.Schema.create(driver)
-            } else {
-                CatalogDatabase.Schema.migrate(driver, current, target)
-            }
-            driver.execute(null, "PRAGMA user_version = $target", 0)
-        }
+    check(current <= target) { "Schema version $current is newer than this app's $target" }
+    if (current == target) return
+    driver.execute(null, "BEGIN", 0)
+    try {
+        if (current == 0L) schema.create(driver) else schema.migrate(driver, current, target)
+        driver.execute(null, "PRAGMA user_version = $target", 0)
+        driver.execute(null, "COMMIT", 0)
+    } catch (e: Throwable) {
+        driver.execute(null, "ROLLBACK", 0)
+        throw e
     }
-    return db
 }

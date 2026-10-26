@@ -292,6 +292,10 @@ data class FolderMessage (
   val displayName: String,
   val presentFiles: Long,
   val missingFiles: Long,
+  /** Files whose metadata is not read yet (new, changed, or awaiting budget). */
+  val pendingMetadata: Long,
+  /** Files the extractor could not parse; shown by their file date. */
+  val unreadableFiles: Long,
   val lastScan: ScanMessage? = null
 )
  {
@@ -301,8 +305,10 @@ data class FolderMessage (
       val displayName = pigeonVar_list[1] as String
       val presentFiles = pigeonVar_list[2] as Long
       val missingFiles = pigeonVar_list[3] as Long
-      val lastScan = pigeonVar_list[4] as ScanMessage?
-      return FolderMessage(id, displayName, presentFiles, missingFiles, lastScan)
+      val pendingMetadata = pigeonVar_list[4] as Long
+      val unreadableFiles = pigeonVar_list[5] as Long
+      val lastScan = pigeonVar_list[6] as ScanMessage?
+      return FolderMessage(id, displayName, presentFiles, missingFiles, pendingMetadata, unreadableFiles, lastScan)
     }
   }
   fun toList(): List<Any?> {
@@ -311,6 +317,8 @@ data class FolderMessage (
       displayName,
       presentFiles,
       missingFiles,
+      pendingMetadata,
+      unreadableFiles,
       lastScan,
     )
   }
@@ -322,7 +330,7 @@ data class FolderMessage (
       return true
     }
     val other = other as FolderMessage
-    return EngineApiPigeonUtils.deepEquals(this.id, other.id) && EngineApiPigeonUtils.deepEquals(this.displayName, other.displayName) && EngineApiPigeonUtils.deepEquals(this.presentFiles, other.presentFiles) && EngineApiPigeonUtils.deepEquals(this.missingFiles, other.missingFiles) && EngineApiPigeonUtils.deepEquals(this.lastScan, other.lastScan)
+    return EngineApiPigeonUtils.deepEquals(this.id, other.id) && EngineApiPigeonUtils.deepEquals(this.displayName, other.displayName) && EngineApiPigeonUtils.deepEquals(this.presentFiles, other.presentFiles) && EngineApiPigeonUtils.deepEquals(this.missingFiles, other.missingFiles) && EngineApiPigeonUtils.deepEquals(this.pendingMetadata, other.pendingMetadata) && EngineApiPigeonUtils.deepEquals(this.unreadableFiles, other.unreadableFiles) && EngineApiPigeonUtils.deepEquals(this.lastScan, other.lastScan)
   }
 
   override fun hashCode(): Int {
@@ -331,11 +339,13 @@ data class FolderMessage (
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.displayName)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.presentFiles)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.missingFiles)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.pendingMetadata)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.unreadableFiles)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.lastScan)
     return result
   }
   override fun toString(): String {
-    return "FolderMessage(id=$id, displayName=$displayName, presentFiles=$presentFiles, missingFiles=$missingFiles, lastScan=$lastScan)"
+    return "FolderMessage(id=$id, displayName=$displayName, presentFiles=$presentFiles, missingFiles=$missingFiles, pendingMetadata=$pendingMetadata, unreadableFiles=$unreadableFiles, lastScan=$lastScan)"
   }
 }
 
@@ -399,6 +409,305 @@ data class StatusMessage (
     return "StatusMessage(folders=$folders, indexing=$indexing, nextDailyRunAtMillis=$nextDailyRunAtMillis, dailyBudgetBytes=$dailyBudgetBytes, wifiOnly=$wifiOnly, downloadedTodayBytes=$downloadedTodayBytes)"
   }
 }
+
+/**
+ * A month that contains media.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class MonthMessage (
+  val year: Long,
+  val month: Long,
+  val count: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): MonthMessage {
+      val year = pigeonVar_list[0] as Long
+      val month = pigeonVar_list[1] as Long
+      val count = pigeonVar_list[2] as Long
+      return MonthMessage(year, month, count)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      year,
+      month,
+      count,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as MonthMessage
+    return EngineApiPigeonUtils.deepEquals(this.year, other.year) && EngineApiPigeonUtils.deepEquals(this.month, other.month) && EngineApiPigeonUtils.deepEquals(this.count, other.count)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.year)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.month)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.count)
+    return result
+  }
+  override fun toString(): String {
+    return "MonthMessage(year=$year, month=$month, count=$count)"
+  }
+}
+
+/**
+ * A folder inside a library folder that directly contains media.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class FolderEntryMessage (
+  val folderId: Long,
+  /** Relative to the library folder; empty for its root. */
+  val path: String,
+  val count: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): FolderEntryMessage {
+      val folderId = pigeonVar_list[0] as Long
+      val path = pigeonVar_list[1] as String
+      val count = pigeonVar_list[2] as Long
+      return FolderEntryMessage(folderId, path, count)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      folderId,
+      path,
+      count,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as FolderEntryMessage
+    return EngineApiPigeonUtils.deepEquals(this.folderId, other.folderId) && EngineApiPigeonUtils.deepEquals(this.path, other.path) && EngineApiPigeonUtils.deepEquals(this.count, other.count)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.folderId)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.path)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.count)
+    return result
+  }
+  override fun toString(): String {
+    return "FolderEntryMessage(folderId=$folderId, path=$path, count=$count)"
+  }
+}
+
+/**
+ * One tile. Capture time is wall clock, sent as epoch millis read as UTC.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ItemMessage (
+  val id: String,
+  val isVideo: Boolean,
+  val localDateTimeMillis: Long,
+  val name: String,
+  val durationMs: Long? = null,
+  val width: Long? = null,
+  val height: Long? = null,
+  /** EXIF orientation 1–8; 5–8 mean width and height display swapped. */
+  val orientation: Long? = null,
+  val isMotionPhoto: Boolean,
+  val isLivePhoto: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ItemMessage {
+      val id = pigeonVar_list[0] as String
+      val isVideo = pigeonVar_list[1] as Boolean
+      val localDateTimeMillis = pigeonVar_list[2] as Long
+      val name = pigeonVar_list[3] as String
+      val durationMs = pigeonVar_list[4] as Long?
+      val width = pigeonVar_list[5] as Long?
+      val height = pigeonVar_list[6] as Long?
+      val orientation = pigeonVar_list[7] as Long?
+      val isMotionPhoto = pigeonVar_list[8] as Boolean
+      val isLivePhoto = pigeonVar_list[9] as Boolean
+      return ItemMessage(id, isVideo, localDateTimeMillis, name, durationMs, width, height, orientation, isMotionPhoto, isLivePhoto)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      id,
+      isVideo,
+      localDateTimeMillis,
+      name,
+      durationMs,
+      width,
+      height,
+      orientation,
+      isMotionPhoto,
+      isLivePhoto,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as ItemMessage
+    return EngineApiPigeonUtils.deepEquals(this.id, other.id) && EngineApiPigeonUtils.deepEquals(this.isVideo, other.isVideo) && EngineApiPigeonUtils.deepEquals(this.localDateTimeMillis, other.localDateTimeMillis) && EngineApiPigeonUtils.deepEquals(this.name, other.name) && EngineApiPigeonUtils.deepEquals(this.durationMs, other.durationMs) && EngineApiPigeonUtils.deepEquals(this.width, other.width) && EngineApiPigeonUtils.deepEquals(this.height, other.height) && EngineApiPigeonUtils.deepEquals(this.orientation, other.orientation) && EngineApiPigeonUtils.deepEquals(this.isMotionPhoto, other.isMotionPhoto) && EngineApiPigeonUtils.deepEquals(this.isLivePhoto, other.isLivePhoto)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.id)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.isVideo)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.localDateTimeMillis)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.name)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.durationMs)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.width)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.height)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.orientation)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.isMotionPhoto)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.isLivePhoto)
+    return result
+  }
+  override fun toString(): String {
+    return "ItemMessage(id=$id, isVideo=$isVideo, localDateTimeMillis=$localDateTimeMillis, name=$name, durationMs=$durationMs, width=$width, height=$height, orientation=$orientation, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto)"
+  }
+}
+
+/**
+ * Everything known about one item.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ItemDetailsMessage (
+  val item: ItemMessage,
+  val folderPath: String,
+  val sizeBytes: Long,
+  val fileModifiedAtMillis: Long,
+  val capturedAtMillis: Long? = null,
+  val utcOffsetMinutes: Long? = null,
+  /** Rule that set the date, e.g. `SubSecDateTimeOriginal`; `FileModified` when none was found. */
+  val dateSource: String? = null,
+  val make: String? = null,
+  val model: String? = null,
+  val lens: String? = null,
+  val iso: Long? = null,
+  val fNumber: Double? = null,
+  val exposureTime: String? = null,
+  val focalLength: Double? = null,
+  val latitude: Double? = null,
+  val longitude: Double? = null,
+  val rating: Long? = null,
+  val description: String? = null,
+  val burstId: String? = null,
+  val mimeType: String? = null,
+  val unreadableReason: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ItemDetailsMessage {
+      val item = pigeonVar_list[0] as ItemMessage
+      val folderPath = pigeonVar_list[1] as String
+      val sizeBytes = pigeonVar_list[2] as Long
+      val fileModifiedAtMillis = pigeonVar_list[3] as Long
+      val capturedAtMillis = pigeonVar_list[4] as Long?
+      val utcOffsetMinutes = pigeonVar_list[5] as Long?
+      val dateSource = pigeonVar_list[6] as String?
+      val make = pigeonVar_list[7] as String?
+      val model = pigeonVar_list[8] as String?
+      val lens = pigeonVar_list[9] as String?
+      val iso = pigeonVar_list[10] as Long?
+      val fNumber = pigeonVar_list[11] as Double?
+      val exposureTime = pigeonVar_list[12] as String?
+      val focalLength = pigeonVar_list[13] as Double?
+      val latitude = pigeonVar_list[14] as Double?
+      val longitude = pigeonVar_list[15] as Double?
+      val rating = pigeonVar_list[16] as Long?
+      val description = pigeonVar_list[17] as String?
+      val burstId = pigeonVar_list[18] as String?
+      val mimeType = pigeonVar_list[19] as String?
+      val unreadableReason = pigeonVar_list[20] as String?
+      return ItemDetailsMessage(item, folderPath, sizeBytes, fileModifiedAtMillis, capturedAtMillis, utcOffsetMinutes, dateSource, make, model, lens, iso, fNumber, exposureTime, focalLength, latitude, longitude, rating, description, burstId, mimeType, unreadableReason)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      item,
+      folderPath,
+      sizeBytes,
+      fileModifiedAtMillis,
+      capturedAtMillis,
+      utcOffsetMinutes,
+      dateSource,
+      make,
+      model,
+      lens,
+      iso,
+      fNumber,
+      exposureTime,
+      focalLength,
+      latitude,
+      longitude,
+      rating,
+      description,
+      burstId,
+      mimeType,
+      unreadableReason,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as ItemDetailsMessage
+    return EngineApiPigeonUtils.deepEquals(this.item, other.item) && EngineApiPigeonUtils.deepEquals(this.folderPath, other.folderPath) && EngineApiPigeonUtils.deepEquals(this.sizeBytes, other.sizeBytes) && EngineApiPigeonUtils.deepEquals(this.fileModifiedAtMillis, other.fileModifiedAtMillis) && EngineApiPigeonUtils.deepEquals(this.capturedAtMillis, other.capturedAtMillis) && EngineApiPigeonUtils.deepEquals(this.utcOffsetMinutes, other.utcOffsetMinutes) && EngineApiPigeonUtils.deepEquals(this.dateSource, other.dateSource) && EngineApiPigeonUtils.deepEquals(this.make, other.make) && EngineApiPigeonUtils.deepEquals(this.model, other.model) && EngineApiPigeonUtils.deepEquals(this.lens, other.lens) && EngineApiPigeonUtils.deepEquals(this.iso, other.iso) && EngineApiPigeonUtils.deepEquals(this.fNumber, other.fNumber) && EngineApiPigeonUtils.deepEquals(this.exposureTime, other.exposureTime) && EngineApiPigeonUtils.deepEquals(this.focalLength, other.focalLength) && EngineApiPigeonUtils.deepEquals(this.latitude, other.latitude) && EngineApiPigeonUtils.deepEquals(this.longitude, other.longitude) && EngineApiPigeonUtils.deepEquals(this.rating, other.rating) && EngineApiPigeonUtils.deepEquals(this.description, other.description) && EngineApiPigeonUtils.deepEquals(this.burstId, other.burstId) && EngineApiPigeonUtils.deepEquals(this.mimeType, other.mimeType) && EngineApiPigeonUtils.deepEquals(this.unreadableReason, other.unreadableReason)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.item)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.folderPath)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.sizeBytes)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.fileModifiedAtMillis)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.capturedAtMillis)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.utcOffsetMinutes)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.dateSource)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.make)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.model)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.lens)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.iso)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.fNumber)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.exposureTime)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.focalLength)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.latitude)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.longitude)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.rating)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.description)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.burstId)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.mimeType)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.unreadableReason)
+    return result
+  }
+  override fun toString(): String {
+    return "ItemDetailsMessage(item=$item, folderPath=$folderPath, sizeBytes=$sizeBytes, fileModifiedAtMillis=$fileModifiedAtMillis, capturedAtMillis=$capturedAtMillis, utcOffsetMinutes=$utcOffsetMinutes, dateSource=$dateSource, make=$make, model=$model, lens=$lens, iso=$iso, fNumber=$fNumber, exposureTime=$exposureTime, focalLength=$focalLength, latitude=$latitude, longitude=$longitude, rating=$rating, description=$description, burstId=$burstId, mimeType=$mimeType, unreadableReason=$unreadableReason)"
+  }
+}
 private open class EngineApiPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -415,6 +724,26 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
       131.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           StatusMessage.fromList(it)
+        }
+      }
+      132.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          MonthMessage.fromList(it)
+        }
+      }
+      133.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          FolderEntryMessage.fromList(it)
+        }
+      }
+      134.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          ItemMessage.fromList(it)
+        }
+      }
+      135.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          ItemDetailsMessage.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -434,6 +763,22 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
         stream.write(131)
         writeValue(stream, value.toList())
       }
+      is MonthMessage -> {
+        stream.write(132)
+        writeValue(stream, value.toList())
+      }
+      is FolderEntryMessage -> {
+        stream.write(133)
+        writeValue(stream, value.toList())
+      }
+      is ItemMessage -> {
+        stream.write(134)
+        writeValue(stream, value.toList())
+      }
+      is ItemDetailsMessage -> {
+        stream.write(135)
+        writeValue(stream, value.toList())
+      }
       else -> super.writeValue(stream, value)
     }
   }
@@ -451,9 +796,15 @@ interface EngineHostApi {
   /** Opens the system folder picker; returns false if the user cancelled. */
   suspend fun addFolder(): Boolean
   suspend fun removeFolder(folderId: Long)
-  fun indexNow()
+  suspend fun indexNow()
   suspend fun setDailyBudget(bytes: Long)
   suspend fun setWifiOnly(wifiOnly: Boolean)
+  /** Months with media, newest first; [folderId] null means all folders. */
+  suspend fun timelineMonths(folderId: Long?): List<MonthMessage>
+  suspend fun timelineMonth(year: Long, month: Long, folderId: Long?): List<ItemMessage>
+  suspend fun folderEntries(): List<FolderEntryMessage>
+  suspend fun folderItems(folderId: Long, path: String): List<ItemMessage>
+  suspend fun itemDetails(id: String): ItemDetailsMessage?
 
   companion object {
     /** The codec used by EngineHostApi. */
@@ -505,13 +856,15 @@ interface EngineHostApi {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.indexNow$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              api.indexNow()
-              listOf(null)
-            } catch (exception: Throwable) {
-              EngineApiPigeonUtils.wrapError(exception)
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                api.indexNow()
+                listOf(null)
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
             }
-            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)
@@ -547,6 +900,102 @@ interface EngineHostApi {
               val wrapped: List<Any?> = try {
                 api.setWifiOnly(wifiOnlyArg)
                 listOf(null)
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.timelineMonths$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val folderIdArg = args[0] as Long?
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.timelineMonths(folderIdArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.timelineMonth$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val yearArg = args[0] as Long
+            val monthArg = args[1] as Long
+            val folderIdArg = args[2] as Long?
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.timelineMonth(yearArg, monthArg, folderIdArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.folderEntries$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.folderEntries())
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.folderItems$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val folderIdArg = args[0] as Long
+            val pathArg = args[1] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.folderItems(folderIdArg, pathArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.itemDetails$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val idArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.itemDetails(idArg))
               } catch (exception: Throwable) {
                 EngineApiPigeonUtils.wrapError(exception)
               }

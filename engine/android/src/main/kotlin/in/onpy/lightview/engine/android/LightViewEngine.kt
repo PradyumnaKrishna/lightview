@@ -16,8 +16,17 @@ import app.cash.sqldelight.coroutines.mapToList
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.android.source.DocumentTreeSource
 import `in`.onpy.lightview.engine.android.work.IndexWork
+import `in`.onpy.lightview.engine.budget.DownloadBudget
+import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.openCatalog
+import `in`.onpy.lightview.engine.catalog.openKept
+import `in`.onpy.lightview.engine.kept.db.KeptDatabase
+import `in`.onpy.lightview.engine.metadata.MediaRules
+import `in`.onpy.lightview.engine.metadata.MetadataProcessor
+import `in`.onpy.lightview.engine.metadata.ProcessReport
+import `in`.onpy.lightview.engine.metadata.StopReason
+import `in`.onpy.lightview.engine.metadata.TagReader
 import `in`.onpy.lightview.engine.scan.ScanReport
 import `in`.onpy.lightview.engine.scan.Scanner
 import kotlinx.coroutines.Dispatchers
@@ -29,10 +38,11 @@ import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import `in`.onpy.lightview.engine.catalog.db.FolderStatus as FolderStatusRow
 
 /**
- * The library engine as seen by the app: folders, indexing and status.
+ * The library engine as seen by the app: folders, indexing, status and [timeline].
  *
  * One instance per process ([get]); the catalog has a single writer, and index
  * passes are serialised so the daily job and "Index now" never scan a folder twice
@@ -45,6 +55,7 @@ import `in`.onpy.lightview.engine.catalog.db.FolderStatus as FolderStatusRow
  */
 class LightViewEngine internal constructor(
     private val database: CatalogDatabase,
+    private val kept: KeptDatabase,
     private val resolver: ContentResolver,
     private val settingsStore: SettingsStore,
     private val workManager: WorkManager,
@@ -52,6 +63,9 @@ class LightViewEngine internal constructor(
     private val clock: Clock = Clock.systemDefaultZone(),
 ) {
     private val indexLock = Mutex()
+
+    /** Read-only views of the catalog for browsing. */
+    val timeline = Timeline(database)
 
     /**
      * Adds a folder chosen with `ACTION_OPEN_DOCUMENT_TREE` and starts indexing it.
@@ -97,7 +111,10 @@ class LightViewEngine internal constructor(
     }
 
     /** Starts an index pass now unless one is already queued or running. */
-    fun indexNow() = IndexWork.runNow(workManager)
+    suspend fun indexNow() = IndexWork.runNow(workManager, settingsStore.current())
+
+    /** Queues another pass to continue metadata work left by the current one. */
+    suspend fun continueIndexing() = IndexWork.continueLater(workManager, settingsStore.current())
 
     /** Ensures the daily pass is scheduled without moving an existing schedule. */
     suspend fun ensureScheduled() =
@@ -121,12 +138,23 @@ class LightViewEngine internal constructor(
                 .recent()
                 .asFlow()
                 .mapToList(Dispatchers.IO),
+            database.assetMetadataQueries
+                .progress(TagReader.EXTRACTOR_VERSION, MediaRules.RULES_VERSION)
+                .asFlow()
+                .mapToList(Dispatchers.IO),
             settingsStore.settings,
-            workManager.getWorkInfosFlow(WorkQuery.fromUniqueWorkNames(IndexWork.DAILY, IndexWork.NOW)),
-        ) { folders, usage, settings, work ->
+            workManager.getWorkInfosFlow(
+                WorkQuery.fromUniqueWorkNames(IndexWork.DAILY, IndexWork.NOW, IndexWork.CONTINUE),
+            ),
+        ) { folders, usage, progress, settings, work ->
             val today = LocalDate.now(clock).toString()
+            val progressBySource = progress.associateBy { it.source_id }
             EngineStatus(
-                folders = folders.map { it.toFolderStatus() },
+                folders =
+                    folders.map { row ->
+                        val p = progressBySource[row.id]
+                        row.toFolderStatus(pending = p?.pending ?: 0, unreadable = p?.unreadable ?: 0)
+                    },
                 indexing = work.any { it.state == WorkInfo.State.RUNNING },
                 nextDailyRunAt =
                     work
@@ -140,18 +168,31 @@ class LightViewEngine internal constructor(
         }
 
     /**
-     * Scans every library folder once. Called by the index worker.
+     * One index pass, called by the index worker: scans every library folder, then
+     * reads metadata for new and changed files within today's download budget.
      *
      * A folder whose grant was revoked or whose listing fails is recorded as such in
-     * its scan run; the other folders are still scanned.
+     * its scan run; the other folders are still processed. Metadata work stops at
+     * [deadline] so the pass ends inside WorkManager's execution window.
+     *
+     * @return what happened; [IndexResult.moreWork] means the deadline cut metadata
+     *   processing short and another pass should follow.
      */
-    suspend fun indexAll(): List<ScanReport> =
+    suspend fun indexAll(deadline: Instant = Instant.MAX): IndexResult =
         indexLock.withLock {
             withContext(Dispatchers.IO) {
+                val sources = database.librarySourceQueries.all().executeAsList()
                 val scanner = Scanner(database, clock)
-                database.librarySourceQueries.all().executeAsList().map { source ->
-                    scanner.scan(source.id, DocumentTreeSource(resolver, Uri.parse(source.root)))
-                }
+                val scans = sources.map { scanner.scan(it.id, DocumentTreeSource(resolver, Uri.parse(it.root))) }
+
+                val budget = DownloadBudget(database, settingsStore.current().dailyBudgetBytes, clock)
+                val processor = MetadataProcessor(database, kept, clock, ZoneId.systemDefault())
+                val metadata =
+                    sources.map { source ->
+                        val reading = MeteredMediaSource(DocumentTreeSource(resolver, Uri.parse(source.root)), budget)
+                        processor.process(source.id, reading, budget) { clock.instant() < deadline }
+                    }
+                IndexResult(scans, metadata)
             }
         }
 
@@ -164,12 +205,14 @@ class LightViewEngine internal constructor(
             ?: documentId
     }
 
-    private fun FolderStatusRow.toFolderStatus() =
+    private fun FolderStatusRow.toFolderStatus(pending: Long, unreadable: Long) =
         FolderStatus(
             id = id,
             displayName = display_name,
             presentFiles = present,
             missingFiles = missing_now,
+            pendingMetadata = pending,
+            unreadableFiles = unreadable,
             lastScan =
                 status?.let {
                     ScanSummary(
@@ -191,6 +234,7 @@ class LightViewEngine internal constructor(
     companion object {
         private const val SOURCE_KIND_SAF = "saf"
         private const val CATALOG_FILE = "catalog.db"
+        private const val KEPT_FILE = "kept.db"
 
         @Volatile private var instance: LightViewEngine? = null
 
@@ -216,8 +260,24 @@ class LightViewEngine internal constructor(
                     // The catalog holds decrypted file names; keep it out of device backups.
                     useNoBackupDirectory = true,
                 )
+            // Kept stores hold decrypted header bytes and must survive catalog rebuilds
+            // and cache clearing, so they live beside the catalog, not in the cache.
+            val keptDriver =
+                AndroidSqliteDriver(
+                    schema = KeptDatabase.Schema,
+                    context = context,
+                    name = KEPT_FILE,
+                    callback =
+                        object : AndroidSqliteDriver.Callback(KeptDatabase.Schema) {
+                            override fun onConfigure(db: SupportSQLiteDatabase) {
+                                db.enableWriteAheadLogging()
+                            }
+                        },
+                    useNoBackupDirectory = true,
+                )
             return LightViewEngine(
                 database = openCatalog(driver),
+                kept = openKept(keptDriver),
                 resolver = context.contentResolver,
                 settingsStore = SettingsStore(context),
                 workManager = WorkManager.getInstance(context),
@@ -241,4 +301,9 @@ private class ResolverUriGrants(private val resolver: ContentResolver) : UriGran
         // Releasing a grant that is already gone is harmless.
         runCatching { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }
+}
+
+/** Outcome of one [LightViewEngine.indexAll] pass, per library folder. */
+data class IndexResult(val scans: List<ScanReport>, val metadata: List<ProcessReport>) {
+    val moreWork: Boolean get() = metadata.any { it.stop == StopReason.TimeUp }
 }

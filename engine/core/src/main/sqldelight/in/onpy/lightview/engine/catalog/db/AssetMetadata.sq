@@ -1,0 +1,123 @@
+-- Fields derived by MediaRules from a file's kept tag dump. Rebuildable: written
+-- only by metadata processing, never holds user data.
+CREATE TABLE asset_metadata (
+    asset_id TEXT NOT NULL PRIMARY KEY REFERENCES asset(id) ON DELETE CASCADE,
+    date_time_original INTEGER NOT NULL,   -- capture instant, epoch millis
+    utc_offset_minutes INTEGER,
+    date_source TEXT NOT NULL,             -- rule that produced the date
+    width INTEGER,
+    height INTEGER,
+    orientation INTEGER,
+    duration_ms INTEGER,
+    make TEXT,
+    model TEXT,
+    lens TEXT,
+    iso INTEGER,
+    f_number REAL,
+    exposure_time TEXT,
+    focal_length REAL,
+    latitude REAL,
+    longitude REAL,
+    rating INTEGER,
+    description TEXT,
+    live_photo_id TEXT,
+    burst_id TEXT,
+    motion_video_length INTEGER,
+    mime_type TEXT
+);
+
+CREATE INDEX asset_metadata_live_photo ON asset_metadata(live_photo_id) WHERE live_photo_id IS NOT NULL;
+
+-- What metadata processing last did for an asset. An asset needs work when it has
+-- no row, its file's size or modified time differ from what was processed, or a
+-- processor version is newer. content_key names the asset's kept-store entries.
+CREATE TABLE processing_state (
+    asset_id TEXT NOT NULL PRIMARY KEY REFERENCES asset(id) ON DELETE CASCADE,
+    content_key TEXT NOT NULL,
+    content_size INTEGER NOT NULL,
+    content_modified_at INTEGER NOT NULL,
+    extractor_version INTEGER NOT NULL,
+    rules_version INTEGER NOT NULL,
+    error TEXT,
+    updated_at INTEGER NOT NULL
+);
+
+-- What the timeline shows: present files, with the video half of a Live Photo
+-- folded into its still.
+CREATE VIEW timeline_asset AS
+SELECT a.id, a.kind, a.local_date_time, so.source_id, so.parent_path, so.name, so.size, m.*
+FROM asset a
+JOIN source_object so ON so.id = a.source_object_id
+LEFT JOIN asset_metadata m ON m.asset_id = a.id
+WHERE so.missing_since IS NULL
+  AND (a.kind != 'video' OR m.live_photo_id IS NULL OR NOT EXISTS (
+    SELECT 1 FROM asset_metadata still JOIN asset sa ON sa.id = still.asset_id
+    WHERE still.live_photo_id = m.live_photo_id AND sa.kind = 'image'
+  ));
+
+pending:
+SELECT a.id, a.kind, so.locator, so.size, so.modified_at, ps.content_key, ps.content_size, ps.content_modified_at
+FROM asset a
+JOIN source_object so ON so.id = a.source_object_id
+LEFT JOIN processing_state ps ON ps.asset_id = a.id
+WHERE so.source_id = :sourceId AND so.missing_since IS NULL
+  AND (ps.asset_id IS NULL OR ps.content_size != so.size OR ps.content_modified_at != so.modified_at
+       OR ps.extractor_version < :extractorVersion OR ps.rules_version < :rulesVersion)
+ORDER BY so.modified_at DESC
+LIMIT :limit;
+
+-- Per folder: assets awaiting metadata, and those whose file could not be parsed.
+progress:
+SELECT so.source_id,
+       CAST(sum(ps.asset_id IS NULL OR ps.content_size != so.size OR ps.content_modified_at != so.modified_at
+           OR ps.extractor_version < :extractorVersion OR ps.rules_version < :rulesVersion) AS INTEGER) AS pending,
+       CAST(sum(ps.error IS NOT NULL AND ps.extractor_version >= :extractorVersion) AS INTEGER) AS unreadable
+FROM asset a
+JOIN source_object so ON so.id = a.source_object_id
+LEFT JOIN processing_state ps ON ps.asset_id = a.id
+WHERE so.missing_since IS NULL
+GROUP BY so.source_id;
+
+upsertMetadata:
+INSERT OR REPLACE INTO asset_metadata VALUES ?;
+
+upsertState:
+INSERT OR REPLACE INTO processing_state VALUES ?;
+
+setLocalDateTime:
+UPDATE asset SET local_date_time = ? WHERE id = ?;
+
+-- Month buckets, newest first. local_date_time is wall-clock millis read as UTC.
+months:
+SELECT CAST(strftime('%Y', local_date_time / 1000, 'unixepoch') AS INTEGER) AS year,
+       CAST(strftime('%m', local_date_time / 1000, 'unixepoch') AS INTEGER) AS month,
+       count(*) AS count
+FROM timeline_asset
+WHERE (:sourceId IS NULL OR source_id = :sourceId)
+GROUP BY year, month
+ORDER BY year DESC, month DESC;
+
+inRange:
+SELECT * FROM timeline_asset
+WHERE local_date_time >= :fromMillis AND local_date_time < :toMillis
+  AND (:sourceId IS NULL OR source_id = :sourceId)
+ORDER BY local_date_time DESC, id;
+
+folders:
+SELECT source_id, parent_path, count(*) AS count, max(local_date_time) AS latest
+FROM timeline_asset
+GROUP BY source_id, parent_path
+ORDER BY source_id, parent_path;
+
+inFolder:
+SELECT * FROM timeline_asset
+WHERE source_id = ? AND parent_path = ?
+ORDER BY local_date_time DESC, id;
+
+details:
+SELECT t.*, so.locator, so.modified_at, ps.error
+FROM timeline_asset t
+JOIN asset a ON a.id = t.id
+JOIN source_object so ON so.id = a.source_object_id
+LEFT JOIN processing_state ps ON ps.asset_id = t.id
+WHERE t.id = ?;

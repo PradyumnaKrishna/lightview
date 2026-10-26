@@ -5,7 +5,17 @@ import 'package:light_view/engine/engine_api.g.dart';
 import 'package:light_view/library/library_page.dart';
 
 StatusMessage statusWith(ScanMessage scan) => StatusMessage(
-  folders: [FolderMessage(id: 1, displayName: 'Photos', presentFiles: 120, missingFiles: 0, lastScan: scan)],
+  folders: [
+    FolderMessage(
+      id: 1,
+      displayName: 'Photos',
+      presentFiles: 120,
+      missingFiles: 0,
+      pendingMetadata: 0,
+      unreadableFiles: 0,
+      lastScan: scan,
+    ),
+  ],
   indexing: false,
   nextDailyRunAtMillis: null,
   dailyBudgetBytes: 10000000000,

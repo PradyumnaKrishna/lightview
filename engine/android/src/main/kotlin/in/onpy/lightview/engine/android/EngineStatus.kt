@@ -17,6 +17,8 @@ data class FolderStatus(
     val displayName: String,
     val presentFiles: Long,
     val missingFiles: Long,
+    val pendingMetadata: Long,
+    val unreadableFiles: Long,
     val lastScan: ScanSummary?,
 )
 

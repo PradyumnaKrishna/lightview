@@ -14,7 +14,14 @@ sqldelight {
     databases {
         create("CatalogDatabase") {
             packageName.set("in.onpy.lightview.engine.catalog.db")
+            srcDirs("src/main/sqldelight")
             // Android 11 (API 30) ships SQLite 3.28; stay within 3.24 features.
+            dialect(libs.sqldelight.dialect.sqlite324)
+        }
+        // Kept stores live in their own file: the catalog is rebuildable, these are not.
+        create("KeptDatabase") {
+            packageName.set("in.onpy.lightview.engine.kept.db")
+            srcDirs("src/main/sqldelight-kept")
             dialect(libs.sqldelight.dialect.sqlite324)
         }
     }
@@ -22,15 +29,20 @@ sqldelight {
 
 dependencies {
     implementation(libs.coroutines.core)
+    implementation(libs.metadata.extractor)
 
     testImplementation(kotlin("test"))
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.sqldelight.sqlite.driver)
+    testImplementation(libs.org.json)
     testRuntimeOnly(libs.junit.launcher)
 }
 
 tasks.test {
     useJUnitPlatform()
+    // Fixture-based tests read .cache/fixtures and skip themselves when it is absent.
+    systemProperty("lightview.fixtures", rootProject.file(".cache/fixtures").absolutePath)
+    inputs.file(rootProject.file(".cache/fixtures/ground-truth.json")).optional().withPropertyName("groundTruth")
 }

@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.metadata
+
+import `in`.onpy.lightview.engine.FakeMediaSource
+import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.budget.DownloadBudget
+import `in`.onpy.lightview.engine.budget.MeteredMediaSource
+import `in`.onpy.lightview.engine.kept.CachingSourceFile
+import `in`.onpy.lightview.engine.scan.Scanner
+import `in`.onpy.lightview.engine.testKept
+import kotlinx.coroutines.test.runTest
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class MetadataProcessorTest {
+    private val catalog = TestCatalog()
+    private val kept = testKept()
+    private val source = FakeMediaSource()
+
+    private fun processor(on: TestCatalog = catalog, rulesVersion: Long = MediaRules.RULES_VERSION) =
+        MetadataProcessor(on.db, kept, deviceZone = ZoneOffset.UTC, rulesVersion = rulesVersion)
+
+    private suspend fun scanAndProcess(
+        on: TestCatalog = catalog,
+        budget: DownloadBudget? = null,
+        processor: MetadataProcessor = processor(on),
+    ): ProcessReport {
+        Scanner(on.db).scan(on.sourceId, source)
+        val reading = budget?.let { MeteredMediaSource(source, it) } ?: source
+        return processor.process(on.sourceId, reading, budget)
+    }
+
+    private fun localDateTime(locator: String, on: TestCatalog = catalog): LocalDateTime {
+        val id = on.assetAt(locator)!!.id
+        val millis =
+            on.db.assetMetadataQueries
+                .details(id)
+                .executeAsOne()
+                .local_date_time
+        return LocalDateTime.ofEpochSecond(millis / 1000, 0, ZoneOffset.UTC)
+    }
+
+    private fun budgetOn(day: String, limit: Long = 10_000_000) =
+        DownloadBudget(catalog.db, limit, Clock.fixed(Instant.parse("${day}T12:00:00Z"), ZoneOffset.UTC))
+
+    @Test
+    fun `reads only the header block of a large photo`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10", offset = "+05:30", padding = 4 * 1024 * 1024))
+            val budget = budgetOn("2025-08-01")
+
+            scanAndProcess(budget = budget)
+
+            assertEquals(LocalDateTime.parse("2025-07-14T18:32:10"), localDateTime("a.jpg"))
+            assertEquals(CachingSourceFile.BLOCK_SIZE.toLong(), budget.usedToday())
+        }
+
+    @Test
+    fun `a rules change re-derives from kept tags without reading files`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            scanAndProcess()
+            val opens = source.opens
+
+            val report = scanAndProcess(processor = processor(rulesVersion = MediaRules.RULES_VERSION + 1))
+
+            assertEquals(1, report.processed)
+            assertEquals(opens, source.opens)
+        }
+
+    @Test
+    fun `a rebuilt catalog finds kept data without reading files`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            scanAndProcess()
+            val opens = source.opens
+
+            val rebuilt = TestCatalog()
+            scanAndProcess(on = rebuilt)
+
+            assertEquals(opens, source.opens)
+            assertEquals(LocalDateTime.parse("2025-07-14T18:32:10"), localDateTime("a.jpg", on = rebuilt))
+        }
+
+    @Test
+    fun `a moved photo keeps its metadata and is not read again`() =
+        runTest {
+            source.put("inbox/a.jpg", testJpeg("2025:07:14 18:32:10"))
+            scanAndProcess()
+            val opens = source.opens
+
+            source.move("inbox/a.jpg", "2025/a.jpg")
+            val report = scanAndProcess()
+
+            assertEquals(0, report.processed)
+            assertEquals(opens, source.opens)
+            assertEquals(LocalDateTime.parse("2025-07-14T18:32:10"), localDateTime("2025/a.jpg"))
+        }
+
+    @Test
+    fun `stops when the daily budget is spent and continues the next day`() =
+        runTest {
+            listOf("a", "b", "c").forEachIndexed { i, name ->
+                source.put(
+                    "$name.jpg",
+                    testJpeg("2025:07:1$i 10:00:00"),
+                    modifiedAt = Instant.parse("2025-07-1${i}T10:00:00Z"),
+                )
+            }
+            val oneBlock = CachingSourceFile.BLOCK_SIZE.toLong()
+
+            val day1 = scanAndProcess(budget = budgetOn("2025-08-01", limit = oneBlock))
+            val day2 = scanAndProcess(budget = budgetOn("2025-08-02", limit = 10 * oneBlock))
+
+            assertEquals(1 to StopReason.BudgetSpent, day1.processed to day1.stop)
+            assertEquals(2 to StopReason.Done, day2.processed to day2.stop)
+        }
+
+    @Test
+    fun `a dropped connection leaves the photo pending`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            source.failingReads += "a.jpg"
+
+            val failed = scanAndProcess()
+            source.failingReads.clear()
+            val retried = scanAndProcess()
+
+            assertEquals(0 to StopReason.SourceUnavailable, failed.processed to failed.stop)
+            assertEquals(1, retried.processed)
+            assertEquals(LocalDateTime.parse("2025-07-14T18:32:10"), localDateTime("a.jpg"))
+        }
+
+    @Test
+    fun `an unreadable file falls back to its modified time and is not read again`() =
+        runTest {
+            source.put("broken.jpg", ByteArray(100) { 7 }, modifiedAt = Instant.parse("2019-05-05T12:00:00Z"))
+
+            val first = scanAndProcess()
+            val opens = source.opens
+            val second = scanAndProcess()
+
+            assertEquals(1, first.unreadable)
+            assertEquals(LocalDateTime.parse("2019-05-05T12:00:00"), localDateTime("broken.jpg"))
+            assertEquals(0, second.processed)
+            assertEquals(opens, source.opens)
+        }
+}

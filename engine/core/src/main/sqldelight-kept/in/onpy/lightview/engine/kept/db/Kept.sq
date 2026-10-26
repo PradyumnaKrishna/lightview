@@ -1,0 +1,35 @@
+-- Kept stores: the only data that cost bandwidth. Keyed by content key (one per
+-- asset revision), never by catalog row IDs, so the catalog can be dropped and
+-- rebuilt and moved files keep their entries. This database is never rebuilt.
+
+-- Crypt-aligned 64 KiB blocks of originals read while extracting metadata.
+CREATE TABLE block (
+    content_key TEXT NOT NULL,
+    block_index INTEGER NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY (content_key, block_index)
+);
+
+-- Every tag the extractor produced, unfiltered, so rule changes need no parsing.
+CREATE TABLE tag_dump (
+    content_key TEXT NOT NULL PRIMARY KEY,
+    extractor_version INTEGER NOT NULL,
+    tags BLOB NOT NULL,        -- gzip of RawTags.encode()
+    bytes_read INTEGER NOT NULL,
+    error TEXT
+);
+
+blocksFor:
+SELECT block_index, data FROM block WHERE content_key = ?;
+
+putBlock:
+INSERT OR REPLACE INTO block(content_key, block_index, data) VALUES (?, ?, ?);
+
+dumpFor:
+SELECT * FROM tag_dump WHERE content_key = ?;
+
+putDump:
+INSERT OR REPLACE INTO tag_dump(content_key, extractor_version, tags, bytes_read, error) VALUES (?, ?, ?, ?, ?);
+
+storedBytes:
+SELECT coalesce(sum(length(data)), 0) FROM block;

@@ -11,6 +11,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.time.YearMonth
 
 /**
  * Hosts the Flutter UI and connects it to the library engine through the
@@ -60,7 +61,7 @@ class MainActivity : FlutterFragmentActivity() {
 
         override suspend fun removeFolder(folderId: Long) = engine.removeFolder(folderId)
 
-        override fun indexNow() = engine.indexNow()
+        override suspend fun indexNow() = engine.indexNow()
 
         override suspend fun setDailyBudget(bytes: Long) {
             engine.updateSettings { it.copy(dailyBudgetBytes = bytes) }
@@ -69,6 +70,18 @@ class MainActivity : FlutterFragmentActivity() {
         override suspend fun setWifiOnly(wifiOnly: Boolean) {
             engine.updateSettings { it.copy(wifiOnly = wifiOnly) }
         }
+
+        override suspend fun timelineMonths(folderId: Long?) = engine.timeline.months(folderId).map { it.toMessage() }
+
+        override suspend fun timelineMonth(year: Long, month: Long, folderId: Long?) =
+            engine.timeline.month(YearMonth.of(year.toInt(), month.toInt()), folderId).map { it.toMessage() }
+
+        override suspend fun folderEntries() = engine.timeline.folders().map { it.toMessage() }
+
+        override suspend fun folderItems(folderId: Long, path: String) =
+            engine.timeline.inFolder(folderId, path).map { it.toMessage() }
+
+        override suspend fun itemDetails(id: String) = engine.timeline.details(id)?.toMessage()
     }
 
     private inner class StatusEvents : StatusStreamHandler() {

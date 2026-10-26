@@ -23,8 +23,19 @@ class FakeMediaSource : MediaSource {
     /** When set, the walk throws this after reporting that many entries. */
     var failAfterEntries: Pair<Int, Throwable>? = null
 
+    /** Number of times any file was opened; zero means nothing was downloaded. */
+    var opens = 0
+        private set
+
+    /** Files whose reads fail, as when the connection drops mid-download. */
+    val failingReads = mutableSetOf<String>()
+
     fun put(locator: String, size: Long = 1_000, modifiedAt: Instant = Instant.parse("2024-01-01T00:00:00Z")) {
         files[locator] = FakeFile(ByteArray(size.toInt()) { (it % 251).toByte() }, modifiedAt)
+    }
+
+    fun put(locator: String, bytes: ByteArray, modifiedAt: Instant = Instant.parse("2024-01-01T00:00:00Z")) {
+        files[locator] = FakeFile(bytes, modifiedAt)
     }
 
     fun remove(locator: String) {
@@ -71,10 +82,12 @@ class FakeMediaSource : MediaSource {
 
     override fun open(locator: String): SourceFile {
         val file = files[locator] ?: throw SourceException(SourceError.NotFound, locator)
+        opens++
         return object : SourceFile {
             override val size = file.bytes.size.toLong()
 
             override fun read(position: Long, dst: ByteBuffer): Int {
+                if (locator in failingReads) throw SourceException(SourceError.Offline, "connection lost")
                 if (position >= size) return -1
                 val n = minOf(dst.remaining().toLong(), size - position).toInt()
                 dst.put(file.bytes, position.toInt(), n)

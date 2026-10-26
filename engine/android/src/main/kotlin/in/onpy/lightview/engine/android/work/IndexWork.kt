@@ -16,14 +16,22 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import `in`.onpy.lightview.engine.android.EngineSettings
 import `in`.onpy.lightview.engine.android.LightViewEngine
+import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Runs one index pass over every library folder. */
+/**
+ * Runs one index pass over every library folder. Metadata work stops before
+ * WorkManager's ~10 minute execution limit; if any remains, a follow-up pass is
+ * queued under the daily pass's constraints.
+ */
 class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result =
         try {
-            LightViewEngine.get(applicationContext).indexAll()
+            val engine = LightViewEngine.get(applicationContext)
+            val result = engine.indexAll(deadline = Instant.now().plus(PASS_DURATION))
+            if (result.moreWork) engine.continueIndexing()
             // Scan outcomes, including incomplete ones, are recorded in the catalog and
             // shown to the user; retrying here would only repeat a failing listing.
             Result.success()
@@ -36,6 +44,7 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
     private companion object {
         const val TAG = "LightViewIndex"
+        val PASS_DURATION: Duration = Duration.ofMinutes(8)
     }
 }
 
@@ -43,6 +52,7 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 internal object IndexWork {
     const val DAILY = "lightview.index.daily"
     const val NOW = "lightview.index.now"
+    const val CONTINUE = "lightview.index.continue"
 
     /**
      * Schedules the daily pass. Android picks the exact time inside the flex window,
@@ -61,22 +71,31 @@ internal object IndexWork {
     }
 
     /**
-     * Starts a user-requested pass immediately. Any network is allowed: the user
-     * asked for it, and a listing reads no file contents.
+     * Starts a user-requested pass as soon as the network allows. It reads file
+     * headers, so it honours the Wi-Fi-only setting, but not the battery condition.
      */
-    fun runNow(workManager: WorkManager) {
+    fun runNow(workManager: WorkManager, settings: EngineSettings) {
         val request =
             OneTimeWorkRequestBuilder<IndexWorker>()
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType(settings)).build())
                 .build()
         workManager.enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, request)
+    }
+
+    /** Queues a follow-up pass after the current one, under the daily constraints. */
+    fun continueLater(workManager: WorkManager, settings: EngineSettings) {
+        val request = OneTimeWorkRequestBuilder<IndexWorker>().setConstraints(dailyConstraints(settings)).build()
+        workManager.enqueueUniqueWork(CONTINUE, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
     fun dailyConstraints(settings: EngineSettings): Constraints =
         Constraints
             .Builder()
-            .setRequiredNetworkType(if (settings.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+            .setRequiredNetworkType(networkType(settings))
             .setRequiresBatteryNotLow(true)
             .build()
+
+    private fun networkType(settings: EngineSettings) =
+        if (settings.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
 }

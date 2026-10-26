@@ -4,6 +4,11 @@ package `in`.onpy.lightview.engine
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.openCatalog
+import `in`.onpy.lightview.engine.catalog.openKept
+import `in`.onpy.lightview.engine.kept.db.KeptDatabase
+
+/** A fresh in-memory kept store, kept separately so tests can rebuild the catalog around it. */
+fun testKept(): KeptDatabase = openKept(JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY))
 
 /** A fresh in-memory catalog with one registered source, for tests. */
 class TestCatalog {

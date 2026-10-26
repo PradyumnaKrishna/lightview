@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# Acceptance test for indexing on the emulator or a USB/wireless-adb device: the real
-# app, real RSAF, and the mock encrypted cloud. Verifies first index, read-only grant, add, rename, outage
-# safety, missing/back, and the daily schedule.
+# Acceptance test on the emulator or a USB/wireless-adb device: the real app,
+# real RSAF, and the mock encrypted cloud.
+#
+# Indexing: first index, read-only grant, add, rename, outage safety,
+# missing/back, and the daily schedule.
+# Metadata: for every file from header reads only, a known capture time,
+# and no downloads for files already read (renames, repeat passes).
 #
 # Preconditions:
 #   - emulator booted with RSAF configured from rsaf-emulator.conf, or a device
@@ -12,7 +16,7 @@
 #   - no mock cloud server running; this script starts and stops its own
 #   - app built: (cd app && flutter build apk --debug)
 #
-# Usage: tools/emulator/phase1-acceptance.sh
+# Usage: tools/emulator/acceptance.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -36,15 +40,17 @@ tap_wait() {
   return 1
 }
 
-# Runs SQL against a copy of the app's catalog (debug builds allow run-as).
-db() {
-  local dir; dir="$(mktemp -d)"
-  for f in catalog.db catalog.db-wal catalog.db-shm; do
+# Runs SQL against a copy of one of the app's databases (debug builds allow run-as).
+query() {
+  local name="$1" dir; dir="$(mktemp -d)"
+  for f in "$name" "$name-wal" "$name-shm"; do
     adb exec-out run-as "$PKG" cat "no_backup/$f" > "$dir/$f" 2>/dev/null || rm -f "$dir/$f"
   done
-  sqlite3 "$dir/catalog.db" "$1"
+  sqlite3 "$dir/$name" "$2"
   rm -rf "$dir"
 }
+db() { query catalog.db "$1"; }
+kept_db() { query kept.db "$1"; }
 
 expect() {
   [[ "$2" == "$3" ]] || fail "$1: expected '$3', got '$2'"
@@ -52,6 +58,8 @@ expect() {
 }
 
 start_server() {
+  # Another server on the port would keep the cloud "online" when this script stops its own.
+  if nc -z 127.0.0.1 8099 2>/dev/null; then fail "port 8099 is in use; stop other mock cloud servers first"; fi
   "$ROOT/tools/mockcloud/mockcloud.sh" serve >/dev/null 2>&1 &
   SERVER_PID=$!
   sleep 3
@@ -90,6 +98,25 @@ index_and_wait() {
   fail "index pass did not finish"
 }
 
+# Waits until every present file has current metadata; scans finish first and
+# metadata is read afterwards in the same pass.
+wait_metadata() {
+  for _ in $(seq 60); do
+    [[ "$(pending_metadata)" == "0" ]] && return 0
+    sleep 2
+  done
+  fail "metadata processing did not finish ($(pending_metadata) pending)"
+}
+
+pending_metadata() {
+  db "SELECT count(*) FROM asset a JOIN source_object o ON o.id = a.source_object_id
+      LEFT JOIN processing_state p ON p.asset_id = a.id
+      WHERE o.missing_since IS NULL
+        AND (p.asset_id IS NULL OR p.content_size != o.size OR p.content_modified_at != o.modified_at);"
+}
+
+downloaded() { db 'SELECT coalesce(sum(bytes), 0) FROM download_usage;'; }
+
 # RSAF caches directory listings for 5 seconds; wait that out after editing the
 # cloud so the next scan sees the change. Daily runs are unaffected.
 settle() { sleep 6; }
@@ -110,7 +137,12 @@ adb shell am start -n "$PKG/.MainActivity" >/dev/null
 sleep 5
 
 log "Choose the encrypted Photos folder through the system picker"
-tap_wait "Choose folder" || fail "empty-library screen not shown"
+# The first taps can land before Flutter has built its accessibility tree; retry.
+chose=false
+for _ in $(seq 5); do
+  tap_wait 'Library[^"]*' 5 && tap_wait "Choose folder" 3 && chose=true && break
+done
+$chose || fail "empty-library screen not shown"
 sleep 2
 # The picker may reopen inside the folder it last showed; otherwise go through
 # the roots drawer, which needs a moment to slide in before its items exist.
@@ -131,6 +163,18 @@ expect "chosen folder" "$(db 'SELECT display_name FROM library_source;')" "Photo
 expect "first index status" "$(last_run status)" "complete"
 expect "files indexed" "$(last_run added)" "$EXPECTED_MEDIA"
 
+log "Metadata comes from file headers"
+wait_metadata
+expect "files with metadata" "$(db 'SELECT count(*) FROM asset_metadata;')" "$EXPECTED_MEDIA"
+expect "Pixel photo capture time and offset" "$(db "SELECT datetime(a.local_date_time / 1000, 'unixepoch') || ' ' || m.utc_offset_minutes
+  FROM asset a JOIN source_object o ON o.id = a.source_object_id JOIN asset_metadata m ON m.asset_id = a.id
+  WHERE o.name = 'PXL_20250714_130210123.jpg';")" "2025-07-14 18:32:10 330"
+first_download="$(downloaded)"
+library_size="$(db 'SELECT sum(size) FROM source_object;')"
+(( first_download > 0 && first_download * 10 < library_size )) ||
+  fail "header reads should be a small fraction of the library: $first_download of $library_size bytes"
+echo "ok  header reads = $((first_download / 1024)) KiB of $((library_size / 1024)) KiB"
+
 log "Only read access is persisted"
 grant="$(adb shell dumpsys activity permissions | grep -A1 "targetPkg=$PKG" | grep -oE 'persisted=0x[0-9a-f]+' | head -1)"
 expect "persisted grant" "$grant" "persisted=0x1"
@@ -145,6 +189,10 @@ index_and_wait
 expect "added" "$(last_run added)" "1"
 expect "moved" "$(last_run moved)" "1"
 expect "renamed photo keeps its asset" "$(asset_of sunset-renamed.jpg)" "$renamed_before"
+wait_metadata
+# Only the new photo's headers may be downloaded; the renamed one is not read again.
+new_photo_read="$(kept_db "SELECT bytes_read FROM tag_dump WHERE content_key LIKE '%added/new-photo.jpg|%';")"
+expect "bytes downloaded for add and rename" "$(($(downloaded) - first_download))" "$new_photo_read"
 
 log "Cloud offline: nothing may be marked missing"
 stop_server
@@ -172,4 +220,4 @@ job="$(adb shell dumpsys jobscheduler | grep -A30 "$PKG/androidx.work" | grep -m
 [[ "$job" == *BATTERY_NOT_LOW*CONNECTIVITY* ]] || fail "daily job missing or unconstrained: $job"
 echo "ok  daily job: ${job#*: }"
 
-log "Phase 1 acceptance passed"
+log "Acceptance passed"

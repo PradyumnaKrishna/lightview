@@ -2,10 +2,16 @@
 package `in`.onpy.lightview
 
 import `in`.onpy.lightview.engine.android.EngineStatus
+import `in`.onpy.lightview.engine.android.FolderEntry
 import `in`.onpy.lightview.engine.android.FolderStatus
+import `in`.onpy.lightview.engine.android.ItemDetails
+import `in`.onpy.lightview.engine.android.MonthBucket
 import `in`.onpy.lightview.engine.android.ScanSummary
+import `in`.onpy.lightview.engine.android.TimelineItem
+import java.time.ZoneOffset
 
-// Engine status → Pigeon messages. Instants travel as epoch milliseconds.
+// Engine types → Pigeon messages. Instants travel as epoch milliseconds; wall-clock
+// capture times as epoch milliseconds read as UTC.
 
 internal fun EngineStatus.toMessage() =
     StatusMessage(
@@ -23,6 +29,8 @@ private fun FolderStatus.toMessage() =
         displayName = displayName,
         presentFiles = presentFiles,
         missingFiles = missingFiles,
+        pendingMetadata = pendingMetadata,
+        unreadableFiles = unreadableFiles,
         lastScan = lastScan?.toMessage(),
     )
 
@@ -39,4 +47,48 @@ private fun ScanSummary.toMessage() =
         reappeared = reappeared,
         ignored = ignored,
         error = error,
+    )
+
+internal fun MonthBucket.toMessage() =
+    MonthMessage(year = month.year.toLong(), month = month.monthValue.toLong(), count = count)
+
+internal fun FolderEntry.toMessage() = FolderEntryMessage(folderId = sourceId, path = path, count = count)
+
+internal fun TimelineItem.toMessage() =
+    ItemMessage(
+        id = id,
+        isVideo = isVideo,
+        localDateTimeMillis = localDateTime.toInstant(ZoneOffset.UTC).toEpochMilli(),
+        name = name,
+        durationMs = durationMs,
+        width = width,
+        height = height,
+        orientation = orientation,
+        isMotionPhoto = isMotionPhoto,
+        isLivePhoto = isLivePhoto,
+    )
+
+internal fun ItemDetails.toMessage() =
+    ItemDetailsMessage(
+        item = item.toMessage(),
+        folderPath = folderPath,
+        sizeBytes = sizeBytes,
+        fileModifiedAtMillis = fileModifiedAt.toEpochMilli(),
+        capturedAtMillis = capturedAt?.toEpochMilli(),
+        utcOffsetMinutes = utcOffsetMinutes,
+        dateSource = dateSource,
+        make = make,
+        model = model,
+        lens = lens,
+        iso = iso,
+        fNumber = fNumber,
+        exposureTime = exposureTime,
+        focalLength = focalLength,
+        latitude = latitude,
+        longitude = longitude,
+        rating = rating,
+        description = description,
+        burstId = burstId,
+        mimeType = mimeType,
+        unreadableReason = unreadableReason,
     )
