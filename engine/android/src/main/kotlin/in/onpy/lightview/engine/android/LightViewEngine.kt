@@ -69,7 +69,7 @@ class LightViewEngine internal constructor(
     private val settingsStore: SettingsStore,
     private val workManager: WorkManager,
     private val resolver: ContentResolver = context.contentResolver,
-    private val grants: UriGrants = ResolverUriGrants(resolver),
+    private val grants: UriGrants = ResolverUriGrants(context),
     /** Timestamps only; calendar days follow the device's zone at the time of use. */
     private val clock: Clock = Clock.systemUTC(),
     // Masters are kept, as they cost a download; thumbnails are rebuildable.
@@ -418,13 +418,27 @@ internal interface UriGrants {
     fun release(uri: Uri)
 }
 
-private class ResolverUriGrants(private val resolver: ContentResolver) : UriGrants {
-    override fun persistRead(uri: Uri) =
-        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+/**
+ * Grants through the content resolver. A tree served by this app's own provider (the
+ * debug build's test fixtures) needs none: an app can always read its own provider.
+ */
+private class ResolverUriGrants(private val context: Context) : UriGrants {
+    override fun persistRead(uri: Uri) {
+        if (isOwn(uri)) return
+        context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
 
     override fun release(uri: Uri) {
+        if (isOwn(uri)) return
         // Releasing a grant that is already gone is harmless.
-        runCatching { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        runCatching {
+            context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    private fun isOwn(uri: Uri): Boolean {
+        val authority = uri.authority ?: return false
+        return context.packageManager.resolveContentProvider(authority, 0)?.packageName == context.packageName
     }
 }
 

@@ -27,12 +27,13 @@ class ScannerTest {
             source.put("videos/c.mp4")
             source.put("2024/a.jpg.json")
             source.put("notes.txt")
+            source.put("2024/._a.jpg") // macOS AppleDouble metadata beside a copied file
 
             val report = scan()
 
             assertEquals(ScanStatus.Complete, report.status)
             assertEquals(3, catalog.visibleAssets())
-            assertEquals(2, report.ignored)
+            assertEquals(3, report.ignored)
         }
 
     @Test

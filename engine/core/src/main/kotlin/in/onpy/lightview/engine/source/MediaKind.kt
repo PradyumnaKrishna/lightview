@@ -54,8 +54,9 @@ enum class MediaKind {
                 "wmv",
             )
 
-        /** Classifies a file by extension; returns null for files that are not media. */
+        /** macOS AppleDouble files (`._IMG_1.jpg`), left beside copied files, hold metadata, not media. */
         fun fromName(name: String): MediaKind? {
+            if (name.startsWith("._")) return null
             val extension = name.substringAfterLast('.', "").lowercase()
             return when (extension) {
                 in imageExtensions -> Image

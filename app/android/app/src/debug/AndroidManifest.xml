@@ -4,4 +4,19 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+
+    <application>
+        <!-- Test fixtures as a read-only document tree, for integration tests (debug only).
+             DocumentsProvider requires these attributes; MANAGE_DOCUMENTS limits it to the system. -->
+        <provider
+            android:name=".FixtureDocumentsProvider"
+            android:authorities="in.onpy.lightview.fixtures"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>
 </manifest>

@@ -50,7 +50,7 @@ class _HomePageState extends State<HomePage> {
       body: IndexedStack(
         index: _tab,
         children: [
-          TimelinePage(api: widget.api, statusStream: widget.statusStream),
+          TimelinePage(api: widget.api, statusStream: widget.statusStream, active: _tab == 0),
           FoldersPage(api: widget.api, statusStream: widget.statusStream),
           LibraryPage(api: widget.api, statusStream: widget.statusStream),
         ],

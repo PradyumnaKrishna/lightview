@@ -70,6 +70,7 @@ class MainActivity : FlutterFragmentActivity() {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         EngineHostApi.setUp(messenger, HostApi())
         StatusStreamHandler.register(messenger, StatusEvents())
+        DebugHooks.register(messenger, lifecycleScope, ::engine)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {

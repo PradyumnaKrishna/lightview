@@ -4,9 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/browse/timeline_page.dart';
 import 'package:light_view/engine/engine_api.g.dart';
 
-/// Serves a large library of months and records which months the page asks for.
+/// Serves a large library of months and records which months the page asks for and
+/// which items it reports as on screen.
 class _FakeApi extends EngineHostApi {
   final requested = <String>[];
+  final visible = <List<String>>[];
+
+  @override
+  Future<void> requestVisible(List<String> ids) async => visible.add(ids);
 
   @override
   Future<List<MonthMessage>> timelineMonths(int? folderId) async => [
@@ -43,5 +48,22 @@ void main() {
     expect(find.textContaining('December 2026'), findsOneWidget);
     expect(api.requested.first, '2026-12');
     expect(api.requested.length, lessThan(5), reason: 'loaded ${api.requested.length} of 120 months');
+  });
+
+  // Items reported as on screen are downloaded, so a hidden tab must report none.
+  testWidgets('a hidden timeline reports no items as on screen', (tester) async {
+    final api = _FakeApi();
+    Widget page({required bool active}) => MaterialApp(
+      home: TimelinePage(api: api, statusStream: const Stream.empty(), active: active),
+    );
+    await tester.pumpWidget(page(active: true));
+    await tester.pumpAndSettle();
+    final shown = api.visible.last;
+
+    await tester.pumpWidget(page(active: false));
+    await tester.pumpAndSettle();
+
+    expect(shown, isNotEmpty);
+    expect(api.visible.last, isEmpty);
   });
 }

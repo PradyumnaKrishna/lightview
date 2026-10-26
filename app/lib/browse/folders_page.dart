@@ -27,7 +27,12 @@ class _FoldersPageState extends State<FoldersPage> {
   void initState() {
     super.initState();
     _entries = widget.api.folderEntries();
-    _changes = catalogChanges(widget.statusStream).listen((_) => setState(() => _entries = widget.api.folderEntries()));
+    _changes = catalogChanges(widget.statusStream).listen((_) {
+      // setState's callback must not return the Future.
+      setState(() {
+        _entries = widget.api.folderEntries();
+      });
+    });
   }
 
   @override

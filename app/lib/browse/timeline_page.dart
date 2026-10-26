@@ -16,10 +16,14 @@ import 'item_tile.dart';
 /// only those; the grid scrolls and scrubs at full library size without loading
 /// every item.
 class TimelinePage extends StatefulWidget {
-  const TimelinePage({super.key, required this.api, required this.statusStream});
+  const TimelinePage({super.key, required this.api, required this.statusStream, this.active = true});
 
   final EngineHostApi api;
   final Stream<StatusMessage> statusStream;
+
+  /// Whether the page is the shown tab. A hidden page stays built (to keep its scroll
+  /// position) but must not report items as on screen: they would be downloaded.
+  final bool active;
 
   @override
   State<TimelinePage> createState() => _TimelinePageState();
@@ -54,6 +58,18 @@ class _TimelinePageState extends State<TimelinePage> {
     _scroll.addListener(_loadVisible);
     unawaited(_reload());
     _changes = catalogChanges(widget.statusStream).listen((_) => unawaited(_reload()));
+  }
+
+  @override
+  void didUpdateWidget(TimelinePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active == oldWidget.active) return;
+    _visibleSignature = '';
+    if (widget.active) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadVisible());
+    } else {
+      unawaited(widget.api.requestVisible(const []));
+    }
   }
 
   @override
@@ -122,6 +138,7 @@ class _TimelinePageState extends State<TimelinePage> {
 
   /// Tells the engine which loaded items are on screen, so their previews come first.
   void _reportVisible(double top, double bottom) {
+    if (!widget.active) return;
     final months = _months!;
     final ids = <String>[];
     for (var i = 0; i < months.length; i++) {
