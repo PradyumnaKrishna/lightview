@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'package:flutter/material.dart';
+
+import '../engine/engine_api.g.dart';
+import 'formatting.dart';
+
+/// Library folders, their indexing state, and the daily-index settings.
+class LibraryPage extends StatelessWidget {
+  const LibraryPage({super.key, required this.api, required this.statusStream});
+
+  final EngineHostApi api;
+  final Stream<StatusMessage> statusStream;
+
+  static const budgetChoicesGb = [2, 5, 10, 20, 50];
+
+  /// Runs an engine call, reporting failures instead of letting them vanish.
+  Future<void> _run(BuildContext context, Future<void> Function() call) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await call();
+    } catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
+
+  Future<void> _confirmRemove(BuildContext context, FolderMessage folder) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove ${folder.displayName}?'),
+        content: const Text('Its catalog entries are removed from this phone. Nothing in your Drive changes.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) {
+      await _run(context, () => api.removeFolder(folder.id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<StatusMessage>(
+      stream: statusStream,
+      builder: (context, snapshot) {
+        final status = snapshot.data;
+        final hasFolders = status?.folders.isNotEmpty ?? false;
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Light View'),
+            actions: [
+              IconButton(
+                tooltip: 'Index now',
+                icon: const Icon(Icons.sync),
+                onPressed: hasFolders && !status!.indexing ? () => _run(context, api.indexNow) : null,
+              ),
+            ],
+            bottom: status?.indexing ?? false
+                ? const PreferredSize(preferredSize: Size.fromHeight(4), child: LinearProgressIndicator())
+                : null,
+          ),
+          floatingActionButton: hasFolders
+              ? FloatingActionButton.extended(
+                  onPressed: () => _run(context, api.addFolder),
+                  icon: const Icon(Icons.create_new_folder_outlined),
+                  label: const Text('Add folder'),
+                )
+              : null,
+          body: switch (status) {
+            null when snapshot.hasError => Center(child: Text('Engine unavailable: ${snapshot.error}')),
+            null => const Center(child: CircularProgressIndicator()),
+            final status => ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+              children: [
+                if (!hasFolders) _EmptyLibrary(onChoose: () => _run(context, api.addFolder)),
+                for (final folder in status.folders)
+                  _FolderCard(folder: folder, onRemove: () => _confirmRemove(context, folder)),
+                const SizedBox(height: 16),
+                _DailyIndexSettings(
+                  status: status,
+                  onWifiOnlyChanged: (value) => _run(context, () => api.setWifiOnly(value)),
+                  onBudgetChanged: (gb) => _run(context, () => api.setDailyBudget(gb * 1000000000)),
+                ),
+              ],
+            ),
+          },
+        );
+      },
+    );
+  }
+}
+
+class _EmptyLibrary extends StatelessWidget {
+  const _EmptyLibrary({required this.onChoose});
+
+  final VoidCallback onChoose;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card.outlined(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          children: [
+            const Icon(Icons.folder_open, size: 48),
+            const SizedBox(height: 12),
+            Text('Choose a photo folder', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            const Text(
+              'Pick a folder inside your encrypted Drive (for example, through RSAF). '
+              'Light View only reads it and never changes your files.',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: onChoose,
+              icon: const Icon(Icons.create_new_folder_outlined),
+              label: const Text('Choose folder'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FolderCard extends StatelessWidget {
+  const _FolderCard({required this.folder, required this.onRemove});
+
+  final FolderMessage folder;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final counts = [
+      '${folder.presentFiles} files',
+      if (folder.missingFiles > 0) '${folder.missingFiles} missing',
+    ].join(' · ');
+    return Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.folder),
+            title: Text(folder.displayName),
+            subtitle: Text(counts),
+            trailing: IconButton(tooltip: 'Remove folder', icon: const Icon(Icons.delete_outline), onPressed: onRemove),
+          ),
+          if (folder.lastScan case final scan?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: ScanSummaryLine(scan: scan),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One-line outcome of the latest scan. Partial scans say plainly that nothing was
+/// hidden, so a network drop never reads as photos having disappeared.
+class ScanSummaryLine extends StatelessWidget {
+  const ScanSummaryLine({super.key, required this.scan});
+
+  final ScanMessage scan;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final when = formatMoment(context, scan.finishedAtMillis ?? scan.startedAtMillis);
+    final changes = [
+      if (scan.added > 0) '${scan.added} new',
+      if (scan.changed > 0) '${scan.changed} changed',
+      if (scan.moved > 0) '${scan.moved} moved',
+      if (scan.reappeared > 0) '${scan.reappeared} back',
+      if (scan.missing > 0) '${scan.missing} now missing',
+    ];
+    final (IconData icon, Color color, String text) = switch (scan.status) {
+      'running' => (Icons.sync, colors.primary, 'Indexing… ${scan.seen} files listed so far'),
+      'complete' => (
+        Icons.check_circle_outline,
+        colors.primary,
+        'Indexed $when${changes.isEmpty ? ' · no changes' : ' · ${changes.join(', ')}'}',
+      ),
+      'incomplete' => (
+        Icons.warning_amber,
+        colors.tertiary,
+        'Partly indexed $when: some folders could not be read'
+            '${scan.error == null ? '' : ' (${scan.error})'}. Nothing was marked missing.',
+      ),
+      'interrupted' => (Icons.pause_circle_outline, colors.tertiary, 'Interrupted $when; the next run continues.'),
+      _ => (Icons.error_outline, colors.error, 'Indexing failed $when${scan.error == null ? '' : ': ${scan.error}'}'),
+    };
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 18, color: color),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text)),
+      ],
+    );
+  }
+}
+
+class _DailyIndexSettings extends StatelessWidget {
+  const _DailyIndexSettings({required this.status, required this.onWifiOnlyChanged, required this.onBudgetChanged});
+
+  final StatusMessage status;
+  final ValueChanged<bool> onWifiOnlyChanged;
+  final ValueChanged<int> onBudgetChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final budgetGb = status.dailyBudgetBytes ~/ 1000000000;
+    final choices = {...LibraryPage.budgetChoicesGb, budgetGb}.toList()..sort();
+    final next = status.nextDailyRunAtMillis;
+    return Card.outlined(
+      child: Column(
+        children: [
+          ListTile(
+            title: const Text('Daily index'),
+            subtitle: Text(
+              next == null
+                  ? 'Not scheduled yet'
+                  : 'Next run after ${formatMoment(context, next)}, when conditions allow',
+            ),
+          ),
+          SwitchListTile(title: const Text('Only on Wi-Fi'), value: status.wifiOnly, onChanged: onWifiOnlyChanged),
+          ListTile(
+            title: const Text('Daily download budget'),
+            subtitle: Text(
+              'Downloaded today: ${formatBytes(status.downloadedTodayBytes)} of ${formatBytes(status.dailyBudgetBytes)}',
+            ),
+            trailing: DropdownButton<int>(
+              value: budgetGb,
+              items: [for (final gb in choices) DropdownMenuItem(value: gb, child: Text('$gb GB'))],
+              onChanged: (gb) => gb == null ? null : onBudgetChanged(gb),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

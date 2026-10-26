@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.scan
+
+import `in`.onpy.lightview.engine.FakeMediaSource
+import `in`.onpy.lightview.engine.TestCatalog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import java.time.Instant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+class ScannerTest {
+    private val catalog = TestCatalog()
+    private val source = FakeMediaSource()
+    private val scanner = Scanner(catalog.db, batchSize = 2)
+
+    private suspend fun scan() = scanner.scan(catalog.sourceId, source)
+
+    @Test
+    fun `catalogs media files and ignores everything else`() =
+        runTest {
+            source.put("2024/a.jpg")
+            source.put("2024/b.HEIC")
+            source.put("videos/c.mp4")
+            source.put("2024/a.jpg.json")
+            source.put("notes.txt")
+
+            val report = scan()
+
+            assertEquals(ScanStatus.Complete, report.status)
+            assertEquals(3, catalog.visibleAssets())
+            assertEquals(2, report.ignored)
+        }
+
+    @Test
+    fun `rescan bumps the revision of changed files only`() =
+        runTest {
+            source.put("a.jpg")
+            source.put("b.jpg")
+            scan()
+
+            source.put("b.jpg", size = 2_000)
+            val report = scan()
+
+            assertEquals(1, report.changed)
+            assertEquals(1, catalog.assetAt("a.jpg")!!.revision)
+            assertEquals(2, catalog.assetAt("b.jpg")!!.revision)
+        }
+
+    @Test
+    fun `incomplete walk adds new files but marks nothing missing`() =
+        runTest {
+            source.put("kept/a.jpg")
+            source.put("flaky/b.jpg")
+            scan()
+
+            source.put("kept/new.jpg")
+            source.unreadableDirs += "flaky"
+            val report = scan()
+
+            assertEquals(ScanStatus.Incomplete, report.status)
+            assertEquals(listOf("flaky"), report.failedDirs)
+            assertEquals(0, report.missing)
+            assertNull(catalog.assetAt("flaky/b.jpg")!!.missing_since)
+            assertEquals(3, catalog.visibleAssets())
+        }
+
+    @Test
+    fun `missing file is hidden and keeps its asset when it returns`() =
+        runTest {
+            source.put("a.jpg")
+            scan()
+            val assetId = catalog.assetAt("a.jpg")!!.id
+
+            source.remove("a.jpg")
+            assertEquals(1, scan().missing)
+            assertNotNull(catalog.assetAt("a.jpg")!!.missing_since)
+            assertEquals(0, catalog.visibleAssets())
+
+            source.put("a.jpg")
+            assertEquals(1, scan().reappeared)
+            assertEquals(assetId, catalog.assetAt("a.jpg")!!.id)
+            assertEquals(1, catalog.visibleAssets())
+        }
+
+    @Test
+    fun `moved or renamed file keeps its asset`() =
+        runTest {
+            source.put("inbox/IMG_1.jpg", size = 1_234)
+            source.put("inbox/IMG_2.jpg", size = 5_678)
+            scan()
+            val movedId = catalog.assetAt("inbox/IMG_1.jpg")!!.id
+            val renamedId = catalog.assetAt("inbox/IMG_2.jpg")!!.id
+
+            source.move("inbox/IMG_1.jpg", "2024/trip/IMG_1.jpg")
+            source.move("inbox/IMG_2.jpg", "inbox/beach.jpg")
+            val report = scan()
+
+            assertEquals(2, report.moved)
+            assertEquals(0, report.added)
+            assertEquals(0, report.missing)
+            assertEquals(movedId, catalog.assetAt("2024/trip/IMG_1.jpg")!!.id)
+            assertEquals(renamedId, catalog.assetAt("inbox/beach.jpg")!!.id)
+        }
+
+    @Test
+    fun `ambiguous move candidates are not relinked`() =
+        runTest {
+            val sameTime = Instant.parse("2024-05-05T10:00:00Z")
+            source.put("a.jpg", size = 100, modifiedAt = sameTime)
+            source.put("b.jpg", size = 100, modifiedAt = sameTime)
+            scan()
+            val oldIds = setOf(catalog.assetAt("a.jpg")!!.id, catalog.assetAt("b.jpg")!!.id)
+
+            source.move("a.jpg", "x/a.jpg")
+            source.move("b.jpg", "x/b.jpg")
+            val report = scan()
+
+            assertEquals(0, report.moved)
+            assertEquals(2, report.missing)
+            assertEquals(false, catalog.assetAt("x/a.jpg")!!.id in oldIds)
+        }
+
+    @Test
+    fun `stopped scan keeps committed work and the next scan completes`() =
+        runTest {
+            repeat(5) { source.put("img$it.jpg") }
+            source.failAfterEntries = 3 to CancellationException("worker stopped")
+
+            assertFailsWith<CancellationException> { scan() }
+            val stopped =
+                catalog.db.scanRunQueries
+                    .forSource(catalog.sourceId)
+                    .executeAsList()
+                    .single()
+            assertEquals(ScanStatus.Interrupted.dbValue, stopped.status)
+
+            source.failAfterEntries = null
+            val report = scan()
+
+            assertEquals(ScanStatus.Complete, report.status)
+            assertEquals(5, catalog.visibleAssets())
+        }
+
+    @Test
+    fun `indexes a full-size synthetic library`() =
+        runTest {
+            val count = 15_700
+            repeat(count) { i -> source.put("%04d/%02d/IMG_%05d.jpg".format(2010 + i % 15, i % 12 + 1, i), size = 1) }
+
+            val big = Scanner(catalog.db)
+            val report = big.scan(catalog.sourceId, source)
+            val rescan = big.scan(catalog.sourceId, source)
+
+            assertEquals(count.toLong(), report.added)
+            assertEquals(0, rescan.added + rescan.changed + rescan.missing)
+            assertEquals(count.toLong(), catalog.visibleAssets())
+        }
+}

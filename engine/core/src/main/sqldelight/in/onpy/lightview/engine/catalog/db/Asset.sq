@@ -1,0 +1,30 @@
+-- The stable identity users attach data to (favorites, albums, people). An asset
+-- outlives renames and moves of its file: a scan relinks it to the new
+-- source_object instead of creating a new asset.
+CREATE TABLE asset (
+    id TEXT PRIMARY KEY,                     -- UUID
+    source_object_id INTEGER NOT NULL UNIQUE REFERENCES source_object(id),
+    kind TEXT NOT NULL,
+    -- Wall-clock capture time stored as if UTC, as in Immich. Provisionally the file's
+    -- modified time; metadata extraction replaces it.
+    local_date_time INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX asset_local_date_time ON asset(local_date_time);
+
+insert:
+INSERT INTO asset(id, source_object_id, kind, local_date_time, created_at) VALUES (?, ?, ?, ?, ?);
+
+relink:
+UPDATE asset SET source_object_id = :newObjectId WHERE source_object_id = :oldObjectId;
+
+-- Assets whose files are currently present, i.e. what the timeline shows.
+countVisible:
+SELECT count(*) FROM asset a JOIN source_object so ON so.id = a.source_object_id
+WHERE so.source_id = ? AND so.missing_since IS NULL;
+
+forLocator:
+SELECT a.id, so.revision, so.missing_since
+FROM asset a JOIN source_object so ON so.id = a.source_object_id
+WHERE so.source_id = ? AND so.locator = ?;

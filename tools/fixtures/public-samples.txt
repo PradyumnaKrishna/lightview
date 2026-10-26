@@ -1,0 +1,44 @@
+# Public sample media from github.com/drewnoakes/metadata-extractor-images,
+# pinned to one commit. The repository has no licence, so these files are
+# downloaded into .cache/ for local testing only and never committed.
+#
+# Format: <directory>/<file name>
+@commit bd2b7fb3182265553ad0869697eba89c7a9a237b
+
+# Phones
+jpg/Google Pixel 2.jpg
+jpg/Google Cardboard.jpg
+jpg/LG G3.jpg
+jpg/Motorola XT1068 (Moto G).jpg
+jpg/Nokia Lumia 1520.jpg
+jpg/Apple iPhone 4S.jpg
+jpg/Apple iPhone 6 plus.jpg
+
+# Cameras, drones, edited files
+jpg/DJI Phantom 4 (1).jpg
+jpg/Canon EOS 5D Mark III.jpg
+jpg/Canon EOS-1D Mark III (via Adobe Lightroom).jpg
+jpg/Canon PowerShot S95.jpg
+jpg/FujiFilm FinePix X100.jpg
+jpg/Nikon D300.jpg
+jpg/Nikon Coolpix AW120.jpg
+jpg/Nikon E995 (iptc).jpg
+jpg/Olympus E-M5.jpg
+
+# HEIF, including EXIF at end of file and a malformed file
+heic/IMG_1034.heic
+heic/IMG_2927.HEIC
+heic/cheers_1440x960.heic
+heic/exif-at-eof.heic
+heic/Issue 487.heic
+heic/NegativeArraySizeException.ItemInfoBox.init.heif
+
+# Video
+mp4/with-gps.mp4
+mp4/Nokia 6.1.mp4
+mp4/Sony ILCE-7M3 (A7M3).mp4
+mp4/sample_mpeg4.mp4
+mp4/ftyp3gp5.mp4
+mov/with-gps.mov
+mov/apple-livephoto-quicktime.mov
+mov/sample_iTunes.mov

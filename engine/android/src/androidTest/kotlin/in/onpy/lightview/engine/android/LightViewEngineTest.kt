@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.android
+
+import android.net.Uri
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.WorkManager
+import androidx.work.testing.WorkManagerTestInitHelper
+import app.cash.sqldelight.driver.android.AndroidSqliteDriver
+import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.catalog.openCatalog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import kotlin.test.assertEquals
+
+@RunWith(AndroidJUnit4::class)
+class LightViewEngineTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val grants = RecordingGrants()
+    private lateinit var engine: LightViewEngine
+
+    @Before
+    fun setUp() {
+        FakeDocumentsProvider.reset()
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        val settingsFile = File(context.cacheDir, "settings-${System.nanoTime()}.preferences_pb")
+        engine =
+            LightViewEngine(
+                database = openCatalog(AndroidSqliteDriver(CatalogDatabase.Schema, context, name = null)),
+                resolver = context.contentResolver,
+                settingsStore =
+                    SettingsStore(
+                        PreferenceDataStoreFactory.create(
+                            scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+                            produceFile = { settingsFile },
+                        ),
+                    ),
+                workManager = WorkManager.getInstance(context),
+                grants = grants,
+            )
+    }
+
+    @Test
+    fun outageDuringIndexingNeverHidesFiles() =
+        runTest {
+            FakeDocumentsProvider.put("2024/a.jpg")
+            FakeDocumentsProvider.put("2025/b.mp4")
+            FakeDocumentsProvider.put("notes.txt")
+            engine.addFolder(FakeDocumentsProvider.treeUri)
+            engine.indexAll()
+
+            FakeDocumentsProvider.throwingDirs += "${FakeDocumentsProvider.ROOT}/2025"
+            engine.indexAll()
+
+            val folder =
+                engine
+                    .status()
+                    .first()
+                    .folders
+                    .single()
+            assertEquals(2, folder.presentFiles)
+            assertEquals(0, folder.missingFiles)
+            assertEquals("incomplete", folder.lastScan?.status)
+        }
+
+    @Test
+    fun removingAFolderReleasesItsGrant() =
+        runTest {
+            val id = engine.addFolder(FakeDocumentsProvider.treeUri)
+
+            engine.removeFolder(id)
+
+            assertEquals(listOf(FakeDocumentsProvider.treeUri), grants.released)
+            assertEquals(emptyList(), engine.status().first().folders)
+        }
+
+    private class RecordingGrants : UriGrants {
+        val released = mutableListOf<Uri>()
+
+        override fun persistRead(uri: Uri) = Unit
+
+        override fun release(uri: Uri) {
+            released += uri
+        }
+    }
+}

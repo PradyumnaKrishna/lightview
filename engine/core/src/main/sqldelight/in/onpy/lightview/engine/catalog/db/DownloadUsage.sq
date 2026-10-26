@@ -1,0 +1,16 @@
+-- Bytes read from originals per local calendar day, for the daily download budget.
+CREATE TABLE download_usage (
+    day TEXT PRIMARY KEY,   -- ISO date in the device's time zone
+    bytes INTEGER NOT NULL
+);
+
+add:
+INSERT INTO download_usage(day, bytes) VALUES (?, ?)
+ON CONFLICT(day) DO UPDATE SET bytes = bytes + excluded.bytes;
+
+bytesOn:
+SELECT bytes FROM download_usage WHERE day = ?;
+
+-- Status derives "today" itself so it stays correct across midnight.
+recent:
+SELECT day, bytes FROM download_usage ORDER BY day DESC LIMIT 2;

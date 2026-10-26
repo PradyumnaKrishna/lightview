@@ -1,0 +1,47 @@
+-- A folder the user selected as a library root.
+CREATE TABLE library_source (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,          -- 'local' | 'rsaf' | 'rclone'
+    root TEXT NOT NULL,          -- path, tree URI, or remote:path, depending on kind
+    display_name TEXT NOT NULL,
+    created_at INTEGER NOT NULL  -- epoch millis
+);
+
+insert:
+INSERT INTO library_source(kind, root, display_name, created_at) VALUES (?, ?, ?, ?);
+
+lastInsertedId:
+SELECT last_insert_rowid();
+
+all:
+SELECT * FROM library_source ORDER BY id;
+
+-- One row per folder for the status screen: present and missing file counts plus
+-- the latest scan. Re-emits whenever sources, files or scan runs change.
+folderStatus:
+SELECT
+    s.id,
+    s.display_name,
+    (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NULL) AS present,
+    (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NOT NULL) AS missing_now,
+    r.status,
+    r.started_at,
+    r.finished_at,
+    r.seen,
+    r.added,
+    r.changed,
+    r.moved,
+    r.missing,
+    r.reappeared,
+    r.ignored,
+    r.error
+FROM library_source s
+LEFT JOIN scan_run r ON r.id = (SELECT max(id) FROM scan_run WHERE source_id = s.id)
+ORDER BY s.id;
+
+-- Assets go first: they reference source objects without cascading.
+deleteAssetsOf:
+DELETE FROM asset WHERE source_object_id IN (SELECT id FROM source_object WHERE source_id = ?);
+
+delete:
+DELETE FROM library_source WHERE id = ?;

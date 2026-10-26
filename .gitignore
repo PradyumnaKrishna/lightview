@@ -1,0 +1,12 @@
+# Downloaded samples, generated fixtures, mock cloud data. Public samples have no
+# licence and generated media is reproducible, so none of it is committed.
+/.cache/
+
+# Gradle / Kotlin / IDE
+.gradle/
+build/
+.kotlin/
+local.properties
+.idea/
+*.iml
+.DS_Store
