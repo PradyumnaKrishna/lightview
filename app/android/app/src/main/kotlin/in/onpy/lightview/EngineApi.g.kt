@@ -271,6 +271,89 @@ enum class OpenOutcome(val raw: Int) {
   }
 }
 
+/** A choice the user can make about items. */
+enum class MarkKind(val raw: Int) {
+  FAVORITE(0),
+  /** Out of the timeline; still in folders, albums and search. */
+  ARCHIVED(1),
+  /** Only on the Hidden page, behind the device credential. */
+  HIDDEN(2);
+
+  companion object {
+    fun ofRaw(raw: Int): MarkKind? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+enum class AlbumOutcome(val raw: Int) {
+  DONE(0),
+  NOT_FOUND(1),
+  /** Blank, or longer than 100 characters. */
+  INVALID_NAME(2),
+  /** The chosen cover has no metadata yet. */
+  NOT_READY(3);
+
+  companion object {
+    fun ofRaw(raw: Int): AlbumOutcome? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** What asking for the device credential gave. */
+enum class AuthOutcome(val raw: Int) {
+  PASSED(0),
+  /** Cancelled, or the credential was not given. */
+  FAILED(1),
+  /** The device has no screen lock, so there is nothing to ask for. */
+  UNAVAILABLE(2);
+
+  companion object {
+    fun ofRaw(raw: Int): AuthOutcome? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+enum class ExportOutcome(val raw: Int) {
+  SAVED(0),
+  FAILED(1);
+
+  companion object {
+    fun ofRaw(raw: Int): ExportOutcome? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+enum class ImportOutcome(val raw: Int) {
+  IMPORTED(0),
+  CANCELLED(1),
+  /** Not a Light View export this version can read; [ImportMessage.reason] says why. */
+  INVALID(2),
+  UNREADABLE(3);
+
+  companion object {
+    fun ofRaw(raw: Int): ImportOutcome? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+enum class MediaFilter(val raw: Int) {
+  ANY(0),
+  PHOTOS(1),
+  VIDEOS(2),
+  MOTION_PHOTOS(3);
+
+  companion object {
+    fun ofRaw(raw: Int): MediaFilter? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 /**
  * Result of [EngineHostApi.openItem]; fields beyond [outcome] are set as documented on [OpenOutcome].
  *
@@ -522,7 +605,11 @@ data class StatusMessage (
   /** A background preview pass is running. */
   val downloadingPreviews: Boolean,
   /** Space taken by master previews on the phone. */
-  val keptMasterBytes: Long
+  val keptMasterBytes: Long,
+  /** The app asks for the device credential when opened and after a while in the background. */
+  val appLock: Boolean,
+  /** Changes whenever marks or albums change, so pages showing them reload. */
+  val choicesGeneration: Long
 )
  {
   companion object {
@@ -537,7 +624,9 @@ data class StatusMessage (
       val previewsPaused = pigeonVar_list[7] as Boolean
       val downloadingPreviews = pigeonVar_list[8] as Boolean
       val keptMasterBytes = pigeonVar_list[9] as Long
-      return StatusMessage(folders, indexing, nextDailyRunAtMillis, dailyBudgetBytes, wifiOnly, downloadedTodayBytes, mastersWhileChargingOnly, previewsPaused, downloadingPreviews, keptMasterBytes)
+      val appLock = pigeonVar_list[10] as Boolean
+      val choicesGeneration = pigeonVar_list[11] as Long
+      return StatusMessage(folders, indexing, nextDailyRunAtMillis, dailyBudgetBytes, wifiOnly, downloadedTodayBytes, mastersWhileChargingOnly, previewsPaused, downloadingPreviews, keptMasterBytes, appLock, choicesGeneration)
     }
   }
   fun toList(): List<Any?> {
@@ -552,6 +641,8 @@ data class StatusMessage (
       previewsPaused,
       downloadingPreviews,
       keptMasterBytes,
+      appLock,
+      choicesGeneration,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -562,7 +653,7 @@ data class StatusMessage (
       return true
     }
     val other = other as StatusMessage
-    return EngineApiPigeonUtils.deepEquals(this.folders, other.folders) && EngineApiPigeonUtils.deepEquals(this.indexing, other.indexing) && EngineApiPigeonUtils.deepEquals(this.nextDailyRunAtMillis, other.nextDailyRunAtMillis) && EngineApiPigeonUtils.deepEquals(this.dailyBudgetBytes, other.dailyBudgetBytes) && EngineApiPigeonUtils.deepEquals(this.wifiOnly, other.wifiOnly) && EngineApiPigeonUtils.deepEquals(this.downloadedTodayBytes, other.downloadedTodayBytes) && EngineApiPigeonUtils.deepEquals(this.mastersWhileChargingOnly, other.mastersWhileChargingOnly) && EngineApiPigeonUtils.deepEquals(this.previewsPaused, other.previewsPaused) && EngineApiPigeonUtils.deepEquals(this.downloadingPreviews, other.downloadingPreviews) && EngineApiPigeonUtils.deepEquals(this.keptMasterBytes, other.keptMasterBytes)
+    return EngineApiPigeonUtils.deepEquals(this.folders, other.folders) && EngineApiPigeonUtils.deepEquals(this.indexing, other.indexing) && EngineApiPigeonUtils.deepEquals(this.nextDailyRunAtMillis, other.nextDailyRunAtMillis) && EngineApiPigeonUtils.deepEquals(this.dailyBudgetBytes, other.dailyBudgetBytes) && EngineApiPigeonUtils.deepEquals(this.wifiOnly, other.wifiOnly) && EngineApiPigeonUtils.deepEquals(this.downloadedTodayBytes, other.downloadedTodayBytes) && EngineApiPigeonUtils.deepEquals(this.mastersWhileChargingOnly, other.mastersWhileChargingOnly) && EngineApiPigeonUtils.deepEquals(this.previewsPaused, other.previewsPaused) && EngineApiPigeonUtils.deepEquals(this.downloadingPreviews, other.downloadingPreviews) && EngineApiPigeonUtils.deepEquals(this.keptMasterBytes, other.keptMasterBytes) && EngineApiPigeonUtils.deepEquals(this.appLock, other.appLock) && EngineApiPigeonUtils.deepEquals(this.choicesGeneration, other.choicesGeneration)
   }
 
   override fun hashCode(): Int {
@@ -577,10 +668,12 @@ data class StatusMessage (
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.previewsPaused)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.downloadingPreviews)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.keptMasterBytes)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.appLock)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.choicesGeneration)
     return result
   }
   override fun toString(): String {
-    return "StatusMessage(folders=$folders, indexing=$indexing, nextDailyRunAtMillis=$nextDailyRunAtMillis, dailyBudgetBytes=$dailyBudgetBytes, wifiOnly=$wifiOnly, downloadedTodayBytes=$downloadedTodayBytes, mastersWhileChargingOnly=$mastersWhileChargingOnly, previewsPaused=$previewsPaused, downloadingPreviews=$downloadingPreviews, keptMasterBytes=$keptMasterBytes)"
+    return "StatusMessage(folders=$folders, indexing=$indexing, nextDailyRunAtMillis=$nextDailyRunAtMillis, dailyBudgetBytes=$dailyBudgetBytes, wifiOnly=$wifiOnly, downloadedTodayBytes=$downloadedTodayBytes, mastersWhileChargingOnly=$mastersWhileChargingOnly, previewsPaused=$previewsPaused, downloadingPreviews=$downloadingPreviews, keptMasterBytes=$keptMasterBytes, appLock=$appLock, choicesGeneration=$choicesGeneration)"
   }
 }
 
@@ -703,7 +796,10 @@ data class ItemMessage (
   /** Grid thumbnail file, once one exists. */
   val thumbnailPath: String? = null,
   /** ~25-byte ThumbHash placeholder painted before the thumbnail loads. */
-  val thumbHash: ByteArray? = null
+  val thumbHash: ByteArray? = null,
+  val isFavorite: Boolean,
+  /** The item can be marked and added to albums: its metadata has been read. */
+  val markable: Boolean
 )
  {
   companion object {
@@ -720,7 +816,9 @@ data class ItemMessage (
       val isLivePhoto = pigeonVar_list[9] as Boolean
       val thumbnailPath = pigeonVar_list[10] as String?
       val thumbHash = pigeonVar_list[11] as ByteArray?
-      return ItemMessage(id, isVideo, localDateTimeMillis, name, durationMs, width, height, orientation, isMotionPhoto, isLivePhoto, thumbnailPath, thumbHash)
+      val isFavorite = pigeonVar_list[12] as Boolean
+      val markable = pigeonVar_list[13] as Boolean
+      return ItemMessage(id, isVideo, localDateTimeMillis, name, durationMs, width, height, orientation, isMotionPhoto, isLivePhoto, thumbnailPath, thumbHash, isFavorite, markable)
     }
   }
   fun toList(): List<Any?> {
@@ -737,6 +835,8 @@ data class ItemMessage (
       isLivePhoto,
       thumbnailPath,
       thumbHash,
+      isFavorite,
+      markable,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -747,7 +847,7 @@ data class ItemMessage (
       return true
     }
     val other = other as ItemMessage
-    return EngineApiPigeonUtils.deepEquals(this.id, other.id) && EngineApiPigeonUtils.deepEquals(this.isVideo, other.isVideo) && EngineApiPigeonUtils.deepEquals(this.localDateTimeMillis, other.localDateTimeMillis) && EngineApiPigeonUtils.deepEquals(this.name, other.name) && EngineApiPigeonUtils.deepEquals(this.durationMs, other.durationMs) && EngineApiPigeonUtils.deepEquals(this.width, other.width) && EngineApiPigeonUtils.deepEquals(this.height, other.height) && EngineApiPigeonUtils.deepEquals(this.orientation, other.orientation) && EngineApiPigeonUtils.deepEquals(this.isMotionPhoto, other.isMotionPhoto) && EngineApiPigeonUtils.deepEquals(this.isLivePhoto, other.isLivePhoto) && EngineApiPigeonUtils.deepEquals(this.thumbnailPath, other.thumbnailPath) && EngineApiPigeonUtils.deepEquals(this.thumbHash, other.thumbHash)
+    return EngineApiPigeonUtils.deepEquals(this.id, other.id) && EngineApiPigeonUtils.deepEquals(this.isVideo, other.isVideo) && EngineApiPigeonUtils.deepEquals(this.localDateTimeMillis, other.localDateTimeMillis) && EngineApiPigeonUtils.deepEquals(this.name, other.name) && EngineApiPigeonUtils.deepEquals(this.durationMs, other.durationMs) && EngineApiPigeonUtils.deepEquals(this.width, other.width) && EngineApiPigeonUtils.deepEquals(this.height, other.height) && EngineApiPigeonUtils.deepEquals(this.orientation, other.orientation) && EngineApiPigeonUtils.deepEquals(this.isMotionPhoto, other.isMotionPhoto) && EngineApiPigeonUtils.deepEquals(this.isLivePhoto, other.isLivePhoto) && EngineApiPigeonUtils.deepEquals(this.thumbnailPath, other.thumbnailPath) && EngineApiPigeonUtils.deepEquals(this.thumbHash, other.thumbHash) && EngineApiPigeonUtils.deepEquals(this.isFavorite, other.isFavorite) && EngineApiPigeonUtils.deepEquals(this.markable, other.markable)
   }
 
   override fun hashCode(): Int {
@@ -764,10 +864,12 @@ data class ItemMessage (
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.isLivePhoto)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.thumbnailPath)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.thumbHash)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.isFavorite)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.markable)
     return result
   }
   override fun toString(): String {
-    return "ItemMessage(id=$id, isVideo=$isVideo, localDateTimeMillis=$localDateTimeMillis, name=$name, durationMs=$durationMs, width=$width, height=$height, orientation=$orientation, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto, thumbnailPath=$thumbnailPath, thumbHash=${thumbHash?.contentToString()})"
+    return "ItemMessage(id=$id, isVideo=$isVideo, localDateTimeMillis=$localDateTimeMillis, name=$name, durationMs=$durationMs, width=$width, height=$height, orientation=$orientation, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto, thumbnailPath=$thumbnailPath, thumbHash=${thumbHash?.contentToString()}, isFavorite=$isFavorite, markable=$markable)"
   }
 }
 
@@ -798,7 +900,11 @@ data class ItemDetailsMessage (
   val description: String? = null,
   val burstId: String? = null,
   val mimeType: String? = null,
-  val unreadableReason: String? = null
+  val unreadableReason: String? = null,
+  val isArchived: Boolean,
+  val isHidden: Boolean,
+  /** Where it was taken, named offline from its position: "Panaji, Goa, India". */
+  val place: String? = null
 )
  {
   companion object {
@@ -824,7 +930,10 @@ data class ItemDetailsMessage (
       val burstId = pigeonVar_list[18] as String?
       val mimeType = pigeonVar_list[19] as String?
       val unreadableReason = pigeonVar_list[20] as String?
-      return ItemDetailsMessage(item, folderPath, sizeBytes, fileModifiedAtMillis, capturedAtMillis, utcOffsetMinutes, dateSource, make, model, lens, iso, fNumber, exposureTime, focalLength, latitude, longitude, rating, description, burstId, mimeType, unreadableReason)
+      val isArchived = pigeonVar_list[21] as Boolean
+      val isHidden = pigeonVar_list[22] as Boolean
+      val place = pigeonVar_list[23] as String?
+      return ItemDetailsMessage(item, folderPath, sizeBytes, fileModifiedAtMillis, capturedAtMillis, utcOffsetMinutes, dateSource, make, model, lens, iso, fNumber, exposureTime, focalLength, latitude, longitude, rating, description, burstId, mimeType, unreadableReason, isArchived, isHidden, place)
     }
   }
   fun toList(): List<Any?> {
@@ -850,6 +959,9 @@ data class ItemDetailsMessage (
       burstId,
       mimeType,
       unreadableReason,
+      isArchived,
+      isHidden,
+      place,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -860,7 +972,7 @@ data class ItemDetailsMessage (
       return true
     }
     val other = other as ItemDetailsMessage
-    return EngineApiPigeonUtils.deepEquals(this.item, other.item) && EngineApiPigeonUtils.deepEquals(this.folderPath, other.folderPath) && EngineApiPigeonUtils.deepEquals(this.sizeBytes, other.sizeBytes) && EngineApiPigeonUtils.deepEquals(this.fileModifiedAtMillis, other.fileModifiedAtMillis) && EngineApiPigeonUtils.deepEquals(this.capturedAtMillis, other.capturedAtMillis) && EngineApiPigeonUtils.deepEquals(this.utcOffsetMinutes, other.utcOffsetMinutes) && EngineApiPigeonUtils.deepEquals(this.dateSource, other.dateSource) && EngineApiPigeonUtils.deepEquals(this.make, other.make) && EngineApiPigeonUtils.deepEquals(this.model, other.model) && EngineApiPigeonUtils.deepEquals(this.lens, other.lens) && EngineApiPigeonUtils.deepEquals(this.iso, other.iso) && EngineApiPigeonUtils.deepEquals(this.fNumber, other.fNumber) && EngineApiPigeonUtils.deepEquals(this.exposureTime, other.exposureTime) && EngineApiPigeonUtils.deepEquals(this.focalLength, other.focalLength) && EngineApiPigeonUtils.deepEquals(this.latitude, other.latitude) && EngineApiPigeonUtils.deepEquals(this.longitude, other.longitude) && EngineApiPigeonUtils.deepEquals(this.rating, other.rating) && EngineApiPigeonUtils.deepEquals(this.description, other.description) && EngineApiPigeonUtils.deepEquals(this.burstId, other.burstId) && EngineApiPigeonUtils.deepEquals(this.mimeType, other.mimeType) && EngineApiPigeonUtils.deepEquals(this.unreadableReason, other.unreadableReason)
+    return EngineApiPigeonUtils.deepEquals(this.item, other.item) && EngineApiPigeonUtils.deepEquals(this.folderPath, other.folderPath) && EngineApiPigeonUtils.deepEquals(this.sizeBytes, other.sizeBytes) && EngineApiPigeonUtils.deepEquals(this.fileModifiedAtMillis, other.fileModifiedAtMillis) && EngineApiPigeonUtils.deepEquals(this.capturedAtMillis, other.capturedAtMillis) && EngineApiPigeonUtils.deepEquals(this.utcOffsetMinutes, other.utcOffsetMinutes) && EngineApiPigeonUtils.deepEquals(this.dateSource, other.dateSource) && EngineApiPigeonUtils.deepEquals(this.make, other.make) && EngineApiPigeonUtils.deepEquals(this.model, other.model) && EngineApiPigeonUtils.deepEquals(this.lens, other.lens) && EngineApiPigeonUtils.deepEquals(this.iso, other.iso) && EngineApiPigeonUtils.deepEquals(this.fNumber, other.fNumber) && EngineApiPigeonUtils.deepEquals(this.exposureTime, other.exposureTime) && EngineApiPigeonUtils.deepEquals(this.focalLength, other.focalLength) && EngineApiPigeonUtils.deepEquals(this.latitude, other.latitude) && EngineApiPigeonUtils.deepEquals(this.longitude, other.longitude) && EngineApiPigeonUtils.deepEquals(this.rating, other.rating) && EngineApiPigeonUtils.deepEquals(this.description, other.description) && EngineApiPigeonUtils.deepEquals(this.burstId, other.burstId) && EngineApiPigeonUtils.deepEquals(this.mimeType, other.mimeType) && EngineApiPigeonUtils.deepEquals(this.unreadableReason, other.unreadableReason) && EngineApiPigeonUtils.deepEquals(this.isArchived, other.isArchived) && EngineApiPigeonUtils.deepEquals(this.isHidden, other.isHidden) && EngineApiPigeonUtils.deepEquals(this.place, other.place)
   }
 
   override fun hashCode(): Int {
@@ -886,10 +998,384 @@ data class ItemDetailsMessage (
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.burstId)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.mimeType)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.unreadableReason)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.isArchived)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.isHidden)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.place)
     return result
   }
   override fun toString(): String {
-    return "ItemDetailsMessage(item=$item, folderPath=$folderPath, sizeBytes=$sizeBytes, fileModifiedAtMillis=$fileModifiedAtMillis, capturedAtMillis=$capturedAtMillis, utcOffsetMinutes=$utcOffsetMinutes, dateSource=$dateSource, make=$make, model=$model, lens=$lens, iso=$iso, fNumber=$fNumber, exposureTime=$exposureTime, focalLength=$focalLength, latitude=$latitude, longitude=$longitude, rating=$rating, description=$description, burstId=$burstId, mimeType=$mimeType, unreadableReason=$unreadableReason)"
+    return "ItemDetailsMessage(item=$item, folderPath=$folderPath, sizeBytes=$sizeBytes, fileModifiedAtMillis=$fileModifiedAtMillis, capturedAtMillis=$capturedAtMillis, utcOffsetMinutes=$utcOffsetMinutes, dateSource=$dateSource, make=$make, model=$model, lens=$lens, iso=$iso, fNumber=$fNumber, exposureTime=$exposureTime, focalLength=$focalLength, latitude=$latitude, longitude=$longitude, rating=$rating, description=$description, burstId=$burstId, mimeType=$mimeType, unreadableReason=$unreadableReason, isArchived=$isArchived, isHidden=$isHidden, place=$place)"
+  }
+}
+
+/**
+ * How many items a change applied to; [notReady] items have no metadata yet and were left out.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ItemsChangeMessage (
+  val changed: Long,
+  val notReady: List<String>
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ItemsChangeMessage {
+      val changed = pigeonVar_list[0] as Long
+      val notReady = pigeonVar_list[1] as List<String>
+      return ItemsChangeMessage(changed, notReady)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      changed,
+      notReady,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as ItemsChangeMessage
+    return EngineApiPigeonUtils.deepEquals(this.changed, other.changed) && EngineApiPigeonUtils.deepEquals(this.notReady, other.notReady)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.changed)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.notReady)
+    return result
+  }
+  override fun toString(): String {
+    return "ItemsChangeMessage(changed=$changed, notReady=$notReady)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class AlbumMessage (
+  val id: String,
+  val name: String,
+  /** Present, non-hidden items. */
+  val count: Long,
+  val cover: ItemMessage? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): AlbumMessage {
+      val id = pigeonVar_list[0] as String
+      val name = pigeonVar_list[1] as String
+      val count = pigeonVar_list[2] as Long
+      val cover = pigeonVar_list[3] as ItemMessage?
+      return AlbumMessage(id, name, count, cover)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      id,
+      name,
+      count,
+      cover,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as AlbumMessage
+    return EngineApiPigeonUtils.deepEquals(this.id, other.id) && EngineApiPigeonUtils.deepEquals(this.name, other.name) && EngineApiPigeonUtils.deepEquals(this.count, other.count) && EngineApiPigeonUtils.deepEquals(this.cover, other.cover)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.id)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.name)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.count)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.cover)
+    return result
+  }
+  override fun toString(): String {
+    return "AlbumMessage(id=$id, name=$name, count=$count, cover=$cover)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class CreateAlbumMessage (
+  /** [AlbumOutcome.done] or [AlbumOutcome.invalidName]. */
+  val outcome: AlbumOutcome,
+  val albumId: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): CreateAlbumMessage {
+      val outcome = pigeonVar_list[0] as AlbumOutcome
+      val albumId = pigeonVar_list[1] as String?
+      return CreateAlbumMessage(outcome, albumId)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      outcome,
+      albumId,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as CreateAlbumMessage
+    return EngineApiPigeonUtils.deepEquals(this.outcome, other.outcome) && EngineApiPigeonUtils.deepEquals(this.albumId, other.albumId)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.outcome)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.albumId)
+    return result
+  }
+  override fun toString(): String {
+    return "CreateAlbumMessage(outcome=$outcome, albumId=$albumId)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class AlbumItemsMessage (
+  val outcome: AlbumOutcome,
+  val notReady: List<String>
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): AlbumItemsMessage {
+      val outcome = pigeonVar_list[0] as AlbumOutcome
+      val notReady = pigeonVar_list[1] as List<String>
+      return AlbumItemsMessage(outcome, notReady)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      outcome,
+      notReady,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as AlbumItemsMessage
+    return EngineApiPigeonUtils.deepEquals(this.outcome, other.outcome) && EngineApiPigeonUtils.deepEquals(this.notReady, other.notReady)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.outcome)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.notReady)
+    return result
+  }
+  override fun toString(): String {
+    return "AlbumItemsMessage(outcome=$outcome, notReady=$notReady)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class ExportMessage (
+  val outcome: ExportOutcome,
+  /** Where the file was saved, e.g. `Downloads/Light View/lightview-choices-….json`. */
+  val path: String? = null,
+  val marks: Long,
+  val albums: Long,
+  val reason: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ExportMessage {
+      val outcome = pigeonVar_list[0] as ExportOutcome
+      val path = pigeonVar_list[1] as String?
+      val marks = pigeonVar_list[2] as Long
+      val albums = pigeonVar_list[3] as Long
+      val reason = pigeonVar_list[4] as String?
+      return ExportMessage(outcome, path, marks, albums, reason)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      outcome,
+      path,
+      marks,
+      albums,
+      reason,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as ExportMessage
+    return EngineApiPigeonUtils.deepEquals(this.outcome, other.outcome) && EngineApiPigeonUtils.deepEquals(this.path, other.path) && EngineApiPigeonUtils.deepEquals(this.marks, other.marks) && EngineApiPigeonUtils.deepEquals(this.albums, other.albums) && EngineApiPigeonUtils.deepEquals(this.reason, other.reason)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.outcome)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.path)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.marks)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.albums)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.reason)
+    return result
+  }
+  override fun toString(): String {
+    return "ExportMessage(outcome=$outcome, path=$path, marks=$marks, albums=$albums, reason=$reason)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class ImportMessage (
+  val outcome: ImportOutcome,
+  val marksAdded: Long,
+  val albumsAdded: Long,
+  val albumItemsAdded: Long,
+  /** Files in the export that are in the library now. */
+  val matched: Long,
+  /** Files not indexed yet; their choices attach as indexing finds them. */
+  val waiting: Long,
+  /** Malformed entries left out. */
+  val skipped: Long,
+  val reason: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ImportMessage {
+      val outcome = pigeonVar_list[0] as ImportOutcome
+      val marksAdded = pigeonVar_list[1] as Long
+      val albumsAdded = pigeonVar_list[2] as Long
+      val albumItemsAdded = pigeonVar_list[3] as Long
+      val matched = pigeonVar_list[4] as Long
+      val waiting = pigeonVar_list[5] as Long
+      val skipped = pigeonVar_list[6] as Long
+      val reason = pigeonVar_list[7] as String?
+      return ImportMessage(outcome, marksAdded, albumsAdded, albumItemsAdded, matched, waiting, skipped, reason)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      outcome,
+      marksAdded,
+      albumsAdded,
+      albumItemsAdded,
+      matched,
+      waiting,
+      skipped,
+      reason,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as ImportMessage
+    return EngineApiPigeonUtils.deepEquals(this.outcome, other.outcome) && EngineApiPigeonUtils.deepEquals(this.marksAdded, other.marksAdded) && EngineApiPigeonUtils.deepEquals(this.albumsAdded, other.albumsAdded) && EngineApiPigeonUtils.deepEquals(this.albumItemsAdded, other.albumItemsAdded) && EngineApiPigeonUtils.deepEquals(this.matched, other.matched) && EngineApiPigeonUtils.deepEquals(this.waiting, other.waiting) && EngineApiPigeonUtils.deepEquals(this.skipped, other.skipped) && EngineApiPigeonUtils.deepEquals(this.reason, other.reason)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.outcome)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.marksAdded)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.albumsAdded)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.albumItemsAdded)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.matched)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.waiting)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.skipped)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.reason)
+    return result
+  }
+  override fun toString(): String {
+    return "ImportMessage(outcome=$outcome, marksAdded=$marksAdded, albumsAdded=$albumsAdded, albumItemsAdded=$albumItemsAdded, matched=$matched, waiting=$waiting, skipped=$skipped, reason=$reason)"
+  }
+}
+
+/**
+ * A search: every word of [text] and every filter given must hold.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class SearchMessage (
+  val text: String,
+  /** Inclusive local dates, `yyyy-MM-dd`. */
+  val fromDate: String? = null,
+  val toDate: String? = null,
+  val media: MediaFilter,
+  /** As [EngineHostApi.cameras] lists it. */
+  val camera: String? = null,
+  val folderId: Long? = null,
+  val favoritesOnly: Boolean,
+  val withLocation: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): SearchMessage {
+      val text = pigeonVar_list[0] as String
+      val fromDate = pigeonVar_list[1] as String?
+      val toDate = pigeonVar_list[2] as String?
+      val media = pigeonVar_list[3] as MediaFilter
+      val camera = pigeonVar_list[4] as String?
+      val folderId = pigeonVar_list[5] as Long?
+      val favoritesOnly = pigeonVar_list[6] as Boolean
+      val withLocation = pigeonVar_list[7] as Boolean
+      return SearchMessage(text, fromDate, toDate, media, camera, folderId, favoritesOnly, withLocation)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      text,
+      fromDate,
+      toDate,
+      media,
+      camera,
+      folderId,
+      favoritesOnly,
+      withLocation,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as SearchMessage
+    return EngineApiPigeonUtils.deepEquals(this.text, other.text) && EngineApiPigeonUtils.deepEquals(this.fromDate, other.fromDate) && EngineApiPigeonUtils.deepEquals(this.toDate, other.toDate) && EngineApiPigeonUtils.deepEquals(this.media, other.media) && EngineApiPigeonUtils.deepEquals(this.camera, other.camera) && EngineApiPigeonUtils.deepEquals(this.folderId, other.folderId) && EngineApiPigeonUtils.deepEquals(this.favoritesOnly, other.favoritesOnly) && EngineApiPigeonUtils.deepEquals(this.withLocation, other.withLocation)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.text)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.fromDate)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.toDate)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.media)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.camera)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.folderId)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.favoritesOnly)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.withLocation)
+    return result
+  }
+  override fun toString(): String {
+    return "SearchMessage(text=$text, fromDate=$fromDate, toDate=$toDate, media=$media, camera=$camera, folderId=$folderId, favoritesOnly=$favoritesOnly, withLocation=$withLocation)"
   }
 }
 private open class EngineApiPigeonCodec : StandardMessageCodec() {
@@ -921,43 +1407,108 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
         }
       }
       134.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          OpenItemMessage.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          MarkKind.ofRaw(it.toInt())
         }
       }
       135.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          ScanMessage.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          AlbumOutcome.ofRaw(it.toInt())
         }
       }
       136.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          FolderMessage.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          AuthOutcome.ofRaw(it.toInt())
         }
       }
       137.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          StatusMessage.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          ExportOutcome.ofRaw(it.toInt())
         }
       }
       138.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          MonthMessage.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          ImportOutcome.ofRaw(it.toInt())
         }
       }
       139.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          FolderEntryMessage.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          MediaFilter.ofRaw(it.toInt())
         }
       }
       140.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ItemMessage.fromList(it)
+          OpenItemMessage.fromList(it)
         }
       }
       141.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
+          ScanMessage.fromList(it)
+        }
+      }
+      142.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          FolderMessage.fromList(it)
+        }
+      }
+      143.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          StatusMessage.fromList(it)
+        }
+      }
+      144.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          MonthMessage.fromList(it)
+        }
+      }
+      145.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          FolderEntryMessage.fromList(it)
+        }
+      }
+      146.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          ItemMessage.fromList(it)
+        }
+      }
+      147.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
           ItemDetailsMessage.fromList(it)
+        }
+      }
+      148.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          ItemsChangeMessage.fromList(it)
+        }
+      }
+      149.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          AlbumMessage.fromList(it)
+        }
+      }
+      150.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          CreateAlbumMessage.fromList(it)
+        }
+      }
+      151.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          AlbumItemsMessage.fromList(it)
+        }
+      }
+      152.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          ExportMessage.fromList(it)
+        }
+      }
+      153.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          ImportMessage.fromList(it)
+        }
+      }
+      154.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          SearchMessage.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -985,36 +1536,88 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
         stream.write(133)
         writeValue(stream, value.raw.toLong())
       }
-      is OpenItemMessage -> {
+      is MarkKind -> {
         stream.write(134)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is ScanMessage -> {
+      is AlbumOutcome -> {
         stream.write(135)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is FolderMessage -> {
+      is AuthOutcome -> {
         stream.write(136)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is StatusMessage -> {
+      is ExportOutcome -> {
         stream.write(137)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is MonthMessage -> {
+      is ImportOutcome -> {
         stream.write(138)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is FolderEntryMessage -> {
+      is MediaFilter -> {
         stream.write(139)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is ItemMessage -> {
+      is OpenItemMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is ItemDetailsMessage -> {
+      is ScanMessage -> {
         stream.write(141)
+        writeValue(stream, value.toList())
+      }
+      is FolderMessage -> {
+        stream.write(142)
+        writeValue(stream, value.toList())
+      }
+      is StatusMessage -> {
+        stream.write(143)
+        writeValue(stream, value.toList())
+      }
+      is MonthMessage -> {
+        stream.write(144)
+        writeValue(stream, value.toList())
+      }
+      is FolderEntryMessage -> {
+        stream.write(145)
+        writeValue(stream, value.toList())
+      }
+      is ItemMessage -> {
+        stream.write(146)
+        writeValue(stream, value.toList())
+      }
+      is ItemDetailsMessage -> {
+        stream.write(147)
+        writeValue(stream, value.toList())
+      }
+      is ItemsChangeMessage -> {
+        stream.write(148)
+        writeValue(stream, value.toList())
+      }
+      is AlbumMessage -> {
+        stream.write(149)
+        writeValue(stream, value.toList())
+      }
+      is CreateAlbumMessage -> {
+        stream.write(150)
+        writeValue(stream, value.toList())
+      }
+      is AlbumItemsMessage -> {
+        stream.write(151)
+        writeValue(stream, value.toList())
+      }
+      is ExportMessage -> {
+        stream.write(152)
+        writeValue(stream, value.toList())
+      }
+      is ImportMessage -> {
+        stream.write(153)
+        writeValue(stream, value.toList())
+      }
+      is SearchMessage -> {
+        stream.write(154)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1049,6 +1652,32 @@ interface EngineHostApi {
   fun requestVisible(ids: List<String>)
   suspend fun setMastersWhileChargingOnly(chargingOnly: Boolean)
   suspend fun setPreviewsPaused(paused: Boolean)
+  /** Sets or clears [kind] on the items. */
+  suspend fun setMark(ids: List<String>, kind: MarkKind, on: Boolean): ItemsChangeMessage
+  /** Favorites, archived or hidden items, newest first. */
+  suspend fun markedItems(kind: MarkKind): List<ItemMessage>
+  suspend fun albums(): List<AlbumMessage>
+  suspend fun albumItems(albumId: String): List<ItemMessage>
+  suspend fun createAlbum(name: String): CreateAlbumMessage
+  suspend fun renameAlbum(albumId: String, name: String): AlbumOutcome
+  suspend fun deleteAlbum(albumId: String): AlbumOutcome
+  suspend fun addToAlbum(albumId: String, ids: List<String>): AlbumItemsMessage
+  suspend fun removeFromAlbum(albumId: String, ids: List<String>): AlbumItemsMessage
+  /** Makes the item the album's cover; null goes back to the newest item. */
+  suspend fun setAlbumCover(albumId: String, itemId: String?): AlbumOutcome
+  /** Matching items, newest first, at most 500. */
+  suspend fun search(query: SearchMessage): List<ItemMessage>
+  /** Cameras that took visible items, for the search filter. */
+  suspend fun cameras(): List<String>
+  /** Asks for the device's fingerprint, face, PIN, pattern or password. */
+  suspend fun authenticate(title: String): AuthOutcome
+  /** Keeps the screen out of screenshots and the recent-apps preview while set. */
+  fun setSecureScreen(secure: Boolean)
+  suspend fun setAppLock(enabled: Boolean)
+  /** Saves everything chosen to the phone's Downloads/Light View folder. */
+  suspend fun exportChoices(): ExportMessage
+  /** Opens the system file picker and merges the chosen export into what is already chosen. */
+  suspend fun importChoices(): ImportMessage
 
   companion object {
     /** The codec used by EngineHostApi. */
@@ -1315,6 +1944,327 @@ interface EngineHostApi {
               val wrapped: List<Any?> = try {
                 api.setPreviewsPaused(pausedArg)
                 listOf(null)
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.setMark$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val idsArg = args[0] as List<String>
+            val kindArg = args[1] as MarkKind
+            val onArg = args[2] as Boolean
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.setMark(idsArg, kindArg, onArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.markedItems$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val kindArg = args[0] as MarkKind
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.markedItems(kindArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.albums$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.albums())
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.albumItems$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val albumIdArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.albumItems(albumIdArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.createAlbum$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val nameArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.createAlbum(nameArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.renameAlbum$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val albumIdArg = args[0] as String
+            val nameArg = args[1] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.renameAlbum(albumIdArg, nameArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.deleteAlbum$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val albumIdArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.deleteAlbum(albumIdArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.addToAlbum$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val albumIdArg = args[0] as String
+            val idsArg = args[1] as List<String>
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.addToAlbum(albumIdArg, idsArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.removeFromAlbum$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val albumIdArg = args[0] as String
+            val idsArg = args[1] as List<String>
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.removeFromAlbum(albumIdArg, idsArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.setAlbumCover$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val albumIdArg = args[0] as String
+            val itemIdArg = args[1] as String?
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.setAlbumCover(albumIdArg, itemIdArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.search$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val queryArg = args[0] as SearchMessage
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.search(queryArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.cameras$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.cameras())
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.authenticate$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val titleArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.authenticate(titleArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.setSecureScreen$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val secureArg = args[0] as Boolean
+            val wrapped: List<Any?> = try {
+              api.setSecureScreen(secureArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              EngineApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.setAppLock$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val enabledArg = args[0] as Boolean
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                api.setAppLock(enabledArg)
+                listOf(null)
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.exportChoices$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.exportChoices())
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.importChoices$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.importChoices())
               } catch (exception: Throwable) {
                 EngineApiPigeonUtils.wrapError(exception)
               }

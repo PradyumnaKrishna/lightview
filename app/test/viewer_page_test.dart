@@ -25,6 +25,8 @@ class _FakeApi extends EngineHostApi {
         name: 'IMG_$month$i.jpg',
         isMotionPhoto: false,
         isLivePhoto: false,
+        isFavorite: false,
+        markable: true,
       ),
   ];
 

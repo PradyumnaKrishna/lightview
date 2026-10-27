@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /**
- * User choices that govern background indexing.
+ * User choices that govern background indexing, plus the app lock.
  *
  * Kept outside the catalog, which is rebuildable and must never hold the only copy
  * of something the user chose.
@@ -24,12 +24,15 @@ import kotlinx.coroutines.flow.map
  *   while charging. Items on screen and opened items are not affected.
  * @property previewsPaused the user paused master downloads (from the notification or
  *   the app) until they resume them. Opening an item still reads it.
+ * @property appLock the app asks for the device credential when it opens and after
+ *   it has been in the background for a while. Off by default.
  */
 data class EngineSettings(
     val dailyBudgetBytes: Long = 10_000_000_000,
     val wifiOnly: Boolean = true,
     val mastersWhileChargingOnly: Boolean = true,
     val previewsPaused: Boolean = false,
+    val appLock: Boolean = false,
 ) {
     init {
         require(dailyBudgetBytes > 0) { "Daily budget must be positive" }
@@ -53,6 +56,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             prefs[WIFI_ONLY] = updated.wifiOnly
             prefs[MASTERS_WHILE_CHARGING_ONLY] = updated.mastersWhileChargingOnly
             prefs[PREVIEWS_PAUSED] = updated.previewsPaused
+            prefs[APP_LOCK] = updated.appLock
         }
         return updated
     }
@@ -64,6 +68,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             wifiOnly = prefs[WIFI_ONLY] ?: defaults.wifiOnly,
             mastersWhileChargingOnly = prefs[MASTERS_WHILE_CHARGING_ONLY] ?: defaults.mastersWhileChargingOnly,
             previewsPaused = prefs[PREVIEWS_PAUSED] ?: defaults.previewsPaused,
+            appLock = prefs[APP_LOCK] ?: defaults.appLock,
         )
     }
 
@@ -72,5 +77,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         val MASTERS_WHILE_CHARGING_ONLY = booleanPreferencesKey("masters_while_charging_only")
         val PREVIEWS_PAUSED = booleanPreferencesKey("previews_paused")
+        val APP_LOCK = booleanPreferencesKey("app_lock")
     }
 }

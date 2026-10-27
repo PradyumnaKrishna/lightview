@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.android
+
+import android.content.Context
+import `in`.onpy.lightview.engine.places.Places
+
+// Not named `.gz`: the asset packager would unpack it and drop the extension.
+private const val PLACES_ASSET = "places.tsv.gzip"
+
+internal fun Context.bundledPlaces(): Places = assets.open(PLACES_ASSET).use(Places::load)

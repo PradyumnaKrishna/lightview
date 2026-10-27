@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 import '../engine/engine_api.g.dart';
 import '../viewer/viewer_page.dart';
 import 'catalog_changes.dart';
+import 'drag_select.dart';
 import 'grid_pinch_zoom.dart';
 import 'item_tile.dart';
+import 'selection.dart';
 import 'sliver_timeline.dart';
 import 'timeline_items.dart';
 import 'timeline_layout.dart';
@@ -36,6 +38,7 @@ class TimelinePage extends StatefulWidget {
 
 class _TimelinePageState extends State<TimelinePage> {
   final _scroll = ScrollController();
+  final _selection = Selection();
   late final _timeline = TimelineItems(widget.api);
   StreamSubscription<void>? _changes;
 
@@ -61,6 +64,7 @@ class _TimelinePageState extends State<TimelinePage> {
     super.initState();
     _scroll.addListener(_loadVisible);
     _timeline.addListener(_onTimelineChanged);
+    _selection.addListener(_onSelection);
     unawaited(_timeline.reload());
     _changes = catalogChanges(widget.statusStream).listen((_) => unawaited(_timeline.reload()));
   }
@@ -81,8 +85,18 @@ class _TimelinePageState extends State<TimelinePage> {
   void dispose() {
     unawaited(_changes?.cancel());
     _timeline.dispose();
+    _selection.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _onSelection() => setState(() {});
+
+  void _scrollBy(AxisDirection direction) {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    final step = direction == AxisDirection.down ? 40.0 : -40.0;
+    position.jumpTo(math.max(0, math.min(position.maxScrollExtent, position.pixels + step)));
   }
 
   void _onTimelineChanged() {
@@ -171,47 +185,79 @@ class _TimelinePageState extends State<TimelinePage> {
   Widget build(BuildContext context) {
     final months = _timeline.months;
     final error = _timeline.error;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Timeline')),
-      body: switch (months) {
-        null when error != null => Center(child: Text('Could not load the timeline: $error')),
-        null => const Center(child: CircularProgressIndicator()),
-        [] => const _EmptyTimeline(),
-        _ => LayoutBuilder(
-          builder: (context, constraints) {
-            final range = _columnRange(constraints.maxWidth);
-            final columns = (_chosenColumns ?? range.initial).clamp(range.min, range.max);
-            final layout = _layoutAt(constraints.maxWidth, columns, months);
-            WidgetsBinding.instance.addPostFrameCallback((_) => _loadVisible());
-            return GridPinchZoom(
-              columns: columns,
-              minColumns: range.min,
-              maxColumns: range.max,
-              onColumnsChanged: _setColumns,
-              child: TimelineScrubber(
-                controller: _scroll,
-                layout: layout,
-                months: [for (final month in months) DateTime(month.year, month.month)],
-                onScrubbing: _setScrubbing,
-                child: CustomScrollView(
-                  controller: _scroll,
-                  slivers: [
-                    SliverTimeline(
-                      layout: layout,
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) => _child(context, layout, months, index),
-                        childCount: layout.childCount,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
+    final selecting = !_selection.isEmpty;
+    return PopScope(
+      // Back clears a selection before it leaves the app.
+      canPop: !selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _selection.clear();
       },
+      child: Scaffold(
+        appBar: selecting ? selectionAppBar(context, _selection) : AppBar(title: const Text('Timeline')),
+        bottomNavigationBar: selecting
+            ? SelectionBar(api: widget.api, selection: _selection, scope: const LibraryScope())
+            : null,
+        body: switch (months) {
+          null when error != null => Center(child: Text('Could not load the timeline: $error')),
+          null => const Center(child: CircularProgressIndicator()),
+          [] => const _EmptyTimeline(),
+          _ => LayoutBuilder(
+            builder: (context, constraints) {
+              final range = _columnRange(constraints.maxWidth);
+              final columns = (_chosenColumns ?? range.initial).clamp(range.min, range.max);
+              final layout = _layoutAt(constraints.maxWidth, columns, months);
+              WidgetsBinding.instance.addPostFrameCallback((_) => _loadVisible());
+              return GridPinchZoom(
+                columns: columns,
+                minColumns: range.min,
+                maxColumns: range.max,
+                onColumnsChanged: _setColumns,
+                child: TimelineScrubber(
+                  controller: _scroll,
+                  layout: layout,
+                  months: [for (final month in months) DateTime(month.year, month.month)],
+                  onScrubbing: _setScrubbing,
+                  child: DragSelectRegion(
+                    onStart: (index) => _selection.startDrag(index, _timeline.loadedAt),
+                    onEnter: _selection.dragTo,
+                    onScroll: _scrollBy,
+                    child: CustomScrollView(
+                      controller: _scroll,
+                      slivers: [
+                        SliverTimeline(
+                          layout: layout,
+                          delegate: SliverChildBuilderDelegate(
+                            (context, index) => _child(context, layout, months, index),
+                            childCount: layout.childCount,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        },
+      ),
     );
   }
+
+  /// One tile: opens the viewer over the whole timeline, or toggles while selecting.
+  Widget _tile(ItemMessage? item, int index, double extent) => ItemTile(
+    item: item,
+    extent: extent,
+    selected: item != null && _selection.contains(item.id),
+    onOpen: item == null
+        ? () {}
+        : !_selection.isEmpty
+        ? () => _selection.toggle(item)
+        : () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ViewerPage(api: widget.api, items: _timeline, initialIndex: index),
+            ),
+          ),
+  );
 
   /// A month header or a row of tiles; tiles are placeholders until their month loads.
   Widget _child(BuildContext context, TimelineLayout layout, List<MonthMessage> months, int index) {
@@ -241,14 +287,12 @@ class _TimelinePageState extends State<TimelinePage> {
             if (i > first) SizedBox(width: layout.spacing),
             SizedBox(
               width: layout.tileExtent,
-              child: ItemTile(
-                item: items != null && i < items.length ? items[i] : null,
-                api: widget.api,
-                extent: layout.tileExtent,
-                onOpen: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => ViewerPage(api: widget.api, items: _timeline, initialIndex: segment.firstItem + i),
-                  ),
+              child: ItemIndex(
+                index: segment.firstItem + i,
+                child: _tile(
+                  items != null && i < items.length ? items[i] : null,
+                  segment.firstItem + i,
+                  layout.tileExtent,
                 ),
               ),
             ),

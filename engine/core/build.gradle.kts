@@ -32,12 +32,22 @@ sqldelight {
             verifyMigrations.set(true)
             dialect(libs.sqldelight.dialect.sqlite324)
         }
+        // What the user chose (marks, albums): never rebuilt, keyed by content fingerprint.
+        create("UserDatabase") {
+            packageName.set("in.onpy.lightview.engine.user.db")
+            srcDirs("src/main/sqldelight-user")
+            schemaOutputDirectory.set(file("src/main/sqldelight-user/databases"))
+            verifyMigrations.set(true)
+            dialect(libs.sqldelight.dialect.sqlite324)
+        }
     }
 }
 
 dependencies {
     implementation(libs.coroutines.core)
     implementation(libs.metadata.extractor)
+    // Export files are JSON; Android ships org.json, so only tests need the library itself.
+    compileOnly(libs.org.json)
 
     testImplementation(kotlin("test"))
     testImplementation(platform(libs.junit.bom))
@@ -52,5 +62,7 @@ tasks.test {
     useJUnitPlatform()
     // Fixture-based tests read .cache/fixtures and skip themselves when it is absent.
     systemProperty("lightview.fixtures", rootProject.file(".cache/fixtures").absolutePath)
+    // The bundled place table, so fixture dates get time zones from their positions.
+    systemProperty("lightview.places", rootProject.file("engine/android/src/main/assets/places.tsv.gzip").absolutePath)
     inputs.file(rootProject.file(".cache/fixtures/ground-truth.json")).optional().withPropertyName("groundTruth")
 }

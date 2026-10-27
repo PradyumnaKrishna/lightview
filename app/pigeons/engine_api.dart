@@ -47,6 +47,52 @@ enum OpenOutcome {
   gone,
 }
 
+/// A choice the user can make about items.
+enum MarkKind {
+  favorite,
+
+  /// Out of the timeline; still in folders, albums and search.
+  archived,
+
+  /// Only on the Hidden page, behind the device credential.
+  hidden,
+}
+
+enum AlbumOutcome {
+  done,
+  notFound,
+
+  /// Blank, or longer than 100 characters.
+  invalidName,
+
+  /// The chosen cover has no metadata yet.
+  notReady,
+}
+
+/// What asking for the device credential gave.
+enum AuthOutcome {
+  passed,
+
+  /// Cancelled, or the credential was not given.
+  failed,
+
+  /// The device has no screen lock, so there is nothing to ask for.
+  unavailable,
+}
+
+enum ExportOutcome { saved, failed }
+
+enum ImportOutcome {
+  imported,
+  cancelled,
+
+  /// Not a Light View export this version can read; [ImportMessage.reason] says why.
+  invalid,
+  unreadable,
+}
+
+enum MediaFilter { any, photos, videos, motionPhotos }
+
 /// Result of [EngineHostApi.openItem]; fields beyond [outcome] are set as documented on [OpenOutcome].
 class OpenItemMessage {
   OpenItemMessage({
@@ -149,6 +195,8 @@ class StatusMessage {
     required this.previewsPaused,
     required this.downloadingPreviews,
     required this.keptMasterBytes,
+    required this.appLock,
+    required this.choicesGeneration,
   });
 
   List<FolderMessage> folders;
@@ -169,6 +217,12 @@ class StatusMessage {
 
   /// Space taken by master previews on the phone.
   int keptMasterBytes;
+
+  /// The app asks for the device credential when opened and after a while in the background.
+  bool appLock;
+
+  /// Changes whenever marks or albums change, so pages showing them reload.
+  int choicesGeneration;
 }
 
 /// A month that contains media.
@@ -206,6 +260,8 @@ class ItemMessage {
     required this.isLivePhoto,
     required this.thumbnailPath,
     required this.thumbHash,
+    required this.isFavorite,
+    required this.markable,
   });
 
   String id;
@@ -226,6 +282,10 @@ class ItemMessage {
 
   /// ~25-byte ThumbHash placeholder painted before the thumbnail loads.
   Uint8List? thumbHash;
+  bool isFavorite;
+
+  /// The item can be marked and added to albums: its metadata has been read.
+  bool markable;
 }
 
 /// Everything known about one item.
@@ -252,6 +312,9 @@ class ItemDetailsMessage {
     required this.burstId,
     required this.mimeType,
     required this.unreadableReason,
+    required this.isArchived,
+    required this.isHidden,
+    required this.place,
   });
 
   ItemMessage item;
@@ -277,6 +340,118 @@ class ItemDetailsMessage {
   String? burstId;
   String? mimeType;
   String? unreadableReason;
+  bool isArchived;
+  bool isHidden;
+
+  /// Where it was taken, named offline from its position: "Panaji, Goa, India".
+  String? place;
+}
+
+/// How many items a change applied to; [notReady] items have no metadata yet and were left out.
+class ItemsChangeMessage {
+  ItemsChangeMessage({required this.changed, required this.notReady});
+
+  int changed;
+  List<String> notReady;
+}
+
+class AlbumMessage {
+  AlbumMessage({required this.id, required this.name, required this.count, required this.cover});
+
+  String id;
+  String name;
+
+  /// Present, non-hidden items.
+  int count;
+  ItemMessage? cover;
+}
+
+class CreateAlbumMessage {
+  CreateAlbumMessage({required this.outcome, required this.albumId});
+
+  /// [AlbumOutcome.done] or [AlbumOutcome.invalidName].
+  AlbumOutcome outcome;
+  String? albumId;
+}
+
+class AlbumItemsMessage {
+  AlbumItemsMessage({required this.outcome, required this.notReady});
+
+  AlbumOutcome outcome;
+  List<String> notReady;
+}
+
+class ExportMessage {
+  ExportMessage({
+    required this.outcome,
+    required this.path,
+    required this.marks,
+    required this.albums,
+    required this.reason,
+  });
+
+  ExportOutcome outcome;
+
+  /// Where the file was saved, e.g. `Downloads/Light View/lightview-choices-….json`.
+  String? path;
+  int marks;
+  int albums;
+  String? reason;
+}
+
+class ImportMessage {
+  ImportMessage({
+    required this.outcome,
+    required this.marksAdded,
+    required this.albumsAdded,
+    required this.albumItemsAdded,
+    required this.matched,
+    required this.waiting,
+    required this.skipped,
+    required this.reason,
+  });
+
+  ImportOutcome outcome;
+  int marksAdded;
+  int albumsAdded;
+  int albumItemsAdded;
+
+  /// Files in the export that are in the library now.
+  int matched;
+
+  /// Files not indexed yet; their choices attach as indexing finds them.
+  int waiting;
+
+  /// Malformed entries left out.
+  int skipped;
+  String? reason;
+}
+
+/// A search: every word of [text] and every filter given must hold.
+class SearchMessage {
+  SearchMessage({
+    required this.text,
+    required this.fromDate,
+    required this.toDate,
+    required this.media,
+    required this.camera,
+    required this.folderId,
+    required this.favoritesOnly,
+    required this.withLocation,
+  });
+
+  String text;
+
+  /// Inclusive local dates, `yyyy-MM-dd`.
+  String? fromDate;
+  String? toDate;
+  MediaFilter media;
+
+  /// As [EngineHostApi.cameras] lists it.
+  String? camera;
+  int? folderId;
+  bool favoritesOnly;
+  bool withLocation;
 }
 
 /// Commands the UI sends to the engine.
@@ -326,6 +501,65 @@ abstract class EngineHostApi {
 
   @async
   void setPreviewsPaused(bool paused);
+
+  /// Sets or clears [kind] on the items.
+  @async
+  ItemsChangeMessage setMark(List<String> ids, MarkKind kind, bool on);
+
+  /// Favorites, archived or hidden items, newest first.
+  @async
+  List<ItemMessage> markedItems(MarkKind kind);
+
+  @async
+  List<AlbumMessage> albums();
+
+  @async
+  List<ItemMessage> albumItems(String albumId);
+
+  @async
+  CreateAlbumMessage createAlbum(String name);
+
+  @async
+  AlbumOutcome renameAlbum(String albumId, String name);
+
+  @async
+  AlbumOutcome deleteAlbum(String albumId);
+
+  @async
+  AlbumItemsMessage addToAlbum(String albumId, List<String> ids);
+
+  @async
+  AlbumItemsMessage removeFromAlbum(String albumId, List<String> ids);
+
+  /// Makes the item the album's cover; null goes back to the newest item.
+  @async
+  AlbumOutcome setAlbumCover(String albumId, String? itemId);
+
+  /// Matching items, newest first, at most 500.
+  @async
+  List<ItemMessage> search(SearchMessage query);
+
+  /// Cameras that took visible items, for the search filter.
+  @async
+  List<String> cameras();
+
+  /// Asks for the device's fingerprint, face, PIN, pattern or password.
+  @async
+  AuthOutcome authenticate(String title);
+
+  /// Keeps the screen out of screenshots and the recent-apps preview while set.
+  void setSecureScreen(bool secure);
+
+  @async
+  void setAppLock(bool enabled);
+
+  /// Saves everything chosen to the phone's Downloads/Light View folder.
+  @async
+  ExportMessage exportChoices();
+
+  /// Opens the system file picker and merges the chosen export into what is already chosen.
+  @async
+  ImportMessage importChoices();
 }
 
 /// Live status pushed from the engine.

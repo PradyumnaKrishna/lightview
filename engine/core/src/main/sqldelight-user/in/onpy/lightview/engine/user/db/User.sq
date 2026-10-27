@@ -1,0 +1,118 @@
+-- User data: what the user chose. Never rebuilt and never touched by scans; its
+-- schema only grows. Keyed by content fingerprint (see Fingerprint), not by catalog
+-- IDs, so it outlives moves, catalog rebuilds and reinstalls. A row may name a
+-- fingerprint no catalog asset has (yet): it attaches when that file is indexed.
+
+CREATE TABLE mark (
+    fingerprint TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('favorite', 'archived', 'hidden')),
+    marked_at INTEGER NOT NULL,
+    PRIMARY KEY (fingerprint, kind)
+);
+
+CREATE TABLE album (
+    id TEXT NOT NULL PRIMARY KEY,      -- UUID
+    name TEXT NOT NULL,
+    cover TEXT,                        -- fingerprint of the cover item; null: the newest item
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE album_item (
+    album_id TEXT NOT NULL REFERENCES album(id) ON DELETE CASCADE,
+    fingerprint TEXT NOT NULL,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (album_id, fingerprint)
+);
+
+CREATE INDEX album_item_fingerprint ON album_item(fingerprint);
+
+-- The catalog mirror records the generation it copied, so a mirror that missed a write is refilled.
+CREATE TABLE generation (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
+    value INTEGER NOT NULL
+);
+
+INSERT INTO generation VALUES (0, 0);
+
+generation:
+SELECT value FROM generation;
+
+bumpGeneration:
+UPDATE generation SET value = value + 1;
+
+marks:
+SELECT fingerprint, kind, marked_at FROM mark;
+
+marksFor:
+SELECT fingerprint, kind, marked_at FROM mark WHERE fingerprint IN ?;
+
+putMark:
+INSERT OR IGNORE INTO mark(fingerprint, kind, marked_at) VALUES (?, ?, ?);
+
+removeMarks:
+DELETE FROM mark WHERE kind = ? AND fingerprint IN ?;
+
+-- Rows the last insert or update in this connection changed.
+changes:
+SELECT changes();
+
+albums:
+SELECT * FROM album;
+
+album:
+SELECT * FROM album WHERE id = ?;
+
+putAlbum:
+INSERT OR REPLACE INTO album VALUES ?;
+
+renameAlbum:
+UPDATE album SET name = :name, updated_at = :now WHERE id = :id;
+
+setCover:
+UPDATE album SET cover = :cover, updated_at = :now WHERE id = :id;
+
+touchAlbum:
+UPDATE album SET updated_at = :now WHERE id = :id;
+
+deleteAlbum:
+DELETE FROM album WHERE id = ?;
+
+albumItems:
+SELECT album_id, fingerprint, added_at FROM album_item;
+
+itemsOfAlbum:
+SELECT album_id, fingerprint, added_at FROM album_item WHERE album_id = ?;
+
+putAlbumItem:
+INSERT OR IGNORE INTO album_item(album_id, fingerprint, added_at) VALUES (?, ?, ?);
+
+removeAlbumItems:
+DELETE FROM album_item WHERE album_id = ? AND fingerprint IN ?;
+
+-- Whether any choice names this fingerprint.
+hasChoices:
+SELECT EXISTS (SELECT 1 FROM mark WHERE fingerprint = :fingerprint)
+    OR EXISTS (SELECT 1 FROM album_item WHERE fingerprint = :fingerprint)
+    OR EXISTS (SELECT 1 FROM album WHERE cover = :fingerprint);
+
+-- Edits in place: the new content inherits the old content's choices.
+carryMarks:
+INSERT OR IGNORE INTO mark(fingerprint, kind, marked_at)
+SELECT :to, kind, marked_at FROM mark WHERE fingerprint = :from;
+
+carryAlbumItems:
+INSERT OR IGNORE INTO album_item(album_id, fingerprint, added_at)
+SELECT album_id, :to, added_at FROM album_item WHERE fingerprint = :from;
+
+carryCovers:
+UPDATE album SET cover = :to WHERE cover = :from;
+
+forgetMarks:
+DELETE FROM mark WHERE fingerprint IN ?;
+
+forgetAlbumItems:
+DELETE FROM album_item WHERE fingerprint IN ?;
+
+forgetCovers:
+UPDATE album SET cover = NULL WHERE cover IN ?;

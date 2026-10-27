@@ -6,6 +6,7 @@ import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.kept.CachingSourceFile
+import `in`.onpy.lightview.engine.noZones
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.testKept
@@ -24,7 +25,7 @@ class MetadataProcessorTest {
     private val source = FakeMediaSource()
 
     private fun processor(on: TestCatalog = catalog, rulesVersion: Long = MediaRules.RULES_VERSION) =
-        MetadataProcessor(on.db, kept, deviceZone = ZoneOffset.UTC, rulesVersion = rulesVersion)
+        MetadataProcessor(on.db, kept, on.userData(), noZones, deviceZone = ZoneOffset.UTC, rulesVersion = rulesVersion)
 
     private suspend fun scanAndProcess(
         on: TestCatalog = catalog,

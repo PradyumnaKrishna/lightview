@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/engine/engine_api.g.dart';
 import 'package:light_view/library/library_page.dart';
+import 'package:light_view/lock/secure_screen.dart';
 
 StatusMessage statusWith(ScanMessage scan) => StatusMessage(
   folders: [
@@ -28,6 +29,8 @@ StatusMessage statusWith(ScanMessage scan) => StatusMessage(
   previewsPaused: false,
   downloadingPreviews: false,
   keptMasterBytes: 0,
+  appLock: false,
+  choicesGeneration: 0,
 );
 
 ScanMessage scan(ScanState status, {String? error}) => ScanMessage(
@@ -50,6 +53,7 @@ void main() {
       MaterialApp(
         home: LibraryPage(
           api: EngineHostApi(),
+          secureScreen: SecureScreen(EngineHostApi()),
           statusStream: Stream.value(statusWith(scan(ScanState.incomplete, error: 'Offline: 1 folder(s) unreadable'))),
         ),
       ),

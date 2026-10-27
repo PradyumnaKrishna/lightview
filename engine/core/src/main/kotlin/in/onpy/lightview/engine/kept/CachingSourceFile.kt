@@ -36,6 +36,9 @@ class CachingSourceFile(
         return n
     }
 
+    /** Block [index] whole, from kept or fetched blocks, fetching it when neither has it. */
+    fun block(index: Long): ByteArray = cached[index] ?: fetched[index] ?: fetch(index)
+
     private fun fetch(index: Long): ByteArray {
         val file = original ?: open().also { original = it }
         return file.readBlock(index).also { fetched[index] = it }

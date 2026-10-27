@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/browse/catalog_changes.dart';
 import 'package:light_view/engine/engine_api.g.dart';
 
-StatusMessage _status(int pendingMetadata) => StatusMessage(
+StatusMessage _status(int pendingMetadata, {int choices = 0}) => StatusMessage(
   folders: [
     FolderMessage(
       id: 1,
@@ -27,6 +27,8 @@ StatusMessage _status(int pendingMetadata) => StatusMessage(
   previewsPaused: false,
   downloadingPreviews: false,
   keptMasterBytes: 0,
+  appLock: false,
+  choicesGeneration: choices,
 );
 
 void main() {
@@ -46,6 +48,21 @@ void main() {
     }
 
     expect(reloads, greaterThanOrEqualTo(2));
+    await subscription.cancel();
+  });
+
+  // A heart tapped in the viewer must show on the grid behind it straight away.
+  test("the user's own changes reload at once", () async {
+    final status = StreamController<StatusMessage>();
+    var reloads = 0;
+    final subscription = catalogChanges(status.stream, quietPeriod: const Duration(hours: 1)).listen((_) => reloads++);
+
+    status
+      ..add(_status(0))
+      ..add(_status(0, choices: 1));
+    await Future<void>.delayed(Duration.zero);
+
+    expect(reloads, 1);
     await subscription.cancel();
   });
 }

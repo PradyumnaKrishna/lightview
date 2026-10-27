@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- The app lock and the Hidden page ask for the device's biometric or screen lock. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <!--
       No backups: the app holds decrypted file names and, later, thumbnails of an
       encrypted library. User data gets an explicit export instead.

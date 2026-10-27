@@ -7,6 +7,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -48,27 +49,41 @@ data class MediaMetadata(
  * offset tag; the zone at the GPS position (right on that date, daylight saving included); the
  * gap between the GPS clock and the camera's; else none.
  *
- * Deliberate differences from Immich:
- * - With no capture date, the file's modified time is shown as wall clock in
- *   [deviceZone]; Immich shows it in UTC.
- * - Time zones are stored as UTC offsets. Inferring a zone from GPS position needs
- *   time-zone boundary data and is not done yet; such files keep their wall clock.
+ * Deliberate differences from Immich: with no capture date, the file time is shown in [deviceZone],
+ * not UTC; the zone at a position is the nearest town's, not from boundary polygons.
  */
 object MediaRules {
-    const val RULES_VERSION = 1L
+    /** 2: time zones from GPS position. Also bump it when the place table is rebuilt. */
+    const val RULES_VERSION = 2L
 
-    fun derive(raw: RawTags, kind: MediaKind, fileModifiedAt: Instant, deviceZone: ZoneId): MediaMetadata =
-        derive(MediaTags.from(raw), kind, fileModifiedAt, deviceZone)
+    /** @param zoneAt the time zone at a position, or null when it is unknown. */
+    fun derive(
+        raw: RawTags,
+        kind: MediaKind,
+        fileModifiedAt: Instant,
+        deviceZone: ZoneId,
+        zoneAt: (GeoPoint) -> ZoneId?,
+    ): MediaMetadata = derive(MediaTags.from(raw), kind, fileModifiedAt, deviceZone, zoneAt)
 
-    fun derive(tags: MediaTags, kind: MediaKind, fileModifiedAt: Instant, deviceZone: ZoneId): MediaMetadata {
-        val date = captureDate(tags)
-        val offset = date?.let { it.offset ?: tags.exifOffset ?: offsetFromGpsClock(tags.gpsTime, it.local) }
+    fun derive(
+        tags: MediaTags,
+        kind: MediaKind,
+        fileModifiedAt: Instant,
+        deviceZone: ZoneId,
+        zoneAt: (GeoPoint) -> ZoneId?,
+    ): MediaMetadata {
         val size = if (kind == MediaKind.Video) tags.videoSize else imageSize(tags)
-        val position = tags.exifPosition ?: tags.iso6709Position
+        // Immich treats 0,0 as "no location"; cameras write it when they have no fix.
+        val position =
+            (tags.exifPosition ?: tags.iso6709Position)?.takeUnless {
+                it.latitude == 0.0 &&
+                    it.longitude == 0.0
+            }
+        val date = captureDate(tags)?.let { inZone(it, tags, position?.let(zoneAt)) }
         return MediaMetadata(
             localDateTime = date?.local ?: LocalDateTime.ofInstant(fileModifiedAt, deviceZone),
-            dateTimeOriginal = date?.local?.toInstant(offset ?: ZoneOffset.UTC) ?: fileModifiedAt,
-            utcOffsetMinutes = offset?.totalSeconds?.div(60),
+            dateTimeOriginal = date?.local?.toInstant(date.offset ?: ZoneOffset.UTC) ?: fileModifiedAt,
+            utcOffsetMinutes = date?.offset?.totalSeconds?.div(60),
             dateSource = date?.source ?: "FileModified",
             width = size?.width,
             height = size?.height,
@@ -87,9 +102,8 @@ object MediaRules {
             fNumber = tags.fNumber?.toDouble()?.takeIf { it > 0 },
             exposureTime = tags.exposureTime?.toString(),
             focalLength = tags.focalLength?.toDouble()?.takeIf { it > 0 },
-            // Immich treats 0,0 as "no location"; cameras write it when they have no fix.
-            latitude = position?.takeUnless { it.latitude == 0.0 && it.longitude == 0.0 }?.latitude,
-            longitude = position?.takeUnless { it.latitude == 0.0 && it.longitude == 0.0 }?.longitude,
+            latitude = position?.latitude,
+            longitude = position?.longitude,
             rating = tags.rating?.takeIf { it in 1..5 },
             description = tags.description,
             livePhotoId = tags.livePhotoId,
@@ -99,7 +113,29 @@ object MediaRules {
         )
     }
 
-    private class CaptureDate(val local: LocalDateTime, val offset: ZoneOffset?, val source: String)
+    /** [utc] dates (video headers, the GPS clock) are instants written as UTC, not wall clocks. */
+    private class CaptureDate(
+        val local: LocalDateTime,
+        val offset: ZoneOffset?,
+        val source: String,
+        val utc: Boolean = false,
+    )
+
+    private fun inZone(date: CaptureDate, tags: MediaTags, zone: ZoneId?): CaptureDate {
+        if (date.utc) {
+            if (zone == null) return date
+            val instant = date.local.toInstant(ZoneOffset.UTC)
+            val local = LocalDateTime.ofInstant(instant, zone)
+            return CaptureDate(local, zone.rules.getOffset(instant), date.source)
+        }
+        val explicit = date.offset ?: tags.exifOffset
+        if (explicit != null) return CaptureDate(date.local, explicit, date.source)
+        val fromClock = offsetFromGpsClock(tags.gpsTime, date.local)
+        // In the hour repeated when clocks go back, the GPS clock tells which one it was;
+        // without it, the earlier (summer) offset is taken.
+        val offset = zone?.let { ZonedDateTime.ofLocal(date.local, it, fromClock).offset } ?: fromClock
+        return CaptureDate(date.local, offset, date.source)
+    }
 
     /**
      * Immich's `EXIF_DATE_TAGS` priority: the first plausible date wins. Header dates
@@ -110,7 +146,7 @@ object MediaRules {
 
         fun Instant?.utc(source: String) =
             this?.let {
-                CaptureDate(LocalDateTime.ofInstant(it, ZoneOffset.UTC), ZoneOffset.UTC, source)
+                CaptureDate(LocalDateTime.ofInstant(it, ZoneOffset.UTC), ZoneOffset.UTC, source, utc = true)
             }
         return listOfNotNull(
             tags.exifOriginal.named("SubSecDateTimeOriginal"),
@@ -122,7 +158,7 @@ object MediaRules {
             tags.trackCreated.utc("MediaCreateDate"),
             tags.photoshopDateCreated.named("DateTimeCreated"),
             tags.iptcCreated.named("DateTimeCreated"),
-            tags.gpsTime?.let { CaptureDate(it, ZoneOffset.UTC, "GPSDateTime") },
+            tags.gpsTime?.let { CaptureDate(it, ZoneOffset.UTC, "GPSDateTime", utc = true) },
         ).firstOrNull { it.local.year in 1850..2200 }
     }
 

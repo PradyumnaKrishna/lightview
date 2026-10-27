@@ -64,7 +64,11 @@ List<Widget> _rows(BuildContext context, ItemDetailsMessage d) {
       row(Icons.photo_camera_outlined, camera.isEmpty ? 'Camera' : camera, d.lens),
     if (exposure.isNotEmpty) row(Icons.exposure, 'Exposure', exposure),
     if (d.latitude != null && d.longitude != null)
-      row(Icons.place_outlined, 'Location', '${d.latitude!.toStringAsFixed(5)}, ${d.longitude!.toStringAsFixed(5)}'),
+      row(
+        Icons.place_outlined,
+        d.place ?? 'Location',
+        '${d.latitude!.toStringAsFixed(5)}, ${d.longitude!.toStringAsFixed(5)}',
+      ),
     if (d.description != null) row(Icons.notes, 'Description', d.description),
     if (d.rating != null) row(Icons.star_outline, 'Rating', '★' * d.rating!),
     if (item.isMotionPhoto) row(Icons.motion_photos_on_outlined, 'Motion photo', null),

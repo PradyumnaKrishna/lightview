@@ -15,8 +15,10 @@ import `in`.onpy.lightview.engine.android.work.PreviewWork
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
+import `in`.onpy.lightview.engine.catalog.openUser
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.preview.PreviewFiles
+import `in`.onpy.lightview.engine.user.db.UserDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,6 +55,7 @@ class PreviewWorkTest {
                 context = context,
                 database = openCatalog(AndroidSqliteDriver(CatalogDatabase.Schema, context, name = null)),
                 kept = openKept(AndroidSqliteDriver(KeptDatabase.Schema, context, name = null)),
+                user = openUser(AndroidSqliteDriver(UserDatabase.Schema, context, name = null)),
                 settingsStore =
                     SettingsStore(
                         PreferenceDataStoreFactory.create(

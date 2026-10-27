@@ -11,8 +11,10 @@ import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
+import `in`.onpy.lightview.engine.catalog.openUser
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.scan.ScanStatus
+import `in`.onpy.lightview.engine.user.db.UserDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +24,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.ZoneId
 import kotlin.test.assertEquals
 
 @RunWith(AndroidJUnit4::class)
@@ -39,6 +42,7 @@ class LightViewEngineTest {
             LightViewEngine(
                 database = openCatalog(AndroidSqliteDriver(CatalogDatabase.Schema, context, name = null)),
                 kept = openKept(AndroidSqliteDriver(KeptDatabase.Schema, context, name = null)),
+                user = openUser(AndroidSqliteDriver(UserDatabase.Schema, context, name = null)),
                 context = context,
                 settingsStore =
                     SettingsStore(
@@ -111,5 +115,13 @@ class LightViewEngineTest {
         override fun release(uri: Uri) {
             released += uri
         }
+    }
+
+    // The asset packager unpacks assets named .gz, which left the engine without its place table.
+    @Test
+    fun theBundledPlaceTableLoadsFromTheAppsAssets() {
+        val places = InstrumentationRegistry.getInstrumentation().targetContext.bundledPlaces()
+
+        assertEquals(ZoneId.of("Asia/Kolkata"), places.zoneAt(19.0760, 72.8777))
     }
 }

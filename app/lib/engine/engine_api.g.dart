@@ -123,6 +123,52 @@ enum OpenOutcome {
   gone,
 }
 
+/// A choice the user can make about items.
+enum MarkKind {
+  favorite,
+
+  /// Out of the timeline; still in folders, albums and search.
+  archived,
+
+  /// Only on the Hidden page, behind the device credential.
+  hidden,
+}
+
+enum AlbumOutcome {
+  done,
+  notFound,
+
+  /// Blank, or longer than 100 characters.
+  invalidName,
+
+  /// The chosen cover has no metadata yet.
+  notReady,
+}
+
+/// What asking for the device credential gave.
+enum AuthOutcome {
+  passed,
+
+  /// Cancelled, or the credential was not given.
+  failed,
+
+  /// The device has no screen lock, so there is nothing to ask for.
+  unavailable,
+}
+
+enum ExportOutcome { saved, failed }
+
+enum ImportOutcome {
+  imported,
+  cancelled,
+
+  /// Not a Light View export this version can read; [ImportMessage.reason] says why.
+  invalid,
+  unreadable,
+}
+
+enum MediaFilter { any, photos, videos, motionPhotos }
+
 /// Result of [EngineHostApi.openItem]; fields beyond [outcome] are set as documented on [OpenOutcome].
 class OpenItemMessage {
   OpenItemMessage({
@@ -429,6 +475,8 @@ class StatusMessage {
     required this.previewsPaused,
     required this.downloadingPreviews,
     required this.keptMasterBytes,
+    required this.appLock,
+    required this.choicesGeneration,
   });
 
   List<FolderMessage> folders;
@@ -455,6 +503,12 @@ class StatusMessage {
   /// Space taken by master previews on the phone.
   int keptMasterBytes;
 
+  /// The app asks for the device credential when opened and after a while in the background.
+  bool appLock;
+
+  /// Changes whenever marks or albums change, so pages showing them reload.
+  int choicesGeneration;
+
   List<Object?> _toList() {
     return <Object?>[
       folders,
@@ -467,6 +521,8 @@ class StatusMessage {
       previewsPaused,
       downloadingPreviews,
       keptMasterBytes,
+      appLock,
+      choicesGeneration,
     ];
   }
 
@@ -487,6 +543,8 @@ class StatusMessage {
       previewsPaused: result[7]! as bool,
       downloadingPreviews: result[8]! as bool,
       keptMasterBytes: result[9]! as int,
+      appLock: result[10]! as bool,
+      choicesGeneration: result[11]! as int,
     );
   }
 
@@ -508,7 +566,9 @@ class StatusMessage {
         _deepEquals(mastersWhileChargingOnly, other.mastersWhileChargingOnly) &&
         _deepEquals(previewsPaused, other.previewsPaused) &&
         _deepEquals(downloadingPreviews, other.downloadingPreviews) &&
-        _deepEquals(keptMasterBytes, other.keptMasterBytes);
+        _deepEquals(keptMasterBytes, other.keptMasterBytes) &&
+        _deepEquals(appLock, other.appLock) &&
+        _deepEquals(choicesGeneration, other.choicesGeneration);
   }
 
   @override
@@ -517,7 +577,7 @@ class StatusMessage {
 
   @override
   String toString() {
-    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, wifiOnly: $wifiOnly, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, previewsPaused: $previewsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes)';
+    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, wifiOnly: $wifiOnly, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, previewsPaused: $previewsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes, appLock: $appLock, choicesGeneration: $choicesGeneration)';
   }
 }
 
@@ -627,6 +687,8 @@ class ItemMessage {
     required this.isLivePhoto,
     this.thumbnailPath,
     this.thumbHash,
+    required this.isFavorite,
+    required this.markable,
   });
 
   String id;
@@ -656,6 +718,11 @@ class ItemMessage {
   /// ~25-byte ThumbHash placeholder painted before the thumbnail loads.
   Uint8List? thumbHash;
 
+  bool isFavorite;
+
+  /// The item can be marked and added to albums: its metadata has been read.
+  bool markable;
+
   List<Object?> _toList() {
     return <Object?>[
       id,
@@ -670,6 +737,8 @@ class ItemMessage {
       isLivePhoto,
       thumbnailPath,
       thumbHash,
+      isFavorite,
+      markable,
     ];
   }
 
@@ -692,6 +761,8 @@ class ItemMessage {
       isLivePhoto: result[9]! as bool,
       thumbnailPath: result[10] as String?,
       thumbHash: result[11] as Uint8List?,
+      isFavorite: result[12]! as bool,
+      markable: result[13]! as bool,
     );
   }
 
@@ -715,7 +786,9 @@ class ItemMessage {
         _deepEquals(isMotionPhoto, other.isMotionPhoto) &&
         _deepEquals(isLivePhoto, other.isLivePhoto) &&
         _deepEquals(thumbnailPath, other.thumbnailPath) &&
-        _deepEquals(thumbHash, other.thumbHash);
+        _deepEquals(thumbHash, other.thumbHash) &&
+        _deepEquals(isFavorite, other.isFavorite) &&
+        _deepEquals(markable, other.markable);
   }
 
   @override
@@ -724,7 +797,7 @@ class ItemMessage {
 
   @override
   String toString() {
-    return 'ItemMessage(id: $id, isVideo: $isVideo, localDateTimeMillis: $localDateTimeMillis, name: $name, durationMs: $durationMs, width: $width, height: $height, orientation: $orientation, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, thumbnailPath: $thumbnailPath, thumbHash: $thumbHash)';
+    return 'ItemMessage(id: $id, isVideo: $isVideo, localDateTimeMillis: $localDateTimeMillis, name: $name, durationMs: $durationMs, width: $width, height: $height, orientation: $orientation, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, thumbnailPath: $thumbnailPath, thumbHash: $thumbHash, isFavorite: $isFavorite, markable: $markable)';
   }
 }
 
@@ -752,6 +825,9 @@ class ItemDetailsMessage {
     this.burstId,
     this.mimeType,
     this.unreadableReason,
+    required this.isArchived,
+    required this.isHidden,
+    this.place,
   });
 
   ItemMessage item;
@@ -797,6 +873,13 @@ class ItemDetailsMessage {
 
   String? unreadableReason;
 
+  bool isArchived;
+
+  bool isHidden;
+
+  /// Where it was taken, named offline from its position: "Panaji, Goa, India".
+  String? place;
+
   List<Object?> _toList() {
     return <Object?>[
       item,
@@ -820,6 +903,9 @@ class ItemDetailsMessage {
       burstId,
       mimeType,
       unreadableReason,
+      isArchived,
+      isHidden,
+      place,
     ];
   }
 
@@ -851,6 +937,9 @@ class ItemDetailsMessage {
       burstId: result[18] as String?,
       mimeType: result[19] as String?,
       unreadableReason: result[20] as String?,
+      isArchived: result[21]! as bool,
+      isHidden: result[22]! as bool,
+      place: result[23] as String?,
     );
   }
 
@@ -883,7 +972,10 @@ class ItemDetailsMessage {
         _deepEquals(description, other.description) &&
         _deepEquals(burstId, other.burstId) &&
         _deepEquals(mimeType, other.mimeType) &&
-        _deepEquals(unreadableReason, other.unreadableReason);
+        _deepEquals(unreadableReason, other.unreadableReason) &&
+        _deepEquals(isArchived, other.isArchived) &&
+        _deepEquals(isHidden, other.isHidden) &&
+        _deepEquals(place, other.place);
   }
 
   @override
@@ -892,7 +984,416 @@ class ItemDetailsMessage {
 
   @override
   String toString() {
-    return 'ItemDetailsMessage(item: $item, folderPath: $folderPath, sizeBytes: $sizeBytes, fileModifiedAtMillis: $fileModifiedAtMillis, capturedAtMillis: $capturedAtMillis, utcOffsetMinutes: $utcOffsetMinutes, dateSource: $dateSource, make: $make, model: $model, lens: $lens, iso: $iso, fNumber: $fNumber, exposureTime: $exposureTime, focalLength: $focalLength, latitude: $latitude, longitude: $longitude, rating: $rating, description: $description, burstId: $burstId, mimeType: $mimeType, unreadableReason: $unreadableReason)';
+    return 'ItemDetailsMessage(item: $item, folderPath: $folderPath, sizeBytes: $sizeBytes, fileModifiedAtMillis: $fileModifiedAtMillis, capturedAtMillis: $capturedAtMillis, utcOffsetMinutes: $utcOffsetMinutes, dateSource: $dateSource, make: $make, model: $model, lens: $lens, iso: $iso, fNumber: $fNumber, exposureTime: $exposureTime, focalLength: $focalLength, latitude: $latitude, longitude: $longitude, rating: $rating, description: $description, burstId: $burstId, mimeType: $mimeType, unreadableReason: $unreadableReason, isArchived: $isArchived, isHidden: $isHidden, place: $place)';
+  }
+}
+
+/// How many items a change applied to; [notReady] items have no metadata yet and were left out.
+class ItemsChangeMessage {
+  ItemsChangeMessage({required this.changed, required this.notReady});
+
+  int changed;
+
+  List<String> notReady;
+
+  List<Object?> _toList() {
+    return <Object?>[changed, notReady];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ItemsChangeMessage decode(Object result) {
+    result as List<Object?>;
+    return ItemsChangeMessage(changed: result[0]! as int, notReady: (result[1]! as List<Object?>).cast<String>());
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ItemsChangeMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(changed, other.changed) && _deepEquals(notReady, other.notReady);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ItemsChangeMessage(changed: $changed, notReady: $notReady)';
+  }
+}
+
+class AlbumMessage {
+  AlbumMessage({required this.id, required this.name, required this.count, this.cover});
+
+  String id;
+
+  String name;
+
+  /// Present, non-hidden items.
+  int count;
+
+  ItemMessage? cover;
+
+  List<Object?> _toList() {
+    return <Object?>[id, name, count, cover];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static AlbumMessage decode(Object result) {
+    result as List<Object?>;
+    return AlbumMessage(
+      id: result[0]! as String,
+      name: result[1]! as String,
+      count: result[2]! as int,
+      cover: result[3] as ItemMessage?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! AlbumMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) &&
+        _deepEquals(name, other.name) &&
+        _deepEquals(count, other.count) &&
+        _deepEquals(cover, other.cover);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'AlbumMessage(id: $id, name: $name, count: $count, cover: $cover)';
+  }
+}
+
+class CreateAlbumMessage {
+  CreateAlbumMessage({required this.outcome, this.albumId});
+
+  /// [AlbumOutcome.done] or [AlbumOutcome.invalidName].
+  AlbumOutcome outcome;
+
+  String? albumId;
+
+  List<Object?> _toList() {
+    return <Object?>[outcome, albumId];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static CreateAlbumMessage decode(Object result) {
+    result as List<Object?>;
+    return CreateAlbumMessage(outcome: result[0]! as AlbumOutcome, albumId: result[1] as String?);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CreateAlbumMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(outcome, other.outcome) && _deepEquals(albumId, other.albumId);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CreateAlbumMessage(outcome: $outcome, albumId: $albumId)';
+  }
+}
+
+class AlbumItemsMessage {
+  AlbumItemsMessage({required this.outcome, required this.notReady});
+
+  AlbumOutcome outcome;
+
+  List<String> notReady;
+
+  List<Object?> _toList() {
+    return <Object?>[outcome, notReady];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static AlbumItemsMessage decode(Object result) {
+    result as List<Object?>;
+    return AlbumItemsMessage(
+      outcome: result[0]! as AlbumOutcome,
+      notReady: (result[1]! as List<Object?>).cast<String>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! AlbumItemsMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(outcome, other.outcome) && _deepEquals(notReady, other.notReady);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'AlbumItemsMessage(outcome: $outcome, notReady: $notReady)';
+  }
+}
+
+class ExportMessage {
+  ExportMessage({required this.outcome, this.path, required this.marks, required this.albums, this.reason});
+
+  ExportOutcome outcome;
+
+  /// Where the file was saved, e.g. `Downloads/Light View/lightview-choices-….json`.
+  String? path;
+
+  int marks;
+
+  int albums;
+
+  String? reason;
+
+  List<Object?> _toList() {
+    return <Object?>[outcome, path, marks, albums, reason];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ExportMessage decode(Object result) {
+    result as List<Object?>;
+    return ExportMessage(
+      outcome: result[0]! as ExportOutcome,
+      path: result[1] as String?,
+      marks: result[2]! as int,
+      albums: result[3]! as int,
+      reason: result[4] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ExportMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(outcome, other.outcome) &&
+        _deepEquals(path, other.path) &&
+        _deepEquals(marks, other.marks) &&
+        _deepEquals(albums, other.albums) &&
+        _deepEquals(reason, other.reason);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ExportMessage(outcome: $outcome, path: $path, marks: $marks, albums: $albums, reason: $reason)';
+  }
+}
+
+class ImportMessage {
+  ImportMessage({
+    required this.outcome,
+    required this.marksAdded,
+    required this.albumsAdded,
+    required this.albumItemsAdded,
+    required this.matched,
+    required this.waiting,
+    required this.skipped,
+    this.reason,
+  });
+
+  ImportOutcome outcome;
+
+  int marksAdded;
+
+  int albumsAdded;
+
+  int albumItemsAdded;
+
+  /// Files in the export that are in the library now.
+  int matched;
+
+  /// Files not indexed yet; their choices attach as indexing finds them.
+  int waiting;
+
+  /// Malformed entries left out.
+  int skipped;
+
+  String? reason;
+
+  List<Object?> _toList() {
+    return <Object?>[outcome, marksAdded, albumsAdded, albumItemsAdded, matched, waiting, skipped, reason];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ImportMessage decode(Object result) {
+    result as List<Object?>;
+    return ImportMessage(
+      outcome: result[0]! as ImportOutcome,
+      marksAdded: result[1]! as int,
+      albumsAdded: result[2]! as int,
+      albumItemsAdded: result[3]! as int,
+      matched: result[4]! as int,
+      waiting: result[5]! as int,
+      skipped: result[6]! as int,
+      reason: result[7] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ImportMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(outcome, other.outcome) &&
+        _deepEquals(marksAdded, other.marksAdded) &&
+        _deepEquals(albumsAdded, other.albumsAdded) &&
+        _deepEquals(albumItemsAdded, other.albumItemsAdded) &&
+        _deepEquals(matched, other.matched) &&
+        _deepEquals(waiting, other.waiting) &&
+        _deepEquals(skipped, other.skipped) &&
+        _deepEquals(reason, other.reason);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ImportMessage(outcome: $outcome, marksAdded: $marksAdded, albumsAdded: $albumsAdded, albumItemsAdded: $albumItemsAdded, matched: $matched, waiting: $waiting, skipped: $skipped, reason: $reason)';
+  }
+}
+
+/// A search: every word of [text] and every filter given must hold.
+class SearchMessage {
+  SearchMessage({
+    required this.text,
+    this.fromDate,
+    this.toDate,
+    required this.media,
+    this.camera,
+    this.folderId,
+    required this.favoritesOnly,
+    required this.withLocation,
+  });
+
+  String text;
+
+  /// Inclusive local dates, `yyyy-MM-dd`.
+  String? fromDate;
+
+  String? toDate;
+
+  MediaFilter media;
+
+  /// As [EngineHostApi.cameras] lists it.
+  String? camera;
+
+  int? folderId;
+
+  bool favoritesOnly;
+
+  bool withLocation;
+
+  List<Object?> _toList() {
+    return <Object?>[text, fromDate, toDate, media, camera, folderId, favoritesOnly, withLocation];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static SearchMessage decode(Object result) {
+    result as List<Object?>;
+    return SearchMessage(
+      text: result[0]! as String,
+      fromDate: result[1] as String?,
+      toDate: result[2] as String?,
+      media: result[3]! as MediaFilter,
+      camera: result[4] as String?,
+      folderId: result[5] as int?,
+      favoritesOnly: result[6]! as bool,
+      withLocation: result[7]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SearchMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(text, other.text) &&
+        _deepEquals(fromDate, other.fromDate) &&
+        _deepEquals(toDate, other.toDate) &&
+        _deepEquals(media, other.media) &&
+        _deepEquals(camera, other.camera) &&
+        _deepEquals(folderId, other.folderId) &&
+        _deepEquals(favoritesOnly, other.favoritesOnly) &&
+        _deepEquals(withLocation, other.withLocation);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SearchMessage(text: $text, fromDate: $fromDate, toDate: $toDate, media: $media, camera: $camera, folderId: $folderId, favoritesOnly: $favoritesOnly, withLocation: $withLocation)';
   }
 }
 
@@ -918,29 +1419,68 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is OpenOutcome) {
       buffer.putUint8(133);
       writeValue(buffer, value.index);
-    } else if (value is OpenItemMessage) {
+    } else if (value is MarkKind) {
       buffer.putUint8(134);
-      writeValue(buffer, value.encode());
-    } else if (value is ScanMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is AlbumOutcome) {
       buffer.putUint8(135);
-      writeValue(buffer, value.encode());
-    } else if (value is FolderMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is AuthOutcome) {
       buffer.putUint8(136);
-      writeValue(buffer, value.encode());
-    } else if (value is StatusMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is ExportOutcome) {
       buffer.putUint8(137);
-      writeValue(buffer, value.encode());
-    } else if (value is MonthMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is ImportOutcome) {
       buffer.putUint8(138);
-      writeValue(buffer, value.encode());
-    } else if (value is FolderEntryMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is MediaFilter) {
       buffer.putUint8(139);
-      writeValue(buffer, value.encode());
-    } else if (value is ItemMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is OpenItemMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is ItemDetailsMessage) {
+    } else if (value is ScanMessage) {
       buffer.putUint8(141);
+      writeValue(buffer, value.encode());
+    } else if (value is FolderMessage) {
+      buffer.putUint8(142);
+      writeValue(buffer, value.encode());
+    } else if (value is StatusMessage) {
+      buffer.putUint8(143);
+      writeValue(buffer, value.encode());
+    } else if (value is MonthMessage) {
+      buffer.putUint8(144);
+      writeValue(buffer, value.encode());
+    } else if (value is FolderEntryMessage) {
+      buffer.putUint8(145);
+      writeValue(buffer, value.encode());
+    } else if (value is ItemMessage) {
+      buffer.putUint8(146);
+      writeValue(buffer, value.encode());
+    } else if (value is ItemDetailsMessage) {
+      buffer.putUint8(147);
+      writeValue(buffer, value.encode());
+    } else if (value is ItemsChangeMessage) {
+      buffer.putUint8(148);
+      writeValue(buffer, value.encode());
+    } else if (value is AlbumMessage) {
+      buffer.putUint8(149);
+      writeValue(buffer, value.encode());
+    } else if (value is CreateAlbumMessage) {
+      buffer.putUint8(150);
+      writeValue(buffer, value.encode());
+    } else if (value is AlbumItemsMessage) {
+      buffer.putUint8(151);
+      writeValue(buffer, value.encode());
+    } else if (value is ExportMessage) {
+      buffer.putUint8(152);
+      writeValue(buffer, value.encode());
+    } else if (value is ImportMessage) {
+      buffer.putUint8(153);
+      writeValue(buffer, value.encode());
+    } else if (value is SearchMessage) {
+      buffer.putUint8(154);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -966,21 +1506,53 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : OpenOutcome.values[value];
       case 134:
-        return OpenItemMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : MarkKind.values[value];
       case 135:
-        return ScanMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : AlbumOutcome.values[value];
       case 136:
-        return FolderMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : AuthOutcome.values[value];
       case 137:
-        return StatusMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ExportOutcome.values[value];
       case 138:
-        return MonthMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ImportOutcome.values[value];
       case 139:
-        return FolderEntryMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : MediaFilter.values[value];
       case 140:
-        return ItemMessage.decode(readValue(buffer)!);
+        return OpenItemMessage.decode(readValue(buffer)!);
       case 141:
+        return ScanMessage.decode(readValue(buffer)!);
+      case 142:
+        return FolderMessage.decode(readValue(buffer)!);
+      case 143:
+        return StatusMessage.decode(readValue(buffer)!);
+      case 144:
+        return MonthMessage.decode(readValue(buffer)!);
+      case 145:
+        return FolderEntryMessage.decode(readValue(buffer)!);
+      case 146:
+        return ItemMessage.decode(readValue(buffer)!);
+      case 147:
         return ItemDetailsMessage.decode(readValue(buffer)!);
+      case 148:
+        return ItemsChangeMessage.decode(readValue(buffer)!);
+      case 149:
+        return AlbumMessage.decode(readValue(buffer)!);
+      case 150:
+        return CreateAlbumMessage.decode(readValue(buffer)!);
+      case 151:
+        return AlbumItemsMessage.decode(readValue(buffer)!);
+      case 152:
+        return ExportMessage.decode(readValue(buffer)!);
+      case 153:
+        return ImportMessage.decode(readValue(buffer)!);
+      case 154:
+        return SearchMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -1243,6 +1815,324 @@ class EngineHostApi {
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// Sets or clears [kind] on the items.
+  Future<ItemsChangeMessage> setMark(List<String> ids, MarkKind kind, bool on) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.setMark$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids, kind, on]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as ItemsChangeMessage;
+  }
+
+  /// Favorites, archived or hidden items, newest first.
+  Future<List<ItemMessage>> markedItems(MarkKind kind) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.markedItems$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[kind]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<ItemMessage>();
+  }
+
+  Future<List<AlbumMessage>> albums() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.albums$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<AlbumMessage>();
+  }
+
+  Future<List<ItemMessage>> albumItems(String albumId) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.albumItems$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<ItemMessage>();
+  }
+
+  Future<CreateAlbumMessage> createAlbum(String name) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.createAlbum$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[name]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as CreateAlbumMessage;
+  }
+
+  Future<AlbumOutcome> renameAlbum(String albumId, String name) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.renameAlbum$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId, name]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as AlbumOutcome;
+  }
+
+  Future<AlbumOutcome> deleteAlbum(String albumId) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.deleteAlbum$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as AlbumOutcome;
+  }
+
+  Future<AlbumItemsMessage> addToAlbum(String albumId, List<String> ids) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.addToAlbum$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId, ids]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as AlbumItemsMessage;
+  }
+
+  Future<AlbumItemsMessage> removeFromAlbum(String albumId, List<String> ids) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.removeFromAlbum$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId, ids]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as AlbumItemsMessage;
+  }
+
+  /// Makes the item the album's cover; null goes back to the newest item.
+  Future<AlbumOutcome> setAlbumCover(String albumId, String? itemId) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.setAlbumCover$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId, itemId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as AlbumOutcome;
+  }
+
+  /// Matching items, newest first, at most 500.
+  Future<List<ItemMessage>> search(SearchMessage query) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.search$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[query]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<ItemMessage>();
+  }
+
+  /// Cameras that took visible items, for the search filter.
+  Future<List<String>> cameras() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.cameras$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<String>();
+  }
+
+  /// Asks for the device's fingerprint, face, PIN, pattern or password.
+  Future<AuthOutcome> authenticate(String title) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.authenticate$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[title]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as AuthOutcome;
+  }
+
+  /// Keeps the screen out of screenshots and the recent-apps preview while set.
+  Future<void> setSecureScreen(bool secure) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.setSecureScreen$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[secure]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  Future<void> setAppLock(bool enabled) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.setAppLock$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[enabled]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// Saves everything chosen to the phone's Downloads/Light View folder.
+  Future<ExportMessage> exportChoices() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.exportChoices$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as ExportMessage;
+  }
+
+  /// Opens the system file picker and merges the chosen export into what is already chosen.
+  Future<ImportMessage> importChoices() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.importChoices$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as ImportMessage;
   }
 }
 

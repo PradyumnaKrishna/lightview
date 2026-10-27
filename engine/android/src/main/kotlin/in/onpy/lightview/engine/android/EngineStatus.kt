@@ -14,6 +14,8 @@ data class EngineStatus(
     val downloadedTodayBytes: Long,
     val keptMasterBytes: Long,
     val downloadingPreviews: Boolean,
+    /** Changes whenever the user's marks or albums change, so pages showing them reload. */
+    val choicesGeneration: Long,
 )
 
 data class FolderStatus(

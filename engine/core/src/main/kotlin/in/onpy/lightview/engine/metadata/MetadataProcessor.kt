@@ -11,6 +11,9 @@ import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.user.Fingerprint
+import `in`.onpy.lightview.engine.user.UserData
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.time.Clock
@@ -42,6 +45,13 @@ import java.time.ZoneOffset
  * Kept data is written before catalog data, so a crash between them costs no
  * re-download.
  *
+ * Each processed asset also gets its [Fingerprint], from kept header block 0. When a
+ * file's content changed in place (same locator, new size or time), the new content
+ * inherits the user's choices: [UserData.carryOver] before the catalog commit, and
+ * [UserData.releaseUnreferenced] for the old fingerprint after it.
+ *
+ * @param zoneAt the time zone at a GPS position (`Places.zoneAt`); the place table
+ *   it reads is loaded only when a file with a position needs a zone.
  * @param maxReadBytes header bytes one file may cost (see [TagReader.read]).
  * @param maxConsecutiveFileFailures per-file failures in a row taken as the source
  *   failing as a whole, so a dropped connection does not cycle through every file.
@@ -49,6 +59,9 @@ import java.time.ZoneOffset
 class MetadataProcessor(
     private val catalog: CatalogDatabase,
     private val kept: KeptDatabase,
+    private val user: UserData,
+    /** The time zone at a position; see [MediaRules]. */
+    private val zoneAt: (GeoPoint) -> ZoneId?,
     private val clock: Clock = Clock.systemUTC(),
     private val deviceZone: ZoneId = ZoneId.systemDefault(),
     private val batchSize: Long = 50,
@@ -108,6 +121,7 @@ class MetadataProcessor(
     private class Result(
         val item: Pending,
         val contentKey: String,
+        val fingerprint: Fingerprint,
         val metadata: MediaMetadata,
         val error: String?,
         val readFromSource: Boolean,
@@ -129,8 +143,12 @@ class MetadataProcessor(
         val kind = MediaKind.fromDb(item.kind)
 
         val dump = kept.keptQueries.dumpFor(contentKey).executeAsOneOrNull()
+        // A current dump is reused only with its first block kept, for the fingerprint.
+        val keptFirst = if (dump?.extractor_version == extractorVersion) keptFirstBlock(contentKey, item.size) else null
+        val firstBlock: ByteArray
         val (tags, error, readFromSource) =
-            if (dump != null && dump.extractor_version == extractorVersion) {
+            if (dump != null && keptFirst != null) {
+                firstBlock = keptFirst
                 Triple(RawTags.decode(dump.tags), dump.error, false)
             } else {
                 // Even with kept blocks, a newer extractor may need more of the file.
@@ -141,22 +159,44 @@ class MetadataProcessor(
                             it.data_
                     }
                 val file = CachingSourceFile(item.size, cached) { source.open(item.locator) }
-                val read = file.use { TagReader.read(it, maxReadBytes) }
                 val (tags, error) =
-                    when (read) {
-                        is TagReadResult.Read -> read.tags to null
+                    file.use {
+                        val (tags, error) =
+                            when (val read = TagReader.read(it, maxReadBytes)) {
+                                is TagReadResult.Read -> read.tags to null
 
-                        is TagReadResult.Unreadable -> RawTags(emptyMap()) to read.reason
+                                is TagReadResult.Unreadable -> RawTags(emptyMap()) to read.reason
 
-                        // Nothing is kept: the blocks fetched so far may be incomplete.
-                        is TagReadResult.SourceFailed -> return Outcome.SourceFailed(read.failure.error)
+                                // Nothing is kept: the blocks fetched so far may be incomplete.
+                                is TagReadResult.SourceFailed -> return Outcome.SourceFailed(read.failure.error)
+                            }
+                        firstBlock =
+                            try {
+                                // Read with the headers already, except for some unreadable files.
+                                if (item.size == 0L) ByteArray(0) else it.block(0)
+                            } catch (e: SourceException) {
+                                return Outcome.SourceFailed(e.error)
+                            }
+                        tags to error
                     }
                 keep(contentKey, file, tags, error)
                 Triple(tags, error, file.fetched.isNotEmpty())
             }
-        val metadata = MediaRules.derive(tags, kind, Instant.ofEpochMilli(item.modified_at), deviceZone)
-        return Outcome.Derived(Result(item, contentKey, metadata, error, readFromSource))
+        val metadata = MediaRules.derive(tags, kind, Instant.ofEpochMilli(item.modified_at), deviceZone, zoneAt)
+        val fingerprint = Fingerprint.of(item.size, firstBlock)
+        return Outcome.Derived(Result(item, contentKey, fingerprint, metadata, error, readFromSource))
     }
+
+    /** Kept block 0 for content of [size], or null when it is not kept. */
+    private fun keptFirstBlock(contentKey: String, size: Long): ByteArray? =
+        if (size == 0L) {
+            ByteArray(0)
+        } else {
+            kept.keptQueries
+                .blocksBetween(contentKey, 0, 0)
+                .executeAsOneOrNull()
+                ?.data_
+        }
 
     private fun keep(contentKey: String, file: CachingSourceFile, tags: RawTags, error: String?) {
         val bytesRead = file.fetched.values.sumOf { it.size.toLong() }
@@ -169,6 +209,15 @@ class MetadataProcessor(
     private fun ProcessReport.saved(results: List<Result>): ProcessReport {
         if (results.isEmpty()) return this
         val now = clock.millis()
+        // Content changed in place: carry the user's choices before the commit
+        // replaces the old fingerprint, release them after (see UserData).
+        val replaced =
+            results.mapNotNull { r ->
+                r.item.previous_fingerprint
+                    ?.let(::Fingerprint)
+                    ?.takeIf { it != r.fingerprint }
+                    ?.also { user.carryOver(it, r.fingerprint) }
+            }
         catalog.transaction {
             for (r in results) {
                 val m = r.metadata
@@ -213,10 +262,12 @@ class MetadataProcessor(
                         rules_version = rulesVersion,
                         error = r.error,
                         updated_at = now,
+                        fingerprint = r.fingerprint.hex,
                     ),
                 )
             }
         }
+        user.releaseUnreferenced(replaced)
         return copy(
             processed = processed + results.size,
             readFromSource = readFromSource + results.count { it.readFromSource },

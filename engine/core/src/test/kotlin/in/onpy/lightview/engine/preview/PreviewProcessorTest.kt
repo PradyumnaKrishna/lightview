@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.StopReason
 import `in`.onpy.lightview.engine.metadata.testJpeg
+import `in`.onpy.lightview.engine.noZones
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.SourceError
@@ -125,7 +126,12 @@ class PreviewProcessorTest {
         runTest {
             source.put("p.jpg", testJpeg("2025:07:14 18:32:10", thumbnail = ByteArray(3_000) { 7 }))
             scan()
-            MetadataProcessor(catalog.db, kept).process(catalog.sourceId, source, budget = null)
+            MetadataProcessor(
+                catalog.db,
+                kept,
+                catalog.userData(),
+                noZones,
+            ).process(catalog.sourceId, source, budget = null)
             val opens = source.opens
 
             val report = processor().deriveThumbnails(catalog.sourceId)

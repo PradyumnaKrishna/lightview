@@ -3,11 +3,13 @@ package `in`.onpy.lightview.engine.android
 
 import `in`.onpy.lightview.engine.catalog.db.Browse_item
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.catalog.db.Search_item
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.source.MediaKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneOffset
@@ -16,6 +18,9 @@ import java.time.ZoneOffset
  * Browsing queries over present files. Times are wall-clock capture times (see
  * `MediaRules`), so a photo taken at 23:30 in Paris is in that evening's day and
  * month wherever the phone is now. Live Photo videos are folded into their stills.
+ *
+ * The user's marks decide where items show: archived items leave the timeline but
+ * stay in folders, albums and search; hidden items appear only in [hidden].
  *
  * @param sourceId restricts results to one library folder; null means all.
  */
@@ -73,6 +78,101 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
                 .map { it.toItem() }
         }
 
+    /** Favorites, newest first. */
+    suspend fun favorites(): List<TimelineItem> =
+        withContext(Dispatchers.IO) {
+            db.browseQueries
+                .favorites()
+                .executeAsList()
+                .map { it.toItem() }
+        }
+
+    /** Archived items, newest first. */
+    suspend fun archived(): List<TimelineItem> =
+        withContext(Dispatchers.IO) {
+            db.browseQueries
+                .archived()
+                .executeAsList()
+                .map { it.toItem() }
+        }
+
+    /** Hidden items, newest first; the app shows them only after the device credential. */
+    suspend fun hidden(): List<TimelineItem> =
+        withContext(Dispatchers.IO) {
+            db.browseQueries
+                .hidden()
+                .executeAsList()
+                .map { it.toItem() }
+        }
+
+    /** Albums, most recently changed first, each with its cover item. */
+    suspend fun albums(): List<AlbumSummary> =
+        withContext(Dispatchers.IO) {
+            db.browseQueries.albums().executeAsList().map { album ->
+                AlbumSummary(
+                    id = album.id,
+                    name = album.name,
+                    count = album.count,
+                    cover =
+                        db.browseQueries
+                            .albumCover(album.id)
+                            .executeAsOneOrNull()
+                            ?.toItem(),
+                )
+            }
+        }
+
+    /** The album's present, non-hidden items, newest first. */
+    suspend fun inAlbum(albumId: String): List<TimelineItem> =
+        withContext(Dispatchers.IO) {
+            db.browseQueries
+                .inAlbum(albumId)
+                .executeAsList()
+                .map { it.toItem() }
+        }
+
+    /**
+     * Items matching [query], newest first, at most [limit]. Every word must appear in
+     * the item's name, folder, camera, lens, description, place or album names
+     * (case-insensitive, anywhere in a word). Hidden items never match.
+     */
+    suspend fun search(query: SearchQuery, limit: Int = 500): List<TimelineItem> =
+        withContext(Dispatchers.IO) {
+            val words = query.words
+            val first = words.firstOrNull()?.let { "%${escapeLike(it)}%" } ?: "%"
+            db.browseQueries
+                .search(
+                    word = first,
+                    fromMillis =
+                        query.from
+                            ?.atStartOfDay()
+                            ?.toInstant(ZoneOffset.UTC)
+                            ?.toEpochMilli(),
+                    toMillis =
+                        query.to
+                            ?.plusDays(1)
+                            ?.atStartOfDay()
+                            ?.toInstant(ZoneOffset.UTC)
+                            ?.toEpochMilli(),
+                    kind = query.kind?.dbValue,
+                    motionOnly = if (query.motionPhotosOnly) 1 else 0,
+                    camera = query.camera,
+                    sourceId = query.sourceId,
+                    favoritesOnly = if (query.favoritesOnly) 1 else 0,
+                    withLocation = if (query.withLocation) 1 else 0,
+                    // The first word narrows in SQL; later words are checked here.
+                    limit = if (words.size > 1) Long.MAX_VALUE else limit.toLong(),
+                ).executeAsList()
+                .asSequence()
+                .filter { row -> words.drop(1).all { it in row.search_text } }
+                .take(limit)
+                .map { it.toItem() }
+                .toList()
+        }
+
+    /** Cameras that took visible items, for the search filter. */
+    suspend fun cameras(): List<String> = withContext(Dispatchers.IO) { db.browseQueries.cameras().executeAsList() }
+
     /** Everything known about one item, or null if it is gone. */
     suspend fun details(assetId: String): ItemDetails? =
         withContext(Dispatchers.IO) {
@@ -92,7 +192,12 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
                             isLivePhoto = row.live_photo_id != null,
                             thumbnailPath = null,
                             thumbHash = null,
+                            isFavorite = row.favorite,
+                            markable = row.fingerprint != null,
                         ),
+                    isArchived = row.archived,
+                    isHidden = row.hidden,
+                    place = listOfNotNull(row.city, row.region, row.country).joinToString(", ").ifEmpty { null },
                     folderPath = row.parent_path,
                     sizeBytes = row.size,
                     fileModifiedAt = Instant.ofEpochMilli(row.modified_at),
@@ -118,20 +223,79 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
         }
 
     private fun Browse_item.toItem() =
-        TimelineItem(
-            id = id,
-            isVideo = MediaKind.fromDb(kind) == MediaKind.Video,
-            localDateTime = wallClock(local_date_time),
-            name = name,
-            durationMs = duration_ms,
-            width = width,
-            height = height,
-            orientation = orientation,
-            isMotionPhoto = motion_video_length != null,
-            isLivePhoto = live_photo_id != null,
-            thumbnailPath = thumb_tier?.let { files.thumbnail(content_key, it, thumb_version!!).path },
-            thumbHash = thumbhash,
-        )
+        item(
+            id,
+            kind,
+            local_date_time,
+            name,
+            duration_ms,
+            width,
+            height,
+            orientation,
+            motion_video_length,
+            live_photo_id,
+        ) {
+            copy(
+                thumbnailPath = thumb_tier?.let { files.thumbnail(content_key, it, thumb_version!!).path },
+                thumbHash = thumbhash,
+                isFavorite = favorite,
+                markable = fingerprint != null,
+            )
+        }
+
+    private fun Search_item.toItem() =
+        item(
+            id,
+            kind,
+            local_date_time,
+            name,
+            duration_ms,
+            width,
+            height,
+            orientation,
+            motion_video_length,
+            live_photo_id,
+        ) {
+            copy(
+                thumbnailPath = thumb_tier?.let { files.thumbnail(content_key, it, thumb_version!!).path },
+                thumbHash = thumbhash,
+                isFavorite = favorite,
+                markable = fingerprint != null,
+            )
+        }
+
+    /** The fields every browsing row shares; [rest] fills in what its row type adds. */
+    private fun item(
+        id: String,
+        kind: String,
+        localDateTime: Long,
+        name: String,
+        durationMs: Long?,
+        width: Long?,
+        height: Long?,
+        orientation: Long?,
+        motionVideoLength: Long?,
+        livePhotoId: String?,
+        rest: TimelineItem.() -> TimelineItem,
+    ) = TimelineItem(
+        id = id,
+        isVideo = MediaKind.fromDb(kind) == MediaKind.Video,
+        localDateTime = wallClock(localDateTime),
+        name = name,
+        durationMs = durationMs,
+        width = width,
+        height = height,
+        orientation = orientation,
+        isMotionPhoto = motionVideoLength != null,
+        isLivePhoto = livePhotoId != null,
+        thumbnailPath = null,
+        thumbHash = null,
+        isFavorite = false,
+        markable = false,
+    ).rest()
+
+    /** Makes [word] match itself literally in a LIKE pattern escaped with `\`. */
+    private fun escapeLike(word: String) = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     private fun wallClock(millis: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneOffset.UTC)
 }
@@ -157,7 +321,32 @@ data class TimelineItem(
     val thumbnailPath: String?,
     /** ~25-byte placeholder to paint before [thumbnailPath] loads. */
     val thumbHash: ByteArray?,
+    val isFavorite: Boolean,
+    /** The item can be marked or added to albums: its metadata, and so its fingerprint, is read. */
+    val markable: Boolean,
 )
+
+data class AlbumSummary(val id: String, val name: String, val count: Long, val cover: TimelineItem?)
+
+/**
+ * A search: free text plus optional filters, all of which must hold. Built from what
+ * the app sends; [text] is split into lower-case words.
+ */
+data class SearchQuery(
+    val text: String,
+    val from: LocalDate? = null,
+    /** Inclusive. */
+    val to: LocalDate? = null,
+    val kind: MediaKind? = null,
+    val motionPhotosOnly: Boolean = false,
+    /** As [Timeline.cameras] lists it. */
+    val camera: String? = null,
+    val sourceId: Long? = null,
+    val favoritesOnly: Boolean = false,
+    val withLocation: Boolean = false,
+) {
+    val words: List<String> get() = text.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+}
 
 data class ItemDetails(
     val item: TimelineItem,
@@ -183,4 +372,8 @@ data class ItemDetails(
     val mimeType: String?,
     /** Why the file could not be parsed, if it could not. */
     val unreadableReason: String?,
+    val isArchived: Boolean,
+    val isHidden: Boolean,
+    /** Where it was taken, named offline from its position: "Panaji, Goa, India". */
+    val place: String?,
 )

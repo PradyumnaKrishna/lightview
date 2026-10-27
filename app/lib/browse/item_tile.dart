@@ -6,21 +6,30 @@ import 'package:flutter/material.dart';
 
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
-import 'item_details_sheet.dart';
+import 'drag_select.dart';
 import 'thumb_hash.dart';
 
 /// Grid tile for one item: its ThumbHash at once, then its thumbnail file, decoded
 /// at tile size (never a master). Without either, a placeholder whose tint is stable
-/// per item keeps the grid recognisable while scrolling.
+/// per item keeps the grid recognisable while scrolling. Favorites carry a heart;
+/// a selected tile is tinted behind a check mark.
+///
+/// A long press is left to the page's [DragSelectRegion], which starts selecting.
 class ItemTile extends StatelessWidget {
-  const ItemTile({super.key, required this.item, required this.api, required this.onOpen, this.extent = tileExtent});
+  const ItemTile({
+    super.key,
+    required this.item,
+    required this.onOpen,
+    this.selected = false,
+    this.extent = tileExtent,
+  });
 
   /// Null while the month containing this tile is still loading.
   final ItemMessage? item;
-  final EngineHostApi api;
 
-  /// Opens the item in the viewer; a long press shows its details instead.
+  /// Opens the item in the viewer, or toggles it while the page is selecting.
   final VoidCallback onOpen;
+  final bool selected;
 
   /// The tile's side, which sets the size its thumbnail decodes at.
   final double extent;
@@ -47,9 +56,9 @@ class ItemTile extends StatelessWidget {
       Semantics(
         label: item.name,
         button: true,
+        selected: selected,
         child: InkWell(
           onTap: onOpen,
-          onLongPress: () => showItemDetails(context, api, item.id),
           child: Ink(
             color: tint,
             child: Stack(
@@ -86,6 +95,12 @@ class ItemTile extends StatelessWidget {
                     bottom: 4,
                     child: _Badge(text: formatDuration(Duration(milliseconds: duration))),
                   ),
+                if (item.isFavorite)
+                  const Positioned(left: 4, bottom: 4, child: Icon(Icons.favorite, size: 16, color: Colors.white)),
+                if (selected) ...[
+                  ColoredBox(color: colors.primary.withValues(alpha: 0.35)),
+                  Positioned(left: 4, top: 4, child: Icon(Icons.check_circle, color: colors.onPrimary)),
+                ],
               ],
             ),
           ),

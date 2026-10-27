@@ -187,7 +187,8 @@ XMP
 
 ground_truth() {
   # Same options Immich passes for videos (-ee) plus numeric values for comparison.
-  exiftool -q -q -json -G1 -a -n -ee -api largefilesupport=1 -r "$PUB" "$GEN" > "$OUT/ground-truth.json" || true
+  # -api geolocation adds the nearest town's time zone, an independent check of ours.
+  exiftool -q -q -json -G1 -a -n -ee -api largefilesupport=1 -api geolocation -r "$PUB" "$GEN" > "$OUT/ground-truth.json" || true
   echo "ground truth: $(jq length "$OUT/ground-truth.json") files → $OUT/ground-truth.json"
 }
 

@@ -1,12 +1,23 @@
 -- Read-only browsing over present files (see Timeline in engine/android).
+--
+-- Where the user's marks show (user_mark, a copy of user.db):
+-- - hidden items appear only on the Hidden page;
+-- - archived items leave the timeline but stay in folders, albums and search;
+-- - favorites appear everywhere they otherwise would, plus the Favorites page.
 
 -- What the timeline shows: present files, with the video half of a Live Photo
--- folded into its still.
+-- folded into its still, and the user's marks. fingerprint is null until metadata
+-- processing has run, and so are the marks.
 CREATE VIEW timeline_asset AS
-SELECT a.id, a.kind, a.local_date_time, so.source_id, so.parent_path, so.name, so.size, m.*
+SELECT a.id, a.kind, a.local_date_time, so.source_id, so.parent_path, so.name, so.size, m.*,
+       ps.fingerprint,
+       EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'favorite') AS favorite,
+       EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'archived') AS archived,
+       EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'hidden') AS hidden
 FROM asset a
 JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN asset_metadata m ON m.asset_id = a.id
+LEFT JOIN processing_state ps ON ps.asset_id = a.id
 WHERE so.missing_since IS NULL
   AND (a.kind != 'video' OR m.live_photo_id IS NULL OR NOT EXISTS (
     SELECT 1 FROM asset_metadata still JOIN asset sa ON sa.id = still.asset_id
@@ -19,37 +30,100 @@ FROM timeline_asset t
 JOIN asset_content ac ON ac.asset_id = t.id
 LEFT JOIN preview_state p ON p.content_key = ac.content_key;
 
+CREATE VIEW search_item AS
+SELECT b.*, pl.city, pl.region, pl.country,
+       lower(b.name || ' ' || b.parent_path || ' ' || coalesce(b.make, '') || ' ' || coalesce(b.model, '') || ' ' ||
+             coalesce(b.lens, '') || ' ' || coalesce(b.description, '') || ' ' || coalesce(pl.city, '') || ' ' ||
+             coalesce(pl.region, '') || ' ' || coalesce(pl.country, '') || ' ' ||
+             coalesce((SELECT group_concat(al.name, ' ') FROM user_album_item ai JOIN user_album al ON al.id = ai.album_id
+                       WHERE ai.fingerprint = b.fingerprint), '')) AS search_text
+FROM browse_item b
+LEFT JOIN asset_place pl ON pl.asset_id = b.id;
+
 -- Month buckets, newest first. local_date_time is wall-clock millis read as UTC.
 months:
 SELECT CAST(strftime('%Y', local_date_time / 1000, 'unixepoch') AS INTEGER) AS year,
        CAST(strftime('%m', local_date_time / 1000, 'unixepoch') AS INTEGER) AS month,
        count(*) AS count
 FROM timeline_asset
-WHERE (:sourceId IS NULL OR source_id = :sourceId)
+WHERE (:sourceId IS NULL OR source_id = :sourceId) AND archived = 0 AND hidden = 0
 GROUP BY year, month
 ORDER BY year DESC, month DESC;
 
 inRange:
 SELECT * FROM browse_item
 WHERE local_date_time >= :fromMillis AND local_date_time < :toMillis
-  AND (:sourceId IS NULL OR source_id = :sourceId)
+  AND (:sourceId IS NULL OR source_id = :sourceId) AND archived = 0 AND hidden = 0
 ORDER BY local_date_time DESC, id;
 
 folders:
 SELECT source_id, parent_path, count(*) AS count, max(local_date_time) AS latest
 FROM timeline_asset
+WHERE hidden = 0
 GROUP BY source_id, parent_path
 ORDER BY source_id, parent_path;
 
 inFolder:
 SELECT * FROM browse_item
-WHERE source_id = ? AND parent_path = ?
+WHERE source_id = ? AND parent_path = ? AND hidden = 0
 ORDER BY local_date_time DESC, id;
 
 details:
-SELECT t.*, so.locator, so.modified_at, ps.error
+SELECT t.*, so.locator, so.modified_at, ps.error, pl.city, pl.region, pl.country
 FROM timeline_asset t
 JOIN asset a ON a.id = t.id
 JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN processing_state ps ON ps.asset_id = t.id
+LEFT JOIN asset_place pl ON pl.asset_id = t.id
 WHERE t.id = ?;
+
+favorites:
+SELECT * FROM browse_item WHERE favorite = 1 AND hidden = 0 ORDER BY local_date_time DESC, id;
+
+archived:
+SELECT * FROM browse_item WHERE archived = 1 AND hidden = 0 ORDER BY local_date_time DESC, id;
+
+hidden:
+SELECT * FROM browse_item WHERE hidden = 1 ORDER BY local_date_time DESC, id;
+
+albums:
+SELECT al.id, al.name, al.cover, al.updated_at,
+       (SELECT count(*) FROM browse_item b JOIN user_album_item ai ON ai.fingerprint = b.fingerprint
+        WHERE ai.album_id = al.id AND b.hidden = 0) AS count
+FROM user_album al
+ORDER BY al.updated_at DESC, al.name;
+
+-- The album's cover: its chosen item if present, otherwise its newest.
+albumCover:
+SELECT b.* FROM browse_item b JOIN user_album_item ai ON ai.fingerprint = b.fingerprint
+WHERE ai.album_id = :albumId AND b.hidden = 0
+ORDER BY (b.fingerprint = (SELECT cover FROM user_album WHERE id = :albumId)) DESC, b.local_date_time DESC
+LIMIT 1;
+
+inAlbum:
+SELECT b.* FROM browse_item b JOIN user_album_item ai ON ai.fingerprint = b.fingerprint
+WHERE ai.album_id = ? AND b.hidden = 0
+ORDER BY b.local_date_time DESC, b.id;
+
+-- Items matching every filter given, newest first. :word is a lower-case LIKE pattern
+-- for one search word ('%' for none); the caller checks further words on search_text.
+search:
+SELECT * FROM search_item
+WHERE hidden = 0
+  AND search_text LIKE :word ESCAPE '\'
+  AND (:fromMillis IS NULL OR local_date_time >= :fromMillis)
+  AND (:toMillis IS NULL OR local_date_time < :toMillis)
+  AND (:kind IS NULL OR kind = :kind)
+  AND (:motionOnly = 0 OR motion_video_length IS NOT NULL)
+  AND (:camera IS NULL OR trim(coalesce(make, '') || ' ' || coalesce(model, '')) = :camera)
+  AND (:sourceId IS NULL OR source_id = :sourceId)
+  AND (:favoritesOnly = 0 OR favorite = 1)
+  AND (:withLocation = 0 OR latitude IS NOT NULL)
+ORDER BY local_date_time DESC, id
+LIMIT :limit;
+
+cameras:
+SELECT DISTINCT trim(coalesce(make, '') || ' ' || coalesce(model, '')) AS camera
+FROM timeline_asset
+WHERE hidden = 0 AND (make IS NOT NULL OR model IS NOT NULL)
+ORDER BY camera;

@@ -4,10 +4,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../engine/engine_api.g.dart';
-import '../viewer/viewer_page.dart';
 import 'catalog_changes.dart';
-import 'item_tile.dart';
-import 'timeline_items.dart';
+import 'item_grid_page.dart';
 
 /// Media by folder, mirroring the Drive layout under each library folder.
 class FoldersPage extends StatefulWidget {
@@ -86,9 +84,8 @@ class _FoldersPageState extends State<FoldersPage> {
   }
 }
 
-/// The items directly inside one folder. Reloads when indexing changes them, and
-/// reports the items on screen so their previews come first.
-class FolderItemsPage extends StatefulWidget {
+/// The items directly inside one folder.
+class FolderItemsPage extends StatelessWidget {
   const FolderItemsPage({
     super.key,
     required this.api,
@@ -103,84 +100,10 @@ class FolderItemsPage extends StatefulWidget {
   final String title;
 
   @override
-  State<FolderItemsPage> createState() => _FolderItemsPageState();
-}
-
-class _FolderItemsPageState extends State<FolderItemsPage> {
-  final _scroll = ScrollController();
-  late Future<List<ItemMessage>> _items = _load();
-  StreamSubscription<void>? _changes;
-  List<ItemMessage> _loaded = const [];
-  double _width = 0;
-  String _visibleSignature = '';
-
-  @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(_reportVisible);
-    _changes = catalogChanges(widget.statusStream).listen((_) {
-      setState(() {
-        _items = _load();
-      });
-    });
-  }
-
-  @override
-  void dispose() {
-    unawaited(_changes?.cancel());
-    _scroll.dispose();
-    unawaited(widget.api.requestVisible(const []));
-    super.dispose();
-  }
-
-  Future<List<ItemMessage>> _load() async {
-    final items = await widget.api.folderItems(widget.entry.folderId, widget.entry.path);
-    _loaded = items;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _reportVisible());
-    return items;
-  }
-
-  void _reportVisible() {
-    if (!mounted || !_scroll.hasClients || _width == 0) return;
-    final position = _scroll.position;
-    final ids = visibleItemIds(_loaded, _width, position.pixels, position.pixels + position.viewportDimension);
-    final signature = ids.join(',');
-    if (signature == _visibleSignature) return;
-    _visibleSignature = signature;
-    unawaited(widget.api.requestVisible(ids));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
-      body: FutureBuilder<List<ItemMessage>>(
-        future: _items,
-        builder: (context, snapshot) {
-          final items = snapshot.data;
-          if (snapshot.hasError) return Center(child: Text('Could not load this folder: ${snapshot.error}'));
-          if (items == null) return const Center(child: CircularProgressIndicator());
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              _width = constraints.maxWidth;
-              return GridView.builder(
-                controller: _scroll,
-                gridDelegate: itemGridDelegate,
-                itemCount: items.length,
-                itemBuilder: (context, index) => ItemTile(
-                  item: items[index],
-                  api: widget.api,
-                  onOpen: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ViewerPage(api: widget.api, items: ListViewerItems(items), initialIndex: index),
-                    ),
-                  ),
-                ),
-              );
-            },
-          );
-        },
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ItemGridPage(
+    api: api,
+    statusStream: statusStream,
+    title: title,
+    load: () => api.folderItems(entry.folderId, entry.path),
+  );
 }

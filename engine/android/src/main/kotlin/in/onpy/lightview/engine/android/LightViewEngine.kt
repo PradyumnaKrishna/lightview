@@ -25,9 +25,11 @@ import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
+import `in`.onpy.lightview.engine.metadata.GeoPoint
 import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.ProcessReport
 import `in`.onpy.lightview.engine.metadata.StopReason
+import `in`.onpy.lightview.engine.places.PlaceProcessor
 import `in`.onpy.lightview.engine.preview.MasterReport
 import `in`.onpy.lightview.engine.preview.OpenedMaster
 import `in`.onpy.lightview.engine.preview.PreviewFiles
@@ -38,6 +40,8 @@ import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.user.UserData
+import `in`.onpy.lightview.engine.user.db.UserDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -73,6 +77,7 @@ class LightViewEngine internal constructor(
     private val context: Context,
     private val database: CatalogDatabase,
     private val kept: KeptDatabase,
+    user: UserDatabase,
     private val settingsStore: SettingsStore,
     private val workManager: WorkManager,
     private val resolver: ContentResolver = context.contentResolver,
@@ -84,6 +89,9 @@ class LightViewEngine internal constructor(
         PreviewFiles(File(context.noBackupFilesDir, "kept/masters"), File(context.noBackupFilesDir, "thumbs")),
 ) {
     private val indexLock = Mutex()
+
+    /** The user's choices; its copy in the catalog is brought up to date on creation. */
+    private val userData = UserData(user, database, clock).also { it.syncMirror() }
     private val statusFeed = StatusFeed(database, kept, settingsStore, workManager)
     private val descriptors = SourceDescriptors(context.getSystemService(StorageManager::class.java))
     private val previews = PreviewProcessor(database, kept, files, AndroidPreviewCodec(descriptors), clock)
@@ -107,6 +115,12 @@ class LightViewEngine internal constructor(
 
     /** Read-only views of the catalog for browsing. */
     val timeline = Timeline(database, files)
+
+    /** The user's marks and albums, and their export and import. */
+    val choices = Choices(database, userData, resolver, clock)
+
+    /** Reads the bundled place table (about 15 MB in memory); each index pass loads it at most once. */
+    private fun loadPlaces() = context.bundledPlaces()
 
     internal val playback =
         Playback(descriptors, locate = { assetId ->
@@ -196,6 +210,11 @@ class LightViewEngine internal constructor(
     /** Downloads masters in the background only while charging, or at any time. */
     suspend fun setMastersWhileChargingOnly(chargingOnly: Boolean) =
         changeConstraints { it.copy(mastersWhileChargingOnly = chargingOnly) }
+
+    /** Turns the app lock on or off; the app enforces it with the device credential. */
+    suspend fun setAppLock(enabled: Boolean) {
+        settingsStore.update { it.copy(appLock = enabled) }
+    }
 
     /**
      * Pauses master downloads (a running pass finishes its current item), or resumes
@@ -393,7 +412,8 @@ class LightViewEngine internal constructor(
 
     /**
      * One index pass, called by the index worker: scans every library folder, then
-     * reads metadata for new and changed files within today's download budget.
+     * reads metadata for new and changed files within today's download budget, then
+     * names places and derives thumbnails locally.
      *
      * A folder whose grant was revoked or whose listing fails is recorded as such in
      * its scan run; the other folders are still processed. Metadata work stops at
@@ -413,13 +433,18 @@ class LightViewEngine internal constructor(
                     }
 
                 val budget = budget(settingsStore.current().dailyBudgetBytes)
-                val processor = MetadataProcessor(database, kept, clock, ZoneId.systemDefault())
+                // Time zones and place names share one table, loaded only if a file needs it.
+                val places = lazy(::loadPlaces)
+                val zoneAt = { p: GeoPoint -> places.value.zoneAt(p.latitude, p.longitude) }
+                val processor = MetadataProcessor(database, kept, userData, zoneAt, clock, ZoneId.systemDefault())
                 val metadata =
                     database.librarySourceQueries.all().executeAsList().map { source ->
                         val reading = MeteredMediaSource(sourceAt(source.root), budget)
                         processor.process(source.id, reading, budget) { clock.instant() < deadline }
                     }
-                // Local work only: thumbnails from kept masters and embedded previews.
+                // Local work only: place names from kept positions, and thumbnails from
+                // kept masters and embedded previews.
+                PlaceProcessor(database, loadPlaces = { places.value }).process { clock.instant() < deadline }
                 val thumbnails =
                     database.librarySourceQueries.all().executeAsList().map { source ->
                         previews.deriveThumbnails(source.id) { clock.instant() < deadline }
@@ -457,11 +482,12 @@ class LightViewEngine internal constructor(
          */
         fun create(context: Context): LightViewEngine {
             val app = context.applicationContext
-            val (catalog, kept) = EngineDatabases.open(app)
+            val databases = EngineDatabases.open(app)
             return LightViewEngine(
                 context = app,
-                database = catalog,
-                kept = kept,
+                database = databases.catalog,
+                kept = databases.kept,
+                user = databases.user,
                 settingsStore = SettingsStore(app),
                 workManager = WorkManager.getInstance(app),
             )

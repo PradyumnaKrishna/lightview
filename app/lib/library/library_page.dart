@@ -3,13 +3,17 @@ import 'package:flutter/material.dart';
 
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
+import '../lock/secure_screen.dart';
+import 'collections.dart';
 
-/// Library folders, their indexing state, and the daily-index settings.
+/// Collections (folders, favorites, archive, hidden), library folders and their
+/// indexing state, the user's choices (app lock, export, import) and settings.
 class LibraryPage extends StatelessWidget {
-  const LibraryPage({super.key, required this.api, required this.statusStream});
+  const LibraryPage({super.key, required this.api, required this.statusStream, required this.secureScreen});
 
   final EngineHostApi api;
   final Stream<StatusMessage> statusStream;
+  final SecureScreen secureScreen;
 
   static const budgetChoicesGb = [2, 5, 10, 20, 50];
 
@@ -72,6 +76,8 @@ class LibraryPage extends StatelessWidget {
           ),
           floatingActionButton: hasFolders
               ? FloatingActionButton.extended(
+                  // Tabs stay built side by side, so their buttons must not share the default hero tag.
+                  heroTag: null,
                   onPressed: () => _addFolder(context),
                   icon: const Icon(Icons.create_new_folder_outlined),
                   label: const Text('Add folder'),
@@ -83,6 +89,10 @@ class LibraryPage extends StatelessWidget {
             final status => ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
               children: [
+                if (hasFolders) ...[
+                  CollectionsCard(api: api, statusStream: statusStream, secureScreen: secureScreen),
+                  const SizedBox(height: 16),
+                ],
                 if (!hasFolders) _EmptyLibrary(onChoose: () => _addFolder(context)),
                 for (final folder in status.folders)
                   _FolderCard(
@@ -104,6 +114,14 @@ class LibraryPage extends StatelessWidget {
                     onPausedChanged: api.setPreviewsPaused,
                   ),
                 ],
+                const SizedBox(height: 16),
+                ChoicesCard(api: api, status: status),
+                const SizedBox(height: 16),
+                const ListTile(
+                  dense: true,
+                  leading: Icon(Icons.info_outline),
+                  title: Text('Place names from GeoNames (geonames.org), CC BY 4.0'),
+                ),
               ],
             ),
           },

@@ -28,9 +28,7 @@ CREATE TABLE asset_metadata (
 
 CREATE INDEX asset_metadata_live_photo ON asset_metadata(live_photo_id) WHERE live_photo_id IS NOT NULL;
 
--- What metadata processing last did for an asset. An asset needs work when it has
--- no row, its file's size or modified time differ from what was processed, or a
--- processor version is newer. content_key names the asset's kept-store entries.
+-- content_key names the asset's kept-store entries; fingerprint is what user data is keyed by.
 CREATE TABLE processing_state (
     asset_id TEXT NOT NULL PRIMARY KEY REFERENCES asset(id) ON DELETE CASCADE,
     content_key TEXT NOT NULL,
@@ -39,16 +37,19 @@ CREATE TABLE processing_state (
     extractor_version INTEGER NOT NULL,
     rules_version INTEGER NOT NULL,
     error TEXT,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    fingerprint TEXT
 );
 
+CREATE INDEX processing_state_fingerprint ON processing_state(fingerprint);
+
 pending:
-SELECT ac.asset_id AS id, ac.kind, ac.locator, ac.size, ac.modified_at, ac.content_key
+SELECT ac.asset_id AS id, ac.kind, ac.locator, ac.size, ac.modified_at, ac.content_key, ps.fingerprint AS previous_fingerprint
 FROM asset_content ac
 LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
 WHERE ac.source_id = :sourceId
   AND (ps.asset_id IS NULL OR ps.content_size != ac.size OR ps.content_modified_at != ac.modified_at
-       OR ps.extractor_version < :extractorVersion OR ps.rules_version < :rulesVersion)
+       OR ps.extractor_version < :extractorVersion OR ps.rules_version < :rulesVersion OR ps.fingerprint IS NULL)
 ORDER BY ac.modified_at DESC
 LIMIT :limit;
 
@@ -56,7 +57,8 @@ LIMIT :limit;
 progress:
 SELECT so.source_id,
        CAST(sum(ps.asset_id IS NULL OR ps.content_size != so.size OR ps.content_modified_at != so.modified_at
-           OR ps.extractor_version < :extractorVersion OR ps.rules_version < :rulesVersion) AS INTEGER) AS pending,
+           OR ps.extractor_version < :extractorVersion OR ps.rules_version < :rulesVersion
+           OR ps.fingerprint IS NULL) AS INTEGER) AS pending,
        CAST(sum(ps.error IS NOT NULL AND ps.extractor_version >= :extractorVersion) AS INTEGER) AS unreadable
 FROM asset a
 JOIN source_object so ON so.id = a.source_object_id
@@ -69,6 +71,22 @@ INSERT OR REPLACE INTO asset_metadata VALUES ?;
 
 upsertState:
 INSERT OR REPLACE INTO processing_state VALUES ?;
+
+-- Fingerprints still held by an asset, present or missing: user data for them stays.
+referencedFingerprints:
+SELECT DISTINCT fingerprint FROM processing_state WHERE fingerprint IN ?;
+
+-- The fingerprint of each given asset that has one.
+fingerprintsOf:
+SELECT asset_id, fingerprint FROM processing_state WHERE asset_id IN ? AND fingerprint IS NOT NULL;
+
+-- Which file each given fingerprint is, as hints in exported user data.
+filesFor:
+SELECT ps.fingerprint, so.name, so.parent_path, so.size
+FROM processing_state ps
+JOIN asset a ON a.id = ps.asset_id
+JOIN source_object so ON so.id = a.source_object_id
+WHERE ps.fingerprint IN ?;
 
 setLocalDateTime:
 UPDATE asset SET local_date_time = ? WHERE id = ?;

@@ -13,11 +13,14 @@
 // Then, for each run, with the debug app installed (the tests expect a fresh app):
 //
 //   adb shell pm clear in.onpy.lightview
-//   adb shell run-as in.onpy.lightview sh -c 'mkdir -p files/fixtures && tar -xf /data/local/tmp/fixtures.tar -C files/fixtures'
+//   adb shell pm grant in.onpy.lightview android.permission.POST_NOTIFICATIONS   # else its prompt covers the app
+//   adb shell "run-as in.onpy.lightview sh -c 'mkdir -p files/fixtures && tar -xf /data/local/tmp/fixtures.tar -C files/fixtures'"
 //   cd app/android && ./gradlew app:connectedDebugAndroidTest -Ptarget=`pwd`/../integration_test/previews_test.dart \
 //     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
 //
-// Leaving the APKs installed keeps `pm clear` usable for the next run.
+// Leaving the APKs installed keeps `pm clear` usable for the next run. Keep the
+// tablet awake and unlocked with Light View in front: Android does not draw an app
+// behind the lock screen, and the tests stall.
 //
 // The large-video seek test needs `tools/fixtures/build.sh --large`; it is skipped
 // when that fixture is absent.
@@ -30,6 +33,7 @@ import 'package:light_view/browse/folders_page.dart';
 import 'package:light_view/browse/item_tile.dart';
 import 'package:light_view/browse/timeline_page.dart';
 import 'package:light_view/engine/engine_api.g.dart';
+import 'package:light_view/engine/status_stream.dart';
 import 'package:light_view/main.dart';
 import 'package:video_player/video_player.dart';
 
@@ -37,7 +41,7 @@ const _debug = MethodChannel('lightview/debug');
 final _api = EngineHostApi();
 
 /// The app's status stream, shared with the test so it can wait on engine state.
-final _status = status().asBroadcastStream();
+final _status = sharedStatus(status());
 StatusMessage? _latest;
 
 void main() {
@@ -123,7 +127,8 @@ void main() {
     expect(months.length, greaterThan(1), reason: 'fixtures span several months');
     final first = await _api.timelineMonth(months[0].year, months[0].month, null);
     final next = (await _api.timelineMonth(months[1].year, months[1].month, null)).first;
-    // Earlier tests leave the Folders tab showing; the hidden timeline stays built.
+    // Earlier tests leave a folder open over the Library tab; the timeline stays built behind.
+    await _home(tester);
     await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Timeline')));
     // The newest item is the timeline's first tile, on screen without scrolling.
     final tile = find.descendant(
@@ -177,7 +182,8 @@ void main() {
 /// Starts the app as it runs on the phone, sharing its status stream with the test.
 Future<void> _start(WidgetTester tester) async {
   await tester.pumpWidget(LightViewApp(api: _api, statusStream: _status));
-  await _until(tester, () => _latest != null);
+  // The app lock shows the home page once it has the status, a frame or two later.
+  await _until(tester, () => _latest != null && find.byType(HomePage, skipOffstage: false).evaluate().isNotEmpty);
 }
 
 FolderMessage? _folder() => _latest?.folders.firstOrNull;
@@ -204,10 +210,23 @@ Future<void> _until(WidgetTester tester, bool Function() done, {Duration timeout
   }
 }
 
+/// Back to the home page's tabs, closing any pages opened over them.
+Future<void> _home(WidgetTester tester) async {
+  // A page pushed over the home page leaves it offstage, where finders do not look by default.
+  Navigator.of(tester.element(find.byType(HomePage, skipOffstage: false))).popUntil((route) => route.isFirst);
+  await tester.pump(const Duration(milliseconds: 600));
+}
+
 Future<void> _openFolder(WidgetTester tester, String path) async {
   // Taps are ignored while a page is still animating closed.
   await _until(tester, () => find.byType(FolderItemsPage).evaluate().isEmpty);
-  await tester.tap(find.text('Folders').last);
+  // Folders live under the Library tab.
+  if (find.byType(FoldersPage).evaluate().isEmpty) {
+    await _home(tester);
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Library')));
+    await _until(tester, () => find.text('Folders').evaluate().isNotEmpty);
+    await tester.tap(find.text('Folders'));
+  }
   final folders = find.descendant(of: find.byType(FoldersPage), matching: find.byType(Scrollable));
   await _until(
     tester,
@@ -224,6 +243,8 @@ Future<void> _openFolder(WidgetTester tester, String path) async {
         _inFolder(find.byType(ItemTile)).evaluate().isNotEmpty &&
         find.byType(FolderItemsPage).evaluate().length == 1,
   );
+  // Let the page finish sliding in: until then the page below is on screen too, Back button and all.
+  await tester.pump(const Duration(milliseconds: 600));
 }
 
 /// Within the open folder's page; the timeline stays built offstage with tiles of its own.

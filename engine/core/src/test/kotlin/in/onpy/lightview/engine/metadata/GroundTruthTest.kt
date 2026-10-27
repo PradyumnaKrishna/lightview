@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.metadata
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
+import `in`.onpy.lightview.engine.places.Places
 import `in`.onpy.lightview.engine.preview.EmbeddedPreview
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.LocalFolderSource
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.io.File
 import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.math.abs
 import kotlin.test.Test
@@ -27,6 +29,9 @@ import kotlin.test.fail
 class GroundTruthTest {
     private val fixtures = File(System.getProperty("lightview.fixtures") ?: ".cache/fixtures")
 
+    private val places = Places.load(File(System.getProperty("lightview.places")).inputStream())
+    private val zoneAt = { p: GeoPoint -> places.zoneAt(p.latitude, p.longitude) }
+
     /** Accepted differences, keyed by "path field". */
     private val known =
         mapOf(
@@ -35,6 +40,9 @@ class GroundTruthTest {
             "public/heic/Issue 487.heic size" to "same file: its item properties are not read",
             "public/jpg/LG G3.jpg thumbnail" to
                 "metadata-extractor reports no offset for this EXIF thumbnail; the grid waits for the master",
+            "generated/videos/with-location.mp4 date" to
+                "ExifTool's geolocation does not read this file's ISO 6709 position, so it keeps the UTC date; " +
+                "ours is 14:00 in Mumbai (MediaRulesTest covers the rule)",
             "generated/videos/IMG_0042.MOV live" to
                 "metadata-extractor skips ExifTool-written Keys in an ffmpeg MOV; Apple's own MOVs are read " +
                 "(public/mov/apple-livephoto-quicktime.mov)",
@@ -75,7 +83,14 @@ class GroundTruthTest {
                         error("local fixture read failed: ${read.failure}")
                     }
                 }
-            val actual = MediaRules.derive(tags, kind, Instant.ofEpochMilli(file.lastModified()), ZoneOffset.UTC)
+            val actual =
+                MediaRules.derive(
+                    tags,
+                    kind,
+                    Instant.ofEpochMilli(file.lastModified()),
+                    ZoneOffset.UTC,
+                    zoneAt,
+                )
             compared++
 
             fun check(field: String, expected: Any?, matches: Boolean) {
@@ -83,7 +98,36 @@ class GroundTruthTest {
                 if (!matches && key !in known) mismatches += "$key: expected $expected, got ${describe(field, actual)}"
             }
 
-            expectedDate(entry)?.let { expected ->
+            // ExifTool's geolocation (nearest town, as ours) gives an independent zone. A UTC
+            // date (video header, GPS clock) then reads as the wall clock in that zone, and a
+            // wall clock without an offset of its own gets that zone's offset.
+            val zone =
+                entry.optString("ExifTool:GeolocationTimeZone").ifEmpty { null }?.takeIf {
+                    actual.latitude !=
+                        null
+                }
+            val dateTag = expectedDateTag(entry)
+            val tagged = dateTag?.let { parseExifToolDate(entry.optString(it)) }
+            val ownOffset =
+                OFFSET_TAGS.any(entry::has) ||
+                    dateTag?.let { OFFSET_SUFFIX.containsMatchIn(entry.optString(it)) } == true
+            val expectedLocal =
+                if (zone != null && tagged != null && dateTag in UTC_TAGS) {
+                    LocalDateTime.ofInstant(tagged.toInstant(ZoneOffset.UTC), ZoneId.of(zone))
+                } else {
+                    tagged
+                }
+            if (zone != null && expectedLocal != null && !ownOffset) {
+                val offset =
+                    ZoneId
+                        .of(zone)
+                        .rules
+                        .getValidOffsets(expectedLocal)
+                        .firstOrNull()
+                check("offset", "$zone ($offset)", actual.utcOffsetMinutes == offset?.totalSeconds?.div(60))
+            }
+
+            expectedLocal?.let { expected ->
                 val got = actual.localDateTime
                 val sameSecond = got.withNano(0) == expected.withNano(0)
                 val subSecondOk = expected.nano == 0 || abs(got.nano - expected.nano) < 1_000_000
@@ -168,7 +212,12 @@ class GroundTruthTest {
                             .executeAsOne()
                     }
                 files += Scanner(catalog.db).scan(id, folder).added.toInt()
-                MetadataProcessor(catalog.db, testKept()).process(id, MeteredMediaSource(folder, budget), budget)
+                MetadataProcessor(
+                    catalog.db,
+                    testKept(),
+                    catalog.userData(),
+                    zoneAt,
+                ).process(id, MeteredMediaSource(folder, budget), budget)
             }
             val totalBytes = fixtures.resolve("public").walkFiles() + fixtures.resolve("generated").walkFiles()
             val perFile = budget.usedToday() / files
@@ -187,6 +236,7 @@ class GroundTruthTest {
     private fun describe(field: String, m: MediaMetadata): String =
         when (field) {
             "date" -> "${m.localDateTime} (${m.dateSource})"
+            "offset" -> "${m.utcOffsetMinutes} min"
             "orientation" -> "${m.orientation}"
             "gps" -> "${m.latitude},${m.longitude}"
             "size" -> "${m.width}x${m.height}"
@@ -197,8 +247,11 @@ class GroundTruthTest {
             else -> m.toString()
         }
 
-    /** Immich's date priority expressed in ExifTool's own tag names. */
     private fun expectedDate(entry: JSONObject): LocalDateTime? =
+        expectedDateTag(entry)?.let { parseExifToolDate(entry.optString(it)) }
+
+    /** The tag Immich's date priority picks, in ExifTool's own tag names. */
+    private fun expectedDateTag(entry: JSONObject): String? =
         listOf(
             "Composite:SubSecDateTimeOriginal",
             "Composite:SubSecCreateDate",
@@ -212,7 +265,7 @@ class GroundTruthTest {
             "XMP-photoshop:DateCreated",
             "Composite:DateTimeCreated",
             "Composite:GPSDateTime",
-        ).firstNotNullOfOrNull { parseExifToolDate(entry.optString(it)) }
+        ).firstOrNull { parseExifToolDate(entry.optString(it)) != null }
 
     private fun parseExifToolDate(text: String): LocalDateTime? {
         val match = EXIFTOOL_DATE.find(text) ?: return null
@@ -248,5 +301,13 @@ class GroundTruthTest {
 
     private companion object {
         val EXIFTOOL_DATE = Regex("(\\d{4}):(\\d{2}):(\\d{2}) (\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d+))?")
+
+        /** Dates ExifTool reports as UTC instants rather than wall clocks. */
+        val UTC_TAGS = setOf("QuickTime:CreateDate", "Track1:MediaCreateDate", "Composite:GPSDateTime")
+
+        /** Tags that give a file's offset itself, so no zone is inferred. */
+        val OFFSET_TAGS = listOf("ExifIFD:OffsetTimeOriginal", "ExifIFD:OffsetTimeDigitized", "ExifIFD:OffsetTime")
+
+        val OFFSET_SUFFIX = Regex("(?:[+-]\\d{2}:?\\d{2}|Z)$")
     }
 }

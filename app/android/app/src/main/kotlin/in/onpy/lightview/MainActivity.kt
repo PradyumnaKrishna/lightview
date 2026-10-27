@@ -3,9 +3,14 @@ package `in`.onpy.lightview
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricManager.Authenticators
+import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
+import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import `in`.onpy.lightview.engine.android.AddFolderResult
@@ -20,7 +25,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.time.YearMonth
+import kotlin.coroutines.resume
 
 /**
  * Hosts the Flutter UI and connects it to the library engine through the
@@ -45,6 +52,15 @@ class MainActivity : FlutterFragmentActivity() {
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             pendingPick?.complete(uri)
             pendingPick = null
+        }
+
+    private var pendingImport: CompletableDeferred<Uri?>? = null
+
+    /** Picks an export file to import; read once, with no lasting grant. */
+    private val pickImport =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            pendingImport?.complete(uri)
+            pendingImport = null
         }
 
     /** Either answer is fine: without the permission, previews still download, just without a notification. */
@@ -76,7 +92,7 @@ class MainActivity : FlutterFragmentActivity() {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         EngineHostApi.setUp(messenger, HostApi())
         StatusStreamHandler.register(messenger, StatusEvents())
-        DebugHooks.register(messenger, lifecycleScope, ::engine)
+        DebugHooks.register(messenger, lifecycleScope, ::engine, applicationContext)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -138,6 +154,103 @@ class MainActivity : FlutterFragmentActivity() {
             engine().setMastersWhileChargingOnly(chargingOnly)
 
         override suspend fun setPreviewsPaused(paused: Boolean) = engine().setPreviewsPaused(paused)
+
+        override suspend fun setMark(ids: List<String>, kind: MarkKind, on: Boolean) =
+            engine().choices.setMark(ids, kind.toMark(), on).toMessage()
+
+        override suspend fun markedItems(kind: MarkKind) =
+            with(engine().timeline) {
+                when (kind) {
+                    MarkKind.FAVORITE -> favorites()
+                    MarkKind.ARCHIVED -> archived()
+                    MarkKind.HIDDEN -> hidden()
+                }
+            }.map { it.toMessage() }
+
+        override suspend fun albums() = engine().timeline.albums().map { it.toMessage() }
+
+        override suspend fun albumItems(albumId: String) = engine().timeline.inAlbum(albumId).map { it.toMessage() }
+
+        override suspend fun createAlbum(name: String) = engine().choices.createAlbum(name).toMessage()
+
+        override suspend fun renameAlbum(albumId: String, name: String) =
+            engine().choices.renameAlbum(albumId, name).toMessage()
+
+        override suspend fun deleteAlbum(albumId: String) = engine().choices.deleteAlbum(albumId).toMessage()
+
+        override suspend fun addToAlbum(albumId: String, ids: List<String>) =
+            engine().choices.addToAlbum(albumId, ids).toMessage()
+
+        override suspend fun removeFromAlbum(albumId: String, ids: List<String>) =
+            engine().choices.removeFromAlbum(albumId, ids).toMessage()
+
+        override suspend fun setAlbumCover(albumId: String, itemId: String?) =
+            engine().choices.setAlbumCover(albumId, itemId).toMessage()
+
+        override suspend fun search(query: SearchMessage) =
+            engine().timeline.search(query.toQuery()).map { it.toMessage() }
+
+        override suspend fun cameras() = engine().timeline.cameras()
+
+        override suspend fun authenticate(title: String) = askForCredential(title)
+
+        override fun setSecureScreen(secure: Boolean) {
+            if (secure) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+
+        override suspend fun setAppLock(enabled: Boolean) = engine().setAppLock(enabled)
+
+        override suspend fun exportChoices() = engine().choices.export().toMessage()
+
+        override suspend fun importChoices(): ImportMessage {
+            val pick =
+                pendingImport ?: CompletableDeferred<Uri?>().also {
+                    pendingImport = it
+                    pickImport.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
+                }
+            val file = pick.await() ?: return importFailure(ImportOutcome.CANCELLED, null)
+            return engine().choices.import(file).toMessage()
+        }
+    }
+
+    /**
+     * Asks for the device's biometric or screen-lock credential with the platform
+     * prompt (Android 11+ accepts both in one prompt, so no library is needed).
+     */
+    private suspend fun askForCredential(title: String): AuthOutcome {
+        val allowed = Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL
+        val manager = getSystemService(BiometricManager::class.java)
+        if (manager.canAuthenticate(allowed) != BiometricManager.BIOMETRIC_SUCCESS) {
+            return AuthOutcome.UNAVAILABLE
+        }
+        return suspendCancellableCoroutine { result ->
+            val cancel = CancellationSignal()
+            result.invokeOnCancellation { cancel.cancel() }
+            BiometricPrompt
+                .Builder(this)
+                .setTitle(title)
+                .setAllowedAuthenticators(allowed)
+                .build()
+                .authenticate(
+                    cancel,
+                    mainExecutor,
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) {
+                            if (result.isActive) result.resume(AuthOutcome.PASSED)
+                        }
+
+                        // Cancelled, locked out, or too many attempts; a single failed
+                        // fingerprint only lets the prompt try again.
+                        override fun onAuthenticationError(code: Int, message: CharSequence) {
+                            if (result.isActive) result.resume(AuthOutcome.FAILED)
+                        }
+                    },
+                )
+        }
     }
 
     private companion object {

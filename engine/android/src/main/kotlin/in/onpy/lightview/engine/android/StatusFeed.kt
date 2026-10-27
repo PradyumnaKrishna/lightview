@@ -41,7 +41,11 @@ internal class StatusFeed(
                 .asFlow()
                 .mapToOne(Dispatchers.IO),
             workManager.getWorkInfosFlow(WorkQuery.fromUniqueWorkNames(PreviewWork.PREVIEWS)),
-        ) { status, previews, masterBytes, previewWork ->
+            database.userMirrorQueries
+                .generation()
+                .asFlow()
+                .mapToOne(Dispatchers.IO),
+        ) { status, previews, masterBytes, previewWork, choicesGeneration ->
             val bySource = previews.associateBy { it.source_id }
             status.copy(
                 folders =
@@ -54,6 +58,7 @@ internal class StatusFeed(
                     },
                 keptMasterBytes = masterBytes,
                 downloadingPreviews = previewWork.any { it.state == WorkInfo.State.RUNNING },
+                choicesGeneration = choicesGeneration,
             )
         }
 
@@ -96,6 +101,7 @@ internal class StatusFeed(
                 downloadedTodayBytes = usage.firstOrNull { it.day == today }?.bytes ?: 0,
                 keptMasterBytes = 0,
                 downloadingPreviews = false,
+                choicesGeneration = 0,
             )
         }
 

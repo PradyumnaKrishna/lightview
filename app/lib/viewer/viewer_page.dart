@@ -9,6 +9,7 @@ import 'package:video_player/video_player.dart';
 
 import '../browse/item_details_sheet.dart';
 import '../browse/item_tile.dart';
+import '../browse/selection.dart';
 import '../browse/thumb_hash.dart';
 import '../browse/timeline_items.dart';
 import '../engine/engine_api.g.dart';
@@ -23,11 +24,20 @@ import '../formatting.dart';
 /// blocked by the daily budget, so pages swiped past are never fetched. Zoom stops a
 /// little past the master's own resolution; full-resolution zoom is not built yet.
 class ViewerPage extends StatefulWidget {
-  const ViewerPage({super.key, required this.api, required this.items, required this.initialIndex});
+  const ViewerPage({
+    super.key,
+    required this.api,
+    required this.items,
+    required this.initialIndex,
+    this.scope = const LibraryScope(),
+  });
 
   final EngineHostApi api;
   final ViewerItems items;
   final int initialIndex;
+
+  /// The page it was opened from, which decides the menu: Unarchive on Archive, say.
+  final SelectionScope scope;
 
   @override
   State<ViewerPage> createState() => _ViewerPageState();
@@ -73,6 +83,90 @@ class _ViewerPageState extends State<ViewerPage> {
   void _toggleChrome() {
     setState(() => _chrome = !_chrome);
     unawaited(SystemChrome.setEnabledSystemUIMode(_chrome ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky));
+  }
+
+  Future<void> _toggleFavorite(ItemMessage item) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final on = !item.isFavorite;
+    final result = await widget.api.setMark([item.id], MarkKind.favorite, on);
+    if (result.notReady.isNotEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text('This item is still being indexed; try again soon.')));
+      return;
+    }
+    if (mounted) setState(() => item.isFavorite = on);
+  }
+
+  /// Archives, hides or brings back the item, which then leaves the list it was in,
+  /// so the viewer closes.
+  Future<void> _markAndClose(ItemMessage item, MarkKind kind, bool on, String done) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final result = await widget.api.setMark([item.id], kind, on);
+    if (result.notReady.isNotEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text('This item is still being indexed; try again soon.')));
+      return;
+    }
+    messenger.showSnackBar(SnackBar(content: Text(done)));
+    navigator.pop();
+  }
+
+  Future<void> _addToAlbum(ItemMessage item) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final album = await pickAlbum(context, widget.api);
+    if (album == null) return;
+    final result = await widget.api.addToAlbum(album.id, [item.id]);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          result.notReady.isNotEmpty
+              ? 'This item is still being indexed; try again soon.'
+              : result.outcome == AlbumOutcome.done
+              ? 'Added to ${album.name}'
+              : 'That album no longer exists.',
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _actions(ItemMessage? item) {
+    final scope = widget.scope;
+    return [
+      if (item != null && scope is! HiddenScope)
+        IconButton(
+          tooltip: item.isFavorite ? 'Unfavorite' : 'Favorite',
+          icon: Icon(item.isFavorite ? Icons.favorite : Icons.favorite_border),
+          onPressed: () => _toggleFavorite(item),
+        ),
+      IconButton(tooltip: 'Details', icon: const Icon(Icons.info_outline), onPressed: _showDetails),
+      if (item != null)
+        PopupMenuButton<VoidCallback>(
+          tooltip: 'More',
+          onSelected: (action) => action(),
+          itemBuilder: (context) => [
+            if (scope is! HiddenScope) PopupMenuItem(value: () => _addToAlbum(item), child: const Text('Add to album')),
+            if (scope is ArchiveScope)
+              PopupMenuItem(
+                value: () => _markAndClose(item, MarkKind.archived, false, 'Back in the timeline'),
+                child: const Text('Unarchive'),
+              )
+            else if (scope is! HiddenScope)
+              PopupMenuItem(
+                value: () => _markAndClose(item, MarkKind.archived, true, 'Archived'),
+                child: const Text('Archive'),
+              ),
+            if (scope is HiddenScope)
+              PopupMenuItem(
+                value: () => _markAndClose(item, MarkKind.hidden, false, 'No longer hidden'),
+                child: const Text('Unhide'),
+              )
+            else
+              PopupMenuItem(
+                value: () => _markAndClose(item, MarkKind.hidden, true, 'Hidden'),
+                child: const Text('Hide'),
+              ),
+          ],
+        ),
+    ];
   }
 
   void _showDetails() {
@@ -176,9 +270,7 @@ class _ViewerPageState extends State<ViewerPage> {
                   child: AppBar(
                     backgroundColor: Colors.black38,
                     title: Text(item?.name ?? '', overflow: TextOverflow.ellipsis),
-                    actions: [
-                      IconButton(tooltip: 'Details', icon: const Icon(Icons.info_outline), onPressed: _showDetails),
-                    ],
+                    actions: _actions(item),
                   ),
                 ),
               ),

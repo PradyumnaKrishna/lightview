@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:light_view/engine/engine_api.g.dart';
+import 'package:light_view/engine/status_stream.dart';
+import 'package:light_view/lock/secure_screen.dart';
+import 'package:light_view/main.dart';
+
+/// Every call answers with nothing, so each tab builds its empty state.
+class _EmptyApi extends EngineHostApi {
+  @override
+  Future<List<MonthMessage>> timelineMonths(int? folderId) async => [];
+
+  @override
+  Future<List<AlbumMessage>> albums() async => [];
+
+  @override
+  Future<List<String>> cameras() async => [];
+
+  @override
+  Future<void> requestVisible(List<String> ids) async {}
+}
+
+StatusMessage get _withAFolder => StatusMessage(
+  folders: [
+    FolderMessage(
+      id: 1,
+      displayName: 'Photos',
+      presentFiles: 1,
+      missingFiles: 0,
+      pendingMetadata: 0,
+      unreadableFiles: 0,
+      pendingThumbnails: 0,
+      pendingMasters: 0,
+      needsRepick: false,
+    ),
+  ],
+  indexing: false,
+  dailyBudgetBytes: 1,
+  wifiOnly: true,
+  downloadedTodayBytes: 0,
+  mastersWhileChargingOnly: true,
+  previewsPaused: false,
+  downloadingPreviews: false,
+  keptMasterBytes: 0,
+  appLock: false,
+  choicesGeneration: 0,
+);
+
+void main() {
+  // The tabs stay built side by side; two floating buttons sharing the default hero
+  // tag once broke every page opened from them.
+  testWidgets('a page opens over the home tabs without a hero clash', (tester) async {
+    final api = _EmptyApi();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomePage(
+          api: api,
+          statusStream: sharedStatus(Stream.value(_withAFolder)),
+          secureScreen: SecureScreen(api),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Navigator.of(tester.element(find.byType(HomePage)))
+        .push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('page'))));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('page'), findsOneWidget);
+  });
+}

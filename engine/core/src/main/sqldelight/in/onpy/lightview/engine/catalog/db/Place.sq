@@ -1,0 +1,24 @@
+-- Where each photo was taken, named offline from its GPS position (see Places).
+-- Rebuildable: derived from asset_metadata and the bundled GeoNames table, so a new
+-- table (Places.VERSION) names everything again with no downloads.
+CREATE TABLE asset_place (
+    asset_id TEXT NOT NULL PRIMARY KEY REFERENCES asset(id) ON DELETE CASCADE,
+    places_version INTEGER NOT NULL,
+    city TEXT,                 -- null: no populated place within reach (at sea, say)
+    region TEXT,
+    country TEXT
+);
+
+pendingPlaces:
+SELECT m.asset_id, m.latitude, m.longitude
+FROM asset_metadata m
+LEFT JOIN asset_place p ON p.asset_id = m.asset_id
+WHERE m.latitude IS NOT NULL AND m.longitude IS NOT NULL
+  AND (p.asset_id IS NULL OR p.places_version < :version)
+LIMIT :limit;
+
+putPlace:
+INSERT OR REPLACE INTO asset_place VALUES ?;
+
+removeStale:
+DELETE FROM asset_place WHERE asset_id IN (SELECT asset_id FROM asset_metadata WHERE latitude IS NULL);

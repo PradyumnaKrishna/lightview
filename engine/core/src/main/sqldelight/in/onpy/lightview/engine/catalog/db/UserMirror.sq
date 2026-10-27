@@ -1,0 +1,68 @@
+-- A rebuildable copy of user.db (see User.sq and UserData), so browsing queries can
+-- join the user's marks and albums inside one database: SQLDelight cannot check
+-- queries across attached databases, and SQLite views cannot refer to them. UserData
+-- is the only writer; `generation` is the user.db generation last copied.
+
+CREATE TABLE user_mark (
+    fingerprint TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    PRIMARY KEY (fingerprint, kind)
+);
+
+CREATE TABLE user_album (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    cover TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE user_album_item (
+    album_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (album_id, fingerprint)
+);
+
+CREATE INDEX user_album_item_fingerprint ON user_album_item(fingerprint);
+
+CREATE TABLE user_mirror (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
+    generation INTEGER NOT NULL
+);
+
+-- -1: nothing copied yet, so the first sync always fills the mirror.
+INSERT INTO user_mirror VALUES (0, -1);
+
+generation:
+SELECT generation FROM user_mirror;
+
+setGeneration:
+UPDATE user_mirror SET generation = ?;
+
+clearMarks:
+DELETE FROM user_mark;
+
+clearAlbums:
+DELETE FROM user_album;
+
+clearAlbumItems:
+DELETE FROM user_album_item;
+
+putMark:
+INSERT OR REPLACE INTO user_mark(fingerprint, kind) VALUES (?, ?);
+
+removeMarksFor:
+DELETE FROM user_mark WHERE fingerprint IN ?;
+
+putAlbum:
+INSERT OR REPLACE INTO user_album VALUES ?;
+
+removeAlbum:
+DELETE FROM user_album WHERE id = ?;
+
+putAlbumItem:
+INSERT OR REPLACE INTO user_album_item VALUES ?;
+
+removeItemsOfAlbum:
+DELETE FROM user_album_item WHERE album_id = ?;
