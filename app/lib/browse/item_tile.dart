@@ -13,7 +13,7 @@ import 'thumb_hash.dart';
 /// at tile size (never a master). Without either, a placeholder whose tint is stable
 /// per item keeps the grid recognisable while scrolling.
 class ItemTile extends StatelessWidget {
-  const ItemTile({super.key, required this.item, required this.api, required this.onOpen});
+  const ItemTile({super.key, required this.item, required this.api, required this.onOpen, this.extent = tileExtent});
 
   /// Null while the month containing this tile is still loading.
   final ItemMessage? item;
@@ -21,6 +21,9 @@ class ItemTile extends StatelessWidget {
 
   /// Opens the item in the viewer; a long press shows its details instead.
   final VoidCallback onOpen;
+
+  /// The tile's side, which sets the size its thumbnail decodes at.
+  final double extent;
 
   @override
   Widget build(BuildContext context) {
@@ -38,50 +41,53 @@ class ItemTile extends StatelessWidget {
     final duration = item.durationMs;
     final hash = item.thumbHash;
     final placeholder = hash == null ? null : Image(image: ThumbHashImage(hash), fit: BoxFit.cover);
-    final thumbnail = thumbnailImage(item, MediaQuery.devicePixelRatioOf(context));
-    return Semantics(
-      label: item.name,
-      button: true,
-      child: InkWell(
-        onTap: onOpen,
-        onLongPress: () => showItemDetails(context, api, item.id),
-        child: Ink(
-          color: tint,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (thumbnail == null)
-                placeholder ??
-                    Icon(item.isVideo ? Icons.movie_outlined : Icons.image_outlined, color: colors.onSurfaceVariant)
-              else
-                Image(
-                  image: thumbnail,
-                  key: ValueKey(item.thumbnailPath),
-                  fit: BoxFit.cover,
-                  gaplessPlayback: true,
-                  // The ThumbHash shows only until the thumbnail's first frame.
-                  frameBuilder: (context, child, frame, sync) =>
-                      sync || frame != null ? child : placeholder ?? const SizedBox.shrink(),
-                  errorBuilder: (context, error, stack) => placeholder ?? const SizedBox.shrink(),
-                ),
-              Positioned(
-                right: 4,
-                top: 4,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (item.isMotionPhoto) const _Badge(icon: Icons.motion_photos_on_outlined),
-                    if (item.isLivePhoto && !item.isVideo) const _Badge(icon: Icons.motion_photos_auto_outlined),
-                  ],
-                ),
-              ),
-              if (item.isVideo && duration != null)
+    final thumbnail = thumbnailImage(item, MediaQuery.devicePixelRatioOf(context), extent: extent);
+    return itemHero(
+      item,
+      Semantics(
+        label: item.name,
+        button: true,
+        child: InkWell(
+          onTap: onOpen,
+          onLongPress: () => showItemDetails(context, api, item.id),
+          child: Ink(
+            color: tint,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (thumbnail == null)
+                  placeholder ??
+                      Icon(item.isVideo ? Icons.movie_outlined : Icons.image_outlined, color: colors.onSurfaceVariant)
+                else
+                  Image(
+                    image: thumbnail,
+                    key: ValueKey(item.thumbnailPath),
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    // The ThumbHash shows only until the thumbnail's first frame.
+                    frameBuilder: (context, child, frame, sync) =>
+                        sync || frame != null ? child : placeholder ?? const SizedBox.shrink(),
+                    errorBuilder: (context, error, stack) => placeholder ?? const SizedBox.shrink(),
+                  ),
                 Positioned(
                   right: 4,
-                  bottom: 4,
-                  child: _Badge(text: formatDuration(Duration(milliseconds: duration))),
+                  top: 4,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (item.isMotionPhoto) const _Badge(icon: Icons.motion_photos_on_outlined),
+                      if (item.isLivePhoto && !item.isVideo) const _Badge(icon: Icons.motion_photos_auto_outlined),
+                    ],
+                  ),
                 ),
-            ],
+                if (item.isVideo && duration != null)
+                  Positioned(
+                    right: 4,
+                    bottom: 4,
+                    child: _Badge(text: formatDuration(Duration(milliseconds: duration))),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -108,10 +114,29 @@ class _Badge extends StatelessWidget {
   }
 }
 
-/// Grid layout shared by the timeline and folder views: about 110 px tiles, so
-/// phones get 3–4 columns and tablets more.
+/// Wraps [child] so it flies between the grid and the viewer when an item opens or
+/// closes. The flight always shows the thumbnail: building the viewer's own content
+/// in flight would open the item, or its video, a second time.
+Widget itemHero(ItemMessage item, Widget child) => Hero(
+  tag: 'item:${item.id}',
+  flightShuttleBuilder: (context, animation, direction, from, to) {
+    final thumbnail = thumbnailImage(item, MediaQuery.devicePixelRatioOf(context));
+    final hash = item.thumbHash;
+    final image = thumbnail ?? (hash == null ? null : ThumbHashImage(hash));
+    return image == null ? const SizedBox.shrink() : Image(image: image, fit: BoxFit.cover, gaplessPlayback: true);
+  },
+  child: child,
+);
+
+/// The usual tile side: phones get 3–4 columns and tablets more.
+const tileExtent = 110.0;
+
+/// The short side of the thumbnails the engine makes (`Previews.THUMB_SHORT_EDGE` in the engine).
+const thumbnailShortSide = 320;
+
+/// Grid layout of the folder view, with [tileExtent] tiles.
 const itemGridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
-  maxCrossAxisExtent: 110,
+  maxCrossAxisExtent: tileExtent,
   mainAxisSpacing: 2,
   crossAxisSpacing: 2,
 );
@@ -133,13 +158,14 @@ List<String> visibleItemIds(List<ItemMessage> items, double width, double top, d
   return [for (var i = first; i < end; i++) items[i].id];
 }
 
-/// The item's grid thumbnail, decoded with its short side at tile size (never larger),
-/// or null when it has none yet. The viewer's placeholder uses the same provider, so it
-/// finds the decoded image in the cache.
-ImageProvider? thumbnailImage(ItemMessage item, double devicePixelRatio) {
+/// The item's grid thumbnail, decoded with its short side at an [extent] tile's size,
+/// or null when it has none yet. Sizes round up to 64 px steps (at most the thumbnail's
+/// own), so pinching between column counts reuses decoded images; the viewer's
+/// placeholder uses the same provider, so it usually finds the image in the cache.
+ImageProvider? thumbnailImage(ItemMessage item, double devicePixelRatio, {double extent = tileExtent}) {
   final path = item.thumbnailPath;
   if (path == null) return null;
-  final side = (itemGridDelegate.maxCrossAxisExtent * devicePixelRatio).round();
+  final side = min(thumbnailShortSide, (extent * devicePixelRatio / 64).ceil() * 64);
   final sideways = (item.orientation ?? 1) >= 5;
   final width = sideways ? item.height : item.width;
   final height = sideways ? item.width : item.height;

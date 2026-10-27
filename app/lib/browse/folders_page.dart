@@ -7,6 +7,7 @@ import '../engine/engine_api.g.dart';
 import '../viewer/viewer_page.dart';
 import 'catalog_changes.dart';
 import 'item_tile.dart';
+import 'timeline_items.dart';
 
 /// Media by folder, mirroring the Drive layout under each library folder.
 class FoldersPage extends StatefulWidget {
@@ -171,7 +172,7 @@ class _FolderItemsPageState extends State<FolderItemsPage> {
                   api: widget.api,
                   onOpen: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => ViewerPage(api: widget.api, items: items, initialIndex: index),
+                      builder: (_) => ViewerPage(api: widget.api, items: ListViewerItems(items), initialIndex: index),
                     ),
                   ),
                 ),

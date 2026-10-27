@@ -66,4 +66,41 @@ void main() {
     expect(shown, isNotEmpty);
     expect(api.visible.last, isEmpty);
   });
+
+  // Months passed through while scrubbing would otherwise load, and their items be
+  // reported as on screen and downloaded.
+  testWidgets('scrubbing to a distant month loads only where it stops', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final api = _FakeApi();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TimelinePage(api: api, statusStream: const Stream.empty()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Scrolling brings up the scrubber's thumb.
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -50));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final requested = api.requested.length;
+    final reported = api.visible.length;
+
+    // The thumb is at the right edge; the month label beside it ignores touches.
+    final thumb = tester.getRect(find.bySemanticsLabel('Scrub timeline')).centerRight - const Offset(10, 0);
+    final drag = await tester.startGesture(thumb);
+    for (var i = 0; i < 20; i++) {
+      await drag.moveBy(const Offset(0, 25));
+      await tester.pump();
+    }
+    final duringDrag = (requested: api.requested.length, reported: api.visible.length);
+    await drag.up();
+    await tester.pumpAndSettle();
+
+    expect(duringDrag, (requested: requested, reported: reported));
+    final loadedAfter = api.requested.sublist(requested);
+    expect(loadedAfter, isNotEmpty);
+    expect(loadedAfter, isNot(contains('2021-12')), reason: 'a month passed through: $loadedAfter');
+    expect(loadedAfter.length, lessThan(5));
+    semantics.dispose();
+  });
 }

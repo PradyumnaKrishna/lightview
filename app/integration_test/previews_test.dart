@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Previews on a real device: thumbnails, master previews, the viewer, video and
-// motion-photo playback, and a seek that reads only near its target.
+// Previews on a real device: thumbnails, master previews, the viewer (including
+// swiping across months), video and motion-photo playback, and a seek that reads
+// only near its target.
 //
 // Runs against the debug build's fixture document tree (FixtureDocumentsProvider),
 // so no folder picker is involved. The fixtures must belong to the app, so the app's
@@ -27,6 +28,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:light_view/browse/folders_page.dart';
 import 'package:light_view/browse/item_tile.dart';
+import 'package:light_view/browse/timeline_page.dart';
 import 'package:light_view/engine/engine_api.g.dart';
 import 'package:light_view/main.dart';
 import 'package:video_player/video_player.dart';
@@ -113,6 +115,32 @@ void main() {
     await tester.tap(find.byTooltip('Play'));
 
     await _until(tester, () => (_playing()?.value.position ?? Duration.zero) > const Duration(seconds: 1));
+  });
+
+  testWidgets('the viewer swipes from one month into the next', (tester) async {
+    await _start(tester);
+    final months = await _api.timelineMonths(null);
+    expect(months.length, greaterThan(1), reason: 'fixtures span several months');
+    final first = await _api.timelineMonth(months[0].year, months[0].month, null);
+    final next = (await _api.timelineMonth(months[1].year, months[1].month, null)).first;
+    // Earlier tests leave the Folders tab showing; the hidden timeline stays built.
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Timeline')));
+    // The newest item is the timeline's first tile, on screen without scrolling.
+    final tile = find.descendant(
+      of: find.byType(TimelinePage),
+      matching: find.byWidgetPredicate((w) => w is ItemTile && w.item?.id == first.first.id),
+    );
+    await _until(tester, () => tile.evaluate().isNotEmpty);
+    await tester.tap(tile);
+    await _until(tester, () => find.widgetWithText(AppBar, first.first.name).evaluate().isNotEmpty);
+
+    // Swipe through the rest of the newest month and one page further.
+    for (final expected in [...first.skip(1), next]) {
+      await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
+      await _until(tester, () => find.widgetWithText(AppBar, expected.name).evaluate().isNotEmpty);
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+    await tester.pageBack();
   });
 
   testWidgets('seeking a large video reads only near the target', (tester) async {

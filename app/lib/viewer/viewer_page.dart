@@ -4,91 +4,209 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
 import '../browse/item_details_sheet.dart';
 import '../browse/item_tile.dart';
 import '../browse/thumb_hash.dart';
+import '../browse/timeline_items.dart';
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
 
-/// Full-screen viewer over [items], starting at [initialIndex]: swipe between items,
-/// pinch to zoom photos, play videos and motion photos, and show details.
+/// Full-screen viewer over [items], starting at [initialIndex]: swipe between items
+/// (across months, which load as they are reached), pinch to zoom photos, play videos
+/// and motion photos, swipe down to close and up for details, and tap to hide the bars.
 ///
-/// Photos show their master preview (about 1440 px); opening one without a master
-/// downloads it once, counted but never blocked by the daily budget. Zoom stops a
+/// Photos show their master preview (about 1440 px). Only the page the user settles
+/// on is opened: opening one without a master downloads it once, counted but never
+/// blocked by the daily budget, so pages swiped past are never fetched. Zoom stops a
 /// little past the master's own resolution; full-resolution zoom is not built yet.
 class ViewerPage extends StatefulWidget {
   const ViewerPage({super.key, required this.api, required this.items, required this.initialIndex});
 
   final EngineHostApi api;
-  final List<ItemMessage> items;
+  final ViewerItems items;
   final int initialIndex;
 
   @override
   State<ViewerPage> createState() => _ViewerPageState();
 }
 
+/// What a vertical drag on the viewer turned out to be, decided by its first movement.
+enum _DragIntent { undecided, dismiss, details }
+
 class _ViewerPageState extends State<ViewerPage> {
   late final _pages = PageController(initialPage: widget.initialIndex);
   late int _index = widget.initialIndex;
 
-  /// While a photo is zoomed in, drags pan it instead of changing page.
+  /// The page the viewer last came to rest on; only it is opened.
+  late int _settled = widget.initialIndex;
+
+  /// While a photo is zoomed in, drags pan it instead of changing page or closing.
   bool _zoomed = false;
+  bool _chrome = true;
+
+  _DragIntent _dragIntent = _DragIntent.undecided;
+  Offset _drag = Offset.zero;
+  bool _dragging = false;
+
+  /// A downward drag past this closes the viewer; an upward one shows details.
+  static const _dragThreshold = 75.0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.items.addListener(_onItems);
+  }
 
   @override
   void dispose() {
+    widget.items.removeListener(_onItems);
     _pages.dispose();
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     super.dispose();
+  }
+
+  void _onItems() => setState(() {});
+
+  void _toggleChrome() {
+    setState(() => _chrome = !_chrome);
+    unawaited(SystemChrome.setEnabledSystemUIMode(_chrome ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky));
+  }
+
+  void _showDetails() {
+    final item = widget.items[_index];
+    if (item != null) unawaited(showItemDetails(context, widget.api, item.id));
+  }
+
+  bool _onPageScroll(ScrollNotification notification) {
+    if (notification is ScrollEndNotification && notification.depth == 0) {
+      final settled = _pages.page!.round();
+      if (settled != _settled) setState(() => _settled = settled);
+    }
+    return false;
+  }
+
+  void _onDragUpdate(DragUpdateDetails details) {
+    final delta = details.primaryDelta ?? 0;
+    if (_dragIntent == _DragIntent.undecided && delta != 0) {
+      _dragIntent = delta > 0 ? _DragIntent.dismiss : _DragIntent.details;
+    }
+    setState(() {
+      _dragging = true;
+      _drag += Offset(0, delta);
+    });
+  }
+
+  void _onDragEnd() {
+    final intent = _dragIntent;
+    final distance = _drag.dy;
+    _dragIntent = _DragIntent.undecided;
+    setState(() {
+      _dragging = false;
+      _drag = Offset.zero;
+    });
+    if (intent == _DragIntent.dismiss && distance > _dragThreshold) {
+      Navigator.of(context).pop();
+    } else if (intent == _DragIntent.details && distance < -_dragThreshold) {
+      _showDetails();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final item = widget.items[_index];
+    // A downward drag shrinks the page by up to a fifth and fades the background.
+    final down = _dragIntent == _DragIntent.dismiss ? math.max(0.0, _drag.dy) : 0.0;
+    final shrink = (down / (MediaQuery.sizeOf(context).height * 0.5)).clamp(0.0, 0.2);
     return Theme(
       data: ThemeData.dark(useMaterial3: true),
       child: Scaffold(
-        backgroundColor: Colors.black,
-        extendBodyBehindAppBar: true,
-        appBar: AppBar(
-          backgroundColor: Colors.black38,
-          title: Text(item.name, overflow: TextOverflow.ellipsis),
-          actions: [
-            IconButton(
-              tooltip: 'Details',
-              icon: const Icon(Icons.info_outline),
-              onPressed: () => showItemDetails(context, widget.api, item.id),
+        backgroundColor: Colors.black.withValues(alpha: 1 - shrink / 0.2),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            GestureDetector(
+              onTap: _toggleChrome,
+              onVerticalDragUpdate: _zoomed ? null : _onDragUpdate,
+              onVerticalDragEnd: _zoomed ? null : (_) => _onDragEnd(),
+              onVerticalDragCancel: _zoomed ? null : _onDragEnd,
+              child: AnimatedContainer(
+                duration: _dragging ? Duration.zero : const Duration(milliseconds: 200),
+                curve: Curves.easeOut,
+                transformAlignment: Alignment.center,
+                transform: Matrix4.translationValues(0, down, 0)..scaleByDouble(1 - shrink, 1 - shrink, 1, 1),
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: _onPageScroll,
+                  child: PageView.builder(
+                    controller: _pages,
+                    physics: _zoomed ? const NeverScrollableScrollPhysics() : const PageScrollPhysics(),
+                    itemCount: widget.items.length,
+                    onPageChanged: (index) => setState(() {
+                      _index = index;
+                      _zoomed = false;
+                    }),
+                    itemBuilder: (context, index) {
+                      final item = widget.items[index];
+                      if (item == null) return const Center(child: CircularProgressIndicator());
+                      return _ViewerItem(
+                        key: ValueKey(item.id),
+                        api: widget.api,
+                        item: item,
+                        active: index == _settled,
+                        onZoomChanged: (zoomed) {
+                          if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                ignoring: !_chrome,
+                child: AnimatedOpacity(
+                  opacity: _chrome && down == 0 ? 1 : 0,
+                  duration: const Duration(milliseconds: 150),
+                  child: AppBar(
+                    backgroundColor: Colors.black38,
+                    title: Text(item?.name ?? '', overflow: TextOverflow.ellipsis),
+                    actions: [
+                      IconButton(tooltip: 'Details', icon: const Icon(Icons.info_outline), onPressed: _showDetails),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ],
-        ),
-        body: PageView.builder(
-          controller: _pages,
-          physics: _zoomed ? const NeverScrollableScrollPhysics() : const PageScrollPhysics(),
-          itemCount: widget.items.length,
-          onPageChanged: (index) => setState(() {
-            _index = index;
-            _zoomed = false;
-          }),
-          itemBuilder: (context, index) => _ViewerItem(
-            key: ValueKey(widget.items[index].id),
-            api: widget.api,
-            item: widget.items[index],
-            onZoomChanged: (zoomed) {
-              if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
-            },
-          ),
         ),
       ),
     );
   }
 }
 
-/// One page: the item's thumbnail at once, then what [EngineHostApi.openItem] gives.
+/// One page: the item's thumbnail at once, then, once [active], what
+/// [EngineHostApi.openItem] gives.
 class _ViewerItem extends StatefulWidget {
-  const _ViewerItem({super.key, required this.api, required this.item, required this.onZoomChanged});
+  const _ViewerItem({
+    super.key,
+    required this.api,
+    required this.item,
+    required this.active,
+    required this.onZoomChanged,
+  });
 
   final EngineHostApi api;
   final ItemMessage item;
+
+  /// Whether this is the page the viewer rests on. A page is opened the first time
+  /// it becomes active and stays open after.
+  final bool active;
   final ValueChanged<bool> onZoomChanged;
 
   @override
@@ -137,8 +255,21 @@ class _Failed extends _Opened {
 }
 
 class _ViewerItemState extends State<_ViewerItem> {
-  late Future<_Opened> _opened = _open();
+  /// Null until the page first becomes active.
+  Future<_Opened>? _opened;
   bool _playingMotion = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _opened = _open();
+  }
+
+  @override
+  void didUpdateWidget(_ViewerItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && _opened == null) _opened = _open();
+  }
 
   Future<_Opened> _open() async => _Opened.from(await widget.api.openItem(widget.item.id));
 
@@ -148,6 +279,10 @@ class _ViewerItemState extends State<_ViewerItem> {
 
   @override
   Widget build(BuildContext context) {
+    return itemHero(widget.item, _content());
+  }
+
+  Widget _content() {
     return FutureBuilder<_Opened>(
       future: _opened,
       builder: (context, snapshot) {
@@ -159,7 +294,7 @@ class _ViewerItemState extends State<_ViewerItem> {
               _Placeholder(item: widget.item),
               if (snapshot.hasError)
                 _Notice('Could not open this item: ${snapshot.error}', onRetry: _retry)
-              else
+              else if (_opened != null)
                 const Center(child: CircularProgressIndicator()),
             ],
           );
