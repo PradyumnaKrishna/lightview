@@ -11,6 +11,8 @@ import 'lock/secure_screen.dart';
 import 'search/search_page.dart';
 
 void main() {
+  // sharedStatus listens to the engine's channel at once, which needs the binding.
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(LightViewApp(api: EngineHostApi(), statusStream: sharedStatus(status())));
 }
 

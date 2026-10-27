@@ -192,6 +192,8 @@ class MainActivity : FlutterFragmentActivity() {
 
         override suspend fun cameras() = engine().timeline.cameras()
 
+        override suspend fun places() = engine().timeline.places().map { it.toMessage() }
+
         override suspend fun authenticate(title: String) = askForCredential(title)
 
         override fun setSecureScreen(secure: Boolean) {

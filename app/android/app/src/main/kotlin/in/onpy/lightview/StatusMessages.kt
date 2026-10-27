@@ -14,6 +14,8 @@ import `in`.onpy.lightview.engine.android.ItemDetails
 import `in`.onpy.lightview.engine.android.ItemsChange
 import `in`.onpy.lightview.engine.android.MonthBucket
 import `in`.onpy.lightview.engine.android.OpenResult
+import `in`.onpy.lightview.engine.android.PlaceCount
+import `in`.onpy.lightview.engine.android.PlaceFilter
 import `in`.onpy.lightview.engine.android.ScanSummary
 import `in`.onpy.lightview.engine.android.SearchQuery
 import `in`.onpy.lightview.engine.android.TimelineItem
@@ -245,14 +247,13 @@ internal fun SearchMessage.toQuery() =
             when (media) {
                 MediaFilter.PHOTOS -> MediaKind.Image
                 MediaFilter.VIDEOS -> MediaKind.Video
-                MediaFilter.ANY, MediaFilter.MOTION_PHOTOS -> null
+                MediaFilter.ANY -> null
             },
-        motionPhotosOnly = media == MediaFilter.MOTION_PHOTOS,
         camera = camera,
-        sourceId = folderId,
-        favoritesOnly = favoritesOnly,
-        withLocation = withLocation,
+        place = place?.let { PlaceFilter(it.city, it.region, it.country) },
     )
+
+internal fun PlaceCount.toMessage() = PlaceMessage(city = city, region = region, country = country, count = count)
 
 private fun parseDate(text: String) =
     try {

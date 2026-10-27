@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Laid out after Immich v3.3.5 (8303cb1), AGPL-3.0:
+// mobile/lib/presentation/pages/search/search.page.dart (the search field, the row of
+// filter chips, results inline, and quick links before a search).
+
 import 'package:flutter/material.dart';
 
 import '../browse/item_grid_page.dart';
 import '../engine/engine_api.g.dart';
+import 'search_filters.dart';
 
-/// Searches the library by words (names, folders, cameras, places, album names) and
-/// filters. Results open as a grid page, where they can be selected and opened.
+/// Search by words (names, folders, cameras, places, album names), narrowed by
+/// location, camera, date and media type chips. Results show under the chips; before
+/// a search, quick links lead to recent photos, videos and favorites.
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key, required this.api, required this.statusStream});
 
@@ -17,157 +24,317 @@ class SearchPage extends StatefulWidget {
 }
 
 class _SearchPageState extends State<SearchPage> {
-  final _text = TextEditingController();
-  late final Future<List<String>> _cameras = widget.api.cameras();
-  MediaFilter _media = MediaFilter.any;
+  final _field = TextEditingController();
+  String _text = '';
+  PlaceMessage? _place;
   String? _camera;
-  DateTimeRange? _dates;
-  bool _favoritesOnly = false;
-  bool _withLocation = false;
+  DateFilter? _date;
+  MediaFilter _media = MediaFilter.any;
 
   @override
   void dispose() {
-    _text.dispose();
+    _field.dispose();
     super.dispose();
   }
 
-  static String _date(DateTime d) =>
+  bool get _searching =>
+      _text.isNotEmpty || _place != null || _camera != null || _date != null || _media != MediaFilter.any;
+
+  static String _day(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
-  SearchMessage get _query => SearchMessage(
-    text: _text.text,
-    fromDate: _dates == null ? null : _date(_dates!.start),
-    toDate: _dates == null ? null : _date(_dates!.end),
-    media: _media,
-    camera: _camera,
-    favoritesOnly: _favoritesOnly,
-    withLocation: _withLocation,
-  );
-
-  /// What the results page is titled: the words, or the filters when there are none.
-  String get _title {
-    final words = _text.text.trim();
-    if (words.isNotEmpty) return '"$words"';
-    return [
-      if (_media != MediaFilter.any) _mediaLabel(_media),
-      ?_camera,
-      if (_favoritesOnly) 'Favorites',
-      if (_withLocation) 'With location',
-      if (_dates != null) '${_date(_dates!.start)} – ${_date(_dates!.end)}',
-    ].join(', ').ifEmpty('Everything');
+  SearchMessage get _query {
+    final range = _date?.range(DateTime.now());
+    return SearchMessage(
+      text: _text,
+      fromDate: range == null ? null : _day(range.start),
+      toDate: range == null ? null : _day(range.end),
+      media: _media,
+      camera: _camera,
+      place: _place,
+    );
   }
 
-  void _search() {
-    final query = _query;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ItemGridPage(
-          api: widget.api,
-          statusStream: widget.statusStream,
-          title: _title,
-          load: () => widget.api.search(query),
-          empty: 'Nothing matches. Words match names, folders, cameras, places and album names.',
+  /// Changes whenever the search does, so the results page starts afresh.
+  String get _signature =>
+      [_text, _place?.city, _place?.region, _place?.country, _camera, _date?.label(context), _media.name].join('|');
+
+  static String _placeName(PlaceMessage p) => [p.city, p.region, p.country].nonNulls.join(', ');
+
+  Future<void> _sheet(Widget Function(BuildContext) builder) =>
+      showModalBottomSheet<void>(context: context, isScrollControlled: true, useSafeArea: true, builder: builder);
+
+  Future<void> _pickLocation() async {
+    final places = await widget.api.places();
+    if (!mounted) return;
+    await _sheet(
+      (context) => FilterBottomSheetScaffold(
+        title: 'Location',
+        expanded: true,
+        onClear: () => setState(() => _place = null),
+        child: ChoicePicker<PlaceMessage>(
+          choices: places,
+          current: _place,
+          label: _placeName,
+          subtitle: (p) => '${p.count} ${p.count == 1 ? 'item' : 'items'}',
+          empty: 'No places yet. Places come from the positions in your photos.',
+          onSelect: (p) {
+            setState(() => _place = p);
+            Navigator.of(context).pop();
+          },
         ),
       ),
     );
   }
 
-  Future<void> _pickDates() async {
-    final now = DateTime.now();
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(1990),
-      lastDate: DateTime(now.year + 1),
-      initialDateRange: _dates,
+  Future<void> _pickCamera() async {
+    final cameras = await widget.api.cameras();
+    if (!mounted) return;
+    await _sheet(
+      (context) => FilterBottomSheetScaffold(
+        title: 'Camera',
+        expanded: true,
+        onClear: () => setState(() => _camera = null),
+        child: ChoicePicker<String>(
+          choices: cameras,
+          current: _camera,
+          label: (c) => c,
+          empty: 'No cameras recorded yet.',
+          onSelect: (c) {
+            setState(() => _camera = c);
+            Navigator.of(context).pop();
+          },
+        ),
+      ),
     );
-    if (picked != null) setState(() => _dates = picked);
   }
 
-  static String _mediaLabel(MediaFilter filter) => switch (filter) {
-    MediaFilter.any => 'Everything',
-    MediaFilter.photos => 'Photos',
-    MediaFilter.videos => 'Videos',
-    MediaFilter.motionPhotos => 'Motion photos',
-  };
+  Future<void> _pickDate() async {
+    final months = await widget.api.timelineMonths(null);
+    final years = {for (final m in months) m.year}.toList();
+    if (!mounted) return;
+    await _sheet(
+      (sheet) => FilterBottomSheetScaffold(
+        title: 'Date',
+        onClear: () => setState(() => _date = null),
+        child: QuickDatePicker(
+          current: _date,
+          years: years,
+          onSelect: (date) {
+            setState(() => _date = date);
+            Navigator.of(sheet).pop();
+          },
+          onRequestPicker: () async {
+            Navigator.of(sheet).pop();
+            final now = DateTime.now();
+            final picked = await showDateRangePicker(
+              context: context,
+              firstDate: DateTime(1900),
+              lastDate: now,
+              initialDateRange: _date?.range(now),
+            );
+            if (picked != null) setState(() => _date = CustomDateFilter(picked.start, picked.end));
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickMedia() => _sheet(
+    (context) => FilterBottomSheetScaffold(
+      title: 'Media type',
+      onClear: () => setState(() => _media = MediaFilter.any),
+      child: MediaTypePicker(
+        current: _media,
+        onSelect: (media) {
+          setState(() => _media = media);
+          Navigator.of(context).pop();
+        },
+      ),
+    ),
+  );
+
+  void _submit(String text) => setState(() => _text = text.trim());
+
+  void _open(String title, Future<List<ItemMessage>> Function() load) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => ItemGridPage(api: widget.api, statusStream: widget.statusStream, title: title, load: load),
+    ),
+  );
+
+  Widget get _searchField {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: const BorderRadius.all(Radius.circular(24)),
+        gradient: LinearGradient(
+          colors: [
+            colors.primary.withValues(alpha: 0.075),
+            colors.primary.withValues(alpha: 0.09),
+            colors.primary.withValues(alpha: 0.075),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: TextField(
+        controller: _field,
+        textInputAction: TextInputAction.search,
+        onSubmitted: _submit,
+        decoration: InputDecoration(
+          contentPadding: const EdgeInsets.all(8),
+          prefixIcon: Icon(Icons.search, color: colors.primary),
+          suffixIcon: _text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear',
+                  icon: const Icon(Icons.close),
+                  onPressed: () {
+                    _field.clear();
+                    _submit('');
+                  },
+                ),
+          hintText: 'Places, cameras, albums, file names',
+          border: InputBorder.none,
+        ),
+      ),
+    );
+  }
+
+  Widget get _chips => SizedBox(
+    height: 50,
+    child: ListView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      children: [
+        SearchFilterChip(
+          icon: Icons.location_on_outlined,
+          label: 'Location',
+          current: _place?.city,
+          onTap: _pickLocation,
+        ),
+        SearchFilterChip(icon: Icons.camera_alt_outlined, label: 'Camera', current: _camera, onTap: _pickCamera),
+        SearchFilterChip(
+          icon: Icons.date_range_outlined,
+          label: 'Date',
+          current: _date?.label(context),
+          onTap: _pickDate,
+        ),
+        SearchFilterChip(
+          icon: Icons.video_collection_outlined,
+          label: 'Media type',
+          current: switch (_media) {
+            MediaFilter.any => null,
+            MediaFilter.photos => 'Photos',
+            MediaFilter.videos => 'Videos',
+          },
+          onTap: _pickMedia,
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
+    if (_searching) {
+      final query = _query;
+      return ItemGridPage(
+        key: ValueKey(_signature),
+        api: widget.api,
+        statusStream: widget.statusStream,
+        title: 'Search',
+        titleWidget: _searchField,
+        header: Padding(padding: const EdgeInsets.only(top: 12, bottom: 4), child: _chips),
+        load: () => widget.api.search(query),
+        empty: 'Nothing matches. Words match file names, folders, cameras, places and album names.',
+      );
+    }
     return Scaffold(
-      appBar: AppBar(title: const Text('Search')),
+      appBar: AppBar(title: _searchField),
       body: ListView(
-        padding: const EdgeInsets.all(16),
         children: [
-          TextField(
-            controller: _text,
-            textInputAction: TextInputAction.search,
-            onSubmitted: (_) => _search(),
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: 'Places, folders, cameras, albums, file names',
-              border: OutlineInputBorder(),
+          Padding(padding: const EdgeInsets.only(top: 12, bottom: 4), child: _chips),
+          const SizedBox(height: 40),
+          Icon(Icons.photo_library_outlined, size: 96, color: Theme.of(context).colorScheme.primary.withAlpha(120)),
+          const SizedBox(height: 16),
+          Center(child: Text('Search your photos and videos', style: Theme.of(context).textTheme.labelLarge)),
+          const SizedBox(height: 32),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _QuickLinks(
+              onRecent: () => _open('Recently taken', () => widget.api.search(_emptyQuery)),
+              onVideos: () =>
+                  _open('Videos', () => widget.api.search(SearchMessage(text: '', media: MediaFilter.videos))),
+              onFavorites: () => _open('Favorites', () => widget.api.markedItems(MarkKind.favorite)),
             ),
           ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final filter in MediaFilter.values)
-                ChoiceChip(
-                  label: Text(_mediaLabel(filter)),
-                  selected: _media == filter,
-                  onSelected: (_) => setState(() => _media = filter),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilterChip(
-                label: const Text('Favorites'),
-                selected: _favoritesOnly,
-                onSelected: (on) => setState(() => _favoritesOnly = on),
-              ),
-              FilterChip(
-                label: const Text('With location'),
-                selected: _withLocation,
-                onSelected: (on) => setState(() => _withLocation = on),
-              ),
-              InputChip(
-                avatar: const Icon(Icons.date_range, size: 18),
-                label: Text(_dates == null ? 'Any date' : '${_date(_dates!.start)} – ${_date(_dates!.end)}'),
-                onPressed: _pickDates,
-                onDeleted: _dates == null ? null : () => setState(() => _dates = null),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          FutureBuilder<List<String>>(
-            future: _cameras,
-            builder: (context, snapshot) {
-              final cameras = snapshot.data ?? const [];
-              if (cameras.isEmpty) return const SizedBox.shrink();
-              return DropdownButtonFormField<String?>(
-                initialValue: _camera,
-                decoration: const InputDecoration(labelText: 'Camera', border: OutlineInputBorder()),
-                items: [
-                  const DropdownMenuItem(child: Text('Any camera')),
-                  for (final camera in cameras) DropdownMenuItem(value: camera, child: Text(camera)),
-                ],
-                onChanged: (camera) => setState(() => _camera = camera),
-              );
-            },
-          ),
-          const SizedBox(height: 24),
-          FilledButton.icon(onPressed: _search, icon: const Icon(Icons.search), label: const Text('Search')),
+        ],
+      ),
+    );
+  }
+
+  static final _emptyQuery = SearchMessage(text: '', media: MediaFilter.any);
+}
+
+/// Immich's quick links before a search, in one rounded card.
+class _QuickLinks extends StatelessWidget {
+  const _QuickLinks({required this.onRecent, required this.onVideos, required this.onFavorites});
+
+  final VoidCallback onRecent;
+  final VoidCallback onVideos;
+  final VoidCallback onFavorites;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: const BorderRadius.all(Radius.circular(20)),
+        border: Border.all(color: colors.outline.withAlpha(10)),
+        gradient: LinearGradient(
+          colors: [colors.primary.withAlpha(10), colors.primary.withAlpha(15), colors.primary.withAlpha(20)],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+      ),
+      child: Column(
+        children: [
+          _QuickLink(title: 'Recently taken', icon: Icons.schedule_outlined, onTap: onRecent, top: true),
+          _QuickLink(title: 'Videos', icon: Icons.play_circle_outline_rounded, onTap: onVideos),
+          _QuickLink(title: 'Favorites', icon: Icons.favorite_border_rounded, onTap: onFavorites, bottom: true),
         ],
       ),
     );
   }
 }
 
-extension on String {
-  String ifEmpty(String fallback) => isEmpty ? fallback : this;
+class _QuickLink extends StatelessWidget {
+  const _QuickLink({
+    required this.title,
+    required this.icon,
+    required this.onTap,
+    this.top = false,
+    this.bottom = false,
+  });
+
+  final String title;
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool top;
+  final bool bottom;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(top ? 20 : 0),
+          bottom: Radius.circular(bottom ? 20 : 0),
+        ),
+      ),
+      leading: Icon(icon, size: 26),
+      title: Text(title, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w500)),
+      onTap: onTap,
+    );
+  }
 }

@@ -25,7 +25,7 @@ class SearchTest {
 
     private fun search(word: String) =
         catalog.db.browseQueries
-            .search("%$word%", null, null, null, 0, null, null, 0, 0, 100)
+            .search("%$word%", null, null, null, null, null, null, null, 100)
             .executeAsList()
             .map { it.name }
 
@@ -61,5 +61,13 @@ class SearchTest {
 
             assertEquals(listOf("party.jpg", "beach.jpg"), search("goa"))
             assertEquals(listOf("party.jpg"), search("birthday"))
+            // Hidden items are not counted among a place's photos either.
+            assertEquals(
+                2,
+                catalog.db.browseQueries
+                    .places()
+                    .executeAsOne()
+                    .count,
+            )
         }
 }

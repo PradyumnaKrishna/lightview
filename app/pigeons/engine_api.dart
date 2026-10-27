@@ -91,7 +91,7 @@ enum ImportOutcome {
   unreadable,
 }
 
-enum MediaFilter { any, photos, videos, motionPhotos }
+enum MediaFilter { any, photos, videos }
 
 /// Result of [EngineHostApi.openItem]; fields beyond [outcome] are set as documented on [OpenOutcome].
 class OpenItemMessage {
@@ -427,6 +427,16 @@ class ImportMessage {
   String? reason;
 }
 
+/// A town, as the location filter lists and sends it, with how many items were taken there.
+class PlaceMessage {
+  PlaceMessage({required this.city, required this.region, required this.country, required this.count});
+
+  String city;
+  String? region;
+  String? country;
+  int count;
+}
+
 /// A search: every word of [text] and every filter given must hold.
 class SearchMessage {
   SearchMessage({
@@ -435,9 +445,7 @@ class SearchMessage {
     required this.toDate,
     required this.media,
     required this.camera,
-    required this.folderId,
-    required this.favoritesOnly,
-    required this.withLocation,
+    required this.place,
   });
 
   String text;
@@ -449,9 +457,9 @@ class SearchMessage {
 
   /// As [EngineHostApi.cameras] lists it.
   String? camera;
-  int? folderId;
-  bool favoritesOnly;
-  bool withLocation;
+
+  /// As [EngineHostApi.places] lists it; its count is ignored.
+  PlaceMessage? place;
 }
 
 /// Commands the UI sends to the engine.
@@ -542,6 +550,10 @@ abstract class EngineHostApi {
   /// Cameras that took visible items, for the search filter.
   @async
   List<String> cameras();
+
+  /// Towns where visible items were taken, most photographed first (at most 200).
+  @async
+  List<PlaceMessage> places();
 
   /// Asks for the device's fingerprint, face, PIN, pattern or password.
   @async

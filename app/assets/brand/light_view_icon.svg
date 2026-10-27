@@ -1,0 +1,25 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="242 222 540 540" fill="none">
+  <defs>
+    <linearGradient id="hillBlue" x1="357" y1="649" x2="654" y2="422" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/>
+      <stop offset="1" stop-color="#34A3F4"/>
+    </linearGradient>
+    <linearGradient id="hillGreen" x1="597" y1="648" x2="774" y2="525" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#34A853"/>
+      <stop offset="1" stop-color="#8BC34A"/>
+    </linearGradient>
+    <clipPath id="photo"><rect x="252" y="232" width="520" height="510" rx="82"/></clipPath>
+  </defs>
+  <rect x="252" y="232" width="520" height="510" rx="82" fill="#FFF"/>
+  <g clip-path="url(#photo)">
+    <circle cx="642" cy="374" r="60" fill="#FBBC04"/>
+    <circle cx="644" cy="374" r="31" fill="#F9AB00"/>
+    <path d="M205 718L386 477C399 460 425 460 438 477L526 593L598 510C612 494 637 494 651 510L823 721V789H205V718Z" fill="url(#hillBlue)"/>
+    <path d="M487 641L598 510C612 494 637 494 651 510L823 721V789H490L432 710L487 641Z" fill="url(#hillGreen)"/>
+    <path d="M386 477L407 449C420 432 446 432 459 449L503 507L470 497L443 519L415 501L389 510L386 477Z" fill="#FFF" fill-opacity=".96"/>
+    <path d="M205 684C292 627 349 612 421 624C467 631 501 652 539 693V789H205V684Z" fill="#34A853" fill-opacity=".82"/>
+    <path d="M205 724C300 689 370 680 437 700C476 712 509 739 535 789H205V724Z" fill="#0F9D58" fill-opacity=".78"/>
+  </g>
+  <rect x="256" y="236" width="512" height="502" rx="78" stroke="#E6EBF8" stroke-width="8"/>
+</svg>

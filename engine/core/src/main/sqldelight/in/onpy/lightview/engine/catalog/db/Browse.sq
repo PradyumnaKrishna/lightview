@@ -107,6 +107,7 @@ ORDER BY b.local_date_time DESC, b.id;
 
 -- Items matching every filter given, newest first. :word is a lower-case LIKE pattern
 -- for one search word ('%' for none); the caller checks further words on search_text.
+-- A place matches on city, region and country together, since town names repeat.
 search:
 SELECT * FROM search_item
 WHERE hidden = 0
@@ -114,13 +115,18 @@ WHERE hidden = 0
   AND (:fromMillis IS NULL OR local_date_time >= :fromMillis)
   AND (:toMillis IS NULL OR local_date_time < :toMillis)
   AND (:kind IS NULL OR kind = :kind)
-  AND (:motionOnly = 0 OR motion_video_length IS NOT NULL)
   AND (:camera IS NULL OR trim(coalesce(make, '') || ' ' || coalesce(model, '')) = :camera)
-  AND (:sourceId IS NULL OR source_id = :sourceId)
-  AND (:favoritesOnly = 0 OR favorite = 1)
-  AND (:withLocation = 0 OR latitude IS NOT NULL)
+  AND (:city IS NULL OR (city = :city AND region IS :region AND country IS :country))
 ORDER BY local_date_time DESC, id
 LIMIT :limit;
+
+places:
+SELECT city, region, country, count(*) AS count
+FROM search_item
+WHERE hidden = 0 AND city IS NOT NULL
+GROUP BY city, region, country
+ORDER BY count DESC, city
+LIMIT 200;
 
 cameras:
 SELECT DISTINCT trim(coalesce(make, '') || ' ' || coalesce(model, '')) AS camera

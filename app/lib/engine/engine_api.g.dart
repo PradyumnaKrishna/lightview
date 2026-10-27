@@ -167,7 +167,7 @@ enum ImportOutcome {
   unreadable,
 }
 
-enum MediaFilter { any, photos, videos, motionPhotos }
+enum MediaFilter { any, photos, videos }
 
 /// Result of [EngineHostApi.openItem]; fields beyond [outcome] are set as documented on [OpenOutcome].
 class OpenItemMessage {
@@ -1315,18 +1315,64 @@ class ImportMessage {
   }
 }
 
+/// A town, as the location filter lists and sends it, with how many items were taken there.
+class PlaceMessage {
+  PlaceMessage({required this.city, this.region, this.country, required this.count});
+
+  String city;
+
+  String? region;
+
+  String? country;
+
+  int count;
+
+  List<Object?> _toList() {
+    return <Object?>[city, region, country, count];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlaceMessage decode(Object result) {
+    result as List<Object?>;
+    return PlaceMessage(
+      city: result[0]! as String,
+      region: result[1] as String?,
+      country: result[2] as String?,
+      count: result[3]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlaceMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(city, other.city) &&
+        _deepEquals(region, other.region) &&
+        _deepEquals(country, other.country) &&
+        _deepEquals(count, other.count);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlaceMessage(city: $city, region: $region, country: $country, count: $count)';
+  }
+}
+
 /// A search: every word of [text] and every filter given must hold.
 class SearchMessage {
-  SearchMessage({
-    required this.text,
-    this.fromDate,
-    this.toDate,
-    required this.media,
-    this.camera,
-    this.folderId,
-    required this.favoritesOnly,
-    required this.withLocation,
-  });
+  SearchMessage({required this.text, this.fromDate, this.toDate, required this.media, this.camera, this.place});
 
   String text;
 
@@ -1340,14 +1386,11 @@ class SearchMessage {
   /// As [EngineHostApi.cameras] lists it.
   String? camera;
 
-  int? folderId;
-
-  bool favoritesOnly;
-
-  bool withLocation;
+  /// As [EngineHostApi.places] lists it; its count is ignored.
+  PlaceMessage? place;
 
   List<Object?> _toList() {
-    return <Object?>[text, fromDate, toDate, media, camera, folderId, favoritesOnly, withLocation];
+    return <Object?>[text, fromDate, toDate, media, camera, place];
   }
 
   Object encode() {
@@ -1362,9 +1405,7 @@ class SearchMessage {
       toDate: result[2] as String?,
       media: result[3]! as MediaFilter,
       camera: result[4] as String?,
-      folderId: result[5] as int?,
-      favoritesOnly: result[6]! as bool,
-      withLocation: result[7]! as bool,
+      place: result[5] as PlaceMessage?,
     );
   }
 
@@ -1382,9 +1423,7 @@ class SearchMessage {
         _deepEquals(toDate, other.toDate) &&
         _deepEquals(media, other.media) &&
         _deepEquals(camera, other.camera) &&
-        _deepEquals(folderId, other.folderId) &&
-        _deepEquals(favoritesOnly, other.favoritesOnly) &&
-        _deepEquals(withLocation, other.withLocation);
+        _deepEquals(place, other.place);
   }
 
   @override
@@ -1393,7 +1432,7 @@ class SearchMessage {
 
   @override
   String toString() {
-    return 'SearchMessage(text: $text, fromDate: $fromDate, toDate: $toDate, media: $media, camera: $camera, folderId: $folderId, favoritesOnly: $favoritesOnly, withLocation: $withLocation)';
+    return 'SearchMessage(text: $text, fromDate: $fromDate, toDate: $toDate, media: $media, camera: $camera, place: $place)';
   }
 }
 
@@ -1479,8 +1518,11 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ImportMessage) {
       buffer.putUint8(153);
       writeValue(buffer, value.encode());
-    } else if (value is SearchMessage) {
+    } else if (value is PlaceMessage) {
       buffer.putUint8(154);
+      writeValue(buffer, value.encode());
+    } else if (value is SearchMessage) {
+      buffer.putUint8(155);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1552,6 +1594,8 @@ class _PigeonCodec extends StandardMessageCodec {
       case 153:
         return ImportMessage.decode(readValue(buffer)!);
       case 154:
+        return PlaceMessage.decode(readValue(buffer)!);
+      case 155:
         return SearchMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -2044,6 +2088,25 @@ class EngineHostApi {
       isNullValid: false,
     );
     return (pigeonVar_replyValue! as List<Object?>).cast<String>();
+  }
+
+  /// Towns where visible items were taken, most photographed first (at most 200).
+  Future<List<PlaceMessage>> places() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.places$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<PlaceMessage>();
   }
 
   /// Asks for the device's fingerprint, face, PIN, pattern or password.

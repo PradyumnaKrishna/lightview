@@ -10,7 +10,7 @@
 set -euo pipefail
 
 repo=immich-app/immich
-prefix=mobile/lib/presentation/widgets/timeline/
+prefix=mobile/lib/
 doc="$(dirname "$0")/../../docs/first-build-architecture.md"
 
 # Table rows look like: | `ours` | `immich path` | `commit` |

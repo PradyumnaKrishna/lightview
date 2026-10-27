@@ -25,6 +25,8 @@ class ItemGridPage extends StatefulWidget {
     this.scope = const LibraryScope(),
     this.actions = const [],
     this.empty = 'Nothing here yet.',
+    this.titleWidget,
+    this.header,
   });
 
   final EngineHostApi api;
@@ -40,6 +42,12 @@ class ItemGridPage extends StatefulWidget {
 
   /// What an empty page says.
   final String empty;
+
+  /// Shown in the app bar instead of [title] (the search field, say).
+  final Widget? titleWidget;
+
+  /// Shown above the grid (search filters, say).
+  final Widget? header;
 
   @override
   State<ItemGridPage> createState() => _ItemGridPageState();
@@ -118,61 +126,71 @@ class _ItemGridPageState extends State<ItemGridPage> {
       child: Scaffold(
         appBar: selecting
             ? selectionAppBar(context, _selection)
-            : AppBar(title: Text(widget.title), actions: widget.actions),
+            : AppBar(title: widget.titleWidget ?? Text(widget.title), actions: widget.actions),
         bottomNavigationBar: selecting
             ? SelectionBar(api: widget.api, selection: _selection, scope: widget.scope)
             : null,
-        body: FutureBuilder<List<ItemMessage>>(
-          future: _items,
-          builder: (context, snapshot) {
-            final items = snapshot.data ?? (snapshot.connectionState == ConnectionState.done ? null : _loadedOrNull);
-            if (snapshot.hasError) return Center(child: Text('Could not load this page: ${snapshot.error}'));
-            if (items == null) return const Center(child: CircularProgressIndicator());
-            if (items.isEmpty) {
-              return Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Text(widget.empty, textAlign: TextAlign.center),
-                ),
-              );
-            }
-            return LayoutBuilder(
-              builder: (context, constraints) {
-                _width = constraints.maxWidth;
-                return DragSelectRegion(
-                  onStart: (index) => _selection.startDrag(index, (i) => i < items.length ? items[i] : null),
-                  onEnter: _selection.dragTo,
-                  onScroll: _scrollBy,
-                  child: GridView.builder(
-                    controller: _scroll,
-                    gridDelegate: itemGridDelegate,
-                    itemCount: items.length,
-                    itemBuilder: (context, index) => ItemIndex(
-                      index: index,
-                      child: ItemTile(
-                        item: items[index],
-                        selected: _selection.contains(items[index].id),
-                        onOpen: selecting
-                            ? () => _selection.toggle(items[index])
-                            : () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => ViewerPage(
-                                    api: widget.api,
-                                    items: ListViewerItems(items),
-                                    initialIndex: index,
-                                    scope: widget.scope,
-                                  ),
-                                ),
-                              ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            );
-          },
+        body: Column(
+          children: [
+            ?widget.header,
+            Expanded(child: _grid()),
+          ],
         ),
       ),
+    );
+  }
+
+  Widget _grid() {
+    final selecting = !_selection.isEmpty;
+    return FutureBuilder<List<ItemMessage>>(
+      future: _items,
+      builder: (context, snapshot) {
+        final items = snapshot.data ?? (snapshot.connectionState == ConnectionState.done ? null : _loadedOrNull);
+        if (snapshot.hasError) return Center(child: Text('Could not load this page: ${snapshot.error}'));
+        if (items == null) return const Center(child: CircularProgressIndicator());
+        if (items.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Text(widget.empty, textAlign: TextAlign.center),
+            ),
+          );
+        }
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            _width = constraints.maxWidth;
+            return DragSelectRegion(
+              onStart: (index) => _selection.startDrag(index, (i) => i < items.length ? items[i] : null),
+              onEnter: _selection.dragTo,
+              onScroll: _scrollBy,
+              child: GridView.builder(
+                controller: _scroll,
+                gridDelegate: itemGridDelegate,
+                itemCount: items.length,
+                itemBuilder: (context, index) => ItemIndex(
+                  index: index,
+                  child: ItemTile(
+                    item: items[index],
+                    selected: _selection.contains(items[index].id),
+                    onOpen: selecting
+                        ? () => _selection.toggle(items[index])
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => ViewerPage(
+                                api: widget.api,
+                                items: ListViewerItems(items),
+                                initialIndex: index,
+                                scope: widget.scope,
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 

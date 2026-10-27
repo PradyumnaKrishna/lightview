@@ -134,7 +134,8 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
     /**
      * Items matching [query], newest first, at most [limit]. Every word must appear in
      * the item's name, folder, camera, lens, description, place or album names
-     * (case-insensitive, anywhere in a word). Hidden items never match.
+     * (case-insensitive, anywhere in a word); every filter given must hold. Hidden
+     * items never match.
      */
     suspend fun search(query: SearchQuery, limit: Int = 500): List<TimelineItem> =
         withContext(Dispatchers.IO) {
@@ -155,11 +156,10 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
                             ?.toInstant(ZoneOffset.UTC)
                             ?.toEpochMilli(),
                     kind = query.kind?.dbValue,
-                    motionOnly = if (query.motionPhotosOnly) 1 else 0,
                     camera = query.camera,
-                    sourceId = query.sourceId,
-                    favoritesOnly = if (query.favoritesOnly) 1 else 0,
-                    withLocation = if (query.withLocation) 1 else 0,
+                    city = query.place?.city,
+                    region = query.place?.region,
+                    country = query.place?.country,
                     // The first word narrows in SQL; later words are checked here.
                     limit = if (words.size > 1) Long.MAX_VALUE else limit.toLong(),
                 ).executeAsList()
@@ -168,6 +168,15 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
                 .take(limit)
                 .map { it.toItem() }
                 .toList()
+        }
+
+    /** Places of visible items, most photographed first (at most 200), for the location filter. */
+    suspend fun places(): List<PlaceCount> =
+        withContext(Dispatchers.IO) {
+            db.browseQueries
+                .places()
+                .executeAsList()
+                .map { PlaceCount(it.city!!, it.region, it.country, it.count) }
         }
 
     /** Cameras that took visible items, for the search filter. */
@@ -328,6 +337,12 @@ data class TimelineItem(
 
 data class AlbumSummary(val id: String, val name: String, val count: Long, val cover: TimelineItem?)
 
+/** A town and how many visible items were taken there. */
+data class PlaceCount(val city: String, val region: String?, val country: String?, val count: Long)
+
+/** A place to search in, as [Timeline.places] lists it. */
+data class PlaceFilter(val city: String, val region: String?, val country: String?)
+
 /**
  * A search: free text plus optional filters, all of which must hold. Built from what
  * the app sends; [text] is split into lower-case words.
@@ -338,12 +353,9 @@ data class SearchQuery(
     /** Inclusive. */
     val to: LocalDate? = null,
     val kind: MediaKind? = null,
-    val motionPhotosOnly: Boolean = false,
     /** As [Timeline.cameras] lists it. */
     val camera: String? = null,
-    val sourceId: Long? = null,
-    val favoritesOnly: Boolean = false,
-    val withLocation: Boolean = false,
+    val place: PlaceFilter? = null,
 ) {
     val words: List<String> get() = text.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
 }

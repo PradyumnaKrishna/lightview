@@ -344,8 +344,7 @@ enum class ImportOutcome(val raw: Int) {
 enum class MediaFilter(val raw: Int) {
   ANY(0),
   PHOTOS(1),
-  VIDEOS(2),
-  MOTION_PHOTOS(3);
+  VIDEOS(2);
 
   companion object {
     fun ofRaw(raw: Int): MediaFilter? {
@@ -1309,6 +1308,59 @@ data class ImportMessage (
 }
 
 /**
+ * A town, as the location filter lists and sends it, with how many items were taken there.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlaceMessage (
+  val city: String,
+  val region: String? = null,
+  val country: String? = null,
+  val count: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlaceMessage {
+      val city = pigeonVar_list[0] as String
+      val region = pigeonVar_list[1] as String?
+      val country = pigeonVar_list[2] as String?
+      val count = pigeonVar_list[3] as Long
+      return PlaceMessage(city, region, country, count)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      city,
+      region,
+      country,
+      count,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlaceMessage
+    return EngineApiPigeonUtils.deepEquals(this.city, other.city) && EngineApiPigeonUtils.deepEquals(this.region, other.region) && EngineApiPigeonUtils.deepEquals(this.country, other.country) && EngineApiPigeonUtils.deepEquals(this.count, other.count)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.city)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.region)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.country)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.count)
+    return result
+  }
+  override fun toString(): String {
+    return "PlaceMessage(city=$city, region=$region, country=$country, count=$count)"
+  }
+}
+
+/**
  * A search: every word of [text] and every filter given must hold.
  *
  * Generated class from Pigeon that represents data sent in messages.
@@ -1321,9 +1373,8 @@ data class SearchMessage (
   val media: MediaFilter,
   /** As [EngineHostApi.cameras] lists it. */
   val camera: String? = null,
-  val folderId: Long? = null,
-  val favoritesOnly: Boolean,
-  val withLocation: Boolean
+  /** As [EngineHostApi.places] lists it; its count is ignored. */
+  val place: PlaceMessage? = null
 )
  {
   companion object {
@@ -1333,10 +1384,8 @@ data class SearchMessage (
       val toDate = pigeonVar_list[2] as String?
       val media = pigeonVar_list[3] as MediaFilter
       val camera = pigeonVar_list[4] as String?
-      val folderId = pigeonVar_list[5] as Long?
-      val favoritesOnly = pigeonVar_list[6] as Boolean
-      val withLocation = pigeonVar_list[7] as Boolean
-      return SearchMessage(text, fromDate, toDate, media, camera, folderId, favoritesOnly, withLocation)
+      val place = pigeonVar_list[5] as PlaceMessage?
+      return SearchMessage(text, fromDate, toDate, media, camera, place)
     }
   }
   fun toList(): List<Any?> {
@@ -1346,9 +1395,7 @@ data class SearchMessage (
       toDate,
       media,
       camera,
-      folderId,
-      favoritesOnly,
-      withLocation,
+      place,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1359,7 +1406,7 @@ data class SearchMessage (
       return true
     }
     val other = other as SearchMessage
-    return EngineApiPigeonUtils.deepEquals(this.text, other.text) && EngineApiPigeonUtils.deepEquals(this.fromDate, other.fromDate) && EngineApiPigeonUtils.deepEquals(this.toDate, other.toDate) && EngineApiPigeonUtils.deepEquals(this.media, other.media) && EngineApiPigeonUtils.deepEquals(this.camera, other.camera) && EngineApiPigeonUtils.deepEquals(this.folderId, other.folderId) && EngineApiPigeonUtils.deepEquals(this.favoritesOnly, other.favoritesOnly) && EngineApiPigeonUtils.deepEquals(this.withLocation, other.withLocation)
+    return EngineApiPigeonUtils.deepEquals(this.text, other.text) && EngineApiPigeonUtils.deepEquals(this.fromDate, other.fromDate) && EngineApiPigeonUtils.deepEquals(this.toDate, other.toDate) && EngineApiPigeonUtils.deepEquals(this.media, other.media) && EngineApiPigeonUtils.deepEquals(this.camera, other.camera) && EngineApiPigeonUtils.deepEquals(this.place, other.place)
   }
 
   override fun hashCode(): Int {
@@ -1369,13 +1416,11 @@ data class SearchMessage (
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.toDate)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.media)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.camera)
-    result = 31 * result + EngineApiPigeonUtils.deepHash(this.folderId)
-    result = 31 * result + EngineApiPigeonUtils.deepHash(this.favoritesOnly)
-    result = 31 * result + EngineApiPigeonUtils.deepHash(this.withLocation)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.place)
     return result
   }
   override fun toString(): String {
-    return "SearchMessage(text=$text, fromDate=$fromDate, toDate=$toDate, media=$media, camera=$camera, folderId=$folderId, favoritesOnly=$favoritesOnly, withLocation=$withLocation)"
+    return "SearchMessage(text=$text, fromDate=$fromDate, toDate=$toDate, media=$media, camera=$camera, place=$place)"
   }
 }
 private open class EngineApiPigeonCodec : StandardMessageCodec() {
@@ -1508,6 +1553,11 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
       }
       154.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
+          PlaceMessage.fromList(it)
+        }
+      }
+      155.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
           SearchMessage.fromList(it)
         }
       }
@@ -1616,8 +1666,12 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
         stream.write(153)
         writeValue(stream, value.toList())
       }
-      is SearchMessage -> {
+      is PlaceMessage -> {
         stream.write(154)
+        writeValue(stream, value.toList())
+      }
+      is SearchMessage -> {
+        stream.write(155)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1669,6 +1723,8 @@ interface EngineHostApi {
   suspend fun search(query: SearchMessage): List<ItemMessage>
   /** Cameras that took visible items, for the search filter. */
   suspend fun cameras(): List<String>
+  /** Towns where visible items were taken, most photographed first (at most 200). */
+  suspend fun places(): List<PlaceMessage>
   /** Asks for the device's fingerprint, face, PIN, pattern or password. */
   suspend fun authenticate(title: String): AuthOutcome
   /** Keeps the screen out of screenshots and the recent-apps preview while set. */
@@ -2174,6 +2230,23 @@ interface EngineHostApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.cameras())
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.places$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.places())
               } catch (exception: Throwable) {
                 EngineApiPigeonUtils.wrapError(exception)
               }

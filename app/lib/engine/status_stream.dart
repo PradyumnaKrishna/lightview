@@ -8,7 +8,8 @@ import 'engine_api.g.dart';
 ///
 /// The engine sends a status only when something changes, so a page built later (a
 /// pushed page, or the app lock after a rebuild) would otherwise wait, blank, for the
-/// next change. The engine's stream is listened to once, for the app's lifetime.
+/// next change. The engine's stream is listened to at once and for the app's lifetime,
+/// so call this only after `WidgetsFlutterBinding.ensureInitialized()`.
 Stream<StatusMessage> sharedStatus(Stream<StatusMessage> engine) {
   StatusMessage? latest;
   final updates = StreamController<StatusMessage>.broadcast();
