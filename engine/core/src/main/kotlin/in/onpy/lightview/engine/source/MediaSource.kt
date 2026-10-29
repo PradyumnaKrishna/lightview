@@ -64,6 +64,9 @@ enum class SourceError(val perFile: Boolean) {
     PermissionRevoked(perFile = false),
     Unknown(perFile = false),
 
+    /** The service asked to slow down; it passes on its own. */
+    RateLimited(perFile = false),
+
     NotFound(perFile = true),
 
     Changed(perFile = true),

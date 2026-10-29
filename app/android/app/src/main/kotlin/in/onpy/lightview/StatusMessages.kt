@@ -17,12 +17,14 @@ import `in`.onpy.lightview.engine.android.ItemsChange
 import `in`.onpy.lightview.engine.android.MobileData
 import `in`.onpy.lightview.engine.android.MonthBucket
 import `in`.onpy.lightview.engine.android.OpenResult
+import `in`.onpy.lightview.engine.android.OriginalResult
 import `in`.onpy.lightview.engine.android.PlaceCount
 import `in`.onpy.lightview.engine.android.PlaceFilter
 import `in`.onpy.lightview.engine.android.PreviewEstimate
 import `in`.onpy.lightview.engine.android.PreviewScope
 import `in`.onpy.lightview.engine.android.Problem
 import `in`.onpy.lightview.engine.android.RcloneImportResult
+import `in`.onpy.lightview.engine.android.SaveResult
 import `in`.onpy.lightview.engine.android.ScanSummary
 import `in`.onpy.lightview.engine.android.SearchQuery
 import `in`.onpy.lightview.engine.android.TimelineItem
@@ -57,6 +59,7 @@ internal fun EngineStatus.toMessage() =
         previewScope = settings.previewScope.toMessage(),
         pausedUntilMillis = settings.pausedUntil?.toEpochMilli(),
         workInForeground = settings.workInForeground,
+        originalCacheBytes = settings.originalCacheBytes,
         downloadedTodayBytes = downloadedTodayBytes,
         mastersWhileChargingOnly = settings.mastersWhileChargingOnly,
         downloadsPaused = settings.downloadsPaused,
@@ -66,6 +69,22 @@ internal fun EngineStatus.toMessage() =
         choicesGeneration = choicesGeneration,
         problemFiles = problemFiles,
     )
+
+internal fun OriginalResult.toMessage() =
+    when (this) {
+        is OriginalResult.Ready -> OriginalMessage(OriginalOutcome.READY, path, width.toLong(), height.toLong(), null)
+        is OriginalResult.Unavailable -> OriginalMessage(OriginalOutcome.UNAVAILABLE, null, null, null, error.name)
+        is OriginalResult.Undecodable -> OriginalMessage(OriginalOutcome.UNDECODABLE, null, null, null, reason)
+        OriginalResult.Gone -> OriginalMessage(OriginalOutcome.GONE, null, null, null, null)
+        OriginalResult.WaitingForWifi -> OriginalMessage(OriginalOutcome.WAITING_FOR_WIFI, null, null, null, null)
+    }
+
+internal fun SaveResult.toMessage() =
+    when (this) {
+        is SaveResult.Saved -> SaveMessage(SaveOutcome.SAVED, where, null)
+        is SaveResult.Unavailable -> SaveMessage(SaveOutcome.UNAVAILABLE, null, error.name)
+        is SaveResult.Failed -> SaveMessage(SaveOutcome.FAILED, null, reason)
+    }
 
 internal fun HealthCheck.toMessage() =
     HealthCheckMessage(
@@ -80,6 +99,7 @@ internal fun HealthCheck.toMessage() =
                 EngineHealthKind.BackgroundRestricted -> HealthKind.BACKGROUND_RESTRICTED
                 EngineHealthKind.SamsungSleeping -> HealthKind.SAMSUNG_SLEEPING
                 EngineHealthKind.Storage -> HealthKind.STORAGE
+                EngineHealthKind.DriveClient -> HealthKind.DRIVE_CLIENT
             },
         ok = ok,
         detail = detail,
@@ -261,6 +281,7 @@ internal fun OpenResult.toMessage(): OpenItemMessage =
                 width = width.toLong(),
                 height = height.toLong(),
                 motionClipUri = motionClipUri,
+                originalBytes = originalBytes,
             )
         }
 

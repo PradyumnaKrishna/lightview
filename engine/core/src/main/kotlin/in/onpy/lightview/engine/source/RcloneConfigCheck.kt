@@ -68,6 +68,14 @@ object RcloneConfigCheck {
         }
     }
 
+    /**
+     * The Drive remotes in [text] with no `client_id` of their own, so they use rclone's
+     * shared Google client: its quota is shared by every rclone user, so Google throttles
+     * it hard (a minute's wait at a time), and rclone is retiring it during 2026.
+     */
+    fun sharedClientRemotes(text: String): List<String> =
+        parse(text).filter { (_, keys) -> keys["type"] == "drive" && keys["client_id"].isNullOrBlank() }.keys.toList()
+
     /** INI sections to their keys and values, as rclone writes them. */
     private fun parse(text: String): Map<String, Map<String, String>> {
         val sections = linkedMapOf<String, MutableMap<String, String>>()

@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
+import android.os.SystemClock
+import android.util.Log
 import android.util.Size
 import `in`.onpy.lightview.engine.preview.EmbeddedPreview
 import `in`.onpy.lightview.engine.preview.EncodedImage
@@ -39,7 +41,9 @@ import kotlin.math.roundToInt
  */
 internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors) : PreviewCodec {
     override fun master(file: SourceFile, kind: MediaKind): MasterResult {
+        val asked = SystemClock.elapsedRealtime()
         decodeSlot.acquire()
+        val started = SystemClock.elapsedRealtime()
         try {
             // Opened inside the try, so a failure to open never keeps the decode slot.
             val descriptor = descriptors.open(file)
@@ -64,6 +68,10 @@ internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors) :
             }
         } finally {
             decodeSlot.release()
+            // Time waiting for the slot, and holding it: for a video that includes reading
+            // the frame from the source, since the decoder reads as it decodes.
+            val now = SystemClock.elapsedRealtime()
+            Log.i(PERF_TAG, "decode $kind ${file.size}B waited=${started - asked}ms held=${now - started}ms")
         }
     }
 
@@ -195,7 +203,11 @@ internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors) :
         return ThumbHash.encode(w, h, rgba)
     }
 
-    private companion object {
+    internal companion object {
+        /** Logcat tag of timing lines, for measuring where download time goes. */
+        const val PERF_TAG = "LightViewPerf"
+
+        /** One heavy decode at a time across the process, shared with [in.onpy.lightview.engine.android.Originals]. */
         val decodeSlot = Semaphore(1)
 
         fun masterSize(size: Size): Size =

@@ -147,6 +147,7 @@ func LoadConfig(text string, saver ConfigSaver) error {
 	config.SetData(&memoryStorage{file: file, saver: saver})
 	remotesMu.Lock()
 	remotes = map[string]fs.Fs{}
+	listed = map[string]fs.Object{}
 	remotesMu.Unlock()
 	return nil
 }
@@ -154,7 +155,13 @@ func LoadConfig(text string, saver ConfigSaver) error {
 var (
 	remotesMu sync.Mutex
 	remotes   = map[string]fs.Fs{}
+	// Files as last listed, by root and path. Opening one of these needs no lookup:
+	// on Drive, NewObject costs an API call per file (a search by name in its folder),
+	// which a listing already answered, and every call counts against Drive's rate limit.
+	listed = map[string]fs.Object{}
 )
+
+func listedKey(root string, path string) string { return root + "\x00" + path }
 
 // remote returns the rclone Fs for root ("gcrypt:Photos"), made once and reused.
 func remote(root string) (fs.Fs, error) {
@@ -208,6 +215,10 @@ func List(root string, dir string) (*EntryList, error) {
 		if _, ok := item.(fs.Directory); ok {
 			entry.IsDir = true
 			entry.Size = -1
+		} else if object, ok := item.(fs.Object); ok {
+			remotesMu.Lock()
+			listed[listedKey(root, item.Remote())] = object
+			remotesMu.Unlock()
 		}
 		list.entries = append(list.entries, entry)
 	}
@@ -224,13 +235,20 @@ type File struct {
 	pos    int64
 }
 
-// Open opens path (relative to root) for reading.
+// Open opens path (relative to root) for reading. A file listed since the config was
+// loaded opens with no request; reading it then fails as notFound if it has gone.
 func Open(root string, path string) (*File, error) {
+	remotesMu.Lock()
+	object, ok := listed[listedKey(root, path)]
+	remotesMu.Unlock()
+	if ok {
+		return &File{object: object}, nil
+	}
 	f, err := remote(root)
 	if err != nil {
 		return nil, classified(err)
 	}
-	object, err := f.NewObject(context.Background(), path)
+	object, err = f.NewObject(context.Background(), path)
 	if err != nil {
 		return nil, classified(err)
 	}
@@ -283,7 +301,7 @@ func (f *File) Close() error {
 }
 
 // classified prefixes err with its kind, which the engine maps to a source error:
-// "notFound:", "auth:", "offline:" or "other:".
+// "notFound:", "rateLimited:", "auth:", "offline:" or "other:".
 func classified(err error) error {
 	if err == nil {
 		return nil
@@ -294,6 +312,11 @@ func classified(err error) error {
 	switch {
 	case errors.Is(err, fs.ErrorObjectNotFound), errors.Is(err, fs.ErrorDirNotFound):
 		kind = "notFound"
+	// Drive answers 403 to rate limits too; rclone retries them, and one that still
+	// fails means slowing down, not signing in again.
+	case strings.Contains(message, "rateLimitExceeded"), strings.Contains(message, "userRateLimitExceeded"),
+		strings.Contains(message, "429"):
+		kind = "rateLimited"
 	// Expired or revoked Google sign-in, refused credentials.
 	case strings.Contains(message, "invalid_grant"), strings.Contains(message, "401"), strings.Contains(message, "403"):
 		kind = "auth"

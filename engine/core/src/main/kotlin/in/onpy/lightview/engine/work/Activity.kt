@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.work
 
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -15,8 +16,14 @@ import java.util.concurrent.atomic.AtomicLong
  * [Work.finish] it with its outcome. Safe to use from any thread.
  *
  * @param keepRecent finished items kept for "recently".
+ * @param log receives one line per finished item, its stage, outcome, bytes and the
+ *   time to each phase it [Work.mark]ed, for measuring where time goes. No file names.
  */
-class Activity(private val clock: Clock = Clock.systemUTC(), private val keepRecent: Int = 30) {
+class Activity(
+    private val clock: Clock = Clock.systemUTC(),
+    private val keepRecent: Int = 30,
+    private val log: (String) -> Unit = {},
+) {
     enum class Stage { Listing, Details, Preview, Opening }
 
     enum class Outcome { Done, Failed, Stopped }
@@ -44,6 +51,14 @@ class Activity(private val clock: Clock = Clock.systemUTC(), private val keepRec
 
         val bytesRead: Long get() = read.get()
 
+        private val marks = mutableListOf<String>()
+
+        /** Records that [phase] ended now, as milliseconds since the start, for the log. */
+        fun mark(phase: String) {
+            val elapsed = Duration.between(startedAt, clock.instant()).toMillis()
+            synchronized(marks) { marks += "$phase=${elapsed}ms" }
+        }
+
         /** Counts [bytes] read from the source for this work. */
         fun read(bytes: Int) {
             if (bytes > 0) read.addAndGet(bytes.toLong())
@@ -52,6 +67,8 @@ class Activity(private val clock: Clock = Clock.systemUTC(), private val keepRec
         /** Ends this work; [detail] says why it failed or stopped. */
         fun finish(outcome: Outcome, detail: String? = null) {
             if (inFlight.remove(this) == null) return
+            val elapsed = Duration.between(startedAt, clock.instant()).toMillis()
+            log("$stage $outcome ${bytesRead}B ${elapsed}ms ${synchronized(marks) { marks.joinToString(" ") }}")
             synchronized(recent) {
                 recent.addFirst(Finished(this, outcome, detail, clock.instant()))
                 while (recent.size > keepRecent) recent.removeLast()

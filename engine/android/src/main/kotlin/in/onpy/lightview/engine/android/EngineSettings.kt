@@ -35,6 +35,8 @@ import java.time.ZoneOffset
  * @property workInForeground when the app is exempt from battery optimisation, background
  *   passes run as a foreground service with their notification: longer than a job's
  *   ten minutes, and not stopped by OEM battery managers.
+ * @property originalCacheBytes space for originals viewed or zoomed into; 0 keeps only
+ *   the one being viewed.
  * @property appLock the app asks for the device credential when it opens and after
  *   it has been in the background for a while. Off by default.
  */
@@ -46,6 +48,7 @@ data class EngineSettings(
     val downloadsPaused: Boolean = false,
     val pausedUntil: Instant? = null,
     val workInForeground: Boolean = true,
+    val originalCacheBytes: Long = 1_000_000_000,
     val appLock: Boolean = false,
 ) {
     init {
@@ -108,6 +111,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             prefs.remove(PREVIEWS_PAUSED)
             updated.pausedUntil?.let { prefs[PAUSED_UNTIL] = it.toEpochMilli() } ?: prefs.remove(PAUSED_UNTIL)
             prefs[WORK_IN_FOREGROUND] = updated.workInForeground
+            prefs[ORIGINAL_CACHE] = updated.originalCacheBytes
             prefs[APP_LOCK] = updated.appLock
         }
         return updated
@@ -131,6 +135,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             downloadsPaused = paused,
             pausedUntil = prefs[PAUSED_UNTIL]?.takeIf { paused }?.let(Instant::ofEpochMilli),
             workInForeground = prefs[WORK_IN_FOREGROUND] ?: defaults.workInForeground,
+            originalCacheBytes = prefs[ORIGINAL_CACHE] ?: defaults.originalCacheBytes,
             appLock = prefs[APP_LOCK] ?: defaults.appLock,
         )
     }
@@ -142,6 +147,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         val PREVIEW_SCOPE = stringPreferencesKey("preview_scope")
         val PAUSED_UNTIL = longPreferencesKey("paused_until")
         val WORK_IN_FOREGROUND = booleanPreferencesKey("work_in_foreground")
+        val ORIGINAL_CACHE = longPreferencesKey("original_cache_bytes")
         val MASTERS_WHILE_CHARGING_ONLY = booleanPreferencesKey("masters_while_charging_only")
         val DOWNLOADS_PAUSED = booleanPreferencesKey("downloads_paused")
         val PREVIEWS_PAUSED = booleanPreferencesKey("previews_paused")

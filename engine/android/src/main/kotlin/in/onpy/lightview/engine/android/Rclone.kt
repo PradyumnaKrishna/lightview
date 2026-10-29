@@ -34,6 +34,9 @@ internal class Rclone(private val store: RcloneConfigStore) {
             true
         }
 
+    /** Drive remotes of the imported config using rclone's shared Google client; empty without a config. */
+    fun sharedClientRemotes(): List<String> = store.load()?.let(RcloneConfigCheck::sharedClientRemotes).orEmpty()
+
     /** The usable remotes of the kept config, or none. */
     fun remotes(): List<String> =
         (store.load()?.let(RcloneConfigCheck::check) as? RcloneConfigCheck.Result.Valid)?.remotes.orEmpty()

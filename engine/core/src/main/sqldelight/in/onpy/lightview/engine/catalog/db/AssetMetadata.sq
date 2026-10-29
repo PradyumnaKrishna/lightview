@@ -61,6 +61,14 @@ JOIN work_target t
 LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
 GROUP BY ac.source_id;
 
+liveVideoFor:
+SELECT v.id FROM asset_metadata sm
+JOIN asset_metadata vm ON vm.live_photo_id = sm.live_photo_id
+JOIN asset v ON v.id = vm.asset_id
+JOIN source_object so ON so.id = v.source_object_id
+WHERE sm.asset_id = :stillId AND sm.live_photo_id IS NOT NULL AND v.kind = 'video' AND so.missing_since IS NULL
+LIMIT 1;
+
 upsertMetadata:
 INSERT OR REPLACE INTO asset_metadata VALUES ?;
 

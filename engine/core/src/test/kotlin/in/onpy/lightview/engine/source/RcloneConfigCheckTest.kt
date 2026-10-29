@@ -40,6 +40,23 @@ class RcloneConfigCheckTest {
     }
 
     @Test
+    fun `a Drive remote without its own client ID is reported as using the shared one`() {
+        val text =
+            """
+            [mine]
+            type = drive
+            scope = drive.readonly
+            client_id = 123.apps.googleusercontent.com
+
+            [shared]
+            type = drive
+            scope = drive.readonly
+            """.trimIndent()
+
+        assertEquals(listOf("shared"), RcloneConfigCheck.sharedClientRemotes(text))
+    }
+
+    @Test
     fun `a password-protected config is refused with what to do instead`() {
         val result =
             RcloneConfigCheck.check("# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:\nabc")

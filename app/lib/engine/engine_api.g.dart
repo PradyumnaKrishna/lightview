@@ -202,6 +202,10 @@ enum ImportOutcome {
 
 enum MediaFilter { any, photos, videos }
 
+enum OriginalOutcome { ready, unavailable, undecodable, gone, waitingForWifi }
+
+enum SaveOutcome { saved, unavailable, failed }
+
 /// The kind of work one [WorkItemMessage] is.
 enum WorkStage {
   /// Listing a folder of the library.
@@ -263,6 +267,9 @@ enum HealthKind {
   /// Samsung puts unused apps to sleep; the app cannot tell, so the user checks.
   samsungSleeping,
   storage,
+
+  /// A Drive remote uses rclone's shared Google client, which Google throttles hard.
+  driveClient,
 }
 
 /// System settings the Reliability page links to.
@@ -375,6 +382,7 @@ class OpenItemMessage {
     this.videoUri,
     this.posterPath,
     this.reason,
+    this.originalBytes,
   });
 
   OpenOutcome outcome;
@@ -393,8 +401,11 @@ class OpenItemMessage {
 
   String? reason;
 
+  /// Bytes viewing the photo's original downloads (for a motion photo, its still only).
+  int? originalBytes;
+
   List<Object?> _toList() {
-    return <Object?>[outcome, masterPath, width, height, motionClipUri, videoUri, posterPath, reason];
+    return <Object?>[outcome, masterPath, width, height, motionClipUri, videoUri, posterPath, reason, originalBytes];
   }
 
   Object encode() {
@@ -412,6 +423,7 @@ class OpenItemMessage {
       videoUri: result[5] as String?,
       posterPath: result[6] as String?,
       reason: result[7] as String?,
+      originalBytes: result[8] as int?,
     );
   }
 
@@ -431,6 +443,66 @@ class OpenItemMessage {
         _deepEquals(motionClipUri, other.motionClipUri) &&
         _deepEquals(videoUri, other.videoUri) &&
         _deepEquals(posterPath, other.posterPath) &&
+        _deepEquals(reason, other.reason) &&
+        _deepEquals(originalBytes, other.originalBytes);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'OpenItemMessage(outcome: $outcome, masterPath: $masterPath, width: $width, height: $height, motionClipUri: $motionClipUri, videoUri: $videoUri, posterPath: $posterPath, reason: $reason, originalBytes: $originalBytes)';
+  }
+}
+
+/// A photo's original, decoded to at most 4096 px for zooming past the master.
+class OriginalMessage {
+  OriginalMessage({required this.outcome, this.path, this.width, this.height, this.reason});
+
+  OriginalOutcome outcome;
+
+  String? path;
+
+  int? width;
+
+  int? height;
+
+  String? reason;
+
+  List<Object?> _toList() {
+    return <Object?>[outcome, path, width, height, reason];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static OriginalMessage decode(Object result) {
+    result as List<Object?>;
+    return OriginalMessage(
+      outcome: result[0]! as OriginalOutcome,
+      path: result[1] as String?,
+      width: result[2] as int?,
+      height: result[3] as int?,
+      reason: result[4] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! OriginalMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(outcome, other.outcome) &&
+        _deepEquals(path, other.path) &&
+        _deepEquals(width, other.width) &&
+        _deepEquals(height, other.height) &&
         _deepEquals(reason, other.reason);
   }
 
@@ -440,7 +512,52 @@ class OpenItemMessage {
 
   @override
   String toString() {
-    return 'OpenItemMessage(outcome: $outcome, masterPath: $masterPath, width: $width, height: $height, motionClipUri: $motionClipUri, videoUri: $videoUri, posterPath: $posterPath, reason: $reason)';
+    return 'OriginalMessage(outcome: $outcome, path: $path, width: $width, height: $height, reason: $reason)';
+  }
+}
+
+class SaveMessage {
+  SaveMessage({required this.outcome, this.where, this.reason});
+
+  SaveOutcome outcome;
+
+  /// Where the file went, e.g. `Downloads/Light View/IMG_1.jpg`.
+  String? where;
+
+  String? reason;
+
+  List<Object?> _toList() {
+    return <Object?>[outcome, where, reason];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static SaveMessage decode(Object result) {
+    result as List<Object?>;
+    return SaveMessage(outcome: result[0]! as SaveOutcome, where: result[1] as String?, reason: result[2] as String?);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SaveMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(outcome, other.outcome) && _deepEquals(where, other.where) && _deepEquals(reason, other.reason);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SaveMessage(outcome: $outcome, where: $where, reason: $reason)';
   }
 }
 
@@ -683,6 +800,7 @@ class StatusMessage {
     required this.previewScope,
     this.pausedUntilMillis,
     required this.workInForeground,
+    required this.originalCacheBytes,
     required this.downloadedTodayBytes,
     required this.mastersWhileChargingOnly,
     required this.downloadsPaused,
@@ -711,6 +829,9 @@ class StatusMessage {
   /// Background passes may run as a foreground service, with a notification, when the
   /// app is exempt from battery optimisation.
   bool workInForeground;
+
+  /// Space for originals viewed; 0 keeps only the one being viewed.
+  int originalCacheBytes;
 
   int downloadedTodayBytes;
 
@@ -745,6 +866,7 @@ class StatusMessage {
       previewScope,
       pausedUntilMillis,
       workInForeground,
+      originalCacheBytes,
       downloadedTodayBytes,
       mastersWhileChargingOnly,
       downloadsPaused,
@@ -771,14 +893,15 @@ class StatusMessage {
       previewScope: result[5]! as PreviewScopeChoice,
       pausedUntilMillis: result[6] as int?,
       workInForeground: result[7]! as bool,
-      downloadedTodayBytes: result[8]! as int,
-      mastersWhileChargingOnly: result[9]! as bool,
-      downloadsPaused: result[10]! as bool,
-      downloadingPreviews: result[11]! as bool,
-      keptMasterBytes: result[12]! as int,
-      appLock: result[13]! as bool,
-      choicesGeneration: result[14]! as int,
-      problemFiles: result[15]! as int,
+      originalCacheBytes: result[8]! as int,
+      downloadedTodayBytes: result[9]! as int,
+      mastersWhileChargingOnly: result[10]! as bool,
+      downloadsPaused: result[11]! as bool,
+      downloadingPreviews: result[12]! as bool,
+      keptMasterBytes: result[13]! as int,
+      appLock: result[14]! as bool,
+      choicesGeneration: result[15]! as int,
+      problemFiles: result[16]! as int,
     );
   }
 
@@ -799,6 +922,7 @@ class StatusMessage {
         _deepEquals(previewScope, other.previewScope) &&
         _deepEquals(pausedUntilMillis, other.pausedUntilMillis) &&
         _deepEquals(workInForeground, other.workInForeground) &&
+        _deepEquals(originalCacheBytes, other.originalCacheBytes) &&
         _deepEquals(downloadedTodayBytes, other.downloadedTodayBytes) &&
         _deepEquals(mastersWhileChargingOnly, other.mastersWhileChargingOnly) &&
         _deepEquals(downloadsPaused, other.downloadsPaused) &&
@@ -815,7 +939,7 @@ class StatusMessage {
 
   @override
   String toString() {
-    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, mobileData: $mobileData, previewScope: $previewScope, pausedUntilMillis: $pausedUntilMillis, workInForeground: $workInForeground, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, downloadsPaused: $downloadsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes, appLock: $appLock, choicesGeneration: $choicesGeneration, problemFiles: $problemFiles)';
+    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, mobileData: $mobileData, previewScope: $previewScope, pausedUntilMillis: $pausedUntilMillis, workInForeground: $workInForeground, originalCacheBytes: $originalCacheBytes, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, downloadsPaused: $downloadsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes, appLock: $appLock, choicesGeneration: $choicesGeneration, problemFiles: $problemFiles)';
   }
 }
 
@@ -2263,104 +2387,116 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is MediaFilter) {
       buffer.putUint8(141);
       writeValue(buffer, value.index);
-    } else if (value is WorkStage) {
+    } else if (value is OriginalOutcome) {
       buffer.putUint8(142);
       writeValue(buffer, value.index);
-    } else if (value is WorkOutcome) {
+    } else if (value is SaveOutcome) {
       buffer.putUint8(143);
       writeValue(buffer, value.index);
-    } else if (value is MobileDataChoice) {
+    } else if (value is WorkStage) {
       buffer.putUint8(144);
       writeValue(buffer, value.index);
-    } else if (value is PreviewScopeChoice) {
+    } else if (value is WorkOutcome) {
       buffer.putUint8(145);
       writeValue(buffer, value.index);
-    } else if (value is HealthKind) {
+    } else if (value is MobileDataChoice) {
       buffer.putUint8(146);
       writeValue(buffer, value.index);
-    } else if (value is SystemSettingsPage) {
+    } else if (value is PreviewScopeChoice) {
       buffer.putUint8(147);
       writeValue(buffer, value.index);
-    } else if (value is ProblemKind) {
+    } else if (value is HealthKind) {
       buffer.putUint8(148);
       writeValue(buffer, value.index);
-    } else if (value is ProblemStage) {
+    } else if (value is SystemSettingsPage) {
       buffer.putUint8(149);
       writeValue(buffer, value.index);
-    } else if (value is ProblemCause) {
+    } else if (value is ProblemKind) {
       buffer.putUint8(150);
       writeValue(buffer, value.index);
-    } else if (value is RcloneImportMessage) {
+    } else if (value is ProblemStage) {
       buffer.putUint8(151);
-      writeValue(buffer, value.encode());
-    } else if (value is OpenItemMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is ProblemCause) {
       buffer.putUint8(152);
-      writeValue(buffer, value.encode());
-    } else if (value is ScanMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is RcloneImportMessage) {
       buffer.putUint8(153);
       writeValue(buffer, value.encode());
-    } else if (value is FolderMessage) {
+    } else if (value is OpenItemMessage) {
       buffer.putUint8(154);
       writeValue(buffer, value.encode());
-    } else if (value is StatusMessage) {
+    } else if (value is OriginalMessage) {
       buffer.putUint8(155);
       writeValue(buffer, value.encode());
-    } else if (value is WorkItemMessage) {
+    } else if (value is SaveMessage) {
       buffer.putUint8(156);
       writeValue(buffer, value.encode());
-    } else if (value is ActivityMessage) {
+    } else if (value is ScanMessage) {
       buffer.putUint8(157);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewEstimateMessage) {
+    } else if (value is FolderMessage) {
       buffer.putUint8(158);
       writeValue(buffer, value.encode());
-    } else if (value is HealthCheckMessage) {
+    } else if (value is StatusMessage) {
       buffer.putUint8(159);
       writeValue(buffer, value.encode());
-    } else if (value is RunMessage) {
+    } else if (value is WorkItemMessage) {
       buffer.putUint8(160);
       writeValue(buffer, value.encode());
-    } else if (value is ReliabilityMessage) {
+    } else if (value is ActivityMessage) {
       buffer.putUint8(161);
       writeValue(buffer, value.encode());
-    } else if (value is ProblemMessage) {
+    } else if (value is PreviewEstimateMessage) {
       buffer.putUint8(162);
       writeValue(buffer, value.encode());
-    } else if (value is MonthMessage) {
+    } else if (value is HealthCheckMessage) {
       buffer.putUint8(163);
       writeValue(buffer, value.encode());
-    } else if (value is FolderEntryMessage) {
+    } else if (value is RunMessage) {
       buffer.putUint8(164);
       writeValue(buffer, value.encode());
-    } else if (value is ItemMessage) {
+    } else if (value is ReliabilityMessage) {
       buffer.putUint8(165);
       writeValue(buffer, value.encode());
-    } else if (value is ItemDetailsMessage) {
+    } else if (value is ProblemMessage) {
       buffer.putUint8(166);
       writeValue(buffer, value.encode());
-    } else if (value is ItemsChangeMessage) {
+    } else if (value is MonthMessage) {
       buffer.putUint8(167);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumMessage) {
+    } else if (value is FolderEntryMessage) {
       buffer.putUint8(168);
       writeValue(buffer, value.encode());
-    } else if (value is CreateAlbumMessage) {
+    } else if (value is ItemMessage) {
       buffer.putUint8(169);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumItemsMessage) {
+    } else if (value is ItemDetailsMessage) {
       buffer.putUint8(170);
       writeValue(buffer, value.encode());
-    } else if (value is ExportMessage) {
+    } else if (value is ItemsChangeMessage) {
       buffer.putUint8(171);
       writeValue(buffer, value.encode());
-    } else if (value is ImportMessage) {
+    } else if (value is AlbumMessage) {
       buffer.putUint8(172);
       writeValue(buffer, value.encode());
-    } else if (value is PlaceMessage) {
+    } else if (value is CreateAlbumMessage) {
       buffer.putUint8(173);
       writeValue(buffer, value.encode());
-    } else if (value is SearchMessage) {
+    } else if (value is AlbumItemsMessage) {
       buffer.putUint8(174);
+      writeValue(buffer, value.encode());
+    } else if (value is ExportMessage) {
+      buffer.putUint8(175);
+      writeValue(buffer, value.encode());
+    } else if (value is ImportMessage) {
+      buffer.putUint8(176);
+      writeValue(buffer, value.encode());
+    } else if (value is PlaceMessage) {
+      buffer.putUint8(177);
+      writeValue(buffer, value.encode());
+    } else if (value is SearchMessage) {
+      buffer.putUint8(178);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -2411,78 +2547,88 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : MediaFilter.values[value];
       case 142:
         final value = readValue(buffer) as int?;
-        return value == null ? null : WorkStage.values[value];
+        return value == null ? null : OriginalOutcome.values[value];
       case 143:
         final value = readValue(buffer) as int?;
-        return value == null ? null : WorkOutcome.values[value];
+        return value == null ? null : SaveOutcome.values[value];
       case 144:
         final value = readValue(buffer) as int?;
-        return value == null ? null : MobileDataChoice.values[value];
+        return value == null ? null : WorkStage.values[value];
       case 145:
         final value = readValue(buffer) as int?;
-        return value == null ? null : PreviewScopeChoice.values[value];
+        return value == null ? null : WorkOutcome.values[value];
       case 146:
         final value = readValue(buffer) as int?;
-        return value == null ? null : HealthKind.values[value];
+        return value == null ? null : MobileDataChoice.values[value];
       case 147:
         final value = readValue(buffer) as int?;
-        return value == null ? null : SystemSettingsPage.values[value];
+        return value == null ? null : PreviewScopeChoice.values[value];
       case 148:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ProblemKind.values[value];
+        return value == null ? null : HealthKind.values[value];
       case 149:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ProblemStage.values[value];
+        return value == null ? null : SystemSettingsPage.values[value];
       case 150:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ProblemCause.values[value];
+        return value == null ? null : ProblemKind.values[value];
       case 151:
-        return RcloneImportMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ProblemStage.values[value];
       case 152:
-        return OpenItemMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ProblemCause.values[value];
       case 153:
-        return ScanMessage.decode(readValue(buffer)!);
+        return RcloneImportMessage.decode(readValue(buffer)!);
       case 154:
-        return FolderMessage.decode(readValue(buffer)!);
+        return OpenItemMessage.decode(readValue(buffer)!);
       case 155:
-        return StatusMessage.decode(readValue(buffer)!);
+        return OriginalMessage.decode(readValue(buffer)!);
       case 156:
-        return WorkItemMessage.decode(readValue(buffer)!);
+        return SaveMessage.decode(readValue(buffer)!);
       case 157:
-        return ActivityMessage.decode(readValue(buffer)!);
+        return ScanMessage.decode(readValue(buffer)!);
       case 158:
-        return PreviewEstimateMessage.decode(readValue(buffer)!);
+        return FolderMessage.decode(readValue(buffer)!);
       case 159:
-        return HealthCheckMessage.decode(readValue(buffer)!);
+        return StatusMessage.decode(readValue(buffer)!);
       case 160:
-        return RunMessage.decode(readValue(buffer)!);
+        return WorkItemMessage.decode(readValue(buffer)!);
       case 161:
-        return ReliabilityMessage.decode(readValue(buffer)!);
+        return ActivityMessage.decode(readValue(buffer)!);
       case 162:
-        return ProblemMessage.decode(readValue(buffer)!);
+        return PreviewEstimateMessage.decode(readValue(buffer)!);
       case 163:
-        return MonthMessage.decode(readValue(buffer)!);
+        return HealthCheckMessage.decode(readValue(buffer)!);
       case 164:
-        return FolderEntryMessage.decode(readValue(buffer)!);
+        return RunMessage.decode(readValue(buffer)!);
       case 165:
-        return ItemMessage.decode(readValue(buffer)!);
+        return ReliabilityMessage.decode(readValue(buffer)!);
       case 166:
-        return ItemDetailsMessage.decode(readValue(buffer)!);
+        return ProblemMessage.decode(readValue(buffer)!);
       case 167:
-        return ItemsChangeMessage.decode(readValue(buffer)!);
+        return MonthMessage.decode(readValue(buffer)!);
       case 168:
-        return AlbumMessage.decode(readValue(buffer)!);
+        return FolderEntryMessage.decode(readValue(buffer)!);
       case 169:
-        return CreateAlbumMessage.decode(readValue(buffer)!);
+        return ItemMessage.decode(readValue(buffer)!);
       case 170:
-        return AlbumItemsMessage.decode(readValue(buffer)!);
+        return ItemDetailsMessage.decode(readValue(buffer)!);
       case 171:
-        return ExportMessage.decode(readValue(buffer)!);
+        return ItemsChangeMessage.decode(readValue(buffer)!);
       case 172:
-        return ImportMessage.decode(readValue(buffer)!);
+        return AlbumMessage.decode(readValue(buffer)!);
       case 173:
-        return PlaceMessage.decode(readValue(buffer)!);
+        return CreateAlbumMessage.decode(readValue(buffer)!);
       case 174:
+        return AlbumItemsMessage.decode(readValue(buffer)!);
+      case 175:
+        return ExportMessage.decode(readValue(buffer)!);
+      case 176:
+        return ImportMessage.decode(readValue(buffer)!);
+      case 177:
+        return PlaceMessage.decode(readValue(buffer)!);
+      case 178:
         return SearchMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -2542,6 +2688,60 @@ class EngineHostApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as RemoveFolderOutcome;
+  }
+
+  /// The photo's original for zooming: downloaded once (counted, never limited), then cached.
+  Future<OriginalMessage> viewOriginal(String id) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.viewOriginal$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as OriginalMessage;
+  }
+
+  /// Saves the whole original to the phone's Downloads/Light View.
+  Future<SaveMessage> saveOriginal(String id) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.saveOriginal$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as SaveMessage;
+  }
+
+  Future<void> setOriginalCacheBytes(int bytes) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.setOriginalCacheBytes$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[bytes]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
   /// Indexes until done, as a user-initiated job on Android 14+.

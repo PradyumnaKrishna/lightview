@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
@@ -22,7 +23,9 @@ import '../formatting.dart';
 /// Photos show their master preview (about 1440 px). Only the page the user settles
 /// on is opened: opening one without a master downloads it once, counted but never
 /// blocked by the daily budget, so pages swiped past are never fetched. Zoom stops a
-/// little past the master's own resolution; full-resolution zoom is not built yet.
+/// little past the master's own resolution; **View original** (in the top bar, or
+/// offered at full zoom) downloads the original and zooms on up to 4096 px. Motion
+/// photos and Live Photos play from the motion icon in the top bar.
 class ViewerPage extends StatefulWidget {
   const ViewerPage({
     super.key,
@@ -42,6 +45,16 @@ class ViewerPage extends StatefulWidget {
   @override
   State<ViewerPage> createState() => _ViewerPageState();
 }
+
+/// What the top bar asks of the page showing [itemId].
+class _Command {
+  const _Command(this.itemId, this.kind);
+
+  final String itemId;
+  final _CommandKind kind;
+}
+
+enum _CommandKind { playMotion, viewOriginal }
 
 /// What a vertical drag on the viewer turned out to be, decided by its first movement.
 enum _DragIntent { undecided, dismiss, details }
@@ -64,6 +77,9 @@ class _ViewerPageState extends State<ViewerPage> {
   /// A downward drag past this closes the viewer; an upward one shows details.
   static const _dragThreshold = 75.0;
 
+  /// Top-bar actions for the page they concern; each page listens for its own.
+  final _commands = ValueNotifier<_Command?>(null);
+
   @override
   void initState() {
     super.initState();
@@ -74,6 +90,7 @@ class _ViewerPageState extends State<ViewerPage> {
   void dispose() {
     widget.items.removeListener(_onItems);
     _pages.dispose();
+    _commands.dispose();
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     super.dispose();
   }
@@ -128,9 +145,39 @@ class _ViewerPageState extends State<ViewerPage> {
     );
   }
 
+  Future<void> _save(ItemMessage item) async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(const SnackBar(content: Text('Saving the original…')));
+    final result = await widget.api.saveOriginal(item.id);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(switch (result.outcome) {
+            SaveOutcome.saved => 'Saved to ${result.where}',
+            SaveOutcome.unavailable => 'The original cannot be read right now (${result.reason}).',
+            SaveOutcome.failed => 'Could not save: ${result.reason}',
+          }),
+        ),
+      );
+  }
+
   List<Widget> _actions(ItemMessage? item) {
     final scope = widget.scope;
+    final moves = item != null && !item.isVideo && (item.isMotionPhoto || item.isLivePhoto);
     return [
+      if (moves)
+        IconButton(
+          tooltip: 'Play motion',
+          icon: Icon(item.isLivePhoto ? Icons.motion_photos_auto_outlined : Icons.motion_photos_on_outlined),
+          onPressed: () => _commands.value = _Command(item.id, _CommandKind.playMotion),
+        ),
+      if (item != null && !item.isVideo)
+        IconButton(
+          tooltip: 'View original',
+          icon: const Icon(Icons.hd_outlined),
+          onPressed: () => _commands.value = _Command(item.id, _CommandKind.viewOriginal),
+        ),
       if (item != null && scope is! HiddenScope)
         IconButton(
           tooltip: item.isFavorite ? 'Unfavorite' : 'Favorite',
@@ -144,6 +191,9 @@ class _ViewerPageState extends State<ViewerPage> {
           onSelected: (action) => action(),
           itemBuilder: (context) => [
             if (scope is! HiddenScope) PopupMenuItem(value: () => _addToAlbum(item), child: const Text('Add to album')),
+            // Hidden items stay out of Downloads, which every app with storage access can read.
+            if (scope is! HiddenScope)
+              PopupMenuItem(value: () => _save(item), child: const Text('Save original to phone')),
             if (scope is ArchiveScope)
               PopupMenuItem(
                 value: () => _markAndClose(item, MarkKind.archived, false, 'Back in the timeline'),
@@ -249,6 +299,7 @@ class _ViewerPageState extends State<ViewerPage> {
                         api: widget.api,
                         item: item,
                         active: index == _settled,
+                        commands: _commands,
                         onZoomChanged: (zoomed) {
                           if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
                         },
@@ -290,11 +341,15 @@ class _ViewerItem extends StatefulWidget {
     required this.api,
     required this.item,
     required this.active,
+    required this.commands,
     required this.onZoomChanged,
   });
 
   final EngineHostApi api;
   final ItemMessage item;
+
+  /// Top-bar actions; the page acts on those for its item.
+  final ValueListenable<_Command?> commands;
 
   /// Whether this is the page the viewer rests on. A page is opened the first time
   /// it becomes active and stays open after.
@@ -310,7 +365,13 @@ sealed class _Opened {
   const _Opened();
 
   factory _Opened.from(OpenItemMessage message) => switch (message.outcome) {
-    OpenOutcome.photo => _Photo(message.masterPath!, message.width!, message.height!, message.motionClipUri),
+    OpenOutcome.photo => _Photo(
+      message.masterPath!,
+      message.width!,
+      message.height!,
+      message.motionClipUri,
+      message.originalBytes,
+    ),
     OpenOutcome.video => _Video(message.videoUri!, message.posterPath),
     OpenOutcome.undecodable => _Failed('This phone cannot display this file.\n${message.reason ?? ''}'),
     OpenOutcome.unavailable => _Failed(
@@ -326,12 +387,13 @@ sealed class _Opened {
 }
 
 class _Photo extends _Opened {
-  const _Photo(this.masterPath, this.width, this.height, this.motionClipUri);
+  const _Photo(this.masterPath, this.width, this.height, this.motionClipUri, this.originalBytes);
 
   final String masterPath;
   final int width;
   final int height;
   final String? motionClipUri;
+  final int? originalBytes;
 }
 
 class _Video extends _Opened {
@@ -355,16 +417,51 @@ class _ViewerItemState extends State<_ViewerItem> {
   Future<_Opened>? _opened;
   bool _playingMotion = false;
 
+  /// Null until the user asks for the original.
+  Future<OriginalMessage>? _original;
+
+  /// The master is zoomed as far as it goes, so the original is offered.
+  bool _atMasterLimit = false;
+
   @override
   void initState() {
     super.initState();
     if (widget.active) _opened = _open();
+    widget.commands.addListener(_onCommand);
   }
 
   @override
   void didUpdateWidget(_ViewerItem oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.active && _opened == null) _opened = _open();
+    if (oldWidget.commands != widget.commands) {
+      oldWidget.commands.removeListener(_onCommand);
+      widget.commands.addListener(_onCommand);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.commands.removeListener(_onCommand);
+    super.dispose();
+  }
+
+  void _onCommand() {
+    final command = widget.commands.value;
+    if (command == null || command.itemId != widget.item.id) return;
+    switch (command.kind) {
+      case _CommandKind.playMotion:
+        setState(() => _playingMotion = true);
+      case _CommandKind.viewOriginal:
+        _viewOriginal();
+    }
+  }
+
+  void _viewOriginal() {
+    if (_original != null) return;
+    setState(() {
+      _original = widget.api.viewOriginal(widget.item.id);
+    });
   }
 
   Future<_Opened> _open() async => _Opened.from(await widget.api.openItem(widget.item.id));
@@ -390,41 +487,90 @@ class _ViewerItemState extends State<_ViewerItem> {
               _Placeholder(item: widget.item),
               if (snapshot.hasError)
                 _Notice('Could not open this item: ${snapshot.error}', onRetry: _retry)
+              // A photo without a master downloads now; a kept one opens before this shows.
               else if (_opened != null)
-                const Center(child: CircularProgressIndicator()),
-            ],
-          );
-        }
-        return switch (opened) {
-          _Photo(:final motionClipUri) => Stack(
-            fit: StackFit.expand,
-            children: [
-              _ZoomablePhoto(
-                path: opened.masterPath,
-                width: opened.width,
-                height: opened.height,
-                onZoomChanged: widget.onZoomChanged,
-              ),
-              if (_playingMotion && motionClipUri != null)
-                _VideoView(
-                  uri: motionClipUri,
-                  autoplay: true,
-                  onFinished: () => setState(() => _playingMotion = false),
-                ),
-              if (motionClipUri != null && !_playingMotion)
                 Positioned(
                   bottom: 32,
                   left: 0,
                   right: 0,
                   child: Center(
-                    child: FilledButton.tonalIcon(
-                      onPressed: () => setState(() => _playingMotion = true),
-                      icon: const Icon(Icons.motion_photos_on_outlined),
-                      label: const Text('Play motion'),
+                    child: _DownloadProgress(
+                      api: widget.api,
+                      itemId: widget.item.id,
+                      label: 'Downloading',
+                      waiting: 'Opening…',
                     ),
                   ),
                 ),
             ],
+          );
+        }
+        return switch (opened) {
+          _Photo(:final motionClipUri) => FutureBuilder<OriginalMessage>(
+            future: _original,
+            builder: (context, original) => Stack(
+              fit: StackFit.expand,
+              children: [
+                // One widget for the master and then the original, so the zoom and position
+                // carry over: both fit the same box, so the same transform frames the same part.
+                switch (original.data) {
+                  OriginalMessage(outcome: OriginalOutcome.ready, :final path?, :final width?, :final height?) =>
+                    _ZoomablePhoto(path: path, width: width, height: height, onZoomChanged: widget.onZoomChanged),
+                  _ => _ZoomablePhoto(
+                    path: opened.masterPath,
+                    width: opened.width,
+                    height: opened.height,
+                    onZoomChanged: widget.onZoomChanged,
+                    onAtLimit: (atLimit) {
+                      if (atLimit != _atMasterLimit) setState(() => _atMasterLimit = atLimit);
+                    },
+                  ),
+                },
+                if (_playingMotion && motionClipUri != null)
+                  _VideoView(
+                    uri: motionClipUri,
+                    autoplay: true,
+                    onFinished: () => setState(() => _playingMotion = false),
+                  ),
+                if (_original != null && original.connectionState != ConnectionState.done)
+                  Positioned(
+                    bottom: 32,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: _DownloadProgress(
+                        api: widget.api,
+                        itemId: widget.item.id,
+                        label: 'Downloading original',
+                        waiting: 'Preparing the original…',
+                      ),
+                    ),
+                  )
+                else if (original.data case OriginalMessage(:final outcome) when outcome != OriginalOutcome.ready)
+                  Positioned(
+                    bottom: 32,
+                    left: 0,
+                    right: 0,
+                    child: Center(child: _Chip(_originalFailure(original.data!))),
+                  )
+                else if (_original == null && _atMasterLimit)
+                  Positioned(
+                    bottom: 32,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: FilledButton.tonalIcon(
+                        onPressed: _viewOriginal,
+                        icon: const Icon(Icons.hd_outlined),
+                        label: Text(
+                          'View original for more detail'
+                          '${opened.originalBytes == null ? '' : ' · ${formatBytes(opened.originalBytes!)}'}',
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
           _Video(:final uri, :final posterPath) => _VideoView(uri: uri, posterPath: posterPath),
           _Failed(:final message, :final canRetry) => Stack(
@@ -436,6 +582,92 @@ class _ViewerItemState extends State<_ViewerItem> {
           ),
         };
       },
+    );
+  }
+}
+
+String _originalFailure(OriginalMessage message) => switch (message.outcome) {
+  OriginalOutcome.ready => '',
+  OriginalOutcome.unavailable => 'The original cannot be read right now (${message.reason}).',
+  OriginalOutcome.undecodable => 'This phone cannot decode the original.',
+  OriginalOutcome.gone => 'This file is no longer in the library.',
+  OriginalOutcome.waitingForWifi => 'Mobile data is set to download nothing; connect to Wi-Fi.',
+};
+
+/// A short message over the photo.
+class _Chip extends StatelessWidget {
+  const _Chip(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+    decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)),
+    child: Text(text),
+  );
+}
+
+/// What the engine is downloading for [itemId] as the user opens it: "[label] ·
+/// 1.2 MB of 6.2 MB" over a progress bar, from the engine's activity, asked three times
+/// a second. Until the download starts (or when nothing needs downloading), [waiting].
+class _DownloadProgress extends StatefulWidget {
+  const _DownloadProgress({required this.api, required this.itemId, required this.label, required this.waiting});
+
+  final EngineHostApi api;
+  final String itemId;
+  final String label;
+  final String waiting;
+
+  @override
+  State<_DownloadProgress> createState() => _DownloadProgressState();
+}
+
+class _DownloadProgressState extends State<_DownloadProgress> {
+  Timer? _timer;
+  WorkItemMessage? _work;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 300), (_) => _poll());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _poll() async {
+    final activity = await widget.api.activity();
+    final work = activity.inFlight.where((w) => w.id == widget.itemId && w.stage == WorkStage.opening).firstOrNull;
+    if (mounted) setState(() => _work = work);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final work = _work;
+    final total = work?.totalBytes;
+    final text = switch (work) {
+      null => widget.waiting,
+      _ when total != null && total > 0 => '${widget.label} · ${formatBytes(work.bytesRead)} of ${formatBytes(total)}',
+      _ => '${widget.label} · ${formatBytes(work.bytesRead)}',
+    };
+    return Container(
+      width: 280,
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(text, textAlign: TextAlign.center),
+          const SizedBox(height: 8),
+          LinearProgressIndicator(
+            value: work != null && total != null && total > 0 ? (work.bytesRead / total).clamp(0.0, 1.0) : null,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -488,14 +720,23 @@ class _Notice extends StatelessWidget {
   }
 }
 
-/// A master preview with pinch and double-tap zoom, up to a little past 1:1 pixels.
+/// A photo with pinch and double-tap zoom, up to a little past 1:1 pixels.
 class _ZoomablePhoto extends StatefulWidget {
-  const _ZoomablePhoto({required this.path, required this.width, required this.height, required this.onZoomChanged});
+  const _ZoomablePhoto({
+    required this.path,
+    required this.width,
+    required this.height,
+    required this.onZoomChanged,
+    this.onAtLimit,
+  });
 
   final String path;
   final int width;
   final int height;
   final ValueChanged<bool> onZoomChanged;
+
+  /// Told whether the photo is zoomed as far as it goes, after each gesture.
+  final ValueChanged<bool>? onAtLimit;
 
   @override
   State<_ZoomablePhoto> createState() => _ZoomablePhotoState();
@@ -531,6 +772,7 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto> {
             onInteractionEnd: (_) {
               setState(() {});
               widget.onZoomChanged(_zoomed);
+              widget.onAtLimit?.call(_transform.value.getMaxScaleOnAxis() >= maxScale * 0.95);
             },
             child: SizedBox.expand(child: Image.file(File(widget.path), fit: BoxFit.contain, gaplessPlayback: true)),
           ),

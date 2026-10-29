@@ -145,6 +145,7 @@ class OpenItemMessage {
     required this.videoUri,
     required this.posterPath,
     required this.reason,
+    required this.originalBytes,
   });
 
   OpenOutcome outcome;
@@ -154,6 +155,40 @@ class OpenItemMessage {
   String? motionClipUri;
   String? videoUri;
   String? posterPath;
+  String? reason;
+
+  /// Bytes viewing the photo's original downloads (for a motion photo, its still only).
+  int? originalBytes;
+}
+
+enum OriginalOutcome { ready, unavailable, undecodable, gone, waitingForWifi }
+
+/// A photo's original, decoded to at most 4096 px for zooming past the master.
+class OriginalMessage {
+  OriginalMessage({
+    required this.outcome,
+    required this.path,
+    required this.width,
+    required this.height,
+    required this.reason,
+  });
+
+  OriginalOutcome outcome;
+  String? path;
+  int? width;
+  int? height;
+  String? reason;
+}
+
+enum SaveOutcome { saved, unavailable, failed }
+
+class SaveMessage {
+  SaveMessage({required this.outcome, required this.where, required this.reason});
+
+  SaveOutcome outcome;
+
+  /// Where the file went, e.g. `Downloads/Light View/IMG_1.jpg`.
+  String? where;
   String? reason;
 }
 
@@ -243,6 +278,7 @@ class StatusMessage {
     required this.previewScope,
     required this.pausedUntilMillis,
     required this.workInForeground,
+    required this.originalCacheBytes,
     required this.downloadedTodayBytes,
     required this.mastersWhileChargingOnly,
     required this.downloadsPaused,
@@ -266,6 +302,9 @@ class StatusMessage {
   /// Background passes may run as a foreground service, with a notification, when the
   /// app is exempt from battery optimisation.
   bool workInForeground;
+
+  /// Space for originals viewed; 0 keeps only the one being viewed.
+  int originalCacheBytes;
   int downloadedTodayBytes;
 
   /// Background preview downloads run only while charging.
@@ -415,6 +454,9 @@ enum HealthKind {
   /// Samsung puts unused apps to sleep; the app cannot tell, so the user checks.
   samsungSleeping,
   storage,
+
+  /// A Drive remote uses rclone's shared Google client, which Google throttles hard.
+  driveClient,
 }
 
 class HealthCheckMessage {
@@ -815,6 +857,17 @@ abstract class EngineHostApi {
 
   @async
   RemoveFolderOutcome removeFolder(int folderId);
+
+  /// The photo's original for zooming: downloaded once (counted, never limited), then cached.
+  @async
+  OriginalMessage viewOriginal(String id);
+
+  /// Saves the whole original to the phone's Downloads/Light View.
+  @async
+  SaveMessage saveOriginal(String id);
+
+  @async
+  void setOriginalCacheBytes(int bytes);
 
   /// Indexes until done, as a user-initiated job on Android 14+.
   @async

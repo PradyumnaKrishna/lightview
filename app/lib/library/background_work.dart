@@ -256,6 +256,7 @@ String healthTitle(HealthKind kind, {required bool? ok}) => switch (kind) {
   HealthKind.backgroundRestricted => ok == true ? 'Background use is allowed' : 'Background use is restricted',
   HealthKind.samsungSleeping => 'Samsung sleeping apps',
   HealthKind.storage => ok == true ? 'Enough free space' : 'The phone is nearly full',
+  HealthKind.driveClient => 'Drive uses rclone\'s shared client ID',
 };
 
 /// What a check means, and what to do when it fails.
@@ -275,4 +276,8 @@ String healthHelp(HealthKind kind, {required bool? ok}) => switch (kind) {
     'Add Light View to Never sleeping apps (tap +), and turn off "Put unused apps to sleep". '
         'Samsung otherwise stops apps not opened for a few days.',
   HealthKind.storage => '',
+  HealthKind.driveClient =>
+    'Google throttles that shared ID, so downloads stall for about a minute at a time, and rclone '
+        'is retiring it during 2026. Create your own client ID (rclone.org/drive/#making-your-own-client-id), '
+        'add it to the Drive remote with rclone config, sign in again, and import the config here. Remotes:',
 };

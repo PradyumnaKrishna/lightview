@@ -149,6 +149,12 @@ class MainActivity : FlutterFragmentActivity() {
 
         override suspend fun downloadPreviewsNow() = engine().downloadPreviewsNow()
 
+        override suspend fun viewOriginal(id: String) = engine().viewOriginal(id).toMessage()
+
+        override suspend fun saveOriginal(id: String) = engine().saveOriginal(id).toMessage()
+
+        override suspend fun setOriginalCacheBytes(bytes: Long) = engine().setOriginalCacheBytes(bytes)
+
         override suspend fun setWorkInForeground(on: Boolean) = engine().setWorkInForeground(on)
 
         override suspend fun activity() = engine().activity.snapshot().toMessage()

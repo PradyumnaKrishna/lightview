@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
+import android.util.Log
+import android.webkit.MimeTypeMap
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
@@ -31,6 +33,7 @@ import `in`.onpy.lightview.engine.android.work.indexProgress
 import `in`.onpy.lightview.engine.android.work.previewProgress
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
+import `in`.onpy.lightview.engine.catalog.db.Asset_content
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Library_source
 import `in`.onpy.lightview.engine.kept.KeptContent
@@ -61,6 +64,7 @@ import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import `in`.onpy.lightview.engine.work.WorkTargets
+import `in`.onpy.lightview.engine.work.nameOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -69,14 +73,18 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
 import java.time.Clock
@@ -123,6 +131,27 @@ class LightViewEngine internal constructor(
 ) {
     private val indexLock = Mutex()
 
+    /**
+     * Reads the user is waiting for (opening an item, viewing or saving an original).
+     * Background work yields to them before each next file ([yieldToOwner]): every read
+     * shares one Drive rate limit, so a photo opened mid-backfill otherwise waits in line.
+     */
+    private val ownerReads = MutableStateFlow(0)
+
+    private suspend fun <T> ownerRead(read: suspend () -> T): T {
+        ownerReads.update { it + 1 }
+        try {
+            return read()
+        } finally {
+            ownerReads.update { it - 1 }
+        }
+    }
+
+    /** Waits, at most a minute, while the user waits for a read of their own. */
+    private suspend fun yieldToOwner() {
+        withTimeoutOrNull(OWNER_YIELD) { ownerReads.first { it == 0 } }
+    }
+
     /** One master pass at a time, whichever started it: a worker, a job, or the open app. */
     private val mastersLock = Mutex()
 
@@ -144,10 +173,17 @@ class LightViewEngine internal constructor(
         }
 
     /** Background runs, how the process ended, and health checks, for the Reliability page. */
-    val reliability = Reliability(context, database, clock)
+    val reliability = Reliability(context, database, clock) { rclone.sharedClientRemotes() }
 
     /** What the pipeline is doing now, file by file, for the app's Activity page. */
-    val activity = Activity(clock)
+    val activity = Activity(clock) { Log.i(AndroidPreviewCodec.PERF_TAG, it) }
+
+    private val originals =
+        Originals(
+            File(context.cacheDir, "originals"),
+            resolver,
+            activity,
+        ) { settingsStore.current().originalCacheBytes }
     private val previews =
         PreviewProcessor(database, kept, files, AndroidPreviewCodec(descriptors), clock, attempts, activity)
     private val onDemand = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -627,6 +663,7 @@ class LightViewEngine internal constructor(
                             budget,
                             since = previewsSince(settings),
                             shouldContinue = {
+                                yieldToOwner()
                                 clock.instant() < deadline && backgroundAllowed() && sameScope(settings)
                             },
                             onProgress = { onProgress(kept + it.kept, bytes + it.bytesRead) },
@@ -663,7 +700,10 @@ class LightViewEngine internal constructor(
                             { meteredSource(it, budget) },
                             budget,
                             since = previewsSince(settings),
-                        ) { backgroundAllowed() && sameScope(settings) }
+                        ) {
+                            yieldToOwner()
+                            backgroundAllowed() && sameScope(settings)
+                        }
                     }
                 }
         }
@@ -673,7 +713,9 @@ class LightViewEngine internal constructor(
      * counted but never blocked by the budget, which keeps the master for next time.
      * Videos and motion clips stream through [MediaContentProvider] when played.
      */
-    suspend fun open(assetId: String): OpenResult =
+    suspend fun open(assetId: String): OpenResult = ownerRead { openNow(assetId) }
+
+    private suspend fun openNow(assetId: String): OpenResult =
         withContext(Dispatchers.IO) {
             val content =
                 database.previewQueries.contentOf(assetId).executeAsOneOrNull()
@@ -699,10 +741,8 @@ class LightViewEngine internal constructor(
                         masterPath = master.file.path,
                         width = master.width,
                         height = master.height,
-                        motionClipUri =
-                            content.motion_video_length?.takeUnless { noMobileData }?.let {
-                                MediaContentProvider.motionUri(context, assetId).toString()
-                            },
+                        motionClipUri = if (noMobileData) null else motionClipOf(assetId, content.motion_video_length),
+                        originalBytes = content.motion_video_length?.let { content.size - it } ?: content.size,
                     )
                 }
 
@@ -719,6 +759,85 @@ class LightViewEngine internal constructor(
                 }
             }
         }
+
+    /**
+     * The clip a photo moves with: a Google motion photo's own video (a byte range of the
+     * file), or the video half of an iPhone Live Photo (a file of its own).
+     */
+    private fun motionClipOf(assetId: String, motionVideoLength: Long?): String? =
+        when {
+            motionVideoLength != null -> {
+                MediaContentProvider.motionUri(context, assetId).toString()
+            }
+
+            else -> {
+                database.assetMetadataQueries
+                    .liveVideoFor(assetId)
+                    .executeAsOneOrNull()
+                    ?.let { MediaContentProvider.assetUri(context, it).toString() }
+            }
+        }
+
+    /**
+     * The photo [assetId] at up to [Originals.VIEW_LONG_EDGE] pixels, from its original
+     * (for a motion photo, only the still's bytes): a user read, counted, never limited
+     * by the budget, and cached up to the user's original-cache size.
+     */
+    suspend fun viewOriginal(assetId: String): OriginalResult = ownerRead { viewOriginalNow(assetId) }
+
+    private suspend fun viewOriginalNow(assetId: String): OriginalResult =
+        withContext(Dispatchers.IO) {
+            val content =
+                database.previewQueries.contentOf(assetId).executeAsOneOrNull()
+                    ?: return@withContext OriginalResult.Gone
+            if (settings.mobileData == MobileData.Never && isMeteredNetwork() &&
+                !originals.hasView(content.content_key)
+            ) {
+                return@withContext OriginalResult.WaitingForWifi
+            }
+            val stillBytes = content.motion_video_length?.let { content.size - it }
+            when (val view = originals.view(originalFile(content), stillBytes)) {
+                is ViewResult.Ready -> OriginalResult.Ready(view.file.path, view.size.first, view.size.second)
+                is ViewResult.Unavailable -> OriginalResult.Unavailable(view.error)
+                is ViewResult.Undecodable -> OriginalResult.Undecodable(view.reason)
+            }
+        }
+
+    /** Saves the whole original of [assetId] to the phone's `Downloads/Light View`; a user read. */
+    suspend fun saveOriginal(assetId: String): SaveResult = ownerRead { saveOriginalNow(assetId) }
+
+    private suspend fun saveOriginalNow(assetId: String): SaveResult =
+        withContext(Dispatchers.IO) {
+            val content =
+                database.previewQueries.contentOf(assetId).executeAsOneOrNull()
+                    ?: return@withContext SaveResult.Failed("This file is no longer in the library")
+            if (settings.mobileData == MobileData.Never && isMeteredNetwork()) {
+                return@withContext SaveResult.Failed("Mobile data is set to download nothing; connect to Wi-Fi")
+            }
+            val name = nameOf(content.locator)
+            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+            originals.save(originalFile(content), name, mime)
+        }
+
+    /** Space the original cache takes; see [clearOriginals]. */
+    fun originalCacheBytes(): Long = originals.cachedBytes()
+
+    /** Empties the original cache; viewing an original again downloads it again. */
+    suspend fun clearOriginals() = withContext(Dispatchers.IO) { originals.clear() }
+
+    /** Sets the original cache's size; 0 keeps only the original being viewed. */
+    suspend fun setOriginalCacheBytes(bytes: Long) {
+        settingsStore.update { it.copy(originalCacheBytes = bytes.coerceAtLeast(0)) }
+    }
+
+    private fun originalFile(content: Asset_content) =
+        OriginalFile(
+            assetId = content.asset_id,
+            name = nameOf(content.locator),
+            contentKey = content.content_key,
+            locator = content.locator,
+            source = meteredSource(content.source_id, recordingOnly()),
+        )
 
     /** Library folder [sourceId] as a source whose reads are recorded in [budget]. */
     private fun meteredSource(sourceId: Long, budget: DownloadBudget): MediaSource {
@@ -778,7 +897,10 @@ class LightViewEngine internal constructor(
                 val scans =
                     database.librarySourceQueries.all().executeAsList().mapNotNull { source ->
                         if (!stillPresent(source.id) || !scanner.needsWalk(source.id, fresh)) return@mapNotNull null
-                        scanner.scan(source.id, sourceAt(source.kind, source.root)) { clock.instant() < deadline }
+                        scanner.scan(source.id, sourceAt(source.kind, source.root)) {
+                            yieldToOwner()
+                            clock.instant() < deadline
+                        }
                     }
 
                 val budget = budget(settingsStore.current().dailyBudgetBytes)
@@ -800,8 +922,8 @@ class LightViewEngine internal constructor(
                     database.librarySourceQueries.all().executeAsList().map { source ->
                         val reading = MeteredMediaSource(sourceAt(source.kind, source.root), budget)
                         processor.process(source.id, reading, budget) {
-                            clock.instant() < deadline &&
-                                backgroundAllowed()
+                            yieldToOwner()
+                            clock.instant() < deadline && backgroundAllowed()
                         }
                     }
                 // Local work only: place names from kept positions, and thumbnails from
@@ -848,6 +970,9 @@ class LightViewEngine internal constructor(
          * a thousand thumbnails, and it keeps a job pass inside its ten minutes.
          */
         private val LOCAL_WORK = Duration.ofMinutes(1)
+
+        /** Longest background work waits for the user's reads before carrying on anyway. */
+        private val OWNER_YIELD = Duration.ofMinutes(1).toMillis()
 
         /** A pass while the app is open: short, so leaving the screen loses little. */
         private val OPEN_PASS = Duration.ofMinutes(2)
@@ -958,13 +1083,35 @@ private val SourceError.mayPassOnItsOwn: Boolean
 private val StopReason.isPassingSourceFailure: Boolean
     get() = this is StopReason.SourceUnavailable && error.mayPassOnItsOwn
 
+/** Outcome of [LightViewEngine.viewOriginal]. */
+sealed interface OriginalResult {
+    data class Ready(val path: String, val width: Int, val height: Int) : OriginalResult
+
+    data class Unavailable(val error: SourceError) : OriginalResult
+
+    data class Undecodable(val reason: String) : OriginalResult
+
+    data object Gone : OriginalResult
+
+    data object WaitingForWifi : OriginalResult
+}
+
 /** What fetching master previews for one [scope] would take; see [LightViewEngine.previewEstimates]. */
 data class PreviewEstimate(val scope: PreviewScope, val items: Long, val downloadBytes: Long, val storageBytes: Long)
 
 /** Outcome of [LightViewEngine.open]. */
 sealed interface OpenResult {
-    /** A photo's master. [motionClipUri] plays the video inside a motion photo. */
-    data class Photo(val masterPath: String, val width: Int, val height: Int, val motionClipUri: String?) : OpenResult
+    /**
+     * A photo's master. [motionClipUri] plays its motion: the video inside a motion
+     * photo, or a Live Photo's video. [originalBytes] is what viewing the original costs.
+     */
+    data class Photo(
+        val masterPath: String,
+        val width: Int,
+        val height: Int,
+        val motionClipUri: String?,
+        val originalBytes: Long,
+    ) : OpenResult
 
     /** A video, played from [uri]; [posterPath] is its master frame once fetched. */
     data class Video(val uri: String, val posterPath: String?) : OpenResult

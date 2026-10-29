@@ -118,7 +118,7 @@ class PreviewProcessor(
         source: MediaSource,
         budget: DownloadBudget?,
         since: Long = Long.MIN_VALUE,
-        shouldContinue: () -> Boolean = { true },
+        shouldContinue: suspend () -> Boolean = { true },
         onProgress: (MasterReport) -> Unit = {},
     ): MasterReport =
         fetch({ source }, budget, shouldContinue, onProgress) { skipped ->
@@ -134,7 +134,7 @@ class PreviewProcessor(
         sources: (sourceId: Long) -> MediaSource,
         budget: DownloadBudget?,
         since: Long = Long.MIN_VALUE,
-        shouldContinue: () -> Boolean = { true },
+        shouldContinue: suspend () -> Boolean = { true },
     ): MasterReport =
         // Every fetched item leaves preview_state.master set, so re-querying cannot loop.
         fetch(sources, budget, shouldContinue, onProgress = {}) { skipped ->
@@ -262,7 +262,7 @@ class PreviewProcessor(
     private suspend fun fetch(
         sources: (sourceId: Long) -> MediaSource,
         budget: DownloadBudget?,
-        shouldContinue: () -> Boolean,
+        shouldContinue: suspend () -> Boolean,
         onProgress: (MasterReport) -> Unit,
         pending: (skipped: Set<String>) -> List<MasterItem>,
     ): MasterReport {
@@ -421,11 +421,14 @@ class PreviewProcessor(
         val result =
             try {
                 source.open(step.item.locator).use { original ->
+                    work.mark("open")
                     val file = KeptBlocksFile(step.keptBlocks, original.counting(work::read))
                     // A photo is read whole; a video only as far as its frame needs.
                     if (step.kind == MediaKind.Image) work.expect(file.size - step.keptBlocks.values.sumOf { it.size })
                     if (step.kind == MediaKind.Image && file.size <= maxPrefetchBytes) {
-                        codec.master(InMemoryFile(file.readWhole()), step.kind)
+                        val whole = file.readWhole()
+                        work.mark("downloaded")
+                        codec.master(InMemoryFile(whole), step.kind)
                     } else {
                         codec.master(file, step.kind)
                     }
@@ -433,6 +436,7 @@ class PreviewProcessor(
             } catch (e: SourceException) {
                 MasterResult.SourceFailed(e.error, e.message)
             }
+        work.mark("decoded")
         return Downloaded(result, work.bytesRead)
     }
 

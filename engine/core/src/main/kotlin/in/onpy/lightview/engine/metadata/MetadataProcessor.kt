@@ -116,7 +116,7 @@ class MetadataProcessor(
         sourceId: Long,
         source: MediaSource,
         budget: DownloadBudget?,
-        shouldContinue: () -> Boolean = { true },
+        shouldContinue: suspend () -> Boolean = { true },
     ): ProcessReport {
         WorkTargets.metadata(catalog, extractorVersion, rulesVersion)
         var report = ProcessReport()
@@ -145,6 +145,7 @@ class MetadataProcessor(
                                 finish(
                                     item,
                                     step.file,
+                                    step.work,
                                     step.read.await(),
                                 ).also { it.finishing(step.work) }
                             }
@@ -284,7 +285,10 @@ class MetadataProcessor(
                 .executeAsList()
                 .associate { it.block_index to it.data_ }
         val work = activity.start(Activity.Stage.Details, item.id, nameOf(item.locator))
-        val file = CachingSourceFile(item.size, cached) { source.open(item.locator).counting(work::read) }
+        val file =
+            CachingSourceFile(item.size, cached) {
+                source.open(item.locator).counting(work::read).also { work.mark("open") }
+            }
         attempts.begin(WorkAttempts.Stage.Metadata, item.content_key, item.id)
         return Step.Reading(file, work, async(readDispatcher) { readTags(file, item.size) })
     }
@@ -312,13 +316,14 @@ class MetadataProcessor(
         }
 
     /** Keeps what [file] fetched, then derives; on the caller's coroutine. */
-    private fun finish(item: Pending, file: CachingSourceFile, read: TagRead): Outcome =
+    private fun finish(item: Pending, file: CachingSourceFile, work: Activity.Work, read: TagRead): Outcome =
         when (read) {
             is TagRead.Failed -> {
                 Outcome.SourceFailed(read.error, read.detail)
             }
 
             is TagRead.Read -> {
+                work.mark("read")
                 val fingerprint = Fingerprint.of(item.size, read.firstBlock)
                 // The same content may be kept under another key (moved while the catalog
                 // was rebuilt, or listed through another backend): keep this read with it,

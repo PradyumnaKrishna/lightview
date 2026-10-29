@@ -30,11 +30,22 @@ class _FakeApi extends EngineHostApi {
       ),
   ];
 
+  final originals = <String>[];
+
   @override
   Future<OpenItemMessage> openItem(String id) async {
     opened.add(id);
     return OpenItemMessage(outcome: OpenOutcome.gone);
   }
+
+  @override
+  Future<OriginalMessage> viewOriginal(String id) async {
+    originals.add(id);
+    return OriginalMessage(outcome: OriginalOutcome.gone);
+  }
+
+  @override
+  Future<ActivityMessage> activity() async => ActivityMessage(inFlight: [], recent: []);
 }
 
 Future<TimelineItems> _timeline(_FakeApi api) async {
@@ -70,6 +81,22 @@ void main() {
     await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
     await tester.pumpAndSettle();
     expect(api.opened, ['2-2', '1-1']);
+  });
+
+  testWidgets('View original in the top bar asks for the original of the page shown', (tester) async {
+    final api = _FakeApi();
+    final items = await _timeline(api);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ViewerPage(api: api, items: items, initialIndex: 1),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('View original'));
+    await tester.pumpAndSettle();
+
+    expect(api.originals, ['2-2']);
   });
 
   testWidgets('swiping down closes the viewer', (tester) async {

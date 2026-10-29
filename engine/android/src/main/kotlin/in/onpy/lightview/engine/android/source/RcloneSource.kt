@@ -22,7 +22,8 @@ import java.time.Instant
  *
  * Bridge errors arrive as exceptions whose message starts with their kind (see
  * `classified` in rcbridge.go): `notFound:` → [SourceError.NotFound], `auth:` →
- * [SourceError.AuthExpired], `offline:` → [SourceError.Offline], anything else →
+ * [SourceError.AuthExpired], `offline:` → [SourceError.Offline], `rateLimited:` →
+ * [SourceError.RateLimited], anything else →
  * [SourceError.Unknown] while listing and [SourceError.ReadFailed] while reading.
  *
  * The config must have been loaded into the bridge first (see `Rclone`).
@@ -108,6 +109,7 @@ internal class RcloneSource(private val remotePath: String) : MediaSource {
         fun classify(e: Exception, otherwise: SourceError): SourceError =
             when (e.message?.substringBefore(':')) {
                 "notFound" -> SourceError.NotFound
+                "rateLimited" -> SourceError.RateLimited
                 "auth" -> SourceError.AuthExpired
                 "offline" -> SourceError.Offline
                 else -> otherwise

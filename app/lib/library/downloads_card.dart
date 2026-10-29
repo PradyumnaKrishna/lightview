@@ -190,6 +190,18 @@ class _DownloadsCardState extends State<DownloadsCard> {
             onChanged: widget.api.setWorkInForeground,
           ),
           ListTile(
+            title: const Text('Original cache'),
+            subtitle: const Text('Originals you view or zoom into stay here; the oldest go first'),
+            trailing: DropdownButton<int>(
+              value: status.originalCacheBytes,
+              items: [
+                for (final gb in {0, 1, 2, 5, status.originalCacheBytes ~/ 1000000000}.toList()..sort())
+                  DropdownMenuItem(value: gb * 1000000000, child: Text(gb == 0 ? 'Off' : '$gb GB')),
+              ],
+              onChanged: (bytes) => bytes == null ? null : widget.api.setOriginalCacheBytes(bytes),
+            ),
+          ),
+          ListTile(
             leading: const Icon(Icons.health_and_safety_outlined),
             title: const Text('Background reliability'),
             subtitle: const Text('What Android allows, and how recent runs went'),

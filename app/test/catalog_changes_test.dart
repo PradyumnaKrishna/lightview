@@ -26,6 +26,7 @@ StatusMessage _status(int pendingMetadata, {int choices = 0}) => StatusMessage(
   previewScope: PreviewScopeChoice.all,
   pausedUntilMillis: null,
   workInForeground: true,
+  originalCacheBytes: 1000000000,
   downloadedTodayBytes: 0,
   mastersWhileChargingOnly: true,
   downloadsPaused: false,

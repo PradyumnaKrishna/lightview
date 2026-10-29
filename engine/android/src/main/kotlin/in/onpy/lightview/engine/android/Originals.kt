@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.android
+
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.os.Environment
+import android.provider.MediaStore
+import `in`.onpy.lightview.engine.android.preview.AndroidPreviewCodec
+import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.work.Activity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Originals the user asked for: to view in more detail than the master preview, or
+ * to save to the phone. User reads: counted in today's usage, never limited by it.
+ *
+ * Originals never enter the kept stores. Viewing keeps the original's bytes and a view
+ * image in a cache of [limitBytes] (oldest removed first; the newest item always
+ * stays, so "Off" still shows the one being viewed). The view image is the original
+ * decoded by Android, whatever its format (HEIC, RAW), to at most [VIEW_LONG_EDGE]
+ * pixels on its long edge: about three times the master's detail in bounded memory.
+ *
+ * @param limitBytes the cache's size, from the user's setting; read on every use.
+ */
+class Originals internal constructor(
+    private val dir: File,
+    private val resolver: ContentResolver,
+    private val activity: Activity,
+    private val limitBytes: suspend () -> Long,
+) {
+    /**
+     * The view image of [file], downloading the original first unless cached. For a
+     * motion photo only the still's bytes ([stillBytes]) are read.
+     */
+    suspend fun view(file: OriginalFile, stillBytes: Long?): ViewResult =
+        withContext(Dispatchers.IO) {
+            val name = keyName(file.contentKey)
+            val view = File(dir, "$name.view.jpg")
+            if (view.isFile) {
+                view.setLastModified(System.currentTimeMillis())
+                return@withContext ViewResult.Ready(view, sizeOf(view))
+            }
+            val original =
+                when (
+                    val got =
+                        download(
+                            file,
+                            File(
+                                dir,
+                                if (stillBytes !=
+                                    null
+                                ) {
+                                    "$name.still"
+                                } else {
+                                    "$name.orig"
+                                },
+                            ),
+                            stillBytes,
+                        )
+                ) {
+                    is Downloaded.Failed -> return@withContext ViewResult.Unavailable(got.error)
+                    is Downloaded.Ready -> got.file
+                }
+            val bitmap =
+                try {
+                    AndroidPreviewCodec.decodeSlot.acquire()
+                    try {
+                        ImageDecoder.decodeBitmap(ImageDecoder.createSource(original)) { decoder, info, _ ->
+                            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                            val scale = min(1f, VIEW_LONG_EDGE.toFloat() / max(info.size.width, info.size.height))
+                            decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
+                        }
+                    } finally {
+                        AndroidPreviewCodec.decodeSlot.release()
+                    }
+                } catch (e: IOException) {
+                    return@withContext ViewResult.Undecodable(e.message ?: "This phone cannot decode it")
+                } catch (e: IllegalArgumentException) {
+                    return@withContext ViewResult.Undecodable(e.message ?: "This phone cannot decode it")
+                }
+            writeAtomically(view) { bitmap.compress(Bitmap.CompressFormat.JPEG, VIEW_QUALITY, it) }
+            val result = ViewResult.Ready(view, bitmap.width to bitmap.height)
+            bitmap.recycle()
+            evict(keep = setOf(original, view))
+            result
+        }
+
+    /** Saves the whole original to the phone's `Downloads/Light View`, as [displayName]. */
+    suspend fun save(file: OriginalFile, displayName: String, mimeType: String?): SaveResult =
+        withContext(Dispatchers.IO) {
+            val cached = File(dir, "${keyName(file.contentKey)}.orig")
+            val values =
+                ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, displayName)
+                    mimeType?.let { put(MediaStore.Downloads.MIME_TYPE, it) }
+                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Light View")
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+            val uri =
+                resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return@withContext SaveResult.Failed("Downloads is not available")
+            try {
+                resolver.openOutputStream(uri, "w")!!.use { out ->
+                    if (cached.isFile) {
+                        cached.inputStream().use { it.copyTo(out) }
+                    } else {
+                        copyOriginal(file, out, length = null)
+                    }
+                }
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                SaveResult.Saved("Downloads/Light View/$displayName")
+            } catch (e: SourceException) {
+                resolver.delete(uri, null, null)
+                SaveResult.Unavailable(e.error)
+            } catch (e: IOException) {
+                resolver.delete(uri, null, null)
+                SaveResult.Failed(e.message ?: "Could not write the file")
+            }
+        }
+
+    fun hasView(contentKey: String): Boolean = File(dir, "${keyName(contentKey)}.view.jpg").isFile
+
+    /** Bytes the cache takes now. */
+    fun cachedBytes(): Long = dir.listFiles()?.sumOf { it.length() } ?: 0
+
+    /** Empties the cache; it costs only downloads again. */
+    fun clear() {
+        dir.listFiles()?.forEach { it.delete() }
+    }
+
+    private sealed interface Downloaded {
+        class Ready(val file: File) : Downloaded
+
+        class Failed(val error: SourceError) : Downloaded
+    }
+
+    private fun download(file: OriginalFile, target: File, length: Long?): Downloaded {
+        if (target.isFile) {
+            target.setLastModified(System.currentTimeMillis())
+            return Downloaded.Ready(target)
+        }
+        return try {
+            writeAtomically(target) { copyOriginal(file, it, length) }
+            Downloaded.Ready(target)
+        } catch (e: SourceException) {
+            Downloaded.Failed(e.error)
+        }
+    }
+
+    /**
+     * Copies the original, or its first [length] bytes, to [out], reporting the bytes
+     * to the Activity page.
+     *
+     * @throws SourceException when the source fails; [out] then holds a partial copy.
+     */
+    private fun copyOriginal(file: OriginalFile, out: OutputStream, length: Long?) {
+        val work = activity.start(Activity.Stage.Opening, file.assetId, file.name)
+        try {
+            file.source.open(file.locator).use { original ->
+                val total = length ?: original.size
+                work.expect(total)
+                val buffer = ByteBuffer.allocate(COPY_BUFFER)
+                var position = 0L
+                while (position < total) {
+                    buffer.clear()
+                    buffer.limit(min(COPY_BUFFER.toLong(), total - position).toInt())
+                    val n = original.read(position, buffer)
+                    if (n <= 0) throw SourceException(SourceError.Changed, "Original shorter than its listed size")
+                    out.write(buffer.array(), 0, n)
+                    position += n
+                    work.read(n)
+                }
+            }
+            work.finish(Activity.Outcome.Done)
+        } catch (e: SourceException) {
+            work.finish(Activity.Outcome.Failed, e.message)
+            throw e
+        }
+    }
+
+    private fun writeAtomically(target: File, write: (OutputStream) -> Unit) {
+        dir.mkdirs()
+        val temp = File(dir, "${target.name}.${System.nanoTime()}.tmp")
+        try {
+            temp.outputStream().use(write)
+            if (!temp.renameTo(target)) throw IOException("Could not keep ${target.name}")
+        } finally {
+            temp.delete()
+        }
+    }
+
+    private suspend fun evict(keep: Set<File>) {
+        val limit = limitBytes()
+        val files = dir.listFiles()?.filter { it.isFile && it !in keep }?.sortedBy { it.lastModified() } ?: return
+        var total = files.sumOf { it.length() } + keep.sumOf { it.length() }
+        for (file in files) {
+            if (total <= limit) break
+            total -= file.length()
+            file.delete()
+        }
+    }
+
+    private fun sizeOf(view: File): Pair<Int, Int> {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(view.path, options)
+        return options.outWidth to options.outHeight
+    }
+
+    private fun keyName(contentKey: String): String =
+        MessageDigest.getInstance("SHA-256").digest(contentKey.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    companion object {
+        /** About 12 MP at 4:3, three times the master's detail. */
+        const val VIEW_LONG_EDGE = 4096
+        private const val VIEW_QUALITY = 92
+        private const val COPY_BUFFER = 1 shl 20
+    }
+}
+
+class OriginalFile(
+    val assetId: String,
+    val name: String,
+    val contentKey: String,
+    val locator: String,
+    val source: MediaSource,
+)
+
+sealed interface ViewResult {
+    data class Ready(val file: File, val size: Pair<Int, Int>) : ViewResult
+
+    data class Unavailable(val error: SourceError) : ViewResult
+
+    data class Undecodable(val reason: String) : ViewResult
+}
+
+sealed interface SaveResult {
+    data class Saved(val where: String) : SaveResult
+
+    data class Unavailable(val error: SourceError) : SaveResult
+
+    data class Failed(val reason: String) : SaveResult
+}

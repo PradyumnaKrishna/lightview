@@ -132,16 +132,54 @@ class _Badge extends StatelessWidget {
 /// Wraps [child] so it flies between the grid and the viewer when an item opens or
 /// closes. The flight always shows the thumbnail: building the viewer's own content
 /// in flight would open the item, or its video, a second time.
+///
+/// The grid crops each photo to a square tile ("cover") and the viewer shows it whole
+/// ("contain"), so the flight eases from one framing to the other as it goes; a fixed
+/// framing would jump at one end, the photo seeming to zoom out as it lands.
 Widget itemHero(ItemMessage item, Widget child) => Hero(
   tag: 'item:${item.id}',
   flightShuttleBuilder: (context, animation, direction, from, to) {
     final thumbnail = thumbnailImage(item, MediaQuery.devicePixelRatioOf(context));
     final hash = item.thumbHash;
     final image = thumbnail ?? (hash == null ? null : ThumbHashImage(hash));
-    return image == null ? const SizedBox.shrink() : Image(image: image, fit: BoxFit.cover, gaplessPlayback: true);
+    if (image == null) return const SizedBox.shrink();
+    final aspect = displayAspect(item);
+    if (aspect == null) return Image(image: image, fit: BoxFit.cover, gaplessPlayback: true);
+    // The route's animation runs 0 → 1 as the viewer opens and back as it closes, so
+    // 0 is always the tile's framing and 1 the viewer's.
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (context, _) => LayoutBuilder(
+        builder: (context, box) {
+          final cover = max(box.maxWidth / aspect, box.maxHeight);
+          final contain = min(box.maxWidth / aspect, box.maxHeight);
+          final height = cover + (contain - cover) * Curves.easeInOut.transform(animation.value);
+          return ClipRect(
+            child: OverflowBox(
+              maxWidth: double.infinity,
+              maxHeight: double.infinity,
+              child: SizedBox(
+                width: height * aspect,
+                height: height,
+                child: Image(image: image, fit: BoxFit.fill, gaplessPlayback: true),
+              ),
+            ),
+          );
+        },
+      ),
+    );
   },
   child: child,
 );
+
+/// Width over height as the item displays, EXIF orientation applied; null when unknown.
+double? displayAspect(ItemMessage item) {
+  final width = item.width;
+  final height = item.height;
+  if (width == null || height == null || width <= 0 || height <= 0) return null;
+  final turned = (item.orientation ?? 1) >= 5;
+  return turned ? height / width : width / height;
+}
 
 /// The usual tile side: phones get 3–4 columns and tablets more.
 const tileExtent = 110.0;

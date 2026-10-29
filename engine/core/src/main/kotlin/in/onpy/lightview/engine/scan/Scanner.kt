@@ -76,7 +76,11 @@ class Scanner(
      *   already committed stands.
      * @throws CancellationException with the walk left to resume.
      */
-    suspend fun scan(sourceId: Long, source: MediaSource, shouldContinue: () -> Boolean = { true }): ScanReport {
+    suspend fun scan(
+        sourceId: Long,
+        source: MediaSource,
+        shouldContinue: suspend () -> Boolean = { true },
+    ): ScanReport {
         val runId = resumeOrStart(sourceId, source.root)
         return try {
             walk(sourceId, runId, source, shouldContinue) ?: finishWalk(sourceId, runId)
@@ -114,7 +118,7 @@ class Scanner(
         sourceId: Long,
         runId: Long,
         source: MediaSource,
-        shouldContinue: () -> Boolean,
+        shouldContinue: suspend () -> Boolean,
     ): ScanReport? {
         // Loaded once so listing needs no per-file lookup query.
         val known =
