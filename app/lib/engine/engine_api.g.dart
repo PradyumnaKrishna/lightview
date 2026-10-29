@@ -521,7 +521,7 @@ class SaveMessage {
 
   SaveOutcome outcome;
 
-  /// Where the file went, e.g. `Downloads/Light View/IMG_1.jpg`.
+  /// Where the file went, e.g. `Downloads/Light View/IMG_1.jpg`; for [EngineHostApi.shareOriginal], the file's path.
   String? where;
 
   String? reason;
@@ -1333,6 +1333,60 @@ class ReliabilityMessage {
   @override
   String toString() {
     return 'ReliabilityMessage(checks: $checks, runs: $runs)';
+  }
+}
+
+/// Space the app takes on the phone, by kind.
+class StorageMessage {
+  StorageMessage({required this.previewBytes, required this.originalCacheBytes, required this.keptDataBytes});
+
+  /// Master previews, kept: deleting them would cost their downloads again.
+  int previewBytes;
+
+  /// Originals viewed or zoomed into; clearing them costs only downloading again when viewed.
+  int originalCacheBytes;
+
+  /// Everything else the app keeps (catalog, header blocks, thumbnails).
+  int keptDataBytes;
+
+  List<Object?> _toList() {
+    return <Object?>[previewBytes, originalCacheBytes, keptDataBytes];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static StorageMessage decode(Object result) {
+    result as List<Object?>;
+    return StorageMessage(
+      previewBytes: result[0]! as int,
+      originalCacheBytes: result[1]! as int,
+      keptDataBytes: result[2]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! StorageMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(previewBytes, other.previewBytes) &&
+        _deepEquals(originalCacheBytes, other.originalCacheBytes) &&
+        _deepEquals(keptDataBytes, other.keptDataBytes);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'StorageMessage(previewBytes: $previewBytes, originalCacheBytes: $originalCacheBytes, keptDataBytes: $keptDataBytes)';
   }
 }
 
@@ -2459,44 +2513,47 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ReliabilityMessage) {
       buffer.putUint8(165);
       writeValue(buffer, value.encode());
-    } else if (value is ProblemMessage) {
+    } else if (value is StorageMessage) {
       buffer.putUint8(166);
       writeValue(buffer, value.encode());
-    } else if (value is MonthMessage) {
+    } else if (value is ProblemMessage) {
       buffer.putUint8(167);
       writeValue(buffer, value.encode());
-    } else if (value is FolderEntryMessage) {
+    } else if (value is MonthMessage) {
       buffer.putUint8(168);
       writeValue(buffer, value.encode());
-    } else if (value is ItemMessage) {
+    } else if (value is FolderEntryMessage) {
       buffer.putUint8(169);
       writeValue(buffer, value.encode());
-    } else if (value is ItemDetailsMessage) {
+    } else if (value is ItemMessage) {
       buffer.putUint8(170);
       writeValue(buffer, value.encode());
-    } else if (value is ItemsChangeMessage) {
+    } else if (value is ItemDetailsMessage) {
       buffer.putUint8(171);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumMessage) {
+    } else if (value is ItemsChangeMessage) {
       buffer.putUint8(172);
       writeValue(buffer, value.encode());
-    } else if (value is CreateAlbumMessage) {
+    } else if (value is AlbumMessage) {
       buffer.putUint8(173);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumItemsMessage) {
+    } else if (value is CreateAlbumMessage) {
       buffer.putUint8(174);
       writeValue(buffer, value.encode());
-    } else if (value is ExportMessage) {
+    } else if (value is AlbumItemsMessage) {
       buffer.putUint8(175);
       writeValue(buffer, value.encode());
-    } else if (value is ImportMessage) {
+    } else if (value is ExportMessage) {
       buffer.putUint8(176);
       writeValue(buffer, value.encode());
-    } else if (value is PlaceMessage) {
+    } else if (value is ImportMessage) {
       buffer.putUint8(177);
       writeValue(buffer, value.encode());
-    } else if (value is SearchMessage) {
+    } else if (value is PlaceMessage) {
       buffer.putUint8(178);
+      writeValue(buffer, value.encode());
+    } else if (value is SearchMessage) {
+      buffer.putUint8(179);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -2605,30 +2662,32 @@ class _PigeonCodec extends StandardMessageCodec {
       case 165:
         return ReliabilityMessage.decode(readValue(buffer)!);
       case 166:
-        return ProblemMessage.decode(readValue(buffer)!);
+        return StorageMessage.decode(readValue(buffer)!);
       case 167:
-        return MonthMessage.decode(readValue(buffer)!);
+        return ProblemMessage.decode(readValue(buffer)!);
       case 168:
-        return FolderEntryMessage.decode(readValue(buffer)!);
+        return MonthMessage.decode(readValue(buffer)!);
       case 169:
-        return ItemMessage.decode(readValue(buffer)!);
+        return FolderEntryMessage.decode(readValue(buffer)!);
       case 170:
-        return ItemDetailsMessage.decode(readValue(buffer)!);
+        return ItemMessage.decode(readValue(buffer)!);
       case 171:
-        return ItemsChangeMessage.decode(readValue(buffer)!);
+        return ItemDetailsMessage.decode(readValue(buffer)!);
       case 172:
-        return AlbumMessage.decode(readValue(buffer)!);
+        return ItemsChangeMessage.decode(readValue(buffer)!);
       case 173:
-        return CreateAlbumMessage.decode(readValue(buffer)!);
+        return AlbumMessage.decode(readValue(buffer)!);
       case 174:
-        return AlbumItemsMessage.decode(readValue(buffer)!);
+        return CreateAlbumMessage.decode(readValue(buffer)!);
       case 175:
-        return ExportMessage.decode(readValue(buffer)!);
+        return AlbumItemsMessage.decode(readValue(buffer)!);
       case 176:
-        return ImportMessage.decode(readValue(buffer)!);
+        return ExportMessage.decode(readValue(buffer)!);
       case 177:
-        return PlaceMessage.decode(readValue(buffer)!);
+        return ImportMessage.decode(readValue(buffer)!);
       case 178:
+        return PlaceMessage.decode(readValue(buffer)!);
+      case 179:
         return SearchMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -2730,6 +2789,41 @@ class EngineHostApi {
     return pigeonVar_replyValue! as SaveMessage;
   }
 
+  /// Reads the details of files already listed, without listing folders again.
+  Future<void> readDetailsNow() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.readDetailsNow$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// The whole original as a file under its own name, for the share sheet.
+  Future<SaveMessage> shareOriginal(String id) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.shareOriginal$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as SaveMessage;
+  }
+
   Future<void> setOriginalCacheBytes(int bytes) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.lightview.EngineHostApi.setOriginalCacheBytes$pigeonVar_messageChannelSuffix';
@@ -2742,6 +2836,44 @@ class EngineHostApi {
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  Future<StorageMessage> storage() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.storage$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as StorageMessage;
+  }
+
+  /// Empties the original cache; returns the bytes freed.
+  Future<int> clearOriginalCache() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.clearOriginalCache$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
   }
 
   /// Indexes until done, as a user-initiated job on Android 14+.

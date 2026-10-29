@@ -175,8 +175,8 @@ class _ItemGridPageState extends State<ItemGridPage> {
                     onOpen: selecting
                         ? () => _selection.toggle(items[index])
                         : () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => ViewerPage(
+                            viewerRoute(
+                              ViewerPage(
                                 api: widget.api,
                                 items: ListViewerItems(items),
                                 initialIndex: index,

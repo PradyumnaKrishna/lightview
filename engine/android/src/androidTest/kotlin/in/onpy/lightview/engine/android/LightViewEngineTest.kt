@@ -81,6 +81,27 @@ class LightViewEngineTest {
             assertEquals(ScanStatus.Incomplete, folder.lastScan?.status)
         }
 
+    // Listing runs on the schedule or when asked, not every time the app opens.
+    @Test
+    fun theOpenAppDoesNotWalkFolders() =
+        runTest {
+            engine.addFolder(FakeDocumentsProvider.treeUri)
+            engine.indexAll()
+            FakeDocumentsProvider.put("2024/a.jpg")
+
+            engine.indexAll(walks = Walks.None)
+
+            assertEquals(
+                0,
+                engine
+                    .status()
+                    .first()
+                    .folders
+                    .single()
+                    .presentFiles,
+            )
+        }
+
     @Test
     fun removingAFolderReleasesItsGrant() =
         runTest {

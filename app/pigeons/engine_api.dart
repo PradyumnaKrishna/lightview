@@ -187,7 +187,7 @@ class SaveMessage {
 
   SaveOutcome outcome;
 
-  /// Where the file went, e.g. `Downloads/Light View/IMG_1.jpg`.
+  /// Where the file went, e.g. `Downloads/Light View/IMG_1.jpg`; for [EngineHostApi.shareOriginal], the file's path.
   String? where;
   String? reason;
 }
@@ -515,6 +515,20 @@ enum SystemSettingsPage {
 
   /// This app's details, where battery use and background restriction are set.
   appDetails,
+}
+
+/// Space the app takes on the phone, by kind.
+class StorageMessage {
+  StorageMessage({required this.previewBytes, required this.originalCacheBytes, required this.keptDataBytes});
+
+  /// Master previews, kept: deleting them would cost their downloads again.
+  int previewBytes;
+
+  /// Originals viewed or zoomed into; clearing them costs only downloading again when viewed.
+  int originalCacheBytes;
+
+  /// Everything else the app keeps (catalog, header blocks, thumbnails).
+  int keptDataBytes;
 }
 
 /// Why a file is in the problem list.
@@ -866,8 +880,23 @@ abstract class EngineHostApi {
   @async
   SaveMessage saveOriginal(String id);
 
+  /// Reads the details of files already listed, without listing folders again.
+  @async
+  void readDetailsNow();
+
+  /// The whole original as a file under its own name, for the share sheet.
+  @async
+  SaveMessage shareOriginal(String id);
+
   @async
   void setOriginalCacheBytes(int bytes);
+
+  @async
+  StorageMessage storage();
+
+  /// Empties the original cache; returns the bytes freed.
+  @async
+  int clearOriginalCache();
 
   /// Indexes until done, as a user-initiated job on Android 14+.
   @async

@@ -153,7 +153,16 @@ class MainActivity : FlutterFragmentActivity() {
 
         override suspend fun saveOriginal(id: String) = engine().saveOriginal(id).toMessage()
 
+        override suspend fun shareOriginal(id: String) = engine().shareOriginal(id).toMessage()
+
+        override suspend fun readDetailsNow() = engine().readDetailsNow()
+
         override suspend fun setOriginalCacheBytes(bytes: Long) = engine().setOriginalCacheBytes(bytes)
+
+        override suspend fun storage() =
+            engine().storage().let { StorageMessage(it.previewBytes, it.originalCacheBytes, it.keptDataBytes) }
+
+        override suspend fun clearOriginalCache() = engine().clearOriginals()
 
         override suspend fun setWorkInForeground(on: Boolean) = engine().setWorkInForeground(on)
 

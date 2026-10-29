@@ -84,9 +84,8 @@ void main() {
   testWidgets('a partial scan says nothing was marked missing', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: LibraryPage(
+        home: CloudFoldersPage(
           api: EngineHostApi(),
-          secureScreen: SecureScreen(EngineHostApi()),
           statusStream: Stream.value(statusWith(scan(ScanState.incomplete, error: 'Offline: 1 folder(s) unreadable'))),
         ),
       ),

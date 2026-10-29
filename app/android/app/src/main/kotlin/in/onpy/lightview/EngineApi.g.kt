@@ -754,7 +754,7 @@ data class OriginalMessage (
 /** Generated class from Pigeon that represents data sent in messages. */
 data class SaveMessage (
   val outcome: SaveOutcome,
-  /** Where the file went, e.g. `Downloads/Light View/IMG_1.jpg`. */
+  /** Where the file went, e.g. `Downloads/Light View/IMG_1.jpg`; for [EngineHostApi.shareOriginal], the file's path. */
   val where: String? = null,
   val reason: String? = null
 )
@@ -1432,6 +1432,58 @@ data class ReliabilityMessage (
   }
   override fun toString(): String {
     return "ReliabilityMessage(checks=$checks, runs=$runs)"
+  }
+}
+
+/**
+ * Space the app takes on the phone, by kind.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class StorageMessage (
+  /** Master previews, kept: deleting them would cost their downloads again. */
+  val previewBytes: Long,
+  /** Originals viewed or zoomed into; clearing them costs only downloading again when viewed. */
+  val originalCacheBytes: Long,
+  /** Everything else the app keeps (catalog, header blocks, thumbnails). */
+  val keptDataBytes: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): StorageMessage {
+      val previewBytes = pigeonVar_list[0] as Long
+      val originalCacheBytes = pigeonVar_list[1] as Long
+      val keptDataBytes = pigeonVar_list[2] as Long
+      return StorageMessage(previewBytes, originalCacheBytes, keptDataBytes)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      previewBytes,
+      originalCacheBytes,
+      keptDataBytes,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as StorageMessage
+    return EngineApiPigeonUtils.deepEquals(this.previewBytes, other.previewBytes) && EngineApiPigeonUtils.deepEquals(this.originalCacheBytes, other.originalCacheBytes) && EngineApiPigeonUtils.deepEquals(this.keptDataBytes, other.keptDataBytes)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.previewBytes)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.originalCacheBytes)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.keptDataBytes)
+    return result
+  }
+  override fun toString(): String {
+    return "StorageMessage(previewBytes=$previewBytes, originalCacheBytes=$originalCacheBytes, keptDataBytes=$keptDataBytes)"
   }
 }
 
@@ -2484,65 +2536,70 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
       }
       166.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ProblemMessage.fromList(it)
+          StorageMessage.fromList(it)
         }
       }
       167.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MonthMessage.fromList(it)
+          ProblemMessage.fromList(it)
         }
       }
       168.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          FolderEntryMessage.fromList(it)
+          MonthMessage.fromList(it)
         }
       }
       169.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ItemMessage.fromList(it)
+          FolderEntryMessage.fromList(it)
         }
       }
       170.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ItemDetailsMessage.fromList(it)
+          ItemMessage.fromList(it)
         }
       }
       171.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ItemsChangeMessage.fromList(it)
+          ItemDetailsMessage.fromList(it)
         }
       }
       172.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          AlbumMessage.fromList(it)
+          ItemsChangeMessage.fromList(it)
         }
       }
       173.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          CreateAlbumMessage.fromList(it)
+          AlbumMessage.fromList(it)
         }
       }
       174.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          AlbumItemsMessage.fromList(it)
+          CreateAlbumMessage.fromList(it)
         }
       }
       175.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ExportMessage.fromList(it)
+          AlbumItemsMessage.fromList(it)
         }
       }
       176.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ImportMessage.fromList(it)
+          ExportMessage.fromList(it)
         }
       }
       177.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlaceMessage.fromList(it)
+          ImportMessage.fromList(it)
         }
       }
       178.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlaceMessage.fromList(it)
+        }
+      }
+      179.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           SearchMessage.fromList(it)
         }
@@ -2700,56 +2757,60 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
         stream.write(165)
         writeValue(stream, value.toList())
       }
-      is ProblemMessage -> {
+      is StorageMessage -> {
         stream.write(166)
         writeValue(stream, value.toList())
       }
-      is MonthMessage -> {
+      is ProblemMessage -> {
         stream.write(167)
         writeValue(stream, value.toList())
       }
-      is FolderEntryMessage -> {
+      is MonthMessage -> {
         stream.write(168)
         writeValue(stream, value.toList())
       }
-      is ItemMessage -> {
+      is FolderEntryMessage -> {
         stream.write(169)
         writeValue(stream, value.toList())
       }
-      is ItemDetailsMessage -> {
+      is ItemMessage -> {
         stream.write(170)
         writeValue(stream, value.toList())
       }
-      is ItemsChangeMessage -> {
+      is ItemDetailsMessage -> {
         stream.write(171)
         writeValue(stream, value.toList())
       }
-      is AlbumMessage -> {
+      is ItemsChangeMessage -> {
         stream.write(172)
         writeValue(stream, value.toList())
       }
-      is CreateAlbumMessage -> {
+      is AlbumMessage -> {
         stream.write(173)
         writeValue(stream, value.toList())
       }
-      is AlbumItemsMessage -> {
+      is CreateAlbumMessage -> {
         stream.write(174)
         writeValue(stream, value.toList())
       }
-      is ExportMessage -> {
+      is AlbumItemsMessage -> {
         stream.write(175)
         writeValue(stream, value.toList())
       }
-      is ImportMessage -> {
+      is ExportMessage -> {
         stream.write(176)
         writeValue(stream, value.toList())
       }
-      is PlaceMessage -> {
+      is ImportMessage -> {
         stream.write(177)
         writeValue(stream, value.toList())
       }
-      is SearchMessage -> {
+      is PlaceMessage -> {
         stream.write(178)
+        writeValue(stream, value.toList())
+      }
+      is SearchMessage -> {
+        stream.write(179)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -2773,7 +2834,14 @@ interface EngineHostApi {
   suspend fun viewOriginal(id: String): OriginalMessage
   /** Saves the whole original to the phone's Downloads/Light View. */
   suspend fun saveOriginal(id: String): SaveMessage
+  /** Reads the details of files already listed, without listing folders again. */
+  suspend fun readDetailsNow()
+  /** The whole original as a file under its own name, for the share sheet. */
+  suspend fun shareOriginal(id: String): SaveMessage
   suspend fun setOriginalCacheBytes(bytes: Long)
+  suspend fun storage(): StorageMessage
+  /** Empties the original cache; returns the bytes freed. */
+  suspend fun clearOriginalCache(): Long
   /** Indexes until done, as a user-initiated job on Android 14+. */
   suspend fun indexNow()
   /** Downloads every preview in scope now, whatever the charging setting, within the daily limit. */
@@ -2939,6 +3007,43 @@ interface EngineHostApi {
         }
       }
       run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.readDetailsNow$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                api.readDetailsNow()
+                listOf(null)
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.shareOriginal$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val idArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.shareOriginal(idArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.setOriginalCacheBytes$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
@@ -2948,6 +3053,40 @@ interface EngineHostApi {
               val wrapped: List<Any?> = try {
                 api.setOriginalCacheBytes(bytesArg)
                 listOf(null)
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.storage$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.storage())
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.clearOriginalCache$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.clearOriginalCache())
               } catch (exception: Throwable) {
                 EngineApiPigeonUtils.wrapError(exception)
               }

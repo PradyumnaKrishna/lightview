@@ -18,6 +18,7 @@ import androidx.work.workDataOf
 import `in`.onpy.lightview.engine.android.EngineSettings
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.Reliability
+import `in`.onpy.lightview.engine.android.Walks
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
@@ -50,7 +51,7 @@ class IndexWorker(context: Context, params: WorkerParameters, private val engine
                 engine
                     .indexAll(
                         deadline,
-                        fresh = inputData.getBoolean(IndexWork.FRESH, false),
+                        if (inputData.getBoolean(IndexWork.FRESH, false)) Walks.All else Walks.Due,
                     ).also { progress.cancel() }
             }
         }
@@ -74,15 +75,15 @@ internal object IndexWork {
     const val RETRY_BACKOFF_MINUTES = 5L
 
     /**
-     * Schedules the periodic passes: daily, and every six hours while charging. Android
-     * picks the exact time inside each flex window, and only while the constraints hold.
-     *
-     * @param policy KEEP at startup so relaunching the app does not push the next run
-     *   back; UPDATE when settings change so new constraints apply.
+     * Schedules the periodic passes: three times a day, and every six hours while
+     * charging. They walk folders whose last walk is old enough (the scanner's
+     * `freshAfter`), so new files show up a few times a day; opening the app never
+     * walks. Android picks the exact time inside each flex window, and only while the
+     * constraints hold.
      */
     fun schedulePeriodic(workManager: WorkManager, settings: EngineSettings, policy: ExistingPeriodicWorkPolicy) {
         val daily =
-            PeriodicWorkRequestBuilder<IndexWorker>(1, TimeUnit.DAYS, 6, TimeUnit.HOURS)
+            PeriodicWorkRequestBuilder<IndexWorker>(8, TimeUnit.HOURS, 2, TimeUnit.HOURS)
                 .addTag(trigger("daily"))
                 .setConstraints(dailyConstraints(settings))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
@@ -108,9 +109,11 @@ internal object IndexWork {
     /**
      * Starts a user-requested pass as soon as the network allows. It reads file
      * headers, so it honours the Wi-Fi-only setting, but not the battery condition.
+     *
+     * @param fresh walk every folder first; otherwise only folders due a walk.
      */
-    fun runNow(workManager: WorkManager, settings: EngineSettings) {
-        workManager.enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, nowRequest(settings))
+    fun runNow(workManager: WorkManager, settings: EngineSettings, fresh: Boolean = true) {
+        workManager.enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, nowRequest(settings, fresh))
     }
 
     /** Queues a follow-up pass after the current one, under the daily constraints. */
@@ -118,12 +121,12 @@ internal object IndexWork {
         workManager.enqueueUniqueWork(CONTINUE, ExistingWorkPolicy.APPEND_OR_REPLACE, continueRequest(settings))
     }
 
-    private fun nowRequest(settings: EngineSettings) =
+    private fun nowRequest(settings: EngineSettings, fresh: Boolean = true) =
         OneTimeWorkRequestBuilder<IndexWorker>()
             .addTag(trigger("now"))
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType(settings)).build())
-            .setInputData(workDataOf(FRESH to true))
+            .setInputData(workDataOf(FRESH to fresh))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
             .build()
 

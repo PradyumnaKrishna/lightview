@@ -31,6 +31,13 @@ class _FakeApi extends EngineHostApi {
   ];
 
   final originals = <String>[];
+  final marks = <(String, MarkKind, bool)>[];
+
+  @override
+  Future<ItemsChangeMessage> setMark(List<String> ids, MarkKind kind, bool on) async {
+    marks.addAll([for (final id in ids) (id, kind, on)]);
+    return ItemsChangeMessage(changed: ids.length, notReady: []);
+  }
 
   @override
   Future<OpenItemMessage> openItem(String id) async {
@@ -83,7 +90,7 @@ void main() {
     expect(api.opened, ['2-2', '1-1']);
   });
 
-  testWidgets('View original in the top bar asks for the original of the page shown', (tester) async {
+  testWidgets('Original in the bottom bar asks for the original of the page shown', (tester) async {
     final api = _FakeApi();
     final items = await _timeline(api);
     await tester.pumpWidget(
@@ -93,10 +100,31 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('View original'));
+    await tester.tap(find.text('Original'));
     await tester.pumpAndSettle();
 
     expect(api.originals, ['2-2']);
+  });
+
+  // Hidden at once, the item would leave the list under the viewer.
+  testWidgets('hiding stays on the photo and applies when the viewer closes', (tester) async {
+    final api = _FakeApi();
+    final items = await _timeline(api);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ViewerPage(api: api, items: items, initialIndex: 1),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Hide'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 10)); // past the toast
+    expect(find.text('Unhide'), findsOneWidget);
+    expect(api.marks, isEmpty);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(api.marks, [('2-2', MarkKind.hidden, true)]);
   });
 
   testWidgets('swiping down closes the viewer', (tester) async {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 
+import '../browse/folders_page.dart';
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
 import '../lock/secure_screen.dart';
@@ -8,11 +9,12 @@ import 'activity_page.dart';
 import 'add_folder.dart';
 import 'background_work.dart';
 import 'collections.dart';
-import 'downloads_card.dart';
 import 'problem_files.dart';
+import 'settings_page.dart';
 
-/// Collections (folders, favorites, archive, hidden), library folders and their
-/// indexing state, the user's choices (app lock, export, import) and settings.
+/// The Library tab, after Immich's: what needs the user first (paused, held back),
+/// the user's marks as pill buttons, then links to folders, cloud folders, files
+/// needing attention and settings. An empty library offers to choose a folder.
 class LibraryPage extends StatelessWidget {
   const LibraryPage({super.key, required this.api, required this.statusStream, required this.secureScreen});
 
@@ -25,7 +27,7 @@ class LibraryPage extends StatelessWidget {
 
   Future<void> _addFolder(BuildContext context) => addFolder(context, api);
 
-  Future<void> _confirmRemove(BuildContext context, FolderMessage folder) async {
+  static Future<void> _confirmRemove(BuildContext context, EngineHostApi api, FolderMessage folder) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -42,6 +44,9 @@ class LibraryPage extends StatelessWidget {
     }
   }
 
+  void _push(BuildContext context, Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<StatusMessage>(
@@ -51,74 +56,168 @@ class LibraryPage extends StatelessWidget {
         final hasFolders = status?.folders.isNotEmpty ?? false;
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Light View'),
+            title: const Text('Library'),
             actions: [
-              if (hasFolders)
-                IconButton(
-                  tooltip: 'Activity',
-                  icon: const Icon(Icons.timeline),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ActivityPage(api: api, statusStream: statusStream),
-                    ),
-                  ),
+              if (status != null && hasFolders)
+                _ActivityButton(
+                  status: status,
+                  onPressed: () => _push(context, ActivityPage(api: api, statusStream: statusStream)),
                 ),
-              IconButton(
-                tooltip: 'Index now',
-                icon: const Icon(Icons.sync),
-                onPressed: hasFolders && !status!.indexing ? api.indexNow : null,
-              ),
             ],
-            bottom: status?.indexing ?? false
-                ? const PreferredSize(preferredSize: Size.fromHeight(4), child: LinearProgressIndicator())
-                : null,
           ),
-          floatingActionButton: hasFolders
-              ? FloatingActionButton.extended(
-                  // Tabs stay built side by side, so their buttons must not share the default hero tag.
-                  heroTag: null,
-                  onPressed: () => _addFolder(context),
-                  icon: const Icon(Icons.create_new_folder_outlined),
-                  label: const Text('Add folder'),
-                )
-              : null,
           body: switch (status) {
             null when snapshot.hasError => Center(child: Text('Engine unavailable: ${snapshot.error}')),
             null => const Center(child: CircularProgressIndicator()),
-            final status => ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+            _ when !hasFolders => ListView(
+              padding: const EdgeInsets.all(16),
               children: [
-                if (hasFolders && status.downloadsPaused)
-                  _PausedCard(until: status.pausedUntilMillis, onResume: () => api.setDownloadsPaused(false)),
-                if (hasFolders) BackgroundWorkCard(api: api),
-                if (hasFolders && status.problemFiles > 0)
-                  ProblemFilesTile(api: api, statusStream: statusStream, count: status.problemFiles),
-                if (hasFolders) ...[
-                  CollectionsCard(api: api, statusStream: statusStream, secureScreen: secureScreen),
-                  const SizedBox(height: 16),
-                ],
-                if (!hasFolders) _EmptyLibrary(onChoose: () => _addFolder(context)),
-                for (final folder in status.folders)
-                  _FolderCard(
-                    folder: folder,
-                    onRemove: () => _confirmRemove(context, folder),
-                    onRepick: () => _addFolder(context),
+                _EmptyLibrary(onChoose: () => _addFolder(context)),
+                // Importing choices before the first folder is indexed is fine: they attach later.
+                ListTile(
+                  leading: const Icon(Icons.settings_outlined),
+                  title: const Text('Settings'),
+                  onTap: () => _push(context, SettingsPage(api: api, statusStream: statusStream)),
+                ),
+              ],
+            ),
+            final status => ListView(
+              padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
+              children: [
+                // Only what needs the user now, as Immich shows warnings: paused, held back.
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (status.downloadsPaused)
+                        _PausedCard(until: status.pausedUntilMillis, onResume: () => api.setDownloadsPaused(false)),
+                      BackgroundWorkCard(api: api),
+                      MarkButtons(api: api, statusStream: statusStream, secureScreen: secureScreen),
+                    ],
                   ),
+                ),
                 const SizedBox(height: 16),
-                DownloadsCard(api: api, status: status),
-                const SizedBox(height: 16),
-                ChoicesCard(api: api, status: status),
-                const SizedBox(height: 16),
-                const ListTile(
-                  dense: true,
-                  leading: Icon(Icons.info_outline),
-                  title: Text('Place names from GeoNames (geonames.org), CC BY 4.0'),
+                // Each link its own card, as on the Settings page and in Immich's library.
+                SectionCard(
+                  icon: Icons.folder_outlined,
+                  title: 'Folders',
+                  subtitle: 'Browse as they are in the cloud',
+                  onTap: () => _push(context, FoldersPage(api: api, statusStream: statusStream)),
+                ),
+                SectionCard(
+                  icon: Icons.cloud_outlined,
+                  title: 'Cloud folders',
+                  subtitle: _foldersLine(status),
+                  onTap: () => _push(context, CloudFoldersPage(api: api, statusStream: statusStream)),
+                ),
+                if (status.problemFiles > 0)
+                  SectionCard(
+                    icon: Icons.report_outlined,
+                    title: 'Files needing attention',
+                    subtitle: 'Failed, set aside, or can’t be shown on this phone',
+                    trailing: Badge.count(count: status.problemFiles),
+                    onTap: () => _push(context, ProblemFilesPage(api: api, statusStream: statusStream)),
+                  ),
+                SectionCard(
+                  icon: Icons.settings_outlined,
+                  title: 'Settings',
+                  subtitle: 'Downloads, previews, storage, privacy',
+                  onTap: () => _push(context, SettingsPage(api: api, statusStream: statusStream)),
                 ),
               ],
             ),
           },
         );
       },
+    );
+  }
+
+  /// "2 folders · 15,640 files", from the folders' latest status.
+  static String _foldersLine(StatusMessage status) {
+    final files = status.folders.fold(0, (sum, f) => sum + f.presentFiles);
+    final count = status.folders.length;
+    return '$count ${count == 1 ? 'folder' : 'folders'} · $files files';
+  }
+}
+
+/// The library folders chosen in the cloud, with how each was last indexed; adding,
+/// removing and indexing them.
+class CloudFoldersPage extends StatelessWidget {
+  const CloudFoldersPage({super.key, required this.api, required this.statusStream});
+
+  final EngineHostApi api;
+  final Stream<StatusMessage> statusStream;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<StatusMessage>(
+    stream: statusStream,
+    builder: (context, snapshot) {
+      final status = snapshot.data;
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Cloud folders'),
+          actions: [
+            IconButton(
+              tooltip: 'Index now',
+              icon: const Icon(Icons.sync),
+              onPressed: status != null && status.folders.isNotEmpty && !status.indexing ? api.indexNow : null,
+            ),
+          ],
+          bottom: status?.indexing ?? false
+              ? const PreferredSize(preferredSize: Size.fromHeight(4), child: LinearProgressIndicator())
+              : null,
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => addFolder(context, api),
+          icon: const Icon(Icons.create_new_folder_outlined),
+          label: const Text('Add folder'),
+        ),
+        body: switch (status) {
+          null => const Center(child: CircularProgressIndicator()),
+          final status => ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+            children: [
+              for (final folder in status.folders)
+                _FolderCard(
+                  folder: folder,
+                  onRemove: () => LibraryPage._confirmRemove(context, api, folder),
+                  onRepick: () => addFolder(context, api),
+                ),
+            ],
+          ),
+        },
+      );
+    },
+  );
+}
+
+/// The app bar's way into Activity, after Immich's backup indicator: spinning while
+/// work runs, a warning when files need attention, and paused while downloads are.
+class _ActivityButton extends StatelessWidget {
+  const _ActivityButton({required this.status, required this.onPressed});
+
+  final StatusMessage status;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final working = status.indexing || status.downloadingPreviews;
+    final icon = switch (status) {
+      StatusMessage(downloadsPaused: true) => const Icon(Icons.pause_circle_outline),
+      StatusMessage(problemFiles: > 0) => Icon(Icons.cloud_sync_outlined, color: colors.error),
+      _ => const Icon(Icons.cloud_sync_outlined),
+    };
+    return IconButton(
+      tooltip: 'Activity',
+      onPressed: onPressed,
+      icon: Stack(
+        alignment: Alignment.center,
+        children: [
+          icon,
+          if (working) const SizedBox.square(dimension: 34, child: CircularProgressIndicator(strokeWidth: 2)),
+        ],
+      ),
     );
   }
 }

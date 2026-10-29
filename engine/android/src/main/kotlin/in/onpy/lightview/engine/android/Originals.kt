@@ -19,6 +19,7 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.ByteBuffer
+import java.nio.file.Files
 import java.security.MessageDigest
 import kotlin.math.max
 import kotlin.math.min
@@ -33,10 +34,12 @@ import kotlin.math.min
  * decoded by Android, whatever its format (HEIC, RAW), to at most [VIEW_LONG_EDGE]
  * pixels on its long edge: about three times the master's detail in bounded memory.
  *
+ * @param shareDir where [share] puts the file it hands to another app.
  * @param limitBytes the cache's size, from the user's setting; read on every use.
  */
 class Originals internal constructor(
     private val dir: File,
+    private val shareDir: File,
     private val resolver: ContentResolver,
     private val activity: Activity,
     private val limitBytes: suspend () -> Long,
@@ -129,6 +132,31 @@ class Originals internal constructor(
                 resolver.delete(uri, null, null)
                 SaveResult.Failed(e.message ?: "Could not write the file")
             }
+        }
+
+    /**
+     * The whole original as a file named [displayName], for another app to receive
+     * through the share sheet. It is downloaded into the cache unless already there and
+     * linked under its name in [shareDir], which holds only the latest shared file.
+     */
+    suspend fun share(file: OriginalFile, displayName: String): SaveResult =
+        withContext(Dispatchers.IO) {
+            val original =
+                when (val got = download(file, File(dir, "${keyName(file.contentKey)}.orig"), length = null)) {
+                    is Downloaded.Failed -> return@withContext SaveResult.Unavailable(got.error)
+                    is Downloaded.Ready -> got.file
+                }
+            shareDir.deleteRecursively()
+            shareDir.mkdirs()
+            val shared = File(shareDir, displayName)
+            try {
+                // A hard link: the share needs no second copy, and survives the cache evicting the original.
+                Files.createLink(shared.toPath(), original.toPath())
+            } catch (e: IOException) {
+                return@withContext SaveResult.Failed(e.message ?: "Could not prepare the file")
+            }
+            evict(keep = setOf(original))
+            SaveResult.Saved(shared.path)
         }
 
     fun hasView(contentKey: String): Boolean = File(dir, "${keyName(contentKey)}.view.jpg").isFile
@@ -246,6 +274,7 @@ sealed interface ViewResult {
     data class Undecodable(val reason: String) : ViewResult
 }
 
+/** Outcome of saving or sharing an original; [Saved.where] is the Downloads path, or for sharing the file's path. */
 sealed interface SaveResult {
     data class Saved(val where: String) : SaveResult
 

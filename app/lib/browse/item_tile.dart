@@ -133,44 +133,50 @@ class _Badge extends StatelessWidget {
 /// closes. The flight always shows the thumbnail: building the viewer's own content
 /// in flight would open the item, or its video, a second time.
 ///
-/// The grid crops each photo to a square tile ("cover") and the viewer shows it whole
-/// ("contain"), so the flight eases from one framing to the other as it goes; a fixed
-/// framing would jump at one end, the photo seeming to zoom out as it lands.
-Widget itemHero(ItemMessage item, Widget child) => Hero(
-  tag: 'item:${item.id}',
-  flightShuttleBuilder: (context, animation, direction, from, to) {
-    final thumbnail = thumbnailImage(item, MediaQuery.devicePixelRatioOf(context));
-    final hash = item.thumbHash;
-    final image = thumbnail ?? (hash == null ? null : ThumbHashImage(hash));
-    if (image == null) return const SizedBox.shrink();
-    final aspect = displayAspect(item);
-    if (aspect == null) return Image(image: image, fit: BoxFit.cover, gaplessPlayback: true);
-    // The route's animation runs 0 → 1 as the viewer opens and back as it closes, so
-    // 0 is always the tile's framing and 1 the viewer's.
-    return AnimatedBuilder(
-      animation: animation,
-      builder: (context, _) => LayoutBuilder(
-        builder: (context, box) {
-          final cover = max(box.maxWidth / aspect, box.maxHeight);
-          final contain = min(box.maxWidth / aspect, box.maxHeight);
-          final height = cover + (contain - cover) * Curves.easeInOut.transform(animation.value);
-          return ClipRect(
-            child: OverflowBox(
-              maxWidth: double.infinity,
-              maxHeight: double.infinity,
-              child: SizedBox(
-                width: height * aspect,
-                height: height,
-                child: Image(image: image, fit: BoxFit.fill, gaplessPlayback: true),
+/// The flight goes from the tile to the rectangle the photo takes in the viewer (its
+/// shape fitted into the page), not to the whole page, and the thumbnail fills its box
+/// cropped all the way ("cover"). The box's shape eases from the square tile to the
+/// photo's own, so the crop melts away as it flies and it lands exactly where the
+/// photo is drawn, as Immich's viewer does. Without its shape, it flies to the page.
+Widget itemHero(ItemMessage item, Widget child) {
+  final aspect = displayAspect(item);
+  return Builder(
+    builder: (context) {
+      // Opening, the photo's rectangle is fitted into the screen itself: Flutter
+      // re-measures the viewer mid-flight while its page is still moving in (on the
+      // tablet, as a photo-sized box at the top), and a flight following that lands
+      // off centre. Closing, it is fitted into the page where it is, which a swipe down
+      // has shrunk and moved, so the flight starts from the photo being dragged.
+      final screen = Offset.zero & MediaQuery.sizeOf(context);
+      return Hero(
+        tag: 'item:${item.id}',
+        createRectTween: aspect == null
+            ? null
+            : (begin, end) => MaterialRectArcTween(
+                begin: _photoRect(begin!, end!, aspect, begin),
+                end: _photoRect(end, begin, aspect, screen),
               ),
-            ),
-          );
+        flightShuttleBuilder: (context, animation, direction, from, to) {
+          final thumbnail = thumbnailImage(item, MediaQuery.devicePixelRatioOf(context));
+          final hash = item.thumbHash;
+          final image = thumbnail ?? (hash == null ? null : ThumbHashImage(hash));
+          return image == null
+              ? const SizedBox.shrink()
+              : Image(image: image, fit: BoxFit.cover, gaplessPlayback: true);
         },
-      ),
-    );
-  },
-  child: child,
-);
+        child: child,
+      );
+    },
+  );
+}
+
+/// [rect] as the flight should use it: the tile as it is, or (the larger of the two,
+/// the viewer) the rectangle a photo of [aspect] takes fitted and centred in [within].
+Rect _photoRect(Rect rect, Rect other, double aspect, Rect within) {
+  if (rect.width * rect.height <= other.width * other.height) return rect;
+  final width = min(within.width, within.height * aspect);
+  return Rect.fromCenter(center: within.center, width: width, height: width / aspect);
+}
 
 /// Width over height as the item displays, EXIF orientation applied; null when unknown.
 double? displayAspect(ItemMessage item) {

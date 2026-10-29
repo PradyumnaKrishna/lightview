@@ -252,11 +252,9 @@ class _TimelinePageState extends State<TimelinePage> {
         ? () {}
         : !_selection.isEmpty
         ? () => _selection.toggle(item)
-        : () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => ViewerPage(api: widget.api, items: _timeline, initialIndex: index),
-            ),
-          ),
+        : () =>
+              Navigator.of(context)
+                  .push(viewerRoute(ViewerPage(api: widget.api, items: _timeline, initialIndex: index))),
   );
 
   /// A month header or a row of tiles; tiles are placeholders until their month loads.

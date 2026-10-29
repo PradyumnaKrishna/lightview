@@ -2,7 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/engine/engine_api.g.dart';
-import 'package:light_view/library/downloads_card.dart';
+import 'package:light_view/library/download_settings.dart';
 
 import 'library_page_test.dart' show scan, statusWith;
 
@@ -38,7 +38,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: DownloadsCard(api: api, status: statusWith(scan(ScanState.complete))),
+            child: PreviewSettings(api: api, status: statusWith(scan(ScanState.complete))),
           ),
         ),
       ),

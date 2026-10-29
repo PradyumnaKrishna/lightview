@@ -12,7 +12,9 @@ import android.net.NetworkRequest
 import android.os.Build
 import androidx.annotation.RequiresApi
 import `in`.onpy.lightview.engine.android.EngineSettings
+import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.Reliability
+import `in`.onpy.lightview.engine.android.Walks
 import `in`.onpy.lightview.engine.android.engine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +38,9 @@ object TransferJobs {
     enum class Kind(val jobId: Int, internal val part: WorkNotification.Part) {
         Index(JOB_ID_BASE, WorkNotification.Part.Index),
         Previews(JOB_ID_BASE + 1, WorkNotification.Part.Previews),
+
+        /** Details of files already listed, without listing: [LightViewEngine.readDetailsNow]. */
+        Details(JOB_ID_BASE + 2, WorkNotification.Part.Index),
         ;
 
         companion object {
@@ -101,12 +106,13 @@ class TransferJobService : JobService() {
         running[params.jobId] =
             scope.launch {
                 val engine = applicationContext.engine
-                val work = if (kind == TransferJobs.Kind.Index) Reliability.Work.Index else Reliability.Work.Previews
+                val work = if (kind == TransferJobs.Kind.Previews) Reliability.Work.Previews else Reliability.Work.Index
                 val run = engine.reliability.begin(work, "job", foreground = true)
                 runs[params.jobId] = run
                 val sourceFailed =
                     when (kind) {
-                        TransferJobs.Kind.Index -> engine.indexUntilDone(notification)
+                        TransferJobs.Kind.Index -> engine.indexUntilDone(notification, Walks.All)
+                        TransferJobs.Kind.Details -> engine.indexUntilDone(notification, Walks.None)
                         TransferJobs.Kind.Previews -> engine.fetchMastersUntilDone(notification)
                     }
                 run.finish(if (sourceFailed) Reliability.Outcome.Waiting else Reliability.Outcome.Done)

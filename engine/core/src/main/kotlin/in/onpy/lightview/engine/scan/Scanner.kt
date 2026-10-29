@@ -47,7 +47,7 @@ class Scanner(
     private val clock: Clock = Clock.systemUTC(),
     private val newAssetId: () -> String = { UUID.randomUUID().toString() },
     private val maxWalkAge: Duration = Duration.ofDays(7),
-    private val freshAfter: Duration = Duration.ofHours(20),
+    private val freshAfter: Duration = Duration.ofHours(6),
     private val retryIncompleteAfter: Duration = Duration.ofHours(6),
     private val activity: Activity = Activity(clock),
 ) {

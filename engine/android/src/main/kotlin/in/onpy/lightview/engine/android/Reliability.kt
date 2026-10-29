@@ -34,6 +34,8 @@ class Reliability internal constructor(
     private val clock: Clock,
     /** Drive remotes using rclone's shared Google client; empty when none, or no rclone config. */
     private val sharedClientRemotes: () -> List<String> = { emptyList() },
+    /** Today's download limit is used up, so details wait for tomorrow. */
+    private val budgetSpent: suspend () -> Boolean = { false },
 ) {
     enum class Work(val dbValue: String) { Index("index"), Previews("previews") }
 
@@ -126,7 +128,11 @@ class Reliability internal constructor(
                     HealthCheck(
                         HealthKind.Details,
                         oldest == null || oldest > now.minus(DETAILS_DUE).toEpochMilli(),
-                        if (oldest == null) "Every file's details are read" else "Waiting since ${ago(oldest, now)}",
+                        when {
+                            oldest == null -> "Every file's details are read"
+                            budgetSpent() -> "Waiting since ${ago(oldest, now)}; today's download limit is used up"
+                            else -> "Waiting since ${ago(oldest, now)}"
+                        },
                     ),
                 )
                 val lastRun =

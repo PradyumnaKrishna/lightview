@@ -154,51 +154,109 @@ class _ReliabilityPageState extends State<ReliabilityPage> {
       onPressed: () => _open(SystemSettingsPage.appDetails),
       child: const Text('Open'),
     ),
-    HealthKind.listing || HealthKind.details || HealthKind.lastRun when check.ok == false => TextButton(
+    // Listing again would only delay files that are listed already.
+    HealthKind.details when check.ok == false => TextButton(
+      onPressed: widget.api.readDetailsNow,
+      child: const Text('Read now'),
+    ),
+    HealthKind.listing || HealthKind.lastRun when check.ok == false => TextButton(
       onPressed: widget.api.indexNow,
       child: const Text('Index now'),
     ),
     _ => null,
   };
 
+  Widget _checkRow(HealthCheckMessage check, ColorScheme colors) => ListTile(
+    leading: switch (check.ok) {
+      true => Icon(Icons.check_circle_outline, color: colors.primary),
+      false => Icon(Icons.warning_amber, color: colors.error),
+      null => Icon(Icons.help_outline, color: colors.tertiary),
+    },
+    title: Text(healthTitle(check.kind, ok: check.ok)),
+    subtitle: Text([healthHelp(check.kind, ok: check.ok), check.detail].where((t) => t.isNotEmpty).join('\n')),
+    trailing: _action(check),
+  );
+
   @override
   Widget build(BuildContext context) {
     final reliability = _reliability;
     final colors = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    if (reliability == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Background reliability')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    // Three checks say whether the library keeps up; the rest are what may hold it back.
+    const freshness = {HealthKind.listing, HealthKind.details, HealthKind.lastRun};
+    final behind = reliability.checks.where((c) => freshness.contains(c.kind) && c.ok == false).toList();
+    final others = reliability.checks.where((c) => !freshness.contains(c.kind)).toList();
+    final needsLook = others.where((c) => c.ok != true).toList();
+    final fine = others.where((c) => c.ok == true).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Background reliability')),
-      body: reliability == null
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.only(bottom: 32),
-              children: [
-                for (final check in reliability.checks)
-                  ListTile(
-                    leading: switch (check.ok) {
-                      true => Icon(Icons.check_circle_outline, color: colors.primary),
-                      false => Icon(Icons.warning_amber, color: colors.error),
-                      null => Icon(Icons.help_outline, color: colors.tertiary),
-                    },
-                    title: Text(healthTitle(check.kind, ok: check.ok)),
-                    subtitle: Text(
-                      [healthHelp(check.kind, ok: check.ok), check.detail].where((t) => t.isNotEmpty).join('\n'),
-                    ),
-                    trailing: _action(check),
-                  ),
-                const Divider(),
-                ListTile(title: Text('Recent runs', style: Theme.of(context).textTheme.titleSmall)),
-                if (reliability.runs.isEmpty) const ListTile(title: Text('No background run yet.')),
-                for (final run in reliability.runs) _RunRow(run: run),
-              ],
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 32),
+        children: [
+          if (behind.isEmpty)
+            ListTile(
+              leading: Icon(Icons.check_circle_outline, color: colors.primary),
+              title: const Text('The library is keeping up'),
+              subtitle: const Text('Listed within 2 days, details read within a day, background work running'),
+            )
+          else
+            for (final check in behind) _checkRow(check, colors),
+          ListTile(title: Text('What may hold work back', style: textTheme.titleSmall)),
+          if (needsLook.isEmpty)
+            const ListTile(title: Text('Nothing: Android lets Light View work in the background.'))
+          else
+            for (final check in needsLook) _checkRow(check, colors),
+          if (fine.isNotEmpty)
+            ExpansionTile(
+              leading: Icon(Icons.check_circle_outline, color: colors.primary),
+              title: Text(fine.length == 1 ? '1 other check is fine' : '${fine.length} other checks are fine'),
+              children: [for (final check in fine) _checkRow(check, colors)],
             ),
+          ExpansionTile(
+            title: const Text('Recent runs'),
+            subtitle: Text(reliability.runs.isEmpty ? 'None yet' : _lastRunLine(context, reliability.runs.first)),
+            children: [for (final group in _grouped(reliability.runs)) _RunRow(run: group.$1, repeats: group.$2)],
+          ),
+        ],
+      ),
     );
+  }
+
+  static String _lastRunLine(BuildContext context, RunMessage run) =>
+      'Latest: ${run.work == 'exit' ? 'app ended (${run.trigger})' : '${run.work} (${run.trigger})'}'
+      ' · ${formatMoment(context, run.startedAtMillis)}';
+
+  /// Consecutive runs alike (same work, trigger and outcome) as one row with a count,
+  /// so a backlog's dozens of "time up, continuing" passes read as one line.
+  static List<(RunMessage, int)> _grouped(List<RunMessage> runs) {
+    final groups = <(RunMessage, int)>[];
+    for (final run in runs) {
+      final last = groups.lastOrNull;
+      if (last != null &&
+          last.$1.work == run.work &&
+          last.$1.trigger == run.trigger &&
+          last.$1.outcome == run.outcome) {
+        groups[groups.length - 1] = (last.$1, last.$2 + 1);
+      } else {
+        groups.add((run, 1));
+      }
+    }
+    return groups;
   }
 }
 
 class _RunRow extends StatelessWidget {
-  const _RunRow({required this.run});
+  const _RunRow({required this.run, this.repeats = 1});
 
+  /// The newest of [repeats] runs alike in a row.
   final RunMessage run;
+  final int repeats;
 
   @override
   Widget build(BuildContext context) {
@@ -208,7 +266,7 @@ class _RunRow extends StatelessWidget {
       return ListTile(
         dense: true,
         leading: Icon(Icons.power_settings_new, color: colors.tertiary),
-        title: Text('App process ended: ${run.trigger}'),
+        title: Text('App process ended: ${run.trigger}${repeats > 1 ? ' ×$repeats' : ''}'),
         subtitle: Text(formatMoment(context, run.startedAtMillis)),
       );
     }
@@ -236,7 +294,8 @@ class _RunRow extends StatelessWidget {
           'stopped' => 'stopped',
           'failed' => 'failed',
           _ => finished == null ? 'running, or the app was killed' : 'ended',
-        }}',
+        }}'
+        '${repeats > 1 ? ' ×$repeats' : ''}',
       ),
       subtitle: Text(
         [formatMoment(context, run.startedAtMillis), ?took, if (state.isNotEmpty) state, ?run.detail].join(' · '),

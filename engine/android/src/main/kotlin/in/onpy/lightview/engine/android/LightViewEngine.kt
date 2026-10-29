@@ -173,7 +173,17 @@ class LightViewEngine internal constructor(
         }
 
     /** Background runs, how the process ended, and health checks, for the Reliability page. */
-    val reliability = Reliability(context, database, clock) { rclone.sharedClientRemotes() }
+    val reliability =
+        Reliability(
+            context,
+            database,
+            clock,
+            sharedClientRemotes = { rclone.sharedClientRemotes() },
+            budgetSpent = {
+                val limit = settingsStore.current().dailyBudgetBytes
+                budget(limit).usedToday() >= limit
+            },
+        )
 
     /** What the pipeline is doing now, file by file, for the app's Activity page. */
     val activity = Activity(clock) { Log.i(AndroidPreviewCodec.PERF_TAG, it) }
@@ -181,6 +191,7 @@ class LightViewEngine internal constructor(
     private val originals =
         Originals(
             File(context.cacheDir, "originals"),
+            File(context.cacheDir, "shared"),
             resolver,
             activity,
         ) { settingsStore.current().originalCacheBytes }
@@ -409,6 +420,21 @@ class LightViewEngine internal constructor(
     }
 
     /**
+     * Reads the details of files already listed, without listing folders again, as a
+     * user-initiated job (Android 14+; an expedited pass before): for files that have
+     * waited, when a fresh listing would only delay them. Call from the visible app.
+     */
+    suspend fun readDetailsNow() {
+        if (settingsStore.current().downloadsPaused) setDownloadsPaused(false)
+        val settings = settingsStore.current()
+        val pending = withContext(Dispatchers.IO) { database.assetMetadataQueries.progress().executeAsList() }
+        val estimate = pending.sumOf { it.pending ?: 0L } * TYPICAL_HEADER_BYTES
+        if (!userJobs.schedule(TransferJobs.Kind.Details, settings, estimate)) {
+            IndexWork.runNow(workManager, settings, fresh = false)
+        }
+    }
+
+    /**
      * Downloads every preview in the user's scope now, whatever the charging setting,
      * as a user-initiated job (Android 14+; an expedited pass before). The daily limit
      * still applies. Call from the visible app.
@@ -425,18 +451,19 @@ class LightViewEngine internal constructor(
 
     /**
      * Index passes until nothing is left or the source fails, for a user-initiated job;
-     * [notification] shows their progress.
+     * [notification] shows their progress. The first pass walks [walks]; later ones
+     * resume only walks it left unfinished.
      *
      * @return true when a source failure that may pass stopped it, so the job is retried.
      */
-    internal suspend fun indexUntilDone(notification: WorkNotification): Boolean =
+    internal suspend fun indexUntilDone(notification: WorkNotification, walks: Walks): Boolean =
         coroutineScope {
             val progress = launch { status().collect { notification.show(indexProgress(it)) } }
-            var fresh = true
+            var next = walks
             var result: IndexResult
             do {
-                result = indexAll(deadline = clock.instant().plus(FOREGROUND_PASS), fresh = fresh)
-                fresh = false
+                result = indexAll(deadline = clock.instant().plus(FOREGROUND_PASS), next)
+                if (next == Walks.All) next = Walks.Due
             } while (result.moreWork && !result.sourceFailed && backgroundAllowed())
             progress.cancel()
             result.sourceFailed
@@ -455,8 +482,9 @@ class LightViewEngine internal constructor(
     }
 
     /**
-     * Works on the library while the app is on screen: short index and preview passes,
-     * then a pause when nothing is left. The open app has no job quota, so this is the
+     * Works on the library while the app is on screen: short metadata and preview
+     * passes, then a pause when nothing is left. It never walks folders: listing runs
+     * on the schedule or when the user asks, not each time the app starts. The open app has no job quota, so this is the
      * surest window Android gives. Previews follow the charging setting. Cancel it when
      * the app leaves the screen; work it leaves is queued for background passes.
      */
@@ -468,7 +496,7 @@ class LightViewEngine internal constructor(
                     delay(OPEN_IDLE)
                     continue
                 }
-                val index = indexAll(deadline = clock.instant().plus(OPEN_PASS), fresh = false)
+                val index = indexAll(deadline = clock.instant().plus(OPEN_PASS), Walks.None)
                 val masters =
                     if (!settings.mastersWhileChargingOnly ||
                         isCharging()
@@ -504,9 +532,12 @@ class LightViewEngine internal constructor(
     /** Whether the user paused background downloads; read from the store, so current even at startup. */
     suspend fun downloadsPaused(): Boolean = settingsStore.current().downloadsPaused
 
-    /** Ensures the periodic passes are scheduled without moving an existing schedule. */
+    /**
+     * Ensures the periodic passes are scheduled with the current cadence; updating keeps
+     * an existing schedule's timing, so relaunching the app does not push a run back.
+     */
     suspend fun ensureScheduled() =
-        IndexWork.schedulePeriodic(workManager, settingsStore.current(), ExistingPeriodicWorkPolicy.KEEP)
+        IndexWork.schedulePeriodic(workManager, settingsStore.current(), ExistingPeriodicWorkPolicy.UPDATE)
 
     /** Sets the daily download budget and reschedules the daily pass. */
     suspend fun setDailyBudget(bytes: Long): SetBudgetResult {
@@ -819,11 +850,50 @@ class LightViewEngine internal constructor(
             originals.save(originalFile(content), name, mime)
         }
 
-    /** Space the original cache takes; see [clearOriginals]. */
-    fun originalCacheBytes(): Long = originals.cachedBytes()
+    /**
+     * The whole original of [assetId] as a file under its own name, for the share
+     * sheet; a user read. [SaveResult.Saved] holds the file's path.
+     */
+    suspend fun shareOriginal(assetId: String): SaveResult =
+        ownerRead {
+            withContext(Dispatchers.IO) {
+                val content =
+                    database.previewQueries.contentOf(assetId).executeAsOneOrNull()
+                        ?: return@withContext SaveResult.Failed("This file is no longer in the library")
+                if (settings.mobileData == MobileData.Never && isMeteredNetwork()) {
+                    return@withContext SaveResult.Failed("Mobile data is set to download nothing; connect to Wi-Fi")
+                }
+                originals.share(originalFile(content), nameOf(content.locator))
+            }
+        }
 
-    /** Empties the original cache; viewing an original again downloads it again. */
-    suspend fun clearOriginals() = withContext(Dispatchers.IO) { originals.clear() }
+    /**
+     * Space the app takes: kept master previews, the original cache, and the rest of its
+     * private storage (databases, header blocks, thumbnails).
+     */
+    suspend fun storage(): StorageUse =
+        withContext(Dispatchers.IO) {
+            val previews = kept.keptQueries.masterBytes().executeAsOne()
+            val all =
+                context.noBackupFilesDir
+                    .walkBottomUp()
+                    .filter { it.isFile }
+                    .sumOf { it.length() }
+            StorageUse(
+                previewBytes = previews,
+                originalCacheBytes = originals.cachedBytes(),
+                keptDataBytes =
+                    all - previews,
+            )
+        }
+
+    /** Empties the original cache, returning the bytes freed; viewing an original again downloads it again. */
+    suspend fun clearOriginals(): Long =
+        withContext(Dispatchers.IO) {
+            val bytes = originals.cachedBytes()
+            originals.clear()
+            bytes
+        }
 
     /** Sets the original cache's size; 0 keeps only the original being viewed. */
     suspend fun setOriginalCacheBytes(bytes: Long) {
@@ -885,18 +955,18 @@ class LightViewEngine internal constructor(
      * its scan run; the other folders are still processed. Walking and metadata stop
      * at [deadline] so the pass ends inside WorkManager's execution window.
      *
-     * @param fresh the user asked to index now: walk every folder even if its last
-     *   walk is recent.
+     * @param walks which folders to walk before reading metadata.
      * @return what happened; [IndexResult.moreWork] means the deadline cut the pass
      *   short and another should follow.
      */
-    suspend fun indexAll(deadline: Instant = Instant.MAX, fresh: Boolean = true): IndexResult =
+    suspend fun indexAll(deadline: Instant = Instant.MAX, walks: Walks = Walks.All): IndexResult =
         indexLock.withLock {
             withContext(Dispatchers.IO) {
                 val scanner = Scanner(database, clock, activity = activity)
                 val scans =
                     database.librarySourceQueries.all().executeAsList().mapNotNull { source ->
-                        if (!stillPresent(source.id) || !scanner.needsWalk(source.id, fresh)) return@mapNotNull null
+                        if (walks == Walks.None || !stillPresent(source.id)) return@mapNotNull null
+                        if (!scanner.needsWalk(source.id, fresh = walks == Walks.All)) return@mapNotNull null
                         scanner.scan(source.id, sourceAt(source.kind, source.root)) {
                             yieldToOwner()
                             clock.instant() < deadline
@@ -1083,6 +1153,9 @@ private val SourceError.mayPassOnItsOwn: Boolean
 private val StopReason.isPassingSourceFailure: Boolean
     get() = this is StopReason.SourceUnavailable && error.mayPassOnItsOwn
 
+/** Space the app takes on the phone; see [LightViewEngine.storage]. */
+data class StorageUse(val previewBytes: Long, val originalCacheBytes: Long, val keptDataBytes: Long)
+
 /** Outcome of [LightViewEngine.viewOriginal]. */
 sealed interface OriginalResult {
     data class Ready(val path: String, val width: Int, val height: Int) : OriginalResult
@@ -1127,6 +1200,18 @@ sealed interface OpenResult {
 
     /** Opening it needs a download, and the user allows none over mobile data, which is all there is now. */
     data object WaitingForWifi : OpenResult
+}
+
+/** Which folders an index pass walks before reading metadata. */
+enum class Walks {
+    /** Every folder: the user asked to index now. */
+    All,
+
+    /** Folders whose last walk is old enough to repeat, and walks in progress: a scheduled pass. */
+    Due,
+
+    /** None: the open app only reads metadata for files already listed. */
+    None,
 }
 
 /** Outcome of [LightViewEngine.addFolder]. */

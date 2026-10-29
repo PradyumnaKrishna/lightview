@@ -3,15 +3,16 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../browse/folders_page.dart';
 import '../browse/item_grid_page.dart';
 import '../browse/selection.dart';
 import '../engine/engine_api.g.dart';
 import '../lock/secure_screen.dart';
+import 'settings_page.dart';
 
-/// Ways into the library besides the timeline: folders and the user's marks.
-class CollectionsCard extends StatelessWidget {
-  const CollectionsCard({super.key, required this.api, required this.statusStream, required this.secureScreen});
+/// The user's marks as pill buttons, as Immich's Library tab opens with: Favorites,
+/// Archive, and Hidden (behind the device credential).
+class MarkButtons extends StatelessWidget {
+  const MarkButtons({super.key, required this.api, required this.statusStream, required this.secureScreen});
 
   final EngineHostApi api;
   final Stream<StatusMessage> statusStream;
@@ -22,53 +23,59 @@ class CollectionsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Column(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.folder_outlined),
-            title: const Text('Folders'),
-            subtitle: const Text('As they are in the cloud'),
-            onTap: () => _push(context, FoldersPage(api: api, statusStream: statusStream)),
+    final buttons = [
+      (
+        Icons.favorite_outline_rounded,
+        'Favorites',
+        () => _push(
+          context,
+          ItemGridPage(
+            api: api,
+            statusStream: statusStream,
+            title: 'Favorites',
+            load: () => api.markedItems(MarkKind.favorite),
+            empty: 'No favorites yet. Tap the heart in the viewer, or select photos and choose Favorite.',
           ),
-          ListTile(
-            leading: const Icon(Icons.favorite_border),
-            title: const Text('Favorites'),
-            onTap: () => _push(
-              context,
-              ItemGridPage(
-                api: api,
-                statusStream: statusStream,
-                title: 'Favorites',
-                load: () => api.markedItems(MarkKind.favorite),
-                empty: 'No favorites yet. Tap the heart in the viewer, or select photos and choose Favorite.',
-              ),
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.archive_outlined),
-            title: const Text('Archive'),
-            subtitle: const Text('Kept out of the timeline'),
-            onTap: () => _push(
-              context,
-              ItemGridPage(
-                api: api,
-                statusStream: statusStream,
-                title: 'Archive',
-                load: () => api.markedItems(MarkKind.archived),
-                scope: const ArchiveScope(),
-                empty: 'Nothing archived. Archived photos leave the timeline but stay in folders, albums and search.',
-              ),
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.lock_outline),
-            title: const Text('Hidden'),
-            subtitle: const Text('Only here, after your screen lock'),
-            onTap: () => _push(context, HiddenPage(api: api, statusStream: statusStream, secureScreen: secureScreen)),
-          ),
-        ],
+        ),
       ),
+      (
+        Icons.archive_outlined,
+        'Archive',
+        () => _push(
+          context,
+          ItemGridPage(
+            api: api,
+            statusStream: statusStream,
+            title: 'Archive',
+            load: () => api.markedItems(MarkKind.archived),
+            scope: const ArchiveScope(),
+            empty: 'Nothing archived. Archived photos leave the timeline but stay in folders, albums and search.',
+          ),
+        ),
+      ),
+      (
+        Icons.visibility_off_outlined,
+        'Hidden',
+        () => _push(context, HiddenPage(api: api, statusStream: statusStream, secureScreen: secureScreen)),
+      ),
+    ];
+    final colors = Theme.of(context).colorScheme;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final (icon, label, onTap) in buttons)
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: colors.surfaceContainerHigh,
+              foregroundColor: colors.onSurface,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
+            ),
+            onPressed: onTap,
+            icon: Icon(icon),
+            label: Text(label),
+          ),
+      ],
     );
   }
 }
@@ -138,9 +145,10 @@ class _HiddenPageState extends State<HiddenPage> {
   }
 }
 
-/// The app lock, and moving the user's choices between installs.
-class ChoicesCard extends StatelessWidget {
-  const ChoicesCard({super.key, required this.api, required this.status});
+/// Settings › Privacy and your choices: the app lock, and moving the user's choices
+/// between installs.
+class ChoicesSettings extends StatelessWidget {
+  const ChoicesSettings({super.key, required this.api, required this.status});
 
   final EngineHostApi api;
   final StatusMessage status;
@@ -180,37 +188,38 @@ class ChoicesCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Column(
-        children: [
-          SwitchListTile(
-            secondary: const Icon(Icons.phonelink_lock_outlined),
-            title: const Text('App lock'),
-            subtitle: const Text('Ask for your screen lock when opening the app'),
-            value: status.appLock,
-            onChanged: (on) async {
-              // Turning it on proves the credential works, so the user cannot lock themselves out.
-              if (on && await api.authenticate('Turn on the app lock') != AuthOutcome.passed) return;
-              await api.setAppLock(on);
-            },
+    return Column(
+      children: [
+        const SettingGroupTitle(icon: Icons.lock_outline, title: 'Privacy'),
+        SwitchListTile(
+          title: const Text('App lock'),
+          subtitle: const Text('Ask for your screen lock when opening the app'),
+          value: status.appLock,
+          onChanged: (on) async {
+            // Turning it on proves the credential works, so the user cannot lock themselves out.
+            if (on && await api.authenticate('Turn on the app lock') != AuthOutcome.passed) return;
+            await api.setAppLock(on);
+          },
+        ),
+        const SettingGroupTitle(
+          icon: Icons.import_export_rounded,
+          title: 'Your choices',
+          subtitle: 'Favorites, archive, hidden and albums live only on this phone; export them to keep them safe.',
+        ),
+        ListTile(
+          title: const Text('Export your choices'),
+          subtitle: const Text(
+            'Favorites, archive, hidden and albums, saved to Downloads/Light View on this phone. '
+            'Keep it somewhere private: it lists your hidden items.',
           ),
-          ListTile(
-            leading: const Icon(Icons.upload_file_outlined),
-            title: const Text('Export your choices'),
-            subtitle: const Text(
-              'Favorites, archive, hidden and albums, saved to Downloads/Light View on this phone. '
-              'Keep it somewhere private: it lists your hidden items.',
-            ),
-            onTap: () => _export(context),
-          ),
-          ListTile(
-            leading: const Icon(Icons.download_outlined),
-            title: const Text('Import choices'),
-            subtitle: const Text('Adds an export to what is here; nothing is removed'),
-            onTap: () => _import(context),
-          ),
-        ],
-      ),
+          onTap: () => _export(context),
+        ),
+        ListTile(
+          title: const Text('Import choices'),
+          subtitle: const Text('Adds an export to what is here; nothing is removed'),
+          onTap: () => _import(context),
+        ),
+      ],
     );
   }
 }
