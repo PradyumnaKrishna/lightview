@@ -33,9 +33,9 @@ import java.util.concurrent.ConcurrentHashMap
  * app's buttons, so they are.
  */
 object TransferJobs {
-    enum class Kind(val jobId: Int, val notificationId: Int, val title: String) {
-        Index(JOB_ID_BASE, WorkNotification.INDEX_NOW, "Indexing your library"),
-        Previews(JOB_ID_BASE + 1, WorkNotification.PREVIEWS_NOW, "Downloading previews"),
+    enum class Kind(val jobId: Int, internal val part: WorkNotification.Part) {
+        Index(JOB_ID_BASE, WorkNotification.Part.Index),
+        Previews(JOB_ID_BASE + 1, WorkNotification.Part.Previews),
         ;
 
         companion object {
@@ -91,11 +91,13 @@ class TransferJobService : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = ConcurrentHashMap<Int, Job>()
     private val runs = ConcurrentHashMap<Int, Reliability.Run>()
+    private val notifications = ConcurrentHashMap<Int, WorkNotification>()
 
     override fun onStartJob(params: JobParameters): Boolean {
         val kind = TransferJobs.Kind.of(params.jobId)
-        val notification = WorkNotification(this, kind.notificationId, kind.title)
-        setNotification(params, notification.id, notification.build("Starting"), JOB_END_NOTIFICATION_POLICY_REMOVE)
+        val notification = WorkNotification(this, kind.part).also { notifications[params.jobId] = it }
+        // Detached at the end: the notification is shared with other work, and goes when the last of it does.
+        setNotification(params, notification.id, notification.build("Starting"), JOB_END_NOTIFICATION_POLICY_DETACH)
         running[params.jobId] =
             scope.launch {
                 val engine = applicationContext.engine
@@ -108,6 +110,7 @@ class TransferJobService : JobService() {
                         TransferJobs.Kind.Previews -> engine.fetchMastersUntilDone(notification)
                     }
                 run.finish(if (sourceFailed) Reliability.Outcome.Waiting else Reliability.Outcome.Done)
+                notifications.remove(params.jobId)?.dismiss()
                 runs.remove(params.jobId)
                 running.remove(params.jobId)
                 jobFinished(params, sourceFailed)
@@ -119,6 +122,7 @@ class TransferJobService : JobService() {
     override fun onStopJob(params: JobParameters): Boolean {
         running.remove(params.jobId)?.cancel()
         runs.remove(params.jobId)?.finish(Reliability.Outcome.Stopped, Reliability.stopReason(params.stopReason))
+        notifications.remove(params.jobId)?.dismiss()
         return true
     }
 

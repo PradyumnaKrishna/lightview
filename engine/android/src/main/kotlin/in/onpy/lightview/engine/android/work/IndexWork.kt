@@ -42,7 +42,7 @@ class IndexWorker(context: Context, params: WorkerParameters, private val engine
         runPass(
             engine,
             Reliability.Work.Index,
-            WorkNotification(applicationContext, WorkNotification.INDEX, "Indexing your library"),
+            WorkNotification(applicationContext, WorkNotification.Part.Index),
             continueLater = { it.continueIndexing() },
         ) { engine, deadline, notification ->
             coroutineScope {

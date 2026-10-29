@@ -29,6 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -104,6 +105,21 @@ class PreviewWorkTest {
             assertEquals(emptyList(), whilePaused)
             assertEquals(WorkInfo.State.ENQUEUED, resumed.state)
             assertEquals(1, pendingMasters())
+        }
+
+    @Test
+    fun aPassUnderOnlyOpenedPreviewsDownloadsNone() =
+        runBlocking {
+            FakeDocumentsProvider.put("2025/a.jpg", testPhoto())
+            engine.addFolder(FakeDocumentsProvider.treeUri)
+            engine.indexAll()
+            val opensBefore = FakeDocumentsProvider.openedModes.size
+
+            engine.setPreviewScope(PreviewScope.Opened)
+            val pass = engine.fetchMasters(Instant.now().plusSeconds(60))
+
+            assertEquals(0, pass.reports.sumOf { it.kept })
+            assertEquals(opensBefore, FakeDocumentsProvider.openedModes.size)
         }
 
     private fun previewPasses(): List<WorkInfo> = workManager.getWorkInfosForUniqueWork(PreviewWork.PREVIEWS).get()

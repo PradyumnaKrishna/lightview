@@ -63,6 +63,7 @@ internal class StatusFeed(
                         folder.copy(
                             pendingThumbnails = p?.pending_thumbnails ?: 0,
                             pendingMasters = p?.pending_masters ?: 0,
+                            tilesWaitingForMaster = p?.tiles_waiting ?: 0,
                         )
                     },
                 keptMasterBytes = masterBytes,
@@ -126,6 +127,7 @@ internal class StatusFeed(
             unreadableFiles = unreadable,
             pendingThumbnails = 0,
             pendingMasters = 0,
+            tilesWaitingForMaster = 0,
             lastScan = scanSummary(),
         )
 

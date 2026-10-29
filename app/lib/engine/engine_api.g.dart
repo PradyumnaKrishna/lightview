@@ -570,6 +570,7 @@ class FolderMessage {
     required this.unreadableFiles,
     required this.pendingThumbnails,
     required this.pendingMasters,
+    required this.tilesWaitingForPreview,
     required this.needsRepick,
     this.lastScan,
   });
@@ -594,6 +595,9 @@ class FolderMessage {
   /// Items whose master preview was never downloaded.
   int pendingMasters;
 
+  /// Items with no grid thumbnail until their preview is downloaded (no embedded thumbnail to make one from).
+  int tilesWaitingForPreview;
+
   /// Access was revoked; picking the folder again restores it.
   bool needsRepick;
 
@@ -609,6 +613,7 @@ class FolderMessage {
       unreadableFiles,
       pendingThumbnails,
       pendingMasters,
+      tilesWaitingForPreview,
       needsRepick,
       lastScan,
     ];
@@ -629,8 +634,9 @@ class FolderMessage {
       unreadableFiles: result[5]! as int,
       pendingThumbnails: result[6]! as int,
       pendingMasters: result[7]! as int,
-      needsRepick: result[8]! as bool,
-      lastScan: result[9] as ScanMessage?,
+      tilesWaitingForPreview: result[8]! as int,
+      needsRepick: result[9]! as bool,
+      lastScan: result[10] as ScanMessage?,
     );
   }
 
@@ -651,6 +657,7 @@ class FolderMessage {
         _deepEquals(unreadableFiles, other.unreadableFiles) &&
         _deepEquals(pendingThumbnails, other.pendingThumbnails) &&
         _deepEquals(pendingMasters, other.pendingMasters) &&
+        _deepEquals(tilesWaitingForPreview, other.tilesWaitingForPreview) &&
         _deepEquals(needsRepick, other.needsRepick) &&
         _deepEquals(lastScan, other.lastScan);
   }
@@ -661,7 +668,7 @@ class FolderMessage {
 
   @override
   String toString() {
-    return 'FolderMessage(id: $id, displayName: $displayName, presentFiles: $presentFiles, missingFiles: $missingFiles, pendingMetadata: $pendingMetadata, unreadableFiles: $unreadableFiles, pendingThumbnails: $pendingThumbnails, pendingMasters: $pendingMasters, needsRepick: $needsRepick, lastScan: $lastScan)';
+    return 'FolderMessage(id: $id, displayName: $displayName, presentFiles: $presentFiles, missingFiles: $missingFiles, pendingMetadata: $pendingMetadata, unreadableFiles: $unreadableFiles, pendingThumbnails: $pendingThumbnails, pendingMasters: $pendingMasters, tilesWaitingForPreview: $tilesWaitingForPreview, needsRepick: $needsRepick, lastScan: $lastScan)';
   }
 }
 

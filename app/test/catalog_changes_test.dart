@@ -16,6 +16,7 @@ StatusMessage _status(int pendingMetadata, {int choices = 0}) => StatusMessage(
       unreadableFiles: 0,
       pendingThumbnails: 0,
       pendingMasters: 0,
+      tilesWaitingForPreview: 0,
       needsRepick: false,
     ),
   ],

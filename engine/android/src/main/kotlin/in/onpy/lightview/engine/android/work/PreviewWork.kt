@@ -32,10 +32,9 @@ class PreviewWorker(context: Context, params: WorkerParameters, private val engi
         runPass(
             engine,
             Reliability.Work.Previews,
-            WorkNotification(applicationContext, WorkNotification.PREVIEWS, "Downloading previews"),
+            WorkNotification(applicationContext, WorkNotification.Part.Previews),
             continueLater = { it.continuePreviews() },
         ) { engine, deadline, notification ->
-            notification.show(previewProgress(applicationContext, kept = 0, bytes = 0))
             engine.fetchMasters(
                 deadline,
             ) { kept, bytes -> notification.show(previewProgress(applicationContext, kept, bytes)) }

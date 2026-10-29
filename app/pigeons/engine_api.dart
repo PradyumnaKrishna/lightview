@@ -202,6 +202,7 @@ class FolderMessage {
     required this.unreadableFiles,
     required this.pendingThumbnails,
     required this.pendingMasters,
+    required this.tilesWaitingForPreview,
     required this.needsRepick,
     required this.lastScan,
   });
@@ -222,6 +223,9 @@ class FolderMessage {
 
   /// Items whose master preview was never downloaded.
   int pendingMasters;
+
+  /// Items with no grid thumbnail until their preview is downloaded (no embedded thumbnail to make one from).
+  int tilesWaitingForPreview;
 
   /// Access was revoked; picking the folder again restores it.
   bool needsRepick;

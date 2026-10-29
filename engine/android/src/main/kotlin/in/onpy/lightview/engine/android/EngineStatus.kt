@@ -29,6 +29,7 @@ data class FolderStatus(
     val unreadableFiles: Long,
     val pendingThumbnails: Long,
     val pendingMasters: Long,
+    val tilesWaitingForMaster: Long,
     val lastScan: ScanSummary?,
 ) {
     val needsRepick: Boolean get() = lastScan?.cause == SourceError.PermissionRevoked

@@ -16,6 +16,7 @@ StatusMessage statusWith(ScanMessage scan) => StatusMessage(
       unreadableFiles: 0,
       pendingThumbnails: 0,
       pendingMasters: 0,
+      tilesWaitingForPreview: 0,
       needsRepick: false,
       lastScan: scan,
     ),

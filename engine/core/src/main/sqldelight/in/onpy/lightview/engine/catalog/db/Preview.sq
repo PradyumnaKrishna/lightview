@@ -72,11 +72,15 @@ setMaster:
 INSERT INTO preview_state(content_key, master) VALUES (:contentKey, :master)
 ON CONFLICT(content_key) DO UPDATE SET master = excluded.master;
 
--- Per folder: thumbnails and masters still to do, masters within the preview scope.
+-- Per folder: thumbnails and masters still to do, masters within the preview scope;
+-- and tiles that have nothing to be made from until a master is downloaded (no
+-- embedded preview: videos, screenshots, images whose metadata was stripped).
 progress:
 SELECT s.id AS source_id,
        (SELECT count(*) FROM thumbnail_due t WHERE t.source_id = s.id) AS pending_thumbnails,
-       (SELECT count(*) FROM master_due m WHERE m.source_id = s.id AND m.local_date_time >= :since) AS pending_masters
+       (SELECT count(*) FROM master_due m WHERE m.source_id = s.id AND m.local_date_time >= :since) AS pending_masters,
+       (SELECT count(*) FROM master_due m JOIN preview_state p ON p.content_key = m.content_key
+        WHERE m.source_id = s.id AND p.thumb_tier IS NULL) AS tiles_waiting
 FROM library_source s;
 
 -- Whether a background preview pass has work within the preview scope, in any folder.

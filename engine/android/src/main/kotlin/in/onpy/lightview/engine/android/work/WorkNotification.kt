@@ -16,65 +16,123 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * A pass's progress notification, so the user can see the app working while it is
- * closed: a title, a line of progress and a **Pause** action that pauses every
- * background download ([PauseDownloadsReceiver]); tapping it opens the app.
+ * The one notification for all background work: a line per kind of work in progress
+ * (indexing, previews), a **Pause** action that pauses every background download
+ * ([PauseDownloadsReceiver]), and a tap that opens the app.
  *
- * Shown only if notifications are allowed, updated at most once a second (Android
- * drops faster updates), and removed by [dismiss] when the pass ends however it ends.
- * Plain notifications, unless the pass runs as a foreground service ([promoteIfAllowed])
- * or a user-initiated job, which show the same notification.
+ * Each pass, job or foreground service holds its own handle; the notification shows
+ * while any handle is open and goes when the last is [dismiss]ed, so passes that
+ * overlap (a background pass and an "Index now" job, say) share it instead of each
+ * posting their own. Foreground services and user-initiated jobs show it under the
+ * same ID ([build]).
+ *
+ * Shown only if notifications are allowed, and updated at most once a second
+ * (Android drops faster updates) unless which work is running changed.
  */
-internal class WorkNotification(private val context: Context, val id: Int, private val title: String) {
-    private val manager = context.getSystemService(NotificationManager::class.java)
-    private var lastShown = 0L
+internal class WorkNotification(private val context: Context, private val part: Part) {
+    /** The kinds of work, in the order their lines are shown. */
+    enum class Part { Index, Previews }
 
-    private val builder by lazy {
-        // Before 0.1.1 only preview passes had a notification, on their own channel.
-        manager.deleteNotificationChannel(OLD_PREVIEWS_CHANNEL)
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Background work", NotificationManager.IMPORTANCE_LOW),
-        )
-        val pause =
-            PendingIntent.getBroadcast(
-                context,
-                0,
-                Intent(context, PauseDownloadsReceiver::class.java),
-                PendingIntent.FLAG_IMMUTABLE,
-            )
-        val open =
-            context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
-                PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
-            }
-        Notification
-            .Builder(context, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(title)
-            .setContentIntent(open)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, "Pause", pause).build())
+    val id = ID
+
+    /** This handle's latest progress line; null until it has one. */
+    @Volatile private var line: String? = null
+
+    init {
+        synchronized(open) { open += this }
     }
 
+    /** Shows [progress] as this work's line. */
     fun show(progress: String) {
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastShown < 1_000 || !manager.areNotificationsEnabled()) return
-        lastShown = now
-        manager.notify(id, build(progress))
+        line = progress
+        post(force = false)
     }
 
-    /** The notification itself, for a foreground service or a user-initiated job to show. */
-    fun build(progress: String): Notification = builder.setContentText(progress).build()
+    /** The notification with [progress] as this work's line, for a foreground service or a job to show. */
+    fun build(progress: String): Notification {
+        line = progress
+        return notification()
+    }
 
-    fun dismiss() = manager.cancel(id)
+    /** This work ended: its line goes, and the notification with it once no work is left. */
+    fun dismiss() {
+        val last = synchronized(open) { open.remove(this) && open.isEmpty() }
+        if (last) manager().cancel(ID) else post(force = true)
+    }
+
+    private fun post(force: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        val manager = manager()
+        if (!manager.areNotificationsEnabled()) return
+        synchronized(open) {
+            if (!force && now - lastShown < 1_000) return
+            lastShown = now
+        }
+        manager.notify(ID, notification())
+    }
+
+    private fun manager() = context.getSystemService(NotificationManager::class.java)
+
+    /** One line per kind of work in progress, the newest handle's line for each. */
+    private fun notification(): Notification {
+        val lines =
+            synchronized(open) { open.toList() }
+                .groupBy { it.part }
+                .toSortedMap()
+                .mapNotNull { (_, handles) -> handles.lastOrNull { it.line != null }?.line }
+        return builder(context)
+            .setContentText(lines.joinToString(" · "))
+            .setStyle(Notification.BigTextStyle().bigText(lines.joinToString("\n")))
+            .build()
+    }
 
     companion object {
-        const val PREVIEWS = 1
-        const val INDEX = 2
-        const val INDEX_NOW = 3
-        const val PREVIEWS_NOW = 4
+        /** The notification's ID, shared by every pass, job and foreground service. */
+        const val ID = 1
+
+        /** IDs earlier versions gave index, "Index now" and "Download previews now" notifications. */
+        private val OLD_IDS = listOf(2, 3, 4)
         private const val CHANNEL = "lightview.background"
         private const val OLD_PREVIEWS_CHANNEL = "lightview.previews"
+
+        /** Handles open in this process. */
+        private val open = LinkedHashSet<WorkNotification>()
+        private var lastShown = 0L
+
+        @Volatile private var shared: Notification.Builder? = null
+
+        private fun builder(context: Context): Notification.Builder =
+            shared ?: synchronized(this) { shared ?: create(context.applicationContext).also { shared = it } }
+
+        private fun create(context: Context): Notification.Builder {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            // Before 0.1.1 only preview passes had a notification, on their own channel;
+            // until 0.1.2 each kind of work had its own notification.
+            manager.deleteNotificationChannel(OLD_PREVIEWS_CHANNEL)
+            OLD_IDS.forEach(manager::cancel)
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL, "Background work", NotificationManager.IMPORTANCE_LOW),
+            )
+            val pause =
+                PendingIntent.getBroadcast(
+                    context,
+                    0,
+                    Intent(context, PauseDownloadsReceiver::class.java),
+                    PendingIntent.FLAG_IMMUTABLE,
+                )
+            val open =
+                context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
+                    PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
+                }
+            return Notification
+                .Builder(context, CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("Working on your library")
+                .setContentIntent(open)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .addAction(Notification.Action.Builder(null, "Pause", pause).build())
+        }
     }
 }
 

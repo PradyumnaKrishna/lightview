@@ -766,6 +766,8 @@ data class FolderMessage (
   val pendingThumbnails: Long,
   /** Items whose master preview was never downloaded. */
   val pendingMasters: Long,
+  /** Items with no grid thumbnail until their preview is downloaded (no embedded thumbnail to make one from). */
+  val tilesWaitingForPreview: Long,
   /** Access was revoked; picking the folder again restores it. */
   val needsRepick: Boolean,
   val lastScan: ScanMessage? = null
@@ -781,9 +783,10 @@ data class FolderMessage (
       val unreadableFiles = pigeonVar_list[5] as Long
       val pendingThumbnails = pigeonVar_list[6] as Long
       val pendingMasters = pigeonVar_list[7] as Long
-      val needsRepick = pigeonVar_list[8] as Boolean
-      val lastScan = pigeonVar_list[9] as ScanMessage?
-      return FolderMessage(id, displayName, presentFiles, missingFiles, pendingMetadata, unreadableFiles, pendingThumbnails, pendingMasters, needsRepick, lastScan)
+      val tilesWaitingForPreview = pigeonVar_list[8] as Long
+      val needsRepick = pigeonVar_list[9] as Boolean
+      val lastScan = pigeonVar_list[10] as ScanMessage?
+      return FolderMessage(id, displayName, presentFiles, missingFiles, pendingMetadata, unreadableFiles, pendingThumbnails, pendingMasters, tilesWaitingForPreview, needsRepick, lastScan)
     }
   }
   fun toList(): List<Any?> {
@@ -796,6 +799,7 @@ data class FolderMessage (
       unreadableFiles,
       pendingThumbnails,
       pendingMasters,
+      tilesWaitingForPreview,
       needsRepick,
       lastScan,
     )
@@ -808,7 +812,7 @@ data class FolderMessage (
       return true
     }
     val other = other as FolderMessage
-    return EngineApiPigeonUtils.deepEquals(this.id, other.id) && EngineApiPigeonUtils.deepEquals(this.displayName, other.displayName) && EngineApiPigeonUtils.deepEquals(this.presentFiles, other.presentFiles) && EngineApiPigeonUtils.deepEquals(this.missingFiles, other.missingFiles) && EngineApiPigeonUtils.deepEquals(this.pendingMetadata, other.pendingMetadata) && EngineApiPigeonUtils.deepEquals(this.unreadableFiles, other.unreadableFiles) && EngineApiPigeonUtils.deepEquals(this.pendingThumbnails, other.pendingThumbnails) && EngineApiPigeonUtils.deepEquals(this.pendingMasters, other.pendingMasters) && EngineApiPigeonUtils.deepEquals(this.needsRepick, other.needsRepick) && EngineApiPigeonUtils.deepEquals(this.lastScan, other.lastScan)
+    return EngineApiPigeonUtils.deepEquals(this.id, other.id) && EngineApiPigeonUtils.deepEquals(this.displayName, other.displayName) && EngineApiPigeonUtils.deepEquals(this.presentFiles, other.presentFiles) && EngineApiPigeonUtils.deepEquals(this.missingFiles, other.missingFiles) && EngineApiPigeonUtils.deepEquals(this.pendingMetadata, other.pendingMetadata) && EngineApiPigeonUtils.deepEquals(this.unreadableFiles, other.unreadableFiles) && EngineApiPigeonUtils.deepEquals(this.pendingThumbnails, other.pendingThumbnails) && EngineApiPigeonUtils.deepEquals(this.pendingMasters, other.pendingMasters) && EngineApiPigeonUtils.deepEquals(this.tilesWaitingForPreview, other.tilesWaitingForPreview) && EngineApiPigeonUtils.deepEquals(this.needsRepick, other.needsRepick) && EngineApiPigeonUtils.deepEquals(this.lastScan, other.lastScan)
   }
 
   override fun hashCode(): Int {
@@ -821,12 +825,13 @@ data class FolderMessage (
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.unreadableFiles)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.pendingThumbnails)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.pendingMasters)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.tilesWaitingForPreview)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.needsRepick)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.lastScan)
     return result
   }
   override fun toString(): String {
-    return "FolderMessage(id=$id, displayName=$displayName, presentFiles=$presentFiles, missingFiles=$missingFiles, pendingMetadata=$pendingMetadata, unreadableFiles=$unreadableFiles, pendingThumbnails=$pendingThumbnails, pendingMasters=$pendingMasters, needsRepick=$needsRepick, lastScan=$lastScan)"
+    return "FolderMessage(id=$id, displayName=$displayName, presentFiles=$presentFiles, missingFiles=$missingFiles, pendingMetadata=$pendingMetadata, unreadableFiles=$unreadableFiles, pendingThumbnails=$pendingThumbnails, pendingMasters=$pendingMasters, tilesWaitingForPreview=$tilesWaitingForPreview, needsRepick=$needsRepick, lastScan=$lastScan)"
   }
 }
 

@@ -103,6 +103,10 @@ class _LeftToDo extends StatelessWidget {
             Text('Previews to download: ${sum((f) => f.pendingMasters)}'),
             Text('Thumbnails to make: ${sum((f) => f.pendingThumbnails)}'),
             Text(
+              'Tiles waiting for a preview: ${sum((f) => f.tilesWaitingForPreview)}'
+              '${status.previewScope == PreviewScopeChoice.opened ? ' (made when opened)' : ''}',
+            ),
+            Text(
               'Downloaded today: ${formatBytes(status.downloadedTodayBytes)} '
               'of ${formatBytes(status.dailyBudgetBytes)}',
             ),

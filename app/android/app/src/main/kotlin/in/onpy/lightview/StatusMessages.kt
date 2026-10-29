@@ -208,6 +208,7 @@ private fun FolderStatus.toMessage() =
         unreadableFiles = unreadableFiles,
         pendingThumbnails = pendingThumbnails,
         pendingMasters = pendingMasters,
+        tilesWaitingForPreview = tilesWaitingForMaster,
         needsRepick = needsRepick,
         lastScan = lastScan?.toMessage(),
     )

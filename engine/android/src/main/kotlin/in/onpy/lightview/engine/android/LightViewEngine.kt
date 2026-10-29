@@ -188,6 +188,12 @@ class LightViewEngine internal constructor(
                 !(it.backgroundNeedsUnmetered && isMeteredNetwork())
         }
 
+    /**
+     * Whether the preview scope is still the one a pass started under ([started]); a
+     * pass checks before each file, so a narrower scope stops it at once.
+     */
+    private fun sameScope(started: EngineSettings) = settings.previewScope == started.previewScope
+
     private fun previewsSince(settings: EngineSettings) =
         settings.previewScope.since(LocalDateTime.now(clock.withZone(ZoneId.systemDefault())))
 
@@ -483,6 +489,9 @@ class LightViewEngine internal constructor(
      */
     suspend fun setPreviewScope(scope: PreviewScope) {
         val settings = settingsStore.update { it.copy(previewScope = scope) }
+        this.settings = settings
+        // Passes running under the old scope stop before their next file (sameScope); a
+        // follow-up, if any, works to the new one.
         withContext(Dispatchers.IO) { enqueuePreviewsIfPending(settings, ExistingWorkPolicy.KEEP) }
     }
 
@@ -617,7 +626,9 @@ class LightViewEngine internal constructor(
                             reading,
                             budget,
                             since = previewsSince(settings),
-                            shouldContinue = { clock.instant() < deadline && backgroundAllowed() },
+                            shouldContinue = {
+                                clock.instant() < deadline && backgroundAllowed() && sameScope(settings)
+                            },
                             onProgress = { onProgress(kept + it.kept, bytes + it.bytesRead) },
                         ).also {
                             kept += it.kept
@@ -645,13 +656,14 @@ class LightViewEngine internal constructor(
                         if (!backgroundAllowed()) return@launch
                         val settings = settingsStore.current()
                         val budget = budget(settings.dailyBudgetBytes)
-                        // A pause or a switch to mobile data stops the fetch before its next item.
+                        // A pause, a switch to mobile data or another preview scope stops the
+                        // fetch before its next item.
                         previews.fetchMastersFor(
                             assetIds,
                             { meteredSource(it, budget) },
                             budget,
                             since = previewsSince(settings),
-                        ) { backgroundAllowed() }
+                        ) { backgroundAllowed() && sameScope(settings) }
                     }
                 }
         }
@@ -793,11 +805,14 @@ class LightViewEngine internal constructor(
                         }
                     }
                 // Local work only: place names from kept positions, and thumbnails from
-                // kept masters and embedded previews.
-                PlaceProcessor(database, loadPlaces = { places.value }).process { clock.instant() < deadline }
+                // kept masters and embedded previews. It gets time of its own even when
+                // metadata used the pass's: otherwise, during a backlog, no tile is made
+                // until every file's details are read.
+                val localDeadline = maxOf(deadline, clock.instant().plus(LOCAL_WORK))
+                PlaceProcessor(database, loadPlaces = { places.value }).process { clock.instant() < localDeadline }
                 val thumbnails =
                     database.librarySourceQueries.all().executeAsList().map { source ->
-                        previews.deriveThumbnails(source.id) { clock.instant() < deadline }
+                        previews.deriveThumbnails(source.id) { clock.instant() < localDeadline }
                     }
                 enqueuePreviewsIfPending(settingsStore.current(), ExistingWorkPolicy.KEEP)
                 IndexResult(scans, metadata, thumbnails)
@@ -827,6 +842,12 @@ class LightViewEngine internal constructor(
         private const val SOURCE_KIND_RCLONE = "rclone"
         private const val MAX_CONFIG_BYTES = 1024 * 1024
         private const val VISIBLE_DELAY_MILLIS = 500L
+
+        /**
+         * Time local work (places, thumbnails) gets after metadata in every pass: about
+         * a thousand thumbnails, and it keeps a job pass inside its ten minutes.
+         */
+        private val LOCAL_WORK = Duration.ofMinutes(1)
 
         /** A pass while the app is open: short, so leaving the screen loses little. */
         private val OPEN_PASS = Duration.ofMinutes(2)
