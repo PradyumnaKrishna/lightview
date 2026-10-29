@@ -46,6 +46,8 @@ class FakeDocumentsProvider : DocumentsProvider() {
 
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
         openedModes += mode
+        // RSAF rethrows rclone's network errors this way.
+        if (offline) throw IllegalStateException("Network is unreachable")
         val bytes = files[documentId] ?: throw FileNotFoundException(documentId)
         val file = File(context!!.cacheDir, documentId.replace('/', '_')).apply { writeBytes(bytes) }
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
@@ -90,6 +92,9 @@ class FakeDocumentsProvider : DocumentsProvider() {
 
         @Volatile var revoked = false
 
+        /** Listing still works, but every file fails to open, as when the network drops. */
+        @Volatile var offline = false
+
         val treeUri: Uri get() = DocumentsContract.buildTreeDocumentUri(AUTHORITY, ROOT)
 
         /** Adds a file, creating its parent folders. */
@@ -111,6 +116,7 @@ class FakeDocumentsProvider : DocumentsProvider() {
             sizeless.clear()
             openedModes.clear()
             revoked = false
+            offline = false
         }
     }
 }

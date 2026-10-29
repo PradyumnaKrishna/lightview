@@ -245,6 +245,28 @@ enum class RemoveFolderOutcome(val raw: Int) {
   }
 }
 
+/** Whether Android lets index and preview passes run while the app is closed. */
+enum class BackgroundWorkState(val raw: Int) {
+  /** The app is exempt from battery optimisation: passes run whenever their conditions hold. */
+  ALLOWED(0),
+  /**
+   * Battery optimisation applies: Android may hold passes back for hours, give them
+   * little time a day, and stop the app between them when memory is low.
+   */
+  LIMITED(1),
+  /**
+   * Power saving is on or the app is restricted in the background: no pass runs
+   * until the app is opened.
+   */
+  BLOCKED(2);
+
+  companion object {
+    fun ofRaw(raw: Int): BackgroundWorkState? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 enum class SetBudgetOutcome(val raw: Int) {
   UPDATED(0),
   INVALID_BUDGET(1);
@@ -663,8 +685,8 @@ data class StatusMessage (
   val downloadedTodayBytes: Long,
   /** Background preview downloads run only while charging. */
   val mastersWhileChargingOnly: Boolean,
-  /** Preview downloads are paused until resumed. */
-  val previewsPaused: Boolean,
+  /** Background downloads (metadata and previews) are paused until resumed; opening an item still reads it. */
+  val downloadsPaused: Boolean,
   /** A background preview pass is running. */
   val downloadingPreviews: Boolean,
   /** Space taken by master previews on the phone. */
@@ -684,12 +706,12 @@ data class StatusMessage (
       val wifiOnly = pigeonVar_list[4] as Boolean
       val downloadedTodayBytes = pigeonVar_list[5] as Long
       val mastersWhileChargingOnly = pigeonVar_list[6] as Boolean
-      val previewsPaused = pigeonVar_list[7] as Boolean
+      val downloadsPaused = pigeonVar_list[7] as Boolean
       val downloadingPreviews = pigeonVar_list[8] as Boolean
       val keptMasterBytes = pigeonVar_list[9] as Long
       val appLock = pigeonVar_list[10] as Boolean
       val choicesGeneration = pigeonVar_list[11] as Long
-      return StatusMessage(folders, indexing, nextDailyRunAtMillis, dailyBudgetBytes, wifiOnly, downloadedTodayBytes, mastersWhileChargingOnly, previewsPaused, downloadingPreviews, keptMasterBytes, appLock, choicesGeneration)
+      return StatusMessage(folders, indexing, nextDailyRunAtMillis, dailyBudgetBytes, wifiOnly, downloadedTodayBytes, mastersWhileChargingOnly, downloadsPaused, downloadingPreviews, keptMasterBytes, appLock, choicesGeneration)
     }
   }
   fun toList(): List<Any?> {
@@ -701,7 +723,7 @@ data class StatusMessage (
       wifiOnly,
       downloadedTodayBytes,
       mastersWhileChargingOnly,
-      previewsPaused,
+      downloadsPaused,
       downloadingPreviews,
       keptMasterBytes,
       appLock,
@@ -716,7 +738,7 @@ data class StatusMessage (
       return true
     }
     val other = other as StatusMessage
-    return EngineApiPigeonUtils.deepEquals(this.folders, other.folders) && EngineApiPigeonUtils.deepEquals(this.indexing, other.indexing) && EngineApiPigeonUtils.deepEquals(this.nextDailyRunAtMillis, other.nextDailyRunAtMillis) && EngineApiPigeonUtils.deepEquals(this.dailyBudgetBytes, other.dailyBudgetBytes) && EngineApiPigeonUtils.deepEquals(this.wifiOnly, other.wifiOnly) && EngineApiPigeonUtils.deepEquals(this.downloadedTodayBytes, other.downloadedTodayBytes) && EngineApiPigeonUtils.deepEquals(this.mastersWhileChargingOnly, other.mastersWhileChargingOnly) && EngineApiPigeonUtils.deepEquals(this.previewsPaused, other.previewsPaused) && EngineApiPigeonUtils.deepEquals(this.downloadingPreviews, other.downloadingPreviews) && EngineApiPigeonUtils.deepEquals(this.keptMasterBytes, other.keptMasterBytes) && EngineApiPigeonUtils.deepEquals(this.appLock, other.appLock) && EngineApiPigeonUtils.deepEquals(this.choicesGeneration, other.choicesGeneration)
+    return EngineApiPigeonUtils.deepEquals(this.folders, other.folders) && EngineApiPigeonUtils.deepEquals(this.indexing, other.indexing) && EngineApiPigeonUtils.deepEquals(this.nextDailyRunAtMillis, other.nextDailyRunAtMillis) && EngineApiPigeonUtils.deepEquals(this.dailyBudgetBytes, other.dailyBudgetBytes) && EngineApiPigeonUtils.deepEquals(this.wifiOnly, other.wifiOnly) && EngineApiPigeonUtils.deepEquals(this.downloadedTodayBytes, other.downloadedTodayBytes) && EngineApiPigeonUtils.deepEquals(this.mastersWhileChargingOnly, other.mastersWhileChargingOnly) && EngineApiPigeonUtils.deepEquals(this.downloadsPaused, other.downloadsPaused) && EngineApiPigeonUtils.deepEquals(this.downloadingPreviews, other.downloadingPreviews) && EngineApiPigeonUtils.deepEquals(this.keptMasterBytes, other.keptMasterBytes) && EngineApiPigeonUtils.deepEquals(this.appLock, other.appLock) && EngineApiPigeonUtils.deepEquals(this.choicesGeneration, other.choicesGeneration)
   }
 
   override fun hashCode(): Int {
@@ -728,7 +750,7 @@ data class StatusMessage (
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.wifiOnly)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.downloadedTodayBytes)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.mastersWhileChargingOnly)
-    result = 31 * result + EngineApiPigeonUtils.deepHash(this.previewsPaused)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.downloadsPaused)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.downloadingPreviews)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.keptMasterBytes)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.appLock)
@@ -736,7 +758,7 @@ data class StatusMessage (
     return result
   }
   override fun toString(): String {
-    return "StatusMessage(folders=$folders, indexing=$indexing, nextDailyRunAtMillis=$nextDailyRunAtMillis, dailyBudgetBytes=$dailyBudgetBytes, wifiOnly=$wifiOnly, downloadedTodayBytes=$downloadedTodayBytes, mastersWhileChargingOnly=$mastersWhileChargingOnly, previewsPaused=$previewsPaused, downloadingPreviews=$downloadingPreviews, keptMasterBytes=$keptMasterBytes, appLock=$appLock, choicesGeneration=$choicesGeneration)"
+    return "StatusMessage(folders=$folders, indexing=$indexing, nextDailyRunAtMillis=$nextDailyRunAtMillis, dailyBudgetBytes=$dailyBudgetBytes, wifiOnly=$wifiOnly, downloadedTodayBytes=$downloadedTodayBytes, mastersWhileChargingOnly=$mastersWhileChargingOnly, downloadsPaused=$downloadsPaused, downloadingPreviews=$downloadingPreviews, keptMasterBytes=$keptMasterBytes, appLock=$appLock, choicesGeneration=$choicesGeneration)"
   }
 }
 
@@ -1507,130 +1529,135 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
       }
       132.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          SetBudgetOutcome.ofRaw(it.toInt())
+          BackgroundWorkState.ofRaw(it.toInt())
         }
       }
       133.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          ScanState.ofRaw(it.toInt())
+          SetBudgetOutcome.ofRaw(it.toInt())
         }
       }
       134.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          OpenOutcome.ofRaw(it.toInt())
+          ScanState.ofRaw(it.toInt())
         }
       }
       135.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          MarkKind.ofRaw(it.toInt())
+          OpenOutcome.ofRaw(it.toInt())
         }
       }
       136.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          AlbumOutcome.ofRaw(it.toInt())
+          MarkKind.ofRaw(it.toInt())
         }
       }
       137.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          AuthOutcome.ofRaw(it.toInt())
+          AlbumOutcome.ofRaw(it.toInt())
         }
       }
       138.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          ExportOutcome.ofRaw(it.toInt())
+          AuthOutcome.ofRaw(it.toInt())
         }
       }
       139.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          ImportOutcome.ofRaw(it.toInt())
+          ExportOutcome.ofRaw(it.toInt())
         }
       }
       140.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          MediaFilter.ofRaw(it.toInt())
+          ImportOutcome.ofRaw(it.toInt())
         }
       }
       141.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          RcloneImportMessage.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          MediaFilter.ofRaw(it.toInt())
         }
       }
       142.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          OpenItemMessage.fromList(it)
+          RcloneImportMessage.fromList(it)
         }
       }
       143.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ScanMessage.fromList(it)
+          OpenItemMessage.fromList(it)
         }
       }
       144.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          FolderMessage.fromList(it)
+          ScanMessage.fromList(it)
         }
       }
       145.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          StatusMessage.fromList(it)
+          FolderMessage.fromList(it)
         }
       }
       146.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MonthMessage.fromList(it)
+          StatusMessage.fromList(it)
         }
       }
       147.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          FolderEntryMessage.fromList(it)
+          MonthMessage.fromList(it)
         }
       }
       148.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ItemMessage.fromList(it)
+          FolderEntryMessage.fromList(it)
         }
       }
       149.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ItemDetailsMessage.fromList(it)
+          ItemMessage.fromList(it)
         }
       }
       150.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ItemsChangeMessage.fromList(it)
+          ItemDetailsMessage.fromList(it)
         }
       }
       151.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          AlbumMessage.fromList(it)
+          ItemsChangeMessage.fromList(it)
         }
       }
       152.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          CreateAlbumMessage.fromList(it)
+          AlbumMessage.fromList(it)
         }
       }
       153.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          AlbumItemsMessage.fromList(it)
+          CreateAlbumMessage.fromList(it)
         }
       }
       154.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ExportMessage.fromList(it)
+          AlbumItemsMessage.fromList(it)
         }
       }
       155.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ImportMessage.fromList(it)
+          ExportMessage.fromList(it)
         }
       }
       156.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlaceMessage.fromList(it)
+          ImportMessage.fromList(it)
         }
       }
       157.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlaceMessage.fromList(it)
+        }
+      }
+      158.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           SearchMessage.fromList(it)
         }
@@ -1652,108 +1679,112 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
         stream.write(131)
         writeValue(stream, value.raw.toLong())
       }
-      is SetBudgetOutcome -> {
+      is BackgroundWorkState -> {
         stream.write(132)
         writeValue(stream, value.raw.toLong())
       }
-      is ScanState -> {
+      is SetBudgetOutcome -> {
         stream.write(133)
         writeValue(stream, value.raw.toLong())
       }
-      is OpenOutcome -> {
+      is ScanState -> {
         stream.write(134)
         writeValue(stream, value.raw.toLong())
       }
-      is MarkKind -> {
+      is OpenOutcome -> {
         stream.write(135)
         writeValue(stream, value.raw.toLong())
       }
-      is AlbumOutcome -> {
+      is MarkKind -> {
         stream.write(136)
         writeValue(stream, value.raw.toLong())
       }
-      is AuthOutcome -> {
+      is AlbumOutcome -> {
         stream.write(137)
         writeValue(stream, value.raw.toLong())
       }
-      is ExportOutcome -> {
+      is AuthOutcome -> {
         stream.write(138)
         writeValue(stream, value.raw.toLong())
       }
-      is ImportOutcome -> {
+      is ExportOutcome -> {
         stream.write(139)
         writeValue(stream, value.raw.toLong())
       }
-      is MediaFilter -> {
+      is ImportOutcome -> {
         stream.write(140)
         writeValue(stream, value.raw.toLong())
       }
-      is RcloneImportMessage -> {
+      is MediaFilter -> {
         stream.write(141)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is OpenItemMessage -> {
+      is RcloneImportMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is ScanMessage -> {
+      is OpenItemMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is FolderMessage -> {
+      is ScanMessage -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is StatusMessage -> {
+      is FolderMessage -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is MonthMessage -> {
+      is StatusMessage -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is FolderEntryMessage -> {
+      is MonthMessage -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is ItemMessage -> {
+      is FolderEntryMessage -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is ItemDetailsMessage -> {
+      is ItemMessage -> {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is ItemsChangeMessage -> {
+      is ItemDetailsMessage -> {
         stream.write(150)
         writeValue(stream, value.toList())
       }
-      is AlbumMessage -> {
+      is ItemsChangeMessage -> {
         stream.write(151)
         writeValue(stream, value.toList())
       }
-      is CreateAlbumMessage -> {
+      is AlbumMessage -> {
         stream.write(152)
         writeValue(stream, value.toList())
       }
-      is AlbumItemsMessage -> {
+      is CreateAlbumMessage -> {
         stream.write(153)
         writeValue(stream, value.toList())
       }
-      is ExportMessage -> {
+      is AlbumItemsMessage -> {
         stream.write(154)
         writeValue(stream, value.toList())
       }
-      is ImportMessage -> {
+      is ExportMessage -> {
         stream.write(155)
         writeValue(stream, value.toList())
       }
-      is PlaceMessage -> {
+      is ImportMessage -> {
         stream.write(156)
         writeValue(stream, value.toList())
       }
-      is SearchMessage -> {
+      is PlaceMessage -> {
         stream.write(157)
+        writeValue(stream, value.toList())
+      }
+      is SearchMessage -> {
+        stream.write(158)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1787,7 +1818,8 @@ interface EngineHostApi {
   /** The items on screen; those still shown half a second later get their previews first. */
   fun requestVisible(ids: List<String>)
   suspend fun setMastersWhileChargingOnly(chargingOnly: Boolean)
-  suspend fun setPreviewsPaused(paused: Boolean)
+  /** Pauses or resumes background downloads; resuming continues indexing and previews. */
+  suspend fun setDownloadsPaused(paused: Boolean)
   /** Sets or clears [kind] on the items. */
   suspend fun setMark(ids: List<String>, kind: MarkKind, on: Boolean): ItemsChangeMessage
   /** Favorites, archived or hidden items, newest first. */
@@ -1822,6 +1854,13 @@ interface EngineHostApi {
   suspend fun rcloneRemotes(): List<String>
   /** Adds [path] inside [remote] as a library folder read through the built-in rclone. */
   suspend fun addRcloneFolder(remote: String, path: String): AddFolderOutcome
+  /** Whether passes can run in the background now; changes outside the app, so ask on resume. */
+  suspend fun backgroundWork(): BackgroundWorkState
+  /**
+   * Shows Android's prompt to exempt the app from battery optimisation, unless it is
+   * already, and answers the state once the prompt closes.
+   */
+  suspend fun allowBackgroundWork(): BackgroundWorkState
 
   companion object {
     /** The codec used by EngineHostApi. */
@@ -2079,14 +2118,14 @@ interface EngineHostApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.setPreviewsPaused$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.setDownloadsPaused$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val pausedArg = args[0] as Boolean
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                api.setPreviewsPaused(pausedArg)
+                api.setDownloadsPaused(pausedArg)
                 listOf(null)
               } catch (exception: Throwable) {
                 EngineApiPigeonUtils.wrapError(exception)
@@ -2480,6 +2519,40 @@ interface EngineHostApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.addRcloneFolder(remoteArg, pathArg))
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.backgroundWork$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.backgroundWork())
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.allowBackgroundWork$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.allowBackgroundWork())
               } catch (exception: Throwable) {
                 EngineApiPigeonUtils.wrapError(exception)
               }

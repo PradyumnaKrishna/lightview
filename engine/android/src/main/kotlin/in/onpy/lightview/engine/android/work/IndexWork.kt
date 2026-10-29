@@ -15,10 +15,16 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import `in`.onpy.lightview.engine.android.EngineSettings
+import `in`.onpy.lightview.engine.android.EngineStatus
 import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.scan.ScanStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.NumberFormat
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
@@ -27,25 +33,69 @@ import kotlin.coroutines.cancellation.CancellationException
 /**
  * Runs one index pass over every library folder. Metadata work stops before
  * WorkManager's ~10 minute execution limit; if any remains, a follow-up pass is
- * queued under the daily pass's constraints.
+ * queued under the daily pass's constraints. Follow-ups skip listing the folders,
+ * which the pass before them just did, so their whole window goes to metadata.
+ *
+ * A pass that a source failure may have cut short (a dropped connection, a server
+ * error) is retried with backoff; otherwise nothing would run until the daily pass.
+ *
+ * While the user has paused downloads a pass does nothing; one running when they
+ * pause stops before its next file. A running pass shows a [WorkNotification].
  */
 class IndexWorker(context: Context, params: WorkerParameters, private val engine: () -> LightViewEngine) :
     CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result =
-        try {
+    override suspend fun doWork(): Result {
+        val notification = WorkNotification(applicationContext, WorkNotification.INDEX, "Indexing your library")
+        return try {
             val engine = withContext(Dispatchers.IO) { engine() } // the first use opens the databases
-            val result = engine.indexAll(deadline = Instant.now().plus(PASS_DURATION))
-            if (result.moreWork) engine.continueIndexing()
-            // Every expected outcome (incomplete scans, unreadable files, a spent budget) is
-            // recorded in the catalog and shown to the user, so the pass succeeded.
-            Result.success()
+            if (engine.downloadsPaused()) return Result.success()
+            val result =
+                coroutineScope {
+                    val progress = launch { engine.status().collect { notification.show(progress(it)) } }
+                    engine
+                        .indexAll(
+                            deadline = Instant.now().plus(PASS_DURATION),
+                            listFolders = !inputData.getBoolean(IndexWork.FOLLOW_UP, false),
+                        ).also { progress.cancel() }
+                }
+            when {
+                result.moreWork -> {
+                    engine.continueIndexing()
+                    Result.success()
+                }
+
+                result.sourceFailed -> {
+                    Result.retry()
+                }
+
+                // Every other outcome (lost access, unreadable files, a spent budget) is
+                // recorded in the catalog and shown to the user, so the pass succeeded.
+                else -> {
+                    Result.success()
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Unexpected: retry with the configured exponential backoff.
             Log.e(TAG, "Index pass failed", e)
             Result.retry()
+        } finally {
+            notification.dismiss()
         }
+    }
+
+    /** Listing, then reading metadata, then local work (places, thumbnails). */
+    private fun progress(status: EngineStatus): String {
+        val numbers = NumberFormat.getIntegerInstance()
+        val listing = status.folders.mapNotNull { it.lastScan }.filter { it.status == ScanStatus.Running }
+        val pending = status.folders.sumOf { it.pendingMetadata }
+        return when {
+            listing.isNotEmpty() -> "Checking for new files · ${numbers.format(listing.sumOf { it.seen })} listed"
+            pending > 0 -> "Reading photo details · ${numbers.format(pending)} left"
+            else -> "Preparing thumbnails"
+        }
+    }
 
     private companion object {
         const val TAG = "LightViewIndex"
@@ -58,6 +108,16 @@ internal object IndexWork {
     const val DAILY = "lightview.index.daily"
     const val NOW = "lightview.index.now"
     const val CONTINUE = "lightview.index.continue"
+
+    /** Input of follow-up passes, which skip listing the folders. */
+    const val FOLLOW_UP = "followUp"
+
+    /**
+     * Wait before retrying a pass a source failure cut short, doubling each time: long
+     * enough for a dropped connection or a rate limit to clear, short enough that work
+     * resumes within the hour.
+     */
+    const val RETRY_BACKOFF_MINUTES = 5L
 
     /**
      * Schedules the daily pass. Android picks the exact time inside the flex window,
@@ -92,10 +152,15 @@ internal object IndexWork {
         OneTimeWorkRequestBuilder<IndexWorker>()
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType(settings)).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
             .build()
 
     private fun continueRequest(settings: EngineSettings) =
-        OneTimeWorkRequestBuilder<IndexWorker>().setConstraints(dailyConstraints(settings)).build()
+        OneTimeWorkRequestBuilder<IndexWorker>()
+            .setConstraints(dailyConstraints(settings))
+            .setInputData(workDataOf(FOLLOW_UP to true))
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
+            .build()
 
     /**
      * Re-queues one-time passes still waiting to run with [settings]' constraints, so a

@@ -94,9 +94,9 @@ class PreviewWorkTest {
             engine.addFolder(FakeDocumentsProvider.treeUri)
             engine.indexAll()
 
-            engine.setPreviewsPaused(true)
+            engine.setDownloadsPaused(true)
             val whilePaused = previewPasses().filterNot { it.state.isFinished }
-            engine.setPreviewsPaused(false)
+            engine.setDownloadsPaused(false)
             val resumed = previewPass()
 
             assertEquals(emptyList(), whilePaused)

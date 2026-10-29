@@ -22,8 +22,9 @@ import kotlinx.coroutines.flow.map
  * @property wifiOnly run the daily index only on unmetered networks.
  * @property mastersWhileChargingOnly download master previews in the background only
  *   while charging. Items on screen and opened items are not affected.
- * @property previewsPaused the user paused master downloads (from the notification or
- *   the app) until they resume them. Opening an item still reads it.
+ * @property downloadsPaused the user paused background downloads, metadata and master
+ *   previews alike (from a notification or the app), until they resume them. Opening
+ *   an item still reads it.
  * @property appLock the app asks for the device credential when it opens and after
  *   it has been in the background for a while. Off by default.
  */
@@ -31,7 +32,7 @@ data class EngineSettings(
     val dailyBudgetBytes: Long = 10_000_000_000,
     val wifiOnly: Boolean = true,
     val mastersWhileChargingOnly: Boolean = true,
-    val previewsPaused: Boolean = false,
+    val downloadsPaused: Boolean = false,
     val appLock: Boolean = false,
 ) {
     init {
@@ -55,7 +56,8 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             prefs[DAILY_BUDGET] = updated.dailyBudgetBytes
             prefs[WIFI_ONLY] = updated.wifiOnly
             prefs[MASTERS_WHILE_CHARGING_ONLY] = updated.mastersWhileChargingOnly
-            prefs[PREVIEWS_PAUSED] = updated.previewsPaused
+            prefs[DOWNLOADS_PAUSED] = updated.downloadsPaused
+            prefs.remove(PREVIEWS_PAUSED)
             prefs[APP_LOCK] = updated.appLock
         }
         return updated
@@ -67,7 +69,8 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             dailyBudgetBytes = prefs[DAILY_BUDGET] ?: defaults.dailyBudgetBytes,
             wifiOnly = prefs[WIFI_ONLY] ?: defaults.wifiOnly,
             mastersWhileChargingOnly = prefs[MASTERS_WHILE_CHARGING_ONLY] ?: defaults.mastersWhileChargingOnly,
-            previewsPaused = prefs[PREVIEWS_PAUSED] ?: defaults.previewsPaused,
+            // Before 0.1.1 the pause covered previews only, under PREVIEWS_PAUSED.
+            downloadsPaused = prefs[DOWNLOADS_PAUSED] ?: prefs[PREVIEWS_PAUSED] ?: defaults.downloadsPaused,
             appLock = prefs[APP_LOCK] ?: defaults.appLock,
         )
     }
@@ -76,6 +79,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         val DAILY_BUDGET = longPreferencesKey("daily_budget_bytes")
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         val MASTERS_WHILE_CHARGING_ONLY = booleanPreferencesKey("masters_while_charging_only")
+        val DOWNLOADS_PAUSED = booleanPreferencesKey("downloads_paused")
         val PREVIEWS_PAUSED = booleanPreferencesKey("previews_paused")
         val APP_LOCK = booleanPreferencesKey("app_lock")
     }

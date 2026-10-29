@@ -26,7 +26,7 @@ StatusMessage statusWith(ScanMessage scan) => StatusMessage(
   wifiOnly: true,
   downloadedTodayBytes: 0,
   mastersWhileChargingOnly: true,
-  previewsPaused: false,
+  downloadsPaused: false,
   downloadingPreviews: false,
   keptMasterBytes: 0,
   appLock: false,
@@ -47,7 +47,33 @@ ScanMessage scan(ScanState status, {String? error}) => ScanMessage(
   error: error,
 );
 
+/// Records pause changes; battery management allows background work.
+class _PauseApi extends EngineHostApi {
+  final pausedChanges = <bool>[];
+
+  @override
+  Future<void> setDownloadsPaused(bool paused) async => pausedChanges.add(paused);
+
+  @override
+  Future<BackgroundWorkState> backgroundWork() async => BackgroundWorkState.allowed;
+}
+
 void main() {
+  testWidgets('paused downloads can be resumed from the library', (tester) async {
+    final api = _PauseApi();
+    final paused = statusWith(scan(ScanState.complete))..downloadsPaused = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LibraryPage(api: api, secureScreen: SecureScreen(api), statusStream: Stream.value(paused)),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('Resume'));
+
+    expect(api.pausedChanges, [false]);
+  });
+
   testWidgets('a partial scan says nothing was marked missing', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

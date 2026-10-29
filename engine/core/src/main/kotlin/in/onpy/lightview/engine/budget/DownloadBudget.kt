@@ -29,8 +29,8 @@ class DownloadBudget(
 
     /**
      * True while today's usage is below the limit. A worker checks this before each
-     * item and always finishes the item it started, so a day may overshoot by at most
-     * one file.
+     * item and always finishes the items it started, so a day may overshoot by at most
+     * the files it reads at once.
      */
     fun hasRoomForAnotherItem(): Boolean = usedToday() < dailyLimitBytes
 

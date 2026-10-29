@@ -19,6 +19,9 @@ class _EmptyApi extends EngineHostApi {
 
   @override
   Future<void> requestVisible(List<String> ids) async {}
+
+  @override
+  Future<BackgroundWorkState> backgroundWork() async => BackgroundWorkState.allowed;
 }
 
 StatusMessage get _withAFolder => StatusMessage(
@@ -40,7 +43,7 @@ StatusMessage get _withAFolder => StatusMessage(
   wifiOnly: true,
   downloadedTodayBytes: 0,
   mastersWhileChargingOnly: true,
-  previewsPaused: false,
+  downloadsPaused: false,
   downloadingPreviews: false,
   keptMasterBytes: 0,
   appLock: false,

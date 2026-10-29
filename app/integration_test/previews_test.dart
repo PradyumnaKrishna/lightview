@@ -50,7 +50,7 @@ void main() {
 
   testWidgets('embedded previews give thumbnails before any master is downloaded', (tester) async {
     // Paused first, so no master can download while the library is indexed.
-    await _api.setPreviewsPaused(true);
+    await _api.setDownloadsPaused(true);
     await _start(tester);
     expect(await _debug.invokeMethod<String>('addFixtureFolder'), anyOf('added', 'alreadyAdded'));
     await _until(tester, () => _folder()?.pendingMetadata == 0 && _folder()?.lastScan?.status == ScanState.complete);
@@ -75,7 +75,7 @@ void main() {
   testWidgets('resumed previews download every master', (tester) async {
     await _start(tester);
     await _api.setMastersWhileChargingOnly(false);
-    await _api.setPreviewsPaused(false);
+    await _api.setDownloadsPaused(false);
 
     await _until(tester, () => _folder()?.pendingMasters == 0, timeout: const Duration(minutes: 5));
 

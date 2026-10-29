@@ -5,12 +5,14 @@ import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
+import `in`.onpy.lightview.engine.io.CRYPT_BLOCK_SIZE
 import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.StopReason
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.noZones
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.MediaKind
+import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
@@ -22,6 +24,8 @@ import java.nio.file.Files
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -34,10 +38,19 @@ class PreviewProcessorTest {
     private val files = PreviewFiles(File(dir, "masters"), File(dir, "thumbs"))
     private val codec = FakeCodec()
 
-    private fun processor(on: TestCatalog = catalog, thumbVersion: Long = Previews.THUMB_VERSION) =
-        PreviewProcessor(on.db, kept, files, codec, thumbVersion = thumbVersion)
+    private fun processor(
+        on: TestCatalog = catalog,
+        thumbVersion: Long = Previews.THUMB_VERSION,
+        parallelFetches: Int = 3,
+    ) = PreviewProcessor(on.db, kept, files, codec, thumbVersion = thumbVersion, parallelFetches = parallelFetches)
 
     private suspend fun scan(on: TestCatalog = catalog) = Scanner(on.db).scan(on.sourceId, source)
+
+    /** Background fetches take only files whose metadata is read, so most tests start here. */
+    private suspend fun scanAndReadMetadata(on: TestCatalog = catalog) {
+        scan(on)
+        MetadataProcessor(on.db, kept, on.userData(), noZones).process(on.sourceId, source, budget = null)
+    }
 
     private fun budgetOn(day: String, limit: Long) =
         DownloadBudget(catalog.db, limit, Clock.fixed(Instant.parse("${day}T12:00:00Z"), ZoneOffset.UTC))
@@ -46,7 +59,7 @@ class PreviewProcessorTest {
     fun `a thumbnail version bump rebuilds from masters without reading originals`() =
         runTest {
             repeat(3) { source.put("p$it.jpg") }
-            scan()
+            scanAndReadMetadata()
             processor().fetchMasters(catalog.sourceId, source, budget = null)
             val opens = source.opens
 
@@ -60,12 +73,12 @@ class PreviewProcessorTest {
     fun `a rebuilt catalog finds kept masters without reading originals`() =
         runTest {
             source.put("p.jpg")
-            scan()
+            scanAndReadMetadata()
             processor().fetchMasters(catalog.sourceId, source, budget = null)
             val opens = source.opens
 
             val rebuilt = TestCatalog()
-            scan(rebuilt)
+            scanAndReadMetadata(rebuilt)
             val report = processor(rebuilt).fetchMasters(rebuilt.sourceId, source, budget = null)
 
             assertEquals(1, report.alreadyKept)
@@ -75,13 +88,17 @@ class PreviewProcessorTest {
     @Test
     fun `the budget stops the backfill and the next day resumes it`() =
         runTest {
-            repeat(3) { source.put("p$it.jpg", size = 1_000) }
-            scan()
+            // Larger than a block, so each fetch reads past the header metadata kept.
+            repeat(3) { source.put("p$it.jpg", size = 200_000) }
+            scanAndReadMetadata()
 
-            val day1 = budgetOn("2025-08-01", limit = 1_500)
-            val first = processor().fetchMasters(catalog.sourceId, MeteredMediaSource(source, day1), day1)
-            val day2 = budgetOn("2025-08-02", limit = 1_500)
-            val second = processor().fetchMasters(catalog.sourceId, MeteredMediaSource(source, day2), day2)
+            // One fetch at a time: fetches in flight finish, so with more a day overshoots by up to that many.
+            val oneAtATime = processor(parallelFetches = 1)
+
+            val day1 = budgetOn("2025-08-01", limit = 200_000)
+            val first = oneAtATime.fetchMasters(catalog.sourceId, MeteredMediaSource(source, day1), day1)
+            val day2 = budgetOn("2025-08-02", limit = 200_000)
+            val second = oneAtATime.fetchMasters(catalog.sourceId, MeteredMediaSource(source, day2), day2)
 
             assertEquals(StopReason.BudgetSpent, first.stop)
             assertEquals(2, first.kept)
@@ -92,8 +109,8 @@ class PreviewProcessorTest {
     @Test
     fun `a dropped connection leaves the item pending with nothing kept`() =
         runTest {
-            source.put("p.jpg")
-            scan()
+            source.put("p.jpg", size = 200_000)
+            scanAndReadMetadata()
             source.failingReads["p.jpg"] = SourceError.Offline
 
             val failed = processor().fetchMasters(catalog.sourceId, source, budget = null)
@@ -110,8 +127,9 @@ class PreviewProcessorTest {
         runTest {
             source.put("good1.jpg")
             source.put("good2.jpg")
-            source.put("bad.jpg", modifiedAt = Instant.parse("2025-01-01T00:00:00Z")) // newest: tried first
-            scan()
+            // Newest, so tried first; larger than the header block metadata kept.
+            source.put("bad.jpg", size = 200_000, modifiedAt = Instant.parse("2025-01-01T00:00:00Z"))
+            scanAndReadMetadata()
             source.failingReads["bad.jpg"] = SourceError.ReadFailed
 
             val report = processor().fetchMasters(catalog.sourceId, source, budget = null)
@@ -119,6 +137,60 @@ class PreviewProcessorTest {
             assertEquals(StopReason.Done, report.stop)
             assertEquals(2, report.kept)
             assertEquals(1, report.skipped)
+        }
+
+    @Test
+    fun `downloads several originals at once`() =
+        runTest {
+            source.put("a.jpg", size = 200_000)
+            source.put("b.jpg", size = 200_000)
+            scanAndReadMetadata()
+            // Each original's first read waits for the other's: fetched one at a time, this times out.
+            val bothReading = CyclicBarrier(2)
+            val overlapping =
+                object : MediaSource by source {
+                    override fun open(locator: String): SourceFile {
+                        val file = source.open(locator)
+                        var first = true
+                        return object : SourceFile by file {
+                            override fun read(position: Long, dst: ByteBuffer): Int {
+                                if (first) bothReading.await(5, TimeUnit.SECONDS)
+                                first = false
+                                return file.read(position, dst)
+                            }
+                        }
+                    }
+                }
+
+            val report = processor(parallelFetches = 2).fetchMasters(catalog.sourceId, overlapping, budget = null)
+
+            assertEquals(2, report.kept)
+        }
+
+    @Test
+    fun `background fetches wait for metadata`() =
+        runTest {
+            source.put("p.jpg")
+            scan()
+
+            val before = processor().fetchMasters(catalog.sourceId, source, budget = null)
+            MetadataProcessor(catalog.db, kept, catalog.userData(), noZones).process(catalog.sourceId, source, null)
+            val after = processor().fetchMasters(catalog.sourceId, source, budget = null)
+
+            assertEquals(0, before.kept)
+            assertEquals(1, after.kept)
+        }
+
+    @Test
+    fun `a fetch after metadata does not download the kept header again`() =
+        runTest {
+            val photo = testJpeg("2025:07:14 18:32:10", padding = 4 * 1024 * 1024)
+            source.put("p.jpg", photo)
+            scanAndReadMetadata()
+
+            val report = processor().fetchMasters(catalog.sourceId, source, budget = null)
+
+            assertEquals(photo.size.toLong() - CRYPT_BLOCK_SIZE, report.bytesRead)
         }
 
     @Test

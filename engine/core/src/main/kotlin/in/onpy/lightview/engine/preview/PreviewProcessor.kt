@@ -4,6 +4,8 @@ package `in`.onpy.lightview.engine.preview
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.io.CRYPT_BLOCK_SIZE
+import `in`.onpy.lightview.engine.io.readUpTo
+import `in`.onpy.lightview.engine.kept.KeptBlocksFile
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.kept.db.Master
 import `in`.onpy.lightview.engine.metadata.RawTags
@@ -13,11 +15,19 @@ import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.nio.ByteBuffer
 import java.time.Clock
+import java.util.TreeMap
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 
 /**
  * Masters are kept (file, then `kept.db` row) before the catalog records them, so a crash in
@@ -32,11 +42,17 @@ import java.time.Clock
  * records them, so a crash in between costs no download: the next pass finds the kept
  * master and only mirrors it. A source failure records nothing for its item.
  *
- * One instance per engine: fetches are serialised, so the worker, on-screen requests
- * and the viewer never download the same original twice at once.
+ * One instance per engine: each original is claimed while it is fetched, so the
+ * worker, on-screen requests and the viewer never download the same one twice at
+ * once; the viewer waits for a fetch of its item already under way.
  *
  * @param maxConsecutiveFileFailures per-file failures in a row taken as the source
  *   failing as a whole, as in metadata processing.
+ * @param parallelFetches originals one pass downloads at once. Photos up to
+ *   [maxPrefetchBytes] are read whole into memory side by side, and only their decode,
+ *   which needs the most memory, waits for the codec (Android's decodes one at a
+ *   time). Videos stream through the codec: their frame needs only part of the file.
+ * @param readDispatcher where downloads run; they block on the network.
  */
 class PreviewProcessor(
     private val catalog: CatalogDatabase,
@@ -48,8 +64,12 @@ class PreviewProcessor(
     private val maxConsecutiveFileFailures: Int = 5,
     private val thumbVersion: Long = Previews.THUMB_VERSION,
     private val masterVersion: Long = Previews.MASTER_VERSION,
+    private val parallelFetches: Int = 3,
+    private val maxPrefetchBytes: Int = 16 shl 20,
+    private val readDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    private val fetchLock = Any()
+    /** Content keys being fetched now; each latch opens once its fetch is recorded or abandoned. */
+    private val inProgress = ConcurrentHashMap<String, CountDownLatch>()
 
     /** Derives every pending thumbnail of library folder [sourceId] from kept data. */
     fun deriveThumbnails(sourceId: Long, shouldContinue: () -> Boolean = { true }): ThumbnailReport {
@@ -123,10 +143,42 @@ class PreviewProcessor(
                 content.content_key,
                 content.orientation,
             )
-        return when (val outcome = fetchOne(item, sources(item.sourceId), budget = null)) {
+        return when (val outcome = fetchNow(item, sources(item.sourceId))) {
             is FetchOutcome.SourceFailed -> OpenedMaster.SourceFailed(outcome.error)
             else -> keptMaster(item.contentKey)!!
         }
+    }
+
+    /** Fetches [item] on this thread for the viewer, or waits for a fetch of it already under way. */
+    private fun fetchNow(item: MasterItem, source: MediaSource): FetchOutcome {
+        while (true) {
+            val claim = claim(item.contentKey)
+            if (claim == null) {
+                inProgress[item.contentKey]?.await()
+                // That fetch failed when nothing is kept: try it here.
+                if (keptMaster(item.contentKey) != null) return FetchOutcome.AlreadyKept
+                continue
+            }
+            try {
+                return when (val step = prepare(item, budget = null)) {
+                    is Step.Done -> step.outcome
+                    is Step.Download -> finish(item, download(step, source))
+                }
+            } finally {
+                release(item.contentKey, claim)
+            }
+        }
+    }
+
+    /** Claims [contentKey] for one fetch; null when another fetch holds it. */
+    private fun claim(contentKey: String): CountDownLatch? {
+        val latch = CountDownLatch(1)
+        return if (inProgress.putIfAbsent(contentKey, latch) == null) latch else null
+    }
+
+    private fun release(contentKey: String, claim: CountDownLatch) {
+        inProgress.remove(contentKey, claim)
+        claim.countDown()
     }
 
     /** The kept master's outcome; null when none is kept (or its file is gone). */
@@ -160,6 +212,24 @@ class PreviewProcessor(
         class SourceFailed(val error: SourceError) : FetchOutcome
     }
 
+    /** Decided before any download, or a download to make; see [prepare]. */
+    private sealed interface Step {
+        class Done(val outcome: FetchOutcome) : Step
+
+        class Download(val item: MasterItem, val kind: MediaKind, val keptBlocks: TreeMap<Long, ByteArray>) : Step
+    }
+
+    /** A finished download, not yet recorded. [bytesRead] counts bytes read from the source only. */
+    private class Downloaded(val result: MasterResult, val bytesRead: Long)
+
+    /** An item downloading on [readDispatcher], holding its [claim]. */
+    private class InFlight(val item: MasterItem, val claim: CountDownLatch, val download: Deferred<Downloaded>)
+
+    /**
+     * Downloads up to [parallelFetches] originals at once; claims, budget checks and
+     * recording stay on the caller's coroutine, in the items' order. An item another
+     * fetch holds is left for that fetch to record.
+     */
     private suspend fun fetch(
         sources: (sourceId: Long) -> MediaSource,
         budget: DownloadBudget?,
@@ -170,93 +240,163 @@ class PreviewProcessor(
         var report = MasterReport()
         val skipped = mutableSetOf<String>()
         var failuresInARow = 0
+        var stop: StopReason? = null
+
+        fun account(item: MasterItem, outcome: FetchOutcome) {
+            when (outcome) {
+                is FetchOutcome.Kept -> {
+                    failuresInARow = 0
+                    report = report.copy(kept = report.kept + 1, bytesRead = report.bytesRead + outcome.bytesRead)
+                }
+
+                FetchOutcome.AlreadyKept -> {
+                    report = report.copy(alreadyKept = report.alreadyKept + 1)
+                }
+
+                FetchOutcome.Undecodable -> {
+                    failuresInARow = 0
+                    report = report.copy(undecodable = report.undecodable + 1)
+                }
+
+                FetchOutcome.Deferred -> {
+                    stop = stop ?: StopReason.BudgetSpent
+                }
+
+                is FetchOutcome.SourceFailed -> {
+                    if (stop != null) return
+                    if (!outcome.error.perFile || ++failuresInARow >= maxConsecutiveFileFailures) {
+                        stop = StopReason.SourceUnavailable(outcome.error)
+                        return
+                    }
+                    skipped += item.assetId
+                    report = report.copy(skipped = report.skipped + 1)
+                }
+            }
+            onProgress(report)
+        }
+
         while (true) {
             val batch = pending(skipped)
             if (batch.isEmpty()) return report.copy(stop = StopReason.Done)
-            for (item in batch) {
-                currentCoroutineContext().ensureActive()
-                if (!shouldContinue()) return report.copy(stop = StopReason.TimeUp)
-                when (val outcome = fetchOne(item, sources(item.sourceId), budget)) {
-                    is FetchOutcome.Kept -> {
-                        failuresInARow = 0
-                        report = report.copy(kept = report.kept + 1, bytesRead = report.bytesRead + outcome.bytesRead)
-                    }
+            coroutineScope {
+                val inFlight = ArrayDeque<InFlight>()
 
-                    FetchOutcome.AlreadyKept -> {
-                        report = report.copy(alreadyKept = report.alreadyKept + 1)
-                    }
-
-                    FetchOutcome.Undecodable -> {
-                        failuresInARow = 0
-                        report = report.copy(undecodable = report.undecodable + 1)
-                    }
-
-                    FetchOutcome.Deferred -> {
-                        return report.copy(stop = StopReason.BudgetSpent)
-                    }
-
-                    is FetchOutcome.SourceFailed -> {
-                        if (!outcome.error.perFile || ++failuresInARow >= maxConsecutiveFileFailures) {
-                            return report.copy(stop = StopReason.SourceUnavailable(outcome.error))
+                suspend fun settleOldest() {
+                    val oldest = inFlight.removeFirst()
+                    val outcome =
+                        try {
+                            finish(oldest.item, oldest.download.await())
+                        } finally {
+                            release(oldest.item.contentKey, oldest.claim)
                         }
-                        skipped += item.assetId
-                        report = report.copy(skipped = report.skipped + 1)
-                    }
+                    account(oldest.item, outcome)
                 }
-                onProgress(report)
+
+                try {
+                    for (item in batch) {
+                        currentCoroutineContext().ensureActive()
+                        if (!shouldContinue()) {
+                            stop = StopReason.TimeUp
+                            break
+                        }
+                        if (inFlight.size >= parallelFetches) settleOldest()
+                        if (stop != null) break
+                        val claim = claim(item.contentKey)
+                        if (claim == null) {
+                            skipped += item.assetId
+                            continue
+                        }
+                        when (val step = prepare(item, budget)) {
+                            is Step.Done -> {
+                                release(item.contentKey, claim)
+                                account(item, step.outcome)
+                                if (stop != null) break
+                            }
+
+                            is Step.Download -> {
+                                val source = sources(item.sourceId)
+                                inFlight += InFlight(item, claim, async(readDispatcher) { download(step, source) })
+                            }
+                        }
+                    }
+                    while (inFlight.isNotEmpty()) settleOldest()
+                } finally {
+                    // Cancelled: the viewer must not wait on claims nobody will release.
+                    inFlight.forEach { release(it.item.contentKey, it.claim) }
+                }
             }
+            stop?.let { return report.copy(stop = it) }
         }
     }
 
-    private fun fetchOne(item: MasterItem, source: MediaSource, budget: DownloadBudget?): FetchOutcome =
-        synchronized(fetchLock) {
-            val existing = kept.keptQueries.masterFor(item.contentKey).executeAsOneOrNull()
-            // A kept row whose file is gone (app data partly cleared) is fetched again.
-            if (existing != null && (existing.failure != null || files.master(item.contentKey).isFile)) {
-                // Kept before the catalog knew (a rebuilt catalog): mirror it once.
-                if (catalog.previewQueries
-                        .stateOf(item.contentKey)
-                        .executeAsOneOrNull()
-                        ?.master == null
-                ) {
-                    deriveThumbnail(item.contentKey, item.orientation)
-                }
-                return FetchOutcome.AlreadyKept
+    /** Decides whether [item] needs a download; mirrors a master kept before the catalog knew. */
+    private fun prepare(item: MasterItem, budget: DownloadBudget?): Step {
+        val existing = kept.keptQueries.masterFor(item.contentKey).executeAsOneOrNull()
+        // A kept row whose file is gone (app data partly cleared) is fetched again.
+        if (existing != null && (existing.failure != null || files.master(item.contentKey).isFile)) {
+            // Kept before the catalog knew (a rebuilt catalog): mirror it once.
+            if (catalog.previewQueries
+                    .stateOf(item.contentKey)
+                    .executeAsOneOrNull()
+                    ?.master == null
+            ) {
+                deriveThumbnail(item.contentKey, item.orientation)
             }
-            if (budget != null && !budget.hasRoomForAnotherItem()) return FetchOutcome.Deferred
+            return Step.Done(FetchOutcome.AlreadyKept)
+        }
+        if (budget != null && !budget.hasRoomForAnotherItem()) return Step.Done(FetchOutcome.Deferred)
+        // Header blocks metadata processing kept are not downloaded again; for a video
+        // they often hold the index its frame is found through.
+        val keptBlocks =
+            kept.keptQueries
+                .blocksFor(item.contentKey)
+                .executeAsList()
+                .associateTo(TreeMap()) { it.block_index to it.data_ }
+        return Step.Download(item, MediaKind.fromDb(item.kind), keptBlocks)
+    }
 
-            val kind = MediaKind.fromDb(item.kind)
-            var bytesRead = 0L
-            val result =
-                try {
-                    source.open(item.locator).use { original ->
-                        val counting =
-                            object : SourceFile by original {
-                                override fun read(position: Long, dst: ByteBuffer): Int =
-                                    original.read(position, dst).also { if (it > 0) bytesRead += it }
-                            }
-                        codec.master(counting, kind)
+    /** Reads the original and makes its master; touches no database, so downloads can run side by side. */
+    private fun download(step: Step.Download, source: MediaSource): Downloaded {
+        var bytesRead = 0L
+        val result =
+            try {
+                source.open(step.item.locator).use { original ->
+                    val counting =
+                        object : SourceFile by original {
+                            override fun read(position: Long, dst: ByteBuffer): Int =
+                                original.read(position, dst).also { if (it > 0) bytesRead += it }
+                        }
+                    val file = KeptBlocksFile(step.keptBlocks, counting)
+                    if (step.kind == MediaKind.Image && file.size <= maxPrefetchBytes) {
+                        codec.master(InMemoryFile(file.readWhole()), step.kind)
+                    } else {
+                        codec.master(file, step.kind)
                     }
-                } catch (e: SourceException) {
-                    MasterResult.SourceFailed(e.error)
                 }
-            when (result) {
-                is MasterResult.SourceFailed -> {
-                    FetchOutcome.SourceFailed(result.error)
-                }
+            } catch (e: SourceException) {
+                MasterResult.SourceFailed(e.error)
+            }
+        return Downloaded(result, bytesRead)
+    }
 
-                is MasterResult.Undecodable -> {
-                    keep(item.contentKey, image = null, bytesRead, failure = result.reason)
-                    catalog.previewQueries.setMaster(item.contentKey, MASTER_UNDECODABLE)
-                    FetchOutcome.Undecodable
-                }
+    /** Keeps and records a download's master; on the caller's coroutine. */
+    private fun finish(item: MasterItem, downloaded: Downloaded): FetchOutcome =
+        when (val result = downloaded.result) {
+            is MasterResult.SourceFailed -> {
+                FetchOutcome.SourceFailed(result.error)
+            }
 
-                is MasterResult.Encoded -> {
-                    files.write(files.master(item.contentKey), result.image.bytes)
-                    keep(item.contentKey, result.image, bytesRead, failure = null)
-                    deriveThumbnail(item.contentKey, item.orientation, masterWebp = result.image.bytes)
-                    FetchOutcome.Kept(bytesRead)
-                }
+            is MasterResult.Undecodable -> {
+                keep(item.contentKey, image = null, downloaded.bytesRead, failure = result.reason)
+                catalog.previewQueries.setMaster(item.contentKey, MASTER_UNDECODABLE)
+                FetchOutcome.Undecodable
+            }
+
+            is MasterResult.Encoded -> {
+                files.write(files.master(item.contentKey), result.image.bytes)
+                keep(item.contentKey, result.image, downloaded.bytesRead, failure = null)
+                deriveThumbnail(item.contentKey, item.orientation, masterWebp = result.image.bytes)
+                FetchOutcome.Kept(downloaded.bytesRead)
             }
         }
 
@@ -459,4 +599,29 @@ sealed interface OpenedMaster {
 
     /** The asset no longer exists or its file is missing. */
     data object Gone : OpenedMaster
+}
+
+/**
+ * The whole file, read before decoding.
+ *
+ * @throws SourceException with [SourceError.Changed] when it ends before its listed size.
+ */
+private fun SourceFile.readWhole(): ByteArray {
+    val bytes = readUpTo(0, size.toInt())
+    if (bytes.size.toLong() != size) throw SourceException(SourceError.Changed, "Original shorter than its listed size")
+    return bytes
+}
+
+/** An original already read into memory. */
+private class InMemoryFile(private val bytes: ByteArray) : SourceFile {
+    override val size: Long get() = bytes.size.toLong()
+
+    override fun read(position: Long, dst: ByteBuffer): Int {
+        if (position >= size) return -1
+        val n = minOf(dst.remaining(), bytes.size - position.toInt())
+        dst.put(bytes, position.toInt(), n)
+        return n
+    }
+
+    override fun close() = Unit
 }

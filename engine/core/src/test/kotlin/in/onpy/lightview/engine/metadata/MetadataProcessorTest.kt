@@ -8,13 +8,18 @@ import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.kept.CachingSourceFile
 import `in`.onpy.lightview.engine.noZones
 import `in`.onpy.lightview.engine.scan.Scanner
+import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.testKept
 import kotlinx.coroutines.test.runTest
+import java.nio.ByteBuffer
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -24,8 +29,19 @@ class MetadataProcessorTest {
     private val kept = testKept()
     private val source = FakeMediaSource()
 
-    private fun processor(on: TestCatalog = catalog, rulesVersion: Long = MediaRules.RULES_VERSION) =
-        MetadataProcessor(on.db, kept, on.userData(), noZones, deviceZone = ZoneOffset.UTC, rulesVersion = rulesVersion)
+    private fun processor(
+        on: TestCatalog = catalog,
+        rulesVersion: Long = MediaRules.RULES_VERSION,
+        parallelReads: Int = 4,
+    ) = MetadataProcessor(
+        on.db,
+        kept,
+        on.userData(),
+        noZones,
+        deviceZone = ZoneOffset.UTC,
+        rulesVersion = rulesVersion,
+        parallelReads = parallelReads,
+    )
 
     private suspend fun scanAndProcess(
         on: TestCatalog = catalog,
@@ -116,11 +132,42 @@ class MetadataProcessorTest {
             }
             val oneBlock = CachingSourceFile.BLOCK_SIZE.toLong()
 
-            val day1 = scanAndProcess(budget = budgetOn("2025-08-01", limit = oneBlock))
-            val day2 = scanAndProcess(budget = budgetOn("2025-08-02", limit = 10 * oneBlock))
+            // One read at a time: reads in flight finish, so with more a day overshoots by up to that many.
+            val oneAtATime = processor(parallelReads = 1)
+
+            val day1 = scanAndProcess(budget = budgetOn("2025-08-01", limit = oneBlock), processor = oneAtATime)
+            val day2 = scanAndProcess(budget = budgetOn("2025-08-02", limit = 10 * oneBlock), processor = oneAtATime)
 
             assertEquals(1 to StopReason.BudgetSpent, day1.processed to day1.stop)
             assertEquals(2 to StopReason.Done, day2.processed to day2.stop)
+        }
+
+    @Test
+    fun `reads several files' headers at once`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            source.put("b.jpg", testJpeg("2025:07:15 18:32:10"))
+            // Each file's first read waits for the other's: read one at a time, this times out.
+            val bothReading = CyclicBarrier(2)
+            val overlapping =
+                object : MediaSource by source {
+                    override fun open(locator: String): SourceFile {
+                        val file = source.open(locator)
+                        var first = true
+                        return object : SourceFile by file {
+                            override fun read(position: Long, dst: ByteBuffer): Int {
+                                if (first) bothReading.await(5, TimeUnit.SECONDS)
+                                first = false
+                                return file.read(position, dst)
+                            }
+                        }
+                    }
+                }
+            Scanner(catalog.db).scan(catalog.sourceId, source)
+
+            val report = processor(parallelReads = 2).process(catalog.sourceId, overlapping, budget = null)
+
+            assertEquals(2, report.processed)
         }
 
     @Test

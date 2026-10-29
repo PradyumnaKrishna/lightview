@@ -11,8 +11,6 @@ import android.provider.DocumentsContract
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
-import app.cash.sqldelight.coroutines.asFlow
-import app.cash.sqldelight.coroutines.mapToOne
 import `in`.onpy.lightview.engine.android.preview.AndroidPreviewCodec
 import `in`.onpy.lightview.engine.android.preview.MediaContentProvider
 import `in`.onpy.lightview.engine.android.preview.PlayableOriginal
@@ -106,14 +104,17 @@ class LightViewEngine internal constructor(
     private val visibleLock = Any()
     private var visibleRequest: Job? = null
 
-    /** Mirrors the setting, which the notification's Pause action writes without the engine. */
-    @Volatile private var previewsPaused = false
+    /**
+     * Mirrors the setting, which the notifications' Pause action writes without the
+     * engine; running passes check it before each file.
+     */
+    @Volatile private var downloadsPaused = false
 
     init {
         onDemand.launch {
             settingsStore.settings.collect { settings ->
-                previewsPaused = settings.previewsPaused
-                if (settings.previewsPaused) synchronized(visibleLock) { visibleRequest?.cancel() }
+                downloadsPaused = settings.downloadsPaused
+                if (settings.downloadsPaused) synchronized(visibleLock) { visibleRequest?.cancel() }
             }
         }
     }
@@ -271,11 +272,26 @@ class LightViewEngine internal constructor(
         return RemoveFolderResult.Removed
     }
 
-    /** Starts an index pass now unless one is already queued or running. */
-    suspend fun indexNow() = IndexWork.runNow(workManager, settingsStore.current())
+    /**
+     * Starts an index pass now unless one is already queued or running. Asking for one
+     * is asking for downloads, so it also resumes them when they are paused.
+     */
+    suspend fun indexNow() {
+        if (settingsStore.current().downloadsPaused) {
+            setDownloadsPaused(false)
+        } else {
+            IndexWork.runNow(workManager, settingsStore.current())
+        }
+    }
 
-    /** Queues another pass to continue metadata work left by the current one. */
-    suspend fun continueIndexing() = IndexWork.continueLater(workManager, settingsStore.current())
+    /** Queues another pass to continue metadata work left by the current one, unless paused. */
+    suspend fun continueIndexing() {
+        val settings = settingsStore.current()
+        if (!settings.downloadsPaused) IndexWork.continueLater(workManager, settings)
+    }
+
+    /** Whether the user paused background downloads; read from the store, so current even at startup. */
+    suspend fun downloadsPaused(): Boolean = settingsStore.current().downloadsPaused
 
     /** Ensures the daily pass is scheduled without moving an existing schedule. */
     suspend fun ensureScheduled() =
@@ -302,16 +318,20 @@ class LightViewEngine internal constructor(
     }
 
     /**
-     * Pauses master downloads (a running pass finishes its current item), or resumes
-     * them. Opening an item still reads it while paused.
+     * Pauses background downloads, metadata and master previews alike, or resumes them.
+     * Running passes finish the files in progress, then stop; opening an item still
+     * reads it while paused. Resuming starts an index pass, which continues metadata,
+     * and a preview pass if masters are waiting.
      */
-    suspend fun setPreviewsPaused(paused: Boolean) {
-        val settings = settingsStore.update { it.copy(previewsPaused = paused) }
+    suspend fun setDownloadsPaused(paused: Boolean) {
+        val settings = settingsStore.update { it.copy(downloadsPaused = paused) }
         if (paused) {
-            previewsPaused = true
+            downloadsPaused = true
             synchronized(visibleLock) { visibleRequest?.cancel() }
             PreviewWork.cancel(workManager)
         } else {
+            downloadsPaused = false
+            IndexWork.runNow(workManager, settings)
             withContext(Dispatchers.IO) { enqueuePreviewsIfPending(settings, ExistingWorkPolicy.KEEP) }
         }
     }
@@ -374,7 +394,7 @@ class LightViewEngine internal constructor(
                             source.id,
                             reading,
                             budget,
-                            shouldContinue = { clock.instant() < deadline },
+                            shouldContinue = { clock.instant() < deadline && !downloadsPaused },
                             onProgress = { onProgress(kept + it.kept, bytes + it.bytesRead) },
                         ).also {
                             kept += it.kept
@@ -399,11 +419,11 @@ class LightViewEngine internal constructor(
                     onDemand.launch {
                         delay(VISIBLE_DELAY_MILLIS)
                         val settings = settingsStore.current()
-                        if (settings.previewsPaused) return@launch
+                        if (settings.downloadsPaused) return@launch
                         if (settings.wifiOnly && isMeteredNetwork()) return@launch
                         val budget = budget(settings.dailyBudgetBytes)
                         // A pause stops the fetch before its next item.
-                        previews.fetchMastersFor(assetIds, { meteredSource(it, budget) }, budget) { !previewsPaused }
+                        previews.fetchMastersFor(assetIds, { meteredSource(it, budget) }, budget) { !downloadsPaused }
                     }
                 }
         }
@@ -489,13 +509,6 @@ class LightViewEngine internal constructor(
             .distinctUntilChanged()
             .shareIn(onDemand, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
-    /** Whether any item still lacks a master; cheaper to watch than the whole status. */
-    fun previewsPending(): Flow<Boolean> =
-        database.previewQueries
-            .anyPendingMaster()
-            .asFlow()
-            .mapToOne(Dispatchers.IO)
-
     /**
      * One index pass, called by the index worker: scans every library folder, then
      * reads metadata for new and changed files within today's download budget, then
@@ -505,17 +518,23 @@ class LightViewEngine internal constructor(
      * its scan run; the other folders are still processed. Metadata work stops at
      * [deadline] so the pass ends inside WorkManager's execution window.
      *
+     * @param listFolders false for a follow-up pass, which works on the listing the
+     *   pass before it made; new and changed files wait for the next full pass.
      * @return what happened; [IndexResult.moreWork] means the deadline cut metadata
      *   processing short and another pass should follow.
      */
-    suspend fun indexAll(deadline: Instant = Instant.MAX): IndexResult =
+    suspend fun indexAll(deadline: Instant = Instant.MAX, listFolders: Boolean = true): IndexResult =
         indexLock.withLock {
             withContext(Dispatchers.IO) {
                 val scanner = Scanner(database, clock)
                 val scans =
-                    database.librarySourceQueries.all().executeAsList().mapNotNull { source ->
-                        if (!stillPresent(source.id)) return@mapNotNull null
-                        scanner.scan(source.id, sourceAt(source.kind, source.root))
+                    if (!listFolders) {
+                        emptyList()
+                    } else {
+                        database.librarySourceQueries.all().executeAsList().mapNotNull { source ->
+                            if (!stillPresent(source.id)) return@mapNotNull null
+                            scanner.scan(source.id, sourceAt(source.kind, source.root))
+                        }
                     }
 
                 val budget = budget(settingsStore.current().dailyBudgetBytes)
@@ -526,7 +545,7 @@ class LightViewEngine internal constructor(
                 val metadata =
                     database.librarySourceQueries.all().executeAsList().map { source ->
                         val reading = MeteredMediaSource(sourceAt(source.kind, source.root), budget)
-                        processor.process(source.id, reading, budget) { clock.instant() < deadline }
+                        processor.process(source.id, reading, budget) { clock.instant() < deadline && !downloadsPaused }
                     }
                 // Local work only: place names from kept positions, and thumbnails from
                 // kept masters and embedded previews.
@@ -621,12 +640,30 @@ data class IndexResult(
     val thumbnails: List<ThumbnailReport>,
 ) {
     val moreWork: Boolean get() = metadata.any { it.stop == StopReason.TimeUp } || thumbnails.any { !it.finished }
+
+    /** A folder could not be listed or read for a reason that may pass; see [mayPassOnItsOwn]. */
+    val sourceFailed: Boolean
+        get() = scans.any { it.cause?.mayPassOnItsOwn == true } || metadata.any { it.stop.isPassingSourceFailure }
 }
 
 /** Outcome of one [LightViewEngine.fetchMasters] pass, per library folder. */
 data class PreviewPassResult(val reports: List<MasterReport>) {
     val moreWork: Boolean get() = reports.any { it.stop == StopReason.TimeUp }
+
+    /** A folder's originals could not be read for a reason that may pass; see [mayPassOnItsOwn]. */
+    val sourceFailed: Boolean get() = reports.any { it.stop.isPassingSourceFailure }
 }
+
+/**
+ * Whether a later attempt may succeed without the user: a dropped connection or a
+ * server error may, while lost access or an expired sign-in waits for them (and is
+ * shown as such), so retrying it would only spend battery.
+ */
+private val SourceError.mayPassOnItsOwn: Boolean
+    get() = this != SourceError.PermissionRevoked && this != SourceError.AuthExpired
+
+private val StopReason.isPassingSourceFailure: Boolean
+    get() = this is StopReason.SourceUnavailable && error.mayPassOnItsOwn
 
 /** Outcome of [LightViewEngine.open]. */
 sealed interface OpenResult {

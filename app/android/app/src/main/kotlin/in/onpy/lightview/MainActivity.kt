@@ -2,6 +2,8 @@
 package `in`.onpy.lightview
 
 import android.Manifest
+import android.app.ActivityManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricManager.Authenticators
@@ -10,6 +12,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
@@ -70,26 +74,35 @@ class MainActivity : FlutterFragmentActivity() {
             pendingImport = null
         }
 
-    /** Either answer is fine: without the permission, previews still download, just without a notification. */
+    private var pendingBatteryPrompt: CompletableDeferred<Unit>? = null
+
+    /** Android's own prompt to exempt the app from battery optimisation; the app cannot exempt itself. */
+    private val askBatteryExemption =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            pendingBatteryPrompt?.complete(Unit)
+            pendingBatteryPrompt = null
+        }
+
+    /** Either answer is fine: without the permission, background work still runs, just without a notification. */
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lifecycleScope.launch { engine().ensureScheduled() }
-        lifecycleScope.launch { askForNotificationsWhenPreviewsStart() }
+        lifecycleScope.launch { askForNotificationsOnceThereIsALibrary() }
     }
 
     /**
-     * Asks for the notification permission (Android 13+) in context: the first time
-     * there are previews to download, whose notification carries their Pause action.
-     * Asked at most once; the user can change it in system settings afterwards.
+     * Asks for the notification permission (Android 13+) in context: once the library
+     * has a folder, so background passes can show that they are working, with their
+     * Pause action. Asked at most once; the user can change it in system settings afterwards.
      */
-    private suspend fun askForNotificationsWhenPreviewsStart() {
+    private suspend fun askForNotificationsOnceThereIsALibrary() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         val prefs = getPreferences(MODE_PRIVATE)
         if (prefs.getBoolean(ASKED_NOTIFICATIONS, false)) return
-        engine().previewsPending().first { it }
+        engine().status().first { it.folders.isNotEmpty() }
         prefs.edit().putBoolean(ASKED_NOTIFICATIONS, true).apply()
         askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
@@ -156,7 +169,7 @@ class MainActivity : FlutterFragmentActivity() {
         override suspend fun setMastersWhileChargingOnly(chargingOnly: Boolean) =
             engine().setMastersWhileChargingOnly(chargingOnly)
 
-        override suspend fun setPreviewsPaused(paused: Boolean) = engine().setPreviewsPaused(paused)
+        override suspend fun setDownloadsPaused(paused: Boolean) = engine().setDownloadsPaused(paused)
 
         override suspend fun setMark(ids: List<String>, kind: MarkKind, on: Boolean) =
             engine().choices.setMark(ids, kind.toMark(), on).toMessage()
@@ -227,6 +240,21 @@ class MainActivity : FlutterFragmentActivity() {
         override suspend fun addRcloneFolder(remote: String, path: String) =
             engine().addRcloneFolder(remote, path).toOutcome()
 
+        override suspend fun backgroundWork() = backgroundWorkState()
+
+        override suspend fun allowBackgroundWork(): BackgroundWorkState {
+            if (backgroundWorkState() == BackgroundWorkState.ALLOWED) return BackgroundWorkState.ALLOWED
+            val prompt =
+                pendingBatteryPrompt ?: CompletableDeferred<Unit>().also {
+                    pendingBatteryPrompt = it
+                    askBatteryExemption.launch(
+                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")),
+                    )
+                }
+            prompt.await()
+            return backgroundWorkState()
+        }
+
         override suspend fun importChoices(): ImportMessage {
             val pick =
                 pendingImport ?: CompletableDeferred<Uri?>().also {
@@ -235,6 +263,28 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             val file = pick.await() ?: return importFailure(ImportOutcome.CANCELLED, null)
             return engine().choices.import(file).toMessage()
+        }
+    }
+
+    /**
+     * What battery management allows. The exemption also lifts power saving's hold and
+     * the standby bucket's daily quota: on a Samsung tablet, an app the system had moved to
+     * the "rare" bucket got about ten minutes of background work a day.
+     */
+    private fun backgroundWorkState(): BackgroundWorkState {
+        val power = getSystemService(PowerManager::class.java)
+        return when {
+            power.isIgnoringBatteryOptimizations(packageName) -> {
+                BackgroundWorkState.ALLOWED
+            }
+
+            power.isPowerSaveMode || getSystemService(ActivityManager::class.java).isBackgroundRestricted -> {
+                BackgroundWorkState.BLOCKED
+            }
+
+            else -> {
+                BackgroundWorkState.LIMITED
+            }
         }
     }
 

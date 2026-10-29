@@ -38,10 +38,15 @@ WHERE ac.source_id = :sourceId
 ORDER BY ac.local_date_time DESC
 LIMIT :limit;
 
--- Assets whose master was never fetched, newest first.
+-- Assets whose master was never fetched, newest first, once metadata has been read
+-- from their current content: the fetch then reuses the header blocks metadata kept,
+-- and goes by capture date rather than file date. On-screen and opened items do not
+-- wait (pendingMastersAmong, contentOf).
 pendingMasters:
 SELECT ac.asset_id, ac.kind, ac.source_id, ac.locator, ac.content_key, ac.orientation
 FROM asset_content ac
+JOIN processing_state ps ON ps.asset_id = ac.asset_id
+    AND ps.content_size = ac.size AND ps.content_modified_at = ac.modified_at
 LEFT JOIN preview_state p ON p.content_key = ac.content_key
 WHERE ac.source_id = :sourceId AND p.master IS NULL
 ORDER BY ac.local_date_time DESC
@@ -80,8 +85,12 @@ FROM asset_content ac
 LEFT JOIN preview_state p ON p.content_key = ac.content_key
 GROUP BY ac.source_id;
 
+-- Whether a background preview pass has work: pendingMasters' condition, any folder.
 anyPendingMaster:
 SELECT EXISTS (
-    SELECT 1 FROM asset_content ac LEFT JOIN preview_state p ON p.content_key = ac.content_key
+    SELECT 1 FROM asset_content ac
+    JOIN processing_state ps ON ps.asset_id = ac.asset_id
+        AND ps.content_size = ac.size AND ps.content_modified_at = ac.modified_at
+    LEFT JOIN preview_state p ON p.content_key = ac.content_key
     WHERE p.master IS NULL
 );

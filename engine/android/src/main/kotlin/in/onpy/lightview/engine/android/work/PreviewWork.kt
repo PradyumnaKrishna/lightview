@@ -1,16 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android.work
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.os.SystemClock
 import android.text.format.Formatter
 import android.util.Log
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -20,13 +14,11 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import `in`.onpy.lightview.engine.android.EngineSettings
 import `in`.onpy.lightview.engine.android.LightViewEngine
-import `in`.onpy.lightview.engine.android.SettingsStore
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -35,105 +27,53 @@ import kotlin.coroutines.cancellation.CancellationException
  * Plain WorkManager work, not a foreground service: Android does not let constrained
  * background work start a `dataSync` foreground service, and caps that type's daily
  * time. Each pass stops before WorkManager's ~10 minute limit and queues a follow-up
- * if masters remain. While a pass runs it shows a progress notification with a
- * **Pause** action, removed when the pass ends however it ends.
+ * if masters remain; a pass a source failure cut short is retried with backoff. While
+ * a pass runs it shows a progress notification with a **Pause** action, removed when
+ * the pass ends however it ends.
  */
 class PreviewWorker(context: Context, params: WorkerParameters, private val engine: () -> LightViewEngine) :
     CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val notifications = PreviewNotifications(applicationContext)
+        val notification = WorkNotification(applicationContext, WorkNotification.PREVIEWS, "Downloading previews")
         return try {
             val engine = withContext(Dispatchers.IO) { engine() } // the first use opens the databases
-            notifications.show(kept = 0, bytes = 0)
+            notification.show(progress(kept = 0, bytes = 0))
             val result =
                 engine.fetchMasters(deadline = Instant.now().plus(PASS_DURATION)) { kept, bytes ->
-                    notifications.show(kept, bytes)
+                    notification.show(progress(kept, bytes))
                 }
-            if (result.moreWork) engine.continuePreviews()
-            Result.success()
+            when {
+                result.moreWork -> {
+                    engine.continuePreviews()
+                    Result.success()
+                }
+
+                // A dropped connection or a server error: try again rather than wait for
+                // the next index pass to queue previews.
+                result.sourceFailed -> {
+                    Result.retry()
+                }
+
+                else -> {
+                    Result.success()
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Preview pass failed", e)
             Result.retry()
         } finally {
-            notifications.dismiss()
+            notification.dismiss()
         }
     }
+
+    private fun progress(kept: Int, bytes: Long) =
+        "$kept previews, ${Formatter.formatShortFileSize(applicationContext, bytes)} this pass"
 
     private companion object {
         const val TAG = "LightViewPreviews"
         val PASS_DURATION: Duration = Duration.ofMinutes(8)
-    }
-}
-
-/**
- * The pass's progress notification, with a Pause action; tapping it opens the app.
- * Shown only if notifications are allowed, and updated at most once a second (Android
- * drops faster updates).
- */
-internal class PreviewNotifications(private val context: Context) {
-    private val manager = context.getSystemService(NotificationManager::class.java)
-    private var lastShown = 0L
-
-    private val builder by lazy {
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Preview downloads", NotificationManager.IMPORTANCE_LOW),
-        )
-        val pause =
-            PendingIntent.getBroadcast(
-                context,
-                0,
-                Intent(context, PausePreviewsReceiver::class.java),
-                PendingIntent.FLAG_IMMUTABLE,
-            )
-        val open =
-            context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
-                PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
-            }
-        Notification
-            .Builder(context, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Downloading previews")
-            .setContentIntent(open)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, "Pause", pause).build())
-    }
-
-    fun show(kept: Int, bytes: Long) {
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastShown < 1_000 || !manager.areNotificationsEnabled()) return
-        lastShown = now
-        builder.setContentText("$kept previews, ${Formatter.formatShortFileSize(context, bytes)} this pass")
-        manager.notify(ID, builder.build())
-    }
-
-    fun dismiss() = manager.cancel(ID)
-
-    private companion object {
-        const val CHANNEL = "lightview.previews"
-        const val ID = 1
-    }
-}
-
-/**
- * The notification's Pause action: records the pause and stops the pass. It writes
- * the setting and cancels the work directly, without opening the engine's databases,
- * so it finishes well inside a broadcast's time limit. The engine sees the setting
- * change and stops on-screen fetches too.
- */
-class PausePreviewsReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val pending = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                SettingsStore(context.applicationContext).update { it.copy(previewsPaused = true) }
-                PreviewWork.cancel(WorkManager.getInstance(context))
-            } finally {
-                pending.finish()
-            }
-        }
     }
 }
 
@@ -147,7 +87,7 @@ internal object PreviewWork {
      * settings change, so new constraints apply to the pass and any follow-up.
      */
     fun enqueue(workManager: WorkManager, settings: EngineSettings, policy: ExistingWorkPolicy) {
-        if (settings.previewsPaused) return
+        if (settings.downloadsPaused) return
         workManager.enqueueUniqueWork(PREVIEWS, policy, request(settings))
     }
 
@@ -172,5 +112,8 @@ internal object PreviewWork {
             .build()
 
     private fun request(settings: EngineSettings) =
-        OneTimeWorkRequestBuilder<PreviewWorker>().setConstraints(constraints(settings)).build()
+        OneTimeWorkRequestBuilder<PreviewWorker>()
+            .setConstraints(constraints(settings))
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, IndexWork.RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
+            .build()
 }

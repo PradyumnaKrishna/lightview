@@ -24,7 +24,7 @@ StatusMessage _status(int pendingMetadata, {int choices = 0}) => StatusMessage(
   wifiOnly: true,
   downloadedTodayBytes: 0,
   mastersWhileChargingOnly: true,
-  previewsPaused: false,
+  downloadsPaused: false,
   downloadingPreviews: false,
   keptMasterBytes: 0,
   appLock: false,

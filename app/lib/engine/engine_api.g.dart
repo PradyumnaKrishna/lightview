@@ -117,6 +117,20 @@ enum RcloneImportOutcome {
 
 enum RemoveFolderOutcome { removed, notFound }
 
+/// Whether Android lets index and preview passes run while the app is closed.
+enum BackgroundWorkState {
+  /// The app is exempt from battery optimisation: passes run whenever their conditions hold.
+  allowed,
+
+  /// Battery optimisation applies: Android may hold passes back for hours, give them
+  /// little time a day, and stop the app between them when memory is low.
+  limited,
+
+  /// Power saving is on or the app is restricted in the background: no pass runs
+  /// until the app is opened.
+  blocked,
+}
+
 enum SetBudgetOutcome { updated, invalidBudget }
 
 enum ScanState { running, complete, incomplete, failed, interrupted }
@@ -538,7 +552,7 @@ class StatusMessage {
     required this.wifiOnly,
     required this.downloadedTodayBytes,
     required this.mastersWhileChargingOnly,
-    required this.previewsPaused,
+    required this.downloadsPaused,
     required this.downloadingPreviews,
     required this.keptMasterBytes,
     required this.appLock,
@@ -560,8 +574,8 @@ class StatusMessage {
   /// Background preview downloads run only while charging.
   bool mastersWhileChargingOnly;
 
-  /// Preview downloads are paused until resumed.
-  bool previewsPaused;
+  /// Background downloads (metadata and previews) are paused until resumed; opening an item still reads it.
+  bool downloadsPaused;
 
   /// A background preview pass is running.
   bool downloadingPreviews;
@@ -584,7 +598,7 @@ class StatusMessage {
       wifiOnly,
       downloadedTodayBytes,
       mastersWhileChargingOnly,
-      previewsPaused,
+      downloadsPaused,
       downloadingPreviews,
       keptMasterBytes,
       appLock,
@@ -606,7 +620,7 @@ class StatusMessage {
       wifiOnly: result[4]! as bool,
       downloadedTodayBytes: result[5]! as int,
       mastersWhileChargingOnly: result[6]! as bool,
-      previewsPaused: result[7]! as bool,
+      downloadsPaused: result[7]! as bool,
       downloadingPreviews: result[8]! as bool,
       keptMasterBytes: result[9]! as int,
       appLock: result[10]! as bool,
@@ -630,7 +644,7 @@ class StatusMessage {
         _deepEquals(wifiOnly, other.wifiOnly) &&
         _deepEquals(downloadedTodayBytes, other.downloadedTodayBytes) &&
         _deepEquals(mastersWhileChargingOnly, other.mastersWhileChargingOnly) &&
-        _deepEquals(previewsPaused, other.previewsPaused) &&
+        _deepEquals(downloadsPaused, other.downloadsPaused) &&
         _deepEquals(downloadingPreviews, other.downloadingPreviews) &&
         _deepEquals(keptMasterBytes, other.keptMasterBytes) &&
         _deepEquals(appLock, other.appLock) &&
@@ -643,7 +657,7 @@ class StatusMessage {
 
   @override
   String toString() {
-    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, wifiOnly: $wifiOnly, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, previewsPaused: $previewsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes, appLock: $appLock, choicesGeneration: $choicesGeneration)';
+    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, wifiOnly: $wifiOnly, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, downloadsPaused: $downloadsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes, appLock: $appLock, choicesGeneration: $choicesGeneration)';
   }
 }
 
@@ -1518,83 +1532,86 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is RemoveFolderOutcome) {
       buffer.putUint8(131);
       writeValue(buffer, value.index);
-    } else if (value is SetBudgetOutcome) {
+    } else if (value is BackgroundWorkState) {
       buffer.putUint8(132);
       writeValue(buffer, value.index);
-    } else if (value is ScanState) {
+    } else if (value is SetBudgetOutcome) {
       buffer.putUint8(133);
       writeValue(buffer, value.index);
-    } else if (value is OpenOutcome) {
+    } else if (value is ScanState) {
       buffer.putUint8(134);
       writeValue(buffer, value.index);
-    } else if (value is MarkKind) {
+    } else if (value is OpenOutcome) {
       buffer.putUint8(135);
       writeValue(buffer, value.index);
-    } else if (value is AlbumOutcome) {
+    } else if (value is MarkKind) {
       buffer.putUint8(136);
       writeValue(buffer, value.index);
-    } else if (value is AuthOutcome) {
+    } else if (value is AlbumOutcome) {
       buffer.putUint8(137);
       writeValue(buffer, value.index);
-    } else if (value is ExportOutcome) {
+    } else if (value is AuthOutcome) {
       buffer.putUint8(138);
       writeValue(buffer, value.index);
-    } else if (value is ImportOutcome) {
+    } else if (value is ExportOutcome) {
       buffer.putUint8(139);
       writeValue(buffer, value.index);
-    } else if (value is MediaFilter) {
+    } else if (value is ImportOutcome) {
       buffer.putUint8(140);
       writeValue(buffer, value.index);
-    } else if (value is RcloneImportMessage) {
+    } else if (value is MediaFilter) {
       buffer.putUint8(141);
-      writeValue(buffer, value.encode());
-    } else if (value is OpenItemMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is RcloneImportMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is ScanMessage) {
+    } else if (value is OpenItemMessage) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is FolderMessage) {
+    } else if (value is ScanMessage) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is StatusMessage) {
+    } else if (value is FolderMessage) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is MonthMessage) {
+    } else if (value is StatusMessage) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is FolderEntryMessage) {
+    } else if (value is MonthMessage) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is ItemMessage) {
+    } else if (value is FolderEntryMessage) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is ItemDetailsMessage) {
+    } else if (value is ItemMessage) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    } else if (value is ItemsChangeMessage) {
+    } else if (value is ItemDetailsMessage) {
       buffer.putUint8(150);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumMessage) {
+    } else if (value is ItemsChangeMessage) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
-    } else if (value is CreateAlbumMessage) {
+    } else if (value is AlbumMessage) {
       buffer.putUint8(152);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumItemsMessage) {
+    } else if (value is CreateAlbumMessage) {
       buffer.putUint8(153);
       writeValue(buffer, value.encode());
-    } else if (value is ExportMessage) {
+    } else if (value is AlbumItemsMessage) {
       buffer.putUint8(154);
       writeValue(buffer, value.encode());
-    } else if (value is ImportMessage) {
+    } else if (value is ExportMessage) {
       buffer.putUint8(155);
       writeValue(buffer, value.encode());
-    } else if (value is PlaceMessage) {
+    } else if (value is ImportMessage) {
       buffer.putUint8(156);
       writeValue(buffer, value.encode());
-    } else if (value is SearchMessage) {
+    } else if (value is PlaceMessage) {
       buffer.putUint8(157);
+      writeValue(buffer, value.encode());
+    } else if (value is SearchMessage) {
+      buffer.putUint8(158);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1615,64 +1632,67 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : RemoveFolderOutcome.values[value];
       case 132:
         final value = readValue(buffer) as int?;
-        return value == null ? null : SetBudgetOutcome.values[value];
+        return value == null ? null : BackgroundWorkState.values[value];
       case 133:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ScanState.values[value];
+        return value == null ? null : SetBudgetOutcome.values[value];
       case 134:
         final value = readValue(buffer) as int?;
-        return value == null ? null : OpenOutcome.values[value];
+        return value == null ? null : ScanState.values[value];
       case 135:
         final value = readValue(buffer) as int?;
-        return value == null ? null : MarkKind.values[value];
+        return value == null ? null : OpenOutcome.values[value];
       case 136:
         final value = readValue(buffer) as int?;
-        return value == null ? null : AlbumOutcome.values[value];
+        return value == null ? null : MarkKind.values[value];
       case 137:
         final value = readValue(buffer) as int?;
-        return value == null ? null : AuthOutcome.values[value];
+        return value == null ? null : AlbumOutcome.values[value];
       case 138:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ExportOutcome.values[value];
+        return value == null ? null : AuthOutcome.values[value];
       case 139:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ImportOutcome.values[value];
+        return value == null ? null : ExportOutcome.values[value];
       case 140:
         final value = readValue(buffer) as int?;
-        return value == null ? null : MediaFilter.values[value];
+        return value == null ? null : ImportOutcome.values[value];
       case 141:
-        return RcloneImportMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : MediaFilter.values[value];
       case 142:
-        return OpenItemMessage.decode(readValue(buffer)!);
+        return RcloneImportMessage.decode(readValue(buffer)!);
       case 143:
-        return ScanMessage.decode(readValue(buffer)!);
+        return OpenItemMessage.decode(readValue(buffer)!);
       case 144:
-        return FolderMessage.decode(readValue(buffer)!);
+        return ScanMessage.decode(readValue(buffer)!);
       case 145:
-        return StatusMessage.decode(readValue(buffer)!);
+        return FolderMessage.decode(readValue(buffer)!);
       case 146:
-        return MonthMessage.decode(readValue(buffer)!);
+        return StatusMessage.decode(readValue(buffer)!);
       case 147:
-        return FolderEntryMessage.decode(readValue(buffer)!);
+        return MonthMessage.decode(readValue(buffer)!);
       case 148:
-        return ItemMessage.decode(readValue(buffer)!);
+        return FolderEntryMessage.decode(readValue(buffer)!);
       case 149:
-        return ItemDetailsMessage.decode(readValue(buffer)!);
+        return ItemMessage.decode(readValue(buffer)!);
       case 150:
-        return ItemsChangeMessage.decode(readValue(buffer)!);
+        return ItemDetailsMessage.decode(readValue(buffer)!);
       case 151:
-        return AlbumMessage.decode(readValue(buffer)!);
+        return ItemsChangeMessage.decode(readValue(buffer)!);
       case 152:
-        return CreateAlbumMessage.decode(readValue(buffer)!);
+        return AlbumMessage.decode(readValue(buffer)!);
       case 153:
-        return AlbumItemsMessage.decode(readValue(buffer)!);
+        return CreateAlbumMessage.decode(readValue(buffer)!);
       case 154:
-        return ExportMessage.decode(readValue(buffer)!);
+        return AlbumItemsMessage.decode(readValue(buffer)!);
       case 155:
-        return ImportMessage.decode(readValue(buffer)!);
+        return ExportMessage.decode(readValue(buffer)!);
       case 156:
-        return PlaceMessage.decode(readValue(buffer)!);
+        return ImportMessage.decode(readValue(buffer)!);
       case 157:
+        return PlaceMessage.decode(readValue(buffer)!);
+      case 158:
         return SearchMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1924,9 +1944,10 @@ class EngineHostApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  Future<void> setPreviewsPaused(bool paused) async {
+  /// Pauses or resumes background downloads; resuming continues indexing and previews.
+  Future<void> setDownloadsPaused(bool paused) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.setPreviewsPaused$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.lightview.EngineHostApi.setDownloadsPaused$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -2333,6 +2354,47 @@ class EngineHostApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as AddFolderOutcome;
+  }
+
+  /// Whether passes can run in the background now; changes outside the app, so ask on resume.
+  Future<BackgroundWorkState> backgroundWork() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.backgroundWork$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as BackgroundWorkState;
+  }
+
+  /// Shows Android's prompt to exempt the app from battery optimisation, unless it is
+  /// already, and answers the state once the prompt closes.
+  Future<BackgroundWorkState> allowBackgroundWork() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.allowBackgroundWork$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as BackgroundWorkState;
   }
 }
 

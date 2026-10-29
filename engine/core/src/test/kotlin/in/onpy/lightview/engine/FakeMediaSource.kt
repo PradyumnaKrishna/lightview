@@ -9,6 +9,7 @@ import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.source.WalkResult
 import java.nio.ByteBuffer
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * In-memory [MediaSource] whose files and failures tests change between scans.
@@ -26,9 +27,9 @@ class FakeMediaSource : MediaSource {
     /** When set, the walk throws this after reporting that many entries. */
     var failAfterEntries: Pair<Int, Throwable>? = null
 
-    /** Number of times any file was opened; zero means nothing was downloaded. */
-    var opens = 0
-        private set
+    private val openCount = AtomicInteger()
+
+    val opens: Int get() = openCount.get()
 
     val failingReads = mutableMapOf<String, SourceError>()
 
@@ -98,7 +99,7 @@ class FakeMediaSource : MediaSource {
 
     override fun open(locator: String): SourceFile {
         val file = files[locator] ?: throw SourceException(SourceError.NotFound, locator)
-        opens++
+        openCount.incrementAndGet()
         return object : SourceFile {
             override val size = file.bytes.size.toLong()
 

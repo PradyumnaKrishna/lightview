@@ -5,6 +5,7 @@ import '../engine/engine_api.g.dart';
 import '../formatting.dart';
 import '../lock/secure_screen.dart';
 import 'add_folder.dart';
+import 'background_work.dart';
 import 'collections.dart';
 
 /// Collections (folders, favorites, archive, hidden), library folders and their
@@ -82,6 +83,8 @@ class LibraryPage extends StatelessWidget {
             final status => ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
               children: [
+                if (hasFolders && status.downloadsPaused) _PausedCard(onResume: () => api.setDownloadsPaused(false)),
+                if (hasFolders) BackgroundWorkCard(api: api),
                 if (hasFolders) ...[
                   CollectionsCard(api: api, statusStream: statusStream, secureScreen: secureScreen),
                   const SizedBox(height: 16),
@@ -98,14 +101,11 @@ class LibraryPage extends StatelessWidget {
                   status: status,
                   onWifiOnlyChanged: api.setWifiOnly,
                   onBudgetChanged: (gb) => _setBudget(context, gb),
+                  onPausedChanged: api.setDownloadsPaused,
                 ),
                 if (hasFolders) ...[
                   const SizedBox(height: 16),
-                  _PreviewSettings(
-                    status: status,
-                    onChargingOnlyChanged: api.setMastersWhileChargingOnly,
-                    onPausedChanged: api.setPreviewsPaused,
-                  ),
+                  _PreviewSettings(status: status, onChargingOnlyChanged: api.setMastersWhileChargingOnly),
                 ],
                 const SizedBox(height: 16),
                 ChoicesCard(api: api, status: status),
@@ -259,18 +259,40 @@ class ScanSummaryLine extends StatelessWidget {
   }
 }
 
-/// Preview downloads: progress, pause and resume, and whether they wait for charging.
+/// Shown while the user has paused background downloads (from a notification or
+/// the switch below), with the way to resume them.
+class _PausedCard extends StatelessWidget {
+  const _PausedCard({required this.onResume});
+
+  final VoidCallback onResume;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Card(
+        child: ListTile(
+          leading: const Icon(Icons.pause_circle_outline),
+          title: const Text('Background downloads are paused'),
+          subtitle: const Text('Photo details and previews wait until you resume.'),
+          trailing: TextButton(onPressed: onResume, child: const Text('Resume')),
+        ),
+      ),
+    );
+  }
+}
+
+/// Preview downloads: progress and whether they wait for charging.
 class _PreviewSettings extends StatelessWidget {
-  const _PreviewSettings({required this.status, required this.onChargingOnlyChanged, required this.onPausedChanged});
+  const _PreviewSettings({required this.status, required this.onChargingOnlyChanged});
 
   final StatusMessage status;
   final ValueChanged<bool> onChargingOnlyChanged;
-  final ValueChanged<bool> onPausedChanged;
 
   @override
   Widget build(BuildContext context) {
     final pending = status.folders.fold(0, (sum, f) => sum + f.pendingMasters);
-    final paused = status.previewsPaused;
+    final paused = status.downloadsPaused;
     final state = switch ((pending, paused, status.downloadingPreviews)) {
       (0, _, _) => 'All previews downloaded',
       (_, true, _) => 'Paused · $pending to download',
@@ -284,13 +306,6 @@ class _PreviewSettings extends StatelessWidget {
             title: const Text('Previews'),
             subtitle: Text('$state\n${formatBytes(status.keptMasterBytes)} stored on this phone'),
             isThreeLine: true,
-            trailing: pending == 0
-                ? null
-                : TextButton.icon(
-                    onPressed: () => onPausedChanged(!paused),
-                    icon: Icon(paused ? Icons.play_arrow : Icons.pause),
-                    label: Text(paused ? 'Resume' : 'Pause'),
-                  ),
           ),
           SwitchListTile(
             title: const Text('Download previews only while charging'),
@@ -305,11 +320,17 @@ class _PreviewSettings extends StatelessWidget {
 }
 
 class _DailyIndexSettings extends StatelessWidget {
-  const _DailyIndexSettings({required this.status, required this.onWifiOnlyChanged, required this.onBudgetChanged});
+  const _DailyIndexSettings({
+    required this.status,
+    required this.onWifiOnlyChanged,
+    required this.onBudgetChanged,
+    required this.onPausedChanged,
+  });
 
   final StatusMessage status;
   final ValueChanged<bool> onWifiOnlyChanged;
   final ValueChanged<int> onBudgetChanged;
+  final ValueChanged<bool> onPausedChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -328,6 +349,12 @@ class _DailyIndexSettings extends StatelessWidget {
             ),
           ),
           SwitchListTile(title: const Text('Only on Wi-Fi'), value: status.wifiOnly, onChanged: onWifiOnlyChanged),
+          SwitchListTile(
+            title: const Text('Pause background downloads'),
+            subtitle: const Text('Photo details and previews; opening a photo still downloads it'),
+            value: status.downloadsPaused,
+            onChanged: onPausedChanged,
+          ),
           ListTile(
             title: const Text('Daily download budget'),
             subtitle: Text(

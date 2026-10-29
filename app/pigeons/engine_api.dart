@@ -49,6 +49,20 @@ class RcloneImportMessage {
 
 enum RemoveFolderOutcome { removed, notFound }
 
+/// Whether Android lets index and preview passes run while the app is closed.
+enum BackgroundWorkState {
+  /// The app is exempt from battery optimisation: passes run whenever their conditions hold.
+  allowed,
+
+  /// Battery optimisation applies: Android may hold passes back for hours, give them
+  /// little time a day, and stop the app between them when memory is low.
+  limited,
+
+  /// Power saving is on or the app is restricted in the background: no pass runs
+  /// until the app is opened.
+  blocked,
+}
+
 enum SetBudgetOutcome { updated, invalidBudget }
 
 enum ScanState { running, complete, incomplete, failed, interrupted }
@@ -216,7 +230,7 @@ class StatusMessage {
     required this.wifiOnly,
     required this.downloadedTodayBytes,
     required this.mastersWhileChargingOnly,
-    required this.previewsPaused,
+    required this.downloadsPaused,
     required this.downloadingPreviews,
     required this.keptMasterBytes,
     required this.appLock,
@@ -233,8 +247,8 @@ class StatusMessage {
   /// Background preview downloads run only while charging.
   bool mastersWhileChargingOnly;
 
-  /// Preview downloads are paused until resumed.
-  bool previewsPaused;
+  /// Background downloads (metadata and previews) are paused until resumed; opening an item still reads it.
+  bool downloadsPaused;
 
   /// A background preview pass is running.
   bool downloadingPreviews;
@@ -531,8 +545,9 @@ abstract class EngineHostApi {
   @async
   void setMastersWhileChargingOnly(bool chargingOnly);
 
+  /// Pauses or resumes background downloads; resuming continues indexing and previews.
   @async
-  void setPreviewsPaused(bool paused);
+  void setDownloadsPaused(bool paused);
 
   /// Sets or clears [kind] on the items.
   @async
@@ -608,6 +623,15 @@ abstract class EngineHostApi {
   /// Adds [path] inside [remote] as a library folder read through the built-in rclone.
   @async
   AddFolderOutcome addRcloneFolder(String remote, String path);
+
+  /// Whether passes can run in the background now; changes outside the app, so ask on resume.
+  @async
+  BackgroundWorkState backgroundWork();
+
+  /// Shows Android's prompt to exempt the app from battery optimisation, unless it is
+  /// already, and answers the state once the prompt closes.
+  @async
+  BackgroundWorkState allowBackgroundWork();
 }
 
 /// Live status pushed from the engine.

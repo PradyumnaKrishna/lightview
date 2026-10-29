@@ -18,7 +18,7 @@
             android:exported="false" />
 
         <receiver
-            android:name="in.onpy.lightview.engine.android.work.PausePreviewsReceiver"
+            android:name="in.onpy.lightview.engine.android.work.PauseDownloadsReceiver"
             android:exported="false" />
     </application>
 </manifest>

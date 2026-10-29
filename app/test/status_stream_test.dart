@@ -12,7 +12,7 @@ StatusMessage _status({required bool appLock}) => StatusMessage(
   wifiOnly: true,
   downloadedTodayBytes: 0,
   mastersWhileChargingOnly: true,
-  previewsPaused: false,
+  downloadsPaused: false,
   downloadingPreviews: false,
   keptMasterBytes: 0,
   appLock: appLock,
