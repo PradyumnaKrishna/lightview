@@ -8,11 +8,14 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import `in`.onpy.lightview.engine.source.Listing
 import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.source.Presence
+import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceDir
 import `in`.onpy.lightview.engine.source.SourceEntry
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
+import `in`.onpy.lightview.engine.source.check
 import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -94,7 +97,7 @@ class DocumentTreeSource(private val resolver: ContentResolver, private val tree
         }
     }
 
-    override fun open(locator: String): SourceFile {
+    override fun open(locator: String, pattern: ReadPattern): SourceFile {
         val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, locator)
         val descriptor =
             try {
@@ -107,6 +110,30 @@ class DocumentTreeSource(private val resolver: ContentResolver, private val tree
                 throw SourceException(SourceError.Offline, "Cannot open $locator: ${e.message}", e)
             } ?: throw SourceException(SourceError.NotFound, "Provider returned no file for $locator")
         return DescriptorFile(descriptor, locator)
+    }
+
+    /**
+     * Queries the document itself, which RSAF answers with one stat through rclone. A
+     * provider reports a missing document with no cursor, as it does when it cannot
+     * answer at all, so no cursor means gone only while the root still lists.
+     */
+    override fun probe(locator: String): Presence {
+        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, locator)
+        val cursor =
+            try {
+                resolver.query(uri, arrayOf(Document.COLUMN_MIME_TYPE), null, null, null)
+            } catch (_: SecurityException) {
+                return Presence.Unknown(SourceError.PermissionRevoked)
+            } catch (_: IllegalStateException) {
+                return Presence.Unknown(SourceError.Offline)
+            } ?: return check()?.let(Presence::Unknown) ?: Presence.Gone
+        return cursor.use {
+            when {
+                it.extras.getString(DocumentsContract.EXTRA_ERROR) != null -> Presence.Unknown(SourceError.Unknown)
+                !it.moveToFirst() || it.getString(0) == Document.MIME_TYPE_DIR -> Presence.Gone
+                else -> Presence.Present
+            }
+        }
     }
 
     /**

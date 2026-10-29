@@ -13,6 +13,7 @@ import `in`.onpy.lightview.engine.android.EngineStatus
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.PassResult
 import `in`.onpy.lightview.engine.android.Reliability
+import `in`.onpy.lightview.engine.io.LocalStorage
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,7 +45,14 @@ internal suspend fun CoroutineWorker.runPass(
         val foreground = promoteIfAllowed(notification, engine.settings().workInForeground)
         run = withContext(Dispatchers.IO) { engine.reliability.begin(work, triggerOf(tags), foreground) }
         val result = pass(engine, Instant.now().plus(if (foreground) FOREGROUND_PASS else JOB_PASS), notification)
+        val storageFull = result.storageFull
         when {
+            // Retrying would only find the phone full again; the next scheduled pass checks.
+            storageFull != null -> {
+                run.finish(Reliability.Outcome.Waiting, "Storage low: ${storageFull.detail}")
+                ListenableWorker.Result.success()
+            }
+
             result.moreWork -> {
                 run.finish(Reliability.Outcome.More)
                 continueLater(engine)
@@ -67,6 +75,12 @@ internal suspend fun CoroutineWorker.runPass(
         run?.finish(Reliability.Outcome.Stopped, Reliability.stopReason(stopReason))
         throw e
     } catch (e: Exception) {
+        // A full disk can fail the run log itself, before the pass checks for space.
+        val full = LocalStorage.fullIn(e)
+        if (full != null) {
+            runCatching { run?.finish(Reliability.Outcome.Waiting, "Storage full: ${full.detail}") }
+            return ListenableWorker.Result.success()
+        }
         Log.e("LightView", "${work.dbValue} pass failed", e)
         run?.finish(Reliability.Outcome.Failed, e.toString())
         ListenableWorker.Result.retry()

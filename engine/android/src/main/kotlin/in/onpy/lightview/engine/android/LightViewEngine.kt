@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.StatFs
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.util.Log
@@ -36,6 +37,9 @@ import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.catalog.db.Asset_content
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Library_source
+import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport
+import `in`.onpy.lightview.engine.io.LocalStorage
+import `in`.onpy.lightview.engine.io.StorageFull
 import `in`.onpy.lightview.engine.kept.KeptContent
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.metadata.GeoPoint
@@ -57,6 +61,7 @@ import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.RcloneConfigCheck
+import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.user.UserData
@@ -170,7 +175,18 @@ class LightViewEngine internal constructor(
             it.closeInterrupted()
             WorkTargets.metadata(database, TagReader.EXTRACTOR_VERSION, MediaRules.RULES_VERSION)
             WorkTargets.thumbnails(database, Previews.THUMB_VERSION)
+            // Download reservations still open now were held by reads that died with it.
+            budget(Long.MAX_VALUE).closeInterrupted()
         }
+
+    /** The volume the kept stores, previews and catalog live on; background work pauses when it runs low. */
+    private val storage = LocalStorage({ StatFs(context.noBackupFilesDir.path).availableBytes })
+
+    /**
+     * Why the latest background pass paused for storage, or null when it did not; set
+     * by every index and preview pass, so it clears on the first pass that finds space.
+     */
+    @Volatile private var storagePause: StorageFull? = null
 
     /** Background runs, how the process ended, and health checks, for the Reliability page. */
     val reliability =
@@ -179,10 +195,8 @@ class LightViewEngine internal constructor(
             database,
             clock,
             sharedClientRemotes = { rclone.sharedClientRemotes() },
-            budgetSpent = {
-                val limit = settingsStore.current().dailyBudgetBytes
-                budget(limit).usedToday() >= limit
-            },
+            budgetSpent = { budget(settingsStore.current().dailyBudgetBytes).roomToday() == 0L },
+            storagePaused = { storagePause },
         )
 
     /** What the pipeline is doing now, file by file, for the app's Activity page. */
@@ -196,7 +210,16 @@ class LightViewEngine internal constructor(
             activity,
         ) { settingsStore.current().originalCacheBytes }
     private val previews =
-        PreviewProcessor(database, kept, files, AndroidPreviewCodec(descriptors), clock, attempts, activity)
+        PreviewProcessor(
+            database,
+            kept,
+            files,
+            AndroidPreviewCodec(descriptors),
+            clock,
+            attempts,
+            activity,
+            storage = storage,
+        )
     private val onDemand = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Guards [visibleRequest], which the UI thread and settings changes both replace or cancel. */
@@ -270,7 +293,7 @@ class LightViewEngine internal constructor(
         Playback(descriptors, locate = { assetId ->
             database.previewQueries.contentOf(assetId).executeAsOneOrNull()?.let { content ->
                 PlayableOriginal(content.size, content.motion_video_length) {
-                    meteredSource(content.source_id, recordingOnly()).open(content.locator)
+                    ownerSource(content.source_id).open(content.locator, ReadPattern.Sequential)
                 }
             }
         })
@@ -404,6 +427,10 @@ class LightViewEngine internal constructor(
         return RemoveFolderResult.Removed
     }
 
+    /** Hidden files are never deleted and keep their user data. */
+    suspend fun resolveHeldSweep(sourceId: Long, hide: Boolean): Long =
+        withContext(Dispatchers.IO) { Scanner(database, clock).resolveHeldSweep(sourceId, hide) }
+
     /**
      * Starts indexing now, as a user-initiated job that runs until the library is
      * indexed (Android 14+; an expedited pass before). Asking for it is asking for
@@ -443,7 +470,7 @@ class LightViewEngine internal constructor(
         if (settingsStore.current().downloadsPaused) setDownloadsPaused(false)
         val settings = settingsStore.current()
         val estimate = previewEstimates().first { it.scope == settings.previewScope }.downloadBytes
-        val room = (settings.dailyBudgetBytes - budget(settings.dailyBudgetBytes).usedToday()).coerceAtLeast(0)
+        val room = budget(settings.dailyBudgetBytes).roomToday()
         if (!userJobs.schedule(TransferJobs.Kind.Previews, settings, minOf(estimate, room))) {
             PreviewWork.runNow(workManager, settings)
         }
@@ -679,32 +706,40 @@ class LightViewEngine internal constructor(
         onProgress: (kept: Int, bytes: Long) -> Unit,
     ): PreviewPassResult =
         withContext(Dispatchers.IO) {
-            val settings = settingsStore.current()
-            val budget = budget(settings.dailyBudgetBytes)
-            // Totals of folders already finished; the current folder reports its own as it goes.
-            var kept = 0
-            var bytes = 0L
-            val reports =
-                database.librarySourceQueries.all().executeAsList().map { source ->
-                    val reading = MeteredMediaSource(sourceAt(source.kind, source.root), budget)
-                    previews
-                        .fetchMasters(
-                            source.id,
-                            reading,
-                            budget,
-                            since = previewsSince(settings),
-                            shouldContinue = {
-                                yieldToOwner()
-                                clock.instant() < deadline && backgroundAllowed() && sameScope(settings)
-                            },
-                            onProgress = { onProgress(kept + it.kept, bytes + it.bytesRead) },
-                        ).also {
-                            kept += it.kept
-                            bytes += it.bytesRead
-                        }
-                }
-            PreviewPassResult(reports)
+            pausingForStorage({ PreviewPassResult(listOf(MasterReport(stop = StopReason.LocalResource(it)))) }) {
+                fetchEachFolder(deadline, onProgress)
+            }
         }
+
+    private suspend fun fetchEachFolder(
+        deadline: Instant,
+        onProgress: (kept: Int, bytes: Long) -> Unit,
+    ): PreviewPassResult {
+        val settings = settingsStore.current()
+        val budget = budget(settings.dailyBudgetBytes)
+        // Totals of folders already finished; the current folder reports its own as it goes.
+        var kept = 0
+        var bytes = 0L
+        val reports =
+            database.librarySourceQueries.all().executeAsList().map { source ->
+                previews
+                    .fetchMasters(
+                        source.id,
+                        sourceAt(source.kind, source.root),
+                        budget,
+                        since = previewsSince(settings),
+                        shouldContinue = {
+                            yieldToOwner()
+                            clock.instant() < deadline && backgroundAllowed() && sameScope(settings)
+                        },
+                        onProgress = { onProgress(kept + it.kept, bytes + it.bytesRead) },
+                    ).also {
+                        kept += it.kept
+                        bytes += it.bytesRead
+                    }
+            }
+        return PreviewPassResult(reports)
+    }
 
     /**
      * Tells the engine which items are on screen. Items still visible half a second
@@ -725,10 +760,10 @@ class LightViewEngine internal constructor(
                         val settings = settingsStore.current()
                         val budget = budget(settings.dailyBudgetBytes)
                         // A pause, a switch to mobile data or another preview scope stops the
-                        // fetch before its next item.
+                        // fetch before its next item; the processor pauses for storage itself.
                         previews.fetchMastersFor(
                             assetIds,
-                            { meteredSource(it, budget) },
+                            ::sourceOf,
                             budget,
                             since = previewsSince(settings),
                         ) {
@@ -766,7 +801,7 @@ class LightViewEngine internal constructor(
                         files.master(content.content_key).takeIf { poster?.failure == null && it.isFile }?.path,
                 )
             }
-            when (val master = previews.openMaster(assetId) { meteredSource(it, recordingOnly()) }) {
+            when (val master = previews.openMaster(assetId, ::ownerSource)) {
                 is OpenedMaster.Ready -> {
                     OpenResult.Photo(
                         masterPath = master.file.path,
@@ -887,6 +922,23 @@ class LightViewEngine internal constructor(
             )
         }
 
+    /**
+     * A plain-text report of the library's and the device's state for the user to
+     * share, with no file or folder names (see [DiagnosticsReport]).
+     */
+    suspend fun diagnostics(): String {
+        val settings = settingsStore.current()
+        return diagnosticsReport(
+            context,
+            database,
+            reliability,
+            settings,
+            storage(),
+            previewsSince(settings),
+            clock.instant(),
+        )
+    }
+
     /** Empties the original cache, returning the bytes freed; viewing an original again downloads it again. */
     suspend fun clearOriginals(): Long =
         withContext(Dispatchers.IO) {
@@ -906,13 +958,19 @@ class LightViewEngine internal constructor(
             name = nameOf(content.locator),
             contentKey = content.content_key,
             locator = content.locator,
-            source = meteredSource(content.source_id, recordingOnly()),
+            source = ownerSource(content.source_id),
         )
 
-    /** Library folder [sourceId] as a source whose reads are recorded in [budget]. */
-    private fun meteredSource(sourceId: Long, budget: DownloadBudget): MediaSource {
+    /**
+     * Library folder [sourceId] for the user's reads: counted in today's usage, never
+     * limited. Background reads use [sourceOf] and reserve their bytes instead.
+     */
+    private fun ownerSource(sourceId: Long): MediaSource =
+        MeteredMediaSource(sourceOf(sourceId), budget(Long.MAX_VALUE))
+
+    private fun sourceOf(sourceId: Long): MediaSource {
         val source = database.librarySourceQueries.byId(sourceId).executeAsOne()
-        return MeteredMediaSource(sourceAt(source.kind, source.root), budget)
+        return sourceAt(source.kind, source.root)
     }
 
     /** The source for a library folder: RSAF's document tree, or the built-in rclone. */
@@ -925,9 +983,6 @@ class LightViewEngine internal constructor(
     /** Today's budget; days follow the device's zone at the time of use. */
     private fun budget(dailyLimitBytes: Long) =
         DownloadBudget(database, dailyLimitBytes, clock.withZone(ZoneId.systemDefault()))
-
-    /** For user reads: counted in today's usage, never checked against the limit. */
-    private fun recordingOnly() = budget(Long.MAX_VALUE)
 
     private fun isMeteredNetwork() = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
@@ -955,6 +1010,9 @@ class LightViewEngine internal constructor(
      * its scan run; the other folders are still processed. Walking and metadata stop
      * at [deadline] so the pass ends inside WorkManager's execution window.
      *
+     * Nothing runs while the phone's storage is below [LocalStorage.floorBytes], and
+     * the pass stops when it runs low or a write finds it full; see [storagePause].
+     *
      * @param walks which folders to walk before reading metadata.
      * @return what happened; [IndexResult.moreWork] means the deadline cut the pass
      *   short and another should follow.
@@ -962,54 +1020,78 @@ class LightViewEngine internal constructor(
     suspend fun indexAll(deadline: Instant = Instant.MAX, walks: Walks = Walks.All): IndexResult =
         indexLock.withLock {
             withContext(Dispatchers.IO) {
-                val scanner = Scanner(database, clock, activity = activity)
-                val scans =
-                    database.librarySourceQueries.all().executeAsList().mapNotNull { source ->
-                        if (walks == Walks.None || !stillPresent(source.id)) return@mapNotNull null
-                        if (!scanner.needsWalk(source.id, fresh = walks == Walks.All)) return@mapNotNull null
-                        scanner.scan(source.id, sourceAt(source.kind, source.root)) {
-                            yieldToOwner()
-                            clock.instant() < deadline
-                        }
-                    }
-
-                val budget = budget(settingsStore.current().dailyBudgetBytes)
-                // Time zones and place names share one table, loaded only if a file needs it.
-                val places = lazy(::loadPlaces)
-                val zoneAt = { p: GeoPoint -> places.value.zoneAt(p.latitude, p.longitude) }
-                val processor =
-                    MetadataProcessor(
-                        database,
-                        kept,
-                        userData,
-                        zoneAt,
-                        clock,
-                        attempts,
-                        activity,
-                        ZoneId.systemDefault(),
-                    )
-                val metadata =
-                    database.librarySourceQueries.all().executeAsList().map { source ->
-                        val reading = MeteredMediaSource(sourceAt(source.kind, source.root), budget)
-                        processor.process(source.id, reading, budget) {
-                            yieldToOwner()
-                            clock.instant() < deadline && backgroundAllowed()
-                        }
-                    }
-                // Local work only: place names from kept positions, and thumbnails from
-                // kept masters and embedded previews. It gets time of its own even when
-                // metadata used the pass's: otherwise, during a backlog, no tile is made
-                // until every file's details are read.
-                val localDeadline = maxOf(deadline, clock.instant().plus(LOCAL_WORK))
-                PlaceProcessor(database, loadPlaces = { places.value }).process { clock.instant() < localDeadline }
-                val thumbnails =
-                    database.librarySourceQueries.all().executeAsList().map { source ->
-                        previews.deriveThumbnails(source.id) { clock.instant() < localDeadline }
-                    }
-                enqueuePreviewsIfPending(settingsStore.current(), ExistingWorkPolicy.KEEP)
-                IndexResult(scans, metadata, thumbnails)
+                pausingForStorage({ IndexResult(emptyList(), emptyList(), emptyList(), paused = it) }) {
+                    indexNow(deadline, walks)
+                }
             }
         }
+
+    private suspend fun indexNow(deadline: Instant, walks: Walks): IndexResult {
+        val scanner = Scanner(database, clock, activity = activity)
+        val scans =
+            database.librarySourceQueries.all().executeAsList().mapNotNull { source ->
+                if (walks == Walks.None || !stillPresent(source.id)) return@mapNotNull null
+                if (!scanner.needsWalk(source.id, fresh = walks == Walks.All)) return@mapNotNull null
+                scanner.scan(source.id, sourceAt(source.kind, source.root)) {
+                    yieldToOwner()
+                    clock.instant() < deadline
+                }
+            }
+
+        val budget = budget(settingsStore.current().dailyBudgetBytes)
+        // Time zones and place names share one table, loaded only if a file needs it.
+        val places = lazy(::loadPlaces)
+        val zoneAt = { p: GeoPoint -> places.value.zoneAt(p.latitude, p.longitude) }
+        val processor =
+            MetadataProcessor(
+                database,
+                kept,
+                userData,
+                zoneAt,
+                clock,
+                attempts,
+                activity,
+                ZoneId.systemDefault(),
+                storage = storage,
+            )
+        val metadata =
+            database.librarySourceQueries.all().executeAsList().map { source ->
+                processor.process(source.id, sourceAt(source.kind, source.root), budget) {
+                    yieldToOwner()
+                    clock.instant() < deadline && backgroundAllowed()
+                }
+            }
+        // Local work only: place names from kept positions, and thumbnails from
+        // kept masters and embedded previews. It gets time of its own even when
+        // metadata used the pass's: otherwise, during a backlog, no tile is made
+        // until every file's details are read.
+        val localDeadline = maxOf(deadline, clock.instant().plus(LOCAL_WORK))
+        PlaceProcessor(database, loadPlaces = { places.value }).process { clock.instant() < localDeadline }
+        val thumbnails =
+            database.librarySourceQueries.all().executeAsList().map { source ->
+                previews.deriveThumbnails(source.id) { clock.instant() < localDeadline }
+            }
+        enqueuePreviewsIfPending(settingsStore.current(), ExistingWorkPolicy.KEEP)
+        return IndexResult(scans, metadata, thumbnails)
+    }
+
+    /**
+     * Runs [pass] unless the phone's storage is below its floor, and records whether
+     * it paused for storage ([storagePause]): before it starts, as its result says, or
+     * because a write outside the processors (listing, place names) found the disk
+     * full. [paused] makes the result of a pass that did not run.
+     */
+    private suspend fun <R : PassResult> pausingForStorage(paused: (StorageFull) -> R, pass: suspend () -> R): R {
+        val result =
+            storage.check()?.let(paused)
+                ?: try {
+                    pass()
+                } catch (e: Exception) {
+                    paused(LocalStorage.fullIn(e) ?: throw e)
+                }
+        storagePause = result.storageFull
+        return result
+    }
 
     /** A folder may be removed while a pass runs; [removeFolder] does not wait for it. */
     private fun stillPresent(sourceId: Long) = database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() != null
@@ -1109,10 +1191,16 @@ private class ResolverUriGrants(private val context: Context) : UriGrants {
     }
 }
 
-/** What a background pass leaves: more work for a follow-up, or a source failure to retry after. */
+/**
+ * What a background pass leaves: more work for a follow-up, a source failure to retry
+ * after, or a pause for local storage, which the next scheduled pass checks again.
+ */
 interface PassResult {
     val moreWork: Boolean
     val sourceFailed: Boolean
+
+    /** Set when the pass paused because the phone's storage is low or full; never more work then. */
+    val storageFull: StorageFull?
 }
 
 /** Outcome of one [LightViewEngine.indexAll] pass, per library folder. */
@@ -1120,12 +1208,23 @@ data class IndexResult(
     val scans: List<ScanReport>,
     val metadata: List<ProcessReport>,
     val thumbnails: List<ThumbnailReport>,
+    /** Set when the pass paused for storage before it began, or a write outside the processors found the disk full. */
+    private val paused: StorageFull? = null,
 ) : PassResult {
+    override val storageFull: StorageFull?
+        get() =
+            paused
+                ?: metadata.firstNotNullOfOrNull { (it.stop as? StopReason.LocalResource)?.cause }
+                ?: thumbnails.firstNotNullOfOrNull { it.storageFull }
+
     override val moreWork: Boolean
         get() =
-            scans.any { it.status == ScanStatus.Running && it.cause == null } ||
-                metadata.any { it.stop == StopReason.TimeUp } ||
-                thumbnails.any { !it.finished }
+            storageFull == null &&
+                (
+                    scans.any { it.status == ScanStatus.Running && it.cause == null } ||
+                        metadata.any { it.stop == StopReason.TimeUp } ||
+                        thumbnails.any { !it.finished }
+                )
 
     /** A folder could not be listed or read for a reason that may pass; see [mayPassOnItsOwn]. */
     override val sourceFailed: Boolean
@@ -1136,7 +1235,10 @@ data class IndexResult(
 
 /** Outcome of one [LightViewEngine.fetchMasters] pass, per library folder. */
 data class PreviewPassResult(val reports: List<MasterReport>) : PassResult {
-    override val moreWork: Boolean get() = reports.any { it.stop == StopReason.TimeUp }
+    override val storageFull: StorageFull?
+        get() = reports.firstNotNullOfOrNull { (it.stop as? StopReason.LocalResource)?.cause }
+
+    override val moreWork: Boolean get() = storageFull == null && reports.any { it.stop == StopReason.TimeUp }
 
     /** A folder's originals could not be read for a reason that may pass; see [mayPassOnItsOwn]. */
     override val sourceFailed: Boolean get() = reports.any { it.stop.isPassingSourceFailure }

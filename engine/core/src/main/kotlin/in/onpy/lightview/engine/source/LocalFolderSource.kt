@@ -48,7 +48,7 @@ class LocalFolderSource(private val folder: Path) : MediaSource {
         return Listing.Listed(files, dirs)
     }
 
-    override fun open(locator: String): SourceFile {
+    override fun open(locator: String, pattern: ReadPattern): SourceFile {
         val channel =
             try {
                 FileChannel.open(folder.resolve(locator), StandardOpenOption.READ)
@@ -72,6 +72,13 @@ class LocalFolderSource(private val folder: Path) : MediaSource {
             override fun close() = channel.close()
         }
     }
+
+    override fun probe(locator: String): Presence =
+        when {
+            !Files.isDirectory(folder) -> Presence.Unknown(SourceError.NotFound)
+            Files.isRegularFile(folder.resolve(locator), LinkOption.NOFOLLOW_LINKS) -> Presence.Present
+            else -> Presence.Gone
+        }
 
     private fun listDirectory(dir: String): List<Pair<Path, BasicFileAttributes>> =
         Files.newDirectoryStream(if (dir.isEmpty()) folder else folder.resolve(dir)).use { stream ->

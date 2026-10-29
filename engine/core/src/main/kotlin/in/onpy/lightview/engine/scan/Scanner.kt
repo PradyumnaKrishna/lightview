@@ -3,9 +3,11 @@ package `in`.onpy.lightview.engine.scan
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.KnownForSource
+import `in`.onpy.lightview.engine.catalog.db.SweepCandidates
 import `in`.onpy.lightview.engine.source.Listing
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.source.Presence
 import `in`.onpy.lightview.engine.source.SourceDir
 import `in`.onpy.lightview.engine.source.SourceEntry
 import `in`.onpy.lightview.engine.source.SourceError
@@ -33,14 +35,22 @@ import kotlin.coroutines.cancellation.CancellationException
  * are unseen files treated as moved or missing; absence from a partial listing
  * proves nothing, so an incomplete walk adds and updates but never hides. Missing
  * files are hidden, never deleted, so user data attached to their assets survives
- * until they return. When a folder fails and the source itself no longer answers
+ * until they return. Folders that still failed stay recorded after the walk ends
+ * (`walk_dir`'s `unlisted`), so the user sees them until the next walk ends. When a folder fails and the source itself no longer answers
  * ([check]), the walk waits for it instead: it stays running, with the cause recorded.
+ *
+ * The sweep that hides unseen files is guarded twice. A sweep larger than
+ * [sweepGuard] allows is held, not applied, until the user decides ([resolveHeldSweep]):
+ * an empty or truncated listing reported as success looks exactly like that. A sweep
+ * within it hides only the files the source confirms gone when asked directly
+ * ([MediaSource.probe]); a file it cannot answer about waits for the next walk.
  *
  * @param maxWalkAge a walk older than this is abandoned and started afresh: one
  *   stitched together over many days says little about any one moment.
  * @param freshAfter a complete walk is repeated once it is this old.
  * @param retryIncompleteAfter an incomplete walk is repeated once it is this old.
  * @param activity reports each folder as it is listed, for the app's Activity page.
+ * @param sweepGuard how large a sweep may be before it waits for the user.
  */
 class Scanner(
     private val db: CatalogDatabase,
@@ -50,6 +60,7 @@ class Scanner(
     private val freshAfter: Duration = Duration.ofHours(6),
     private val retryIncompleteAfter: Duration = Duration.ofHours(6),
     private val activity: Activity = Activity(clock),
+    private val sweepGuard: SweepGuard = SweepGuard(),
 ) {
     /**
      * Whether [sourceId] should be walked now: a walk is in progress, or the last one
@@ -83,13 +94,13 @@ class Scanner(
     ): ScanReport {
         val runId = resumeOrStart(sourceId, source.root)
         return try {
-            walk(sourceId, runId, source, shouldContinue) ?: finishWalk(sourceId, runId)
+            walk(sourceId, runId, source, shouldContinue) ?: finishWalk(sourceId, runId, source, shouldContinue)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val error = "${e.javaClass.simpleName}: ${e.message}".take(500)
             db.transaction {
-                db.scanRunQueries.finish(ScanStatus.Failed.dbValue, clock.millis(), 0, 0, error, null, runId)
+                db.scanRunQueries.finish(ScanStatus.Failed.dbValue, clock.millis(), error, null, runId)
                 db.walkQueries.finished(runId)
             }
             report(runId, failedDirs = emptyList())
@@ -208,32 +219,112 @@ class Scanner(
         }
     }
 
-    /** Ends a walk with no folder left: sweeps when every folder listed, then records the outcome. */
-    private fun finishWalk(sourceId: Long, runId: Long): ScanReport {
+    /**
+     * Ends a walk with no folder left. When every folder listed, relinks moves, then
+     * sweeps or holds the sweep; then records the outcome.
+     *
+     * If [shouldContinue] stops it while probing, the walk stays running and the next
+     * [scan] finishes it again: moves already relinked stay relinked, and probing restarts.
+     */
+    private suspend fun finishWalk(
+        sourceId: Long,
+        runId: Long,
+        source: MediaSource,
+        shouldContinue: suspend () -> Boolean,
+    ): ScanReport {
         val failed = db.walkQueries.failed(runId).executeAsList()
         val complete = failed.isEmpty() && db.walkQueries.doneCount(runId).executeAsOne() > 0
-        db.transaction {
-            var moved = 0L
-            var missing = 0L
-            if (complete) {
-                moved = relinkMoves(sourceId, runId)
-                missing =
-                    db.sourceObjectQueries.markMissing(now = clock.millis(), sourceId = sourceId, scan = runId).value
+        if (!complete) {
+            db.transaction {
+                createAssets(sourceId)
+                db.scanRunQueries.finish(
+                    status = ScanStatus.Incomplete.dbValue,
+                    finishedAt = clock.millis(),
+                    error = "${failed.size} folder(s) unreadable",
+                    cause = failed.firstOrNull()?.error,
+                    id = runId,
+                )
+                db.walkQueries.finished(runId)
             }
+            return report(runId, failedDirs = failed.map { it.path })
+        }
+
+        // Committed before probing, so probes ask only about files no move explains.
+        db.transaction { db.scanRunQueries.addMoved(relinkMoves(sourceId, runId), runId) }
+        val candidates = db.sourceObjectQueries.sweepCandidates(sourceId, runId).executeAsList()
+        val held = sweepGuard.holds(candidates.size, db.sourceObjectQueries.presentCount(sourceId).executeAsOne())
+        // A held sweep is not probed: hundreds of probes would only precede the user's
+        // decision, and applying it needs none.
+        if (!held &&
+            !confirmGone(runId, source, candidates, shouldContinue)
+        ) {
+            return report(runId, failedDirs = emptyList())
+        }
+        db.transaction {
+            db.scanRunQueries.releaseHolds(sourceId)
+            if (held) db.scanRunQueries.hold(candidates.size.toLong(), runId)
             createAssets(sourceId)
             db.scanRunQueries.finish(
-                status = (if (complete) ScanStatus.Complete else ScanStatus.Incomplete).dbValue,
-                finishedAt = clock.millis(),
-                moved = moved,
-                missing = missing,
-                error = if (complete) null else "${failed.size} folder(s) unreadable",
-                cause = failed.firstOrNull()?.error,
+                ScanStatus.Complete.dbValue,
+                clock.millis(),
+                error = null,
+                cause = null,
                 id = runId,
             )
             db.walkQueries.finished(runId)
         }
-        return report(runId, failedDirs = failed.map { it.path })
+        return report(runId, failedDirs = emptyList())
     }
+
+    /**
+     * Each answer is committed as it comes, so a pass cut short keeps what it learnt; asking all
+     * again each time, a large sweep over a slow source might never finish. Stops at the first
+     * probe the source cannot answer, since the rest would fail alike.
+     *
+     * @return false when [shouldContinue] stopped it before every candidate was asked.
+     */
+    private suspend fun confirmGone(
+        runId: Long,
+        source: MediaSource,
+        candidates: List<SweepCandidates>,
+        shouldContinue: suspend () -> Boolean,
+    ): Boolean {
+        for (candidate in candidates) {
+            currentCoroutineContext().ensureActive()
+            if (!shouldContinue()) return false
+            when (withContext(Dispatchers.IO) { source.probe(candidate.locator) }) {
+                Presence.Gone -> {
+                    db.transaction {
+                        db.sourceObjectQueries.markMissingById(clock.millis(), candidate.id)
+                        db.scanRunQueries.addMissing(1, runId)
+                    }
+                }
+
+                Presence.Present -> {
+                    db.sourceObjectQueries.markSeen(runId, candidate.id)
+                }
+
+                is Presence.Unknown -> {
+                    break
+                }
+            }
+        }
+        return true
+    }
+
+    /** Applying hides the held files without probing them: the user has decided. */
+    fun resolveHeldSweep(sourceId: Long, hide: Boolean): Long =
+        db.transactionWithResult {
+            val held = db.scanRunQueries.held(sourceId).executeAsOneOrNull() ?: return@transactionWithResult 0L
+            val hidden =
+                if (hide) {
+                    db.sourceObjectQueries.markMissing(now = clock.millis(), sourceId = sourceId, scan = held.id).value
+                } else {
+                    0L
+                }
+            db.scanRunQueries.addMissing(hidden, held.id)
+            hidden
+        }
 
     private fun report(runId: Long, failedDirs: List<String>): ScanReport {
         val run = db.scanRunQueries.byId(runId).executeAsOne()
@@ -247,6 +338,7 @@ class Scanner(
             missing = run.missing,
             reappeared = run.reappeared,
             ignored = run.ignored,
+            heldMissing = run.held_missing,
             failedDirs = failedDirs,
             cause = run.cause?.let(SourceError::valueOf),
             error = run.error,
@@ -348,6 +440,17 @@ class Scanner(
     }
 }
 
+/**
+ * How large a sweep may be before the user must approve it. An empty or truncated listing that
+ * reports success would otherwise hide much of a library at once, while deleting a few photos
+ * from a small folder should not need asking.
+ */
+data class SweepGuard(val maxShare: Double = 0.05, val maxFiles: Int = 500, val minFiles: Int = 20) {
+    fun holds(candidates: Int, present: Long): Boolean =
+        candidates > maxFiles ||
+            (candidates > present * maxShare && (candidates >= minFiles || candidates >= present))
+}
+
 /** Counts cover the whole walk so far, across every pass it took. */
 data class ScanReport(
     val runId: Long,
@@ -359,6 +462,7 @@ data class ScanReport(
     val missing: Long,
     val reappeared: Long,
     val ignored: Long,
+    val heldMissing: Long?,
     val failedDirs: List<String>,
     val cause: SourceError?,
     val error: String?,

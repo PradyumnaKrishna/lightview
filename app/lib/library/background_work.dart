@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
@@ -99,7 +100,8 @@ class _BackgroundWorkCardState extends State<BackgroundWorkCard> {
 }
 
 /// Every health check with what to do about it, then recent background runs and how
-/// the app's process ended, so "Android never ran it" can be told from "it was stopped".
+/// the app's process ended, so "Android never ran it" can be told from "it was stopped";
+/// and a diagnostics report, with no file or folder names, to share.
 class ReliabilityPage extends StatefulWidget {
   const ReliabilityPage({super.key, required this.api});
 
@@ -136,6 +138,11 @@ class _ReliabilityPageState extends State<ReliabilityPage> {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('That settings page is not on this phone.')));
     }
+  }
+
+  Future<void> _shareDiagnostics() async {
+    final report = await widget.api.diagnosticsReport();
+    await SharePlus.instance.share(ShareParams(text: report, subject: 'Light View diagnostics'));
   }
 
   Widget? _action(HealthCheckMessage check) => switch (check.kind) {
@@ -222,6 +229,12 @@ class _ReliabilityPageState extends State<ReliabilityPage> {
             title: const Text('Recent runs'),
             subtitle: Text(reliability.runs.isEmpty ? 'None yet' : _lastRunLine(context, reliability.runs.first)),
             children: [for (final group in _grouped(reliability.runs)) _RunRow(run: group.$1, repeats: group.$2)],
+          ),
+          ListTile(
+            leading: const Icon(Icons.ios_share),
+            title: const Text('Share diagnostics'),
+            subtitle: const Text('A text report with counts, sizes, checks and recent runs; no file or folder names'),
+            onTap: _shareDiagnostics,
           ),
         ],
       ),

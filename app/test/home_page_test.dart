@@ -37,6 +37,7 @@ StatusMessage get _withAFolder => StatusMessage(
       pendingMasters: 0,
       tilesWaitingForPreview: 0,
       needsRepick: false,
+      heldMissing: 0,
     ),
   ],
   indexing: false,
@@ -54,6 +55,7 @@ StatusMessage get _withAFolder => StatusMessage(
   appLock: false,
   choicesGeneration: 0,
   problemFiles: 0,
+  unlistedFolders: 0,
 );
 
 void main() {

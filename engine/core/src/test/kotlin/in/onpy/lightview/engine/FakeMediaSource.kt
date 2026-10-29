@@ -3,6 +3,8 @@ package `in`.onpy.lightview.engine
 
 import `in`.onpy.lightview.engine.source.Listing
 import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.source.Presence
+import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceDir
 import `in`.onpy.lightview.engine.source.SourceEntry
 import `in`.onpy.lightview.engine.source.SourceError
@@ -34,6 +36,26 @@ class FakeMediaSource : MediaSource {
 
     val crashingReads = mutableSetOf<String>()
 
+    /**
+     * Answers this many more listings, probes and opens, then throws [SimulatedCrash]: each
+     * follows a commit, so this kills the process between two.
+     */
+    var killAfter: Int? = null
+
+    var steps = 0
+        private set
+
+    private fun step() {
+        killAfter?.let {
+            if (it <= 0) {
+                killAfter = null
+                throw SimulatedCrash()
+            }
+            killAfter = it - 1
+        }
+        steps++
+    }
+
     /** Bytes differ per locator, as real files' do. */
     fun put(locator: String, size: Long = 1_000, modifiedAt: Instant = Instant.parse("2024-01-01T00:00:00Z")) {
         val seed = locator.hashCode()
@@ -57,6 +79,7 @@ class FakeMediaSource : MediaSource {
     /** Folders come from the files' paths; an [unreadableDirs] folder fails with [down] or Offline. */
     override fun list(dir: SourceDir): Listing {
         failListing?.let { throw it }
+        step()
         down?.let { return Listing.Failed(it) }
         if (unreadableDirs.any { dir.path == it || dir.path.startsWith("$it/") }) {
             return Listing.Failed(SourceError.Unknown)
@@ -66,7 +89,7 @@ class FakeMediaSource : MediaSource {
         val entries = mutableListOf<SourceEntry>()
         val dirs = sortedSetOf<String>()
         for ((locator, file) in files) {
-            if (!locator.startsWith(prefix)) continue
+            if (!locator.startsWith(prefix) || locator in unlisted) continue
             val rest = locator.removePrefix(prefix)
             if ('/' in rest) {
                 dirs += prefix + rest.substringBefore('/')
@@ -79,7 +102,8 @@ class FakeMediaSource : MediaSource {
 
     var down: SourceError? = null
 
-    override fun open(locator: String): SourceFile {
+    override fun open(locator: String, pattern: ReadPattern): SourceFile {
+        step()
         val file = files[locator] ?: throw SourceException(SourceError.NotFound, locator)
         openCount.incrementAndGet()
         return object : SourceFile {
@@ -96,6 +120,16 @@ class FakeMediaSource : MediaSource {
 
             override fun close() = Unit
         }
+    }
+
+    var probesDown: SourceError? = null
+
+    val unlisted = mutableSetOf<String>()
+
+    override fun probe(locator: String): Presence {
+        step()
+        (probesDown ?: down)?.let { return Presence.Unknown(it) }
+        return if (locator in files) Presence.Present else Presence.Gone
     }
 
     /** An [Error], so no parser or processor catches it. */

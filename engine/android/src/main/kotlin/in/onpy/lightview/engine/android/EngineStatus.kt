@@ -18,6 +18,8 @@ data class EngineStatus(
     val choicesGeneration: Long,
     /** Files that need the user's attention, ignored ones left out (see [Problems]). */
     val problemFiles: Long,
+    /** Folders the latest walk could not list (see [Problems.folders]). */
+    val unlistedFolders: Long,
 )
 
 data class FolderStatus(
@@ -30,6 +32,11 @@ data class FolderStatus(
     val pendingThumbnails: Long,
     val pendingMasters: Long,
     val tilesWaitingForMaster: Long,
+    /**
+     * Files a complete walk would have hidden, more than the sweep guard allows, held
+     * until the user approves or discards it ([LightViewEngine.resolveHeldSweep]); 0 when none.
+     */
+    val heldMissing: Long,
     val lastScan: ScanSummary?,
 ) {
     val needsRepick: Boolean get() = lastScan?.cause == SourceError.PermissionRevoked

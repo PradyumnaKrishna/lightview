@@ -38,8 +38,10 @@ LIMIT :limit;
 -- waiting out a failed attempt's backoff or set aside. On-screen and opened items do
 -- not wait for metadata (pendingMastersAmong, contentOf).
 pendingMasters:
-SELECT d.asset_id, d.kind, d.source_id, d.locator, d.content_key, d.orientation
+SELECT d.asset_id, d.kind, d.source_id, d.locator, d.content_key, d.orientation, so.size
 FROM master_due d
+JOIN asset a ON a.id = d.asset_id
+JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN work_attempt w ON w.stage = 'master' AND w.content_key = d.content_key
 WHERE d.source_id = :sourceId AND d.local_date_time >= :since
   AND (w.content_key IS NULL OR (w.parked = 0 AND w.next_attempt_at <= :now))
@@ -49,7 +51,7 @@ LIMIT :limit;
 -- The given assets (for example, those on screen) without a master, with the same
 -- scope and backoff rules.
 pendingMastersAmong:
-SELECT ac.asset_id, ac.kind, ac.source_id, ac.locator, ac.content_key, ac.orientation
+SELECT ac.asset_id, ac.kind, ac.source_id, ac.locator, ac.content_key, ac.orientation, ac.size
 FROM asset_content ac
 LEFT JOIN preview_state p ON p.content_key = ac.content_key
 LEFT JOIN work_attempt w ON w.stage = 'master' AND w.content_key = ac.content_key

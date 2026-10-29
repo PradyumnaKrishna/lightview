@@ -145,6 +145,8 @@ class MainActivity : FlutterFragmentActivity() {
                 RemoveFolderResult.NotFound -> RemoveFolderOutcome.NOT_FOUND
             }
 
+        override suspend fun resolveHeldSweep(folderId: Long, hide: Boolean) = engine().resolveHeldSweep(folderId, hide)
+
         override suspend fun indexNow() = engine().indexNow()
 
         override suspend fun downloadPreviewsNow() = engine().downloadPreviewsNow()
@@ -176,6 +178,8 @@ class MainActivity : FlutterFragmentActivity() {
             )
         }
 
+        override suspend fun diagnosticsReport() = engine().diagnostics()
+
         override fun openSystemSettings(page: SystemSettingsPage): Boolean =
             when (page) {
                 SystemSettingsPage.NEVER_SLEEPING -> openFirst(neverSleepingPages())
@@ -183,6 +187,8 @@ class MainActivity : FlutterFragmentActivity() {
             }
 
         override suspend fun problems() = engine().problems.list().map { it.toMessage() }
+
+        override suspend fun unlistedFolders() = engine().problems.folders().map { it.toMessage() }
 
         override suspend fun retryProblems(ids: List<String>) = engine().problems.retry(ids)
 

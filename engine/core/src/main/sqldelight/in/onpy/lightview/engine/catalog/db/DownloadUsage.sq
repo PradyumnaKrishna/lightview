@@ -1,6 +1,16 @@
--- Bytes read from originals per local calendar day, for the daily download budget.
+-- Bytes read from originals per local calendar day, for the daily download budget:
+-- settled reads and the user's own reads.
 CREATE TABLE download_usage (
     day TEXT PRIMARY KEY,   -- ISO date in the device's time zone
+    bytes INTEGER NOT NULL
+);
+
+-- Bytes a background read may still take, held before it starts. A day's room is its
+-- limit less its usage and its reservations; settling moves a read's bytes to usage.
+-- Rows still here when the engine opens belong to a process that died.
+CREATE TABLE download_reservation (
+    id INTEGER PRIMARY KEY,
+    day TEXT NOT NULL,      -- the day it was reserved on, which its bytes count against
     bytes INTEGER NOT NULL
 );
 
@@ -14,3 +24,24 @@ SELECT bytes FROM download_usage WHERE day = ?;
 -- Status derives "today" itself so it stays correct across midnight.
 recent:
 SELECT day, bytes FROM download_usage ORDER BY day DESC LIMIT 2;
+
+reserve:
+INSERT INTO download_reservation(day, bytes) VALUES (?, ?);
+
+lastReservation:
+SELECT last_insert_rowid();
+
+reservedOn:
+SELECT coalesce(sum(bytes), 0) FROM download_reservation WHERE day = ?;
+
+growReservation:
+UPDATE download_reservation SET bytes = bytes + :bytes WHERE id = :id;
+
+dropReservation:
+DELETE FROM download_reservation WHERE id = ?;
+
+allReservations:
+SELECT * FROM download_reservation;
+
+dropAllReservations:
+DELETE FROM download_reservation;

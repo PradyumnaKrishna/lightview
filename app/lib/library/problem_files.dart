@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../browse/thumb_hash.dart';
+import '../common/toast.dart';
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
 
@@ -36,9 +37,10 @@ class ProblemFilesTile extends StatelessWidget {
   }
 }
 
-/// Every file the engine is retrying, has set aside, or cannot use, grouped by what
-/// the user can do about it, with Retry and Ignore. Reloads when the status reports
-/// a different problem count. Hidden files appear only as a count.
+/// Every folder the latest listing could not read, and every file the engine is
+/// retrying, has set aside, or cannot use, grouped by what the user can do about it,
+/// with Retry and Ignore. Reloads when the status reports different counts. Hidden
+/// files appear only as a count.
 class ProblemFilesPage extends StatefulWidget {
   const ProblemFilesPage({super.key, required this.api, required this.statusStream});
 
@@ -51,16 +53,18 @@ class ProblemFilesPage extends StatefulWidget {
 
 class _ProblemFilesPageState extends State<ProblemFilesPage> {
   List<ProblemMessage>? _problems;
+  List<UnlistedFolderMessage> _folders = const [];
   StreamSubscription<StatusMessage>? _status;
-  int? _count;
+  (int, int)? _counts;
 
   @override
   void initState() {
     super.initState();
     _load();
     _status = widget.statusStream.listen((status) {
-      if (_count != null && status.problemFiles != _count) _load();
-      _count = status.problemFiles;
+      final counts = (status.problemFiles, status.unlistedFolders);
+      if (_counts != null && counts != _counts) _load();
+      _counts = counts;
     });
   }
 
@@ -71,13 +75,23 @@ class _ProblemFilesPageState extends State<ProblemFilesPage> {
   }
 
   Future<void> _load() async {
-    final problems = await widget.api.problems();
-    if (mounted) setState(() => _problems = problems);
+    final (problems, folders) = await (widget.api.problems(), widget.api.unlistedFolders()).wait;
+    if (mounted) {
+      setState(() {
+        _problems = problems;
+        _folders = folders;
+      });
+    }
   }
 
   Future<void> _act(Future<void> Function() action) async {
     await action();
     await _load();
+  }
+
+  Future<void> _listAgain() async {
+    await widget.api.indexNow();
+    if (mounted) showToast(context, 'Listing the library again');
   }
 
   @override
@@ -88,7 +102,7 @@ class _ProblemFilesPageState extends State<ProblemFilesPage> {
     );
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Files needing attention'),
+        title: const Text('Needing attention'),
         actions: [
           if (retryable ?? false)
             TextButton(onPressed: () => _act(widget.api.retryAllProblems), child: const Text('Retry all')),
@@ -96,10 +110,11 @@ class _ProblemFilesPageState extends State<ProblemFilesPage> {
       ),
       body: switch (problems) {
         null => const Center(child: CircularProgressIndicator()),
-        [] => const Center(child: Text('Nothing needs attention.')),
+        [] when _folders.isEmpty => const Center(child: Text('Nothing needs attention.')),
         final problems => ListView(
           padding: const EdgeInsets.only(bottom: 32),
           children: [
+            ..._folderSection(context),
             for (final group in _Group.values) ..._section(context, group, problems.where(group.holds).toList()),
           ],
         ),
@@ -141,6 +156,35 @@ class _ProblemFilesPageState extends State<ProblemFilesPage> {
         subtitle: Text(group.explanation),
       ),
       ...rows,
+      const Divider(),
+    ];
+  }
+
+  List<Widget> _folderSection(BuildContext context) {
+    if (_folders.isEmpty) return const [];
+    return [
+      ListTile(
+        title: Text(
+          'Folders that couldn’t be listed (${_folders.length})',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        subtitle: const Text(
+          'Files deleted from them aren’t noticed, and new ones aren’t found, until they are listed.',
+        ),
+        trailing: TextButton(onPressed: _listAgain, child: const Text('Retry')),
+      ),
+      for (final folder in _folders)
+        ListTile(
+          leading: const SizedBox.square(dimension: 56, child: Icon(Icons.folder_off_outlined)),
+          title: Text(
+            folder.path.isEmpty ? folder.folderName : folder.path,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            folder.path.isEmpty ? listingReason(folder.cause) : '${folder.folderName} · ${listingReason(folder.cause)}',
+          ),
+        ),
       const Divider(),
     ];
   }
@@ -281,6 +325,14 @@ String problemReason(ProblemMessage p, DateTime now) {
           : 'This phone can’t decode this photo, so it has no preview.',
   };
 }
+
+/// Why a folder could not be listed, in a few words.
+String listingReason(ListingCause cause) => switch (cause) {
+  ListingCause.notFound => 'It is no longer in the cloud',
+  ListingCause.noAccess => 'The cloud refused access to it',
+  ListingCause.unreachable => 'The cloud couldn’t be reached',
+  ListingCause.other => 'The cloud returned an error',
+};
 
 String _inTime(int? atMillis, DateTime now) {
   if (atMillis == null) return 'soon';

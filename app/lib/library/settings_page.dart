@@ -51,7 +51,7 @@ class SettingsPage extends StatelessWidget {
       (
         Icons.battery_alert_outlined,
         'Background reliability',
-        'What Android allows, and how recent runs went',
+        'What Android allows, how recent runs went, and diagnostics',
         () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReliabilityPage(api: api))),
       ),
       (

@@ -28,9 +28,11 @@ import `in`.onpy.lightview.engine.android.SaveResult
 import `in`.onpy.lightview.engine.android.ScanSummary
 import `in`.onpy.lightview.engine.android.SearchQuery
 import `in`.onpy.lightview.engine.android.TimelineItem
+import `in`.onpy.lightview.engine.android.UnlistedFolder
 import `in`.onpy.lightview.engine.catalog.db.Run_log
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.MediaKind
+import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.WorkAttempts
@@ -68,6 +70,7 @@ internal fun EngineStatus.toMessage() =
         appLock = settings.appLock,
         choicesGeneration = choicesGeneration,
         problemFiles = problemFiles,
+        unlistedFolders = unlistedFolders,
     )
 
 internal fun OriginalResult.toMessage() =
@@ -218,6 +221,21 @@ internal fun Problem.toMessage() =
         hidden = hidden,
     )
 
+internal fun UnlistedFolder.toMessage() =
+    UnlistedFolderMessage(
+        folderId = folderId,
+        folderName = folderName,
+        path = path,
+        cause =
+            when (error) {
+                SourceError.NotFound -> ListingCause.NOT_FOUND
+                SourceError.PermissionRevoked, SourceError.AuthExpired -> ListingCause.NO_ACCESS
+                SourceError.Offline, SourceError.RateLimited -> ListingCause.UNREACHABLE
+                SourceError.Unknown, SourceError.Changed, SourceError.ReadFailed -> ListingCause.OTHER
+            },
+        atMillis = at?.toEpochMilli(),
+    )
+
 private fun FolderStatus.toMessage() =
     FolderMessage(
         id = id,
@@ -230,6 +248,7 @@ private fun FolderStatus.toMessage() =
         pendingMasters = pendingMasters,
         tilesWaitingForPreview = tilesWaitingForMaster,
         needsRepick = needsRepick,
+        heldMissing = heldMissing,
         lastScan = lastScan?.toMessage(),
     )
 

@@ -6,9 +6,10 @@
 // envhack package is copied unchanged. GPLv3 §13 allows combining it with this
 // AGPL-3.0 code, and envhack keeps its own licence.
 //
-// It exposes exactly four things: load a config held in memory, list a folder, open a
-// file, and read a file at an offset. There is no call that writes, deletes, renames
-// or makes folders, so nothing above this package can change the cloud.
+// It exposes exactly these: load a config held in memory, list a folder, ask whether
+// a file is there, open a file, read a file at an offset, and count the bytes a file's
+// reads received. There is no call that writes, deletes, renames or makes folders, so
+// nothing above this package can change the cloud.
 //
 // The config never touches the disk here: it lives in memory, and whenever rclone
 // saves it (a refreshed Google token) the new text goes to the ConfigSaver, which
@@ -25,7 +26,9 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 
+	"github.com/rclone/rclone/backend/crypt"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/config"
 	"github.com/unknwon/goconfig"
@@ -34,8 +37,8 @@ import (
 	// gomobile library otherwise starts without (RSAF).
 	_ "in.onpy.lightview/rcbridge/envhack"
 
-	// Only the backends a Drive + crypt library needs; WebDAV serves the mock cloud.
-	_ "github.com/rclone/rclone/backend/crypt"
+	// Only the backends a Drive + crypt library needs (crypt is imported above, to
+	// meter its reads); WebDAV serves the mock cloud.
 	_ "github.com/rclone/rclone/backend/drive"
 	_ "github.com/rclone/rclone/backend/webdav"
 )
@@ -225,67 +228,139 @@ func List(root string, dir string) (*EntryList, error) {
 	return list, nil
 }
 
-// File is an open file. Reads at the position the last read ended continue the same
-// download; a read elsewhere starts a new one there, so sequential reading (video,
-// header scans) streams, and seeking costs one request.
+// File is an open file. Each read that cannot continue the request in progress starts
+// a new one, and how far that request asks depends on the file's mode:
+//
+//   - without read-ahead (header and preview reads), exactly the bytes the read asked
+//     for, so nothing beyond them crosses the network;
+//   - with read-ahead (whole-file downloads, playback), everything from there to the
+//     end of the file, so sequential reads stream through one request.
+//
+// Over crypt, a request after the first reuses the file header the first one read, so
+// it costs one HTTP request rather than two; crypt still fetches whole 64 KiB blocks.
 type File struct {
-	mu     sync.Mutex
-	object fs.Object
-	stream io.ReadCloser
-	pos    int64
+	mu        sync.Mutex
+	object    fs.Object
+	readAhead bool
+	stream    io.ReadCloser
+	// Where stream delivers next, and the end (exclusive) of what it was asked for;
+	// -1 when it runs to the end of the file.
+	pos, end int64
+	received atomic.Int64
 }
 
-// Open opens path (relative to root) for reading. A file listed since the config was
-// loaded opens with no request; reading it then fails as notFound if it has gone.
-func Open(root string, path string) (*File, error) {
+// Open opens path (relative to root) for reading, with read-ahead or without (see
+// File). A file listed since the config was loaded opens with no request; reading it
+// then fails as notFound if it has gone.
+func Open(root string, path string, readAhead bool) (*File, error) {
 	remotesMu.Lock()
 	object, ok := listed[listedKey(root, path)]
 	remotesMu.Unlock()
-	if ok {
-		return &File{object: object}, nil
+	if !ok {
+		f, err := remote(root)
+		if err != nil {
+			return nil, classified(err)
+		}
+		object, err = f.NewObject(context.Background(), path)
+		if err != nil {
+			return nil, classified(err)
+		}
 	}
+	file := &File{readAhead: readAhead}
+	file.object = metered(object, &file.received)
+	return file, nil
+}
+
+// Stat asks the cloud whether path (relative to root) is still a file, with one
+// metadata request and no download; nil means it is. Unlike Open it never answers
+// from an earlier listing: the engine asks it about files its latest walk did not see.
+func Stat(root string, path string) error {
 	f, err := remote(root)
 	if err != nil {
-		return nil, classified(err)
+		return classified(err)
 	}
-	object, err = f.NewObject(context.Background(), path)
-	if err != nil {
-		return nil, classified(err)
+	object, err := f.NewObject(context.Background(), path)
+	key := listedKey(root, path)
+	remotesMu.Lock()
+	if err == nil {
+		listed[key] = object
+	} else if errors.Is(err, fs.ErrorObjectNotFound) || errors.Is(err, fs.ErrorIsDir) {
+		delete(listed, key)
 	}
-	return &File{object: object}, nil
+	remotesMu.Unlock()
+	if errors.Is(err, fs.ErrorIsDir) {
+		// A folder now stands where the file was: the file is gone.
+		return fmt.Errorf("notFound: %w", err)
+	}
+	return classified(err)
 }
 
 // Size of the file in bytes, as listed.
 func (f *File) Size() int64 { return f.object.Size() }
+
+// Received is how many bytes the backend has delivered for this file so far: for a
+// crypt file the ciphertext, with its block headers and whole blocks, so it is what
+// crossed the network rather than what was asked for. Safe to call during a read.
+func (f *File) Received() int64 { return f.received.Load() }
 
 // ReadAt fills buf from offset and returns how many bytes it read: fewer only at the
 // end of the file, where it returns 0.
 func (f *File) ReadAt(buf []byte, offset int64) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if offset >= f.object.Size() {
+	size := f.object.Size()
+	if offset >= size {
 		return 0, nil
 	}
-	if f.stream == nil || offset != f.pos {
-		if f.stream != nil {
-			_ = f.stream.Close()
-			f.stream = nil
-		}
-		stream, err := f.object.Open(context.Background(), &fs.SeekOption{Offset: offset})
-		if err != nil {
+	if remaining := size - offset; int64(len(buf)) > remaining {
+		buf = buf[:remaining]
+	}
+	want := int64(len(buf))
+	if f.stream == nil || offset != f.pos || (f.end >= 0 && offset+want > f.end) {
+		if err := f.request(offset, want); err != nil {
 			return 0, classified(err)
 		}
-		f.stream = stream
-		f.pos = offset
 	}
 	n, err := io.ReadFull(f.stream, buf)
 	f.pos += int64(n)
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		// Shorter than listed: the engine sees the short read and reports the change.
 		_ = f.stream.Close()
 		f.stream = nil
 		return n, nil
 	}
 	return n, classified(err)
+}
+
+// request points the stream at offset, asking for want bytes or, with read-ahead, the
+// rest of the file. Call with f.mu held.
+func (f *File) request(offset int64, want int64) error {
+	end, limit := int64(-1), int64(-1)
+	if !f.readAhead {
+		end, limit = offset+want, want
+	}
+	ctx := context.Background()
+	if f.stream != nil {
+		// A crypt stream seeks without reading the file header again.
+		if seeker, ok := f.stream.(fs.RangeSeeker); ok {
+			if _, err := seeker.RangeSeek(ctx, offset, io.SeekStart, limit); err == nil {
+				f.pos, f.end = offset, end
+				return nil
+			}
+		}
+		_ = f.stream.Close()
+		f.stream = nil
+	}
+	var option fs.OpenOption = &fs.SeekOption{Offset: offset}
+	if end >= 0 {
+		option = &fs.RangeOption{Start: offset, End: end - 1}
+	}
+	stream, err := f.object.Open(ctx, option)
+	if err != nil {
+		return err
+	}
+	f.stream, f.pos, f.end = stream, offset, end
+	return nil
 }
 
 // Close ends any download in progress.
@@ -298,6 +373,43 @@ func (f *File) Close() error {
 	err := f.stream.Close()
 	f.stream = nil
 	return err
+}
+
+// metered returns object with every byte its backend delivers added to received. A
+// crypt object is copied with its underlying object wrapped, so the count is of
+// ciphertext; the listed object itself is left as it was.
+func metered(object fs.Object, received *atomic.Int64) fs.Object {
+	if encrypted, ok := object.(*crypt.Object); ok {
+		copied := *encrypted
+		copied.Object = &countingObject{Object: encrypted.Object, received: received}
+		return &copied
+	}
+	return &countingObject{Object: object, received: received}
+}
+
+// countingObject counts the bytes read from every stream it opens.
+type countingObject struct {
+	fs.Object
+	received *atomic.Int64
+}
+
+func (o *countingObject) Open(ctx context.Context, options ...fs.OpenOption) (io.ReadCloser, error) {
+	stream, err := o.Object.Open(ctx, options...)
+	if err != nil {
+		return nil, err
+	}
+	return &countingReader{ReadCloser: stream, received: o.received}, nil
+}
+
+type countingReader struct {
+	io.ReadCloser
+	received *atomic.Int64
+}
+
+func (r *countingReader) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	r.received.Add(int64(n))
+	return n, err
 }
 
 // classified prefixes err with its kind, which the engine maps to a source error:

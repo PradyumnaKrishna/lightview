@@ -11,8 +11,8 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 
 /**
- * Files the pipeline is retrying, has set aside, or cannot use, for the user to see
- * and act on (the app's "Problem files" sheet).
+ * Files the pipeline is retrying, has set aside, or cannot use, and folders the latest
+ * walk could not list, for the user to see and act on (the app's "Problem files" sheet).
  *
  * Everything is read from the catalog's `problems` query over `work_attempt` and the
  * final failure records, the same rows that decide what the pipeline works on, so
@@ -76,6 +76,25 @@ class Problems internal constructor(
                         hidden = row.hidden,
                     )
                 }.sortedByDescending { it.lastAttemptAt }
+        }
+
+    /**
+     * Folders the latest ended walk of each library folder could not list, by folder
+     * and path. Files in them may have been deleted unnoticed, and new ones not found,
+     * until a walk lists them; indexing again retries them.
+     */
+    suspend fun folders(): List<UnlistedFolder> =
+        withContext(Dispatchers.IO) {
+            db.walkQueries.unlisted().executeAsList().map {
+                UnlistedFolder(
+                    folderId = it.source_id,
+                    folderName = it.display_name,
+                    path = it.path,
+                    // Always set on a failed folder; nullable because listed folders clear it.
+                    error = it.error?.let(SourceError::valueOf) ?: SourceError.Unknown,
+                    at = it.finished_at?.let(Instant::ofEpochMilli),
+                )
+            }
         }
 
     /**
@@ -143,6 +162,19 @@ data class Problem(
     val ignored: Boolean,
     /** The user hid this file; the app shows it only behind the device credential. */
     val hidden: Boolean,
+)
+
+/** A folder inside a library folder that could not be listed; see [Problems.folders]. */
+data class UnlistedFolder(
+    val folderId: Long,
+    /** The library folder's name. */
+    val folderName: String,
+    /** Below the library folder; empty for the library folder itself. */
+    val path: String,
+    /** What listing it hit. */
+    val error: SourceError,
+    /** When the walk that failed to list it ended. */
+    val at: Instant?,
 )
 
 enum class ProblemKind(val dbValue: String) {

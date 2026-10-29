@@ -12,6 +12,8 @@ import android.os.PowerManager
 import android.os.StatFs
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Run_log
+import `in`.onpy.lightview.engine.io.LocalStorage
+import `in`.onpy.lightview.engine.io.StorageFull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Clock
@@ -36,6 +38,8 @@ class Reliability internal constructor(
     private val sharedClientRemotes: () -> List<String> = { emptyList() },
     /** Today's download limit is used up, so details wait for tomorrow. */
     private val budgetSpent: suspend () -> Boolean = { false },
+    /** Why the latest background pass paused for storage; null when it did not. */
+    private val storagePaused: () -> StorageFull? = { null },
 ) {
     enum class Work(val dbValue: String) { Index("index"), Previews("previews") }
 
@@ -161,7 +165,21 @@ class Reliability internal constructor(
                     add(HealthCheck(HealthKind.SamsungSleeping, null, ""))
                 }
                 val free = StatFs(context.noBackupFilesDir.path).availableBytes
-                add(HealthCheck(HealthKind.Storage, free >= MIN_FREE_BYTES, "${free / 1_000_000_000} GB free"))
+                val paused = storagePaused()
+                add(
+                    HealthCheck(
+                        HealthKind.Storage,
+                        free >= MIN_FREE_BYTES && paused == null,
+                        if (paused == null && free >= LocalStorage.FLOOR_BYTES) {
+                            "${free / 1_000_000_000} GB free"
+                        } else {
+                            // Below the floor, the next pass would pause too.
+                            "${free / 1_000_000} MB free. Background work is paused until " +
+                                "${LocalStorage.FLOOR_BYTES / 1_000_000} MB are free, then resumes on its own; " +
+                                "nothing kept is deleted to make room." + (paused?.let { "\n${it.detail}" } ?: "")
+                        },
+                    ),
+                )
             }
         }
 
@@ -268,5 +286,10 @@ enum class HealthKind {
 
     /** A Drive remote uses rclone's shared Google client, which Google throttles; listed only when one does. */
     DriveClient,
+
+    /**
+     * At least 1 GB free and no pass paused for storage; below [LocalStorage.FLOOR_BYTES],
+     * or after a write found the disk full, background work pauses until space is freed.
+     */
     Storage,
 }

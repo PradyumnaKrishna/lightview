@@ -1,0 +1,25 @@
+-- Aggregates for the diagnostics report. Nothing here selects a name or a path:
+-- the report must stay shareable.
+
+-- Each library folder, by its order of adding: its kind, file counts, and how its
+-- latest walk went.
+folders:
+SELECT
+    s.kind,
+    (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NULL) AS present,
+    (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NOT NULL) AS missing,
+    r.status,
+    r.cause,
+    r.started_at,
+    r.finished_at,
+    (SELECT max(c.finished_at) FROM scan_run c WHERE c.source_id = s.id AND c.status = 'complete') AS last_complete_at
+FROM library_source s
+LEFT JOIN scan_run r ON r.id = (SELECT max(id) FROM scan_run WHERE source_id = s.id)
+ORDER BY s.id;
+
+unlistedByError:
+SELECT coalesce(w.error, 'Unknown') AS error, count(*) AS folders
+FROM walk_dir w JOIN scan_run r ON r.id = w.scan_run_id
+WHERE w.state = 'failed' AND r.status != 'running'
+GROUP BY 1
+ORDER BY 2 DESC;

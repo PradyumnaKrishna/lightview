@@ -4,6 +4,8 @@ package `in`.onpy.lightview.engine.android.source
 import android.util.Log
 import `in`.onpy.lightview.engine.source.Listing
 import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.source.Presence
+import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceDir
 import `in`.onpy.lightview.engine.source.SourceEntry
 import `in`.onpy.lightview.engine.source.SourceError
@@ -18,7 +20,8 @@ import java.time.Instant
  * RSAF: [remotePath] is an rclone path such as `gcrypt:Photos`. Locators are paths below the
  * root, as RSAF's are, so identity is path-based.
  *
- * Read-only by construction: the bridge offers only listing and reading.
+ * Read-only by construction: the bridge offers only listing and reading. Its files
+ * report the bytes they received, crypt blocks and all, so metering counts those.
  *
  * Bridge errors arrive as exceptions whose message starts with their kind (see
  * `classified` in rcbridge.go): `notFound:` → [SourceError.NotFound], `auth:` →
@@ -63,10 +66,11 @@ internal class RcloneSource(private val remotePath: String) : MediaSource {
         return Listing.Listed(files, dirs)
     }
 
-    override fun open(locator: String): SourceFile {
+    override fun open(locator: String, pattern: ReadPattern): SourceFile {
         val file =
             try {
-                Rcbridge.open(remotePath, locator)
+                // Read-ahead only for sequential reads; range reads fetch just their bytes.
+                Rcbridge.open(remotePath, locator, pattern == ReadPattern.Sequential)
             } catch (e: Exception) {
                 throw SourceException(
                     classify(e, otherwise = SourceError.Unknown),
@@ -77,8 +81,21 @@ internal class RcloneSource(private val remotePath: String) : MediaSource {
         return BridgeFile(file, locator)
     }
 
+    override fun probe(locator: String): Presence =
+        try {
+            Rcbridge.stat(remotePath, locator)
+            Presence.Present
+        } catch (e: Exception) {
+            when (val error = classify(e, otherwise = SourceError.Unknown)) {
+                SourceError.NotFound -> Presence.Gone
+                else -> Presence.Unknown(error)
+            }
+        }
+
     private class BridgeFile(private val file: in.onpy.lightview.rcbridge.File, private val locator: String) : SourceFile {
         override val size: Long = file.size()
+
+        override val bytesReceived: Long get() = file.received()
 
         override fun read(position: Long, dst: ByteBuffer): Int {
             if (position >= size) return -1
@@ -126,6 +143,8 @@ internal object MissingConfigSource : MediaSource {
 
     override fun list(dir: SourceDir): Listing = Listing.Failed(SourceError.PermissionRevoked)
 
-    override fun open(locator: String): SourceFile =
+    override fun open(locator: String, pattern: ReadPattern): SourceFile =
         throw SourceException(SourceError.PermissionRevoked, "The rclone config is gone; import it again")
+
+    override fun probe(locator: String): Presence = Presence.Unknown(SourceError.PermissionRevoked)
 }

@@ -1,36 +1,44 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.metadata
 
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.budget.DownloadBudget
-import `in`.onpy.lightview.engine.budget.MeteredMediaSource
+import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.kept.CachingSourceFile
 import `in`.onpy.lightview.engine.noZones
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceFile
-import `in`.onpy.lightview.engine.testKept
 import `in`.onpy.lightview.engine.work.WorkAttempts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class MetadataProcessorTest {
     private val catalog = TestCatalog()
-    private val kept = testKept()
+    private val keptDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+    private val kept = openKept(keptDriver)
     private val source = FakeMediaSource()
 
     private val clock = MutableClock()
@@ -56,8 +64,7 @@ class MetadataProcessorTest {
         processor: MetadataProcessor = processor(on),
     ): ProcessReport {
         Scanner(on.db).scan(on.sourceId, source)
-        val reading = budget?.let { MeteredMediaSource(source, it) } ?: source
-        return processor.process(on.sourceId, reading, budget)
+        return processor.process(on.sourceId, source, budget)
     }
 
     private fun localDateTime(locator: String, on: TestCatalog = catalog): LocalDateTime {
@@ -139,11 +146,9 @@ class MetadataProcessorTest {
             }
             val oneBlock = CachingSourceFile.BLOCK_SIZE.toLong()
 
-            // One read at a time: reads in flight finish, so with more a day overshoots by up to that many.
-            val oneAtATime = processor(parallelReads = 1)
-
-            val day1 = scanAndProcess(budget = budgetOn("2025-08-01", limit = oneBlock), processor = oneAtATime)
-            val day2 = scanAndProcess(budget = budgetOn("2025-08-02", limit = 10 * oneBlock), processor = oneAtATime)
+            // Reads side by side each reserve their block first, so only one fits on day 1.
+            val day1 = scanAndProcess(budget = budgetOn("2025-08-01", limit = oneBlock))
+            val day2 = scanAndProcess(budget = budgetOn("2025-08-02", limit = 10 * oneBlock))
 
             assertEquals(1 to StopReason.BudgetSpent, day1.processed to day1.stop)
             assertEquals(2 to StopReason.Done, day2.processed to day2.stop)
@@ -158,8 +163,8 @@ class MetadataProcessorTest {
             val bothReading = CyclicBarrier(2)
             val overlapping =
                 object : MediaSource by source {
-                    override fun open(locator: String): SourceFile {
-                        val file = source.open(locator)
+                    override fun open(locator: String, pattern: ReadPattern): SourceFile {
+                        val file = source.open(locator, pattern)
                         var first = true
                         return object : SourceFile by file {
                             override fun read(position: Long, dst: ByteBuffer): Int {
@@ -297,4 +302,56 @@ class MetadataProcessorTest {
             assertEquals(StopReason.SourceUnavailable(SourceError.Offline), failed.stop)
             assertEquals(1, retried.processed)
         }
+
+    @Test
+    fun `a cancelled read releases its reservation`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            Scanner(catalog.db).scan(catalog.sourceId, source)
+            val reading = CountDownLatch(1)
+            val proceed = CountDownLatch(1)
+            val stalling =
+                object : MediaSource by source {
+                    override fun open(locator: String, pattern: ReadPattern): SourceFile {
+                        val file = source.open(locator, pattern)
+                        return object : SourceFile by file {
+                            override fun read(position: Long, dst: ByteBuffer): Int {
+                                reading.countDown()
+                                proceed.await(5, TimeUnit.SECONDS)
+                                return file.read(position, dst)
+                            }
+                        }
+                    }
+                }
+            val budget = budgetOn("2025-08-01")
+
+            val pass = launch(Dispatchers.Default) { processor().process(catalog.sourceId, stalling, budget) }
+            withContext(Dispatchers.IO) { reading.await(5, TimeUnit.SECONDS) }
+            pass.cancel()
+            proceed.countDown()
+            pass.join()
+
+            assertEquals(0, budget.reservedToday())
+        }
+
+    @Test
+    fun `a full disk pauses the run and costs the file no attempt`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            Scanner(catalog.db).scan(catalog.sourceId, source)
+            // SQLite caps the kept store at its current size, so keeping header blocks fails with SQLITE_FULL.
+            maxKeptPages(1)
+
+            val full = processor().process(catalog.sourceId, source, budget = null)
+            maxKeptPages(1_000_000)
+            val resumed = processor().process(catalog.sourceId, source, budget = null)
+
+            assertIs<StopReason.LocalResource>(full.stop)
+            // Due at once, with no backoff waited out: the pause counted no attempt.
+            assertEquals(1, resumed.processed)
+        }
+
+    private fun maxKeptPages(pages: Int) {
+        keptDriver.executeQuery(null, "PRAGMA max_page_count = $pages", { QueryResult.Value(Unit) }, 0)
+    }
 }

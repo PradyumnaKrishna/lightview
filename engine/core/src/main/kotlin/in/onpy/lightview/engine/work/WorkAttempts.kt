@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.work
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.io.writing
 import `in`.onpy.lightview.engine.source.SourceError
 import java.time.Clock
 import java.time.Duration
@@ -50,7 +51,7 @@ class WorkAttempts(
     /** Counts an attempt at [contentKey] of [assetId] and defers it until its backoff passes. */
     fun begin(stage: Stage, contentKey: String, assetId: String) {
         val now = clock.millis()
-        db.transaction {
+        db.writing {
             val attempts = (db.workQueries.attemptOf(stage.dbValue, contentKey).executeAsOneOrNull() ?: 0) + 1
             db.workQueries.beginAttempt(stage.dbValue, contentKey, assetId, attempts, now, now + backoff(attempts))
         }
@@ -63,9 +64,9 @@ class WorkAttempts(
 
     /** The content failed on its own; parked once it has used up [maxAttempts]. */
     fun fail(stage: Stage, contentKey: String, error: SourceError, detail: String?) {
-        db.transaction {
+        db.writing<Unit> {
             val attempts =
-                db.workQueries.attemptOf(stage.dbValue, contentKey).executeAsOneOrNull() ?: return@transaction
+                db.workQueries.attemptOf(stage.dbValue, contentKey).executeAsOneOrNull() ?: return@writing
             db.workQueries.failAttempt(
                 error = error.name,
                 detail = detail?.take(MAX_DETAIL),
@@ -78,7 +79,7 @@ class WorkAttempts(
 
     /** The attempt said nothing about the content: undo it and make the content due now. */
     fun refund(stage: Stage, contentKey: String) {
-        db.transaction {
+        db.writing {
             db.workQueries.refundAttempt(clock.millis(), stage.dbValue, contentKey)
             db.workQueries.dropSpentAttempt(stage.dbValue, contentKey)
         }

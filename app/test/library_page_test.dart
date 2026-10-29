@@ -18,6 +18,7 @@ StatusMessage statusWith(ScanMessage scan) => StatusMessage(
       pendingMasters: 0,
       tilesWaitingForPreview: 0,
       needsRepick: false,
+      heldMissing: 0,
       lastScan: scan,
     ),
   ],
@@ -37,6 +38,7 @@ StatusMessage statusWith(ScanMessage scan) => StatusMessage(
   appLock: false,
   choicesGeneration: 0,
   problemFiles: 0,
+  unlistedFolders: 0,
 );
 
 ScanMessage scan(ScanState status, {String? error}) => ScanMessage(

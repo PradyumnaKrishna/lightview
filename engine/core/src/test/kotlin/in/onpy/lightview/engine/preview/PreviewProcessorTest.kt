@@ -11,8 +11,8 @@ import `in`.onpy.lightview.engine.metadata.StopReason
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.noZones
 import `in`.onpy.lightview.engine.scan.Scanner
-import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class PreviewProcessorTest {
     private val catalog = TestCatalog()
@@ -96,24 +97,21 @@ class PreviewProcessorTest {
         }
 
     @Test
-    fun `the budget stops the backfill and the next day resumes it`() =
+    fun `fetches side by side never overshoot the budget, and the next day resumes`() =
         runTest {
-            // Larger than a block, so each fetch reads past the header metadata kept.
+            // Larger than a block, so each fetch reads past the header metadata kept:
+            // about 134 KB each, so two fit in a day's 300 KB and three would not.
             repeat(3) { source.put("p$it.jpg", size = 200_000) }
             scanAndReadMetadata()
 
-            // One fetch at a time: fetches in flight finish, so with more a day overshoots by up to that many.
-            val oneAtATime = processor(parallelFetches = 1)
+            val day1 = budgetOn("2025-08-01", limit = 300_000)
+            val first = processor(parallelFetches = 3).fetchMasters(catalog.sourceId, source, day1)
+            val day2 = budgetOn("2025-08-02", limit = 300_000)
+            val second = processor(parallelFetches = 3).fetchMasters(catalog.sourceId, source, day2)
 
-            val day1 = budgetOn("2025-08-01", limit = 200_000)
-            val first = oneAtATime.fetchMasters(catalog.sourceId, MeteredMediaSource(source, day1), day1)
-            val day2 = budgetOn("2025-08-02", limit = 200_000)
-            val second = oneAtATime.fetchMasters(catalog.sourceId, MeteredMediaSource(source, day2), day2)
-
-            assertEquals(StopReason.BudgetSpent, first.stop)
-            assertEquals(2, first.kept)
-            assertEquals(StopReason.Done, second.stop)
-            assertEquals(1, second.kept)
+            assertEquals(2 to StopReason.BudgetSpent, first.kept to first.stop)
+            assertTrue(day1.usedToday() <= 300_000, "used ${day1.usedToday()}")
+            assertEquals(1 to StopReason.Done, second.kept to second.stop)
         }
 
     @Test
@@ -208,8 +206,8 @@ class PreviewProcessorTest {
             val bothReading = CyclicBarrier(2)
             val overlapping =
                 object : MediaSource by source {
-                    override fun open(locator: String): SourceFile {
-                        val file = source.open(locator)
+                    override fun open(locator: String, pattern: ReadPattern): SourceFile {
+                        val file = source.open(locator, pattern)
                         var first = true
                         return object : SourceFile by file {
                             override fun read(position: Long, dst: ByteBuffer): Int {
@@ -253,6 +251,34 @@ class PreviewProcessorTest {
         }
 
     @Test
+    fun `a RAW file's master reads only its embedded preview, turned as the photo`() =
+        runTest {
+            val raw = testDng(previewJpeg(6000, 4000, size = 600_000), orientation = 6)
+            source.put("p.dng", raw)
+            scanAndReadMetadata()
+
+            val report = processor().fetchMasters(catalog.sourceId, source, budget = null)
+
+            assertEquals(1, report.kept)
+            assertTrue(report.bytesRead < raw.size / 5, "read ${report.bytesRead} of ${raw.size} bytes")
+            assertEquals(6, codec.previewInputs.single().orientation)
+        }
+
+    @Test
+    fun `a photo whose preview is too small for a master is read whole`() =
+        runTest {
+            val raw = testDng(previewJpeg(1024, 683, size = 100_000))
+            source.put("p.dng", raw)
+            scanAndReadMetadata()
+
+            val report = processor().fetchMasters(catalog.sourceId, source, budget = null)
+
+            assertEquals(1, report.kept)
+            assertTrue(report.bytesRead >= raw.size - CRYPT_BLOCK_SIZE, "read ${report.bytesRead} of ${raw.size} bytes")
+            assertEquals(0, codec.previewInputs.size)
+        }
+
+    @Test
     fun `embedded previews give thumbnails without downloading`() =
         runTest {
             source.put("p.jpg", testJpeg("2025:07:14 18:32:10", thumbnail = ByteArray(3_000) { 7 }))
@@ -293,8 +319,14 @@ class PreviewProcessorTest {
     /** Reads the whole original (as a decoder would) and returns a small fake image. */
     private class FakeCodec : PreviewCodec {
         val embeddedInputs = mutableListOf<ByteArray>()
+        val previewInputs = mutableListOf<MasterInput.Preview>()
 
-        override fun master(file: SourceFile, kind: MediaKind): MasterResult {
+        override fun master(input: MasterInput): MasterResult {
+            if (input is MasterInput.Preview) {
+                previewInputs += input
+                return MasterResult.Encoded(EncodedImage(ByteArray(100), 1440, 1080))
+            }
+            val file = (input as MasterInput.Original).file
             val buffer = ByteBuffer.allocate(file.size.toInt())
             try {
                 while (buffer.hasRemaining() && file.read(buffer.position().toLong(), buffer) > 0) Unit

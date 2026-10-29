@@ -1,0 +1,3 @@
+-- Schema 9 → 10: a complete walk that would hide more files than the sweep guard
+-- allows holds its sweep for the user instead of applying it (Scanner).
+ALTER TABLE scan_run ADD COLUMN held_missing INTEGER;

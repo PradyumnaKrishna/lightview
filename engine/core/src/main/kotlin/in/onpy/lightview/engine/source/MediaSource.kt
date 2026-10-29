@@ -18,12 +18,24 @@ interface MediaSource {
      */
     fun list(dir: SourceDir): Listing
 
-    /**
-     * Opens an original for positional reads.
-     *
-     * @throws SourceException when the file cannot be opened.
-     */
-    fun open(locator: String): SourceFile
+    fun open(locator: String, pattern: ReadPattern = ReadPattern.Ranges): SourceFile
+
+    /** Blocks on the network. Never answers from an earlier listing: it decides whether a file is hidden. */
+    fun probe(locator: String): Presence
+}
+
+enum class ReadPattern {
+    Ranges,
+
+    Sequential,
+}
+
+sealed interface Presence {
+    data object Present : Presence
+
+    data object Gone : Presence
+
+    data class Unknown(val error: SourceError) : Presence
 }
 
 /**
@@ -80,6 +92,9 @@ class SourceException(val error: SourceError, message: String, cause: Throwable?
 /** Positional reads, because metadata often sits at both ends and crypt decrypts in independent 64 KiB chunks. */
 interface SourceFile : Closeable {
     val size: Long
+
+    /** Can exceed the bytes read (whole encrypted blocks); null when the source cannot tell. */
+    val bytesReceived: Long? get() = null
 
     /**
      * Reads up to `dst.remaining()` bytes starting at [position] into [dst].

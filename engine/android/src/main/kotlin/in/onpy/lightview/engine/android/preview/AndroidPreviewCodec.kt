@@ -12,6 +12,7 @@ import android.util.Size
 import `in`.onpy.lightview.engine.preview.EmbeddedPreview
 import `in`.onpy.lightview.engine.preview.EncodedImage
 import `in`.onpy.lightview.engine.preview.HeifContainer
+import `in`.onpy.lightview.engine.preview.MasterInput
 import `in`.onpy.lightview.engine.preview.MasterResult
 import `in`.onpy.lightview.engine.preview.PreviewCodec
 import `in`.onpy.lightview.engine.preview.Previews
@@ -31,7 +32,8 @@ import kotlin.math.roundToInt
  * The decoder boundary on Android.
  *
  * - Photos: `ImageDecoder`, which applies JPEG and HEIF rotation itself, decoding
- *   straight to the target size with a software bitmap.
+ *   straight to the target size with a software bitmap. Embedded previews decode the
+ *   same way, then take the photo's orientation.
  * - Videos: `MediaMetadataRetriever`'s representative frame, scaled while decoding.
  * - Both read the original through a proxy descriptor ([SourceDescriptors]); a source
  *   failure seen there wins over the decoder's own error.
@@ -40,7 +42,28 @@ import kotlin.math.roundToInt
  * bounded at about one master-sized bitmap plus decoder buffers.
  */
 internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors) : PreviewCodec {
-    override fun master(file: SourceFile, kind: MediaKind): MasterResult {
+    override fun master(input: MasterInput): MasterResult =
+        when (input) {
+            is MasterInput.Original -> original(input.file, input.kind)
+            is MasterInput.Preview -> preview(input.jpeg, input.orientation)
+        }
+
+    private fun preview(jpeg: ByteArray, orientation: Int?): MasterResult {
+        decodeSlot.acquire()
+        try {
+            val bitmap =
+                try {
+                    orient(decodeBytes(jpeg, ::masterSize), orientation)
+                } catch (e: Exception) {
+                    return MasterResult.Undecodable("${e.javaClass.simpleName}: ${e.message}".take(500))
+                }
+            return MasterResult.Encoded(encode(bitmap, Previews.MASTER_QUALITY))
+        } finally {
+            decodeSlot.release()
+        }
+    }
+
+    private fun original(file: SourceFile, kind: MediaKind): MasterResult {
         val asked = SystemClock.elapsedRealtime()
         decodeSlot.acquire()
         val started = SystemClock.elapsedRealtime()
@@ -132,7 +155,7 @@ internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors) :
             target(info.size).let { decoder.setTargetSize(it.width, it.height) }
         }
 
-    /** EXIF thumbnails carry no orientation of their own; apply the photo's. */
+    // EXIF thumbnails and embedded previews carry no orientation of their own.
     private fun orient(bitmap: Bitmap, orientation: Int?): Bitmap {
         val matrix = Matrix()
         when (orientation) {

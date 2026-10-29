@@ -2,11 +2,15 @@
 package `in`.onpy.lightview.engine.metadata
 
 import `in`.onpy.lightview.engine.budget.DownloadBudget
+import `in`.onpy.lightview.engine.budget.Reservation
 import `in`.onpy.lightview.engine.catalog.db.Asset_metadata
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Pending
 import `in`.onpy.lightview.engine.catalog.db.Processing_state
+import `in`.onpy.lightview.engine.io.LocalStorage
+import `in`.onpy.lightview.engine.io.StorageFull
 import `in`.onpy.lightview.engine.io.counting
+import `in`.onpy.lightview.engine.io.writing
 import `in`.onpy.lightview.engine.kept.CachingSourceFile
 import `in`.onpy.lightview.engine.kept.KeptContent
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
@@ -48,8 +52,11 @@ import kotlin.coroutines.cancellation.CancellationException
  *    needs beyond them;
  * 3. the original → read headers through [source], keeping the blocks and dump.
  *
- * Newest files go first. Before each item that may download, the [budget] is
- * checked; items in progress always finish. Outcomes per item:
+ * Newest files go first. Each item that may download first reserves its header
+ * blocks in the [budget] and reads within that reservation (see [DownloadBudget]),
+ * so reads side by side never overshoot it; an item that does not fit waits for the
+ * reads in flight to settle, and the run stops when it still does not. Outcomes per
+ * item:
  * - derived: metadata written;
  * - unreadable: recorded for this extractor version, falling back to the file time;
  *   blocks are kept, so a future extractor retries without downloading;
@@ -58,7 +65,11 @@ import kotlin.coroutines.cancellation.CancellationException
  *   in [WorkAttempts], which defers the file with a growing backoff and finally sets
  *   it aside; the run continues with other files;
  * - a source-wide failure, or a per-file one while the source does not answer: the
- *   run stops and the attempt is refunded, so nothing is recorded against the file.
+ *   run stops and the attempt is refunded, so nothing is recorded against the file;
+ * - a read the budget refused part-way: refunded, and the run stops for the day;
+ * - local storage below its floor, or a write that found it full ([LocalStorage]):
+ *   the run stops with [StopReason.LocalResource], and every attempt in progress is
+ *   refunded, so the pause costs no item anything.
  *
  * Kept data is written before catalog data, so a crash between them costs no
  * re-download. Content already kept under another key (see [KeptContent]) is found by
@@ -81,7 +92,6 @@ import kotlin.coroutines.cancellation.CancellationException
  * @param parallelReads files whose headers are read at once. A header read is mostly
  *   waiting on round trips, so a few at once fill the connection; Drive's per-user
  *   rate limit (about ten requests a second, which rclone paces) caps the useful number.
- *   The budget may be overshot by up to this many files' headers.
  * @param readDispatcher where header reads run; they block on the network.
  */
 class MetadataProcessor(
@@ -100,12 +110,14 @@ class MetadataProcessor(
     private val rulesVersion: Long = MediaRules.RULES_VERSION,
     private val parallelReads: Int = 4,
     private val readDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val storage: LocalStorage = LocalStorage.Unchecked,
 ) {
     private val content = KeptContent(kept)
 
     /**
      * Processes pending assets of library source [sourceId] until none remain, the
-     * budget runs out, the source fails, or [shouldContinue] returns false.
+     * budget runs out, the source fails, local storage runs low, or [shouldContinue]
+     * returns false. A null [budget] reads without limit or count (tests).
      *
      * Up to [parallelReads] files are read at once on [readDispatcher]; everything
      * else (kept stores, catalog, budget checks) happens on the caller's coroutine,
@@ -142,18 +154,18 @@ class MetadataProcessor(
                             }
 
                             is Step.Reading -> {
-                                finish(
-                                    item,
-                                    step.file,
-                                    step.work,
-                                    step.read.await(),
-                                ).also { it.finishing(step.work) }
+                                finish(item, step).also { it.finishing(step.work) }
                             }
                         }
                     inFlight.removeFirst()
                     when (outcome) {
                         is Outcome.Derived -> {
                             results += outcome.result
+                        }
+
+                        Outcome.OverBudget -> {
+                            attempts.refund(WorkAttempts.Stage.Metadata, item.content_key)
+                            stop = stop ?: StopReason.BudgetSpent
                         }
 
                         is Outcome.SourceFailed -> {
@@ -168,6 +180,16 @@ class MetadataProcessor(
                     }
                 }
 
+                // Refunds the reads in flight, which say nothing about their files.
+                fun refundInFlight(outcome: Activity.Outcome) {
+                    for ((item, step) in inFlight) {
+                        if (step is Step.Reading) {
+                            attempts.refund(WorkAttempts.Stage.Metadata, item.content_key)
+                            step.work.finish(outcome)
+                        }
+                    }
+                }
+
                 try {
                     for (item in batch) {
                         currentCoroutineContext().ensureActive()
@@ -175,9 +197,16 @@ class MetadataProcessor(
                             stop = StopReason.TimeUp
                             break
                         }
+                        storage.check()?.let { stop = StopReason.LocalResource(it) }
                         if (inFlight.size >= parallelReads) settleOldest()
                         if (stop != null) break
-                        val step = start(item, source, budget)
+                        var step = start(item, source, budget)
+                        // Out of budget beside the reads in flight: they may settle below their reservations.
+                        while (step == null && inFlight.isNotEmpty() && stop == null) {
+                            settleOldest()
+                            step = start(item, source, budget)
+                        }
+                        if (stop != null) break
                         if (step == null) {
                             stop = StopReason.BudgetSpent
                             break
@@ -186,18 +215,29 @@ class MetadataProcessor(
                     }
                     while (inFlight.isNotEmpty()) settleOldest()
                 } catch (e: CancellationException) {
-                    // Stopped part-way: the reads in flight say nothing about their files. Any
-                    // other exception is a crash, and stays counted against the file in flight.
-                    for ((item, step) in inFlight) {
-                        if (step is Step.Reading) {
-                            attempts.refund(WorkAttempts.Stage.Metadata, item.content_key)
-                            step.work.finish(Activity.Outcome.Stopped)
-                        }
-                    }
+                    // Stopped part-way. Any other exception is a crash, and stays counted
+                    // against the file in flight.
+                    refundInFlight(Activity.Outcome.Stopped)
                     throw e
+                } catch (e: Exception) {
+                    val full = LocalStorage.fullIn(e) ?: throw e
+                    // The item being settled is still in flight, so it is refunded too.
+                    refundInFlight(Activity.Outcome.Stopped)
+                    stop = StopReason.LocalResource(full)
+                } finally {
+                    for ((_, step) in inFlight) (step as? Step.Reading)?.reservation?.settle()
                 }
             }
-            report = report.saved(results)
+            report =
+                try {
+                    report.saved(results)
+                } catch (e: Exception) {
+                    val full = LocalStorage.fullIn(e) ?: throw e
+                    // Their kept data is written; the next pass derives them from it.
+                    results.forEach { attempts.refund(WorkAttempts.Stage.Metadata, it.item.content_key) }
+                    stop = stop.takeIf { it is StopReason.LocalResource } ?: StopReason.LocalResource(full)
+                    report
+                }
             stop?.let { return report.copy(stop = it) }
         }
     }
@@ -214,6 +254,10 @@ class MetadataProcessor(
                     if (result.error == null) Activity.Outcome.Done else Activity.Outcome.Failed,
                     result.error,
                 )
+            }
+
+            Outcome.OverBudget -> {
+                work.finish(Activity.Outcome.Stopped, "Today's download limit is reached")
             }
         }
 
@@ -242,6 +286,9 @@ class MetadataProcessor(
         class Derived(val result: Result) : Outcome
 
         class SourceFailed(val error: SourceError, val detail: String?) : Outcome
+
+        /** The budget refused a read part-way; it says nothing about the file. */
+        data object OverBudget : Outcome
     }
 
     /** One item between [start] and [finish]. */
@@ -249,8 +296,16 @@ class MetadataProcessor(
         /** Derived from kept data alone. */
         class Done(val outcome: Outcome) : Step
 
-        /** Headers being read into [file], which collects the blocks it fetches. */
-        class Reading(val file: CachingSourceFile, val work: Activity.Work, val read: Deferred<TagRead>) : Step
+        /**
+         * Headers being read into [file], which collects the blocks it fetches, within
+         * [reservation] (null without a budget).
+         */
+        class Reading(
+            val file: CachingSourceFile,
+            val work: Activity.Work,
+            val reservation: Reservation?,
+            val read: Deferred<TagRead>,
+        ) : Step
     }
 
     /** What reading an item's headers gave, before anything is kept. */
@@ -262,7 +317,7 @@ class MetadataProcessor(
 
     /**
      * Derives [item] from kept data, or starts reading its headers on [readDispatcher].
-     * Null when it needs a download and today's budget is spent.
+     * Null when it needs a download and its first block does not fit in today's budget.
      */
     private fun CoroutineScope.start(item: Pending, source: MediaSource, budget: DownloadBudget?): Step? {
         // Kept stores are keyed by the file, never by the asset, so a rebuilt catalog
@@ -277,20 +332,33 @@ class MetadataProcessor(
                 derived(item, contentKey, RawTags.decode(dump.tags), dump.error, fingerprint, readFromSource = false),
             )
         }
-        // Even with kept blocks, a newer extractor may need more of the file.
-        if (budget != null && !budget.hasRoomForAnotherItem()) return null
         val cached =
             kept.keptQueries
                 .blocksFor(contentKey)
                 .executeAsList()
                 .associate { it.block_index to it.data_ }
+        // Even with kept blocks, a newer extractor may need more of the file. Most
+        // headers sit in the first block; a read that needs more grows the reservation.
+        val unkept = item.size - cached.values.sumOf { it.size.toLong() }
+        val reservation =
+            budget?.let {
+                it.reserve(minOf(unkept, CachingSourceFile.BLOCK_SIZE.toLong()).coerceAtLeast(0))
+                    ?: return null
+            }
+        try {
+            attempts.begin(WorkAttempts.Stage.Metadata, item.content_key, item.id)
+        } catch (e: Exception) {
+            // A full catalog, say: nothing was read, so nothing is counted.
+            reservation?.settle()
+            throw e
+        }
         val work = activity.start(Activity.Stage.Details, item.id, nameOf(item.locator))
         val file =
             CachingSourceFile(item.size, cached) {
-                source.open(item.locator).counting(work::read).also { work.mark("open") }
+                val original = source.open(item.locator)
+                (reservation?.meter(original) ?: original).counting(work::read).also { work.mark("open") }
             }
-        attempts.begin(WorkAttempts.Stage.Metadata, item.content_key, item.id)
-        return Step.Reading(file, work, async(readDispatcher) { readTags(file, item.size) })
+        return Step.Reading(file, work, reservation, async(readDispatcher) { readTags(file, item.size) })
     }
 
     /** Reads headers only; touches no database, so reads can run side by side. */
@@ -315,7 +383,19 @@ class MetadataProcessor(
             TagRead.Read(tags, error, firstBlock)
         }
 
-    /** Keeps what [file] fetched, then derives; on the caller's coroutine. */
+    /**
+     * Keeps what [step] fetched, then derives; on the caller's coroutine. Settles its
+     * reservation first: whatever the outcome, the bytes it read were downloaded.
+     */
+    private suspend fun finish(item: Pending, step: Step.Reading): Outcome {
+        val read = step.read.await()
+        val reservation = step.reservation
+        reservation?.settle()
+        // Blocks fetched before the refusal are dropped with the rest: the item is read again.
+        if (reservation?.refused == true) return Outcome.OverBudget
+        return finish(item, step.file, step.work, read)
+    }
+
     private fun finish(item: Pending, file: CachingSourceFile, work: Activity.Work, read: TagRead): Outcome =
         when (read) {
             is TagRead.Failed -> {
@@ -361,7 +441,7 @@ class MetadataProcessor(
 
     private fun keep(contentKey: String, file: CachingSourceFile, tags: RawTags, error: String?) {
         val bytesRead = file.fetched.values.sumOf { it.size.toLong() }
-        kept.transaction {
+        kept.writing {
             file.fetched.forEach { (index, data) -> kept.keptQueries.putBlock(contentKey, index, data) }
             kept.keptQueries.putDump(contentKey, extractorVersion, tags.encode(), bytesRead, error)
         }
@@ -379,7 +459,7 @@ class MetadataProcessor(
                     ?.takeIf { it != r.fingerprint }
                     ?.also { user.carryOver(it, r.fingerprint) }
             }
-        catalog.transaction {
+        catalog.writing {
             for (r in results) {
                 val m = r.metadata
                 catalog.assetMetadataQueries.upsertMetadata(
@@ -454,4 +534,7 @@ sealed interface StopReason {
     data object TimeUp : StopReason
 
     data class SourceUnavailable(val error: SourceError) : StopReason
+
+    /** No item was charged for it. */
+    data class LocalResource(val cause: StorageFull) : StopReason
 }

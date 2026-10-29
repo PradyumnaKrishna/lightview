@@ -14,7 +14,10 @@ import kotlin.test.assertNull
 class ScannerTest {
     private val catalog = TestCatalog()
     private val source = FakeMediaSource()
-    private val scanner = Scanner(catalog.db)
+
+    // Most tests here use a few files, where losing one exceeds the guard's 5%; the
+    // guard has its own test.
+    private val scanner = Scanner(catalog.db, sweepGuard = SweepGuard(maxShare = 1.0))
 
     private suspend fun scan() = scanner.scan(catalog.sourceId, source)
 
@@ -103,6 +106,30 @@ class ScannerTest {
         }
 
     @Test
+    fun `a folder that failed listing stays listed as unlisted until a walk lists it`() =
+        runTest {
+            source.put("kept/a.jpg")
+            source.put("flaky/b.jpg")
+            source.unreadableDirs += "flaky"
+            scan()
+            val failed =
+                catalog.db.walkQueries
+                    .unlisted()
+                    .executeAsList()
+
+            source.unreadableDirs.clear()
+            scan()
+
+            assertEquals(listOf("flaky" to SourceError.Unknown.name), failed.map { it.path to it.error })
+            assertEquals(
+                0,
+                catalog.db.walkQueries
+                    .unlistedCount()
+                    .executeAsOne(),
+            )
+        }
+
+    @Test
     fun `missing file is hidden and keeps its asset when it returns`() =
         runTest {
             source.put("a.jpg")
@@ -118,6 +145,81 @@ class ScannerTest {
             assertEquals(1, scan().reappeared)
             assertEquals(assetId, catalog.assetAt("a.jpg")!!.id)
             assertEquals(1, catalog.visibleAssets())
+        }
+
+    @Test
+    fun `a sweep hiding much of a folder is held until the user approves it`() =
+        runTest {
+            repeat(100) { source.put("p$it.jpg") }
+            val guarded = Scanner(catalog.db)
+            guarded.scan(catalog.sourceId, source)
+
+            repeat(90) { source.remove("p$it.jpg") }
+            val held = guarded.scan(catalog.sourceId, source)
+            val visibleWhileHeld = catalog.visibleAssets()
+            guarded.resolveHeldSweep(catalog.sourceId, hide = true)
+
+            assertEquals(90L to 100L, held.heldMissing to visibleWhileHeld)
+            assertEquals(10, catalog.visibleAssets())
+        }
+
+    // A tenth of a small folder is over the share, but too few files to need asking.
+    @Test
+    fun `deleting a photo from a small folder is not held`() =
+        runTest {
+            repeat(10) { source.put("p$it.jpg") }
+            val guarded = Scanner(catalog.db)
+            guarded.scan(catalog.sourceId, source)
+
+            source.remove("p0.jpg")
+            val report = guarded.scan(catalog.sourceId, source)
+
+            assertEquals(null to 1L, report.heldMissing to report.missing)
+        }
+
+    // An empty listing reported as success looks like every file deleted.
+    @Test
+    fun `a small folder that lists empty is held`() =
+        runTest {
+            repeat(5) { source.put("p$it.jpg") }
+            val guarded = Scanner(catalog.db)
+            guarded.scan(catalog.sourceId, source)
+
+            repeat(5) { source.remove("p$it.jpg") }
+            val report = guarded.scan(catalog.sourceId, source)
+
+            assertEquals(5L, report.heldMissing)
+            assertEquals(5, catalog.visibleAssets())
+        }
+
+    @Test
+    fun `a file left out of a listing is not hidden while its path still answers`() =
+        runTest {
+            source.put("a.jpg")
+            source.put("b.jpg")
+            scan()
+
+            source.unlisted += "b.jpg"
+            val report = scan()
+
+            assertEquals(0, report.missing)
+            assertEquals(2, catalog.visibleAssets())
+        }
+
+    @Test
+    fun `a file is not hidden while its source cannot confirm it gone`() =
+        runTest {
+            source.put("a.jpg")
+            source.put("b.jpg")
+            scan()
+
+            source.remove("b.jpg")
+            source.probesDown = SourceError.Offline
+            val unconfirmed = scan()
+            source.probesDown = null
+            val confirmed = scan()
+
+            assertEquals(0L to 1L, unconfirmed.missing to confirmed.missing)
         }
 
     @Test

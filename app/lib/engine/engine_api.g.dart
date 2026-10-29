@@ -321,6 +321,21 @@ enum ProblemCause {
   other,
 }
 
+/// What listing a folder hit.
+enum ListingCause {
+  /// The folder is gone since its parent was listed.
+  notFound,
+
+  /// The cloud refused access to it.
+  noAccess,
+
+  /// The cloud could not be reached, or asked to slow down.
+  unreachable,
+
+  /// Any other error, including a listing cut short.
+  other,
+}
+
 class RcloneImportMessage {
   RcloneImportMessage({required this.outcome, required this.remotes, this.reason});
 
@@ -689,6 +704,7 @@ class FolderMessage {
     required this.pendingMasters,
     required this.tilesWaitingForPreview,
     required this.needsRepick,
+    required this.heldMissing,
     this.lastScan,
   });
 
@@ -718,6 +734,10 @@ class FolderMessage {
   /// Access was revoked; picking the folder again restores it.
   bool needsRepick;
 
+  /// Files the last complete walk did not find, more than are hidden without asking:
+  /// they stay visible until [EngineHostApi.resolveHeldSweep]. 0 when nothing is held.
+  int heldMissing;
+
   ScanMessage? lastScan;
 
   List<Object?> _toList() {
@@ -732,6 +752,7 @@ class FolderMessage {
       pendingMasters,
       tilesWaitingForPreview,
       needsRepick,
+      heldMissing,
       lastScan,
     ];
   }
@@ -753,7 +774,8 @@ class FolderMessage {
       pendingMasters: result[7]! as int,
       tilesWaitingForPreview: result[8]! as int,
       needsRepick: result[9]! as bool,
-      lastScan: result[10] as ScanMessage?,
+      heldMissing: result[10]! as int,
+      lastScan: result[11] as ScanMessage?,
     );
   }
 
@@ -776,6 +798,7 @@ class FolderMessage {
         _deepEquals(pendingMasters, other.pendingMasters) &&
         _deepEquals(tilesWaitingForPreview, other.tilesWaitingForPreview) &&
         _deepEquals(needsRepick, other.needsRepick) &&
+        _deepEquals(heldMissing, other.heldMissing) &&
         _deepEquals(lastScan, other.lastScan);
   }
 
@@ -785,7 +808,7 @@ class FolderMessage {
 
   @override
   String toString() {
-    return 'FolderMessage(id: $id, displayName: $displayName, presentFiles: $presentFiles, missingFiles: $missingFiles, pendingMetadata: $pendingMetadata, unreadableFiles: $unreadableFiles, pendingThumbnails: $pendingThumbnails, pendingMasters: $pendingMasters, tilesWaitingForPreview: $tilesWaitingForPreview, needsRepick: $needsRepick, lastScan: $lastScan)';
+    return 'FolderMessage(id: $id, displayName: $displayName, presentFiles: $presentFiles, missingFiles: $missingFiles, pendingMetadata: $pendingMetadata, unreadableFiles: $unreadableFiles, pendingThumbnails: $pendingThumbnails, pendingMasters: $pendingMasters, tilesWaitingForPreview: $tilesWaitingForPreview, needsRepick: $needsRepick, heldMissing: $heldMissing, lastScan: $lastScan)';
   }
 }
 
@@ -809,6 +832,7 @@ class StatusMessage {
     required this.appLock,
     required this.choicesGeneration,
     required this.problemFiles,
+    required this.unlistedFolders,
   });
 
   List<FolderMessage> folders;
@@ -856,6 +880,9 @@ class StatusMessage {
   /// Files that need attention (see [ProblemMessage]), ignored ones left out.
   int problemFiles;
 
+  /// Folders the latest listing could not read (see [UnlistedFolderMessage]).
+  int unlistedFolders;
+
   List<Object?> _toList() {
     return <Object?>[
       folders,
@@ -875,6 +902,7 @@ class StatusMessage {
       appLock,
       choicesGeneration,
       problemFiles,
+      unlistedFolders,
     ];
   }
 
@@ -902,6 +930,7 @@ class StatusMessage {
       appLock: result[14]! as bool,
       choicesGeneration: result[15]! as int,
       problemFiles: result[16]! as int,
+      unlistedFolders: result[17]! as int,
     );
   }
 
@@ -930,7 +959,8 @@ class StatusMessage {
         _deepEquals(keptMasterBytes, other.keptMasterBytes) &&
         _deepEquals(appLock, other.appLock) &&
         _deepEquals(choicesGeneration, other.choicesGeneration) &&
-        _deepEquals(problemFiles, other.problemFiles);
+        _deepEquals(problemFiles, other.problemFiles) &&
+        _deepEquals(unlistedFolders, other.unlistedFolders);
   }
 
   @override
@@ -939,7 +969,7 @@ class StatusMessage {
 
   @override
   String toString() {
-    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, mobileData: $mobileData, previewScope: $previewScope, pausedUntilMillis: $pausedUntilMillis, workInForeground: $workInForeground, originalCacheBytes: $originalCacheBytes, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, downloadsPaused: $downloadsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes, appLock: $appLock, choicesGeneration: $choicesGeneration, problemFiles: $problemFiles)';
+    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, mobileData: $mobileData, previewScope: $previewScope, pausedUntilMillis: $pausedUntilMillis, workInForeground: $workInForeground, originalCacheBytes: $originalCacheBytes, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, downloadsPaused: $downloadsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes, appLock: $appLock, choicesGeneration: $choicesGeneration, problemFiles: $problemFiles, unlistedFolders: $unlistedFolders)';
   }
 }
 
@@ -1537,6 +1567,75 @@ class ProblemMessage {
   @override
   String toString() {
     return 'ProblemMessage(id: $id, kind: $kind, stage: $stage, name: $name, folder: $folder, size: $size, isVideo: $isVideo, thumbnailPath: $thumbnailPath, thumbHash: $thumbHash, attempts: $attempts, maxAttempts: $maxAttempts, cause: $cause, detail: $detail, lastAttemptAtMillis: $lastAttemptAtMillis, nextAttemptAtMillis: $nextAttemptAtMillis, ignored: $ignored, hidden: $hidden)';
+  }
+}
+
+/// A folder inside a library folder that the latest listing could not read: deletions
+/// in it go unnoticed, and new files in it unfound, until a listing reads it.
+class UnlistedFolderMessage {
+  UnlistedFolderMessage({
+    required this.folderId,
+    required this.folderName,
+    required this.path,
+    required this.cause,
+    this.atMillis,
+  });
+
+  /// The library folder, as in [FolderMessage.id].
+  int folderId;
+
+  String folderName;
+
+  /// Relative to the library folder; empty for the library folder itself.
+  String path;
+
+  ListingCause cause;
+
+  /// When the listing that failed ended.
+  int? atMillis;
+
+  List<Object?> _toList() {
+    return <Object?>[folderId, folderName, path, cause, atMillis];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static UnlistedFolderMessage decode(Object result) {
+    result as List<Object?>;
+    return UnlistedFolderMessage(
+      folderId: result[0]! as int,
+      folderName: result[1]! as String,
+      path: result[2]! as String,
+      cause: result[3]! as ListingCause,
+      atMillis: result[4] as int?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! UnlistedFolderMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(folderId, other.folderId) &&
+        _deepEquals(folderName, other.folderName) &&
+        _deepEquals(path, other.path) &&
+        _deepEquals(cause, other.cause) &&
+        _deepEquals(atMillis, other.atMillis);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'UnlistedFolderMessage(folderId: $folderId, folderName: $folderName, path: $path, cause: $cause, atMillis: $atMillis)';
   }
 }
 
@@ -2473,86 +2572,92 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ProblemCause) {
       buffer.putUint8(152);
       writeValue(buffer, value.index);
-    } else if (value is RcloneImportMessage) {
+    } else if (value is ListingCause) {
       buffer.putUint8(153);
-      writeValue(buffer, value.encode());
-    } else if (value is OpenItemMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is RcloneImportMessage) {
       buffer.putUint8(154);
       writeValue(buffer, value.encode());
-    } else if (value is OriginalMessage) {
+    } else if (value is OpenItemMessage) {
       buffer.putUint8(155);
       writeValue(buffer, value.encode());
-    } else if (value is SaveMessage) {
+    } else if (value is OriginalMessage) {
       buffer.putUint8(156);
       writeValue(buffer, value.encode());
-    } else if (value is ScanMessage) {
+    } else if (value is SaveMessage) {
       buffer.putUint8(157);
       writeValue(buffer, value.encode());
-    } else if (value is FolderMessage) {
+    } else if (value is ScanMessage) {
       buffer.putUint8(158);
       writeValue(buffer, value.encode());
-    } else if (value is StatusMessage) {
+    } else if (value is FolderMessage) {
       buffer.putUint8(159);
       writeValue(buffer, value.encode());
-    } else if (value is WorkItemMessage) {
+    } else if (value is StatusMessage) {
       buffer.putUint8(160);
       writeValue(buffer, value.encode());
-    } else if (value is ActivityMessage) {
+    } else if (value is WorkItemMessage) {
       buffer.putUint8(161);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewEstimateMessage) {
+    } else if (value is ActivityMessage) {
       buffer.putUint8(162);
       writeValue(buffer, value.encode());
-    } else if (value is HealthCheckMessage) {
+    } else if (value is PreviewEstimateMessage) {
       buffer.putUint8(163);
       writeValue(buffer, value.encode());
-    } else if (value is RunMessage) {
+    } else if (value is HealthCheckMessage) {
       buffer.putUint8(164);
       writeValue(buffer, value.encode());
-    } else if (value is ReliabilityMessage) {
+    } else if (value is RunMessage) {
       buffer.putUint8(165);
       writeValue(buffer, value.encode());
-    } else if (value is StorageMessage) {
+    } else if (value is ReliabilityMessage) {
       buffer.putUint8(166);
       writeValue(buffer, value.encode());
-    } else if (value is ProblemMessage) {
+    } else if (value is StorageMessage) {
       buffer.putUint8(167);
       writeValue(buffer, value.encode());
-    } else if (value is DayMessage) {
+    } else if (value is ProblemMessage) {
       buffer.putUint8(168);
       writeValue(buffer, value.encode());
-    } else if (value is FolderEntryMessage) {
+    } else if (value is UnlistedFolderMessage) {
       buffer.putUint8(169);
       writeValue(buffer, value.encode());
-    } else if (value is ItemMessage) {
+    } else if (value is DayMessage) {
       buffer.putUint8(170);
       writeValue(buffer, value.encode());
-    } else if (value is ItemDetailsMessage) {
+    } else if (value is FolderEntryMessage) {
       buffer.putUint8(171);
       writeValue(buffer, value.encode());
-    } else if (value is ItemsChangeMessage) {
+    } else if (value is ItemMessage) {
       buffer.putUint8(172);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumMessage) {
+    } else if (value is ItemDetailsMessage) {
       buffer.putUint8(173);
       writeValue(buffer, value.encode());
-    } else if (value is CreateAlbumMessage) {
+    } else if (value is ItemsChangeMessage) {
       buffer.putUint8(174);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumItemsMessage) {
+    } else if (value is AlbumMessage) {
       buffer.putUint8(175);
       writeValue(buffer, value.encode());
-    } else if (value is ExportMessage) {
+    } else if (value is CreateAlbumMessage) {
       buffer.putUint8(176);
       writeValue(buffer, value.encode());
-    } else if (value is ImportMessage) {
+    } else if (value is AlbumItemsMessage) {
       buffer.putUint8(177);
       writeValue(buffer, value.encode());
-    } else if (value is PlaceMessage) {
+    } else if (value is ExportMessage) {
       buffer.putUint8(178);
       writeValue(buffer, value.encode());
-    } else if (value is SearchMessage) {
+    } else if (value is ImportMessage) {
       buffer.putUint8(179);
+      writeValue(buffer, value.encode());
+    } else if (value is PlaceMessage) {
+      buffer.putUint8(180);
+      writeValue(buffer, value.encode());
+    } else if (value is SearchMessage) {
+      buffer.putUint8(181);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -2635,58 +2740,63 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : ProblemCause.values[value];
       case 153:
-        return RcloneImportMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ListingCause.values[value];
       case 154:
-        return OpenItemMessage.decode(readValue(buffer)!);
+        return RcloneImportMessage.decode(readValue(buffer)!);
       case 155:
-        return OriginalMessage.decode(readValue(buffer)!);
+        return OpenItemMessage.decode(readValue(buffer)!);
       case 156:
-        return SaveMessage.decode(readValue(buffer)!);
+        return OriginalMessage.decode(readValue(buffer)!);
       case 157:
-        return ScanMessage.decode(readValue(buffer)!);
+        return SaveMessage.decode(readValue(buffer)!);
       case 158:
-        return FolderMessage.decode(readValue(buffer)!);
+        return ScanMessage.decode(readValue(buffer)!);
       case 159:
-        return StatusMessage.decode(readValue(buffer)!);
+        return FolderMessage.decode(readValue(buffer)!);
       case 160:
-        return WorkItemMessage.decode(readValue(buffer)!);
+        return StatusMessage.decode(readValue(buffer)!);
       case 161:
-        return ActivityMessage.decode(readValue(buffer)!);
+        return WorkItemMessage.decode(readValue(buffer)!);
       case 162:
-        return PreviewEstimateMessage.decode(readValue(buffer)!);
+        return ActivityMessage.decode(readValue(buffer)!);
       case 163:
-        return HealthCheckMessage.decode(readValue(buffer)!);
+        return PreviewEstimateMessage.decode(readValue(buffer)!);
       case 164:
-        return RunMessage.decode(readValue(buffer)!);
+        return HealthCheckMessage.decode(readValue(buffer)!);
       case 165:
-        return ReliabilityMessage.decode(readValue(buffer)!);
+        return RunMessage.decode(readValue(buffer)!);
       case 166:
-        return StorageMessage.decode(readValue(buffer)!);
+        return ReliabilityMessage.decode(readValue(buffer)!);
       case 167:
-        return ProblemMessage.decode(readValue(buffer)!);
+        return StorageMessage.decode(readValue(buffer)!);
       case 168:
-        return DayMessage.decode(readValue(buffer)!);
+        return ProblemMessage.decode(readValue(buffer)!);
       case 169:
-        return FolderEntryMessage.decode(readValue(buffer)!);
+        return UnlistedFolderMessage.decode(readValue(buffer)!);
       case 170:
-        return ItemMessage.decode(readValue(buffer)!);
+        return DayMessage.decode(readValue(buffer)!);
       case 171:
-        return ItemDetailsMessage.decode(readValue(buffer)!);
+        return FolderEntryMessage.decode(readValue(buffer)!);
       case 172:
-        return ItemsChangeMessage.decode(readValue(buffer)!);
+        return ItemMessage.decode(readValue(buffer)!);
       case 173:
-        return AlbumMessage.decode(readValue(buffer)!);
+        return ItemDetailsMessage.decode(readValue(buffer)!);
       case 174:
-        return CreateAlbumMessage.decode(readValue(buffer)!);
+        return ItemsChangeMessage.decode(readValue(buffer)!);
       case 175:
-        return AlbumItemsMessage.decode(readValue(buffer)!);
+        return AlbumMessage.decode(readValue(buffer)!);
       case 176:
-        return ExportMessage.decode(readValue(buffer)!);
+        return CreateAlbumMessage.decode(readValue(buffer)!);
       case 177:
-        return ImportMessage.decode(readValue(buffer)!);
+        return AlbumItemsMessage.decode(readValue(buffer)!);
       case 178:
-        return PlaceMessage.decode(readValue(buffer)!);
+        return ExportMessage.decode(readValue(buffer)!);
       case 179:
+        return ImportMessage.decode(readValue(buffer)!);
+      case 180:
+        return PlaceMessage.decode(readValue(buffer)!);
+      case 181:
         return SearchMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -2746,6 +2856,27 @@ class EngineHostApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as RemoveFolderOutcome;
+  }
+
+  /// Answers a folder's held sweep: [hide] hides the files its walk did not find (never
+  /// deleting them); otherwise they stay visible. Returns the number of files hidden.
+  Future<int> resolveHeldSweep(int folderId, bool hide) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.resolveHeldSweep$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[folderId, hide]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
   }
 
   /// The photo's original for zooming: downloaded once (counted, never limited), then cached.
@@ -3599,6 +3730,26 @@ class EngineHostApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<ProblemMessage>();
   }
 
+  /// Folders the latest listing of each library folder could not read; [indexNow] retries them.
+  Future<List<UnlistedFolderMessage>> unlistedFolders() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.unlistedFolders$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<UnlistedFolderMessage>();
+  }
+
   /// Tries the given files again now, with a full set of attempts.
   Future<void> retryProblems(List<String> ids) async {
     final pigeonVar_channelName =
@@ -3657,6 +3808,28 @@ class EngineHostApi {
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// A plain-text report to share when asking for help: app and device, settings,
+  /// counts by pipeline state, problem files by class, sizes, health checks and recent
+  /// runs. It names no file and no folder.
+  Future<String> diagnosticsReport() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.diagnosticsReport$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as String;
   }
 
   /// Health checks and recent background runs; changes outside the app, so ask on resume.

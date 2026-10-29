@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.diagnostics
+
+import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+
+/**
+ * A report the user shares when asking for help. It names no file and no folder, so it can
+ * leave the phone; callers adding a [section] keep to the same rule.
+ */
+class DiagnosticsReport(title: String, generatedAt: Instant) {
+    private val text = StringBuilder("$title\nGenerated ${time(generatedAt)}\n")
+
+    fun section(heading: String, lines: List<String>): DiagnosticsReport {
+        text.append('\n').append(heading).append('\n')
+        (lines.ifEmpty { listOf("none") }).forEach { text.append("  ").append(it).append('\n') }
+        return this
+    }
+
+    /** @param previewsSince the earliest capture time within the user's preview scope. */
+    fun catalog(db: CatalogDatabase, previewsSince: Long): DiagnosticsReport {
+        section(
+            "Library folders",
+            db.diagnosticsQueries.folders().executeAsList().mapIndexed { i, f ->
+                val walk =
+                    f.status?.let { status ->
+                        "latest walk $status" +
+                            (f.cause?.let { " ($it)" } ?: "") +
+                            (f.started_at?.let { ", started ${time(it)}" } ?: "") +
+                            (f.finished_at?.let { ", ended ${time(it)}" } ?: "")
+                    } ?: "never walked"
+                val complete = f.last_complete_at?.let { "last complete walk ${time(it)}" } ?: "no complete walk"
+                "Folder ${i + 1} (${f.kind}): ${f.present} files, ${f.missing} missing; $walk; $complete"
+            },
+        )
+        section(
+            "Folders that couldn't be listed",
+            db.diagnosticsQueries
+                .unlistedByError()
+                .executeAsList()
+                .map { "${it.error}: ${it.folders}" },
+        )
+        val metadata = db.assetMetadataQueries.progress().executeAsList()
+        val previews = db.previewQueries.progress(previewsSince).executeAsList()
+        section(
+            "Work left",
+            listOf(
+                "Details to read: ${metadata.sumOf { it.pending ?: 0 }}",
+                "Details unreadable: ${metadata.sumOf { it.unreadable ?: 0 }}",
+                "Thumbnails to make: ${previews.sumOf { it.pending_thumbnails }}",
+                "Previews to download (in scope): ${previews.sumOf { it.pending_masters }}",
+                "Tiles waiting for their preview: ${previews.sumOf { it.tiles_waiting }}",
+            ),
+        )
+        section(
+            "Problem files by class",
+            db.workQueries
+                .problems()
+                .executeAsList()
+                .groupBy {
+                    listOfNotNull(
+                        it.problem,
+                        it.stage,
+                        it.kind,
+                        it.error,
+                        extensionOf(it.name),
+                        if (it.ignored) "ignored" else null,
+                    ).joinToString(" · ")
+                }.entries
+                .sortedByDescending { it.value.size }
+                .map { (group, rows) -> "$group: ${rows.size} (${bytes(rows.sumOf { it.size })})" },
+        )
+        section(
+            "Downloads",
+            db.downloadUsageQueries
+                .recent()
+                .executeAsList()
+                .map { "${it.day}: ${bytes(it.bytes)}" },
+        )
+        return this
+    }
+
+    override fun toString() = text.toString()
+
+    companion object {
+        fun bytes(count: Long): String {
+            if (count < 1000) return "$count B"
+            val units = listOf("kB", "MB", "GB", "TB")
+            var value = count / 1000.0
+            var unit = 0
+            while (value >= 1000 && unit < units.lastIndex) {
+                value /= 1000
+                unit++
+            }
+            return String.format(Locale.ROOT, "%.1f %s", value, units[unit])
+        }
+
+        /** In UTC, so reports from any zone compare. */
+        fun time(millis: Long): String = time(Instant.ofEpochMilli(millis))
+
+        fun time(at: Instant): String = at.truncatedTo(ChronoUnit.MINUTES).toString()
+
+        /** Tells the format without telling the name. */
+        internal fun extensionOf(name: String): String {
+            val extension = name.substringAfterLast('.', missingDelimiterValue = "").lowercase(Locale.ROOT)
+            return if (extension.matches(EXTENSION)) ".$extension" else "no extension"
+        }
+
+        private val EXTENSION = Regex("[a-z0-9]{1,5}")
+    }
+}

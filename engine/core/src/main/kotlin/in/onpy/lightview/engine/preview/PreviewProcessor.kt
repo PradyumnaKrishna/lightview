@@ -2,10 +2,15 @@
 package `in`.onpy.lightview.engine.preview
 
 import `in`.onpy.lightview.engine.budget.DownloadBudget
+import `in`.onpy.lightview.engine.budget.Reservation
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.io.CRYPT_BLOCK_SIZE
+import `in`.onpy.lightview.engine.io.LocalStorage
+import `in`.onpy.lightview.engine.io.StorageFull
 import `in`.onpy.lightview.engine.io.counting
+import `in`.onpy.lightview.engine.io.readBlock
 import `in`.onpy.lightview.engine.io.readUpTo
+import `in`.onpy.lightview.engine.io.writing
 import `in`.onpy.lightview.engine.kept.KeptBlocksFile
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.kept.db.Master
@@ -13,6 +18,7 @@ import `in`.onpy.lightview.engine.metadata.RawTags
 import `in`.onpy.lightview.engine.metadata.StopReason
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
@@ -43,16 +49,26 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * - [deriveThumbnails] is local: from a kept master, else from the embedded preview in
  *   kept header blocks. It has no source, so it cannot download.
- * - [fetchMasters] and [fetchMastersFor] read originals within the daily budget.
+ * - [fetchMasters] and [fetchMastersFor] read originals within the daily budget: each
+ *   download first reserves its bytes (a photo's whole file, a video's capped range;
+ *   see [DownloadBudget]), and one that does not fit waits for tomorrow.
  * - [openMaster] is a user read: counted by the caller's metered source, never blocked.
  *
  * Masters are kept (file, then `kept.db` row) before the catalog's `preview_state`
  * records them, so a crash in between costs no download: the next pass finds the kept
  * master and only mirrors it. A source failure records nothing for its item.
  *
+ * Background work pauses while local storage is below its floor, or when a write
+ * finds it full ([LocalStorage]): the pass stops with [StopReason.LocalResource] and
+ * refunds the attempts in progress, so no item is charged for it.
+ *
  * One instance per engine: each original is claimed while it is fetched, so the
  * worker, on-screen requests and the viewer never download the same one twice at
  * once; the viewer waits for a fetch of its item already under way.
+ *
+ * A photo with a full-size embedded preview ([LargePreview]: most RAW files, camera
+ * JPEGs with an MPF preview) has its master made from that preview, reading only its
+ * byte range. Either way the master is kept, so a rebuild never downloads it again.
  *
  * @param activity reports each download, with its bytes as they arrive, for the
  *   app's Activity page.
@@ -79,11 +95,15 @@ class PreviewProcessor(
     private val parallelFetches: Int = 3,
     private val maxPrefetchBytes: Int = 16 shl 20,
     private val readDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val storage: LocalStorage = LocalStorage.Unchecked,
 ) {
     /** Content keys being fetched now; each latch opens once its fetch is recorded or abandoned. */
     private val inProgress = ConcurrentHashMap<String, CountDownLatch>()
 
-    /** Derives every pending thumbnail of library folder [sourceId] from kept data. */
+    /**
+     * Derives every pending thumbnail of library folder [sourceId] from kept data; stops
+     * early, with [ThumbnailReport.storageFull], while local storage is low.
+     */
     fun deriveThumbnails(sourceId: Long, shouldContinue: () -> Boolean = { true }): ThumbnailReport {
         WorkTargets.thumbnails(catalog, thumbVersion)
         var report = ThumbnailReport()
@@ -96,11 +116,16 @@ class PreviewProcessor(
             // Decode outside any transaction, then record the batch in one short one, so
             // status queries re-run once per batch and other writers never wait on a decode.
             val plans = mutableListOf<ThumbnailPlan>()
-            for (item in batch) {
-                if (!shouldContinue()) break
-                plans += planThumbnail(item.content_key, item.orientation)
+            try {
+                for (item in batch) {
+                    if (!shouldContinue()) break
+                    storage.check()?.let { return report.copy(finished = false, storageFull = it) }
+                    plans += planThumbnail(item.content_key, item.orientation)
+                }
+                record(plans)
+            } catch (e: Exception) {
+                return report.copy(finished = false, storageFull = LocalStorage.fullIn(e) ?: throw e)
             }
-            record(plans)
             plans.forEach { report = report.counting(it.from) }
             if (plans.size < batch.size) return report.copy(finished = false)
         }
@@ -160,6 +185,7 @@ class PreviewProcessor(
                 content.locator,
                 content.content_key,
                 content.orientation,
+                content.size,
             )
         return when (val outcome = fetchNow(item, sources(item.sourceId))) {
             is FetchOutcome.SourceFailed -> OpenedMaster.SourceFailed(outcome.error)
@@ -221,6 +247,7 @@ class PreviewProcessor(
         val locator: String,
         val contentKey: String,
         val orientation: Long?,
+        val size: Long,
     )
 
     private sealed interface FetchOutcome {
@@ -240,17 +267,24 @@ class PreviewProcessor(
     private sealed interface Step {
         class Done(val outcome: FetchOutcome) : Step
 
-        class Download(val item: MasterItem, val kind: MediaKind, val keptBlocks: TreeMap<Long, ByteArray>) : Step
+        /** A download to make, within [reservation] (null for the user's reads, and without a budget). */
+        class Download(
+            val item: MasterItem,
+            val kind: MediaKind,
+            val keptBlocks: TreeMap<Long, ByteArray>,
+            val reservation: Reservation?,
+        ) : Step
     }
 
     /** A finished download, not yet recorded. [bytesRead] counts bytes read from the source only. */
     private class Downloaded(val result: MasterResult, val bytesRead: Long)
 
-    /** An item downloading on [readDispatcher], holding its [claim]. */
+    /** An item downloading on [readDispatcher], holding its [claim] and its [reservation]. */
     private class InFlight(
         val item: MasterItem,
         val claim: CountDownLatch,
         val work: Activity.Work,
+        val reservation: Reservation?,
         val download: Deferred<Downloaded>,
     )
 
@@ -313,7 +347,14 @@ class PreviewProcessor(
                     val oldest = inFlight.first()
                     val outcome =
                         try {
-                            finish(oldest.item, oldest.download.await())
+                            val downloaded = oldest.download.await()
+                            oldest.reservation?.settle()
+                            if (oldest.reservation?.refused == true) {
+                                attempts.refund(WorkAttempts.Stage.Master, oldest.item.contentKey)
+                                FetchOutcome.Deferred
+                            } else {
+                                finish(oldest.item, downloaded)
+                            }
                         } finally {
                             release(oldest.item.contentKey, oldest.claim)
                         }
@@ -322,6 +363,13 @@ class PreviewProcessor(
                     account(oldest.item, outcome)
                 }
 
+                // The downloads in flight say nothing about their files.
+                fun refundInFlight() =
+                    inFlight.forEach {
+                        attempts.refund(WorkAttempts.Stage.Master, it.item.contentKey)
+                        it.work.finish(Activity.Outcome.Stopped)
+                    }
+
                 try {
                     for (item in batch) {
                         currentCoroutineContext().ensureActive()
@@ -329,6 +377,7 @@ class PreviewProcessor(
                             stop = StopReason.TimeUp
                             break
                         }
+                        storage.check()?.let { stop = StopReason.LocalResource(it) }
                         if (inFlight.size >= parallelFetches) settleOldest()
                         if (stop != null) break
                         val claim = claim(item.contentKey)
@@ -336,7 +385,13 @@ class PreviewProcessor(
                             skipped += item.assetId
                             continue
                         }
-                        when (val step = prepare(item, budget)) {
+                        var step = prepare(item, budget)
+                        // Out of budget beside the downloads in flight: they may settle below their reservations.
+                        while (step.isDeferred && inFlight.isNotEmpty()) {
+                            settleOldest()
+                            step = prepare(item, budget)
+                        }
+                        when (step) {
                             is Step.Done -> {
                                 release(item.contentKey, claim)
                                 account(item, step.outcome)
@@ -345,25 +400,44 @@ class PreviewProcessor(
 
                             is Step.Download -> {
                                 val source = sources(item.sourceId)
-                                attempts.begin(WorkAttempts.Stage.Master, item.contentKey, item.assetId)
+                                try {
+                                    attempts.begin(WorkAttempts.Stage.Master, item.contentKey, item.assetId)
+                                } catch (e: Exception) {
+                                    // A full catalog, say: nothing was read, so nothing is counted.
+                                    step.reservation?.settle()
+                                    release(item.contentKey, claim)
+                                    throw e
+                                }
                                 val work = activity.start(Activity.Stage.Preview, item.assetId, nameOf(item.locator))
                                 inFlight +=
-                                    InFlight(item, claim, work, async(readDispatcher) { download(step, source, work) })
+                                    InFlight(
+                                        item,
+                                        claim,
+                                        work,
+                                        step.reservation,
+                                        async(readDispatcher) { download(step, source, work) },
+                                    )
                             }
                         }
                     }
                     while (inFlight.isNotEmpty()) settleOldest()
                 } catch (e: CancellationException) {
-                    // Stopped part-way: the downloads in flight say nothing about their files.
-                    // Any other exception is a crash, and stays counted against the file.
-                    inFlight.forEach {
-                        attempts.refund(WorkAttempts.Stage.Master, it.item.contentKey)
-                        it.work.finish(Activity.Outcome.Stopped)
-                    }
+                    // Stopped part-way. Any other exception is a crash, and stays counted
+                    // against the file.
+                    refundInFlight()
                     throw e
+                } catch (e: Exception) {
+                    val full = LocalStorage.fullIn(e) ?: throw e
+                    // The item being recorded is still in flight, so it is refunded too.
+                    refundInFlight()
+                    stop = StopReason.LocalResource(full)
                 } finally {
-                    // The viewer must not wait on claims nobody will release.
-                    inFlight.forEach { release(it.item.contentKey, it.claim) }
+                    // The viewer must not wait on claims nobody will release; a settled
+                    // reservation also stops a download still reading at its next read.
+                    inFlight.forEach {
+                        it.reservation?.settle()
+                        release(it.item.contentKey, it.claim)
+                    }
                 }
             }
             stop?.let { return report.copy(stop = it) }
@@ -387,10 +461,17 @@ class PreviewProcessor(
         when (this) {
             is FetchOutcome.SourceFailed -> work.finish(Activity.Outcome.Failed, detail ?: error.name)
             FetchOutcome.Undecodable -> work.finish(Activity.Outcome.Failed, "This phone can't decode it")
+            FetchOutcome.Deferred -> work.finish(Activity.Outcome.Stopped, "Today's download limit is reached")
             else -> work.finish(Activity.Outcome.Done)
         }
 
-    /** Decides whether [item] needs a download; mirrors a master kept before the catalog knew. */
+    private val Step.isDeferred get() = this is Step.Done && outcome == FetchOutcome.Deferred
+
+    /**
+     * Decides whether [item] needs a download, and reserves its bytes in [budget];
+     * [FetchOutcome.Deferred] when they do not fit. Mirrors a master kept before the
+     * catalog knew.
+     */
     private fun prepare(item: MasterItem, budget: DownloadBudget?): Step {
         val existing = kept.keptQueries.masterFor(item.contentKey).executeAsOneOrNull()
         // A kept row whose file is gone (app data partly cleared) is fetched again.
@@ -405,7 +486,6 @@ class PreviewProcessor(
             }
             return Step.Done(FetchOutcome.AlreadyKept)
         }
-        if (budget != null && !budget.hasRoomForAnotherItem()) return Step.Done(FetchOutcome.Deferred)
         // Header blocks metadata processing kept are not downloaded again; for a video
         // they often hold the index its frame is found through.
         val keptBlocks =
@@ -413,25 +493,23 @@ class PreviewProcessor(
                 .blocksFor(item.contentKey)
                 .executeAsList()
                 .associateTo(TreeMap()) { it.block_index to it.data_ }
-        return Step.Download(item, MediaKind.fromDb(item.kind), keptBlocks)
+        val kind = MediaKind.fromDb(item.kind)
+        // A photo is read whole; a video as far as its frame needs, usually within the cap,
+        // and a read past it grows the reservation while today has room.
+        val unkept = (item.size - keptBlocks.values.sumOf { it.size.toLong() }).coerceAtLeast(0)
+        val expected = if (kind == MediaKind.Video) minOf(unkept, VIDEO_RESERVATION_BYTES) else unkept
+        val reservation =
+            if (budget == null) null else budget.reserve(expected) ?: return Step.Done(FetchOutcome.Deferred)
+        return Step.Download(item, kind, keptBlocks, reservation)
     }
 
     /** Reads the original and makes its master; touches no database, so downloads can run side by side. */
     private fun download(step: Step.Download, source: MediaSource, work: Activity.Work): Downloaded {
         val result =
             try {
-                source.open(step.item.locator).use { original ->
-                    work.mark("open")
-                    val file = KeptBlocksFile(step.keptBlocks, original.counting(work::read))
-                    // A photo is read whole; a video only as far as its frame needs.
-                    if (step.kind == MediaKind.Image) work.expect(file.size - step.keptBlocks.values.sumOf { it.size })
-                    if (step.kind == MediaKind.Image && file.size <= maxPrefetchBytes) {
-                        val whole = file.readWhole()
-                        work.mark("downloaded")
-                        codec.master(InMemoryFile(whole), step.kind)
-                    } else {
-                        codec.master(file, step.kind)
-                    }
+                when (step.kind) {
+                    MediaKind.Image -> photoMaster(step, source, work)
+                    MediaKind.Video -> streamedMaster(step, source, work)
                 }
             } catch (e: SourceException) {
                 MasterResult.SourceFailed(e.error, e.message)
@@ -439,6 +517,46 @@ class PreviewProcessor(
         work.mark("decoded")
         return Downloaded(result, work.bytesRead)
     }
+
+    /**
+     * A photo's master: from its embedded full-size preview when it has one, reading
+     * only that range; otherwise from the whole photo, read into memory in one range per
+     * gap between kept blocks, or streamed when larger than [maxPrefetchBytes]. Reads
+     * go through the step's reservation, which settles to what was read.
+     */
+    private fun photoMaster(step: Step.Download, source: MediaSource, work: Activity.Work): MasterResult {
+        source.open(step.item.locator, ReadPattern.Ranges).use { opened ->
+            work.mark("open")
+            val original = step.reservation?.meter(opened) ?: opened
+            val file = KeptBlocksFile(step.keptBlocks, original.counting(work::read))
+            LargePreview.read(SmallReadsInBlocks(file, step.keptBlocks))?.let { jpeg ->
+                work.mark("downloaded")
+                val master = codec.master(MasterInput.Preview(jpeg, step.item.orientation?.toInt()))
+                // A preview this device cannot decode still leaves the photo itself to try.
+                if (master !is MasterResult.Undecodable) return master
+            }
+            if (file.size <= maxPrefetchBytes) {
+                work.expect(work.bytesRead + file.size - step.keptBlocks.values.sumOf { it.size })
+                val whole = file.readWhole()
+                work.mark("downloaded")
+                return codec.master(MasterInput.Original(InMemoryFile(whole), MediaKind.Image))
+            }
+        }
+        return streamedMaster(step, source, work)
+    }
+
+    /** A master decoded while streaming the original: a video's frame, or a photo too large to hold. */
+    private fun streamedMaster(step: Step.Download, source: MediaSource, work: Activity.Work): MasterResult =
+        source.open(step.item.locator, ReadPattern.Sequential).use { opened ->
+            work.mark("open")
+            val original = step.reservation?.meter(opened) ?: opened
+            val file = KeptBlocksFile(step.keptBlocks, original.counting(work::read))
+            // A photo is read whole; a video only as far as its frame needs.
+            if (step.kind == MediaKind.Image) {
+                work.expect(work.bytesRead + file.size - step.keptBlocks.values.sumOf { it.size })
+            }
+            codec.master(MasterInput.Original(file, step.kind))
+        }
 
     /** Keeps and records a download's master; on the caller's coroutine. */
     private fun finish(item: MasterItem, downloaded: Downloaded): FetchOutcome =
@@ -562,7 +680,7 @@ class PreviewProcessor(
     /** Records [plans] in one transaction, then deletes the thumbnail files they superseded. */
     private fun record(plans: List<ThumbnailPlan>) {
         if (plans.isEmpty()) return
-        catalog.transaction {
+        catalog.writing {
             for (plan in plans) {
                 if (plan.mirrorMaster) catalog.previewQueries.setMaster(plan.contentKey, plan.master)
                 val rendered = plan.rendered
@@ -625,6 +743,11 @@ class PreviewProcessor(
         }
 
     private companion object {
+        /**
+         * What a video's poster frame is expected to read: the 543 MB fixture video's
+         * frame took under 1 MB, and a few times that covers an index at the far end.
+         */
+        const val VIDEO_RESERVATION_BYTES = 8L shl 20
         const val MASTER_KEPT = "kept"
         const val MASTER_UNDECODABLE = "undecodable"
         const val TIER_MASTER = "master"
@@ -637,8 +760,10 @@ data class ThumbnailReport(
     val fromMasters: Int = 0,
     val fromEmbedded: Int = 0,
     val waitingForMaster: Int = 0,
-    /** False when stopped by `shouldContinue` with thumbnails still pending. */
+    /** False when stopped by `shouldContinue` or [storageFull] with thumbnails still pending. */
     val finished: Boolean = true,
+    /** Set when local storage was low or full; see [LocalStorage]. */
+    val storageFull: StorageFull? = null,
 )
 
 /** Outcome of [PreviewProcessor.fetchMasters] and [PreviewProcessor.fetchMastersFor]. */
@@ -673,6 +798,27 @@ private fun SourceFile.readWhole(): ByteArray {
     val bytes = readUpTo(0, size.toInt())
     if (bytes.size.toLong() != size) throw SourceException(SourceError.Changed, "Original shorter than its listed size")
     return bytes
+}
+
+/**
+ * [file] with every read smaller than a block served from whole blocks, fetched once
+ * into [blocks] when missing. Locating a preview reads the file's structure in small
+ * pieces; this fetches each block once, in one request, and a [KeptBlocksFile] over the
+ * same [blocks] then serves them locally to the reads that follow. Larger reads (the
+ * preview itself) pass straight through, so the blocks held stay few.
+ */
+private class SmallReadsInBlocks(private val file: SourceFile, private val blocks: MutableMap<Long, ByteArray>) :
+    SourceFile by file {
+    override fun read(position: Long, dst: ByteBuffer): Int {
+        if (dst.remaining() >= CRYPT_BLOCK_SIZE) return file.read(position, dst)
+        if (position >= size) return -1
+        val index = position / CRYPT_BLOCK_SIZE
+        val block = blocks.getOrPut(index) { file.readBlock(index) }
+        val offset = (position - index * CRYPT_BLOCK_SIZE).toInt()
+        val n = minOf(dst.remaining(), block.size - offset)
+        dst.put(block, offset, n)
+        return n
+    }
 }
 
 /** An original already read into memory. */

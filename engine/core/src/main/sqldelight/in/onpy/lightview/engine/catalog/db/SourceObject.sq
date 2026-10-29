@@ -53,9 +53,22 @@ UPDATE source_object SET revision = ? WHERE id = ?;
 delete:
 DELETE FROM source_object WHERE id = ?;
 
+-- What a complete walk's sweep would hide: visible files it did not see.
+sweepCandidates:
+SELECT id, locator FROM source_object
+WHERE source_id = ? AND last_seen_scan < ? AND missing_since IS NULL
+ORDER BY id;
+
+-- Files the sweep guard measures a sweep against.
+presentCount:
+SELECT count(*) FROM source_object WHERE source_id = ? AND missing_since IS NULL;
+
 markMissing:
 UPDATE source_object SET missing_since = :now
 WHERE source_id = :sourceId AND last_seen_scan < :scan AND missing_since IS NULL;
+
+markMissingById:
+UPDATE source_object SET missing_since = :now WHERE id = :id AND missing_since IS NULL;
 
 withoutAsset:
 SELECT so.id, so.kind, so.modified_at

@@ -52,9 +52,13 @@ internal class StatusFeed(
                     .problemCount()
                     .asFlow()
                     .mapToOne(Dispatchers.IO),
-                ::Pair,
+                database.walkQueries
+                    .unlistedCount()
+                    .asFlow()
+                    .mapToOne(Dispatchers.IO),
+                ::Triple,
             ),
-        ) { status, previews, masterBytes, previewWork, (choicesGeneration, problems) ->
+        ) { status, previews, masterBytes, previewWork, (choicesGeneration, problems, unlisted) ->
             val bySource = previews.associateBy { it.source_id }
             status.copy(
                 folders =
@@ -70,6 +74,7 @@ internal class StatusFeed(
                 downloadingPreviews = previewWork.any { it.state == WorkInfo.State.RUNNING },
                 choicesGeneration = choicesGeneration,
                 problemFiles = problems,
+                unlistedFolders = unlisted,
             )
         }
 
@@ -114,6 +119,7 @@ internal class StatusFeed(
                 downloadingPreviews = false,
                 choicesGeneration = 0,
                 problemFiles = 0,
+                unlistedFolders = 0,
             )
         }
 
@@ -128,6 +134,7 @@ internal class StatusFeed(
             pendingThumbnails = 0,
             pendingMasters = 0,
             tilesWaitingForMaster = 0,
+            heldMissing = held_missing ?: 0,
             lastScan = scanSummary(),
         )
 

@@ -1,0 +1,8 @@
+-- Schema 10 → 11: the download budget becomes a reservation ledger. A background read
+-- reserves its bytes before it starts, so concurrent and long reads cannot together
+-- overshoot the daily limit; reservations a dead process left count as used.
+CREATE TABLE download_reservation (
+    id INTEGER PRIMARY KEY,
+    day TEXT NOT NULL,
+    bytes INTEGER NOT NULL
+);

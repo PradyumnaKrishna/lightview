@@ -3,7 +3,6 @@ package `in`.onpy.lightview.engine.metadata
 
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.budget.DownloadBudget
-import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.places.Places
 import `in`.onpy.lightview.engine.preview.EmbeddedPreview
 import `in`.onpy.lightview.engine.scan.Scanner
@@ -217,7 +216,7 @@ class GroundTruthTest {
                     testKept(),
                     catalog.userData(),
                     zoneAt,
-                ).process(id, MeteredMediaSource(folder, budget), budget)
+                ).process(id, folder, budget)
             }
             val totalBytes = fixtures.resolve("public").walkFiles() + fixtures.resolve("generated").walkFiles()
             val perFile = budget.usedToday() / files

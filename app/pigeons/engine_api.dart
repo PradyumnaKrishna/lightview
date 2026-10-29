@@ -239,6 +239,7 @@ class FolderMessage {
     required this.pendingMasters,
     required this.tilesWaitingForPreview,
     required this.needsRepick,
+    required this.heldMissing,
     required this.lastScan,
   });
 
@@ -264,6 +265,10 @@ class FolderMessage {
 
   /// Access was revoked; picking the folder again restores it.
   bool needsRepick;
+
+  /// Files the last complete walk did not find, more than are hidden without asking:
+  /// they stay visible until [EngineHostApi.resolveHeldSweep]. 0 when nothing is held.
+  int heldMissing;
   ScanMessage? lastScan;
 }
 
@@ -287,6 +292,7 @@ class StatusMessage {
     required this.appLock,
     required this.choicesGeneration,
     required this.problemFiles,
+    required this.unlistedFolders,
   });
 
   List<FolderMessage> folders;
@@ -327,6 +333,9 @@ class StatusMessage {
 
   /// Files that need attention (see [ProblemMessage]), ignored ones left out.
   int problemFiles;
+
+  /// Folders the latest listing could not read (see [UnlistedFolderMessage]).
+  int unlistedFolders;
 }
 
 /// The kind of work one [WorkItemMessage] is.
@@ -625,6 +634,44 @@ class ProblemMessage {
   bool hidden;
 }
 
+/// What listing a folder hit.
+enum ListingCause {
+  /// The folder is gone since its parent was listed.
+  notFound,
+
+  /// The cloud refused access to it.
+  noAccess,
+
+  /// The cloud could not be reached, or asked to slow down.
+  unreachable,
+
+  /// Any other error, including a listing cut short.
+  other,
+}
+
+/// A folder inside a library folder that the latest listing could not read: deletions
+/// in it go unnoticed, and new files in it unfound, until a listing reads it.
+class UnlistedFolderMessage {
+  UnlistedFolderMessage({
+    required this.folderId,
+    required this.folderName,
+    required this.path,
+    required this.cause,
+    required this.atMillis,
+  });
+
+  /// The library folder, as in [FolderMessage.id].
+  int folderId;
+  String folderName;
+
+  /// Relative to the library folder; empty for the library folder itself.
+  String path;
+  ListingCause cause;
+
+  /// When the listing that failed ended.
+  int? atMillis;
+}
+
 /// A day that contains media: its wall-clock capture date and how many items it holds.
 class DayMessage {
   DayMessage({required this.epochDay, required this.count});
@@ -872,6 +919,11 @@ abstract class EngineHostApi {
   @async
   RemoveFolderOutcome removeFolder(int folderId);
 
+  /// Answers a folder's held sweep: [hide] hides the files its walk did not find (never
+  /// deleting them); otherwise they stay visible. Returns the number of files hidden.
+  @async
+  int resolveHeldSweep(int folderId, bool hide);
+
   /// The photo's original for zooming: downloaded once (counted, never limited), then cached.
   @async
   OriginalMessage viewOriginal(String id);
@@ -1040,6 +1092,10 @@ abstract class EngineHostApi {
   @async
   List<ProblemMessage> problems();
 
+  /// Folders the latest listing of each library folder could not read; [indexNow] retries them.
+  @async
+  List<UnlistedFolderMessage> unlistedFolders();
+
   /// Tries the given files again now, with a full set of attempts.
   @async
   void retryProblems(List<String> ids);
@@ -1055,6 +1111,12 @@ abstract class EngineHostApi {
   /// Counts the files as needing attention again.
   @async
   void unignoreProblems(List<String> ids);
+
+  /// A plain-text report to share when asking for help: app and device, settings,
+  /// counts by pipeline state, problem files by class, sizes, health checks and recent
+  /// runs. It names no file and no folder.
+  @async
+  String diagnosticsReport();
 
   /// Health checks and recent background runs; changes outside the app, so ask on resume.
   @async

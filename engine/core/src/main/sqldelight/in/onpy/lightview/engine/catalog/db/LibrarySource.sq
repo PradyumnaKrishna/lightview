@@ -25,14 +25,15 @@ SELECT last_insert_rowid();
 all:
 SELECT * FROM library_source ORDER BY id;
 
--- One row per folder for the status screen: present and missing file counts plus
--- the latest scan. Re-emits whenever sources, files or scan runs change.
+-- One row per folder for the status screen: present and missing file counts, the
+-- sweep held for the user (at most one per source), plus the latest scan. Re-emits whenever sources, files or scan runs change.
 folderStatus:
 SELECT
     s.id,
     s.display_name,
     (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NULL) AS present,
     (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NOT NULL) AS missing_now,
+    (SELECT h.held_missing FROM scan_run h WHERE h.source_id = s.id AND h.held_missing IS NOT NULL ORDER BY h.id DESC LIMIT 1) AS held_missing,
     r.status,
     r.started_at,
     r.finished_at,

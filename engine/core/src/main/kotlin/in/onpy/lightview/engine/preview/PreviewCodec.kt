@@ -29,6 +29,13 @@ object Previews {
 
 class EncodedImage(val bytes: ByteArray, val width: Int, val height: Int)
 
+sealed interface MasterInput {
+    class Original(val file: SourceFile, val kind: MediaKind) : MasterInput
+
+    /** Stored unrotated and without EXIF of its own, so [orientation] is applied. */
+    class Preview(val jpeg: ByteArray, val orientation: Int?) : MasterInput
+}
+
 sealed interface MasterResult {
     class Encoded(val image: EncodedImage) : MasterResult
 
@@ -56,8 +63,7 @@ sealed interface ThumbnailResult {
  * source failure seen while decoding win over whatever the decoder then reports.
  */
 interface PreviewCodec {
-    /** Decodes [file] (a photo, or a video's poster frame) to a master per [Previews]. */
-    fun master(file: SourceFile, kind: MediaKind): MasterResult
+    fun master(input: MasterInput): MasterResult
 
     /** Renders a grid thumbnail per [Previews], with its ThumbHash. */
     fun thumbnail(input: ThumbnailInput): ThumbnailResult

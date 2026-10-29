@@ -110,12 +110,14 @@ class LibraryPage extends StatelessWidget {
                   subtitle: _foldersLine(status),
                   onTap: () => _push(context, CloudFoldersPage(api: api, statusStream: statusStream)),
                 ),
-                if (status.problemFiles > 0)
+                if (status.problemFiles + status.unlistedFolders > 0)
                   SectionCard(
                     icon: Icons.report_outlined,
-                    title: 'Files needing attention',
-                    subtitle: 'Failed, set aside, or can’t be shown on this phone',
-                    trailing: Badge.count(count: status.problemFiles),
+                    title: 'Needing attention',
+                    subtitle: status.unlistedFolders > 0
+                        ? 'Folders that couldn’t be listed, and files that failed'
+                        : 'Files that failed, were set aside, or can’t be shown on this phone',
+                    trailing: Badge.count(count: status.problemFiles + status.unlistedFolders),
                     onTap: () => _push(context, ProblemFilesPage(api: api, statusStream: statusStream)),
                   ),
                 SectionCard(
@@ -182,6 +184,7 @@ class CloudFoldersPage extends StatelessWidget {
                   folder: folder,
                   onRemove: () => LibraryPage._confirmRemove(context, api, folder),
                   onRepick: () => addFolder(context, api),
+                  onResolveHeld: (hide) => api.resolveHeldSweep(folder.id, hide),
                 ),
             ],
           ),
@@ -205,7 +208,8 @@ class _ActivityButton extends StatelessWidget {
     final working = status.indexing || status.downloadingPreviews;
     final icon = switch (status) {
       StatusMessage(downloadsPaused: true) => const Icon(Icons.pause_circle_outline),
-      StatusMessage(problemFiles: > 0) => Icon(Icons.cloud_sync_outlined, color: colors.error),
+      StatusMessage(problemFiles: > 0) ||
+      StatusMessage(unlistedFolders: > 0) => Icon(Icons.cloud_sync_outlined, color: colors.error),
       _ => const Icon(Icons.cloud_sync_outlined),
     };
     return IconButton(
@@ -257,13 +261,21 @@ class _EmptyLibrary extends StatelessWidget {
 }
 
 class _FolderCard extends StatelessWidget {
-  const _FolderCard({required this.folder, required this.onRemove, required this.onRepick});
+  const _FolderCard({
+    required this.folder,
+    required this.onRemove,
+    required this.onRepick,
+    required this.onResolveHeld,
+  });
 
   final FolderMessage folder;
   final VoidCallback onRemove;
 
   /// Opens the picker so the user can choose this folder again and restore access.
   final VoidCallback onRepick;
+
+  /// Answers the folder's held sweep: true hides the files the walk did not find.
+  final void Function(bool hide) onResolveHeld;
 
   @override
   Widget build(BuildContext context) {
@@ -290,6 +302,18 @@ class _FolderCard extends StatelessWidget {
                 children: [
                   const Expanded(child: Text('Light View can no longer read this folder.')),
                   TextButton(onPressed: onRepick, child: const Text('Grant access again')),
+                ],
+              ),
+            ),
+          // Held because a short listing reported as complete looks just like this.
+          if (folder.heldMissing > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Row(
+                children: [
+                  Expanded(child: Text('The last check did not find ${folder.heldMissing} files. Hide them?')),
+                  TextButton(onPressed: () => onResolveHeld(false), child: const Text('Keep files')),
+                  TextButton(onPressed: () => onResolveHeld(true), child: const Text('Approve')),
                 ],
               ),
             ),

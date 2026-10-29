@@ -10,6 +10,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import `in`.onpy.lightview.engine.android.preview.AndroidPreviewCodec
 import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.work.Activity
@@ -197,7 +198,7 @@ class Originals internal constructor(
     private fun copyOriginal(file: OriginalFile, out: OutputStream, length: Long?) {
         val work = activity.start(Activity.Stage.Opening, file.assetId, file.name)
         try {
-            file.source.open(file.locator).use { original ->
+            file.source.open(file.locator, ReadPattern.Sequential).use { original ->
                 val total = length ?: original.size
                 work.expect(total)
                 val buffer = ByteBuffer.allocate(COPY_BUFFER)

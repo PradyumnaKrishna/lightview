@@ -18,6 +18,7 @@ StatusMessage _status(int pendingMetadata, {int choices = 0}) => StatusMessage(
       pendingMasters: 0,
       tilesWaitingForPreview: 0,
       needsRepick: false,
+      heldMissing: 0,
     ),
   ],
   indexing: true,
@@ -35,6 +36,7 @@ StatusMessage _status(int pendingMetadata, {int choices = 0}) => StatusMessage(
   appLock: false,
   choicesGeneration: choices,
   problemFiles: 0,
+  unlistedFolders: 0,
 );
 
 void main() {

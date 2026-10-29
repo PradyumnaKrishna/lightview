@@ -35,6 +35,9 @@ class _ProblemApi extends EngineHostApi {
   Future<List<ProblemMessage>> problems() async => list;
 
   @override
+  Future<List<UnlistedFolderMessage>> unlistedFolders() async => [];
+
+  @override
   Future<void> retryProblems(List<String> ids) async => retried.add(ids);
 }
 
