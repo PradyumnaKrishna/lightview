@@ -21,7 +21,26 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    // The rclone bridge's native library, built by buildRcbridge below.
+    sourceSets["main"].jniLibs.srcDir(
+        layout.buildDirectory
+            .dir("rcbridge/jni")
+            .get()
+            .asFile,
+    )
 }
+
+// The read-only rclone bridge (engine/rcbridge, Go) built with gomobile; reruns only
+// when its Go sources change. Needs Go, gomobile and the NDK; see tools/rcbridge/build.sh.
+val buildRcbridge by tasks.registering(Exec::class) {
+    val bridge = rootProject.file("engine/rcbridge")
+    inputs.files(fileTree(bridge) { include("*.go", "go.mod", "go.sum") })
+    inputs.file(rootProject.file("tools/rcbridge/build.sh"))
+    outputs.dir(layout.buildDirectory.dir("rcbridge"))
+    commandLine(rootProject.file("tools/rcbridge/build.sh").absolutePath)
+}
+tasks.named("preBuild") { dependsOn(buildRcbridge) }
 
 kotlin {
     jvmToolchain(17)
@@ -34,6 +53,8 @@ dependencies {
     implementation(libs.sqldelight.coroutines)
     api(libs.work.runtime)
     implementation(libs.datastore.preferences)
+    // Java bindings of the rclone bridge; the native part comes through jniLibs above.
+    implementation(files(layout.buildDirectory.file("rcbridge/rcbridge.jar")).builtBy(buildRcbridge))
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)

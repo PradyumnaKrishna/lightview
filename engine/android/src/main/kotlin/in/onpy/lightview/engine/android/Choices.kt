@@ -16,7 +16,6 @@ import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.UserStateFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.time.Clock
 import java.time.ZoneId
@@ -136,18 +135,11 @@ class Choices internal constructor(
             val text =
                 try {
                     resolver.openInputStream(file)?.use { input ->
-                        // InputStream.readNBytes needs API 33.
-                        val bytes = ByteArrayOutputStream()
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = input.read(buffer)
-                            if (n < 0) break
-                            bytes.write(buffer, 0, n)
-                            if (bytes.size() > MAX_IMPORT_BYTES) {
-                                return@withContext ImportResult.Invalid("The file is too large to be an export")
-                            }
+                        val bytes = input.readBytesUpTo(MAX_IMPORT_BYTES + 1)
+                        if (bytes.size > MAX_IMPORT_BYTES) {
+                            return@withContext ImportResult.Invalid("The file is too large to be an export")
                         }
-                        bytes.toString(Charsets.UTF_8.name())
+                        bytes.decodeToString()
                     } ?: return@withContext ImportResult.Unreadable("The file could not be opened")
                 } catch (e: IOException) {
                     return@withContext ImportResult.Unreadable(e.message ?: "The file could not be read")

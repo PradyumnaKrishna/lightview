@@ -13,7 +13,6 @@ import android.os.CancellationSignal
 import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
-import `in`.onpy.lightview.engine.android.AddFolderResult
 import `in`.onpy.lightview.engine.android.EngineHost
 import `in`.onpy.lightview.engine.android.RemoveFolderResult
 import `in`.onpy.lightview.engine.android.SetBudgetResult
@@ -55,6 +54,14 @@ class MainActivity : FlutterFragmentActivity() {
         }
 
     private var pendingImport: CompletableDeferred<Uri?>? = null
+    private var pendingConfig: CompletableDeferred<Uri?>? = null
+
+    /** Picks an rclone.conf; read once, with no lasting grant. */
+    private val pickConfig =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            pendingConfig?.complete(uri)
+            pendingConfig = null
+        }
 
     /** Picks an export file to import; read once, with no lasting grant. */
     private val pickImport =
@@ -109,11 +116,7 @@ class MainActivity : FlutterFragmentActivity() {
                     pickFolder.launch(null)
                 }
             val treeUri = pick.await() ?: return AddFolderOutcome.CANCELLED
-            return when (engine().addFolder(treeUri)) {
-                is AddFolderResult.Added -> AddFolderOutcome.ADDED
-                is AddFolderResult.AlreadyAdded -> AddFolderOutcome.ALREADY_ADDED
-                AddFolderResult.GrantRejected -> AddFolderOutcome.PERMISSION_REJECTED
-            }
+            return engine().addFolder(treeUri).toOutcome()
         }
 
         override suspend fun removeFolder(folderId: Long) =
@@ -207,6 +210,22 @@ class MainActivity : FlutterFragmentActivity() {
         override suspend fun setAppLock(enabled: Boolean) = engine().setAppLock(enabled)
 
         override suspend fun exportChoices() = engine().choices.export().toMessage()
+
+        override suspend fun importRcloneConfig(): RcloneImportMessage {
+            val pick =
+                pendingConfig ?: CompletableDeferred<Uri?>().also {
+                    pendingConfig = it
+                    // rclone.conf has no registered type; the import checks what it reads.
+                    pickConfig.launch(arrayOf("*/*"))
+                }
+            val file = pick.await() ?: return RcloneImportMessage(RcloneImportOutcome.CANCELLED, emptyList(), null)
+            return engine().importRcloneConfig(file).toMessage()
+        }
+
+        override suspend fun rcloneRemotes() = engine().rcloneRemotes()
+
+        override suspend fun addRcloneFolder(remote: String, path: String) =
+            engine().addRcloneFolder(remote, path).toOutcome()
 
         override suspend fun importChoices(): ImportMessage {
             val pick =

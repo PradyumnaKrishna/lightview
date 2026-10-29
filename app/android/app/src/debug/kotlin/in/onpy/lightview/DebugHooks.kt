@@ -6,6 +6,7 @@ import android.net.Uri
 import `in`.onpy.lightview.engine.android.AddFolderResult
 import `in`.onpy.lightview.engine.android.ImportResult
 import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.android.RcloneImportResult
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +23,8 @@ import java.io.File
  *   in the cloud would; paths are relative to `files/fixtures`.
  * - `importFile {path}` imports an export file from `files/`, as the file picker would
  *   hand it over, and answers `matched,waiting`.
+ * - `importRcloneConfig {path}` imports an rclone.conf from `files/`, as the file picker
+ *   would hand it over, and answers its usable remotes, comma-separated.
  */
 internal object DebugHooks {
     fun register(
@@ -34,10 +37,13 @@ internal object DebugHooks {
             when (call.method) {
                 "addFixtureFolder" -> {
                     scope.launch {
-                        when (engine().addFolder(FixtureDocumentsProvider.treeUri)) {
+                        when (val added = engine().addFolder(FixtureDocumentsProvider.treeUri)) {
                             is AddFolderResult.Added -> result.success("added")
+
                             is AddFolderResult.AlreadyAdded -> result.success("alreadyAdded")
-                            AddFolderResult.GrantRejected -> result.error("grant", "Fixture folder rejected", null)
+
+                            // Only rclone folders can be unusable or unreadable when added.
+                            else -> result.error("add", added.toString(), null)
                         }
                     }
                 }
@@ -63,6 +69,16 @@ internal object DebugHooks {
                             else -> {
                                 result.error("import", imported.toString(), null)
                             }
+                        }
+                    }
+                }
+
+                "importRcloneConfig" -> {
+                    val file = File(context.filesDir, call.argument<String>("path")!!)
+                    scope.launch {
+                        when (val imported = engine().importRcloneConfig(Uri.fromFile(file))) {
+                            is RcloneImportResult.Imported -> result.success(imported.remotes.joinToString(","))
+                            else -> result.error("rclone", imported.toString(), null)
                         }
                     }
                 }

@@ -206,10 +206,29 @@ enum class AddFolderOutcome(val raw: Int) {
   ALREADY_ADDED(1),
   CANCELLED(2),
   /** The picker returned no persistable read grant. */
-  PERMISSION_REJECTED(3);
+  PERMISSION_REJECTED(3),
+  /** The rclone remote is not a usable remote of the imported config, or none is imported. */
+  REMOTE_UNUSABLE(4),
+  /** The rclone folder could not be listed: it does not exist, or the remote is unreachable. */
+  FOLDER_UNREADABLE(5);
 
   companion object {
     fun ofRaw(raw: Int): AddFolderOutcome? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+enum class RcloneImportOutcome(val raw: Int) {
+  /** Kept, encrypted; [RcloneImportMessage.remotes] are the usable crypt remotes. */
+  IMPORTED(0),
+  CANCELLED(1),
+  /** Not usable; [RcloneImportMessage.reason] says why and what to do. */
+  INVALID(2),
+  UNREADABLE(3);
+
+  companion object {
+    fun ofRaw(raw: Int): RcloneImportOutcome? {
       return values().firstOrNull { it.raw == raw }
     }
   }
@@ -350,6 +369,51 @@ enum class MediaFilter(val raw: Int) {
     fun ofRaw(raw: Int): MediaFilter? {
       return values().firstOrNull { it.raw == raw }
     }
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class RcloneImportMessage (
+  val outcome: RcloneImportOutcome,
+  val remotes: List<String>,
+  val reason: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): RcloneImportMessage {
+      val outcome = pigeonVar_list[0] as RcloneImportOutcome
+      val remotes = pigeonVar_list[1] as List<String>
+      val reason = pigeonVar_list[2] as String?
+      return RcloneImportMessage(outcome, remotes, reason)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      outcome,
+      remotes,
+      reason,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as RcloneImportMessage
+    return EngineApiPigeonUtils.deepEquals(this.outcome, other.outcome) && EngineApiPigeonUtils.deepEquals(this.remotes, other.remotes) && EngineApiPigeonUtils.deepEquals(this.reason, other.reason)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.outcome)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.remotes)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.reason)
+    return result
+  }
+  override fun toString(): String {
+    return "RcloneImportMessage(outcome=$outcome, remotes=$remotes, reason=$reason)"
   }
 }
 
@@ -1433,130 +1497,140 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
       }
       130.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          RemoveFolderOutcome.ofRaw(it.toInt())
+          RcloneImportOutcome.ofRaw(it.toInt())
         }
       }
       131.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          SetBudgetOutcome.ofRaw(it.toInt())
+          RemoveFolderOutcome.ofRaw(it.toInt())
         }
       }
       132.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          ScanState.ofRaw(it.toInt())
+          SetBudgetOutcome.ofRaw(it.toInt())
         }
       }
       133.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          OpenOutcome.ofRaw(it.toInt())
+          ScanState.ofRaw(it.toInt())
         }
       }
       134.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          MarkKind.ofRaw(it.toInt())
+          OpenOutcome.ofRaw(it.toInt())
         }
       }
       135.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          AlbumOutcome.ofRaw(it.toInt())
+          MarkKind.ofRaw(it.toInt())
         }
       }
       136.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          AuthOutcome.ofRaw(it.toInt())
+          AlbumOutcome.ofRaw(it.toInt())
         }
       }
       137.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          ExportOutcome.ofRaw(it.toInt())
+          AuthOutcome.ofRaw(it.toInt())
         }
       }
       138.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          ImportOutcome.ofRaw(it.toInt())
+          ExportOutcome.ofRaw(it.toInt())
         }
       }
       139.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          MediaFilter.ofRaw(it.toInt())
+          ImportOutcome.ofRaw(it.toInt())
         }
       }
       140.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          OpenItemMessage.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          MediaFilter.ofRaw(it.toInt())
         }
       }
       141.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ScanMessage.fromList(it)
+          RcloneImportMessage.fromList(it)
         }
       }
       142.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          FolderMessage.fromList(it)
+          OpenItemMessage.fromList(it)
         }
       }
       143.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          StatusMessage.fromList(it)
+          ScanMessage.fromList(it)
         }
       }
       144.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MonthMessage.fromList(it)
+          FolderMessage.fromList(it)
         }
       }
       145.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          FolderEntryMessage.fromList(it)
+          StatusMessage.fromList(it)
         }
       }
       146.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ItemMessage.fromList(it)
+          MonthMessage.fromList(it)
         }
       }
       147.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ItemDetailsMessage.fromList(it)
+          FolderEntryMessage.fromList(it)
         }
       }
       148.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ItemsChangeMessage.fromList(it)
+          ItemMessage.fromList(it)
         }
       }
       149.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          AlbumMessage.fromList(it)
+          ItemDetailsMessage.fromList(it)
         }
       }
       150.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          CreateAlbumMessage.fromList(it)
+          ItemsChangeMessage.fromList(it)
         }
       }
       151.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          AlbumItemsMessage.fromList(it)
+          AlbumMessage.fromList(it)
         }
       }
       152.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ExportMessage.fromList(it)
+          CreateAlbumMessage.fromList(it)
         }
       }
       153.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ImportMessage.fromList(it)
+          AlbumItemsMessage.fromList(it)
         }
       }
       154.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlaceMessage.fromList(it)
+          ExportMessage.fromList(it)
         }
       }
       155.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          ImportMessage.fromList(it)
+        }
+      }
+      156.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlaceMessage.fromList(it)
+        }
+      }
+      157.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           SearchMessage.fromList(it)
         }
@@ -1570,108 +1644,116 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is RemoveFolderOutcome -> {
+      is RcloneImportOutcome -> {
         stream.write(130)
         writeValue(stream, value.raw.toLong())
       }
-      is SetBudgetOutcome -> {
+      is RemoveFolderOutcome -> {
         stream.write(131)
         writeValue(stream, value.raw.toLong())
       }
-      is ScanState -> {
+      is SetBudgetOutcome -> {
         stream.write(132)
         writeValue(stream, value.raw.toLong())
       }
-      is OpenOutcome -> {
+      is ScanState -> {
         stream.write(133)
         writeValue(stream, value.raw.toLong())
       }
-      is MarkKind -> {
+      is OpenOutcome -> {
         stream.write(134)
         writeValue(stream, value.raw.toLong())
       }
-      is AlbumOutcome -> {
+      is MarkKind -> {
         stream.write(135)
         writeValue(stream, value.raw.toLong())
       }
-      is AuthOutcome -> {
+      is AlbumOutcome -> {
         stream.write(136)
         writeValue(stream, value.raw.toLong())
       }
-      is ExportOutcome -> {
+      is AuthOutcome -> {
         stream.write(137)
         writeValue(stream, value.raw.toLong())
       }
-      is ImportOutcome -> {
+      is ExportOutcome -> {
         stream.write(138)
         writeValue(stream, value.raw.toLong())
       }
-      is MediaFilter -> {
+      is ImportOutcome -> {
         stream.write(139)
         writeValue(stream, value.raw.toLong())
       }
-      is OpenItemMessage -> {
+      is MediaFilter -> {
         stream.write(140)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is ScanMessage -> {
+      is RcloneImportMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is FolderMessage -> {
+      is OpenItemMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is StatusMessage -> {
+      is ScanMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is MonthMessage -> {
+      is FolderMessage -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is FolderEntryMessage -> {
+      is StatusMessage -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is ItemMessage -> {
+      is MonthMessage -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is ItemDetailsMessage -> {
+      is FolderEntryMessage -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is ItemsChangeMessage -> {
+      is ItemMessage -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is AlbumMessage -> {
+      is ItemDetailsMessage -> {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is CreateAlbumMessage -> {
+      is ItemsChangeMessage -> {
         stream.write(150)
         writeValue(stream, value.toList())
       }
-      is AlbumItemsMessage -> {
+      is AlbumMessage -> {
         stream.write(151)
         writeValue(stream, value.toList())
       }
-      is ExportMessage -> {
+      is CreateAlbumMessage -> {
         stream.write(152)
         writeValue(stream, value.toList())
       }
-      is ImportMessage -> {
+      is AlbumItemsMessage -> {
         stream.write(153)
         writeValue(stream, value.toList())
       }
-      is PlaceMessage -> {
+      is ExportMessage -> {
         stream.write(154)
         writeValue(stream, value.toList())
       }
-      is SearchMessage -> {
+      is ImportMessage -> {
         stream.write(155)
+        writeValue(stream, value.toList())
+      }
+      is PlaceMessage -> {
+        stream.write(156)
+        writeValue(stream, value.toList())
+      }
+      is SearchMessage -> {
+        stream.write(157)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1734,6 +1816,12 @@ interface EngineHostApi {
   suspend fun exportChoices(): ExportMessage
   /** Opens the system file picker and merges the chosen export into what is already chosen. */
   suspend fun importChoices(): ImportMessage
+  /** Opens the system file picker for an rclone.conf, and keeps it (encrypted) if usable. */
+  suspend fun importRcloneConfig(): RcloneImportMessage
+  /** The usable crypt remotes of the imported rclone config; empty when there is none. */
+  suspend fun rcloneRemotes(): List<String>
+  /** Adds [path] inside [remote] as a library folder read through the built-in rclone. */
+  suspend fun addRcloneFolder(remote: String, path: String): AddFolderOutcome
 
   companion object {
     /** The codec used by EngineHostApi. */
@@ -2338,6 +2426,60 @@ interface EngineHostApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.importChoices())
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.importRcloneConfig$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.importRcloneConfig())
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.rcloneRemotes$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.rcloneRemotes())
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.addRcloneFolder$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val remoteArg = args[0] as String
+            val pathArg = args[1] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.addRcloneFolder(remoteArg, pathArg))
               } catch (exception: Throwable) {
                 EngineApiPigeonUtils.wrapError(exception)
               }

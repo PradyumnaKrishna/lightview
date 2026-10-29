@@ -20,3 +20,8 @@ updates:
     ignore:
       # Must match what Flutter's integration_test plugin puts on the app's classpath.
       - dependency-name: "androidx.test*"
+  # rclone and gomobile for the rclone bridge.
+  - package-ecosystem: gomod
+    directory: /engine/rcbridge
+    schedule:
+      interval: weekly

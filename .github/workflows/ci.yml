@@ -23,9 +23,19 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      # The engine's rclone bridge (engine/rcbridge) is Go, bound for Android with gomobile.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: engine/rcbridge/go.mod
+          cache-dependency-path: engine/rcbridge/go.sum
+      - name: Install gomobile
+        run: go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261011034528-197770444867 golang.org/x/mobile/cmd/gobind@v0.0.0-20261011034528-197770444867
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
       - name: Format, test, lint, build
         run: ./gradlew spotlessCheck :engine:core:check :engine:android:lintDebug :engine:android:assembleDebug
+      - name: rclone bridge (vet; its mock-cloud test skips without the mock cloud)
+        working-directory: engine/rcbridge
+        run: go vet ./... && go test ./...
       - name: Shell scripts
         run: shellcheck -x tools/*/*.sh
       - name: Workflows
@@ -67,6 +77,13 @@ jobs:
           channel: stable
           flutter-version: 3.47.8
           cache: true
+      # The engine's rclone bridge (engine/rcbridge) is Go, bound for Android with gomobile.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: engine/rcbridge/go.mod
+          cache-dependency-path: engine/rcbridge/go.sum
+      - name: Install gomobile
+        run: go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261011034528-197770444867 golang.org/x/mobile/cmd/gobind@v0.0.0-20261011034528-197770444867
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
       - run: flutter pub get
       - name: Generated platform bindings are up to date
@@ -90,6 +107,13 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      # The engine's rclone bridge (engine/rcbridge) is Go, bound for Android with gomobile.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: engine/rcbridge/go.mod
+          cache-dependency-path: engine/rcbridge/go.sum
+      - name: Install gomobile
+        run: go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261011034528-197770444867 golang.org/x/mobile/cmd/gobind@v0.0.0-20261011034528-197770444867
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
       - name: Enable KVM
         run: |

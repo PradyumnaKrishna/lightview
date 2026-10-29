@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview
 
+import `in`.onpy.lightview.engine.android.AddFolderResult
 import `in`.onpy.lightview.engine.android.AlbumChange
 import `in`.onpy.lightview.engine.android.AlbumItemsChange
 import `in`.onpy.lightview.engine.android.AlbumSummary
@@ -16,6 +17,7 @@ import `in`.onpy.lightview.engine.android.MonthBucket
 import `in`.onpy.lightview.engine.android.OpenResult
 import `in`.onpy.lightview.engine.android.PlaceCount
 import `in`.onpy.lightview.engine.android.PlaceFilter
+import `in`.onpy.lightview.engine.android.RcloneImportResult
 import `in`.onpy.lightview.engine.android.ScanSummary
 import `in`.onpy.lightview.engine.android.SearchQuery
 import `in`.onpy.lightview.engine.android.TimelineItem
@@ -252,6 +254,22 @@ internal fun SearchMessage.toQuery() =
         camera = camera,
         place = place?.let { PlaceFilter(it.city, it.region, it.country) },
     )
+
+internal fun RcloneImportResult.toMessage() =
+    when (this) {
+        is RcloneImportResult.Imported -> RcloneImportMessage(RcloneImportOutcome.IMPORTED, remotes, null)
+        is RcloneImportResult.Invalid -> RcloneImportMessage(RcloneImportOutcome.INVALID, emptyList(), reason)
+        is RcloneImportResult.Unreadable -> RcloneImportMessage(RcloneImportOutcome.UNREADABLE, emptyList(), reason)
+    }
+
+internal fun AddFolderResult.toOutcome() =
+    when (this) {
+        is AddFolderResult.Added -> AddFolderOutcome.ADDED
+        is AddFolderResult.AlreadyAdded -> AddFolderOutcome.ALREADY_ADDED
+        AddFolderResult.GrantRejected -> AddFolderOutcome.PERMISSION_REJECTED
+        AddFolderResult.RemoteUnusable -> AddFolderOutcome.REMOTE_UNUSABLE
+        is AddFolderResult.FolderUnreadable -> AddFolderOutcome.FOLDER_UNREADABLE
+    }
 
 internal fun PlaceCount.toMessage() = PlaceMessage(city = city, region = region, country = country, count = count)
 

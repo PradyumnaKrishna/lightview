@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+      The built-in rclone reads Google Drive itself. Flutter grants INTERNET only to
+      debug builds, and without it Android refuses every lookup ("no such host").
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Progress notification, with a Pause action, while preview downloads run. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Visible-item downloads honour Wi-Fi-only, so the engine checks whether the network is metered. -->

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
 import '../lock/secure_screen.dart';
+import 'add_folder.dart';
 import 'collections.dart';
 
 /// Collections (folders, favorites, archive, hidden), library folders and their
@@ -20,15 +21,7 @@ class LibraryPage extends StatelessWidget {
   static void _tell(BuildContext context, String message) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 
-  Future<void> _addFolder(BuildContext context) async {
-    final message = switch (await api.addFolder()) {
-      AddFolderOutcome.added => 'Folder added; indexing has started.',
-      AddFolderOutcome.alreadyAdded => 'That folder is already in your library; indexing it again.',
-      AddFolderOutcome.permissionRejected => 'That folder cannot be opened for reading. Try choosing it again.',
-      AddFolderOutcome.cancelled => null,
-    };
-    if (message != null && context.mounted) _tell(context, message);
-  }
+  Future<void> _addFolder(BuildContext context) => addFolder(context, api);
 
   Future<void> _setBudget(BuildContext context, int gb) async {
     if (await api.setDailyBudget(gb * 1000000000) == SetBudgetOutcome.invalidBudget && context.mounted) {
@@ -148,7 +141,7 @@ class _EmptyLibrary extends StatelessWidget {
             Text('Choose a photo folder', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             const Text(
-              'Pick a folder inside your encrypted Drive (for example, through RSAF). '
+              'Pick a folder inside your encrypted Drive, through RSAF or with your rclone config. '
               'Light View only reads it and never changes your files.',
               textAlign: TextAlign.center,
             ),

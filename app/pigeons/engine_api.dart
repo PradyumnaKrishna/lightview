@@ -21,6 +21,30 @@ enum AddFolderOutcome {
 
   /// The picker returned no persistable read grant.
   permissionRejected,
+
+  /// The rclone remote is not a usable remote of the imported config, or none is imported.
+  remoteUnusable,
+
+  /// The rclone folder could not be listed: it does not exist, or the remote is unreachable.
+  folderUnreadable,
+}
+
+enum RcloneImportOutcome {
+  /// Kept, encrypted; [RcloneImportMessage.remotes] are the usable crypt remotes.
+  imported,
+  cancelled,
+
+  /// Not usable; [RcloneImportMessage.reason] says why and what to do.
+  invalid,
+  unreadable,
+}
+
+class RcloneImportMessage {
+  RcloneImportMessage({required this.outcome, required this.remotes, required this.reason});
+
+  RcloneImportOutcome outcome;
+  List<String> remotes;
+  String? reason;
 }
 
 enum RemoveFolderOutcome { removed, notFound }
@@ -572,6 +596,18 @@ abstract class EngineHostApi {
   /// Opens the system file picker and merges the chosen export into what is already chosen.
   @async
   ImportMessage importChoices();
+
+  /// Opens the system file picker for an rclone.conf, and keeps it (encrypted) if usable.
+  @async
+  RcloneImportMessage importRcloneConfig();
+
+  /// The usable crypt remotes of the imported rclone config; empty when there is none.
+  @async
+  List<String> rcloneRemotes();
+
+  /// Adds [path] inside [remote] as a library folder read through the built-in rclone.
+  @async
+  AddFolderOutcome addRcloneFolder(String remote, String path);
 }
 
 /// Live status pushed from the engine.
