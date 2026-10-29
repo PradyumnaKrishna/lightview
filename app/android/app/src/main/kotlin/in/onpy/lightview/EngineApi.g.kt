@@ -1600,28 +1600,26 @@ data class ProblemMessage (
 }
 
 /**
- * A month that contains media.
+ * A day that contains media: its wall-clock capture date and how many items it holds.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
-data class MonthMessage (
-  val year: Long,
-  val month: Long,
+data class DayMessage (
+  /** Days since 1970-01-01. */
+  val epochDay: Long,
   val count: Long
 )
  {
   companion object {
-    fun fromList(pigeonVar_list: List<Any?>): MonthMessage {
-      val year = pigeonVar_list[0] as Long
-      val month = pigeonVar_list[1] as Long
-      val count = pigeonVar_list[2] as Long
-      return MonthMessage(year, month, count)
+    fun fromList(pigeonVar_list: List<Any?>): DayMessage {
+      val epochDay = pigeonVar_list[0] as Long
+      val count = pigeonVar_list[1] as Long
+      return DayMessage(epochDay, count)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
-      year,
-      month,
+      epochDay,
       count,
     )
   }
@@ -1632,19 +1630,18 @@ data class MonthMessage (
     if (this === other) {
       return true
     }
-    val other = other as MonthMessage
-    return EngineApiPigeonUtils.deepEquals(this.year, other.year) && EngineApiPigeonUtils.deepEquals(this.month, other.month) && EngineApiPigeonUtils.deepEquals(this.count, other.count)
+    val other = other as DayMessage
+    return EngineApiPigeonUtils.deepEquals(this.epochDay, other.epochDay) && EngineApiPigeonUtils.deepEquals(this.count, other.count)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
-    result = 31 * result + EngineApiPigeonUtils.deepHash(this.year)
-    result = 31 * result + EngineApiPigeonUtils.deepHash(this.month)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.epochDay)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.count)
     return result
   }
   override fun toString(): String {
-    return "MonthMessage(year=$year, month=$month, count=$count)"
+    return "DayMessage(epochDay=$epochDay, count=$count)"
   }
 }
 
@@ -2546,7 +2543,7 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
       }
       168.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MonthMessage.fromList(it)
+          DayMessage.fromList(it)
         }
       }
       169.toByte() -> {
@@ -2765,7 +2762,7 @@ private open class EngineApiPigeonCodec : StandardMessageCodec() {
         stream.write(167)
         writeValue(stream, value.toList())
       }
-      is MonthMessage -> {
+      is DayMessage -> {
         stream.write(168)
         writeValue(stream, value.toList())
       }
@@ -2854,9 +2851,10 @@ interface EngineHostApi {
   suspend fun previewEstimates(): List<PreviewEstimateMessage>
   /** Pauses background downloads until [untilMillis], when they resume by themselves. */
   suspend fun pauseDownloadsUntil(untilMillis: Long)
-  /** Months with media, newest first; [folderId] null means all folders. */
-  suspend fun timelineMonths(folderId: Long?): List<MonthMessage>
-  suspend fun timelineMonth(year: Long, month: Long, folderId: Long?): List<ItemMessage>
+  /** Days with media, newest first; [folderId] null means all folders. */
+  suspend fun timelineDays(folderId: Long?): List<DayMessage>
+  /** Items captured on the days from [fromEpochDay] up to but not including [untilEpochDay], newest first. */
+  suspend fun timelineItems(fromEpochDay: Long, untilEpochDay: Long, folderId: Long?): List<ItemMessage>
   suspend fun folderEntries(): List<FolderEntryMessage>
   suspend fun folderItems(folderId: Long, path: String): List<ItemMessage>
   suspend fun itemDetails(id: String): ItemDetailsMessage?
@@ -3250,14 +3248,14 @@ interface EngineHostApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.timelineMonths$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.timelineDays$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val folderIdArg = args[0] as Long?
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.timelineMonths(folderIdArg))
+                listOf(api.timelineDays(folderIdArg))
               } catch (exception: Throwable) {
                 EngineApiPigeonUtils.wrapError(exception)
               }
@@ -3269,16 +3267,16 @@ interface EngineHostApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.timelineMonth$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.timelineItems$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val yearArg = args[0] as Long
-            val monthArg = args[1] as Long
+            val fromEpochDayArg = args[0] as Long
+            val untilEpochDayArg = args[1] as Long
             val folderIdArg = args[2] as Long?
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.timelineMonth(yearArg, monthArg, folderIdArg))
+                listOf(api.timelineItems(fromEpochDayArg, untilEpochDayArg, folderIdArg))
               } catch (exception: Throwable) {
                 EngineApiPigeonUtils.wrapError(exception)
               }

@@ -91,10 +91,8 @@ Future<void> expectChoices() async {
   expect([for (final a in albums) a.name], [albumName]);
   expect(names(await api.albumItems(albums.single.id)).toSet(), {favorite, inAlbum});
   // Archived and hidden items are out of the timeline.
-  final timeline = <String>[];
-  for (final m in await api.timelineMonths(null)) {
-    timeline.addAll(names(await api.timelineMonth(m.year, m.month, null)));
-  }
+  final days = await api.timelineDays(null);
+  final timeline = names(await api.timelineItems(days.last.epochDay, days.first.epochDay + 1, null));
   expect(timeline, containsAll([favorite, inAlbum]));
   expect(timeline, isNot(contains(archived)));
   expect(timeline, isNot(contains(hidden)));

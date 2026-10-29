@@ -9,7 +9,7 @@ import 'package:light_view/main.dart';
 /// Every call answers with nothing, so each tab builds its empty state.
 class _EmptyApi extends EngineHostApi {
   @override
-  Future<List<MonthMessage>> timelineMonths(int? folderId) async => [];
+  Future<List<DayMessage>> timelineDays(int? folderId) async => [];
 
   @override
   Future<List<AlbumMessage>> albums() async => [];

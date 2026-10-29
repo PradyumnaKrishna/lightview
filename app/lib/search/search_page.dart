@@ -110,8 +110,8 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _pickDate() async {
-    final months = await widget.api.timelineMonths(null);
-    final years = {for (final m in months) m.year}.toList();
+    final days = await widget.api.timelineDays(null);
+    final years = {for (final d in days) DateTime.utc(1970, 1, 1 + d.epochDay).year}.toList();
     if (!mounted) return;
     await _sheet(
       (sheet) => FilterBottomSheetScaffold(

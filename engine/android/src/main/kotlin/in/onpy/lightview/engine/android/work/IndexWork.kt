@@ -68,6 +68,12 @@ internal object IndexWork {
     const val FRESH = "fresh"
 
     /**
+     * Tag of those passes, as WorkManager does not show a waiting pass's input: it keeps
+     * them fresh when re-queued, and lets a fresh request replace a details-only one.
+     */
+    private const val FRESH_TAG = "lightview.index.fresh"
+
+    /**
      * Wait before retrying a pass a source failure cut short, doubling each time: long
      * enough for a dropped connection or a rate limit to clear, short enough that work
      * resumes within the hour.
@@ -110,10 +116,22 @@ internal object IndexWork {
      * Starts a user-requested pass as soon as the network allows. It reads file
      * headers, so it honours the Wi-Fi-only setting, but not the battery condition.
      *
+     * A pass already waiting is kept, unless this one walks every folder and the
+     * waiting one does not: a fresh pass covers a details-only one, not the reverse.
+     *
      * @param fresh walk every folder first; otherwise only folders due a walk.
      */
     fun runNow(workManager: WorkManager, settings: EngineSettings, fresh: Boolean = true) {
-        workManager.enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, nowRequest(settings, fresh))
+        val waiting = waitingNow(workManager)
+        val policy =
+            if (fresh && waiting != null &&
+                FRESH_TAG !in waiting.tags
+            ) {
+                ExistingWorkPolicy.REPLACE
+            } else {
+                ExistingWorkPolicy.KEEP
+            }
+        workManager.enqueueUniqueWork(NOW, policy, nowRequest(settings, fresh))
     }
 
     /** Queues a follow-up pass after the current one, under the daily constraints. */
@@ -121,9 +139,10 @@ internal object IndexWork {
         workManager.enqueueUniqueWork(CONTINUE, ExistingWorkPolicy.APPEND_OR_REPLACE, continueRequest(settings))
     }
 
-    private fun nowRequest(settings: EngineSettings, fresh: Boolean = true) =
+    private fun nowRequest(settings: EngineSettings, fresh: Boolean) =
         OneTimeWorkRequestBuilder<IndexWorker>()
             .addTag(trigger("now"))
+            .apply { if (fresh) addTag(FRESH_TAG) }
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType(settings)).build())
             .setInputData(workDataOf(FRESH to fresh))
@@ -143,8 +162,8 @@ internal object IndexWork {
      * A running pass is left alone.
      */
     fun updateWaiting(workManager: WorkManager, settings: EngineSettings) {
-        if (isWaiting(workManager, NOW)) {
-            workManager.enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, nowRequest(settings))
+        waitingNow(workManager)?.let {
+            workManager.enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, nowRequest(settings, FRESH_TAG in it.tags))
         }
         if (isWaiting(workManager, CONTINUE)) {
             workManager.enqueueUniqueWork(CONTINUE, ExistingWorkPolicy.REPLACE, continueRequest(settings))
@@ -153,6 +172,10 @@ internal object IndexWork {
 
     private fun isWaiting(workManager: WorkManager, name: String) =
         workManager.getWorkInfosForUniqueWork(name).get().any { it.state == WorkInfo.State.ENQUEUED }
+
+    /** The user-requested pass waiting to run, if any. */
+    private fun waitingNow(workManager: WorkManager) =
+        workManager.getWorkInfosForUniqueWork(NOW).get().firstOrNull { it.state == WorkInfo.State.ENQUEUED }
 
     fun dailyConstraints(settings: EngineSettings): Constraints =
         Constraints

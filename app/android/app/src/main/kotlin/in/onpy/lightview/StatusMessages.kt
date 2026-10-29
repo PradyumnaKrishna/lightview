@@ -6,6 +6,7 @@ import `in`.onpy.lightview.engine.android.AlbumChange
 import `in`.onpy.lightview.engine.android.AlbumItemsChange
 import `in`.onpy.lightview.engine.android.AlbumSummary
 import `in`.onpy.lightview.engine.android.CreateAlbumResult
+import `in`.onpy.lightview.engine.android.DayBucket
 import `in`.onpy.lightview.engine.android.EngineStatus
 import `in`.onpy.lightview.engine.android.ExportResult
 import `in`.onpy.lightview.engine.android.FolderEntry
@@ -15,7 +16,6 @@ import `in`.onpy.lightview.engine.android.ImportResult
 import `in`.onpy.lightview.engine.android.ItemDetails
 import `in`.onpy.lightview.engine.android.ItemsChange
 import `in`.onpy.lightview.engine.android.MobileData
-import `in`.onpy.lightview.engine.android.MonthBucket
 import `in`.onpy.lightview.engine.android.OpenResult
 import `in`.onpy.lightview.engine.android.OriginalResult
 import `in`.onpy.lightview.engine.android.PlaceCount
@@ -249,8 +249,7 @@ private fun ScanSummary.toMessage() =
         waitingForSource = status == ScanStatus.Running && cause != null,
     )
 
-internal fun MonthBucket.toMessage() =
-    MonthMessage(year = month.year.toLong(), month = month.monthValue.toLong(), count = count)
+internal fun DayBucket.toMessage() = DayMessage(epochDay = day.toEpochDay(), count = count)
 
 internal fun FolderEntry.toMessage() = FolderEntryMessage(folderId = sourceId, path = path, count = count)
 

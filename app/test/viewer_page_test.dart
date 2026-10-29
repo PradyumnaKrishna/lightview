@@ -5,29 +5,36 @@ import 'package:light_view/browse/timeline_items.dart';
 import 'package:light_view/engine/engine_api.g.dart';
 import 'package:light_view/viewer/viewer_page.dart';
 
-/// Two months of two items each, recording which items the viewer opens.
+/// Two months of two items each, on their first days, recording which items the
+/// viewer opens. With [newDay], indexing has since added an item on a newer day.
 class _FakeApi extends EngineHostApi {
   final opened = <String>[];
+  bool newDay = false;
+
+  static int _epochDay(int month) => DateTime.utc(2026, month).difference(DateTime.utc(1970)).inDays;
 
   @override
-  Future<List<MonthMessage>> timelineMonths(int? folderId) async => [
-    MonthMessage(year: 2026, month: 2, count: 2),
-    MonthMessage(year: 2026, month: 1, count: 2),
+  Future<List<DayMessage>> timelineDays(int? folderId) async => [
+    if (newDay) DayMessage(epochDay: _epochDay(3), count: 1),
+    DayMessage(epochDay: _epochDay(2), count: 2),
+    DayMessage(epochDay: _epochDay(1), count: 2),
   ];
 
   @override
-  Future<List<ItemMessage>> timelineMonth(int year, int month, int? folderId) async => [
-    for (var i = 1; i <= 2; i++)
-      ItemMessage(
-        id: '$month-$i',
-        isVideo: false,
-        localDateTimeMillis: DateTime.utc(year, month).millisecondsSinceEpoch,
-        name: 'IMG_$month$i.jpg',
-        isMotionPhoto: false,
-        isLivePhoto: false,
-        isFavorite: false,
-        markable: true,
-      ),
+  Future<List<ItemMessage>> timelineItems(int fromEpochDay, int untilEpochDay, int? folderId) async => [
+    for (final month in [if (newDay) 3, 2, 1])
+      if (_epochDay(month) >= fromEpochDay && _epochDay(month) < untilEpochDay)
+        for (var i = 1; i <= (month == 3 ? 1 : 2); i++)
+          ItemMessage(
+            id: '$month-$i',
+            isVideo: false,
+            localDateTimeMillis: DateTime.utc(2026, month).millisecondsSinceEpoch,
+            name: 'IMG_$month$i.jpg',
+            isMotionPhoto: false,
+            isLivePhoto: false,
+            isFavorite: false,
+            markable: true,
+          ),
   ];
 
   final originals = <String>[];
@@ -58,7 +65,7 @@ class _FakeApi extends EngineHostApi {
 Future<TimelineItems> _timeline(_FakeApi api) async {
   final items = TimelineItems(api);
   await items.reload();
-  await items.load((await api.timelineMonths(null)).first);
+  await items.loadRange(0, 1);
   return items;
 }
 
@@ -125,6 +132,24 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     expect(api.marks, [('2-2', MarkKind.hidden, true)]);
+  });
+
+  // Indexing adds items while the viewer is open; positions after them shift.
+  testWidgets('the viewer stays on its photo when a newer day arrives', (tester) async {
+    final api = _FakeApi();
+    final items = await _timeline(api);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ViewerPage(api: api, items: items, initialIndex: 1),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    api.newDay = true;
+    await items.reload();
+    await tester.pumpAndSettle();
+
+    expect(api.opened.toSet(), {'2-2'});
   });
 
   testWidgets('swiping down closes the viewer', (tester) async {

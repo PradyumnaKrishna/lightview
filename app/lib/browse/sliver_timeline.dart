@@ -12,12 +12,12 @@ import 'package:flutter/widgets.dart';
 
 import 'timeline_layout.dart';
 
-/// A sliver whose children (month headers and rows of tiles) sit at the offsets
+/// A sliver whose children (group headers and rows of tiles) sit at the offsets
 /// [layout] precomputes, so a whole library is one sliver that lays out only the
 /// children near the viewport, and jumps anywhere without measuring what it skips.
 ///
-/// Each child must be exactly as tall as the layout says: a header
-/// [TimelineLayout.headerExtent], a row [TimelineLayout.tileExtent].
+/// Each child must be exactly as tall as the layout says: a header from its
+/// segment's start to its grid, a row [TimelineLayout.tileExtent].
 class SliverTimeline extends SliverMultiBoxAdaptorWidget {
   const SliverTimeline({super.key, required this.layout, required super.delegate});
 

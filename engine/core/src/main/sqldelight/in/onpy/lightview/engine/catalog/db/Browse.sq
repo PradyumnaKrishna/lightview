@@ -40,15 +40,14 @@ SELECT b.*, pl.city, pl.region, pl.country,
 FROM browse_item b
 LEFT JOIN asset_place pl ON pl.asset_id = b.id;
 
--- Month buckets, newest first. local_date_time is wall-clock millis read as UTC.
-months:
-SELECT CAST(strftime('%Y', local_date_time / 1000, 'unixepoch') AS INTEGER) AS year,
-       CAST(strftime('%m', local_date_time / 1000, 'unixepoch') AS INTEGER) AS month,
-       count(*) AS count
-FROM timeline_asset
+-- Day buckets, newest first, as 'YYYY-MM-DD'. local_date_time is wall-clock millis
+-- read as UTC. Counted over browse_item, so they match what inRange returns.
+days:
+SELECT date(local_date_time / 1000.0, 'unixepoch') AS day, count(*) AS count
+FROM browse_item
 WHERE (:sourceId IS NULL OR source_id = :sourceId) AND archived = 0 AND hidden = 0
-GROUP BY year, month
-ORDER BY year DESC, month DESC;
+GROUP BY day
+ORDER BY day DESC;
 
 inRange:
 SELECT * FROM browse_item

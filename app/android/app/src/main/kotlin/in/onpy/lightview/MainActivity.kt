@@ -34,7 +34,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.time.Instant
-import java.time.YearMonth
+import java.time.LocalDate
 import kotlin.coroutines.resume
 
 /**
@@ -207,10 +207,13 @@ class MainActivity : FlutterFragmentActivity() {
         override suspend fun pauseDownloadsUntil(untilMillis: Long) =
             engine().pauseDownloadsUntil(Instant.ofEpochMilli(untilMillis))
 
-        override suspend fun timelineMonths(folderId: Long?) = engine().timeline.months(folderId).map { it.toMessage() }
+        override suspend fun timelineDays(folderId: Long?) = engine().timeline.days(folderId).map { it.toMessage() }
 
-        override suspend fun timelineMonth(year: Long, month: Long, folderId: Long?) =
-            engine().timeline.month(YearMonth.of(year.toInt(), month.toInt()), folderId).map { it.toMessage() }
+        override suspend fun timelineItems(fromEpochDay: Long, untilEpochDay: Long, folderId: Long?) =
+            engine()
+                .timeline
+                .between(LocalDate.ofEpochDay(fromEpochDay), LocalDate.ofEpochDay(untilEpochDay), folderId)
+                .map { it.toMessage() }
 
         override suspend fun folderEntries() = engine().timeline.folders().map { it.toMessage() }
 

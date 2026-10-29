@@ -1540,39 +1540,38 @@ class ProblemMessage {
   }
 }
 
-/// A month that contains media.
-class MonthMessage {
-  MonthMessage({required this.year, required this.month, required this.count});
+/// A day that contains media: its wall-clock capture date and how many items it holds.
+class DayMessage {
+  DayMessage({required this.epochDay, required this.count});
 
-  int year;
-
-  int month;
+  /// Days since 1970-01-01.
+  int epochDay;
 
   int count;
 
   List<Object?> _toList() {
-    return <Object?>[year, month, count];
+    return <Object?>[epochDay, count];
   }
 
   Object encode() {
     return _toList();
   }
 
-  static MonthMessage decode(Object result) {
+  static DayMessage decode(Object result) {
     result as List<Object?>;
-    return MonthMessage(year: result[0]! as int, month: result[1]! as int, count: result[2]! as int);
+    return DayMessage(epochDay: result[0]! as int, count: result[1]! as int);
   }
 
   @override
   // ignore: avoid_equals_and_hash_code_on_mutable_classes
   bool operator ==(Object other) {
-    if (other is! MonthMessage || other.runtimeType != runtimeType) {
+    if (other is! DayMessage || other.runtimeType != runtimeType) {
       return false;
     }
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(year, other.year) && _deepEquals(month, other.month) && _deepEquals(count, other.count);
+    return _deepEquals(epochDay, other.epochDay) && _deepEquals(count, other.count);
   }
 
   @override
@@ -1581,7 +1580,7 @@ class MonthMessage {
 
   @override
   String toString() {
-    return 'MonthMessage(year: $year, month: $month, count: $count)';
+    return 'DayMessage(epochDay: $epochDay, count: $count)';
   }
 }
 
@@ -2519,7 +2518,7 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ProblemMessage) {
       buffer.putUint8(167);
       writeValue(buffer, value.encode());
-    } else if (value is MonthMessage) {
+    } else if (value is DayMessage) {
       buffer.putUint8(168);
       writeValue(buffer, value.encode());
     } else if (value is FolderEntryMessage) {
@@ -2666,7 +2665,7 @@ class _PigeonCodec extends StandardMessageCodec {
       case 167:
         return ProblemMessage.decode(readValue(buffer)!);
       case 168:
-        return MonthMessage.decode(readValue(buffer)!);
+        return DayMessage.decode(readValue(buffer)!);
       case 169:
         return FolderEntryMessage.decode(readValue(buffer)!);
       case 170:
@@ -3001,10 +3000,10 @@ class EngineHostApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  /// Months with media, newest first; [folderId] null means all folders.
-  Future<List<MonthMessage>> timelineMonths(int? folderId) async {
+  /// Days with media, newest first; [folderId] null means all folders.
+  Future<List<DayMessage>> timelineDays(int? folderId) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.timelineMonths$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.lightview.EngineHostApi.timelineDays$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3018,18 +3017,23 @@ class EngineHostApi {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return (pigeonVar_replyValue! as List<Object?>).cast<MonthMessage>();
+    return (pigeonVar_replyValue! as List<Object?>).cast<DayMessage>();
   }
 
-  Future<List<ItemMessage>> timelineMonth(int year, int month, int? folderId) async {
+  /// Items captured on the days from [fromEpochDay] up to but not including [untilEpochDay], newest first.
+  Future<List<ItemMessage>> timelineItems(int fromEpochDay, int untilEpochDay, int? folderId) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.timelineMonth$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.lightview.EngineHostApi.timelineItems$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[year, month, folderId]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[
+      fromEpochDay,
+      untilEpochDay,
+      folderId,
+    ]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(

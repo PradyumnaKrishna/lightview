@@ -625,12 +625,12 @@ class ProblemMessage {
   bool hidden;
 }
 
-/// A month that contains media.
-class MonthMessage {
-  MonthMessage({required this.year, required this.month, required this.count});
+/// A day that contains media: its wall-clock capture date and how many items it holds.
+class DayMessage {
+  DayMessage({required this.epochDay, required this.count});
 
-  int year;
-  int month;
+  /// Days since 1970-01-01.
+  int epochDay;
   int count;
 }
 
@@ -926,12 +926,13 @@ abstract class EngineHostApi {
   @async
   void pauseDownloadsUntil(int untilMillis);
 
-  /// Months with media, newest first; [folderId] null means all folders.
+  /// Days with media, newest first; [folderId] null means all folders.
   @async
-  List<MonthMessage> timelineMonths(int? folderId);
+  List<DayMessage> timelineDays(int? folderId);
 
+  /// Items captured on the days from [fromEpochDay] up to but not including [untilEpochDay], newest first.
   @async
-  List<ItemMessage> timelineMonth(int year, int month, int? folderId);
+  List<ItemMessage> timelineItems(int fromEpochDay, int untilEpochDay, int? folderId);
 
   @async
   List<FolderEntryMessage> folderEntries();

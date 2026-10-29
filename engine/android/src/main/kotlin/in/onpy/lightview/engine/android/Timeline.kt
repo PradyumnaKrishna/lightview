@@ -11,7 +11,6 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.YearMonth
 import java.time.ZoneOffset
 
 /**
@@ -25,32 +24,20 @@ import java.time.ZoneOffset
  * @param sourceId restricts results to one library folder; null means all.
  */
 class Timeline internal constructor(private val db: CatalogDatabase, private val files: PreviewFiles) {
-    /** Months that contain media, newest first. */
-    suspend fun months(sourceId: Long? = null): List<MonthBucket> =
+    /** Days that contain media, newest first, with how many items each holds. */
+    suspend fun days(sourceId: Long? = null): List<DayBucket> =
         withContext(Dispatchers.IO) {
-            db.browseQueries.months(sourceId).executeAsList().map {
-                MonthBucket(YearMonth.of(it.year!!.toInt(), it.month!!.toInt()), it.count)
-            }
+            db.browseQueries
+                .days(sourceId)
+                .executeAsList()
+                .map { DayBucket(LocalDate.parse(it.day!!), it.count) }
         }
 
-    /** Items captured in [month], newest first. */
-    suspend fun month(month: YearMonth, sourceId: Long? = null): List<TimelineItem> =
+    /** Items captured on the days from [from] up to but not including [until], newest first. */
+    suspend fun between(from: LocalDate, until: LocalDate, sourceId: Long? = null): List<TimelineItem> =
         withContext(Dispatchers.IO) {
-            val from =
-                month
-                    .atDay(1)
-                    .atStartOfDay()
-                    .toInstant(ZoneOffset.UTC)
-                    .toEpochMilli()
-            val to =
-                month
-                    .plusMonths(1)
-                    .atDay(1)
-                    .atStartOfDay()
-                    .toInstant(ZoneOffset.UTC)
-                    .toEpochMilli()
             db.browseQueries
-                .inRange(from, to, sourceId)
+                .inRange(from.startMillis(), until.startMillis(), sourceId)
                 .executeAsList()
                 .map { it.toItem() }
         }
@@ -144,17 +131,8 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
             db.browseQueries
                 .search(
                     word = first,
-                    fromMillis =
-                        query.from
-                            ?.atStartOfDay()
-                            ?.toInstant(ZoneOffset.UTC)
-                            ?.toEpochMilli(),
-                    toMillis =
-                        query.to
-                            ?.plusDays(1)
-                            ?.atStartOfDay()
-                            ?.toInstant(ZoneOffset.UTC)
-                            ?.toEpochMilli(),
+                    fromMillis = query.from?.startMillis(),
+                    toMillis = query.to?.plusDays(1)?.startMillis(),
                     kind = query.kind?.dbValue,
                     camera = query.camera,
                     city = query.place?.city,
@@ -307,9 +285,12 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
     private fun escapeLike(word: String) = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     private fun wallClock(millis: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneOffset.UTC)
+
+    /** The wall-clock start of this day, as stored: epoch millis read as UTC. */
+    private fun LocalDate.startMillis() = atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
 }
 
-data class MonthBucket(val month: YearMonth, val count: Long)
+data class DayBucket(val day: LocalDate, val count: Long)
 
 data class FolderEntry(val sourceId: Long, val path: String, val count: Long)
 

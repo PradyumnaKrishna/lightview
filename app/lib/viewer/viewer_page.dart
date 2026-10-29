@@ -2,7 +2,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -97,6 +96,10 @@ class _ViewerPageState extends State<ViewerPage> {
   final _details = <String, ItemDetailsMessage>{};
   final _detailsAsked = <String>{};
 
+  /// The item on screen. Indexing can add or remove items before it while the viewer
+  /// is open, moving it to another position; the viewer follows it there.
+  String? _shownId;
+
   /// The viewer's route, watched so the pages snap back as it starts closing.
   ModalRoute<void>? _route;
 
@@ -144,12 +147,25 @@ class _ViewerPageState extends State<ViewerPage> {
   }
 
   void _onItems() {
+    _followShown();
     setState(() {});
     _loadDetails();
   }
 
+  /// Moves to where the item on screen now is, if the items changed under it.
+  void _followShown() {
+    final id = _shownId;
+    if (id == null || widget.items[_index]?.id == id) return;
+    final moved = widget.items.indexOf(id);
+    if (moved == null) return;
+    _index = moved;
+    _settled = moved;
+    if (_pages.hasClients) _pages.jumpToPage(moved);
+  }
+
   void _loadDetails() {
     final item = widget.items[_index];
+    if (item != null) _shownId = item.id;
     if (item == null || !_detailsAsked.add(item.id)) return;
     unawaited(
       widget.api
@@ -556,13 +572,13 @@ class _ViewerPageState extends State<ViewerPage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       // As iOS Photos lays it out: a round back button, the place and
-                      // date centred, and the actions together in a capsule.
+                      // date centred, and the actions together in a pill.
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         child: SizedBox(
                           height: 44,
                           child: NavigationToolbar(
-                            leading: _Glass(
+                            leading: _Matte(
                               child: IconButton(
                                 tooltip: 'Back',
                                 icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
@@ -570,7 +586,7 @@ class _ViewerPageState extends State<ViewerPage> {
                               ),
                             ),
                             middle: _Title(item: item, place: _details[item.id]?.place),
-                            trailing: _Glass(
+                            trailing: _Matte(
                               child: Row(mainAxisSize: MainAxisSize.min, children: _topActions(item, appTheme)),
                             ),
                           ),
@@ -1033,20 +1049,21 @@ class _Title extends StatelessWidget {
   }
 }
 
-/// A translucent, blurred pill over the photo, as iOS Photos draws its buttons; a
-/// single button in it makes a circle.
-class _Glass extends StatelessWidget {
-  const _Glass({required this.child});
+/// A soft charcoal pill over the photo for the header's buttons, with a light shadow
+/// so it reads as a smooth, raised surface; a single button in it makes a circle.
+class _Matte extends StatelessWidget {
+  const _Matte({required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: const BorderRadius.all(Radius.circular(22)),
-    child: BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-      child: ColoredBox(color: Colors.white.withValues(alpha: 0.14), child: child),
-    ),
+  Widget build(BuildContext context) => Material(
+    color: const Color(0xFF333333),
+    elevation: 2,
+    shadowColor: Colors.black,
+    shape: const StadiumBorder(),
+    clipBehavior: Clip.antiAlias,
+    child: child,
   );
 }
 

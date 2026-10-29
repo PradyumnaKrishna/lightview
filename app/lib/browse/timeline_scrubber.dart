@@ -3,36 +3,40 @@
 // Adapted from Immich v3.3.5 (8303cb1), AGPL-3.0:
 // mobile/lib/presentation/widgets/timeline/scrubber.widget.dart.
 // Changes: plain widget state instead of Riverpod and freezed, an explicit scroll
-// controller and month list, the scrubber's own height from layout, snapping to a
-// month's header, and a callback while dragging so the timeline can hold off loading.
+// controller and month offsets, the scrubber's own height from layout, continuous
+// dragging (no snapping to months) held where the thumb was grabbed, a callback while
+// dragging so the timeline can hold off loading, the thumb moved without rebuilding,
+// and the month in one pill at the top instead of year markers and a thumb label.
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'timeline_layout.dart';
-
-/// A draggable thumb over a timeline for jumping through years: it shows the month
-/// under it while dragged, with year markers down the side, and fades out when idle.
+/// A draggable thumb over a timeline for jumping through years, which fades out when
+/// idle. While the timeline scrolls or the thumb is dragged, a pill at the top centre
+/// names the month on screen.
 ///
-/// With at least a year of months, dragging snaps to the start of each month.
+/// Dragging is continuous: the timeline goes exactly where the thumb is, so any point
+/// can be reached, and a light haptic tick marks each new month.
 class TimelineScrubber extends StatefulWidget {
   const TimelineScrubber({
     super.key,
     required this.controller,
-    required this.layout,
     required this.months,
+    required this.extent,
     required this.onScrubbing,
     required this.child,
   });
 
   /// Scrolls [child], which must be vertical.
   final ScrollController controller;
-  final TimelineLayout layout;
 
-  /// The first day of each month in [layout], in the same order.
-  final List<DateTime> months;
+  /// Each month in the timeline, newest first, with the scroll offset where it starts.
+  final List<({DateTime month, double offset})> months;
+
+  /// The timeline's full height, which the track maps onto.
+  final double extent;
 
   /// Called with true when a drag starts and false when it ends. While dragging, the
   /// timeline passes through months the user does not stop at.
@@ -43,77 +47,73 @@ class TimelineScrubber extends StatefulWidget {
   State<TimelineScrubber> createState() => _TimelineScrubberState();
 }
 
-/// Snapping needs enough months to be useful.
-const _minMonthsToSnap = 12;
 const _thumbHeight = 48.0;
 const _fadeIn = Duration(milliseconds: 300);
 const _fadeOut = Duration(milliseconds: 800);
 
-/// Year markers closer than this to the previous one are left out.
-const _markerGap = 40.0;
-
-/// A month's place on the scrubber track.
-class _Mark {
-  const _Mark(this.month, this.date, this.position, {required this.showYear});
-
-  final int month;
-  final DateTime date;
-  final double position;
-  final bool showYear;
-}
-
-class _TimelineScrubberState extends State<TimelineScrubber> with TickerProviderStateMixin {
+class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerProviderStateMixin {
   late final _thumb = AnimationController(vsync: this, duration: _fadeIn);
   late final _thumbAnimation = CurvedAnimation(parent: _thumb, curve: Curves.fastEaseInToSlowEaseOut);
-  late final _label = AnimationController(vsync: this, duration: _fadeIn);
-  late final _labelAnimation = CurvedAnimation(parent: _label, curve: Curves.fastOutSlowIn);
   Timer? _fadeOutTimer;
 
   double _trackHeight = 0;
-  List<_Mark> _marks = const [];
-  double _thumbTop = 0;
-  bool _dragging = false;
-  int? _lastMonth;
 
-  @override
-  void didUpdateWidget(TimelineScrubber oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.layout, widget.layout)) _marks = const [];
-  }
+  /// Moved on every scroll frame; only the thumb and the pill listen, so scrolling
+  /// does not rebuild the timeline beneath them.
+  final _thumbTop = ValueNotifier(0.0);
+  bool _dragging = false;
+
+  /// Where the finger took hold of the thumb, below its top, so the thumb does not
+  /// jump to put its top under the finger.
+  double _grab = 0;
+
+  /// The month at the top when the last haptic tick played.
+  DateTime? _lastMonth;
 
   @override
   void dispose() {
     _fadeOutTimer?.cancel();
     _thumb.dispose();
-    _label.dispose();
+    _thumbTop.dispose();
     super.dispose();
   }
 
-  List<_Mark> _buildMarks() {
-    final segments = widget.layout.segments;
-    final extent = widget.layout.extent;
-    if (segments.isEmpty || extent <= 0) return const [];
-    var lastMarker = -_markerGap;
-    int? lastYear;
-    return [
-      for (final segment in segments)
-        () {
-          final date = widget.months[segment.index];
-          final position = segment.startOffset / extent * _trackHeight;
-          final showYear = lastMarker + _markerGap <= position && date.year != lastYear;
-          lastYear = date.year;
-          if (showYear) lastMarker = position;
-          return _Mark(segment.index, date, position, showYear: showYear);
-        }(),
-    ];
-  }
-
   ScrollPosition? get _position => widget.controller.hasClients ? widget.controller.position : null;
+
+  /// Read as the thumb rebuilds, since the scrubber itself does not rebuild on scroll.
+  bool get _scrollable {
+    final position = _position;
+    return position != null && position.hasContentDimensions && position.maxScrollExtent > 0;
+  }
 
   double get _scrollFraction {
     final position = _position;
     if (position == null || position.maxScrollExtent <= 0) return 0;
     return (position.pixels / position.maxScrollExtent).clamp(0.0, 1.0);
+  }
+
+  /// The month at the top of the screen, or null before there are months.
+  String? _monthOnScreen(BuildContext context) {
+    final month = _monthAt(_position?.pixels ?? 0);
+    return month == null ? null : MaterialLocalizations.of(context).formatMonthYear(month);
+  }
+
+  /// The month showing at scroll [offset]; a month counts once its start is within a
+  /// pixel of the top.
+  DateTime? _monthAt(double offset) {
+    final months = widget.months;
+    if (months.isEmpty) return null;
+    var low = 0;
+    var high = months.length - 1;
+    while (low < high) {
+      final middle = (low + high + 1) >> 1;
+      if (months[middle].offset <= offset + 1) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
+    }
+    return months[low].month;
   }
 
   void _restartFadeOut() {
@@ -128,20 +128,20 @@ class _TimelineScrubberState extends State<TimelineScrubber> with TickerProvider
     // Drags move the thumb themselves; the depth check ignores nested scrollables.
     if (_dragging || notification.depth != 0) return false;
     if (notification is ScrollUpdateNotification) {
-      setState(() => _thumbTop = _scrollFraction * _trackHeight);
-      if (_label.status != AnimationStatus.reverse) unawaited(_label.reverse());
+      _thumbTop.value = _scrollFraction * _trackHeight;
       if (_thumb.status != AnimationStatus.forward) unawaited(_thumb.forward());
     }
     _restartFadeOut();
     return false;
   }
 
-  void _onDragStart(DragStartDetails _) {
+  void _onDragStart(DragStartDetails details) {
+    final box = context.findRenderObject()! as RenderBox;
     setState(() {
       _dragging = true;
-      _lastMonth = null;
+      _grab = (box.globalToLocal(details.globalPosition).dy - _thumbTop.value).clamp(0.0, _thumbHeight);
+      _lastMonth = _monthAt(_position?.pixels ?? 0);
     });
-    unawaited(_label.forward());
     _fadeOutTimer?.cancel();
     widget.onScrubbing(true);
   }
@@ -152,85 +152,68 @@ class _TimelineScrubberState extends State<TimelineScrubber> with TickerProvider
     if (_thumb.status != AnimationStatus.forward) unawaited(_thumb.forward());
 
     final box = context.findRenderObject()! as RenderBox;
-    final y = box.globalToLocal(details.globalPosition).dy.clamp(0.0, _trackHeight);
-    final nearest = _nearestMark(y);
-    if (nearest != null && nearest.month != _lastMonth) {
+    final top = (box.globalToLocal(details.globalPosition).dy - _grab).clamp(0.0, _trackHeight);
+    final offset = top / _trackHeight * position.maxScrollExtent;
+    _thumbTop.value = top;
+    position.jumpTo(offset);
+    final month = _monthAt(offset);
+    if (month != null && month != _lastMonth) {
       unawaited(HapticFeedback.selectionClick());
-      _lastMonth = nearest.month;
+      _lastMonth = month;
     }
-
-    setState(() {
-      if (nearest != null && _marks.length >= _minMonthsToSnap) {
-        _thumbTop = nearest.position;
-        final start = widget.layout.segments[nearest.month].startOffset;
-        position.jumpTo(start.clamp(0.0, position.maxScrollExtent));
-      } else {
-        _thumbTop = y;
-        position.jumpTo(y / _trackHeight * position.maxScrollExtent);
-      }
-    });
   }
 
   void _onDragEnd() {
-    unawaited(_label.reverse());
     setState(() => _dragging = false);
     _restartFadeOut();
     widget.onScrubbing(false);
-  }
-
-  _Mark? _nearestMark(double position) {
-    _Mark? nearest;
-    var distance = double.infinity;
-    for (final mark in _marks) {
-      final d = (mark.position - position).abs();
-      if (d < distance) {
-        distance = d;
-        nearest = mark;
-      }
-    }
-    return nearest;
   }
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final track = constraints.maxHeight - _thumbHeight;
-        if (track != _trackHeight || _marks.isEmpty) {
-          _trackHeight = track;
-          _marks = _buildMarks();
-        }
-        final fraction = _scrollFraction;
-        final label = _marks.isEmpty
-            ? null
-            : MaterialLocalizations.of(context).formatMonthYear(
-                _marks.lastWhere((m) => m.position <= fraction * _trackHeight, orElse: () => _marks.first).date,
-              );
-        final scrollable = (_position?.maxScrollExtent ?? 0) > 0;
+        _trackHeight = constraints.maxHeight - _thumbHeight;
         return NotificationListener<ScrollNotification>(
           onNotification: _onScroll,
           child: Stack(
             children: [
               RepaintBoundary(child: widget.child),
-              if (_dragging) RepaintBoundary(child: _YearMarkers(marks: _marks)),
-              if (scrollable)
-                PositionedDirectional(
-                  top: _thumbTop,
-                  end: 0,
-                  child: RepaintBoundary(
-                    child: Semantics(
-                      label: 'Scrub timeline',
-                      slider: true,
-                      child: GestureDetector(
-                        onVerticalDragStart: _onDragStart,
-                        onVerticalDragUpdate: _onDragUpdate,
-                        onVerticalDragEnd: (_) => _onDragEnd(),
-                        onVerticalDragCancel: _onDragEnd,
-                        child: _Thumb(thumb: _thumbAnimation, labelAnimation: _labelAnimation, label: label),
-                      ),
-                    ),
+              PositionedDirectional(
+                top: 8,
+                start: 0,
+                end: 0,
+                child: RepaintBoundary(
+                  child: ValueListenableBuilder(
+                    valueListenable: _thumbTop,
+                    builder: (context, _, _) => _scrollable
+                        ? _DatePill(thumb: _thumbAnimation, label: _monthOnScreen(context))
+                        : const SizedBox.shrink(),
                   ),
                 ),
+              ),
+              ValueListenableBuilder(
+                valueListenable: _thumbTop,
+                builder: (context, top, child) => PositionedDirectional(
+                  top: top,
+                  end: 0,
+                  child: !_scrollable
+                      ? const SizedBox.shrink()
+                      : RepaintBoundary(
+                          child: Semantics(
+                            label: 'Scrub timeline',
+                            slider: true,
+                            child: GestureDetector(
+                              onVerticalDragStart: _onDragStart,
+                              onVerticalDragUpdate: _onDragUpdate,
+                              onVerticalDragEnd: (_) => _onDragEnd(),
+                              onVerticalDragCancel: _onDragEnd,
+                              child: _Thumb(thumb: _thumbAnimation),
+                            ),
+                          ),
+                        ),
+                ),
+              ),
             ],
           ),
         );
@@ -239,48 +222,46 @@ class _TimelineScrubberState extends State<TimelineScrubber> with TickerProvider
   }
 }
 
-class _YearMarkers extends StatelessWidget {
-  const _YearMarkers({required this.marks});
+/// The month on screen, centred at the top while the timeline scrolls or is scrubbed.
+class _DatePill extends StatelessWidget {
+  const _DatePill({required this.thumb, required this.label});
 
-  final List<_Mark> marks;
+  final Animation<double> thumb;
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
+    final label = this.label;
+    if (label == null) return const SizedBox.shrink();
     final theme = Theme.of(context);
     return IgnorePointer(
-      child: Stack(
-        children: [
-          for (final mark in marks.where((m) => m.showYear))
-            PositionedDirectional(
-              top: mark.position,
-              end: 100,
-              child: Material(
-                color: theme.colorScheme.surface,
-                borderRadius: const BorderRadius.all(Radius.circular(16)),
-                child: Container(
-                  constraints: const BoxConstraints(maxHeight: 28),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  alignment: Alignment.center,
-                  child: Text(
-                    '${mark.date.year}',
-                    style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                ),
+      child: AnimatedBuilder(
+        animation: thumb,
+        builder: (context, child) => thumb.value == 0 ? const SizedBox.shrink() : child!,
+        child: Center(
+          child: FadeTransition(
+            opacity: thumb,
+            child: Material(
+              elevation: 2,
+              color: theme.colorScheme.surfaceContainerHigh,
+              borderRadius: const BorderRadius.all(Radius.circular(16)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                child: Text(label, style: theme.textTheme.labelLarge),
               ),
             ),
-        ],
+          ),
+        ),
       ),
     );
   }
 }
 
-/// The thumb, with the current month beside it while dragging.
+/// The thumb: a tab on the right edge with up and down arrows.
 class _Thumb extends StatelessWidget {
-  const _Thumb({required this.thumb, required this.labelAnimation, required this.label});
+  const _Thumb({required this.thumb});
 
   final Animation<double> thumb;
-  final Animation<double> labelAnimation;
-  final String? label;
 
   @override
   Widget build(BuildContext context) {
@@ -288,7 +269,6 @@ class _Thumb extends StatelessWidget {
     final color = theme.brightness == Brightness.dark
         ? Color.lerp(theme.colorScheme.primary, Colors.black, 0.5)!
         : theme.colorScheme.primary;
-    final label = this.label;
     return AnimatedBuilder(
       animation: thumb,
       builder: (context, child) => thumb.value == 0 ? const SizedBox() : child!,
@@ -296,50 +276,19 @@ class _Thumb extends StatelessWidget {
         position: Tween(begin: const Offset(0.3, 0), end: Offset.zero).animate(thumb),
         child: FadeTransition(
           opacity: thumb,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (label != null)
-                IgnorePointer(
-                  child: FadeTransition(
-                    opacity: labelAnimation,
-                    child: Container(
-                      margin: const EdgeInsets.only(right: 12),
-                      child: Material(
-                        elevation: 4,
-                        color: color,
-                        borderRadius: const BorderRadius.all(Radius.circular(16)),
-                        child: Container(
-                          constraints: const BoxConstraints(maxHeight: 28),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          alignment: Alignment.center,
-                          child: Text(
-                            label,
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              CustomPaint(
-                foregroundPainter: const _ArrowsPainter(Colors.white),
-                child: Material(
-                  elevation: 4,
-                  color: color,
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(_thumbHeight),
-                    bottomLeft: Radius.circular(_thumbHeight),
-                    topRight: Radius.circular(4),
-                    bottomRight: Radius.circular(4),
-                  ),
-                  child: const SizedBox(width: _thumbHeight * 0.6, height: _thumbHeight),
-                ),
+          child: CustomPaint(
+            foregroundPainter: const _ArrowsPainter(Colors.white),
+            child: Material(
+              elevation: 4,
+              color: color,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(_thumbHeight),
+                bottomLeft: Radius.circular(_thumbHeight),
+                topRight: Radius.circular(4),
+                bottomRight: Radius.circular(4),
               ),
-            ],
+              child: const SizedBox(width: _thumbHeight * 0.6, height: _thumbHeight),
+            ),
           ),
         ),
       ),

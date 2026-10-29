@@ -51,57 +51,63 @@ class ItemTile extends StatelessWidget {
     final hash = item.thumbHash;
     final placeholder = hash == null ? null : Image(image: ThumbHashImage(hash), fit: BoxFit.cover);
     final thumbnail = thumbnailImage(item, MediaQuery.devicePixelRatioOf(context), extent: extent);
-    return itemHero(
-      item,
-      Semantics(
-        label: item.name,
-        button: true,
-        selected: selected,
-        child: InkWell(
-          onTap: onOpen,
-          child: Ink(
-            color: tint,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (thumbnail == null)
-                  placeholder ??
-                      Icon(item.isVideo ? Icons.movie_outlined : Icons.image_outlined, color: colors.onSurfaceVariant)
-                else
-                  Image(
-                    image: thumbnail,
-                    key: ValueKey(item.thumbnailPath),
-                    fit: BoxFit.cover,
-                    gaplessPlayback: true,
-                    // The ThumbHash shows only until the thumbnail's first frame.
-                    frameBuilder: (context, child, frame, sync) =>
-                        sync || frame != null ? child : placeholder ?? const SizedBox.shrink(),
-                    errorBuilder: (context, error, stack) => placeholder ?? const SizedBox.shrink(),
-                  ),
-                Positioned(
-                  right: 4,
-                  top: 4,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (item.isMotionPhoto) const _Badge(icon: Icons.motion_photos_on_outlined),
-                      if (item.isLivePhoto && !item.isVideo) const _Badge(icon: Icons.motion_photos_auto_outlined),
-                    ],
-                  ),
-                ),
-                if (item.isVideo && duration != null)
+    // A plain gesture and colour rather than InkWell and Ink: ink paints on the
+    // Material outside the grid's scroll view, which would repaint on every scroll
+    // frame. The boundary keeps a thumbnail's arrival from repainting its neighbours.
+    return RepaintBoundary(
+      child: itemHero(
+        item,
+        Semantics(
+          label: item.name,
+          button: true,
+          selected: selected,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onOpen,
+            child: ColoredBox(
+              color: tint,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (thumbnail == null)
+                    placeholder ??
+                        Icon(item.isVideo ? Icons.movie_outlined : Icons.image_outlined, color: colors.onSurfaceVariant)
+                  else
+                    Image(
+                      image: thumbnail,
+                      key: ValueKey(item.thumbnailPath),
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                      // The ThumbHash shows only until the thumbnail's first frame.
+                      frameBuilder: (context, child, frame, sync) =>
+                          sync || frame != null ? child : placeholder ?? const SizedBox.shrink(),
+                      errorBuilder: (context, error, stack) => placeholder ?? const SizedBox.shrink(),
+                    ),
                   Positioned(
                     right: 4,
-                    bottom: 4,
-                    child: _Badge(text: formatDuration(Duration(milliseconds: duration))),
+                    top: 4,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (item.isMotionPhoto) const _Badge(icon: Icons.motion_photos_on_outlined),
+                        if (item.isLivePhoto && !item.isVideo) const _Badge(icon: Icons.motion_photos_auto_outlined),
+                      ],
+                    ),
                   ),
-                if (item.isFavorite)
-                  const Positioned(left: 4, bottom: 4, child: Icon(Icons.favorite, size: 16, color: Colors.white)),
-                if (selected) ...[
-                  ColoredBox(color: colors.primary.withValues(alpha: 0.35)),
-                  Positioned(left: 4, top: 4, child: Icon(Icons.check_circle, color: colors.onPrimary)),
+                  if (item.isVideo && duration != null)
+                    Positioned(
+                      right: 4,
+                      bottom: 4,
+                      child: _Badge(text: formatDuration(Duration(milliseconds: duration))),
+                    ),
+                  if (item.isFavorite)
+                    const Positioned(left: 4, bottom: 4, child: Icon(Icons.favorite, size: 16, color: Colors.white)),
+                  if (selected) ...[
+                    ColoredBox(color: colors.primary.withValues(alpha: 0.35)),
+                    Positioned(left: 4, top: 4, child: Icon(Icons.check_circle, color: colors.onPrimary)),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),

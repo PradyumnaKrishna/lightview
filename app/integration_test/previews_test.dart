@@ -123,10 +123,16 @@ void main() {
 
   testWidgets('the viewer swipes from one month into the next', (tester) async {
     await _start(tester);
-    final months = await _api.timelineMonths(null);
-    expect(months.length, greaterThan(1), reason: 'fixtures span several months');
-    final first = await _api.timelineMonth(months[0].year, months[0].month, null);
-    final next = (await _api.timelineMonth(months[1].year, months[1].month, null)).first;
+    final days = await _api.timelineDays(null);
+    final all = await _api.timelineItems(days.last.epochDay, days.first.epochDay + 1, null);
+    DateTime month(ItemMessage i) {
+      final at = DateTime.fromMillisecondsSinceEpoch(i.localDateTimeMillis, isUtc: true);
+      return DateTime.utc(at.year, at.month);
+    }
+
+    final first = all.takeWhile((i) => month(i) == month(all.first)).toList();
+    expect(first.length, lessThan(all.length), reason: 'fixtures span several months');
+    final next = all[first.length];
     // Earlier tests leave a folder open over the Library tab; the timeline stays built behind.
     await _home(tester);
     await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Timeline')));

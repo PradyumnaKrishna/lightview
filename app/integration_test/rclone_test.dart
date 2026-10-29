@@ -50,8 +50,8 @@ void main() {
       return f != null && f.lastScan?.status == ScanState.complete && f.pendingMetadata == 0 && f.presentFiles > 0;
     });
 
-    final months = await _api.timelineMonths(null);
-    final items = [for (final m in months) ...await _api.timelineMonth(m.year, m.month, null)];
+    final days = await _api.timelineDays(null);
+    final items = await _api.timelineItems(days.last.epochDay, days.first.epochDay + 1, null);
     final photo = items.firstWhere((i) => i.name == 'PXL_20250714_130210123.jpg');
     final video = items.firstWhere((i) => i.name == 'faststart.mp4');
     expect((await _api.openItem(photo.id)).outcome, OpenOutcome.photo);
