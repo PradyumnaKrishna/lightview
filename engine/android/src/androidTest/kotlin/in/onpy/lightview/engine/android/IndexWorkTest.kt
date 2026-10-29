@@ -8,7 +8,6 @@ import androidx.work.ListenableWorker
 import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
-import androidx.work.workDataOf
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.android.work.IndexWork
 import `in`.onpy.lightview.engine.android.work.IndexWorker
@@ -29,7 +28,7 @@ import org.junit.runner.RunWith
 import java.io.File
 import kotlin.test.assertEquals
 
-/** What an index pass leaves for the next one: a retry after an outage, and follow-ups that skip listing. */
+/** What an index pass leaves for the next one: a retry after an outage, and follow-ups that skip recent walks. */
 @RunWith(AndroidJUnit4::class)
 class IndexWorkTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -54,6 +53,8 @@ class IndexWorkTest {
                         ),
                     ),
                 workManager = WorkManager.getInstance(context),
+                // Index now runs through WorkManager here; the test process hosts no engine for jobs.
+                userJobs = { _, _, _ -> false },
                 grants = NoGrants,
             )
     }
@@ -74,14 +75,14 @@ class IndexWorkTest {
         }
 
     @Test
-    fun aFollowUpPassReadsMetadataWithoutListingTheFoldersAgain() =
+    fun aFollowUpPassDoesNotWalkAFolderWalkedRecently() =
         runBlocking {
             FakeDocumentsProvider.put("2025/a.jpg")
             engine.addFolder(FakeDocumentsProvider.treeUri)
             runPass()
 
             FakeDocumentsProvider.put("2025/b.jpg")
-            runPass(followUp = true)
+            runPass()
 
             assertEquals(
                 1,
@@ -110,10 +111,9 @@ class IndexWorkTest {
             assertEquals(listOf("r"), FakeDocumentsProvider.openedModes)
         }
 
-    private suspend fun runPass(followUp: Boolean = false): ListenableWorker.Result =
+    private suspend fun runPass(): ListenableWorker.Result =
         TestListenableWorkerBuilder<IndexWorker>(context)
             .setWorkerFactory(EngineWorkerFactory { engine })
-            .setInputData(workDataOf(IndexWork.FOLLOW_UP to followUp))
             .build()
             .doWork()
 

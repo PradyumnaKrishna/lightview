@@ -35,8 +35,7 @@ sealed interface MasterResult {
     /** Final for this master version. */
     data class Undecodable(val reason: String) : MasterResult
 
-    /** Reading the original failed; nothing is known about the file. */
-    data class SourceFailed(val error: SourceError) : MasterResult
+    data class SourceFailed(val error: SourceError, val detail: String? = null) : MasterResult
 }
 
 sealed interface ThumbnailInput {

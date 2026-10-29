@@ -83,6 +83,9 @@ enum OpenOutcome {
 
   /// The item is no longer in the library.
   gone,
+
+  /// Opening it needs a download, and mobile data is set to download nothing.
+  waitingForWifi,
 }
 
 /// A choice the user can make about items.
@@ -168,8 +171,10 @@ class ScanMessage {
     required this.reappeared,
     required this.ignored,
     required this.error,
+    required this.waitingForSource,
   });
 
+  /// [ScanState.running] is a walk in progress, which resumes on the next pass.
   ScanState status;
   int startedAtMillis;
   int? finishedAtMillis;
@@ -181,6 +186,9 @@ class ScanMessage {
   int reappeared;
   int ignored;
   String? error;
+
+  /// A walk in progress stopped because the cloud could not be reached; it resumes once it can.
+  bool waitingForSource;
 }
 
 /// A library folder with its file counts.
@@ -227,7 +235,10 @@ class StatusMessage {
     required this.indexing,
     required this.nextDailyRunAtMillis,
     required this.dailyBudgetBytes,
-    required this.wifiOnly,
+    required this.mobileData,
+    required this.previewScope,
+    required this.pausedUntilMillis,
+    required this.workInForeground,
     required this.downloadedTodayBytes,
     required this.mastersWhileChargingOnly,
     required this.downloadsPaused,
@@ -235,13 +246,22 @@ class StatusMessage {
     required this.keptMasterBytes,
     required this.appLock,
     required this.choicesGeneration,
+    required this.problemFiles,
   });
 
   List<FolderMessage> folders;
   bool indexing;
   int? nextDailyRunAtMillis;
   int dailyBudgetBytes;
-  bool wifiOnly;
+  MobileDataChoice mobileData;
+  PreviewScopeChoice previewScope;
+
+  /// When a timed pause ends by itself; null when not paused or paused until resumed.
+  int? pausedUntilMillis;
+
+  /// Background passes may run as a foreground service, with a notification, when the
+  /// app is exempt from battery optimisation.
+  bool workInForeground;
   int downloadedTodayBytes;
 
   /// Background preview downloads run only while charging.
@@ -261,6 +281,288 @@ class StatusMessage {
 
   /// Changes whenever marks or albums change, so pages showing them reload.
   int choicesGeneration;
+
+  /// Files that need attention (see [ProblemMessage]), ignored ones left out.
+  int problemFiles;
+}
+
+/// The kind of work one [WorkItemMessage] is.
+enum WorkStage {
+  /// Listing a folder of the library.
+  listing,
+
+  /// Reading a file's details (dates, camera, place).
+  details,
+
+  /// Downloading a file to make its preview.
+  preview,
+
+  /// Downloading a file the user opened.
+  opening,
+}
+
+/// How a finished [WorkItemMessage] ended.
+enum WorkOutcome { done, failed, stopped }
+
+/// One unit of work: in flight, or recently finished.
+class WorkItemMessage {
+  WorkItemMessage({
+    required this.stage,
+    required this.id,
+    required this.name,
+    required this.bytesRead,
+    required this.totalBytes,
+    required this.startedAtMillis,
+    required this.finishedAtMillis,
+    required this.outcome,
+    required this.detail,
+  });
+
+  WorkStage stage;
+
+  /// The item's ID, as in [ItemMessage.id]; null while listing a folder.
+  String? id;
+
+  /// File name, or the folder's path while listing.
+  String name;
+  int bytesRead;
+
+  /// Bytes the work will read, when known (a whole photo); null otherwise.
+  int? totalBytes;
+  int startedAtMillis;
+
+  /// Null while in flight.
+  int? finishedAtMillis;
+
+  /// Null while in flight.
+  WorkOutcome? outcome;
+
+  /// Why it failed or stopped, or what it found (a folder's file count).
+  String? detail;
+}
+
+/// What the engine is doing now and has just done, newest first.
+class ActivityMessage {
+  ActivityMessage({required this.inFlight, required this.recent});
+
+  List<WorkItemMessage> inFlight;
+  List<WorkItemMessage> recent;
+}
+
+/// What may download over mobile data.
+enum MobileDataChoice {
+  /// Nothing; opening an item that needs a download waits for Wi-Fi.
+  never,
+
+  /// Only items the user opens.
+  openedOnly,
+
+  /// Everything, within the daily limit.
+  everything,
+}
+
+/// Which items get a preview without being opened.
+enum PreviewScopeChoice {
+  all,
+
+  /// Items captured in the last 12 months.
+  lastYear,
+
+  /// Only items the user opens.
+  opened,
+}
+
+/// What fetching previews for one scope would take from now.
+class PreviewEstimateMessage {
+  PreviewEstimateMessage({
+    required this.scope,
+    required this.items,
+    required this.downloadBytes,
+    required this.storageBytes,
+  });
+
+  PreviewScopeChoice scope;
+  int items;
+
+  /// Bytes to download once: photos whole, videos one frame each.
+  int downloadBytes;
+
+  /// Space the previews take on the phone.
+  int storageBytes;
+}
+
+/// What one health check looks at; see [HealthCheckMessage].
+enum HealthKind {
+  /// Every folder had a complete listing (needed to notice deletions) within 48 hours.
+  listing,
+
+  /// No file has waited more than a day for its details.
+  details,
+
+  /// A background run finished within 36 hours.
+  lastRun,
+  batteryExempt,
+
+  /// Android's standby bucket; rare and restricted allow little background work.
+  standbyBucket,
+  powerSave,
+  backgroundRestricted,
+
+  /// Samsung puts unused apps to sleep; the app cannot tell, so the user checks.
+  samsungSleeping,
+  storage,
+}
+
+class HealthCheckMessage {
+  HealthCheckMessage({required this.kind, required this.ok, required this.detail});
+
+  HealthKind kind;
+
+  /// Null when the app cannot tell.
+  bool? ok;
+  String detail;
+}
+
+/// One background run, or how the app's process ended ([work] `exit`).
+class RunMessage {
+  RunMessage({
+    required this.work,
+    required this.trigger,
+    required this.startedAtMillis,
+    required this.finishedAtMillis,
+    required this.outcome,
+    required this.detail,
+    required this.standbyBucket,
+    required this.batteryExempt,
+    required this.charging,
+    required this.foreground,
+  });
+
+  /// `index`, `previews` or `exit`.
+  String work;
+
+  /// What started it (`daily`, `charger`, `now`, `job` ...), or why the process ended.
+  String trigger;
+  int startedAtMillis;
+  int? finishedAtMillis;
+
+  /// `done`, `more`, `waiting`, `stopped`, `failed`; null while running, or when the process was killed.
+  String? outcome;
+  String? detail;
+  int? standbyBucket;
+  bool? batteryExempt;
+  bool? charging;
+  bool? foreground;
+}
+
+class ReliabilityMessage {
+  ReliabilityMessage({required this.checks, required this.runs});
+
+  List<HealthCheckMessage> checks;
+  List<RunMessage> runs;
+}
+
+/// System settings the Reliability page links to.
+enum SystemSettingsPage {
+  /// Samsung's "Never sleeping apps" list, or the nearest battery page that exists.
+  neverSleeping,
+
+  /// This app's details, where battery use and background restriction are set.
+  appDetails,
+}
+
+/// Why a file is in the problem list.
+enum ProblemKind {
+  /// Failed, and is tried again after a wait ([ProblemMessage.nextAttemptAtMillis]).
+  waiting,
+
+  /// Failed every attempt; tried again only when retried or when the file changes.
+  setAside,
+
+  /// Its details cannot be read, so it shows by its file date.
+  unreadable,
+
+  /// This phone cannot decode it, so it has no preview.
+  undecodable,
+}
+
+/// The work that failed.
+enum ProblemStage {
+  /// Reading the file's details (dates, camera, place).
+  details,
+
+  /// Making its preview.
+  preview,
+}
+
+/// What a retrying file's last attempt hit.
+enum ProblemCause {
+  /// Gone since it was listed; the next complete check hides it.
+  notFound,
+
+  /// It changed while it was read.
+  changed,
+
+  /// Reading it failed while the cloud otherwise worked.
+  readFailed,
+
+  /// The app was closed or ran out of memory while working on it.
+  interrupted,
+  other,
+}
+
+/// One file in the problem list.
+class ProblemMessage {
+  ProblemMessage({
+    required this.id,
+    required this.kind,
+    required this.stage,
+    required this.name,
+    required this.folder,
+    required this.size,
+    required this.isVideo,
+    required this.thumbnailPath,
+    required this.thumbHash,
+    required this.attempts,
+    required this.maxAttempts,
+    required this.cause,
+    required this.detail,
+    required this.lastAttemptAtMillis,
+    required this.nextAttemptAtMillis,
+    required this.ignored,
+    required this.hidden,
+  });
+
+  /// The item's ID, as in [ItemMessage.id].
+  String id;
+  ProblemKind kind;
+  ProblemStage stage;
+  String name;
+
+  /// Relative to its library folder; empty for the root.
+  String folder;
+  int size;
+  bool isVideo;
+  String? thumbnailPath;
+  Uint8List? thumbHash;
+
+  /// Attempts so far; null for unreadable and undecodable files, which are not retried.
+  int? attempts;
+  int maxAttempts;
+
+  /// Null for unreadable and undecodable files; their reason is [detail].
+  ProblemCause? cause;
+
+  /// The technical message, shown on request.
+  String? detail;
+  int? lastAttemptAtMillis;
+
+  /// When it is tried again; null when it is not.
+  int? nextAttemptAtMillis;
+  bool ignored;
+
+  /// Hidden by the user; shown only behind the device credential.
+  bool hidden;
 }
 
 /// A month that contains media.
@@ -510,14 +812,33 @@ abstract class EngineHostApi {
   @async
   RemoveFolderOutcome removeFolder(int folderId);
 
+  /// Indexes until done, as a user-initiated job on Android 14+.
   @async
   void indexNow();
+
+  /// Downloads every preview in scope now, whatever the charging setting, within the daily limit.
+  @async
+  void downloadPreviewsNow();
+
+  @async
+  void setWorkInForeground(bool on);
 
   @async
   SetBudgetOutcome setDailyBudget(int bytes);
 
   @async
-  void setWifiOnly(bool wifiOnly);
+  void setMobileData(MobileDataChoice choice);
+
+  @async
+  void setPreviewScope(PreviewScopeChoice scope);
+
+  /// Items, bytes to download and space on the phone for each preview scope.
+  @async
+  List<PreviewEstimateMessage> previewEstimates();
+
+  /// Pauses background downloads until [untilMillis], when they resume by themselves.
+  @async
+  void pauseDownloadsUntil(int untilMillis);
 
   /// Months with media, newest first; [folderId] null means all folders.
   @async
@@ -624,9 +945,36 @@ abstract class EngineHostApi {
   @async
   AddFolderOutcome addRcloneFolder(String remote, String path);
 
-  /// Whether passes can run in the background now; changes outside the app, so ask on resume.
+  /// The work in flight, file by file, and what just finished; cheap, so the Activity page polls it.
   @async
-  BackgroundWorkState backgroundWork();
+  ActivityMessage activity();
+
+  /// Files that are retrying, set aside, unreadable or undecodable, ignored ones included.
+  @async
+  List<ProblemMessage> problems();
+
+  /// Tries the given files again now, with a full set of attempts.
+  @async
+  void retryProblems(List<String> ids);
+
+  /// Tries every retrying and set-aside file again now.
+  @async
+  void retryAllProblems();
+
+  /// Stops counting the files as needing attention, and stops retrying them.
+  @async
+  void ignoreProblems(List<String> ids);
+
+  /// Counts the files as needing attention again.
+  @async
+  void unignoreProblems(List<String> ids);
+
+  /// Health checks and recent background runs; changes outside the app, so ask on resume.
+  @async
+  ReliabilityMessage reliability();
+
+  /// Opens a system settings page; false when none could be opened.
+  bool openSystemSettings(SystemSettingsPage page);
 
   /// Shows Android's prompt to exempt the app from battery optimisation, unless it is
   /// already, and answers the state once the prompt closes.

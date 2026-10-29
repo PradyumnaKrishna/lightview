@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
 import '../lock/secure_screen.dart';
+import 'activity_page.dart';
 import 'add_folder.dart';
 import 'background_work.dart';
 import 'collections.dart';
+import 'downloads_card.dart';
+import 'problem_files.dart';
 
 /// Collections (folders, favorites, archive, hidden), library folders and their
 /// indexing state, the user's choices (app lock, export, import) and settings.
@@ -17,18 +20,10 @@ class LibraryPage extends StatelessWidget {
   final Stream<StatusMessage> statusStream;
   final SecureScreen secureScreen;
 
-  static const budgetChoicesGb = [2, 5, 10, 20, 50];
-
   static void _tell(BuildContext context, String message) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 
   Future<void> _addFolder(BuildContext context) => addFolder(context, api);
-
-  Future<void> _setBudget(BuildContext context, int gb) async {
-    if (await api.setDailyBudget(gb * 1000000000) == SetBudgetOutcome.invalidBudget && context.mounted) {
-      _tell(context, 'Choose a budget above zero.');
-    }
-  }
 
   Future<void> _confirmRemove(BuildContext context, FolderMessage folder) async {
     final confirmed = await showDialog<bool>(
@@ -58,6 +53,16 @@ class LibraryPage extends StatelessWidget {
           appBar: AppBar(
             title: const Text('Light View'),
             actions: [
+              if (hasFolders)
+                IconButton(
+                  tooltip: 'Activity',
+                  icon: const Icon(Icons.timeline),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ActivityPage(api: api, statusStream: statusStream),
+                    ),
+                  ),
+                ),
               IconButton(
                 tooltip: 'Index now',
                 icon: const Icon(Icons.sync),
@@ -83,8 +88,11 @@ class LibraryPage extends StatelessWidget {
             final status => ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
               children: [
-                if (hasFolders && status.downloadsPaused) _PausedCard(onResume: () => api.setDownloadsPaused(false)),
+                if (hasFolders && status.downloadsPaused)
+                  _PausedCard(until: status.pausedUntilMillis, onResume: () => api.setDownloadsPaused(false)),
                 if (hasFolders) BackgroundWorkCard(api: api),
+                if (hasFolders && status.problemFiles > 0)
+                  ProblemFilesTile(api: api, statusStream: statusStream, count: status.problemFiles),
                 if (hasFolders) ...[
                   CollectionsCard(api: api, statusStream: statusStream, secureScreen: secureScreen),
                   const SizedBox(height: 16),
@@ -97,16 +105,7 @@ class LibraryPage extends StatelessWidget {
                     onRepick: () => _addFolder(context),
                   ),
                 const SizedBox(height: 16),
-                _DailyIndexSettings(
-                  status: status,
-                  onWifiOnlyChanged: api.setWifiOnly,
-                  onBudgetChanged: (gb) => _setBudget(context, gb),
-                  onPausedChanged: api.setDownloadsPaused,
-                ),
-                if (hasFolders) ...[
-                  const SizedBox(height: 16),
-                  _PreviewSettings(status: status, onChargingOnlyChanged: api.setMastersWhileChargingOnly),
-                ],
+                DownloadsCard(api: api, status: status),
                 const SizedBox(height: 16),
                 ChoicesCard(api: api, status: status),
                 const SizedBox(height: 16),
@@ -225,7 +224,13 @@ class ScanSummaryLine extends StatelessWidget {
       if (scan.missing > 0) '${scan.missing} now missing',
     ];
     final (IconData icon, Color color, String text) = switch (scan.status) {
-      ScanState.running => (Icons.sync, colors.primary, 'Indexing… ${scan.seen} files listed so far'),
+      ScanState.running when scan.waitingForSource => (
+        Icons.cloud_off_outlined,
+        colors.tertiary,
+        'Listing paused: the cloud can’t be reached. It continues where it stopped '
+            '(${scan.seen} files listed so far).',
+      ),
+      ScanState.running => (Icons.sync, colors.primary, 'Listing… ${scan.seen} files so far'),
       ScanState.complete => (
         Icons.check_circle_outline,
         colors.primary,
@@ -240,7 +245,7 @@ class ScanSummaryLine extends StatelessWidget {
       ScanState.interrupted => (
         Icons.pause_circle_outline,
         colors.tertiary,
-        'Interrupted $when; the next run continues.',
+        'A listing started over a week ago was dropped $when; the next run starts afresh.',
       ),
       ScanState.failed => (
         Icons.error_outline,
@@ -262,8 +267,10 @@ class ScanSummaryLine extends StatelessWidget {
 /// Shown while the user has paused background downloads (from a notification or
 /// the switch below), with the way to resume them.
 class _PausedCard extends StatelessWidget {
-  const _PausedCard({required this.onResume});
+  const _PausedCard({required this.until, required this.onResume});
 
+  /// When the pause ends by itself; null when it lasts until resumed.
+  final int? until;
   final VoidCallback onResume;
 
   @override
@@ -274,99 +281,13 @@ class _PausedCard extends StatelessWidget {
         child: ListTile(
           leading: const Icon(Icons.pause_circle_outline),
           title: const Text('Background downloads are paused'),
-          subtitle: const Text('Photo details and previews wait until you resume.'),
+          subtitle: Text(
+            until == null
+                ? 'Photo details and previews wait until you resume.'
+                : 'Photo details and previews resume by themselves after ${formatMoment(context, until!)}.',
+          ),
           trailing: TextButton(onPressed: onResume, child: const Text('Resume')),
         ),
-      ),
-    );
-  }
-}
-
-/// Preview downloads: progress and whether they wait for charging.
-class _PreviewSettings extends StatelessWidget {
-  const _PreviewSettings({required this.status, required this.onChargingOnlyChanged});
-
-  final StatusMessage status;
-  final ValueChanged<bool> onChargingOnlyChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final pending = status.folders.fold(0, (sum, f) => sum + f.pendingMasters);
-    final paused = status.downloadsPaused;
-    final state = switch ((pending, paused, status.downloadingPreviews)) {
-      (0, _, _) => 'All previews downloaded',
-      (_, true, _) => 'Paused · $pending to download',
-      (_, _, true) => 'Downloading · $pending to go',
-      _ => '$pending to download${status.mastersWhileChargingOnly ? ' while charging' : ''}',
-    };
-    return Card.outlined(
-      child: Column(
-        children: [
-          ListTile(
-            title: const Text('Previews'),
-            subtitle: Text('$state\n${formatBytes(status.keptMasterBytes)} stored on this phone'),
-            isThreeLine: true,
-          ),
-          SwitchListTile(
-            title: const Text('Download previews only while charging'),
-            subtitle: const Text('Photos on screen and opened photos are always fetched'),
-            value: status.mastersWhileChargingOnly,
-            onChanged: onChargingOnlyChanged,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DailyIndexSettings extends StatelessWidget {
-  const _DailyIndexSettings({
-    required this.status,
-    required this.onWifiOnlyChanged,
-    required this.onBudgetChanged,
-    required this.onPausedChanged,
-  });
-
-  final StatusMessage status;
-  final ValueChanged<bool> onWifiOnlyChanged;
-  final ValueChanged<int> onBudgetChanged;
-  final ValueChanged<bool> onPausedChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final budgetGb = status.dailyBudgetBytes ~/ 1000000000;
-    final choices = {...LibraryPage.budgetChoicesGb, budgetGb}.toList()..sort();
-    final next = status.nextDailyRunAtMillis;
-    return Card.outlined(
-      child: Column(
-        children: [
-          ListTile(
-            title: const Text('Daily index'),
-            subtitle: Text(
-              next == null
-                  ? 'Not scheduled yet'
-                  : 'Next run after ${formatMoment(context, next)}, when conditions allow',
-            ),
-          ),
-          SwitchListTile(title: const Text('Only on Wi-Fi'), value: status.wifiOnly, onChanged: onWifiOnlyChanged),
-          SwitchListTile(
-            title: const Text('Pause background downloads'),
-            subtitle: const Text('Photo details and previews; opening a photo still downloads it'),
-            value: status.downloadsPaused,
-            onChanged: onPausedChanged,
-          ),
-          ListTile(
-            title: const Text('Daily download budget'),
-            subtitle: Text(
-              'Downloaded today: ${formatBytes(status.downloadedTodayBytes)} of ${formatBytes(status.dailyBudgetBytes)}',
-            ),
-            trailing: DropdownButton<int>(
-              value: budgetGb,
-              items: [for (final gb in choices) DropdownMenuItem(value: gb, child: Text('$gb GB'))],
-              onChanged: (gb) => gb == null ? null : onBudgetChanged(gb),
-            ),
-          ),
-        ],
       ),
     );
   }

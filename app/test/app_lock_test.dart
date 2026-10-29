@@ -11,7 +11,10 @@ StatusMessage _status({required bool appLock}) => StatusMessage(
   folders: [],
   indexing: false,
   dailyBudgetBytes: 1,
-  wifiOnly: true,
+  mobileData: MobileDataChoice.openedOnly,
+  previewScope: PreviewScopeChoice.all,
+  pausedUntilMillis: null,
+  workInForeground: true,
   downloadedTodayBytes: 0,
   mastersWhileChargingOnly: true,
   downloadsPaused: false,
@@ -19,6 +22,7 @@ StatusMessage _status({required bool appLock}) => StatusMessage(
   keptMasterBytes: 0,
   appLock: appLock,
   choicesGeneration: 0,
+  problemFiles: 0,
 );
 
 class _FakeApi extends EngineHostApi {

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.source
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -14,67 +12,46 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.BasicFileAttributes
 
-/**
- * A [MediaSource] over a local directory.
- *
- * Used for development against fixture media without any cloud bandwidth. It
- * lists one directory at a time, mirroring how a document provider is queried.
- * Locators are root-relative paths with `/` separators.
- */
-class LocalFolderSource(private val root: Path) : MediaSource {
-    override suspend fun walk(visit: suspend (SourceEntry) -> Unit): WalkResult {
-        if (!Files.isDirectory(root)) return WalkResult.Incomplete(listOf(""), SourceError.NotFound)
+/** Locators and folder IDs are root-relative paths with `/` separators. */
+class LocalFolderSource(private val folder: Path) : MediaSource {
+    override val root = SourceDir(id = "", path = "")
 
-        val failedDirs = mutableListOf<String>()
-        var cause: SourceError? = null
-        val pending = ArrayDeque(listOf(""))
-        while (pending.isNotEmpty()) {
-            val dir = pending.removeFirst()
-            val children =
-                try {
-                    withContext(Dispatchers.IO) { listDirectory(dir) }
-                } catch (e: AccessDeniedException) {
-                    failedDirs += dir
-                    cause = cause ?: SourceError.PermissionRevoked
-                    continue
-                } catch (e: IOException) {
-                    failedDirs += dir
-                    cause = cause ?: SourceError.Unknown
-                    continue
-                }
-            for ((path, attributes) in children) {
-                val locator = locatorOf(path)
-                if (attributes.isDirectory) {
-                    pending += locator
-                } else if (attributes.isRegularFile) {
-                    visit(
-                        SourceEntry(
-                            locator = locator,
-                            remoteId = null,
-                            name = path.fileName.toString(),
-                            parentPath = dir,
-                            size = attributes.size(),
-                            modifiedAt = attributes.lastModifiedTime().toInstant(),
-                            mimeType = null,
-                        ),
+    override fun list(dir: SourceDir): Listing {
+        if (!Files.isDirectory(folder)) return Listing.Failed(SourceError.NotFound)
+        val children =
+            try {
+                listDirectory(dir.path)
+            } catch (e: AccessDeniedException) {
+                return Listing.Failed(SourceError.PermissionRevoked)
+            } catch (e: IOException) {
+                return Listing.Failed(SourceError.Unknown)
+            }
+        val files = mutableListOf<SourceEntry>()
+        val dirs = mutableListOf<SourceDir>()
+        for ((path, attributes) in children) {
+            val locator = locatorOf(path)
+            if (attributes.isDirectory) {
+                dirs += SourceDir(id = locator, path = locator)
+            } else if (attributes.isRegularFile) {
+                files +=
+                    SourceEntry(
+                        locator = locator,
+                        remoteId = null,
+                        name = path.fileName.toString(),
+                        parentPath = dir.path,
+                        size = attributes.size(),
+                        modifiedAt = attributes.lastModifiedTime().toInstant(),
+                        mimeType = null,
                     )
-                }
             }
         }
-        return if (failedDirs.isEmpty()) {
-            WalkResult.Complete
-        } else {
-            WalkResult.Incomplete(
-                failedDirs,
-                cause ?: SourceError.Unknown,
-            )
-        }
+        return Listing.Listed(files, dirs)
     }
 
     override fun open(locator: String): SourceFile {
         val channel =
             try {
-                FileChannel.open(root.resolve(locator), StandardOpenOption.READ)
+                FileChannel.open(folder.resolve(locator), StandardOpenOption.READ)
             } catch (e: NoSuchFileException) {
                 throw SourceException(SourceError.NotFound, "No such file: $locator", e)
             } catch (e: AccessDeniedException) {
@@ -97,12 +74,12 @@ class LocalFolderSource(private val root: Path) : MediaSource {
     }
 
     private fun listDirectory(dir: String): List<Pair<Path, BasicFileAttributes>> =
-        Files.newDirectoryStream(if (dir.isEmpty()) root else root.resolve(dir)).use { stream ->
+        Files.newDirectoryStream(if (dir.isEmpty()) folder else folder.resolve(dir)).use { stream ->
             stream.map { path ->
                 // Symbolic links are not followed, so a link cannot pull files from outside the root.
                 path to Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
             }
         }
 
-    private fun locatorOf(path: Path): String = root.relativize(path).joinToString("/")
+    private fun locatorOf(path: Path): String = folder.relativize(path).joinToString("/")
 }

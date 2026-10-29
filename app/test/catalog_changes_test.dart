@@ -21,7 +21,10 @@ StatusMessage _status(int pendingMetadata, {int choices = 0}) => StatusMessage(
   ],
   indexing: true,
   dailyBudgetBytes: 1,
-  wifiOnly: true,
+  mobileData: MobileDataChoice.openedOnly,
+  previewScope: PreviewScopeChoice.all,
+  pausedUntilMillis: null,
+  workInForeground: true,
   downloadedTodayBytes: 0,
   mastersWhileChargingOnly: true,
   downloadsPaused: false,
@@ -29,6 +32,7 @@ StatusMessage _status(int pendingMetadata, {int choices = 0}) => StatusMessage(
   keptMasterBytes: 0,
   appLock: false,
   choicesGeneration: choices,
+  problemFiles: 0,
 );
 
 void main() {

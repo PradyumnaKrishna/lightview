@@ -64,6 +64,8 @@ class PreviewWorkTest {
                         ),
                     ),
                 workManager = workManager,
+                // Index now runs through WorkManager here; the test process hosts no engine for jobs.
+                userJobs = { _, _, _ -> false },
                 grants = NoGrants,
                 files = PreviewFiles(File(dir, "masters"), File(dir, "thumbs")),
             )

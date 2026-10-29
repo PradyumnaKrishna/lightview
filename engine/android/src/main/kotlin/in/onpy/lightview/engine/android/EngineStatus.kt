@@ -8,7 +8,7 @@ import java.time.Instant
 data class EngineStatus(
     val folders: List<FolderStatus>,
     val indexing: Boolean,
-    /** When the daily index is next eligible to run; null if it is not scheduled. */
+    /** Null when no periodic pass is scheduled. */
     val nextDailyRunAt: Instant?,
     val settings: EngineSettings,
     val downloadedTodayBytes: Long,
@@ -16,6 +16,8 @@ data class EngineStatus(
     val downloadingPreviews: Boolean,
     /** Changes whenever the user's marks or albums change, so pages showing them reload. */
     val choicesGeneration: Long,
+    /** Files that need the user's attention, ignored ones left out (see [Problems]). */
+    val problemFiles: Long,
 )
 
 data class FolderStatus(

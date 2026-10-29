@@ -10,23 +10,34 @@ import `in`.onpy.lightview.engine.android.EngineStatus
 import `in`.onpy.lightview.engine.android.ExportResult
 import `in`.onpy.lightview.engine.android.FolderEntry
 import `in`.onpy.lightview.engine.android.FolderStatus
+import `in`.onpy.lightview.engine.android.HealthCheck
 import `in`.onpy.lightview.engine.android.ImportResult
 import `in`.onpy.lightview.engine.android.ItemDetails
 import `in`.onpy.lightview.engine.android.ItemsChange
+import `in`.onpy.lightview.engine.android.MobileData
 import `in`.onpy.lightview.engine.android.MonthBucket
 import `in`.onpy.lightview.engine.android.OpenResult
 import `in`.onpy.lightview.engine.android.PlaceCount
 import `in`.onpy.lightview.engine.android.PlaceFilter
+import `in`.onpy.lightview.engine.android.PreviewEstimate
+import `in`.onpy.lightview.engine.android.PreviewScope
+import `in`.onpy.lightview.engine.android.Problem
 import `in`.onpy.lightview.engine.android.RcloneImportResult
 import `in`.onpy.lightview.engine.android.ScanSummary
 import `in`.onpy.lightview.engine.android.SearchQuery
 import `in`.onpy.lightview.engine.android.TimelineItem
+import `in`.onpy.lightview.engine.catalog.db.Run_log
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.user.Mark
+import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.engine.work.WorkAttempts
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeParseException
+import `in`.onpy.lightview.engine.android.HealthKind as EngineHealthKind
+import `in`.onpy.lightview.engine.android.ProblemCause as EngineProblemCause
+import `in`.onpy.lightview.engine.android.ProblemKind as EngineProblemKind
 
 // Engine types → Pigeon messages. Instants travel as epoch milliseconds; wall-clock
 // capture times as epoch milliseconds read as UTC.
@@ -37,7 +48,15 @@ internal fun EngineStatus.toMessage() =
         indexing = indexing,
         nextDailyRunAtMillis = nextDailyRunAt?.toEpochMilli(),
         dailyBudgetBytes = settings.dailyBudgetBytes,
-        wifiOnly = settings.wifiOnly,
+        mobileData =
+            when (settings.mobileData) {
+                MobileData.Never -> MobileDataChoice.NEVER
+                MobileData.OpenedOnly -> MobileDataChoice.OPENED_ONLY
+                MobileData.Everything -> MobileDataChoice.EVERYTHING
+            },
+        previewScope = settings.previewScope.toMessage(),
+        pausedUntilMillis = settings.pausedUntil?.toEpochMilli(),
+        workInForeground = settings.workInForeground,
         downloadedTodayBytes = downloadedTodayBytes,
         mastersWhileChargingOnly = settings.mastersWhileChargingOnly,
         downloadsPaused = settings.downloadsPaused,
@@ -45,6 +64,138 @@ internal fun EngineStatus.toMessage() =
         keptMasterBytes = keptMasterBytes,
         appLock = settings.appLock,
         choicesGeneration = choicesGeneration,
+        problemFiles = problemFiles,
+    )
+
+internal fun HealthCheck.toMessage() =
+    HealthCheckMessage(
+        kind =
+            when (kind) {
+                EngineHealthKind.Listing -> HealthKind.LISTING
+                EngineHealthKind.Details -> HealthKind.DETAILS
+                EngineHealthKind.LastRun -> HealthKind.LAST_RUN
+                EngineHealthKind.BatteryExempt -> HealthKind.BATTERY_EXEMPT
+                EngineHealthKind.StandbyBucket -> HealthKind.STANDBY_BUCKET
+                EngineHealthKind.PowerSave -> HealthKind.POWER_SAVE
+                EngineHealthKind.BackgroundRestricted -> HealthKind.BACKGROUND_RESTRICTED
+                EngineHealthKind.SamsungSleeping -> HealthKind.SAMSUNG_SLEEPING
+                EngineHealthKind.Storage -> HealthKind.STORAGE
+            },
+        ok = ok,
+        detail = detail,
+    )
+
+internal fun Run_log.toMessage() =
+    RunMessage(
+        work = work,
+        trigger = trigger,
+        startedAtMillis = started_at,
+        finishedAtMillis = finished_at,
+        outcome = outcome,
+        detail = detail,
+        standbyBucket = standby_bucket,
+        batteryExempt = battery_exempt?.let { it != 0L },
+        charging = charging?.let { it != 0L },
+        foreground = foreground?.let { it != 0L },
+    )
+
+internal fun PreviewScope.toMessage() =
+    when (this) {
+        PreviewScope.All -> PreviewScopeChoice.ALL
+        PreviewScope.LastYear -> PreviewScopeChoice.LAST_YEAR
+        PreviewScope.Opened -> PreviewScopeChoice.OPENED
+    }
+
+internal fun PreviewScopeChoice.toEngine() =
+    when (this) {
+        PreviewScopeChoice.ALL -> PreviewScope.All
+        PreviewScopeChoice.LAST_YEAR -> PreviewScope.LastYear
+        PreviewScopeChoice.OPENED -> PreviewScope.Opened
+    }
+
+internal fun MobileDataChoice.toEngine() =
+    when (this) {
+        MobileDataChoice.NEVER -> MobileData.Never
+        MobileDataChoice.OPENED_ONLY -> MobileData.OpenedOnly
+        MobileDataChoice.EVERYTHING -> MobileData.Everything
+    }
+
+internal fun PreviewEstimate.toMessage() =
+    PreviewEstimateMessage(
+        scope = scope.toMessage(),
+        items = items,
+        downloadBytes = downloadBytes,
+        storageBytes = storageBytes,
+    )
+
+internal fun Activity.Snapshot.toMessage() =
+    ActivityMessage(
+        inFlight = inFlight.map { it.toMessage(finished = null) },
+        recent = recent.map { it.work.toMessage(it) },
+    )
+
+private fun Activity.Work.toMessage(finished: Activity.Finished?) =
+    WorkItemMessage(
+        stage =
+            when (stage) {
+                Activity.Stage.Listing -> WorkStage.LISTING
+                Activity.Stage.Details -> WorkStage.DETAILS
+                Activity.Stage.Preview -> WorkStage.PREVIEW
+                Activity.Stage.Opening -> WorkStage.OPENING
+            },
+        id = assetId,
+        name = name,
+        bytesRead = bytesRead,
+        totalBytes = totalBytes,
+        startedAtMillis = startedAt.toEpochMilli(),
+        finishedAtMillis = finished?.finishedAt?.toEpochMilli(),
+        outcome =
+            when (finished?.outcome) {
+                null -> null
+                Activity.Outcome.Done -> WorkOutcome.DONE
+                Activity.Outcome.Failed -> WorkOutcome.FAILED
+                Activity.Outcome.Stopped -> WorkOutcome.STOPPED
+            },
+        detail = finished?.detail,
+    )
+
+internal fun Problem.toMessage() =
+    ProblemMessage(
+        id = assetId,
+        kind =
+            when (kind) {
+                EngineProblemKind.Waiting -> ProblemKind.WAITING
+                EngineProblemKind.SetAside -> ProblemKind.SET_ASIDE
+                EngineProblemKind.Unreadable -> ProblemKind.UNREADABLE
+                EngineProblemKind.Undecodable -> ProblemKind.UNDECODABLE
+            },
+        stage =
+            when (stage) {
+                WorkAttempts.Stage.Metadata -> ProblemStage.DETAILS
+                WorkAttempts.Stage.Master -> ProblemStage.PREVIEW
+            },
+        name = name,
+        folder = folder,
+        size = size,
+        isVideo = isVideo,
+        thumbnailPath = thumbnailPath,
+        thumbHash = thumbHash,
+        attempts = attempts,
+        maxAttempts = maxAttempts.toLong(),
+        cause =
+            when (cause) {
+                null -> null
+                EngineProblemCause.NotFound -> ProblemCause.NOT_FOUND
+                EngineProblemCause.Changed -> ProblemCause.CHANGED
+                EngineProblemCause.ReadFailed -> ProblemCause.READ_FAILED
+                EngineProblemCause.Interrupted -> ProblemCause.INTERRUPTED
+                EngineProblemCause.Other -> ProblemCause.OTHER
+            },
+        detail = detail,
+        lastAttemptAtMillis = lastAttemptAt?.toEpochMilli(),
+        nextAttemptAtMillis = nextAttemptAt?.toEpochMilli(),
+        ignored = ignored,
+        hidden = hidden,
     )
 
 private fun FolderStatus.toMessage() =
@@ -74,6 +225,7 @@ private fun ScanSummary.toMessage() =
         reappeared = reappeared,
         ignored = ignored,
         error = error,
+        waitingForSource = status == ScanStatus.Running && cause != null,
     )
 
 internal fun MonthBucket.toMessage() =
@@ -125,6 +277,10 @@ internal fun OpenResult.toMessage(): OpenItemMessage =
 
         OpenResult.Gone -> {
             OpenItemMessage(outcome = OpenOutcome.GONE)
+        }
+
+        OpenResult.WaitingForWifi -> {
+            OpenItemMessage(outcome = OpenOutcome.WAITING_FOR_WIFI)
         }
     }
 

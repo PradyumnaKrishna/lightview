@@ -1,11 +1,13 @@
--- One scan of one source. The run ID is the scan generation stamped on every
--- source_object seen, so later runs always have larger IDs.
+-- One walk of one source. The run ID is the scan generation stamped on every
+-- source_object seen, so later runs always have larger IDs. A run still 'running'
+-- is a walk in progress, which the next pass resumes from its frontier (walk_dir);
+-- counts accumulate across the passes it takes.
 CREATE TABLE scan_run (
     id INTEGER PRIMARY KEY,
     source_id INTEGER NOT NULL REFERENCES library_source(id) ON DELETE CASCADE,
     started_at INTEGER NOT NULL,
     finished_at INTEGER,
-    status TEXT NOT NULL,        -- 'running' | 'complete' | 'incomplete' | 'failed' | 'interrupted'
+    status TEXT NOT NULL,        -- 'running' | 'complete' | 'incomplete' | 'failed' | 'interrupted' (abandoned)
     seen INTEGER NOT NULL DEFAULT 0,
     added INTEGER NOT NULL DEFAULT 0,
     changed INTEGER NOT NULL DEFAULT 0,
@@ -14,7 +16,7 @@ CREATE TABLE scan_run (
     reappeared INTEGER NOT NULL DEFAULT 0,
     ignored INTEGER NOT NULL DEFAULT 0,
     error TEXT,
-    cause TEXT                   -- SourceError name when a walk was incomplete, else NULL
+    cause TEXT                   -- SourceError name: why it was incomplete, or why a running walk waits
 );
 
 start:
@@ -23,16 +25,32 @@ INSERT INTO scan_run(source_id, started_at, status) VALUES (?, ?, 'running');
 lastInsertedId:
 SELECT last_insert_rowid();
 
--- A run still marked running belongs to a process that died or was stopped.
+-- A fresh walk is more truthful than one stitched over days.
 markAbandoned:
 UPDATE scan_run SET status = 'interrupted', finished_at = :now
 WHERE source_id = :sourceId AND status = 'running';
 
+running:
+SELECT id, started_at FROM scan_run WHERE source_id = ? AND status = 'running' ORDER BY id DESC LIMIT 1;
+
+latest:
+SELECT * FROM scan_run WHERE source_id = ? ORDER BY id DESC LIMIT 1;
+
+-- Committed with the folder, so status shows progress as the walk goes.
+addProgress:
+UPDATE scan_run
+SET seen = seen + :seen, added = added + :added, changed = changed + :changed,
+    reappeared = reappeared + :reappeared, ignored = ignored + :ignored, cause = NULL
+WHERE id = :id;
+
+waiting:
+UPDATE scan_run SET cause = :cause WHERE id = :id;
+
+-- Moved files were counted as added while listed.
 finish:
 UPDATE scan_run
-SET status = :status, finished_at = :finishedAt, seen = :seen, added = :added, changed = :changed,
-    moved = :moved, missing = :missing, reappeared = :reappeared, ignored = :ignored, error = :error,
-    cause = :cause
+SET status = :status, finished_at = :finishedAt, moved = :moved, missing = :missing, added = added - :moved,
+    error = :error, cause = :cause
 WHERE id = :id;
 
 byId:

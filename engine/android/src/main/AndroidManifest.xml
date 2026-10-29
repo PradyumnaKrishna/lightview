@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!--
       The built-in rclone reads Google Drive itself. Flutter grants INTERNET only to
       debug builds, and without it Android refuses every lookup ("no such host").
@@ -9,6 +10,14 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Visible-item downloads honour Wi-Fi-only, so the engine checks whether the network is metered. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!--
+      Passes run as a dataSync foreground service when the app is exempt from battery
+      optimisation (the only case Android allows it from the background).
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- "Index now" and "Download previews now" as user-initiated data transfer jobs (Android 14+). -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
 
     <application>
         <!-- Originals for the app's own player; read-only and not exported. -->
@@ -20,5 +29,18 @@
         <receiver
             android:name="in.onpy.lightview.engine.android.work.PauseDownloadsReceiver"
             android:exported="false" />
+
+        <!-- WorkManager's foreground service, declared with the type our passes use. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+        <!-- Only ever scheduled on Android 14+ (TransferJobs); declaring it earlier is harmless. -->
+        <service
+            android:name="in.onpy.lightview.engine.android.work.TransferJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            tools:targetApi="34" />
     </application>
 </manifest>

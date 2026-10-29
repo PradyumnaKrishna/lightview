@@ -50,12 +50,12 @@ internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors) :
                     } catch (e: Exception) {
                         // Platform decoders throw many types for bad input; only a source failure
                         // means "unknown", everything else means this device cannot decode it.
-                        descriptor.sourceFailure?.let { return MasterResult.SourceFailed(it.error) }
+                        descriptor.sourceFailure?.let { return MasterResult.SourceFailed(it.error, it.message) }
                         return MasterResult.Undecodable("${e.javaClass.simpleName}: ${e.message}".take(500))
                     }
                 descriptor.sourceFailure?.let {
                     bitmap?.recycle()
-                    return MasterResult.SourceFailed(it.error)
+                    return MasterResult.SourceFailed(it.error, it.message)
                 }
                 bitmap ?: return MasterResult.Undecodable("No frame")
                 return MasterResult.Encoded(encode(bitmap, Previews.MASTER_QUALITY))

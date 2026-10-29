@@ -1,0 +1,55 @@
+-- Background runs and how they ended, newest kept, so the user (and a diagnostics
+-- report) can tell "Android never ran it" from "it ran and was stopped" or "the app
+-- was killed". Rebuildable; only diagnostics are lost with it.
+CREATE TABLE run_log (
+    id INTEGER PRIMARY KEY,
+    work TEXT NOT NULL,              -- 'index' | 'previews' | 'exit' (the process ended)
+    trigger TEXT NOT NULL,           -- what started it: 'daily' | 'charger' | 'continue' | 'now' | 'resume' ...;
+                                     -- for 'exit', Android's reason (low memory, crash ...)
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    outcome TEXT,                    -- 'done' | 'more' | 'waiting' | 'stopped' | 'failed'; NULL: still running, or killed
+    detail TEXT,                     -- the system's stop reason, or an exit's description
+    standby_bucket INTEGER,          -- UsageStatsManager bucket when it started
+    battery_exempt INTEGER,
+    charging INTEGER,
+    metered INTEGER,
+    foreground INTEGER               -- ran as a foreground service or user-initiated job
+);
+
+begin:
+INSERT INTO run_log(work, trigger, started_at, standby_bucket, battery_exempt, charging, metered, foreground)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+lastInsertedId:
+SELECT last_insert_rowid();
+
+finish:
+UPDATE run_log SET finished_at = :finishedAt, outcome = :outcome, detail = :detail WHERE id = :id;
+
+exited:
+INSERT INTO run_log(work, trigger, started_at, finished_at, detail) VALUES ('exit', ?, ?, ?, ?);
+
+lastExitAt:
+SELECT max(started_at) AS at FROM run_log WHERE work = 'exit';
+
+-- Keeps the newest runs only.
+prune:
+DELETE FROM run_log WHERE id NOT IN (SELECT id FROM run_log ORDER BY id DESC LIMIT :keep);
+
+recent:
+SELECT * FROM run_log ORDER BY started_at DESC LIMIT :limit;
+
+-- When a background run last finished its work or was stopped by its own limit.
+lastFinishedRun:
+SELECT max(finished_at) AS at FROM run_log WHERE work != 'exit' AND outcome IN ('done', 'more');
+
+lastCompleteWalks:
+SELECT s.id, s.display_name, (SELECT max(finished_at) FROM scan_run r WHERE r.source_id = s.id AND r.status = 'complete') AS finished_at
+FROM library_source s;
+
+oldestPendingMetadata:
+SELECT min(r.started_at) AS since FROM metadata_due d
+JOIN asset a ON a.id = d.asset_id
+JOIN source_object so ON so.id = a.source_object_id
+JOIN scan_run r ON r.id = so.first_seen_scan;

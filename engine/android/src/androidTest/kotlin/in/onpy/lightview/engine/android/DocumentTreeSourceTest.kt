@@ -5,10 +5,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import `in`.onpy.lightview.engine.android.FakeDocumentsProvider.Companion.ROOT
 import `in`.onpy.lightview.engine.android.source.DocumentTreeSource
-import `in`.onpy.lightview.engine.source.SourceEntry
+import `in`.onpy.lightview.engine.source.Listing
+import `in`.onpy.lightview.engine.source.SourceDir
 import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.source.WalkResult
-import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,65 +25,49 @@ class DocumentTreeSourceTest {
     @Before
     fun setUp() = FakeDocumentsProvider.reset()
 
-    private suspend fun walk(): Pair<WalkResult, List<SourceEntry>> {
-        val entries = mutableListOf<SourceEntry>()
-        return source.walk { entries += it } to entries
+    private fun dir(path: String) = SourceDir("$ROOT/$path", path)
+
+    @Test
+    fun listsOneFolderWithDocumentIdLocatorsAndNamePaths() {
+        FakeDocumentsProvider.put("2024/trip/a.jpg")
+        FakeDocumentsProvider.put("b.jpg")
+
+        val top = source.list(source.root) as Listing.Listed
+        val trip = source.list(dir("2024/trip")) as Listing.Listed
+
+        assertEquals(listOf("b.jpg") to listOf(dir("2024")), top.files.map { it.name } to top.dirs)
+        assertEquals("$ROOT/2024/trip/a.jpg" to "2024/trip", trip.files.single().let { it.locator to it.parentPath })
     }
 
     @Test
-    fun walksNestedFoldersWithDocumentIdLocatorsAndNamePaths() =
-        runTest {
-            FakeDocumentsProvider.put("2024/trip/a.jpg")
-            FakeDocumentsProvider.put("b.jpg")
+    fun providerFailuresAreClassified() {
+        FakeDocumentsProvider.put("gone/b.jpg")
+        FakeDocumentsProvider.put("offline/c.jpg")
+        FakeDocumentsProvider.nullDirs += "$ROOT/gone"
+        FakeDocumentsProvider.throwingDirs += "$ROOT/offline"
 
-            val (result, entries) = walk()
-
-            assertEquals(WalkResult.Complete, result)
-            val a = entries.single { it.name == "a.jpg" }
-            assertEquals("$ROOT/2024/trip/a.jpg", a.locator)
-            assertEquals("2024/trip", a.parentPath)
-            assertEquals(2, entries.size)
-        }
+        assertEquals(Listing.Failed(SourceError.Unknown), source.list(dir("gone")))
+        assertEquals(Listing.Failed(SourceError.Offline), source.list(dir("offline")))
+    }
 
     @Test
-    fun failingFoldersAreReportedAndTheRestIsStillWalked() =
-        runTest {
-            FakeDocumentsProvider.put("ok/a.jpg")
-            FakeDocumentsProvider.put("gone/b.jpg")
-            FakeDocumentsProvider.put("offline/c.jpg")
-            FakeDocumentsProvider.nullDirs += "$ROOT/gone"
-            FakeDocumentsProvider.throwingDirs += "$ROOT/offline"
+    fun aFileListedWithoutSizeIsLeftOutAndItsFolderIsNotComplete() {
+        FakeDocumentsProvider.put("trip/a.jpg")
+        FakeDocumentsProvider.put("trip/b.jpg")
+        FakeDocumentsProvider.sizeless += "$ROOT/trip/b.jpg"
 
-            val (result, entries) = walk()
+        val trip = source.list(dir("trip")) as Listing.Listed
 
-            assertEquals(listOf("a.jpg"), entries.map { it.name })
-            val incomplete = result as WalkResult.Incomplete
-            assertEquals(setOf("gone", "offline"), incomplete.failedDirs.toSet())
-        }
+        assertEquals(listOf("a.jpg") to false, trip.files.map { it.name } to trip.complete)
+    }
 
     @Test
-    fun aFileListedWithoutSizeIsLeftOutAndItsFolderCountsAsIncomplete() =
-        runTest {
-            FakeDocumentsProvider.put("trip/a.jpg")
-            FakeDocumentsProvider.put("trip/b.jpg")
-            FakeDocumentsProvider.sizeless += "$ROOT/trip/b.jpg"
+    fun aRevokedGrantIsLostAccess() {
+        FakeDocumentsProvider.put("a.jpg")
+        FakeDocumentsProvider.revoked = true
 
-            val (result, entries) = walk()
-
-            assertEquals(listOf("a.jpg"), entries.map { it.name })
-            assertEquals(listOf("trip"), (result as WalkResult.Incomplete).failedDirs)
-        }
-
-    @Test
-    fun revokedGrantEndsTheWalk() =
-        runTest {
-            FakeDocumentsProvider.put("a.jpg")
-            FakeDocumentsProvider.revoked = true
-
-            val (result, _) = walk()
-
-            assertEquals(SourceError.PermissionRevoked, (result as WalkResult.Incomplete).cause)
-        }
+        assertEquals(Listing.Failed(SourceError.PermissionRevoked), source.list(source.root))
+    }
 
     @Test
     fun opensReadOnlyAndReadsAtAnOffset() {

@@ -2,6 +2,7 @@
 # matches on it; a name changed by shrinking in a later build would orphan queued work.
 -keep class in.onpy.lightview.engine.android.work.IndexWorker { <init>(...); }
 -keep class in.onpy.lightview.engine.android.work.PreviewWorker { <init>(...); }
+-keep class in.onpy.lightview.engine.android.work.ResumeWorker { <init>(...); }
 
 # metadata-extractor creates its directory classes reflectively
 # (Metadata.getOrCreateDirectory → Class.newInstance), so their constructors look

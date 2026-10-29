@@ -11,14 +11,12 @@ import `in`.onpy.lightview.engine.android.work.IndexWork
 import `in`.onpy.lightview.engine.android.work.PreviewWork
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
-import `in`.onpy.lightview.engine.metadata.MediaRules
-import `in`.onpy.lightview.engine.metadata.TagReader
-import `in`.onpy.lightview.engine.preview.Previews
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.SourceError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import java.time.Instant
 import java.time.LocalDate
 import `in`.onpy.lightview.engine.catalog.db.FolderStatus as FolderStatusRow
@@ -28,24 +26,35 @@ internal class StatusFeed(
     private val kept: KeptDatabase,
     private val settingsStore: SettingsStore,
     private val workManager: WorkManager,
+    /** The earliest capture time within the user's preview scope; see [PreviewScope.since]. */
+    private val previewsSince: (EngineSettings) -> Long,
 ) {
     fun flow(): Flow<EngineStatus> =
         combine(
             indexing(),
-            database.previewQueries
-                .progress(Previews.THUMB_VERSION)
-                .asFlow()
-                .mapToList(Dispatchers.IO),
+            settingsStore.settings.flatMapLatest { settings ->
+                database.previewQueries
+                    .progress(previewsSince(settings))
+                    .asFlow()
+                    .mapToList(Dispatchers.IO)
+            },
             kept.keptQueries
                 .masterBytes()
                 .asFlow()
                 .mapToOne(Dispatchers.IO),
             workManager.getWorkInfosFlow(WorkQuery.fromUniqueWorkNames(PreviewWork.PREVIEWS)),
-            database.userMirrorQueries
-                .generation()
-                .asFlow()
-                .mapToOne(Dispatchers.IO),
-        ) { status, previews, masterBytes, previewWork, choicesGeneration ->
+            combine(
+                database.userMirrorQueries
+                    .generation()
+                    .asFlow()
+                    .mapToOne(Dispatchers.IO),
+                database.workQueries
+                    .problemCount()
+                    .asFlow()
+                    .mapToOne(Dispatchers.IO),
+                ::Pair,
+            ),
+        ) { status, previews, masterBytes, previewWork, (choicesGeneration, problems) ->
             val bySource = previews.associateBy { it.source_id }
             status.copy(
                 folders =
@@ -59,6 +68,7 @@ internal class StatusFeed(
                 keptMasterBytes = masterBytes,
                 downloadingPreviews = previewWork.any { it.state == WorkInfo.State.RUNNING },
                 choicesGeneration = choicesGeneration,
+                problemFiles = problems,
             )
         }
 
@@ -73,12 +83,12 @@ internal class StatusFeed(
                 .asFlow()
                 .mapToList(Dispatchers.IO),
             database.assetMetadataQueries
-                .progress(TagReader.EXTRACTOR_VERSION, MediaRules.RULES_VERSION)
+                .progress()
                 .asFlow()
                 .mapToList(Dispatchers.IO),
             settingsStore.settings,
             workManager.getWorkInfosFlow(
-                WorkQuery.fromUniqueWorkNames(IndexWork.DAILY, IndexWork.NOW, IndexWork.CONTINUE),
+                WorkQuery.fromUniqueWorkNames(IndexWork.DAILY, IndexWork.ON_CHARGER, IndexWork.NOW, IndexWork.CONTINUE),
             ),
         ) { folders, usage, progress, settings, work ->
             // Read the zone now, not once per process, so "today" follows a zone change.
@@ -93,8 +103,8 @@ internal class StatusFeed(
                 indexing = work.any { it.state == WorkInfo.State.RUNNING },
                 nextDailyRunAt =
                     work
-                        .firstOrNull { it.periodicityInfo != null }
-                        ?.nextScheduleTimeMillis
+                        .filter { it.periodicityInfo != null }
+                        .minOfOrNull { it.nextScheduleTimeMillis }
                         ?.takeIf { it != Long.MAX_VALUE }
                         ?.let(Instant::ofEpochMilli),
                 settings = settings,
@@ -102,6 +112,7 @@ internal class StatusFeed(
                 keptMasterBytes = 0,
                 downloadingPreviews = false,
                 choicesGeneration = 0,
+                problemFiles = 0,
             )
         }
 

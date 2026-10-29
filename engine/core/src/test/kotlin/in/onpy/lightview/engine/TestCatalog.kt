@@ -10,7 +10,11 @@ import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.metadata.GeoPoint
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 /** A fresh in-memory kept store, kept separately so tests can rebuild the catalog around it. */
 fun testKept(): KeptDatabase = openKept(JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY))
@@ -35,4 +39,16 @@ class TestCatalog {
     fun userData(user: UserDatabase = testUser()) = UserData(user, db).also { it.syncMirror() }
 
     fun assetAt(locator: String) = db.assetQueries.forLocator(sourceId, locator).executeAsOneOrNull()
+}
+
+class MutableClock(var now: Instant = Instant.parse("2025-08-01T12:00:00Z")) : Clock() {
+    override fun getZone(): ZoneId = ZoneOffset.UTC
+
+    override fun withZone(zone: ZoneId): Clock = this
+
+    override fun instant(): Instant = now
+
+    fun advance(by: Duration) {
+        now = now.plus(by)
+    }
 }

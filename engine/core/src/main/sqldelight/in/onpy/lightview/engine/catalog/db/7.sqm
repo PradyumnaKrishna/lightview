@@ -1,0 +1,14 @@
+-- Schema 7 → 8: walks resume. Each walk keeps its frontier (walk_dir), so a walk
+-- stopped or killed part-way continues at its next folder. Runs left 'running' by
+-- earlier versions have no frontier to resume, so they are closed as interrupted.
+CREATE TABLE walk_dir (
+    scan_run_id INTEGER NOT NULL REFERENCES scan_run(id) ON DELETE CASCADE,
+    dir_id TEXT NOT NULL,                    -- the source's handle: a path, or a document ID over SAF
+    path TEXT NOT NULL,                      -- below the root; '' for the root
+    state TEXT NOT NULL DEFAULT 'pending',   -- 'pending' | 'done' | 'failed'
+    attempts INTEGER NOT NULL DEFAULT 0,
+    error TEXT,                              -- SourceError name, while failed
+    PRIMARY KEY (scan_run_id, dir_id)
+);
+
+UPDATE scan_run SET status = 'interrupted' WHERE status = 'running';

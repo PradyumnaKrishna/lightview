@@ -10,16 +10,13 @@ import java.time.Instant
  * implementations must also open originals read-only so the restriction holds below it.
  */
 interface MediaSource {
+    val root: SourceDir
+
     /**
-     * Walks the selected folder recursively and reports every file to [visit].
-     *
-     * A directory that cannot be listed is skipped and recorded rather than aborting
-     * the walk, so one bad folder does not hide the rest of the library.
-     *
-     * @return [WalkResult.Complete] only if every directory was listed; callers must
-     *   not treat files absent from an incomplete walk as missing.
+     * Blocks on the network. `complete` is false when some entries were described too poorly to
+     * report, so nothing in that folder is marked missing.
      */
-    suspend fun walk(visit: suspend (SourceEntry) -> Unit): WalkResult
+    fun list(dir: SourceDir): Listing
 
     /**
      * Opens an original for positional reads.
@@ -29,7 +26,12 @@ interface MediaSource {
     fun open(locator: String): SourceFile
 }
 
-/** One file reported by [MediaSource.walk]. */
+/**
+ * A folder of a source: [id] is the source's own handle for it (a path, or a document
+ * ID over SAF), [path] the folder's path below the root, `""` for the root.
+ */
+data class SourceDir(val id: String, val path: String)
+
 data class SourceEntry(
     val locator: String,
     /** Survives renames; null when the source has none. */
@@ -41,12 +43,14 @@ data class SourceEntry(
     val mimeType: String?,
 )
 
-/** Outcome of a full [MediaSource.walk]. */
-sealed interface WalkResult {
-    data object Complete : WalkResult
+sealed interface Listing {
+    data class Listed(val files: List<SourceEntry>, val dirs: List<SourceDir>, val complete: Boolean = true) : Listing
 
-    data class Incomplete(val failedDirs: List<String>, val cause: SourceError) : WalkResult
+    data class Failed(val error: SourceError) : Listing
 }
+
+/** Tells a failing file from a failing source; null when the source answers. Blocks on the network. */
+fun MediaSource.check(): SourceError? = (list(root) as? Listing.Failed)?.error
 
 /**
  * Failure classes a source reports distinctly, so the app can react to each.

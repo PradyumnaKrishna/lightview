@@ -44,27 +44,22 @@ CREATE TABLE processing_state (
 CREATE INDEX processing_state_fingerprint ON processing_state(fingerprint);
 
 pending:
-SELECT ac.asset_id AS id, ac.kind, ac.locator, ac.size, ac.modified_at, ac.content_key, ps.fingerprint AS previous_fingerprint
-FROM asset_content ac
-LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
-WHERE ac.source_id = :sourceId
-  AND (ps.asset_id IS NULL OR ps.content_size != ac.size OR ps.content_modified_at != ac.modified_at
-       OR ps.extractor_version < :extractorVersion OR ps.rules_version < :rulesVersion OR ps.fingerprint IS NULL)
-ORDER BY ac.modified_at DESC
+SELECT d.asset_id AS id, d.kind, d.locator, d.size, d.modified_at, d.content_key, d.previous_fingerprint
+FROM metadata_due d
+LEFT JOIN work_attempt w ON w.stage = 'metadata' AND w.content_key = d.content_key
+WHERE d.source_id = :sourceId AND (w.content_key IS NULL OR (w.parked = 0 AND w.next_attempt_at <= :now))
+ORDER BY d.modified_at DESC
 LIMIT :limit;
 
 -- Per folder: assets awaiting metadata, and those whose file could not be parsed.
 progress:
-SELECT so.source_id,
-       CAST(sum(ps.asset_id IS NULL OR ps.content_size != so.size OR ps.content_modified_at != so.modified_at
-           OR ps.extractor_version < :extractorVersion OR ps.rules_version < :rulesVersion
-           OR ps.fingerprint IS NULL) AS INTEGER) AS pending,
-       CAST(sum(ps.error IS NOT NULL AND ps.extractor_version >= :extractorVersion) AS INTEGER) AS unreadable
-FROM asset a
-JOIN source_object so ON so.id = a.source_object_id
-LEFT JOIN processing_state ps ON ps.asset_id = a.id
-WHERE so.missing_since IS NULL
-GROUP BY so.source_id;
+SELECT ac.source_id,
+       CAST(sum(EXISTS (SELECT 1 FROM metadata_due d WHERE d.asset_id = ac.asset_id)) AS INTEGER) AS pending,
+       CAST(sum(ps.error IS NOT NULL AND ps.extractor_version >= t.extractor_version) AS INTEGER) AS unreadable
+FROM asset_content ac
+JOIN work_target t
+LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
+GROUP BY ac.source_id;
 
 upsertMetadata:
 INSERT OR REPLACE INTO asset_metadata VALUES ?;

@@ -6,17 +6,23 @@ import 'package:light_view/library/background_work.dart';
 
 /// Battery optimisation applies until the user accepts Android's prompt.
 class _FakeApi extends EngineHostApi {
-  var state = BackgroundWorkState.limited;
+  var exempt = false;
 
   @override
-  Future<BackgroundWorkState> backgroundWork() async => state;
+  Future<ReliabilityMessage> reliability() async => ReliabilityMessage(
+    checks: [HealthCheckMessage(kind: HealthKind.batteryExempt, ok: exempt, detail: '')],
+    runs: [],
+  );
 
   @override
-  Future<BackgroundWorkState> allowBackgroundWork() async => state = BackgroundWorkState.allowed;
+  Future<BackgroundWorkState> allowBackgroundWork() async {
+    exempt = true;
+    return BackgroundWorkState.allowed;
+  }
 }
 
 void main() {
-  testWidgets('offers the exemption while background work is limited, and goes once allowed', (tester) async {
+  testWidgets('offers the exemption while battery optimisation applies, and goes once allowed', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(body: BackgroundWorkCard(api: _FakeApi())),

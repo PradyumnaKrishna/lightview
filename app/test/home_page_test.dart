@@ -21,7 +21,7 @@ class _EmptyApi extends EngineHostApi {
   Future<void> requestVisible(List<String> ids) async {}
 
   @override
-  Future<BackgroundWorkState> backgroundWork() async => BackgroundWorkState.allowed;
+  Future<ReliabilityMessage> reliability() async => ReliabilityMessage(checks: [], runs: []);
 }
 
 StatusMessage get _withAFolder => StatusMessage(
@@ -40,7 +40,10 @@ StatusMessage get _withAFolder => StatusMessage(
   ],
   indexing: false,
   dailyBudgetBytes: 1,
-  wifiOnly: true,
+  mobileData: MobileDataChoice.openedOnly,
+  previewScope: PreviewScopeChoice.all,
+  pausedUntilMillis: null,
+  workInForeground: true,
   downloadedTodayBytes: 0,
   mastersWhileChargingOnly: true,
   downloadsPaused: false,
@@ -48,6 +51,7 @@ StatusMessage get _withAFolder => StatusMessage(
   keptMasterBytes: 0,
   appLock: false,
   choicesGeneration: 0,
+  problemFiles: 0,
 );
 
 void main() {

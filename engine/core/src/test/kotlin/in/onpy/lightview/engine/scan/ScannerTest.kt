@@ -3,19 +3,18 @@ package `in`.onpy.lightview.engine.scan
 
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
-import kotlinx.coroutines.CancellationException
+import `in`.onpy.lightview.engine.source.SourceError
 import kotlinx.coroutines.test.runTest
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class ScannerTest {
     private val catalog = TestCatalog()
     private val source = FakeMediaSource()
-    private val scanner = Scanner(catalog.db, batchSize = 2)
+    private val scanner = Scanner(catalog.db)
 
     private suspend fun scan() = scanner.scan(catalog.sourceId, source)
 
@@ -34,6 +33,40 @@ class ScannerTest {
             assertEquals(ScanStatus.Complete, report.status)
             assertEquals(3, catalog.visibleAssets())
             assertEquals(3, report.ignored)
+        }
+
+    @Test
+    fun `a walk stopped part-way resumes at its next folder`() =
+        runTest {
+            listOf("a", "b", "c").forEach { dir -> repeat(2) { source.put("$dir/p$it.jpg") } }
+
+            val stopped = scanner.scan(catalog.sourceId, source) { source.listed.size < 2 }
+            val resumed = scan()
+
+            assertEquals(ScanStatus.Running to 2L, stopped.status to stopped.seen)
+            assertEquals(ScanStatus.Complete, resumed.status)
+            assertEquals(listOf("", "a", "b", "c"), source.listed)
+            assertEquals(6, catalog.visibleAssets())
+        }
+
+    @Test
+    fun `a walk waits while the source is down and marks nothing missing`() =
+        runTest {
+            source.put("a.jpg")
+            source.put("b.jpg")
+            scan()
+
+            source.remove("b.jpg")
+            source.down = SourceError.Offline
+            val waiting = scan()
+            source.down = null
+            val resumed = scan()
+
+            assertEquals(
+                Triple(ScanStatus.Running, SourceError.Offline, 0L),
+                Triple(waiting.status, waiting.cause, waiting.missing),
+            )
+            assertEquals(ScanStatus.Complete to 1L, resumed.status to resumed.missing)
         }
 
     @Test
@@ -126,31 +159,10 @@ class ScannerTest {
         }
 
     @Test
-    fun `stopped scan keeps committed work and the next scan completes`() =
-        runTest {
-            repeat(5) { source.put("img$it.jpg") }
-            source.failAfterEntries = 3 to CancellationException("worker stopped")
-
-            assertFailsWith<CancellationException> { scan() }
-            val stopped =
-                catalog.db.scanRunQueries
-                    .forSource(catalog.sourceId)
-                    .executeAsList()
-                    .single()
-            assertEquals(ScanStatus.Interrupted.dbValue, stopped.status)
-
-            source.failAfterEntries = null
-            val report = scan()
-
-            assertEquals(ScanStatus.Complete, report.status)
-            assertEquals(5, catalog.visibleAssets())
-        }
-
-    @Test
-    fun `a failing write is recorded as a failed run with its error`() =
+    fun `an unexpected failure is recorded as a failed run with its error`() =
         runTest {
             source.put("a.jpg")
-            source.reportTwice = "a.jpg"
+            source.failListing = IllegalStateException("provider bug")
 
             val report = scan()
 

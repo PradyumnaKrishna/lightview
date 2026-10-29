@@ -318,6 +318,10 @@ sealed class _Opened {
       canRetry: true,
     ),
     OpenOutcome.gone => const _Failed('This file is no longer in the library.'),
+    OpenOutcome.waitingForWifi => const _Failed(
+      'Mobile data is set to download nothing. Connect to Wi-Fi, or change it in Library › Downloads.',
+      canRetry: true,
+    ),
   };
 }
 

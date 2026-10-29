@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine
 
+import `in`.onpy.lightview.engine.source.Listing
 import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.source.SourceDir
 import `in`.onpy.lightview.engine.source.SourceEntry
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
-import `in`.onpy.lightview.engine.source.WalkResult
 import java.nio.ByteBuffer
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
@@ -18,14 +19,12 @@ import java.util.concurrent.atomic.AtomicInteger
 class FakeMediaSource : MediaSource {
     private val files = sortedMapOf<String, FakeFile>()
 
-    /** Folders whose listing fails, as when the network drops mid-walk. */
+    /** Folders whose listing fails on their own while the rest of the source answers. */
     val unreadableDirs = mutableSetOf<String>()
 
-    /** When set, this file is reported twice, as a misbehaving provider might. */
-    var reportTwice: String? = null
+    var failListing: Throwable? = null
 
-    /** When set, the walk throws this after reporting that many entries. */
-    var failAfterEntries: Pair<Int, Throwable>? = null
+    val listed = mutableListOf<String>()
 
     private val openCount = AtomicInteger()
 
@@ -33,8 +32,12 @@ class FakeMediaSource : MediaSource {
 
     val failingReads = mutableMapOf<String, SourceError>()
 
+    val crashingReads = mutableSetOf<String>()
+
+    /** Bytes differ per locator, as real files' do. */
     fun put(locator: String, size: Long = 1_000, modifiedAt: Instant = Instant.parse("2024-01-01T00:00:00Z")) {
-        files[locator] = FakeFile(ByteArray(size.toInt()) { (it % 251).toByte() }, modifiedAt)
+        val seed = locator.hashCode()
+        files[locator] = FakeFile(ByteArray(size.toInt()) { ((it + seed) % 251).toByte() }, modifiedAt)
     }
 
     fun put(locator: String, bytes: ByteArray, modifiedAt: Instant = Instant.parse("2024-01-01T00:00:00Z")) {
@@ -49,53 +52,32 @@ class FakeMediaSource : MediaSource {
         files[to] = files.remove(from)!!
     }
 
-    override suspend fun walk(visit: suspend (SourceEntry) -> Unit): WalkResult {
-        var reported = 0
-        val failed = sortedSetOf<String>()
+    override val root = SourceDir(id = "", path = "")
+
+    /** Folders come from the files' paths; an [unreadableDirs] folder fails with [down] or Offline. */
+    override fun list(dir: SourceDir): Listing {
+        failListing?.let { throw it }
+        down?.let { return Listing.Failed(it) }
+        if (unreadableDirs.any { dir.path == it || dir.path.startsWith("$it/") }) {
+            return Listing.Failed(SourceError.Unknown)
+        }
+        listed += dir.path
+        val prefix = if (dir.path.isEmpty()) "" else "${dir.path}/"
+        val entries = mutableListOf<SourceEntry>()
+        val dirs = sortedSetOf<String>()
         for ((locator, file) in files) {
-            val parent = locator.substringBeforeLast('/', "")
-            val blocked = unreadableDirs.firstOrNull { parent == it || parent.startsWith("$it/") }
-            if (blocked != null) {
-                failed += blocked
-                continue
+            if (!locator.startsWith(prefix)) continue
+            val rest = locator.removePrefix(prefix)
+            if ('/' in rest) {
+                dirs += prefix + rest.substringBefore('/')
+            } else {
+                entries += SourceEntry(locator, null, rest, dir.path, file.bytes.size.toLong(), file.modifiedAt, null)
             }
-            failAfterEntries?.let { (limit, error) -> if (reported == limit) throw error }
-            visit(
-                SourceEntry(
-                    locator,
-                    null,
-                    locator.substringAfterLast('/'),
-                    parent,
-                    file.bytes.size.toLong(),
-                    file.modifiedAt,
-                    null,
-                ),
-            )
-            reported++
         }
-        reportTwice?.let { locator ->
-            val file = files.getValue(locator)
-            visit(
-                SourceEntry(
-                    locator,
-                    null,
-                    locator.substringAfterLast('/'),
-                    locator.substringBeforeLast('/', ""),
-                    file.bytes.size.toLong(),
-                    file.modifiedAt,
-                    null,
-                ),
-            )
-        }
-        return if (failed.isEmpty()) {
-            WalkResult.Complete
-        } else {
-            WalkResult.Incomplete(
-                failed.toList(),
-                SourceError.Offline,
-            )
-        }
+        return Listing.Listed(entries, dirs.map { SourceDir(it, it) })
     }
+
+    var down: SourceError? = null
 
     override fun open(locator: String): SourceFile {
         val file = files[locator] ?: throw SourceException(SourceError.NotFound, locator)
@@ -105,6 +87,7 @@ class FakeMediaSource : MediaSource {
 
             override fun read(position: Long, dst: ByteBuffer): Int {
                 failingReads[locator]?.let { throw SourceException(it, "read failed") }
+                if (locator in crashingReads) throw SimulatedCrash()
                 if (position >= size) return -1
                 val n = minOf(dst.remaining().toLong(), size - position).toInt()
                 dst.put(file.bytes, position.toInt(), n)
@@ -114,6 +97,9 @@ class FakeMediaSource : MediaSource {
             override fun close() = Unit
         }
     }
+
+    /** An [Error], so no parser or processor catches it. */
+    class SimulatedCrash : Error("simulated crash")
 
     private class FakeFile(val bytes: ByteArray, val modifiedAt: Instant)
 }

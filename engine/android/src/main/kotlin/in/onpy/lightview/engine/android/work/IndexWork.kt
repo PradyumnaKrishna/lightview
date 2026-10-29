@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.android.work
 
 import android.content.Context
-import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -17,24 +16,19 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import `in`.onpy.lightview.engine.android.EngineSettings
-import `in`.onpy.lightview.engine.android.EngineStatus
 import `in`.onpy.lightview.engine.android.LightViewEngine
-import `in`.onpy.lightview.engine.scan.ScanStatus
-import kotlinx.coroutines.Dispatchers
+import `in`.onpy.lightview.engine.android.Reliability
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.text.NumberFormat
-import java.time.Duration
-import java.time.Instant
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Runs one index pass over every library folder. Metadata work stops before
- * WorkManager's ~10 minute execution limit; if any remains, a follow-up pass is
- * queued under the daily pass's constraints. Follow-ups skip listing the folders,
- * which the pass before them just did, so their whole window goes to metadata.
+ * Runs one index pass over every library folder. Walking and metadata work stop
+ * before WorkManager's ~10 minute execution limit, or after half an hour when the
+ * pass runs as a foreground service ([promoteIfAllowed]); if any remains, a follow-up pass
+ * is queued under the daily pass's constraints. A walk resumes where the pass before
+ * it stopped, and folders walked recently are not walked again, so a follow-up's
+ * window goes to what is left.
  *
  * A pass that a source failure may have cut short (a dropped connection, a server
  * error) is retried with backoff; otherwise nothing would run until the daily pass.
@@ -44,73 +38,33 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 class IndexWorker(context: Context, params: WorkerParameters, private val engine: () -> LightViewEngine) :
     CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        val notification = WorkNotification(applicationContext, WorkNotification.INDEX, "Indexing your library")
-        return try {
-            val engine = withContext(Dispatchers.IO) { engine() } // the first use opens the databases
-            if (engine.downloadsPaused()) return Result.success()
-            val result =
-                coroutineScope {
-                    val progress = launch { engine.status().collect { notification.show(progress(it)) } }
-                    engine
-                        .indexAll(
-                            deadline = Instant.now().plus(PASS_DURATION),
-                            listFolders = !inputData.getBoolean(IndexWork.FOLLOW_UP, false),
-                        ).also { progress.cancel() }
-                }
-            when {
-                result.moreWork -> {
-                    engine.continueIndexing()
-                    Result.success()
-                }
-
-                result.sourceFailed -> {
-                    Result.retry()
-                }
-
-                // Every other outcome (lost access, unreadable files, a spent budget) is
-                // recorded in the catalog and shown to the user, so the pass succeeded.
-                else -> {
-                    Result.success()
-                }
+    override suspend fun doWork(): Result =
+        runPass(
+            engine,
+            Reliability.Work.Index,
+            WorkNotification(applicationContext, WorkNotification.INDEX, "Indexing your library"),
+            continueLater = { it.continueIndexing() },
+        ) { engine, deadline, notification ->
+            coroutineScope {
+                val progress = launch { engine.status().collect { notification.show(indexProgress(it)) } }
+                engine
+                    .indexAll(
+                        deadline,
+                        fresh = inputData.getBoolean(IndexWork.FRESH, false),
+                    ).also { progress.cancel() }
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Unexpected: retry with the configured exponential backoff.
-            Log.e(TAG, "Index pass failed", e)
-            Result.retry()
-        } finally {
-            notification.dismiss()
         }
-    }
-
-    /** Listing, then reading metadata, then local work (places, thumbnails). */
-    private fun progress(status: EngineStatus): String {
-        val numbers = NumberFormat.getIntegerInstance()
-        val listing = status.folders.mapNotNull { it.lastScan }.filter { it.status == ScanStatus.Running }
-        val pending = status.folders.sumOf { it.pendingMetadata }
-        return when {
-            listing.isNotEmpty() -> "Checking for new files · ${numbers.format(listing.sumOf { it.seen })} listed"
-            pending > 0 -> "Reading photo details · ${numbers.format(pending)} left"
-            else -> "Preparing thumbnails"
-        }
-    }
-
-    private companion object {
-        const val TAG = "LightViewIndex"
-        val PASS_DURATION: Duration = Duration.ofMinutes(8)
-    }
 }
 
 /** Unique work names and request shapes for indexing. */
 internal object IndexWork {
     const val DAILY = "lightview.index.daily"
+    const val ON_CHARGER = "lightview.index.charging"
     const val NOW = "lightview.index.now"
     const val CONTINUE = "lightview.index.continue"
 
-    /** Input of follow-up passes, which skip listing the folders. */
-    const val FOLLOW_UP = "followUp"
+    /** Input of passes the user asked for, which walk every folder even if it was walked recently. */
+    const val FRESH = "fresh"
 
     /**
      * Wait before retrying a pass a source failure cut short, doubling each time: long
@@ -120,19 +74,35 @@ internal object IndexWork {
     const val RETRY_BACKOFF_MINUTES = 5L
 
     /**
-     * Schedules the daily pass. Android picks the exact time inside the flex window,
-     * and only while the constraints hold.
+     * Schedules the periodic passes: daily, and every six hours while charging. Android
+     * picks the exact time inside each flex window, and only while the constraints hold.
      *
      * @param policy KEEP at startup so relaunching the app does not push the next run
      *   back; UPDATE when settings change so new constraints apply.
      */
-    fun scheduleDaily(workManager: WorkManager, settings: EngineSettings, policy: ExistingPeriodicWorkPolicy) {
-        val request =
+    fun schedulePeriodic(workManager: WorkManager, settings: EngineSettings, policy: ExistingPeriodicWorkPolicy) {
+        val daily =
             PeriodicWorkRequestBuilder<IndexWorker>(1, TimeUnit.DAYS, 6, TimeUnit.HOURS)
+                .addTag(trigger("daily"))
                 .setConstraints(dailyConstraints(settings))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
                 .build()
-        workManager.enqueueUniquePeriodicWork(DAILY, policy, request)
+        workManager.enqueueUniquePeriodicWork(DAILY, policy, daily)
+        // Charging lifts Android's job quotas in every standby bucket but "restricted",
+        // so time on the charger (usually overnight) is the main window for a backlog.
+        val onCharger =
+            PeriodicWorkRequestBuilder<IndexWorker>(6, TimeUnit.HOURS, 2, TimeUnit.HOURS)
+                .addTag(trigger("charger"))
+                .setConstraints(
+                    Constraints
+                        .Builder()
+                        .setRequiredNetworkType(
+                            networkType(settings),
+                        ).setRequiresCharging(true)
+                        .build(),
+                ).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
+                .build()
+        workManager.enqueueUniquePeriodicWork(ON_CHARGER, policy, onCharger)
     }
 
     /**
@@ -150,15 +120,17 @@ internal object IndexWork {
 
     private fun nowRequest(settings: EngineSettings) =
         OneTimeWorkRequestBuilder<IndexWorker>()
+            .addTag(trigger("now"))
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType(settings)).build())
+            .setInputData(workDataOf(FRESH to true))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
             .build()
 
     private fun continueRequest(settings: EngineSettings) =
         OneTimeWorkRequestBuilder<IndexWorker>()
+            .addTag(trigger("continue"))
             .setConstraints(dailyConstraints(settings))
-            .setInputData(workDataOf(FOLLOW_UP to true))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
             .build()
 
@@ -186,5 +158,6 @@ internal object IndexWork {
             .setRequiresBatteryNotLow(true)
             .build()
 
-    fun networkType(settings: EngineSettings) = if (settings.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+    fun networkType(settings: EngineSettings) =
+        if (settings.backgroundNeedsUnmetered) NetworkType.UNMETERED else NetworkType.CONNECTED
 }

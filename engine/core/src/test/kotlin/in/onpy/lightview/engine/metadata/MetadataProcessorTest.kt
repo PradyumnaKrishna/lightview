@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.metadata
 
 import `in`.onpy.lightview.engine.FakeMediaSource
+import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
@@ -12,9 +13,11 @@ import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.testKept
+import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.test.runTest
 import java.nio.ByteBuffer
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -22,12 +25,15 @@ import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class MetadataProcessorTest {
     private val catalog = TestCatalog()
     private val kept = testKept()
     private val source = FakeMediaSource()
+
+    private val clock = MutableClock()
 
     private fun processor(
         on: TestCatalog = catalog,
@@ -38,6 +44,7 @@ class MetadataProcessorTest {
         kept,
         on.userData(),
         noZones,
+        clock = clock,
         deviceZone = ZoneOffset.UTC,
         rulesVersion = rulesVersion,
         parallelReads = parallelReads,
@@ -225,5 +232,69 @@ class MetadataProcessorTest {
             assertEquals(LocalDateTime.parse("2019-05-05T12:00:00"), localDateTime("broken.jpg"))
             assertEquals(0, second.processed)
             assertEquals(opens, source.opens)
+        }
+
+    @Test
+    fun `files that keep failing do not stop the pass`() =
+        runTest {
+            (1..5).forEach { i ->
+                val name = "bad$i.jpg"
+                source.put(
+                    name,
+                    testJpeg("2025:07:1$i 10:00:00"),
+                    modifiedAt = Instant.parse("2025-07-1${i}T10:00:00Z"),
+                )
+                source.failingReads[name] = SourceError.ReadFailed
+            }
+            source.put("old.jpg", testJpeg("2020:01:01 10:00:00"), modifiedAt = Instant.parse("2020-01-01T10:00:00Z"))
+
+            val report = scanAndProcess()
+
+            assertEquals(Triple(1, 5, StopReason.Done), Triple(report.processed, report.skipped, report.stop))
+        }
+
+    @Test
+    fun `a file that kills the process is set aside after its attempts`() =
+        runTest {
+            source.put("crash.jpg", testJpeg("2025:07:14 10:00:00"), modifiedAt = Instant.parse("2025-07-14T10:00:00Z"))
+            source.put("old.jpg", testJpeg("2020:01:01 10:00:00"), modifiedAt = Instant.parse("2020-01-01T10:00:00Z"))
+            source.crashingReads += "crash.jpg"
+            Scanner(catalog.db).scan(catalog.sourceId, source)
+
+            repeat(WorkAttempts(catalog.db, clock).maxAttempts) {
+                assertFailsWith<FakeMediaSource.SimulatedCrash> {
+                    processor(parallelReads = 1).process(catalog.sourceId, source, budget = null)
+                }
+                // The engine opening again after the process died.
+                WorkAttempts(catalog.db, clock).closeInterrupted()
+                clock.advance(Duration.ofDays(2))
+            }
+            val report = processor(parallelReads = 1).process(catalog.sourceId, source, budget = null)
+
+            assertEquals(StopReason.Done, report.stop)
+            assertEquals(
+                listOf("setAside"),
+                catalog.db.workQueries
+                    .problems()
+                    .executeAsList()
+                    .map { it.problem },
+            )
+        }
+
+    @Test
+    fun `a file failing while the source is down costs the file nothing`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            Scanner(catalog.db).scan(catalog.sourceId, source)
+            source.failingReads["a.jpg"] = SourceError.ReadFailed
+            source.down = SourceError.Offline
+
+            val failed = processor().process(catalog.sourceId, source, budget = null)
+            source.failingReads.clear()
+            source.down = null
+            val retried = processor().process(catalog.sourceId, source, budget = null)
+
+            assertEquals(StopReason.SourceUnavailable(SourceError.Offline), failed.stop)
+            assertEquals(1, retried.processed)
         }
 }

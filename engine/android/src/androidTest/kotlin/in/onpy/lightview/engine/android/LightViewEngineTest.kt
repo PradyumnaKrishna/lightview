@@ -52,6 +52,8 @@ class LightViewEngineTest {
                         ),
                     ),
                 workManager = WorkManager.getInstance(context),
+                // Index now runs through WorkManager here; the test process hosts no engine for jobs.
+                userJobs = { _, _, _ -> false },
                 grants = grants,
             )
     }

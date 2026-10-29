@@ -2,10 +2,10 @@
 package `in`.onpy.lightview.engine.budget
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.source.Listing
 import `in`.onpy.lightview.engine.source.MediaSource
-import `in`.onpy.lightview.engine.source.SourceEntry
+import `in`.onpy.lightview.engine.source.SourceDir
 import `in`.onpy.lightview.engine.source.SourceFile
-import `in`.onpy.lightview.engine.source.WalkResult
 import java.nio.ByteBuffer
 import java.time.Clock
 import java.time.LocalDate
@@ -52,7 +52,9 @@ class MeteredMediaSource(
     private val budget: DownloadBudget,
     private val flushEveryBytes: Long = 8L * 1024 * 1024,
 ) : MediaSource {
-    override suspend fun walk(visit: suspend (SourceEntry) -> Unit): WalkResult = delegate.walk(visit)
+    override val root: SourceDir get() = delegate.root
+
+    override fun list(dir: SourceDir): Listing = delegate.list(dir)
 
     override fun open(locator: String): SourceFile {
         val file = delegate.open(locator)

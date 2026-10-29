@@ -17,6 +17,7 @@ import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.testKept
+import `in`.onpy.lightview.engine.work.Activity
 import kotlinx.coroutines.test.runTest
 import java.io.File
 import java.nio.ByteBuffer
@@ -42,7 +43,16 @@ class PreviewProcessorTest {
         on: TestCatalog = catalog,
         thumbVersion: Long = Previews.THUMB_VERSION,
         parallelFetches: Int = 3,
-    ) = PreviewProcessor(on.db, kept, files, codec, thumbVersion = thumbVersion, parallelFetches = parallelFetches)
+        activity: Activity = Activity(),
+    ) = PreviewProcessor(
+        on.db,
+        kept,
+        files,
+        codec,
+        activity = activity,
+        thumbVersion = thumbVersion,
+        parallelFetches = parallelFetches,
+    )
 
     private suspend fun scan(on: TestCatalog = catalog) = Scanner(on.db).scan(on.sourceId, source)
 
@@ -123,7 +133,7 @@ class PreviewProcessorTest {
         }
 
     @Test
-    fun `a file that cannot be read is tried once per pass while the rest continue`() =
+    fun `a file that cannot be read waits out its backoff while the rest continue`() =
         runTest {
             source.put("good1.jpg")
             source.put("good2.jpg")
@@ -132,11 +142,60 @@ class PreviewProcessorTest {
             scanAndReadMetadata()
             source.failingReads["bad.jpg"] = SourceError.ReadFailed
 
-            val report = processor().fetchMasters(catalog.sourceId, source, budget = null)
+            val first = processor().fetchMasters(catalog.sourceId, source, budget = null)
+            val opens = source.opens
+            val again = processor().fetchMasters(catalog.sourceId, source, budget = null)
 
-            assertEquals(StopReason.Done, report.stop)
-            assertEquals(2, report.kept)
-            assertEquals(1, report.skipped)
+            assertEquals(Triple(StopReason.Done, 2, 1), Triple(first.stop, first.kept, first.skipped))
+            assertEquals(opens, source.opens)
+            assertEquals(StopReason.Done, again.stop)
+        }
+
+    @Test
+    fun `each download is reported with its file and the bytes it read`() =
+        runTest {
+            source.put("2024/p.jpg", size = 200_000)
+            scanAndReadMetadata()
+            val activity = Activity()
+
+            processor(activity = activity).fetchMasters(catalog.sourceId, source, budget = null)
+
+            val done = activity.snapshot().recent.single()
+            // The header block metadata kept is not read again.
+            val expected = 200_000L - CRYPT_BLOCK_SIZE
+            assertEquals(
+                listOf("p.jpg", Activity.Outcome.Done, expected, expected),
+                listOf(done.work.name, done.outcome, done.work.bytesRead, done.work.totalBytes),
+            )
+        }
+
+    @Test
+    fun `a preview scope fetches only items captured since its start`() =
+        runTest {
+            // Not photos the extractor can read, so each is dated by its file time.
+            source.put("recent.jpg", modifiedAt = Instant.parse("2025-06-01T00:00:00Z"))
+            source.put("old.jpg", modifiedAt = Instant.parse("2019-06-01T00:00:00Z"))
+            scanAndReadMetadata()
+
+            val since = Instant.parse("2025-01-01T00:00:00Z").toEpochMilli()
+            val report = processor().fetchMasters(catalog.sourceId, source, budget = null, since = since)
+
+            assertEquals(1 to StopReason.Done, report.kept to report.stop)
+        }
+
+    @Test
+    fun `a file moved while the catalog was rebuilt reuses its kept master`() =
+        runTest {
+            source.put("inbox/p.jpg", size = 200_000)
+            scanAndReadMetadata()
+            processor().fetchMasters(catalog.sourceId, source, budget = null)
+
+            source.move("inbox/p.jpg", "2024/p.jpg")
+            val rebuilt = TestCatalog()
+            scanAndReadMetadata(on = rebuilt)
+            val report = processor(on = rebuilt).fetchMasters(rebuilt.sourceId, source, budget = null)
+
+            assertEquals(0 to 1, report.kept to report.alreadyKept)
         }
 
     @Test

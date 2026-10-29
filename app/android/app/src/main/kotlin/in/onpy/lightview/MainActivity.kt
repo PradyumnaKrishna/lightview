@@ -3,6 +3,8 @@ package `in`.onpy.lightview
 
 import android.Manifest
 import android.app.ActivityManager
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricManager
@@ -16,7 +18,9 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import `in`.onpy.lightview.engine.android.EngineHost
 import `in`.onpy.lightview.engine.android.RemoveFolderResult
 import `in`.onpy.lightview.engine.android.SetBudgetResult
@@ -29,6 +33,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.time.Instant
 import java.time.YearMonth
 import kotlin.coroutines.resume
 
@@ -89,6 +94,8 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lifecycleScope.launch { engine().ensureScheduled() }
+        // The open app has no job quota: work on the library while it is on screen.
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { engine().workWhileOpen() } }
         lifecycleScope.launch { askForNotificationsOnceThereIsALibrary() }
     }
 
@@ -140,13 +147,50 @@ class MainActivity : FlutterFragmentActivity() {
 
         override suspend fun indexNow() = engine().indexNow()
 
+        override suspend fun downloadPreviewsNow() = engine().downloadPreviewsNow()
+
+        override suspend fun setWorkInForeground(on: Boolean) = engine().setWorkInForeground(on)
+
+        override suspend fun activity() = engine().activity.snapshot().toMessage()
+
+        override suspend fun reliability(): ReliabilityMessage {
+            val engine = engine()
+            return ReliabilityMessage(
+                checks = engine.reliability.checks().map { it.toMessage() },
+                runs = engine.reliability.recentRuns().map { it.toMessage() },
+            )
+        }
+
+        override fun openSystemSettings(page: SystemSettingsPage): Boolean =
+            when (page) {
+                SystemSettingsPage.NEVER_SLEEPING -> openFirst(neverSleepingPages())
+                SystemSettingsPage.APP_DETAILS -> openFirst(listOf(appDetails()))
+            }
+
+        override suspend fun problems() = engine().problems.list().map { it.toMessage() }
+
+        override suspend fun retryProblems(ids: List<String>) = engine().problems.retry(ids)
+
+        override suspend fun retryAllProblems() = engine().problems.retryAll()
+
+        override suspend fun ignoreProblems(ids: List<String>) = engine().problems.ignore(ids)
+
+        override suspend fun unignoreProblems(ids: List<String>) = engine().problems.unignore(ids)
+
         override suspend fun setDailyBudget(bytes: Long) =
             when (engine().setDailyBudget(bytes)) {
                 SetBudgetResult.Updated -> SetBudgetOutcome.UPDATED
                 SetBudgetResult.InvalidBudget -> SetBudgetOutcome.INVALID_BUDGET
             }
 
-        override suspend fun setWifiOnly(wifiOnly: Boolean) = engine().setWifiOnly(wifiOnly)
+        override suspend fun setMobileData(choice: MobileDataChoice) = engine().setMobileData(choice.toEngine())
+
+        override suspend fun setPreviewScope(scope: PreviewScopeChoice) = engine().setPreviewScope(scope.toEngine())
+
+        override suspend fun previewEstimates() = engine().previewEstimates().map { it.toMessage() }
+
+        override suspend fun pauseDownloadsUntil(untilMillis: Long) =
+            engine().pauseDownloadsUntil(Instant.ofEpochMilli(untilMillis))
 
         override suspend fun timelineMonths(folderId: Long?) = engine().timeline.months(folderId).map { it.toMessage() }
 
@@ -240,8 +284,6 @@ class MainActivity : FlutterFragmentActivity() {
         override suspend fun addRcloneFolder(remote: String, path: String) =
             engine().addRcloneFolder(remote, path).toOutcome()
 
-        override suspend fun backgroundWork() = backgroundWorkState()
-
         override suspend fun allowBackgroundWork(): BackgroundWorkState {
             if (backgroundWorkState() == BackgroundWorkState.ALLOWED) return BackgroundWorkState.ALLOWED
             val prompt =
@@ -264,6 +306,38 @@ class MainActivity : FlutterFragmentActivity() {
             val file = pick.await() ?: return importFailure(ImportOutcome.CANCELLED, null)
             return engine().choices.import(file).toMessage()
         }
+    }
+
+    /**
+     * Samsung's "Never sleeping apps" list (its documented intent), then Device care's
+     * battery page, then the app's details: older One UI versions lack the first.
+     */
+    private fun neverSleepingPages() =
+        listOf(
+            Intent("com.samsung.android.sm.ACTION_OPEN_CHECKABLE_LISTACTIVITY")
+                .setPackage("com.samsung.android.lool")
+                .putExtra("activity_type", 2),
+            Intent().setComponent(
+                ComponentName("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity"),
+            ),
+            appDetails(),
+        )
+
+    private fun appDetails() = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+
+    /** Starts the first of [intents] that resolves; false when none does. */
+    private fun openFirst(intents: List<Intent>): Boolean {
+        for (intent in intents) {
+            try {
+                startActivity(intent)
+                return true
+            } catch (_: ActivityNotFoundException) {
+                continue
+            } catch (_: SecurityException) {
+                continue
+            }
+        }
+        return false
     }
 
     /**

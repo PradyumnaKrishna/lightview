@@ -3,134 +3,251 @@ package `in`.onpy.lightview.engine.scan
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.KnownForSource
+import `in`.onpy.lightview.engine.source.Listing
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.source.SourceDir
 import `in`.onpy.lightview.engine.source.SourceEntry
 import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.source.WalkResult
+import `in`.onpy.lightview.engine.source.check
+import `in`.onpy.lightview.engine.work.Activity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.time.Clock
+import java.time.Duration
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Brings the catalog in line with one source using mark and sweep.
+ * Brings the catalog in line with one source by mark and sweep. A walk lists one folder per
+ * transaction and keeps its frontier in `walk_dir`, so a stopped or killed walk resumes.
  *
- * Every file seen is stamped with the run's generation. Only after a **complete**
- * walk are unseen files treated as moved or missing; absence from a partial
- * listing proves nothing, so an incomplete walk adds and updates but never hides.
- * Missing files are hidden, never deleted, so user data attached to their assets
- * survives until they return.
+ * A walk lists one folder per transaction and keeps its frontier in `walk_dir`, so a
+ * walk stopped by [scan]'s `shouldContinue`, cancelled, or killed with its process
+ * resumes at its next folder on the next [scan], across as many passes as it needs.
+ * Every file seen is stamped with the walk's generation (its run ID).
  *
- * Work is committed in batches, so a scan stopped part-way keeps what it
- * finished and the next scan continues from the catalog state.
+ * Only after a walk that listed every folder (a folder that fails gets one more try)
+ * are unseen files treated as moved or missing; absence from a partial listing
+ * proves nothing, so an incomplete walk adds and updates but never hides. Missing
+ * files are hidden, never deleted, so user data attached to their assets survives
+ * until they return. When a folder fails and the source itself no longer answers
+ * ([check]), the walk waits for it instead: it stays running, with the cause recorded.
  *
- * @param batchSize number of entries written per transaction.
+ * @param maxWalkAge a walk older than this is abandoned and started afresh: one
+ *   stitched together over many days says little about any one moment.
+ * @param freshAfter a complete walk is repeated once it is this old.
+ * @param retryIncompleteAfter an incomplete walk is repeated once it is this old.
+ * @param activity reports each folder as it is listed, for the app's Activity page.
  */
 class Scanner(
     private val db: CatalogDatabase,
     private val clock: Clock = Clock.systemUTC(),
     private val newAssetId: () -> String = { UUID.randomUUID().toString() },
-    private val batchSize: Int = 500,
+    private val maxWalkAge: Duration = Duration.ofDays(7),
+    private val freshAfter: Duration = Duration.ofHours(20),
+    private val retryIncompleteAfter: Duration = Duration.ofHours(6),
+    private val activity: Activity = Activity(clock),
 ) {
     /**
-     * Scans [source], registered as library source [sourceId].
-     *
-     * Any earlier run of the same source still marked running is recorded as
-     * interrupted first. The run is recorded in `scan_run` whatever happens.
-     *
-     * @return counts and outcome of this run. An unexpected failure is recorded and
-     *   returned as [ScanStatus.Failed]; work already committed stands.
-     * @throws CancellationException after recording the run as interrupted.
+     * Whether [sourceId] should be walked now: a walk is in progress, or the last one
+     * is due for repeating, or [fresh] (the user asked to index now).
      */
-    suspend fun scan(sourceId: Long, source: MediaSource): ScanReport {
-        val runId =
-            db.transactionWithResult {
-                db.scanRunQueries.markAbandoned(now = millis(), sourceId = sourceId)
-                db.scanRunQueries.start(sourceId, millis())
-                db.scanRunQueries.lastInsertedId().executeAsOne()
-            }
-        val tally = Tally()
-        return try {
-            val result = walkAndRecord(sourceId, runId, source, tally)
-            db.transaction {
-                if (result is WalkResult.Complete) {
-                    relinkMoves(sourceId, runId, tally)
-                    tally.missing =
-                        db.sourceObjectQueries.markMissing(now = millis(), sourceId = sourceId, scan = runId).value
-                }
-                createAssets(sourceId)
-            }
-            val incomplete = result as? WalkResult.Incomplete
-            val status = if (incomplete == null) ScanStatus.Complete else ScanStatus.Incomplete
-            val error = incomplete?.let { "${it.cause}: ${it.failedDirs.size} folder(s) unreadable" }
-            finish(runId, status, tally, error, incomplete?.cause)
-            report(runId, status, tally, incomplete?.failedDirs.orEmpty(), incomplete?.cause, error)
-        } catch (e: CancellationException) {
-            finish(runId, ScanStatus.Interrupted, tally, error = null)
-            throw e
-        } catch (e: Exception) {
-            val error = "${e.javaClass.simpleName}: ${e.message}".take(500)
-            finish(runId, ScanStatus.Failed, tally, error)
-            report(runId, ScanStatus.Failed, tally, emptyList(), null, error)
+    fun needsWalk(sourceId: Long, fresh: Boolean): Boolean {
+        val last = db.scanRunQueries.latest(sourceId).executeAsOneOrNull() ?: return true
+        val now = clock.millis()
+        return when (ScanStatus.fromDb(last.status)) {
+            ScanStatus.Running -> true
+            ScanStatus.Complete -> fresh || last.started_at < now - freshAfter.toMillis()
+            else -> fresh || (last.finished_at ?: 0) < now - retryIncompleteAfter.toMillis()
         }
     }
 
-    /** Walks [source], committing entries in batches; returns the walk's outcome. */
-    private suspend fun walkAndRecord(sourceId: Long, runId: Long, source: MediaSource, tally: Tally): WalkResult {
-        // Loaded once so the walk needs no per-file lookup query.
+    /**
+     * Walks [source], registered as library source [sourceId]: resumes its walk in
+     * progress, or starts one. Lists folders until the walk ends, [shouldContinue]
+     * returns false, or the source stops answering.
+     *
+     * @return the walk's state: [ScanStatus.Running] when it stopped part-way (its
+     *   `cause` says why when it waits for its source), otherwise how it ended. An
+     *   unexpected failure is recorded and returned as [ScanStatus.Failed]; work
+     *   already committed stands.
+     * @throws CancellationException with the walk left to resume.
+     */
+    suspend fun scan(sourceId: Long, source: MediaSource, shouldContinue: () -> Boolean = { true }): ScanReport {
+        val runId = resumeOrStart(sourceId, source.root)
+        return try {
+            walk(sourceId, runId, source, shouldContinue) ?: finishWalk(sourceId, runId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val error = "${e.javaClass.simpleName}: ${e.message}".take(500)
+            db.transaction {
+                db.scanRunQueries.finish(ScanStatus.Failed.dbValue, clock.millis(), 0, 0, error, null, runId)
+                db.walkQueries.finished(runId)
+            }
+            report(runId, failedDirs = emptyList())
+        }
+    }
+
+    private fun resumeOrStart(sourceId: Long, root: SourceDir): Long =
+        db.transactionWithResult {
+            val now = clock.millis()
+            val running = db.scanRunQueries.running(sourceId).executeAsOneOrNull()
+            if (running != null &&
+                running.started_at >= now - maxWalkAge.toMillis()
+            ) {
+                return@transactionWithResult running.id
+            }
+            running?.let { db.walkQueries.finished(it.id) }
+            db.scanRunQueries.markAbandoned(now = now, sourceId = sourceId)
+            db.scanRunQueries.start(sourceId, now)
+            db.scanRunQueries
+                .lastInsertedId()
+                .executeAsOne()
+                .also { db.walkQueries.addDir(it, root.id, root.path) }
+        }
+
+    private suspend fun walk(
+        sourceId: Long,
+        runId: Long,
+        source: MediaSource,
+        shouldContinue: () -> Boolean,
+    ): ScanReport? {
+        // Loaded once so listing needs no per-file lookup query.
         val known =
             db.sourceObjectQueries
                 .knownForSource(sourceId)
                 .executeAsList()
                 .associateBy { it.locator }
-        val batch = ArrayList<Pair<SourceEntry, MediaKind>>(batchSize)
-
-        fun flush() {
-            try {
-                db.transaction {
-                    batch.forEach { (entry, kind) ->
-                        record(sourceId, runId, entry, kind, known[entry.locator], tally)
-                    }
+        // Files recorded by this call: a folder listed again (a retry) or a provider
+        // reporting a file twice must not insert it twice.
+        val recorded = HashSet<String>()
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            if (!shouldContinue()) return report(runId, failedDirs = emptyList())
+            val next = db.walkQueries.nextPending(runId).executeAsOneOrNull()
+            if (next == null) {
+                if (db.walkQueries.retryFailed(runId).value == 0L) return null
+                continue
+            }
+            val dir = SourceDir(next.dir_id, next.path)
+            val work = activity.start(Activity.Stage.Listing, assetId = null, name = dir.path)
+            val listing =
+                try {
+                    withContext(Dispatchers.IO) { source.list(dir) }
+                } catch (e: Throwable) {
+                    work.finish(Activity.Outcome.Stopped, e.message)
+                    throw e
                 }
-            } finally {
-                batch.clear()
+            when (listing) {
+                is Listing.Failed -> work.finish(Activity.Outcome.Failed, listing.error.name)
+                is Listing.Listed -> work.finish(Activity.Outcome.Done, "${listing.files.size} files")
+            }
+            when (listing) {
+                is Listing.Listed -> {
+                    record(sourceId, runId, dir, listing, known, recorded)
+                }
+
+                is Listing.Failed -> {
+                    val sourceDown =
+                        if (dir ==
+                            source.root
+                        ) {
+                            listing.error
+                        } else {
+                            withContext(Dispatchers.IO) { source.check() }
+                        }
+                    if (sourceDown != null) {
+                        db.scanRunQueries.waiting(sourceDown.name, runId)
+                        return report(runId, failedDirs = emptyList())
+                    }
+                    db.walkQueries.markFailed(listing.error.name, runId, dir.id)
+                }
             }
         }
-        val result =
-            source.walk { entry ->
-                val kind = MediaKind.fromName(entry.name)
-                if (kind == null) {
-                    tally.ignored++
-                } else {
-                    batch += entry to kind
-                    if (batch.size >= batchSize) flush()
-                }
-            }
-        flush()
-        return result
     }
 
-    private fun report(
+    private fun record(
+        sourceId: Long,
         runId: Long,
-        status: ScanStatus,
-        tally: Tally,
-        failedDirs: List<String>,
-        cause: SourceError?,
-        error: String?,
-    ) = ScanReport(
-        runId = runId,
-        status = status,
-        seen = tally.seen,
-        added = tally.added - tally.moved,
-        changed = tally.changed,
-        moved = tally.moved,
-        missing = tally.missing,
-        reappeared = tally.reappeared,
-        ignored = tally.ignored,
-        failedDirs = failedDirs,
-        cause = cause,
-        error = error,
-    )
+        dir: SourceDir,
+        listing: Listing.Listed,
+        known: Map<String, KnownForSource>,
+        recorded: MutableSet<String>,
+    ) {
+        val tally = Tally()
+        db.transaction {
+            for (entry in listing.files) {
+                val kind = MediaKind.fromName(entry.name)
+                when {
+                    kind == null -> tally.ignored++
+                    recorded.add(entry.locator) -> record(sourceId, runId, entry, kind, known[entry.locator], tally)
+                }
+            }
+            listing.dirs.forEach { db.walkQueries.addDir(runId, it.id, it.path) }
+            if (listing.complete) {
+                db.walkQueries.markDone(runId, dir.id)
+            } else {
+                db.walkQueries.markFailed(SourceError.Unknown.name, runId, dir.id)
+            }
+            db.scanRunQueries.addProgress(
+                tally.seen,
+                tally.added,
+                tally.changed,
+                tally.reappeared,
+                tally.ignored,
+                runId,
+            )
+        }
+    }
+
+    /** Ends a walk with no folder left: sweeps when every folder listed, then records the outcome. */
+    private fun finishWalk(sourceId: Long, runId: Long): ScanReport {
+        val failed = db.walkQueries.failed(runId).executeAsList()
+        val complete = failed.isEmpty() && db.walkQueries.doneCount(runId).executeAsOne() > 0
+        db.transaction {
+            var moved = 0L
+            var missing = 0L
+            if (complete) {
+                moved = relinkMoves(sourceId, runId)
+                missing =
+                    db.sourceObjectQueries.markMissing(now = clock.millis(), sourceId = sourceId, scan = runId).value
+            }
+            createAssets(sourceId)
+            db.scanRunQueries.finish(
+                status = (if (complete) ScanStatus.Complete else ScanStatus.Incomplete).dbValue,
+                finishedAt = clock.millis(),
+                moved = moved,
+                missing = missing,
+                error = if (complete) null else "${failed.size} folder(s) unreadable",
+                cause = failed.firstOrNull()?.error,
+                id = runId,
+            )
+            db.walkQueries.finished(runId)
+        }
+        return report(runId, failedDirs = failed.map { it.path })
+    }
+
+    private fun report(runId: Long, failedDirs: List<String>): ScanReport {
+        val run = db.scanRunQueries.byId(runId).executeAsOne()
+        return ScanReport(
+            runId = runId,
+            status = ScanStatus.fromDb(run.status),
+            seen = run.seen,
+            added = run.added,
+            changed = run.changed,
+            moved = run.moved,
+            missing = run.missing,
+            reappeared = run.reappeared,
+            ignored = run.ignored,
+            failedDirs = failedDirs,
+            cause = run.cause?.let(SourceError::valueOf),
+            error = run.error,
+        )
+    }
 
     private fun record(
         sourceId: Long,
@@ -184,7 +301,8 @@ class Scanner(
      * matches are left alone: a wrong relink would attach favorites to the wrong photo, whereas
      * a missed one only leaves an old asset missing.
      */
-    private fun relinkMoves(sourceId: Long, runId: Long, tally: Tally) {
+    private fun relinkMoves(sourceId: Long, runId: Long): Long {
+        var moved = 0L
         val unseen =
             db.sourceObjectQueries
                 .unseenInScan(sourceId, runId)
@@ -205,48 +323,28 @@ class Scanner(
             // Same content, so processing done for the old revision still applies.
             db.sourceObjectQueries.setRevision(old.revision, new.id)
             db.sourceObjectQueries.delete(old.id)
-            tally.moved++
+            moved++
         }
+        return moved
     }
 
     private fun createAssets(sourceId: Long) {
-        val now = millis()
+        val now = clock.millis()
         for (obj in db.sourceObjectQueries.withoutAsset(sourceId).executeAsList()) {
             db.assetQueries.insert(newAssetId(), obj.id, obj.kind, obj.modified_at, now)
         }
     }
 
-    private fun finish(runId: Long, status: ScanStatus, tally: Tally, error: String?, cause: SourceError? = null) {
-        db.scanRunQueries.finish(
-            status = status.dbValue,
-            finishedAt = millis(),
-            seen = tally.seen,
-            added = tally.added - tally.moved,
-            changed = tally.changed,
-            moved = tally.moved,
-            missing = tally.missing,
-            reappeared = tally.reappeared,
-            ignored = tally.ignored,
-            error = error,
-            cause = cause?.name,
-            id = runId,
-        )
-    }
-
-    private fun millis() = clock.millis()
-
     private class Tally {
         var seen = 0L
         var added = 0L
         var changed = 0L
-        var moved = 0L
-        var missing = 0L
         var reappeared = 0L
         var ignored = 0L
     }
 }
 
-/** Outcome of one [Scanner.scan]. Counts cover media files only, except [ignored]. */
+/** Counts cover the whole walk so far, across every pass it took. */
 data class ScanReport(
     val runId: Long,
     val status: ScanStatus,
@@ -258,13 +356,11 @@ data class ScanReport(
     val reappeared: Long,
     val ignored: Long,
     val failedDirs: List<String>,
-    /** Why the walk was incomplete; null when complete or failed. */
     val cause: SourceError?,
     val error: String?,
 )
 
 enum class ScanStatus(val dbValue: String) {
-    /** Still in progress; only ever read back from the catalog, never returned by [Scanner.scan]. */
     Running("running"),
     Complete("complete"),
     Incomplete("incomplete"),

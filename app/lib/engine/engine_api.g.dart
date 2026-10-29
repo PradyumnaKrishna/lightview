@@ -151,6 +151,9 @@ enum OpenOutcome {
 
   /// The item is no longer in the library.
   gone,
+
+  /// Opening it needs a download, and mobile data is set to download nothing.
+  waitingForWifi,
 }
 
 /// A choice the user can make about items.
@@ -198,6 +201,118 @@ enum ImportOutcome {
 }
 
 enum MediaFilter { any, photos, videos }
+
+/// The kind of work one [WorkItemMessage] is.
+enum WorkStage {
+  /// Listing a folder of the library.
+  listing,
+
+  /// Reading a file's details (dates, camera, place).
+  details,
+
+  /// Downloading a file to make its preview.
+  preview,
+
+  /// Downloading a file the user opened.
+  opening,
+}
+
+/// How a finished [WorkItemMessage] ended.
+enum WorkOutcome { done, failed, stopped }
+
+/// What may download over mobile data.
+enum MobileDataChoice {
+  /// Nothing; opening an item that needs a download waits for Wi-Fi.
+  never,
+
+  /// Only items the user opens.
+  openedOnly,
+
+  /// Everything, within the daily limit.
+  everything,
+}
+
+/// Which items get a preview without being opened.
+enum PreviewScopeChoice {
+  all,
+
+  /// Items captured in the last 12 months.
+  lastYear,
+
+  /// Only items the user opens.
+  opened,
+}
+
+/// What one health check looks at; see [HealthCheckMessage].
+enum HealthKind {
+  /// Every folder had a complete listing (needed to notice deletions) within 48 hours.
+  listing,
+
+  /// No file has waited more than a day for its details.
+  details,
+
+  /// A background run finished within 36 hours.
+  lastRun,
+  batteryExempt,
+
+  /// Android's standby bucket; rare and restricted allow little background work.
+  standbyBucket,
+  powerSave,
+  backgroundRestricted,
+
+  /// Samsung puts unused apps to sleep; the app cannot tell, so the user checks.
+  samsungSleeping,
+  storage,
+}
+
+/// System settings the Reliability page links to.
+enum SystemSettingsPage {
+  /// Samsung's "Never sleeping apps" list, or the nearest battery page that exists.
+  neverSleeping,
+
+  /// This app's details, where battery use and background restriction are set.
+  appDetails,
+}
+
+/// Why a file is in the problem list.
+enum ProblemKind {
+  /// Failed, and is tried again after a wait ([ProblemMessage.nextAttemptAtMillis]).
+  waiting,
+
+  /// Failed every attempt; tried again only when retried or when the file changes.
+  setAside,
+
+  /// Its details cannot be read, so it shows by its file date.
+  unreadable,
+
+  /// This phone cannot decode it, so it has no preview.
+  undecodable,
+}
+
+/// The work that failed.
+enum ProblemStage {
+  /// Reading the file's details (dates, camera, place).
+  details,
+
+  /// Making its preview.
+  preview,
+}
+
+/// What a retrying file's last attempt hit.
+enum ProblemCause {
+  /// Gone since it was listed; the next complete check hides it.
+  notFound,
+
+  /// It changed while it was read.
+  changed,
+
+  /// Reading it failed while the cloud otherwise worked.
+  readFailed,
+
+  /// The app was closed or ran out of memory while working on it.
+  interrupted,
+  other,
+}
 
 class RcloneImportMessage {
   RcloneImportMessage({required this.outcome, required this.remotes, this.reason});
@@ -343,8 +458,10 @@ class ScanMessage {
     required this.reappeared,
     required this.ignored,
     this.error,
+    required this.waitingForSource,
   });
 
+  /// [ScanState.running] is a walk in progress, which resumes on the next pass.
   ScanState status;
 
   int startedAtMillis;
@@ -367,6 +484,9 @@ class ScanMessage {
 
   String? error;
 
+  /// A walk in progress stopped because the cloud could not be reached; it resumes once it can.
+  bool waitingForSource;
+
   List<Object?> _toList() {
     return <Object?>[
       status,
@@ -380,6 +500,7 @@ class ScanMessage {
       reappeared,
       ignored,
       error,
+      waitingForSource,
     ];
   }
 
@@ -401,6 +522,7 @@ class ScanMessage {
       reappeared: result[8]! as int,
       ignored: result[9]! as int,
       error: result[10] as String?,
+      waitingForSource: result[11]! as bool,
     );
   }
 
@@ -423,7 +545,8 @@ class ScanMessage {
         _deepEquals(missing, other.missing) &&
         _deepEquals(reappeared, other.reappeared) &&
         _deepEquals(ignored, other.ignored) &&
-        _deepEquals(error, other.error);
+        _deepEquals(error, other.error) &&
+        _deepEquals(waitingForSource, other.waitingForSource);
   }
 
   @override
@@ -432,7 +555,7 @@ class ScanMessage {
 
   @override
   String toString() {
-    return 'ScanMessage(status: $status, startedAtMillis: $startedAtMillis, finishedAtMillis: $finishedAtMillis, seen: $seen, added: $added, changed: $changed, moved: $moved, missing: $missing, reappeared: $reappeared, ignored: $ignored, error: $error)';
+    return 'ScanMessage(status: $status, startedAtMillis: $startedAtMillis, finishedAtMillis: $finishedAtMillis, seen: $seen, added: $added, changed: $changed, moved: $moved, missing: $missing, reappeared: $reappeared, ignored: $ignored, error: $error, waitingForSource: $waitingForSource)';
   }
 }
 
@@ -549,7 +672,10 @@ class StatusMessage {
     required this.indexing,
     this.nextDailyRunAtMillis,
     required this.dailyBudgetBytes,
-    required this.wifiOnly,
+    required this.mobileData,
+    required this.previewScope,
+    this.pausedUntilMillis,
+    required this.workInForeground,
     required this.downloadedTodayBytes,
     required this.mastersWhileChargingOnly,
     required this.downloadsPaused,
@@ -557,6 +683,7 @@ class StatusMessage {
     required this.keptMasterBytes,
     required this.appLock,
     required this.choicesGeneration,
+    required this.problemFiles,
   });
 
   List<FolderMessage> folders;
@@ -567,7 +694,16 @@ class StatusMessage {
 
   int dailyBudgetBytes;
 
-  bool wifiOnly;
+  MobileDataChoice mobileData;
+
+  PreviewScopeChoice previewScope;
+
+  /// When a timed pause ends by itself; null when not paused or paused until resumed.
+  int? pausedUntilMillis;
+
+  /// Background passes may run as a foreground service, with a notification, when the
+  /// app is exempt from battery optimisation.
+  bool workInForeground;
 
   int downloadedTodayBytes;
 
@@ -589,13 +725,19 @@ class StatusMessage {
   /// Changes whenever marks or albums change, so pages showing them reload.
   int choicesGeneration;
 
+  /// Files that need attention (see [ProblemMessage]), ignored ones left out.
+  int problemFiles;
+
   List<Object?> _toList() {
     return <Object?>[
       folders,
       indexing,
       nextDailyRunAtMillis,
       dailyBudgetBytes,
-      wifiOnly,
+      mobileData,
+      previewScope,
+      pausedUntilMillis,
+      workInForeground,
       downloadedTodayBytes,
       mastersWhileChargingOnly,
       downloadsPaused,
@@ -603,6 +745,7 @@ class StatusMessage {
       keptMasterBytes,
       appLock,
       choicesGeneration,
+      problemFiles,
     ];
   }
 
@@ -617,14 +760,18 @@ class StatusMessage {
       indexing: result[1]! as bool,
       nextDailyRunAtMillis: result[2] as int?,
       dailyBudgetBytes: result[3]! as int,
-      wifiOnly: result[4]! as bool,
-      downloadedTodayBytes: result[5]! as int,
-      mastersWhileChargingOnly: result[6]! as bool,
-      downloadsPaused: result[7]! as bool,
-      downloadingPreviews: result[8]! as bool,
-      keptMasterBytes: result[9]! as int,
-      appLock: result[10]! as bool,
-      choicesGeneration: result[11]! as int,
+      mobileData: result[4]! as MobileDataChoice,
+      previewScope: result[5]! as PreviewScopeChoice,
+      pausedUntilMillis: result[6] as int?,
+      workInForeground: result[7]! as bool,
+      downloadedTodayBytes: result[8]! as int,
+      mastersWhileChargingOnly: result[9]! as bool,
+      downloadsPaused: result[10]! as bool,
+      downloadingPreviews: result[11]! as bool,
+      keptMasterBytes: result[12]! as int,
+      appLock: result[13]! as bool,
+      choicesGeneration: result[14]! as int,
+      problemFiles: result[15]! as int,
     );
   }
 
@@ -641,14 +788,18 @@ class StatusMessage {
         _deepEquals(indexing, other.indexing) &&
         _deepEquals(nextDailyRunAtMillis, other.nextDailyRunAtMillis) &&
         _deepEquals(dailyBudgetBytes, other.dailyBudgetBytes) &&
-        _deepEquals(wifiOnly, other.wifiOnly) &&
+        _deepEquals(mobileData, other.mobileData) &&
+        _deepEquals(previewScope, other.previewScope) &&
+        _deepEquals(pausedUntilMillis, other.pausedUntilMillis) &&
+        _deepEquals(workInForeground, other.workInForeground) &&
         _deepEquals(downloadedTodayBytes, other.downloadedTodayBytes) &&
         _deepEquals(mastersWhileChargingOnly, other.mastersWhileChargingOnly) &&
         _deepEquals(downloadsPaused, other.downloadsPaused) &&
         _deepEquals(downloadingPreviews, other.downloadingPreviews) &&
         _deepEquals(keptMasterBytes, other.keptMasterBytes) &&
         _deepEquals(appLock, other.appLock) &&
-        _deepEquals(choicesGeneration, other.choicesGeneration);
+        _deepEquals(choicesGeneration, other.choicesGeneration) &&
+        _deepEquals(problemFiles, other.problemFiles);
   }
 
   @override
@@ -657,7 +808,550 @@ class StatusMessage {
 
   @override
   String toString() {
-    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, wifiOnly: $wifiOnly, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, downloadsPaused: $downloadsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes, appLock: $appLock, choicesGeneration: $choicesGeneration)';
+    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, mobileData: $mobileData, previewScope: $previewScope, pausedUntilMillis: $pausedUntilMillis, workInForeground: $workInForeground, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, downloadsPaused: $downloadsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes, appLock: $appLock, choicesGeneration: $choicesGeneration, problemFiles: $problemFiles)';
+  }
+}
+
+/// One unit of work: in flight, or recently finished.
+class WorkItemMessage {
+  WorkItemMessage({
+    required this.stage,
+    this.id,
+    required this.name,
+    required this.bytesRead,
+    this.totalBytes,
+    required this.startedAtMillis,
+    this.finishedAtMillis,
+    this.outcome,
+    this.detail,
+  });
+
+  WorkStage stage;
+
+  /// The item's ID, as in [ItemMessage.id]; null while listing a folder.
+  String? id;
+
+  /// File name, or the folder's path while listing.
+  String name;
+
+  int bytesRead;
+
+  /// Bytes the work will read, when known (a whole photo); null otherwise.
+  int? totalBytes;
+
+  int startedAtMillis;
+
+  /// Null while in flight.
+  int? finishedAtMillis;
+
+  /// Null while in flight.
+  WorkOutcome? outcome;
+
+  /// Why it failed or stopped, or what it found (a folder's file count).
+  String? detail;
+
+  List<Object?> _toList() {
+    return <Object?>[stage, id, name, bytesRead, totalBytes, startedAtMillis, finishedAtMillis, outcome, detail];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static WorkItemMessage decode(Object result) {
+    result as List<Object?>;
+    return WorkItemMessage(
+      stage: result[0]! as WorkStage,
+      id: result[1] as String?,
+      name: result[2]! as String,
+      bytesRead: result[3]! as int,
+      totalBytes: result[4] as int?,
+      startedAtMillis: result[5]! as int,
+      finishedAtMillis: result[6] as int?,
+      outcome: result[7] as WorkOutcome?,
+      detail: result[8] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! WorkItemMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(stage, other.stage) &&
+        _deepEquals(id, other.id) &&
+        _deepEquals(name, other.name) &&
+        _deepEquals(bytesRead, other.bytesRead) &&
+        _deepEquals(totalBytes, other.totalBytes) &&
+        _deepEquals(startedAtMillis, other.startedAtMillis) &&
+        _deepEquals(finishedAtMillis, other.finishedAtMillis) &&
+        _deepEquals(outcome, other.outcome) &&
+        _deepEquals(detail, other.detail);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'WorkItemMessage(stage: $stage, id: $id, name: $name, bytesRead: $bytesRead, totalBytes: $totalBytes, startedAtMillis: $startedAtMillis, finishedAtMillis: $finishedAtMillis, outcome: $outcome, detail: $detail)';
+  }
+}
+
+/// What the engine is doing now and has just done, newest first.
+class ActivityMessage {
+  ActivityMessage({required this.inFlight, required this.recent});
+
+  List<WorkItemMessage> inFlight;
+
+  List<WorkItemMessage> recent;
+
+  List<Object?> _toList() {
+    return <Object?>[inFlight, recent];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ActivityMessage decode(Object result) {
+    result as List<Object?>;
+    return ActivityMessage(
+      inFlight: (result[0]! as List<Object?>).cast<WorkItemMessage>(),
+      recent: (result[1]! as List<Object?>).cast<WorkItemMessage>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ActivityMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(inFlight, other.inFlight) && _deepEquals(recent, other.recent);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ActivityMessage(inFlight: $inFlight, recent: $recent)';
+  }
+}
+
+/// What fetching previews for one scope would take from now.
+class PreviewEstimateMessage {
+  PreviewEstimateMessage({
+    required this.scope,
+    required this.items,
+    required this.downloadBytes,
+    required this.storageBytes,
+  });
+
+  PreviewScopeChoice scope;
+
+  int items;
+
+  /// Bytes to download once: photos whole, videos one frame each.
+  int downloadBytes;
+
+  /// Space the previews take on the phone.
+  int storageBytes;
+
+  List<Object?> _toList() {
+    return <Object?>[scope, items, downloadBytes, storageBytes];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PreviewEstimateMessage decode(Object result) {
+    result as List<Object?>;
+    return PreviewEstimateMessage(
+      scope: result[0]! as PreviewScopeChoice,
+      items: result[1]! as int,
+      downloadBytes: result[2]! as int,
+      storageBytes: result[3]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PreviewEstimateMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(scope, other.scope) &&
+        _deepEquals(items, other.items) &&
+        _deepEquals(downloadBytes, other.downloadBytes) &&
+        _deepEquals(storageBytes, other.storageBytes);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PreviewEstimateMessage(scope: $scope, items: $items, downloadBytes: $downloadBytes, storageBytes: $storageBytes)';
+  }
+}
+
+class HealthCheckMessage {
+  HealthCheckMessage({required this.kind, this.ok, required this.detail});
+
+  HealthKind kind;
+
+  /// Null when the app cannot tell.
+  bool? ok;
+
+  String detail;
+
+  List<Object?> _toList() {
+    return <Object?>[kind, ok, detail];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static HealthCheckMessage decode(Object result) {
+    result as List<Object?>;
+    return HealthCheckMessage(kind: result[0]! as HealthKind, ok: result[1] as bool?, detail: result[2]! as String);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! HealthCheckMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(kind, other.kind) && _deepEquals(ok, other.ok) && _deepEquals(detail, other.detail);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'HealthCheckMessage(kind: $kind, ok: $ok, detail: $detail)';
+  }
+}
+
+/// One background run, or how the app's process ended ([work] `exit`).
+class RunMessage {
+  RunMessage({
+    required this.work,
+    required this.trigger,
+    required this.startedAtMillis,
+    this.finishedAtMillis,
+    this.outcome,
+    this.detail,
+    this.standbyBucket,
+    this.batteryExempt,
+    this.charging,
+    this.foreground,
+  });
+
+  /// `index`, `previews` or `exit`.
+  String work;
+
+  /// What started it (`daily`, `charger`, `now`, `job` ...), or why the process ended.
+  String trigger;
+
+  int startedAtMillis;
+
+  int? finishedAtMillis;
+
+  /// `done`, `more`, `waiting`, `stopped`, `failed`; null while running, or when the process was killed.
+  String? outcome;
+
+  String? detail;
+
+  int? standbyBucket;
+
+  bool? batteryExempt;
+
+  bool? charging;
+
+  bool? foreground;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      work,
+      trigger,
+      startedAtMillis,
+      finishedAtMillis,
+      outcome,
+      detail,
+      standbyBucket,
+      batteryExempt,
+      charging,
+      foreground,
+    ];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static RunMessage decode(Object result) {
+    result as List<Object?>;
+    return RunMessage(
+      work: result[0]! as String,
+      trigger: result[1]! as String,
+      startedAtMillis: result[2]! as int,
+      finishedAtMillis: result[3] as int?,
+      outcome: result[4] as String?,
+      detail: result[5] as String?,
+      standbyBucket: result[6] as int?,
+      batteryExempt: result[7] as bool?,
+      charging: result[8] as bool?,
+      foreground: result[9] as bool?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! RunMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(work, other.work) &&
+        _deepEquals(trigger, other.trigger) &&
+        _deepEquals(startedAtMillis, other.startedAtMillis) &&
+        _deepEquals(finishedAtMillis, other.finishedAtMillis) &&
+        _deepEquals(outcome, other.outcome) &&
+        _deepEquals(detail, other.detail) &&
+        _deepEquals(standbyBucket, other.standbyBucket) &&
+        _deepEquals(batteryExempt, other.batteryExempt) &&
+        _deepEquals(charging, other.charging) &&
+        _deepEquals(foreground, other.foreground);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'RunMessage(work: $work, trigger: $trigger, startedAtMillis: $startedAtMillis, finishedAtMillis: $finishedAtMillis, outcome: $outcome, detail: $detail, standbyBucket: $standbyBucket, batteryExempt: $batteryExempt, charging: $charging, foreground: $foreground)';
+  }
+}
+
+class ReliabilityMessage {
+  ReliabilityMessage({required this.checks, required this.runs});
+
+  List<HealthCheckMessage> checks;
+
+  List<RunMessage> runs;
+
+  List<Object?> _toList() {
+    return <Object?>[checks, runs];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ReliabilityMessage decode(Object result) {
+    result as List<Object?>;
+    return ReliabilityMessage(
+      checks: (result[0]! as List<Object?>).cast<HealthCheckMessage>(),
+      runs: (result[1]! as List<Object?>).cast<RunMessage>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ReliabilityMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(checks, other.checks) && _deepEquals(runs, other.runs);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ReliabilityMessage(checks: $checks, runs: $runs)';
+  }
+}
+
+/// One file in the problem list.
+class ProblemMessage {
+  ProblemMessage({
+    required this.id,
+    required this.kind,
+    required this.stage,
+    required this.name,
+    required this.folder,
+    required this.size,
+    required this.isVideo,
+    this.thumbnailPath,
+    this.thumbHash,
+    this.attempts,
+    required this.maxAttempts,
+    this.cause,
+    this.detail,
+    this.lastAttemptAtMillis,
+    this.nextAttemptAtMillis,
+    required this.ignored,
+    required this.hidden,
+  });
+
+  /// The item's ID, as in [ItemMessage.id].
+  String id;
+
+  ProblemKind kind;
+
+  ProblemStage stage;
+
+  String name;
+
+  /// Relative to its library folder; empty for the root.
+  String folder;
+
+  int size;
+
+  bool isVideo;
+
+  String? thumbnailPath;
+
+  Uint8List? thumbHash;
+
+  /// Attempts so far; null for unreadable and undecodable files, which are not retried.
+  int? attempts;
+
+  int maxAttempts;
+
+  /// Null for unreadable and undecodable files; their reason is [detail].
+  ProblemCause? cause;
+
+  /// The technical message, shown on request.
+  String? detail;
+
+  int? lastAttemptAtMillis;
+
+  /// When it is tried again; null when it is not.
+  int? nextAttemptAtMillis;
+
+  bool ignored;
+
+  /// Hidden by the user; shown only behind the device credential.
+  bool hidden;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      id,
+      kind,
+      stage,
+      name,
+      folder,
+      size,
+      isVideo,
+      thumbnailPath,
+      thumbHash,
+      attempts,
+      maxAttempts,
+      cause,
+      detail,
+      lastAttemptAtMillis,
+      nextAttemptAtMillis,
+      ignored,
+      hidden,
+    ];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ProblemMessage decode(Object result) {
+    result as List<Object?>;
+    return ProblemMessage(
+      id: result[0]! as String,
+      kind: result[1]! as ProblemKind,
+      stage: result[2]! as ProblemStage,
+      name: result[3]! as String,
+      folder: result[4]! as String,
+      size: result[5]! as int,
+      isVideo: result[6]! as bool,
+      thumbnailPath: result[7] as String?,
+      thumbHash: result[8] as Uint8List?,
+      attempts: result[9] as int?,
+      maxAttempts: result[10]! as int,
+      cause: result[11] as ProblemCause?,
+      detail: result[12] as String?,
+      lastAttemptAtMillis: result[13] as int?,
+      nextAttemptAtMillis: result[14] as int?,
+      ignored: result[15]! as bool,
+      hidden: result[16]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ProblemMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) &&
+        _deepEquals(kind, other.kind) &&
+        _deepEquals(stage, other.stage) &&
+        _deepEquals(name, other.name) &&
+        _deepEquals(folder, other.folder) &&
+        _deepEquals(size, other.size) &&
+        _deepEquals(isVideo, other.isVideo) &&
+        _deepEquals(thumbnailPath, other.thumbnailPath) &&
+        _deepEquals(thumbHash, other.thumbHash) &&
+        _deepEquals(attempts, other.attempts) &&
+        _deepEquals(maxAttempts, other.maxAttempts) &&
+        _deepEquals(cause, other.cause) &&
+        _deepEquals(detail, other.detail) &&
+        _deepEquals(lastAttemptAtMillis, other.lastAttemptAtMillis) &&
+        _deepEquals(nextAttemptAtMillis, other.nextAttemptAtMillis) &&
+        _deepEquals(ignored, other.ignored) &&
+        _deepEquals(hidden, other.hidden);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ProblemMessage(id: $id, kind: $kind, stage: $stage, name: $name, folder: $folder, size: $size, isVideo: $isVideo, thumbnailPath: $thumbnailPath, thumbHash: $thumbHash, attempts: $attempts, maxAttempts: $maxAttempts, cause: $cause, detail: $detail, lastAttemptAtMillis: $lastAttemptAtMillis, nextAttemptAtMillis: $nextAttemptAtMillis, ignored: $ignored, hidden: $hidden)';
   }
 }
 
@@ -1562,56 +2256,104 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is MediaFilter) {
       buffer.putUint8(141);
       writeValue(buffer, value.index);
-    } else if (value is RcloneImportMessage) {
+    } else if (value is WorkStage) {
       buffer.putUint8(142);
-      writeValue(buffer, value.encode());
-    } else if (value is OpenItemMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is WorkOutcome) {
       buffer.putUint8(143);
-      writeValue(buffer, value.encode());
-    } else if (value is ScanMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is MobileDataChoice) {
       buffer.putUint8(144);
-      writeValue(buffer, value.encode());
-    } else if (value is FolderMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is PreviewScopeChoice) {
       buffer.putUint8(145);
-      writeValue(buffer, value.encode());
-    } else if (value is StatusMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is HealthKind) {
       buffer.putUint8(146);
-      writeValue(buffer, value.encode());
-    } else if (value is MonthMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is SystemSettingsPage) {
       buffer.putUint8(147);
-      writeValue(buffer, value.encode());
-    } else if (value is FolderEntryMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is ProblemKind) {
       buffer.putUint8(148);
-      writeValue(buffer, value.encode());
-    } else if (value is ItemMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is ProblemStage) {
       buffer.putUint8(149);
-      writeValue(buffer, value.encode());
-    } else if (value is ItemDetailsMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is ProblemCause) {
       buffer.putUint8(150);
-      writeValue(buffer, value.encode());
-    } else if (value is ItemsChangeMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is RcloneImportMessage) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumMessage) {
+    } else if (value is OpenItemMessage) {
       buffer.putUint8(152);
       writeValue(buffer, value.encode());
-    } else if (value is CreateAlbumMessage) {
+    } else if (value is ScanMessage) {
       buffer.putUint8(153);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumItemsMessage) {
+    } else if (value is FolderMessage) {
       buffer.putUint8(154);
       writeValue(buffer, value.encode());
-    } else if (value is ExportMessage) {
+    } else if (value is StatusMessage) {
       buffer.putUint8(155);
       writeValue(buffer, value.encode());
-    } else if (value is ImportMessage) {
+    } else if (value is WorkItemMessage) {
       buffer.putUint8(156);
       writeValue(buffer, value.encode());
-    } else if (value is PlaceMessage) {
+    } else if (value is ActivityMessage) {
       buffer.putUint8(157);
       writeValue(buffer, value.encode());
-    } else if (value is SearchMessage) {
+    } else if (value is PreviewEstimateMessage) {
       buffer.putUint8(158);
+      writeValue(buffer, value.encode());
+    } else if (value is HealthCheckMessage) {
+      buffer.putUint8(159);
+      writeValue(buffer, value.encode());
+    } else if (value is RunMessage) {
+      buffer.putUint8(160);
+      writeValue(buffer, value.encode());
+    } else if (value is ReliabilityMessage) {
+      buffer.putUint8(161);
+      writeValue(buffer, value.encode());
+    } else if (value is ProblemMessage) {
+      buffer.putUint8(162);
+      writeValue(buffer, value.encode());
+    } else if (value is MonthMessage) {
+      buffer.putUint8(163);
+      writeValue(buffer, value.encode());
+    } else if (value is FolderEntryMessage) {
+      buffer.putUint8(164);
+      writeValue(buffer, value.encode());
+    } else if (value is ItemMessage) {
+      buffer.putUint8(165);
+      writeValue(buffer, value.encode());
+    } else if (value is ItemDetailsMessage) {
+      buffer.putUint8(166);
+      writeValue(buffer, value.encode());
+    } else if (value is ItemsChangeMessage) {
+      buffer.putUint8(167);
+      writeValue(buffer, value.encode());
+    } else if (value is AlbumMessage) {
+      buffer.putUint8(168);
+      writeValue(buffer, value.encode());
+    } else if (value is CreateAlbumMessage) {
+      buffer.putUint8(169);
+      writeValue(buffer, value.encode());
+    } else if (value is AlbumItemsMessage) {
+      buffer.putUint8(170);
+      writeValue(buffer, value.encode());
+    } else if (value is ExportMessage) {
+      buffer.putUint8(171);
+      writeValue(buffer, value.encode());
+    } else if (value is ImportMessage) {
+      buffer.putUint8(172);
+      writeValue(buffer, value.encode());
+    } else if (value is PlaceMessage) {
+      buffer.putUint8(173);
+      writeValue(buffer, value.encode());
+    } else if (value is SearchMessage) {
+      buffer.putUint8(174);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1661,38 +2403,79 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : MediaFilter.values[value];
       case 142:
-        return RcloneImportMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : WorkStage.values[value];
       case 143:
-        return OpenItemMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : WorkOutcome.values[value];
       case 144:
-        return ScanMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : MobileDataChoice.values[value];
       case 145:
-        return FolderMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PreviewScopeChoice.values[value];
       case 146:
-        return StatusMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : HealthKind.values[value];
       case 147:
-        return MonthMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : SystemSettingsPage.values[value];
       case 148:
-        return FolderEntryMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ProblemKind.values[value];
       case 149:
-        return ItemMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ProblemStage.values[value];
       case 150:
-        return ItemDetailsMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ProblemCause.values[value];
       case 151:
-        return ItemsChangeMessage.decode(readValue(buffer)!);
+        return RcloneImportMessage.decode(readValue(buffer)!);
       case 152:
-        return AlbumMessage.decode(readValue(buffer)!);
+        return OpenItemMessage.decode(readValue(buffer)!);
       case 153:
-        return CreateAlbumMessage.decode(readValue(buffer)!);
+        return ScanMessage.decode(readValue(buffer)!);
       case 154:
-        return AlbumItemsMessage.decode(readValue(buffer)!);
+        return FolderMessage.decode(readValue(buffer)!);
       case 155:
-        return ExportMessage.decode(readValue(buffer)!);
+        return StatusMessage.decode(readValue(buffer)!);
       case 156:
-        return ImportMessage.decode(readValue(buffer)!);
+        return WorkItemMessage.decode(readValue(buffer)!);
       case 157:
-        return PlaceMessage.decode(readValue(buffer)!);
+        return ActivityMessage.decode(readValue(buffer)!);
       case 158:
+        return PreviewEstimateMessage.decode(readValue(buffer)!);
+      case 159:
+        return HealthCheckMessage.decode(readValue(buffer)!);
+      case 160:
+        return RunMessage.decode(readValue(buffer)!);
+      case 161:
+        return ReliabilityMessage.decode(readValue(buffer)!);
+      case 162:
+        return ProblemMessage.decode(readValue(buffer)!);
+      case 163:
+        return MonthMessage.decode(readValue(buffer)!);
+      case 164:
+        return FolderEntryMessage.decode(readValue(buffer)!);
+      case 165:
+        return ItemMessage.decode(readValue(buffer)!);
+      case 166:
+        return ItemDetailsMessage.decode(readValue(buffer)!);
+      case 167:
+        return ItemsChangeMessage.decode(readValue(buffer)!);
+      case 168:
+        return AlbumMessage.decode(readValue(buffer)!);
+      case 169:
+        return CreateAlbumMessage.decode(readValue(buffer)!);
+      case 170:
+        return AlbumItemsMessage.decode(readValue(buffer)!);
+      case 171:
+        return ExportMessage.decode(readValue(buffer)!);
+      case 172:
+        return ImportMessage.decode(readValue(buffer)!);
+      case 173:
+        return PlaceMessage.decode(readValue(buffer)!);
+      case 174:
         return SearchMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1754,6 +2537,7 @@ class EngineHostApi {
     return pigeonVar_replyValue! as RemoveFolderOutcome;
   }
 
+  /// Indexes until done, as a user-initiated job on Android 14+.
   Future<void> indexNow() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.indexNow$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1762,6 +2546,35 @@ class EngineHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// Downloads every preview in scope now, whatever the charging setting, within the daily limit.
+  Future<void> downloadPreviewsNow() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.downloadPreviewsNow$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  Future<void> setWorkInForeground(bool on) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.setWorkInForeground$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[on]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
@@ -1786,15 +2599,64 @@ class EngineHostApi {
     return pigeonVar_replyValue! as SetBudgetOutcome;
   }
 
-  Future<void> setWifiOnly(bool wifiOnly) async {
+  Future<void> setMobileData(MobileDataChoice choice) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.setWifiOnly$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.lightview.EngineHostApi.setMobileData$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[wifiOnly]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[choice]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  Future<void> setPreviewScope(PreviewScopeChoice scope) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.setPreviewScope$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[scope]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// Items, bytes to download and space on the phone for each preview scope.
+  Future<List<PreviewEstimateMessage>> previewEstimates() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.previewEstimates$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<PreviewEstimateMessage>();
+  }
+
+  /// Pauses background downloads until [untilMillis], when they resume by themselves.
+  Future<void> pauseDownloadsUntil(int untilMillis) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.pauseDownloadsUntil$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[untilMillis]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
@@ -2356,10 +3218,9 @@ class EngineHostApi {
     return pigeonVar_replyValue! as AddFolderOutcome;
   }
 
-  /// Whether passes can run in the background now; changes outside the app, so ask on resume.
-  Future<BackgroundWorkState> backgroundWork() async {
-    final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.backgroundWork$pigeonVar_messageChannelSuffix';
+  /// The work in flight, file by file, and what just finished; cheap, so the Activity page polls it.
+  Future<ActivityMessage> activity() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.activity$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -2373,7 +3234,126 @@ class EngineHostApi {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as BackgroundWorkState;
+    return pigeonVar_replyValue! as ActivityMessage;
+  }
+
+  /// Files that are retrying, set aside, unreadable or undecodable, ignored ones included.
+  Future<List<ProblemMessage>> problems() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.problems$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<ProblemMessage>();
+  }
+
+  /// Tries the given files again now, with a full set of attempts.
+  Future<void> retryProblems(List<String> ids) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.retryProblems$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// Tries every retrying and set-aside file again now.
+  Future<void> retryAllProblems() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.retryAllProblems$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// Stops counting the files as needing attention, and stops retrying them.
+  Future<void> ignoreProblems(List<String> ids) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.ignoreProblems$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// Counts the files as needing attention again.
+  Future<void> unignoreProblems(List<String> ids) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.unignoreProblems$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// Health checks and recent background runs; changes outside the app, so ask on resume.
+  Future<ReliabilityMessage> reliability() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.reliability$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as ReliabilityMessage;
+  }
+
+  /// Opens a system settings page; false when none could be opened.
+  Future<bool> openSystemSettings(SystemSettingsPage page) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.openSystemSettings$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[page]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
   }
 
   /// Shows Android's prompt to exempt the app from battery optimisation, unless it is

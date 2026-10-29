@@ -23,7 +23,10 @@ StatusMessage statusWith(ScanMessage scan) => StatusMessage(
   indexing: false,
   nextDailyRunAtMillis: null,
   dailyBudgetBytes: 10000000000,
-  wifiOnly: true,
+  mobileData: MobileDataChoice.openedOnly,
+  previewScope: PreviewScopeChoice.all,
+  pausedUntilMillis: null,
+  workInForeground: true,
   downloadedTodayBytes: 0,
   mastersWhileChargingOnly: true,
   downloadsPaused: false,
@@ -31,6 +34,7 @@ StatusMessage statusWith(ScanMessage scan) => StatusMessage(
   keptMasterBytes: 0,
   appLock: false,
   choicesGeneration: 0,
+  problemFiles: 0,
 );
 
 ScanMessage scan(ScanState status, {String? error}) => ScanMessage(
@@ -45,6 +49,7 @@ ScanMessage scan(ScanState status, {String? error}) => ScanMessage(
   reappeared: 0,
   ignored: 0,
   error: error,
+  waitingForSource: false,
 );
 
 /// Records pause changes; battery management allows background work.
@@ -55,7 +60,7 @@ class _PauseApi extends EngineHostApi {
   Future<void> setDownloadsPaused(bool paused) async => pausedChanges.add(paused);
 
   @override
-  Future<BackgroundWorkState> backgroundWork() async => BackgroundWorkState.allowed;
+  Future<ReliabilityMessage> reliability() async => ReliabilityMessage(checks: [], runs: []);
 }
 
 void main() {

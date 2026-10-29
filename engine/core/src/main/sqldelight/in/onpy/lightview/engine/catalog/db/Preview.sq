@@ -26,38 +26,35 @@ CREATE TABLE preview_state (
     master TEXT
 );
 
--- Thumbnails to (re)derive locally: never attempted, an older version, or made from
--- an embedded preview while a master now exists. `progress` counts the same condition.
 pendingThumbnails:
-SELECT ac.asset_id, ac.kind, ac.content_key, ac.orientation
-FROM asset_content ac
-LEFT JOIN preview_state p ON p.content_key = ac.content_key
-WHERE ac.source_id = :sourceId
-  AND (p.content_key IS NULL OR p.thumb_version IS NULL OR p.thumb_version < :thumbVersion
-       OR (p.master = 'kept' AND (p.thumb_tier IS NULL OR p.thumb_tier != 'master')))
-ORDER BY ac.local_date_time DESC
+SELECT asset_id, kind, content_key, orientation
+FROM thumbnail_due
+WHERE source_id = :sourceId
+ORDER BY local_date_time DESC
 LIMIT :limit;
 
--- Assets whose master was never fetched, newest first, once metadata has been read
--- from their current content: the fetch then reuses the header blocks metadata kept,
--- and goes by capture date rather than file date. On-screen and opened items do not
--- wait (pendingMastersAmong, contentOf).
+-- Masters to fetch in the background (master_due), newest first by capture date,
+-- for items captured from :since (the user's preview scope), skipping content
+-- waiting out a failed attempt's backoff or set aside. On-screen and opened items do
+-- not wait for metadata (pendingMastersAmong, contentOf).
 pendingMasters:
-SELECT ac.asset_id, ac.kind, ac.source_id, ac.locator, ac.content_key, ac.orientation
-FROM asset_content ac
-JOIN processing_state ps ON ps.asset_id = ac.asset_id
-    AND ps.content_size = ac.size AND ps.content_modified_at = ac.modified_at
-LEFT JOIN preview_state p ON p.content_key = ac.content_key
-WHERE ac.source_id = :sourceId AND p.master IS NULL
-ORDER BY ac.local_date_time DESC
+SELECT d.asset_id, d.kind, d.source_id, d.locator, d.content_key, d.orientation
+FROM master_due d
+LEFT JOIN work_attempt w ON w.stage = 'master' AND w.content_key = d.content_key
+WHERE d.source_id = :sourceId AND d.local_date_time >= :since
+  AND (w.content_key IS NULL OR (w.parked = 0 AND w.next_attempt_at <= :now))
+ORDER BY d.local_date_time DESC
 LIMIT :limit;
 
--- The same, restricted to the given assets (for example, those on screen).
+-- The given assets (for example, those on screen) without a master, with the same
+-- scope and backoff rules.
 pendingMastersAmong:
 SELECT ac.asset_id, ac.kind, ac.source_id, ac.locator, ac.content_key, ac.orientation
 FROM asset_content ac
 LEFT JOIN preview_state p ON p.content_key = ac.content_key
-WHERE ac.asset_id IN :assetIds AND p.master IS NULL;
+LEFT JOIN work_attempt w ON w.stage = 'master' AND w.content_key = ac.content_key
+WHERE ac.asset_id IN :assetIds AND p.master IS NULL AND ac.local_date_time >= :since
+  AND (w.content_key IS NULL OR (w.parked = 0 AND w.next_attempt_at <= :now));
 
 contentOf:
 SELECT * FROM asset_content WHERE asset_id = ?;
@@ -75,22 +72,22 @@ setMaster:
 INSERT INTO preview_state(content_key, master) VALUES (:contentKey, :master)
 ON CONFLICT(content_key) DO UPDATE SET master = excluded.master;
 
--- Per folder: thumbnails and masters still to do. Thumbnails use pendingThumbnails' condition.
+-- Per folder: thumbnails and masters still to do, masters within the preview scope.
 progress:
-SELECT ac.source_id,
-       CAST(sum(p.content_key IS NULL OR p.thumb_version IS NULL OR p.thumb_version < :thumbVersion
-           OR (p.master = 'kept' AND (p.thumb_tier IS NULL OR p.thumb_tier != 'master'))) AS INTEGER) AS pending_thumbnails,
-       CAST(sum(p.master IS NULL) AS INTEGER) AS pending_masters
+SELECT s.id AS source_id,
+       (SELECT count(*) FROM thumbnail_due t WHERE t.source_id = s.id) AS pending_thumbnails,
+       (SELECT count(*) FROM master_due m WHERE m.source_id = s.id AND m.local_date_time >= :since) AS pending_masters
+FROM library_source s;
+
+-- Whether a background preview pass has work within the preview scope, in any folder.
+anyPendingMaster:
+SELECT EXISTS (SELECT 1 FROM master_due WHERE local_date_time >= :since);
+
+-- A photo is read whole; a video only for one frame.
+masterEstimate:
+SELECT CAST(count(*) AS INTEGER) AS items,
+       CAST(coalesce(sum(CASE WHEN ac.kind = 'image' THEN ac.size ELSE 0 END), 0) AS INTEGER) AS photo_bytes,
+       CAST(coalesce(sum(ac.kind = 'video'), 0) AS INTEGER) AS videos
 FROM asset_content ac
 LEFT JOIN preview_state p ON p.content_key = ac.content_key
-GROUP BY ac.source_id;
-
--- Whether a background preview pass has work: pendingMasters' condition, any folder.
-anyPendingMaster:
-SELECT EXISTS (
-    SELECT 1 FROM asset_content ac
-    JOIN processing_state ps ON ps.asset_id = ac.asset_id
-        AND ps.content_size = ac.size AND ps.content_modified_at = ac.modified_at
-    LEFT JOIN preview_state p ON p.content_key = ac.content_key
-    WHERE p.master IS NULL
-);
+WHERE p.master IS NULL AND ac.local_date_time >= :since;
