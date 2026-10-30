@@ -27,6 +27,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -224,6 +225,28 @@ class PreviewProcessorTest {
             assertEquals(2, report.kept)
         }
 
+    // Three whole photos side by side, with the screen's fetches beside them, ran the app out of memory.
+    @Test
+    fun `downloads hold no more whole photos in memory than there is room for`() =
+        runTest {
+            repeat(3) { source.put("p$it.jpg", size = 600_000) }
+            scanAndReadMetadata()
+            val overlap = OverlapCodec()
+
+            PreviewProcessor(
+                catalog.db,
+                kept,
+                files,
+                overlap,
+                parallelFetches = 3,
+                maxPrefetchBytes = 700_000,
+                prefetchMemoryBytes = 1_300_000,
+            ).fetchMasters(catalog.sourceId, source, budget = null)
+
+            assertEquals(3, overlap.decoded.get())
+            assertEquals(2, overlap.most.get())
+        }
+
     @Test
     fun `background fetches wait for metadata`() =
         runTest {
@@ -315,6 +338,24 @@ class PreviewProcessorTest {
             assertIs<OpenedMaster.Ready>(again)
             assertEquals(1, source.opens)
         }
+
+    private class OverlapCodec : PreviewCodec {
+        private val holding = AtomicInteger()
+        val most = AtomicInteger()
+        val decoded = AtomicInteger()
+
+        override fun master(input: MasterInput): MasterResult {
+            val whole = input is MasterInput.Original && input.file is InMemoryFile
+            if (whole) most.accumulateAndGet(holding.incrementAndGet(), ::maxOf)
+            Thread.sleep(100)
+            if (whole) holding.decrementAndGet()
+            decoded.incrementAndGet()
+            return MasterResult.Encoded(EncodedImage(ByteArray(100), 1440, 1080))
+        }
+
+        override fun thumbnail(input: ThumbnailInput): ThumbnailResult =
+            ThumbnailResult.Encoded(EncodedImage(ByteArray(10), 320, 240), ByteArray(25))
+    }
 
     /** Reads the whole original (as a decoder would) and returns a small fake image. */
     private class FakeCodec : PreviewCodec {

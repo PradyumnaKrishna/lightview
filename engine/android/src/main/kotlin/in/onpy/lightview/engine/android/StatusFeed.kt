@@ -28,6 +28,7 @@ internal class StatusFeed(
     private val workManager: WorkManager,
     /** The earliest capture time within the user's preview scope; see [PreviewScope.since]. */
     private val previewsSince: (EngineSettings) -> Long,
+    private val storagePaused: Flow<Boolean>,
 ) {
     fun flow(): Flow<EngineStatus> =
         combine(
@@ -76,7 +77,7 @@ internal class StatusFeed(
                 problemFiles = problems,
                 unlistedFolders = unlisted,
             )
-        }
+        }.combine(storagePaused) { status, paused -> status.copy(storagePaused = paused) }
 
     private fun indexing(): Flow<EngineStatus> =
         combine(
@@ -120,6 +121,7 @@ internal class StatusFeed(
                 choicesGeneration = 0,
                 problemFiles = 0,
                 unlistedFolders = 0,
+                storagePaused = false,
             )
         }
 

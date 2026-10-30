@@ -41,6 +41,7 @@ import java.time.Clock
 import java.util.TreeMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Semaphore
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -79,6 +80,9 @@ import kotlin.coroutines.cancellation.CancellationException
  *   [maxPrefetchBytes] are read whole into memory side by side, and only their decode,
  *   which needs the most memory, waits for the codec (Android's decodes one at a
  *   time). Videos stream through the codec: their frame needs only part of the file.
+ * @param prefetchMemoryBytes the most whole photos held in memory at once, across
+ *   every fetch this processor runs (background passes and the photos on screen
+ *   alike); a download waits for room rather than running the app out of memory.
  * @param readDispatcher where downloads run; they block on the network.
  */
 class PreviewProcessor(
@@ -94,9 +98,16 @@ class PreviewProcessor(
     private val masterVersion: Long = Previews.MASTER_VERSION,
     private val parallelFetches: Int = 3,
     private val maxPrefetchBytes: Int = 16 shl 20,
+    prefetchMemoryBytes: Int = 48 shl 20,
     private val readDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val storage: LocalStorage = LocalStorage.Unchecked,
 ) {
+    /** Room for whole photos in memory, in KiB; see `prefetchMemoryBytes`. */
+    private val prefetchMemory =
+        Semaphore(prefetchMemoryBytes shr 10).also {
+            require(maxPrefetchBytes <= prefetchMemoryBytes) { "A photo read whole must fit in the prefetch memory" }
+        }
+
     /** Content keys being fetched now; each latch opens once its fetch is recorded or abandoned. */
     private val inProgress = ConcurrentHashMap<String, CountDownLatch>()
 
@@ -537,9 +548,16 @@ class PreviewProcessor(
             }
             if (file.size <= maxPrefetchBytes) {
                 work.expect(work.bytesRead + file.size - step.keptBlocks.values.sumOf { it.size })
-                val whole = file.readWhole()
-                work.mark("downloaded")
-                return codec.master(MasterInput.Original(InMemoryFile(whole), MediaKind.Image))
+                // Held from reading the photo until its decode is done, while it is in memory.
+                val kib = ((file.size + 1023) shr 10).toInt()
+                prefetchMemory.acquire(kib)
+                try {
+                    val whole = file.readWhole()
+                    work.mark("downloaded")
+                    return codec.master(MasterInput.Original(InMemoryFile(whole), MediaKind.Image))
+                } finally {
+                    prefetchMemory.release(kib)
+                }
             }
         }
         return streamedMaster(step, source, work)
@@ -822,7 +840,7 @@ private class SmallReadsInBlocks(private val file: SourceFile, private val block
 }
 
 /** An original already read into memory. */
-private class InMemoryFile(private val bytes: ByteArray) : SourceFile {
+internal class InMemoryFile(private val bytes: ByteArray) : SourceFile {
     override val size: Long get() = bytes.size.toLong()
 
     override fun read(position: Long, dst: ByteBuffer): Int {

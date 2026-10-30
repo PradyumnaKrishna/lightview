@@ -71,6 +71,7 @@ internal fun EngineStatus.toMessage() =
         choicesGeneration = choicesGeneration,
         problemFiles = problemFiles,
         unlistedFolders = unlistedFolders,
+        storagePaused = storagePaused,
     )
 
 internal fun OriginalResult.toMessage() =

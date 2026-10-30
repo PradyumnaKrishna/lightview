@@ -99,12 +99,30 @@ internal class WorkNotification(private val context: Context, private val part: 
         private val open = LinkedHashSet<WorkNotification>()
         private var lastShown = 0L
 
-        @Volatile private var shared: Notification.Builder? = null
+        /** The tap and Pause intents, made with the channel on first use. */
+        @Volatile private var intents: Pair<PendingIntent?, PendingIntent>? = null
 
-        private fun builder(context: Context): Notification.Builder =
-            shared ?: synchronized(this) { shared ?: create(context.applicationContext).also { shared = it } }
+        /**
+         * A fresh builder for each notification: [Notification.Builder.build] hands out
+         * the builder's own notification, so one builder shared between threads let a
+         * pass change a notification while the foreground service was parcelling it
+         * ("Duplicate key in ArrayMap", a crash).
+         */
+        private fun builder(context: Context): Notification.Builder {
+            val (open, pause) =
+                intents ?: synchronized(this) { intents ?: setUp(context.applicationContext).also { intents = it } }
+            return Notification
+                .Builder(context.applicationContext, CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("Working on your library")
+                .setContentIntent(open)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .addAction(Notification.Action.Builder(null, "Pause", pause).build())
+        }
 
-        private fun create(context: Context): Notification.Builder {
+        /** Creates the channel (retiring earlier versions' channel and IDs) and returns the tap and Pause intents. */
+        private fun setUp(context: Context): Pair<PendingIntent?, PendingIntent> {
             val manager = context.getSystemService(NotificationManager::class.java)
             // Before 0.1.1 only preview passes had a notification, on their own channel;
             // until 0.1.2 each kind of work had its own notification.
@@ -124,14 +142,7 @@ internal class WorkNotification(private val context: Context, private val part: 
                 context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
                     PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
                 }
-            return Notification
-                .Builder(context, CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("Working on your library")
-                .setContentIntent(open)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .addAction(Notification.Action.Builder(null, "Pause", pause).build())
+            return open to pause
         }
     }
 }

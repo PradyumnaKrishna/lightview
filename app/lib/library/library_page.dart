@@ -91,6 +91,7 @@ class LibraryPage extends StatelessWidget {
                     children: [
                       if (status.downloadsPaused)
                         _PausedCard(until: status.pausedUntilMillis, onResume: () => api.setDownloadsPaused(false)),
+                      if (status.storagePaused) const _StorageLowCard(),
                       BackgroundWorkCard(api: api),
                       MarkButtons(api: api, statusStream: statusStream, secureScreen: secureScreen),
                     ],
@@ -208,6 +209,7 @@ class _ActivityButton extends StatelessWidget {
     final working = status.indexing || status.downloadingPreviews;
     final icon = switch (status) {
       StatusMessage(downloadsPaused: true) => const Icon(Icons.pause_circle_outline),
+      StatusMessage(storagePaused: true) => Icon(Icons.pause_circle_outline, color: colors.error),
       StatusMessage(problemFiles: > 0) ||
       StatusMessage(unlistedFolders: > 0) => Icon(Icons.cloud_sync_outlined, color: colors.error),
       _ => const Icon(Icons.cloud_sync_outlined),
@@ -389,6 +391,26 @@ class ScanSummaryLine extends StatelessWidget {
 
 /// Shown while the user has paused background downloads (from a notification or
 /// the switch below), with the way to resume them.
+/// Background work paused itself because the phone is low on storage.
+class _StorageLowCard extends StatelessWidget {
+  const _StorageLowCard();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.only(bottom: 16),
+    child: Card(
+      child: ListTile(
+        leading: Icon(Icons.sd_card_alert_outlined),
+        title: Text('Paused: phone storage is low'),
+        subtitle: Text(
+          'Downloads wait while less than 500 MB is free, and resume by themselves once there is room. '
+          'Nothing already downloaded is removed.',
+        ),
+      ),
+    ),
+  );
+}
+
 class _PausedCard extends StatelessWidget {
   const _PausedCard({required this.until, required this.onResume});
 

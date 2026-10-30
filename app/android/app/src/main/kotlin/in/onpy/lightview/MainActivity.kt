@@ -162,7 +162,16 @@ class MainActivity : FlutterFragmentActivity() {
         override suspend fun setOriginalCacheBytes(bytes: Long) = engine().setOriginalCacheBytes(bytes)
 
         override suspend fun storage() =
-            engine().storage().let { StorageMessage(it.previewBytes, it.originalCacheBytes, it.keptDataBytes) }
+            engine().storage().let {
+                StorageMessage(
+                    previewBytes = it.previewBytes,
+                    thumbnailBytes = it.thumbnailBytes,
+                    detailBytes = it.detailBytes,
+                    catalogBytes = it.catalogBytes,
+                    otherBytes = it.otherBytes,
+                    originalCacheBytes = it.originalCacheBytes,
+                )
+            }
 
         override suspend fun clearOriginalCache() = engine().clearOriginals()
 

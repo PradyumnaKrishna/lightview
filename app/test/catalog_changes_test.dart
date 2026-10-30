@@ -37,6 +37,7 @@ StatusMessage _status(int pendingMetadata, {int choices = 0}) => StatusMessage(
   choicesGeneration: choices,
   problemFiles: 0,
   unlistedFolders: 0,
+  storagePaused: false,
 );
 
 void main() {

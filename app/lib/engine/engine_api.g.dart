@@ -833,6 +833,7 @@ class StatusMessage {
     required this.choicesGeneration,
     required this.problemFiles,
     required this.unlistedFolders,
+    required this.storagePaused,
   });
 
   List<FolderMessage> folders;
@@ -883,6 +884,9 @@ class StatusMessage {
   /// Folders the latest listing could not read (see [UnlistedFolderMessage]).
   int unlistedFolders;
 
+  /// Background work is paused because the phone is low on storage; it resumes once space is free.
+  bool storagePaused;
+
   List<Object?> _toList() {
     return <Object?>[
       folders,
@@ -903,6 +907,7 @@ class StatusMessage {
       choicesGeneration,
       problemFiles,
       unlistedFolders,
+      storagePaused,
     ];
   }
 
@@ -931,6 +936,7 @@ class StatusMessage {
       choicesGeneration: result[15]! as int,
       problemFiles: result[16]! as int,
       unlistedFolders: result[17]! as int,
+      storagePaused: result[18]! as bool,
     );
   }
 
@@ -960,7 +966,8 @@ class StatusMessage {
         _deepEquals(appLock, other.appLock) &&
         _deepEquals(choicesGeneration, other.choicesGeneration) &&
         _deepEquals(problemFiles, other.problemFiles) &&
-        _deepEquals(unlistedFolders, other.unlistedFolders);
+        _deepEquals(unlistedFolders, other.unlistedFolders) &&
+        _deepEquals(storagePaused, other.storagePaused);
   }
 
   @override
@@ -969,7 +976,7 @@ class StatusMessage {
 
   @override
   String toString() {
-    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, mobileData: $mobileData, previewScope: $previewScope, pausedUntilMillis: $pausedUntilMillis, workInForeground: $workInForeground, originalCacheBytes: $originalCacheBytes, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, downloadsPaused: $downloadsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes, appLock: $appLock, choicesGeneration: $choicesGeneration, problemFiles: $problemFiles, unlistedFolders: $unlistedFolders)';
+    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, mobileData: $mobileData, previewScope: $previewScope, pausedUntilMillis: $pausedUntilMillis, workInForeground: $workInForeground, originalCacheBytes: $originalCacheBytes, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, downloadsPaused: $downloadsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes, appLock: $appLock, choicesGeneration: $choicesGeneration, problemFiles: $problemFiles, unlistedFolders: $unlistedFolders, storagePaused: $storagePaused)';
   }
 }
 
@@ -1368,19 +1375,35 @@ class ReliabilityMessage {
 
 /// Space the app takes on the phone, by kind.
 class StorageMessage {
-  StorageMessage({required this.previewBytes, required this.originalCacheBytes, required this.keptDataBytes});
+  StorageMessage({
+    required this.previewBytes,
+    required this.thumbnailBytes,
+    required this.detailBytes,
+    required this.catalogBytes,
+    required this.otherBytes,
+    required this.originalCacheBytes,
+  });
 
   /// Master previews, kept: deleting them would cost their downloads again.
   int previewBytes;
 
+  /// Grid thumbnails, made on the phone from previews and embedded images.
+  int thumbnailBytes;
+
+  /// Photo details downloaded from the cloud (header blocks, tag dumps), kept.
+  int detailBytes;
+
+  /// The catalog: the index of files and their details, rebuilt with no downloads.
+  int catalogBytes;
+
+  /// Everything else: albums and choices, settings.
+  int otherBytes;
+
   /// Originals viewed or zoomed into; clearing them costs only downloading again when viewed.
   int originalCacheBytes;
 
-  /// Everything else the app keeps (catalog, header blocks, thumbnails).
-  int keptDataBytes;
-
   List<Object?> _toList() {
-    return <Object?>[previewBytes, originalCacheBytes, keptDataBytes];
+    return <Object?>[previewBytes, thumbnailBytes, detailBytes, catalogBytes, otherBytes, originalCacheBytes];
   }
 
   Object encode() {
@@ -1391,8 +1414,11 @@ class StorageMessage {
     result as List<Object?>;
     return StorageMessage(
       previewBytes: result[0]! as int,
-      originalCacheBytes: result[1]! as int,
-      keptDataBytes: result[2]! as int,
+      thumbnailBytes: result[1]! as int,
+      detailBytes: result[2]! as int,
+      catalogBytes: result[3]! as int,
+      otherBytes: result[4]! as int,
+      originalCacheBytes: result[5]! as int,
     );
   }
 
@@ -1406,8 +1432,11 @@ class StorageMessage {
       return true;
     }
     return _deepEquals(previewBytes, other.previewBytes) &&
-        _deepEquals(originalCacheBytes, other.originalCacheBytes) &&
-        _deepEquals(keptDataBytes, other.keptDataBytes);
+        _deepEquals(thumbnailBytes, other.thumbnailBytes) &&
+        _deepEquals(detailBytes, other.detailBytes) &&
+        _deepEquals(catalogBytes, other.catalogBytes) &&
+        _deepEquals(otherBytes, other.otherBytes) &&
+        _deepEquals(originalCacheBytes, other.originalCacheBytes);
   }
 
   @override
@@ -1416,7 +1445,7 @@ class StorageMessage {
 
   @override
   String toString() {
-    return 'StorageMessage(previewBytes: $previewBytes, originalCacheBytes: $originalCacheBytes, keptDataBytes: $keptDataBytes)';
+    return 'StorageMessage(previewBytes: $previewBytes, thumbnailBytes: $thumbnailBytes, detailBytes: $detailBytes, catalogBytes: $catalogBytes, otherBytes: $otherBytes, originalCacheBytes: $originalCacheBytes)';
   }
 }
 

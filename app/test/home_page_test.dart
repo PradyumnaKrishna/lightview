@@ -56,6 +56,7 @@ StatusMessage get _withAFolder => StatusMessage(
   choicesGeneration: 0,
   problemFiles: 0,
   unlistedFolders: 0,
+  storagePaused: false,
 );
 
 void main() {

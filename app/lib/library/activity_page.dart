@@ -92,6 +92,7 @@ class _LeftToDo extends StatelessWidget {
     int sum(int Function(FolderMessage) of) => status.folders.fold(0, (total, f) => total + of(f));
     final (icon, state) = switch (status) {
       StatusMessage(downloadsPaused: true) => (Icons.pause_circle_outline_rounded, 'Downloads are paused'),
+      StatusMessage(storagePaused: true) => (Icons.sd_card_alert_outlined, 'Paused: phone storage is low'),
       StatusMessage(indexing: true) => (Icons.sync_rounded, 'Indexing now'),
       StatusMessage(downloadingPreviews: true) => (Icons.downloading_rounded, 'Downloading previews now'),
       _ => (Icons.schedule_rounded, 'Waiting for the next run'),

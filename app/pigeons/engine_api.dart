@@ -293,6 +293,7 @@ class StatusMessage {
     required this.choicesGeneration,
     required this.problemFiles,
     required this.unlistedFolders,
+    required this.storagePaused,
   });
 
   List<FolderMessage> folders;
@@ -336,6 +337,9 @@ class StatusMessage {
 
   /// Folders the latest listing could not read (see [UnlistedFolderMessage]).
   int unlistedFolders;
+
+  /// Background work is paused because the phone is low on storage; it resumes once space is free.
+  bool storagePaused;
 }
 
 /// The kind of work one [WorkItemMessage] is.
@@ -528,16 +532,32 @@ enum SystemSettingsPage {
 
 /// Space the app takes on the phone, by kind.
 class StorageMessage {
-  StorageMessage({required this.previewBytes, required this.originalCacheBytes, required this.keptDataBytes});
+  StorageMessage({
+    required this.previewBytes,
+    required this.thumbnailBytes,
+    required this.detailBytes,
+    required this.catalogBytes,
+    required this.otherBytes,
+    required this.originalCacheBytes,
+  });
 
   /// Master previews, kept: deleting them would cost their downloads again.
   int previewBytes;
 
+  /// Grid thumbnails, made on the phone from previews and embedded images.
+  int thumbnailBytes;
+
+  /// Photo details downloaded from the cloud (header blocks, tag dumps), kept.
+  int detailBytes;
+
+  /// The catalog: the index of files and their details, rebuilt with no downloads.
+  int catalogBytes;
+
+  /// Everything else: albums and choices, settings.
+  int otherBytes;
+
   /// Originals viewed or zoomed into; clearing them costs only downloading again when viewed.
   int originalCacheBytes;
-
-  /// Everything else the app keeps (catalog, header blocks, thumbnails).
-  int keptDataBytes;
 }
 
 /// Why a file is in the problem list.

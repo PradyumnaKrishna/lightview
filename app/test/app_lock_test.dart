@@ -25,6 +25,7 @@ StatusMessage _status({required bool appLock}) => StatusMessage(
   choicesGeneration: 0,
   problemFiles: 0,
   unlistedFolders: 0,
+  storagePaused: false,
 );
 
 class _FakeApi extends EngineHostApi {

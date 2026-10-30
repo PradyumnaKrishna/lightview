@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/engine/engine_api.g.dart';
+import 'package:light_view/library/download_settings.dart';
 import 'package:light_view/library/library_page.dart';
 import 'package:light_view/lock/secure_screen.dart';
 
@@ -39,6 +40,7 @@ StatusMessage statusWith(ScanMessage scan) => StatusMessage(
   choicesGeneration: 0,
   problemFiles: 0,
   unlistedFolders: 0,
+  storagePaused: false,
 );
 
 ScanMessage scan(ScanState status, {String? error}) => ScanMessage(
@@ -56,9 +58,13 @@ ScanMessage scan(ScanState status, {String? error}) => ScanMessage(
   waitingForSource: false,
 );
 
-/// Records pause changes; battery management allows background work.
+/// Records pause changes and checks for new photos; battery management allows background work.
 class _PauseApi extends EngineHostApi {
   final pausedChanges = <bool>[];
+  var checks = 0;
+
+  @override
+  Future<void> indexNow() async => checks++;
 
   @override
   Future<void> setDownloadsPaused(bool paused) async => pausedChanges.add(paused);
@@ -81,6 +87,35 @@ void main() {
     await tester.tap(find.text('Resume'));
 
     expect(api.pausedChanges, [false]);
+  });
+
+  testWidgets('Check now in Downloads checks the library for new photos', (tester) async {
+    final api = _PauseApi();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: DownloadSettings(api: api, status: statusWith(scan(ScanState.complete))),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Check now'));
+
+    expect(api.checks, 1);
+  });
+
+  testWidgets('a pause for low storage shows on the library', (tester) async {
+    final full = statusWith(scan(ScanState.complete))..storagePaused = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LibraryPage(api: _PauseApi(), secureScreen: SecureScreen(_PauseApi()), statusStream: Stream.value(full)),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Paused: phone storage is low'), findsOneWidget);
   });
 
   testWidgets('a partial scan says nothing was marked missing', (tester) async {

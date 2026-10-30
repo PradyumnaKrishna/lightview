@@ -61,7 +61,10 @@ internal suspend fun diagnosticsReport(
                 listOf(
                     "Previews (kept): ${bytes(storage.previewBytes)}",
                     "Originals (cache): ${bytes(storage.originalCacheBytes)}",
-                    "Other kept data: ${bytes(storage.keptDataBytes)}",
+                    "Thumbnails: ${bytes(storage.thumbnailBytes)}",
+                    "Photo details (kept): ${bytes(storage.detailBytes)}",
+                    "Catalog: ${bytes(storage.catalogBytes)}",
+                    "Other: ${bytes(storage.otherBytes)}",
                 ),
             ).section(
                 "Health checks",

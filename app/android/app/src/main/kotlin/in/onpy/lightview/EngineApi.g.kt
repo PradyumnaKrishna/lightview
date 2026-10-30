@@ -1034,7 +1034,9 @@ data class StatusMessage (
   /** Files that need attention (see [ProblemMessage]), ignored ones left out. */
   val problemFiles: Long,
   /** Folders the latest listing could not read (see [UnlistedFolderMessage]). */
-  val unlistedFolders: Long
+  val unlistedFolders: Long,
+  /** Background work is paused because the phone is low on storage; it resumes once space is free. */
+  val storagePaused: Boolean
 )
  {
   companion object {
@@ -1057,7 +1059,8 @@ data class StatusMessage (
       val choicesGeneration = pigeonVar_list[15] as Long
       val problemFiles = pigeonVar_list[16] as Long
       val unlistedFolders = pigeonVar_list[17] as Long
-      return StatusMessage(folders, indexing, nextDailyRunAtMillis, dailyBudgetBytes, mobileData, previewScope, pausedUntilMillis, workInForeground, originalCacheBytes, downloadedTodayBytes, mastersWhileChargingOnly, downloadsPaused, downloadingPreviews, keptMasterBytes, appLock, choicesGeneration, problemFiles, unlistedFolders)
+      val storagePaused = pigeonVar_list[18] as Boolean
+      return StatusMessage(folders, indexing, nextDailyRunAtMillis, dailyBudgetBytes, mobileData, previewScope, pausedUntilMillis, workInForeground, originalCacheBytes, downloadedTodayBytes, mastersWhileChargingOnly, downloadsPaused, downloadingPreviews, keptMasterBytes, appLock, choicesGeneration, problemFiles, unlistedFolders, storagePaused)
     }
   }
   fun toList(): List<Any?> {
@@ -1080,6 +1083,7 @@ data class StatusMessage (
       choicesGeneration,
       problemFiles,
       unlistedFolders,
+      storagePaused,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1090,7 +1094,7 @@ data class StatusMessage (
       return true
     }
     val other = other as StatusMessage
-    return EngineApiPigeonUtils.deepEquals(this.folders, other.folders) && EngineApiPigeonUtils.deepEquals(this.indexing, other.indexing) && EngineApiPigeonUtils.deepEquals(this.nextDailyRunAtMillis, other.nextDailyRunAtMillis) && EngineApiPigeonUtils.deepEquals(this.dailyBudgetBytes, other.dailyBudgetBytes) && EngineApiPigeonUtils.deepEquals(this.mobileData, other.mobileData) && EngineApiPigeonUtils.deepEquals(this.previewScope, other.previewScope) && EngineApiPigeonUtils.deepEquals(this.pausedUntilMillis, other.pausedUntilMillis) && EngineApiPigeonUtils.deepEquals(this.workInForeground, other.workInForeground) && EngineApiPigeonUtils.deepEquals(this.originalCacheBytes, other.originalCacheBytes) && EngineApiPigeonUtils.deepEquals(this.downloadedTodayBytes, other.downloadedTodayBytes) && EngineApiPigeonUtils.deepEquals(this.mastersWhileChargingOnly, other.mastersWhileChargingOnly) && EngineApiPigeonUtils.deepEquals(this.downloadsPaused, other.downloadsPaused) && EngineApiPigeonUtils.deepEquals(this.downloadingPreviews, other.downloadingPreviews) && EngineApiPigeonUtils.deepEquals(this.keptMasterBytes, other.keptMasterBytes) && EngineApiPigeonUtils.deepEquals(this.appLock, other.appLock) && EngineApiPigeonUtils.deepEquals(this.choicesGeneration, other.choicesGeneration) && EngineApiPigeonUtils.deepEquals(this.problemFiles, other.problemFiles) && EngineApiPigeonUtils.deepEquals(this.unlistedFolders, other.unlistedFolders)
+    return EngineApiPigeonUtils.deepEquals(this.folders, other.folders) && EngineApiPigeonUtils.deepEquals(this.indexing, other.indexing) && EngineApiPigeonUtils.deepEquals(this.nextDailyRunAtMillis, other.nextDailyRunAtMillis) && EngineApiPigeonUtils.deepEquals(this.dailyBudgetBytes, other.dailyBudgetBytes) && EngineApiPigeonUtils.deepEquals(this.mobileData, other.mobileData) && EngineApiPigeonUtils.deepEquals(this.previewScope, other.previewScope) && EngineApiPigeonUtils.deepEquals(this.pausedUntilMillis, other.pausedUntilMillis) && EngineApiPigeonUtils.deepEquals(this.workInForeground, other.workInForeground) && EngineApiPigeonUtils.deepEquals(this.originalCacheBytes, other.originalCacheBytes) && EngineApiPigeonUtils.deepEquals(this.downloadedTodayBytes, other.downloadedTodayBytes) && EngineApiPigeonUtils.deepEquals(this.mastersWhileChargingOnly, other.mastersWhileChargingOnly) && EngineApiPigeonUtils.deepEquals(this.downloadsPaused, other.downloadsPaused) && EngineApiPigeonUtils.deepEquals(this.downloadingPreviews, other.downloadingPreviews) && EngineApiPigeonUtils.deepEquals(this.keptMasterBytes, other.keptMasterBytes) && EngineApiPigeonUtils.deepEquals(this.appLock, other.appLock) && EngineApiPigeonUtils.deepEquals(this.choicesGeneration, other.choicesGeneration) && EngineApiPigeonUtils.deepEquals(this.problemFiles, other.problemFiles) && EngineApiPigeonUtils.deepEquals(this.unlistedFolders, other.unlistedFolders) && EngineApiPigeonUtils.deepEquals(this.storagePaused, other.storagePaused)
   }
 
   override fun hashCode(): Int {
@@ -1113,10 +1117,11 @@ data class StatusMessage (
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.choicesGeneration)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.problemFiles)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.unlistedFolders)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.storagePaused)
     return result
   }
   override fun toString(): String {
-    return "StatusMessage(folders=$folders, indexing=$indexing, nextDailyRunAtMillis=$nextDailyRunAtMillis, dailyBudgetBytes=$dailyBudgetBytes, mobileData=$mobileData, previewScope=$previewScope, pausedUntilMillis=$pausedUntilMillis, workInForeground=$workInForeground, originalCacheBytes=$originalCacheBytes, downloadedTodayBytes=$downloadedTodayBytes, mastersWhileChargingOnly=$mastersWhileChargingOnly, downloadsPaused=$downloadsPaused, downloadingPreviews=$downloadingPreviews, keptMasterBytes=$keptMasterBytes, appLock=$appLock, choicesGeneration=$choicesGeneration, problemFiles=$problemFiles, unlistedFolders=$unlistedFolders)"
+    return "StatusMessage(folders=$folders, indexing=$indexing, nextDailyRunAtMillis=$nextDailyRunAtMillis, dailyBudgetBytes=$dailyBudgetBytes, mobileData=$mobileData, previewScope=$previewScope, pausedUntilMillis=$pausedUntilMillis, workInForeground=$workInForeground, originalCacheBytes=$originalCacheBytes, downloadedTodayBytes=$downloadedTodayBytes, mastersWhileChargingOnly=$mastersWhileChargingOnly, downloadsPaused=$downloadsPaused, downloadingPreviews=$downloadingPreviews, keptMasterBytes=$keptMasterBytes, appLock=$appLock, choicesGeneration=$choicesGeneration, problemFiles=$problemFiles, unlistedFolders=$unlistedFolders, storagePaused=$storagePaused)"
   }
 }
 
@@ -1474,25 +1479,37 @@ data class ReliabilityMessage (
 data class StorageMessage (
   /** Master previews, kept: deleting them would cost their downloads again. */
   val previewBytes: Long,
+  /** Grid thumbnails, made on the phone from previews and embedded images. */
+  val thumbnailBytes: Long,
+  /** Photo details downloaded from the cloud (header blocks, tag dumps), kept. */
+  val detailBytes: Long,
+  /** The catalog: the index of files and their details, rebuilt with no downloads. */
+  val catalogBytes: Long,
+  /** Everything else: albums and choices, settings. */
+  val otherBytes: Long,
   /** Originals viewed or zoomed into; clearing them costs only downloading again when viewed. */
-  val originalCacheBytes: Long,
-  /** Everything else the app keeps (catalog, header blocks, thumbnails). */
-  val keptDataBytes: Long
+  val originalCacheBytes: Long
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): StorageMessage {
       val previewBytes = pigeonVar_list[0] as Long
-      val originalCacheBytes = pigeonVar_list[1] as Long
-      val keptDataBytes = pigeonVar_list[2] as Long
-      return StorageMessage(previewBytes, originalCacheBytes, keptDataBytes)
+      val thumbnailBytes = pigeonVar_list[1] as Long
+      val detailBytes = pigeonVar_list[2] as Long
+      val catalogBytes = pigeonVar_list[3] as Long
+      val otherBytes = pigeonVar_list[4] as Long
+      val originalCacheBytes = pigeonVar_list[5] as Long
+      return StorageMessage(previewBytes, thumbnailBytes, detailBytes, catalogBytes, otherBytes, originalCacheBytes)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       previewBytes,
+      thumbnailBytes,
+      detailBytes,
+      catalogBytes,
+      otherBytes,
       originalCacheBytes,
-      keptDataBytes,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1503,18 +1520,21 @@ data class StorageMessage (
       return true
     }
     val other = other as StorageMessage
-    return EngineApiPigeonUtils.deepEquals(this.previewBytes, other.previewBytes) && EngineApiPigeonUtils.deepEquals(this.originalCacheBytes, other.originalCacheBytes) && EngineApiPigeonUtils.deepEquals(this.keptDataBytes, other.keptDataBytes)
+    return EngineApiPigeonUtils.deepEquals(this.previewBytes, other.previewBytes) && EngineApiPigeonUtils.deepEquals(this.thumbnailBytes, other.thumbnailBytes) && EngineApiPigeonUtils.deepEquals(this.detailBytes, other.detailBytes) && EngineApiPigeonUtils.deepEquals(this.catalogBytes, other.catalogBytes) && EngineApiPigeonUtils.deepEquals(this.otherBytes, other.otherBytes) && EngineApiPigeonUtils.deepEquals(this.originalCacheBytes, other.originalCacheBytes)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.previewBytes)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.thumbnailBytes)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.detailBytes)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.catalogBytes)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.otherBytes)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.originalCacheBytes)
-    result = 31 * result + EngineApiPigeonUtils.deepHash(this.keptDataBytes)
     return result
   }
   override fun toString(): String {
-    return "StorageMessage(previewBytes=$previewBytes, originalCacheBytes=$originalCacheBytes, keptDataBytes=$keptDataBytes)"
+    return "StorageMessage(previewBytes=$previewBytes, thumbnailBytes=$thumbnailBytes, detailBytes=$detailBytes, catalogBytes=$catalogBytes, otherBytes=$otherBytes, originalCacheBytes=$originalCacheBytes)"
   }
 }
 

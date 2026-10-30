@@ -97,9 +97,18 @@ internal class RcloneSource(private val remotePath: String) : MediaSource {
 
         override val bytesReceived: Long get() = file.received()
 
+        /**
+         * Reads into [dst]. The bridge reads into a whole array, so a read filling a
+         * fresh heap buffer (as whole-file reads do) goes straight into its array;
+         * anything else goes through a copy of at most [MAX_COPY_BYTES], so a large
+         * read never needs its size twice over in memory.
+         */
         override fun read(position: Long, dst: ByteBuffer): Int {
             if (position >= size) return -1
-            val buffer = ByteArray(minOf(dst.remaining().toLong(), size - position).toInt())
+            val wanted = minOf(dst.remaining().toLong(), size - position).toInt()
+            val direct =
+                dst.hasArray() && dst.arrayOffset() == 0 && dst.position() == 0 && dst.array().size == wanted
+            val buffer = if (direct) dst.array() else ByteArray(minOf(wanted, MAX_COPY_BYTES))
             val n =
                 try {
                     file.readAt(buffer, position).toInt()
@@ -111,7 +120,7 @@ internal class RcloneSource(private val remotePath: String) : MediaSource {
                     )
                 }
             if (n <= 0) return -1
-            dst.put(buffer, 0, n)
+            if (direct) dst.position(n) else dst.put(buffer, 0, n)
             return n
         }
 
@@ -122,6 +131,9 @@ internal class RcloneSource(private val remotePath: String) : MediaSource {
 
     private companion object {
         const val TAG = "LightViewRclone"
+
+        /** Largest read copied through a temporary array; larger ones are split. */
+        const val MAX_COPY_BYTES = 1 shl 20
 
         fun classify(e: Exception, otherwise: SourceError): SourceError =
             when (e.message?.substringBefore(':')) {

@@ -20,6 +20,7 @@ data class EngineStatus(
     val problemFiles: Long,
     /** Folders the latest walk could not list (see [Problems.folders]). */
     val unlistedFolders: Long,
+    val storagePaused: Boolean,
 )
 
 data class FolderStatus(

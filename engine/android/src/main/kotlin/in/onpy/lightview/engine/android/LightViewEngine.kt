@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.android
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.BatteryManager
@@ -75,6 +76,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -83,6 +85,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -162,7 +165,15 @@ class LightViewEngine internal constructor(
 
     /** The user's choices; its copy in the catalog is brought up to date on creation. */
     private val userData = UserData(user, database, clock).also { it.syncMirror() }
-    private val statusFeed = StatusFeed(database, kept, settingsStore, workManager, ::previewsSince)
+
+    /**
+     * Why the latest background pass paused for storage, or null when it did not; set
+     * by every index and preview pass, so it clears on the first pass that finds space.
+     */
+    private val storagePause = MutableStateFlow<StorageFull?>(null)
+
+    private val statusFeed =
+        StatusFeed(database, kept, settingsStore, workManager, ::previewsSince, storagePause.map { it != null })
     private val descriptors = SourceDescriptors(context.getSystemService(StorageManager::class.java))
 
     /**
@@ -182,12 +193,6 @@ class LightViewEngine internal constructor(
     /** The volume the kept stores, previews and catalog live on; background work pauses when it runs low. */
     private val storage = LocalStorage({ StatFs(context.noBackupFilesDir.path).availableBytes })
 
-    /**
-     * Why the latest background pass paused for storage, or null when it did not; set
-     * by every index and preview pass, so it clears on the first pass that finds space.
-     */
-    @Volatile private var storagePause: StorageFull? = null
-
     /** Background runs, how the process ended, and health checks, for the Reliability page. */
     val reliability =
         Reliability(
@@ -196,7 +201,7 @@ class LightViewEngine internal constructor(
             clock,
             sharedClientRemotes = { rclone.sharedClientRemotes() },
             budgetSpent = { budget(settingsStore.current().dailyBudgetBytes).roomToday() == 0L },
-            storagePaused = { storagePause },
+            storagePaused = { storagePause.value },
         )
 
     /** What the pipeline is doing now, file by file, for the app's Activity page. */
@@ -510,10 +515,13 @@ class LightViewEngine internal constructor(
 
     /**
      * Works on the library while the app is on screen: short metadata and preview
-     * passes, then a pause when nothing is left. It never walks folders: listing runs
-     * on the schedule or when the user asks, not each time the app starts. The open app has no job quota, so this is the
-     * surest window Android gives. Previews follow the charging setting. Cancel it when
-     * the app leaves the screen; work it leaves is queued for background passes.
+     * passes side by side, then a pause when nothing is left. Taking turns, previews
+     * stopped for minutes at a time while a backlog of details was read; side by side,
+     * each photo gets its preview as soon as its details are in. It never walks
+     * folders: listing runs on the schedule or when the user asks, not each time the
+     * app starts. The open app has no job quota, so this is the surest window Android
+     * gives. Previews follow the charging setting. Cancel it when the app leaves the
+     * screen; work it leaves is queued for background passes.
      */
     suspend fun workWhileOpen() {
         var moreWork = false
@@ -523,14 +531,18 @@ class LightViewEngine internal constructor(
                     delay(OPEN_IDLE)
                     continue
                 }
-                val index = indexAll(deadline = clock.instant().plus(OPEN_PASS), Walks.None)
-                val masters =
-                    if (!settings.mastersWhileChargingOnly ||
-                        isCharging()
-                    ) {
-                        fetchMasters(clock.instant().plus(OPEN_PASS))
-                    } else {
-                        null
+                val deadline = clock.instant().plus(OPEN_PASS)
+                val (index, masters) =
+                    coroutineScope {
+                        val masters =
+                            if (!settings.mastersWhileChargingOnly ||
+                                isCharging()
+                            ) {
+                                async { fetchMasters(deadline) }
+                            } else {
+                                null
+                            }
+                        indexAll(deadline, Walks.None) to masters?.await()
                     }
                 moreWork = index.moreWork || masters?.moreWork == true
                 if (!moreWork || index.sourceFailed || masters?.sourceFailed == true) delay(OPEN_IDLE)
@@ -540,7 +552,15 @@ class LightViewEngine internal constructor(
         }
     }
 
-    private fun isCharging() = context.getSystemService(BatteryManager::class.java).isCharging
+    /**
+     * Whether the phone is on power. Not [BatteryManager.isCharging], which is false
+     * once a plugged-in battery is full: a tablet left on its charger at 100% then
+     * never downloaded previews "while charging".
+     */
+    private fun isCharging(): Boolean {
+        val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        return (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+    }
 
     /** Whether the user lets passes run as a foreground service when the app is battery-exempt. */
     suspend fun settings(): EngineSettings = settingsStore.current()
@@ -903,24 +923,37 @@ class LightViewEngine internal constructor(
         }
 
     /**
-     * Space the app takes: kept master previews, the original cache, and the rest of its
-     * private storage (databases, header blocks, thumbnails).
+     * Space the app takes on the phone, by what it holds: kept master previews,
+     * thumbnails, the photo details downloaded from the cloud (header blocks and tag
+     * dumps, in the kept store), the catalog built from them, everything else (the
+     * user's choices, settings), and the original cache. Measured from the files.
      */
     suspend fun storage(): StorageUse =
         withContext(Dispatchers.IO) {
-            val previews = kept.keptQueries.masterBytes().executeAsOne()
-            val all =
-                context.noBackupFilesDir
-                    .walkBottomUp()
-                    .filter { it.isFile }
+            val root = context.noBackupFilesDir
+            val previews = sizeOf(File(root, "kept/masters"))
+            val thumbnails = sizeOf(File(root, "thumbs"))
+
+            // A database with its journal and WAL files beside it.
+            fun database(name: String) =
+                root
+                    .listFiles { file ->
+                        file.name == name || file.name.startsWith("$name-")
+                    }.orEmpty()
                     .sumOf { it.length() }
+            val details = database("kept.db")
+            val catalog = database("catalog.db")
             StorageUse(
                 previewBytes = previews,
+                thumbnailBytes = thumbnails,
+                detailBytes = details,
+                catalogBytes = catalog,
+                otherBytes = sizeOf(root) - previews - thumbnails - details - catalog,
                 originalCacheBytes = originals.cachedBytes(),
-                keptDataBytes =
-                    all - previews,
             )
         }
+
+    private fun sizeOf(dir: File): Long = dir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
 
     /**
      * A plain-text report of the library's and the device's state for the user to
@@ -1089,7 +1122,7 @@ class LightViewEngine internal constructor(
                 } catch (e: Exception) {
                     paused(LocalStorage.fullIn(e) ?: throw e)
                 }
-        storagePause = result.storageFull
+        storagePause.value = result.storageFull
         return result
     }
 
@@ -1255,8 +1288,21 @@ private val SourceError.mayPassOnItsOwn: Boolean
 private val StopReason.isPassingSourceFailure: Boolean
     get() = this is StopReason.SourceUnavailable && error.mayPassOnItsOwn
 
-/** Space the app takes on the phone; see [LightViewEngine.storage]. */
-data class StorageUse(val previewBytes: Long, val originalCacheBytes: Long, val keptDataBytes: Long)
+/** What [LightViewEngine.storage] measured, in bytes. */
+data class StorageUse(
+    /** Kept master previews: removing them would cost their downloads again. */
+    val previewBytes: Long,
+    /** Grid thumbnails, made on the phone from previews and embedded images. */
+    val thumbnailBytes: Long,
+    /** Photo details downloaded from the cloud (header blocks, tag dumps): kept, they cost bandwidth. */
+    val detailBytes: Long,
+    /** The catalog: the index of files and their details, rebuilt locally with no downloads. */
+    val catalogBytes: Long,
+    /** Everything else: the user's albums and choices, settings. */
+    val otherBytes: Long,
+    /** Originals viewed or zoomed into; clearing them costs only downloading again. */
+    val originalCacheBytes: Long,
+)
 
 /** Outcome of [LightViewEngine.viewOriginal]. */
 sealed interface OriginalResult {
