@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 
+import '../common/adaptive_columns.dart';
 import '../engine/engine_api.g.dart';
 import 'background_work.dart';
+import 'backup_settings.dart';
 import 'collections.dart';
 import 'download_settings.dart';
 
@@ -26,9 +28,9 @@ class SettingsPage extends StatelessWidget {
     final sections = [
       (
         Icons.cloud_download_outlined,
-        'Downloads',
-        'Pause, daily limit, mobile data, background work',
-        () => _open(context, 'Downloads', (s) => [DownloadSettings(api: api, status: s)]),
+        'Sync',
+        'Check for new photos, pause, daily limit, mobile data',
+        () => _open(context, 'Sync', (s) => [DownloadSettings(api: api, status: s)]),
       ),
       (
         Icons.photo_size_select_large,
@@ -37,22 +39,32 @@ class SettingsPage extends StatelessWidget {
         () => _open(context, 'Previews', (s) => [PreviewSettings(api: api, status: s)]),
       ),
       (
-        Icons.cleaning_services_outlined,
+        Icons.pie_chart_outline_rounded,
         'Storage',
         'Space on this phone, and the original cache',
         () => _open(context, 'Storage', (s) => [StorageSettings(api: api, status: s)]),
       ),
       (
         Icons.lock_outline,
-        'Privacy and your choices',
-        'App lock; export and import favorites, albums and hidden items',
-        () => _open(context, 'Privacy and your choices', (s) => [ChoicesSettings(api: api, status: s)]),
+        'Privacy',
+        'App lock',
+        () => _open(context, 'Privacy', (s) => [PrivacySettings(api: api, status: s)]),
+      ),
+      (
+        Icons.backup_outlined,
+        'Backup',
+        'Export your choices or the whole library, and restore them',
+        () => _open(context, 'Backup', (_) => [BackupSettings(api: api)]),
       ),
       (
         Icons.battery_alert_outlined,
-        'Background reliability',
-        'What Android allows, how recent runs went, and diagnostics',
-        () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReliabilityPage(api: api))),
+        'Background',
+        'Previews while charging, working with the app closed, what Android allows, diagnostics',
+        () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ReliabilityPage(api: api, statusStream: statusStream),
+          ),
+        ),
       ),
       (
         Icons.info_outline,
@@ -76,18 +88,24 @@ class SettingsPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
-          for (final (icon, title, subtitle, onTap) in sections)
-            SectionCard(icon: icon, title: title, subtitle: subtitle, onTap: onTap),
+          // One list on a phone, two columns on a tablet.
+          AdaptiveColumns(
+            children: [
+              for (final (icon, title, subtitle, onTap) in sections)
+                SettingRow(icon: icon, title: title, subtitle: subtitle, onTap: onTap),
+            ],
+          ),
         ],
       ),
     );
   }
 }
 
-/// A section on the Settings page or a link on the Library page, as Immich's settings cards: a rounded card with the
-/// icon in a soft box and the title in the primary colour.
-class SectionCard extends StatelessWidget {
-  const SectionCard({
+/// A section on the Settings page or a link on the Library page, as Signal lays its
+/// settings out: a plain row with a quiet icon, the title, and a line under it; no
+/// card or boxed icon.
+class SettingRow extends StatelessWidget {
+  const SettingRow({
     super.key,
     required this.icon,
     required this.title,
@@ -107,31 +125,15 @@ class SectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Card(
-        elevation: 0,
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        color: colors.surfaceContainer,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16))),
-        child: ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          leading: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              color: theme.brightness == Brightness.dark ? Colors.black26 : Colors.white.withAlpha(100),
-            ),
-            child: Icon(icon, color: colors.primary),
-          ),
-          title: Text(title, style: theme.textTheme.titleMedium?.copyWith(color: colors.primary)),
-          subtitle: Text(subtitle, style: theme.textTheme.bodyMedium),
-          trailing: trailing,
-          onTap: onTap,
-        ),
-      ),
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 2),
+      leading: Icon(icon, color: theme.colorScheme.onSurfaceVariant),
+      minLeadingWidth: 24,
+      horizontalTitleGap: 20,
+      title: Text(title, style: theme.textTheme.bodyLarge),
+      subtitle: Text(subtitle, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+      trailing: trailing,
+      onTap: onTap,
     );
   }
 }
@@ -175,38 +177,27 @@ Widget settingsTileTheme(BuildContext context, Widget child) {
   );
 }
 
-/// A group's heading inside a settings page, laid out as Immich's: an icon and title
-/// in the accent colour, and under them, when given, what the group is for.
+/// A group's heading inside a settings page, as Signal's: its title in the accent
+/// colour, without an icon, and under it, when given, what the group is for.
 class SettingGroupTitle extends StatelessWidget {
-  const SettingGroupTitle({super.key, required this.icon, required this.title, this.subtitle});
+  const SettingGroupTitle({super.key, required this.title, this.subtitle});
 
-  final IconData icon;
   final String title;
   final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final accent = theme.colorScheme.primary;
     final subtitle = this.subtitle;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(icon, size: 20, color: accent),
-              const SizedBox(width: 8),
-              Text(title, style: theme.textTheme.labelLarge?.copyWith(color: accent)),
-            ],
-          ),
+          Text(title, style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
           if (subtitle != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              subtitle,
-              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurface.withAlpha(200)),
-            ),
+            const SizedBox(height: 6),
+            Text(subtitle, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           ],
         ],
       ),

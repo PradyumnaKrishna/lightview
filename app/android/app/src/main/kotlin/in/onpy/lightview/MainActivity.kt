@@ -23,6 +23,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import `in`.onpy.lightview.engine.android.EngineHost
 import `in`.onpy.lightview.engine.android.RemoveFolderResult
+import `in`.onpy.lightview.engine.android.RestoreFile
 import `in`.onpy.lightview.engine.android.SetBudgetResult
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -72,7 +73,10 @@ class MainActivity : FlutterFragmentActivity() {
             pendingConfig = null
         }
 
-    /** Picks an export file to import; read once, with no lasting grant. */
+    /** The full backup the user picked to restore from, until it is staged. */
+    private var pickedBackup: Uri? = null
+
+    /** Picks a choices export or full backup to restore from; read once, with no lasting grant. */
     private val pickImport =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             pendingImport?.complete(uri)
@@ -330,14 +334,35 @@ class MainActivity : FlutterFragmentActivity() {
             return backgroundWorkState()
         }
 
-        override suspend fun importChoices(): ImportMessage {
+        override suspend fun exportFullBackup(includePreviews: Boolean) =
+            engine().backups.export(includePreviews).toMessage()
+
+        override suspend fun backupProgress() = engine().backups.progress()?.toMessage()
+
+        override suspend fun pickRestore(): RestoreMessage {
             val pick =
                 pendingImport ?: CompletableDeferred<Uri?>().also {
                     pendingImport = it
-                    pickImport.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
+                    pickImport.launch(
+                        arrayOf("application/zip", "application/json", "application/octet-stream", "text/plain"),
+                    )
                 }
-            val file = pick.await() ?: return importFailure(ImportOutcome.CANCELLED, null)
-            return engine().choices.import(file).toMessage()
+            val file = pick.await() ?: return RestoreMessage(RestoreOutcome.CANCELLED, null, null, null)
+            val opened = engine().backups.open(file)
+            pickedBackup = file.takeIf { opened is RestoreFile.Backup }
+            return opened.toMessage()
+        }
+
+        override suspend fun stageRestore(): RestoreStageMessage {
+            val file = pickedBackup ?: return RestoreStageMessage(RestoreStageOutcome.NOTHING_PICKED, null)
+            return engine().backups.stage(file).toMessage()
+        }
+
+        override fun restartApp() {
+            // A new task for the launcher activity, then a fresh process: the engine
+            // applies a staged restore when it next opens its databases.
+            startActivity(Intent.makeRestartActivityTask(ComponentName(this@MainActivity, MainActivity::class.java)))
+            Runtime.getRuntime().exit(0)
         }
     }
 

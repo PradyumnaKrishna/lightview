@@ -61,14 +61,14 @@ class _ActivityPageState extends State<ActivityPage> {
               builder: (context, snapshot) =>
                   snapshot.data == null ? const SizedBox.shrink() : _LeftToDo(status: snapshot.data!),
             ),
-            const SettingGroupTitle(icon: Icons.play_circle_outline_rounded, title: 'Now'),
+            const SettingGroupTitle(title: 'Now'),
             if (activity == null)
               const Center(child: CircularProgressIndicator())
             else if (activity.inFlight.isEmpty)
               const ListTile(title: Text('Nothing is running now.'))
             else
               for (final work in activity.inFlight) _WorkRow(work: work),
-            const SettingGroupTitle(icon: Icons.history_rounded, title: 'Recently'),
+            const SettingGroupTitle(title: 'Recently'),
             if (activity != null && activity.recent.isEmpty) const ListTile(title: Text('Nothing yet.')),
             if (activity != null)
               for (final work in activity.recent) _WorkRow(work: work),
@@ -133,7 +133,7 @@ class _LeftToDo extends StatelessWidget {
             ),
           ),
         ),
-        const SettingGroupTitle(icon: Icons.checklist_rounded, title: 'Left to do'),
+        const SettingGroupTitle(title: 'Left to do'),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(

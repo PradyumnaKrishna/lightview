@@ -5,6 +5,8 @@ import `in`.onpy.lightview.engine.android.AddFolderResult
 import `in`.onpy.lightview.engine.android.AlbumChange
 import `in`.onpy.lightview.engine.android.AlbumItemsChange
 import `in`.onpy.lightview.engine.android.AlbumSummary
+import `in`.onpy.lightview.engine.android.BackupProgress
+import `in`.onpy.lightview.engine.android.BackupResult
 import `in`.onpy.lightview.engine.android.CreateAlbumResult
 import `in`.onpy.lightview.engine.android.DayBucket
 import `in`.onpy.lightview.engine.android.EngineStatus
@@ -24,11 +26,14 @@ import `in`.onpy.lightview.engine.android.PreviewEstimate
 import `in`.onpy.lightview.engine.android.PreviewScope
 import `in`.onpy.lightview.engine.android.Problem
 import `in`.onpy.lightview.engine.android.RcloneImportResult
+import `in`.onpy.lightview.engine.android.RestoreFile
 import `in`.onpy.lightview.engine.android.SaveResult
 import `in`.onpy.lightview.engine.android.ScanSummary
 import `in`.onpy.lightview.engine.android.SearchQuery
+import `in`.onpy.lightview.engine.android.StageResult
 import `in`.onpy.lightview.engine.android.TimelineItem
 import `in`.onpy.lightview.engine.android.UnlistedFolder
+import `in`.onpy.lightview.engine.backup.BackupManifest
 import `in`.onpy.lightview.engine.catalog.db.Run_log
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.MediaKind
@@ -421,7 +426,7 @@ internal fun ImportResult.toMessage() =
         }
     }
 
-internal fun importFailure(outcome: ImportOutcome, reason: String?) =
+private fun importFailure(outcome: ImportOutcome, reason: String?) =
     ImportMessage(
         outcome = outcome,
         marksAdded = 0,
@@ -432,6 +437,38 @@ internal fun importFailure(outcome: ImportOutcome, reason: String?) =
         skipped = 0,
         reason = reason,
     )
+
+internal fun BackupResult.toMessage() =
+    when (this) {
+        is BackupResult.Saved -> BackupMessage(ExportOutcome.SAVED, path, null)
+        is BackupResult.Failed -> BackupMessage(ExportOutcome.FAILED, null, reason)
+    }
+
+internal fun BackupProgress.toMessage() = BackupProgressMessage(written = written, total = total)
+
+internal fun RestoreFile.toMessage() =
+    when (this) {
+        is RestoreFile.Choices -> RestoreMessage(RestoreOutcome.CHOICES, result.toMessage(), null, null)
+        is RestoreFile.Backup -> RestoreMessage(RestoreOutcome.FULL_BACKUP, null, manifest.toSummary(), null)
+        is RestoreFile.Invalid -> RestoreMessage(RestoreOutcome.INVALID, null, null, reason)
+        is RestoreFile.Unreadable -> RestoreMessage(RestoreOutcome.UNREADABLE, null, null, reason)
+    }
+
+private fun BackupManifest.toSummary() =
+    BackupSummaryMessage(
+        createdAtMillis = createdAt.toEpochMilli(),
+        includesPreviews = includesPreviews,
+        thumbnails = thumbnails.toLong(),
+        previews = previews.toLong(),
+        bytes = databaseBytes + thumbnailBytes + previewBytes,
+    )
+
+internal fun StageResult.toMessage() =
+    when (this) {
+        StageResult.Staged -> RestoreStageMessage(RestoreStageOutcome.STAGED, null)
+        is StageResult.Invalid -> RestoreStageMessage(RestoreStageOutcome.INVALID, reason)
+        is StageResult.Failed -> RestoreStageMessage(RestoreStageOutcome.FAILED, reason)
+    }
 
 /**
  * The engine's query for a search from the app. Dates that do not parse are dropped

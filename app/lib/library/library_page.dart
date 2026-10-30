@@ -2,6 +2,9 @@
 import 'package:flutter/material.dart';
 
 import '../browse/folders_page.dart';
+import '../browse/item_grid_page.dart';
+import '../browse/selection.dart';
+import '../common/tile_grid.dart';
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
 import '../lock/secure_screen.dart';
@@ -93,35 +96,14 @@ class LibraryPage extends StatelessWidget {
                         _PausedCard(until: status.pausedUntilMillis, onResume: () => api.setDownloadsPaused(false)),
                       if (status.storagePaused) const _StorageLowCard(),
                       BackgroundWorkCard(api: api),
-                      MarkButtons(api: api, statusStream: statusStream, secureScreen: secureScreen),
                     ],
                   ),
                 ),
-                const SizedBox(height: 16),
-                // Each link its own card, as on the Settings page and in Immich's library.
-                SectionCard(
-                  icon: Icons.folder_outlined,
-                  title: 'Folders',
-                  subtitle: 'Browse as they are in the cloud',
-                  onTap: () => _push(context, FoldersPage(api: api, statusStream: statusStream)),
-                ),
-                SectionCard(
-                  icon: Icons.cloud_outlined,
-                  title: 'Cloud folders',
-                  subtitle: _foldersLine(status),
-                  onTap: () => _push(context, CloudFoldersPage(api: api, statusStream: statusStream)),
-                ),
-                if (status.problemFiles + status.unlistedFolders > 0)
-                  SectionCard(
-                    icon: Icons.report_outlined,
-                    title: 'Needing attention',
-                    subtitle: status.unlistedFolders > 0
-                        ? 'Folders that couldn’t be listed, and files that failed'
-                        : 'Files that failed, were set aside, or can’t be shown on this phone',
-                    trailing: Badge.count(count: status.problemFiles + status.unlistedFolders),
-                    onTap: () => _push(context, ProblemFilesPage(api: api, statusStream: statusStream)),
-                  ),
-                SectionCard(
+                const SizedBox(height: 8),
+                // The collections as one block of tiles.
+                TileGrid(items: _collections(context, status)),
+                const SizedBox(height: 8),
+                SettingRow(
                   icon: Icons.settings_outlined,
                   title: 'Settings',
                   subtitle: 'Downloads, previews, storage, privacy',
@@ -133,6 +115,73 @@ class LibraryPage extends StatelessWidget {
         );
       },
     );
+  }
+
+  /// The Library's destinations: the user's marks, the cloud's folders, and what
+  /// needs attention. Hidden shows no count, as it shows nothing until unlocked.
+  List<GridTileItem> _collections(BuildContext context, StatusMessage status) {
+    final problems = status.problemFiles + status.unlistedFolders;
+    ItemGridPage marked(String title, MarkKind kind, String empty, {SelectionScope scope = const LibraryScope()}) =>
+        ItemGridPage(
+          api: api,
+          statusStream: statusStream,
+          title: title,
+          load: () => api.markedItems(kind),
+          scope: scope,
+          empty: empty,
+        );
+    return [
+      GridTileItem(
+        icon: Icons.favorite_outline_rounded,
+        label: 'Favorites',
+        onTap: () => _push(
+          context,
+          marked(
+            'Favorites',
+            MarkKind.favorite,
+            'No favorites yet. Tap the heart in the viewer, or select photos and choose Favorite.',
+          ),
+        ),
+      ),
+      GridTileItem(
+        icon: Icons.archive_outlined,
+        label: 'Archive',
+        onTap: () => _push(
+          context,
+          marked(
+            'Archive',
+            MarkKind.archived,
+            'Nothing archived. Archived photos leave the timeline but stay in folders, albums and search.',
+            scope: const ArchiveScope(),
+          ),
+        ),
+      ),
+      GridTileItem(
+        icon: Icons.lock_outline_rounded,
+        label: 'Hidden',
+        onTap: () => _push(context, HiddenPage(api: api, statusStream: statusStream, secureScreen: secureScreen)),
+      ),
+      GridTileItem(
+        icon: Icons.folder_outlined,
+        label: 'Folders',
+        detail: 'As in the cloud',
+        onTap: () => _push(context, FoldersPage(api: api, statusStream: statusStream)),
+      ),
+      GridTileItem(
+        icon: Icons.cloud_outlined,
+        label: 'Cloud folders',
+        detail: _foldersLine(status),
+        onTap: () => _push(context, CloudFoldersPage(api: api, statusStream: statusStream)),
+      ),
+      if (problems > 0)
+        GridTileItem(
+          icon: Icons.report_outlined,
+          label: 'Needing attention',
+          detail: status.unlistedFolders > 0 ? 'Folders and files' : 'Files',
+          badge: problems,
+          onTap: () => _push(context, ProblemFilesPage(api: api, statusStream: statusStream)),
+        ),
+    ];
   }
 
   /// "2 folders · 15,640 files", from the folders' latest status.

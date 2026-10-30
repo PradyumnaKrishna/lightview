@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -466,14 +467,60 @@ class _ViewerPageState extends State<ViewerPage> {
     return false;
   }
 
-  void _onDragUpdate(DragUpdateDetails details) {
-    final delta = details.primaryDelta ?? 0;
-    if (_dragIntent == _DragIntent.undecided && delta != 0) {
-      _dragIntent = delta > 0 ? _DragIntent.dismiss : _DragIntent.details;
+  // Swipes down (close) and up (details) are followed from raw pointer events, not a
+  // drag recognizer: a recognizer claimed the first finger as soon as it moved, and a
+  // pinch whose second finger landed a moment later never reached the photo's zoom.
+  // Pointers take no part in that contest, so the zoom always sees both fingers.
+
+  /// Fingers down on the viewer.
+  final _pointers = <int>{};
+
+  /// Where the one finger down started, while a swipe may still begin.
+  Offset? _swipeStart;
+
+  void _onPointerDown(PointerDownEvent event) {
+    _pointers.add(event.pointer);
+    if (_pointers.length == 1) {
+      _swipeStart = event.position;
+    } else {
+      _cancelSwipe(); // a second finger: it is a pinch
+    }
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    final start = _swipeStart;
+    if (start == null || _zoomed || _pointers.length != 1) return;
+    final moved = event.position - start;
+    if (_dragIntent == _DragIntent.undecided) {
+      if (moved.distance < kTouchSlop) return;
+      // Mostly sideways: the pages' swipe.
+      if (moved.dy.abs() <= moved.dx.abs()) {
+        _swipeStart = null;
+        return;
+      }
+      _dragIntent = moved.dy > 0 ? _DragIntent.dismiss : _DragIntent.details;
     }
     setState(() {
       _dragging = true;
-      _drag += Offset(0, delta);
+      _drag = Offset(0, moved.dy);
+    });
+  }
+
+  void _onPointerUp(PointerEvent event) {
+    _pointers.remove(event.pointer);
+    if (_pointers.isNotEmpty) return;
+    final swiping = _swipeStart != null && _dragIntent != _DragIntent.undecided;
+    _swipeStart = null;
+    if (swiping) _onDragEnd();
+  }
+
+  void _cancelSwipe() {
+    _swipeStart = null;
+    if (_dragIntent == _DragIntent.undecided && !_dragging) return;
+    _dragIntent = _DragIntent.undecided;
+    setState(() {
+      _dragging = false;
+      _drag = Offset.zero;
     });
   }
 
@@ -506,47 +553,53 @@ class _ViewerPageState extends State<ViewerPage> {
         body: Stack(
           fit: StackFit.expand,
           children: [
-            GestureDetector(
-              onTap: _toggleChrome,
-              onVerticalDragUpdate: _zoomed ? null : _onDragUpdate,
-              onVerticalDragEnd: _zoomed ? null : (_) => _onDragEnd(),
-              onVerticalDragCancel: _zoomed ? null : _onDragEnd,
-              child: AnimatedContainer(
-                duration: _dragging ? Duration.zero : const Duration(milliseconds: 200),
-                curve: Curves.easeOut,
-                transformAlignment: Alignment.center,
-                transform: Matrix4.translationValues(0, down, 0)..scaleByDouble(1 - shrink, 1 - shrink, 1, 1),
-                child: NotificationListener<ScrollNotification>(
-                  onNotification: _onPageScroll,
-                  child: PageView.builder(
-                    controller: _pages,
-                    physics: _zoomed ? const NeverScrollableScrollPhysics() : const PageScrollPhysics(),
-                    itemCount: widget.items.length,
-                    onPageChanged: (index) {
-                      setState(() {
-                        _index = index;
-                        _zoomed = false;
-                        _motionFor.value = null;
-                      });
-                      _loadDetails();
-                    },
-                    itemBuilder: (context, index) {
-                      final item = widget.items[index];
-                      if (item == null) return const Center(child: CircularProgressIndicator());
-                      return _ViewerItem(
-                        key: ValueKey(item.id),
-                        api: widget.api,
-                        item: item,
-                        active: index == _settled,
-                        current: index == _index,
-                        original: _originals[item.id],
-                        onViewOriginal: () => _viewOriginal(item.id),
-                        motionFor: _motionFor,
-                        onZoomChanged: (zoomed) {
-                          if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
-                        },
-                      );
-                    },
+            Listener(
+              onPointerDown: _onPointerDown,
+              onPointerMove: _onPointerMove,
+              onPointerUp: _onPointerUp,
+              onPointerCancel: _onPointerUp,
+              child: GestureDetector(
+                onTap: _toggleChrome,
+                child: AnimatedContainer(
+                  duration: _dragging ? Duration.zero : const Duration(milliseconds: 200),
+                  curve: Curves.easeOut,
+                  transformAlignment: Alignment.center,
+                  transform: Matrix4.translationValues(0, down, 0)..scaleByDouble(1 - shrink, 1 - shrink, 1, 1),
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: _onPageScroll,
+                    child: PageView.builder(
+                      controller: _pages,
+                      // Still while zoomed (drags pan the photo) and while swiping down or up.
+                      physics: _zoomed || _dragIntent != _DragIntent.undecided
+                          ? const NeverScrollableScrollPhysics()
+                          : const PageScrollPhysics(),
+                      itemCount: widget.items.length,
+                      onPageChanged: (index) {
+                        setState(() {
+                          _index = index;
+                          _zoomed = false;
+                          _motionFor.value = null;
+                        });
+                        _loadDetails();
+                      },
+                      itemBuilder: (context, index) {
+                        final item = widget.items[index];
+                        if (item == null) return const Center(child: CircularProgressIndicator());
+                        return _ViewerItem(
+                          key: ValueKey(item.id),
+                          api: widget.api,
+                          item: item,
+                          active: index == _settled,
+                          current: index == _index,
+                          original: _originals[item.id],
+                          onViewOriginal: () => _viewOriginal(item.id),
+                          motionFor: _motionFor,
+                          onZoomChanged: (zoomed) {
+                            if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
+                          },
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -674,7 +727,7 @@ sealed class _Opened {
     ),
     OpenOutcome.gone => const _Failed('This file is no longer in the library.'),
     OpenOutcome.waitingForWifi => const _Failed(
-      'Mobile data is set to download nothing. Connect to Wi-Fi, or change it in Library › Downloads.',
+      'Mobile data is set to download nothing. Connect to Wi-Fi, or change it in Settings › Sync.',
       canRetry: true,
     ),
   };
@@ -776,17 +829,23 @@ class _ViewerItemState extends State<_ViewerItem> {
             builder: (context, original) => Stack(
               fit: StackFit.expand,
               children: [
-                // The thumbnail stays under the master, which fades in over it once decoded.
-                _Placeholder(item: widget.item),
                 // One widget for the master and then the original, so the zoom and position
                 // carry over: both fit the same box, so the same transform frames the same part.
+                // The thumbnail lies under them inside the zoom, until the master fades in.
                 switch (original.data) {
                   OriginalMessage(outcome: OriginalOutcome.ready, :final path?, :final width?, :final height?) =>
-                    _ZoomablePhoto(path: path, width: width, height: height, onZoomChanged: widget.onZoomChanged),
+                    _ZoomablePhoto(
+                      path: path,
+                      width: width,
+                      height: height,
+                      placeholder: _Placeholder(item: widget.item, aspect: width / height),
+                      onZoomChanged: widget.onZoomChanged,
+                    ),
                   _ => _ZoomablePhoto(
                     path: opened.masterPath,
                     width: opened.width,
                     height: opened.height,
+                    placeholder: _Placeholder(item: widget.item, aspect: opened.width / opened.height),
                     onZoomChanged: widget.onZoomChanged,
                     onAtLimit: (atLimit) => _onAtLimit(atLimit, opened),
                   ),
@@ -1131,9 +1190,14 @@ class _MenuItem extends StatelessWidget {
 /// can be cropped differently from the photo, and fitted by its own shape it would
 /// fill the screen, then shrink when the master arrives.
 class _Placeholder extends StatelessWidget {
-  const _Placeholder({required this.item});
+  const _Placeholder({required this.item, this.aspect});
 
   final ItemMessage item;
+
+  /// The photo's shape when already known for sure (from its decoded preview);
+  /// otherwise taken from its metadata, which a file's stale orientation tag can
+  /// turn the wrong way.
+  final double? aspect;
 
   @override
   Widget build(BuildContext context) {
@@ -1141,7 +1205,7 @@ class _Placeholder extends StatelessWidget {
     final hash = item.thumbHash;
     final image = thumbnail ?? (hash == null ? null : ThumbHashImage(hash));
     if (image == null) return const SizedBox.expand();
-    final aspect = displayAspect(item);
+    final aspect = this.aspect ?? displayAspect(item);
     if (aspect == null) return Image(image: image, fit: BoxFit.contain, gaplessPlayback: true);
     return Center(
       child: AspectRatio(
@@ -1189,6 +1253,7 @@ class _ZoomablePhoto extends StatefulWidget {
     required this.path,
     required this.width,
     required this.height,
+    required this.placeholder,
     required this.onZoomChanged,
     this.onAtLimit,
   });
@@ -1196,6 +1261,10 @@ class _ZoomablePhoto extends StatefulWidget {
   final String path;
   final int width;
   final int height;
+
+  /// Shown under the photo until its first image fades in. It zooms with the photo:
+  /// outside the zoom, it showed at the whole-photo size behind a zoomed one.
+  final Widget placeholder;
   final ValueChanged<bool> onZoomChanged;
 
   /// Told whether the photo is zoomed as far as it goes, after each gesture.
@@ -1213,6 +1282,16 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto> with SingleTickerProvide
 
   /// The zoom limit for the current layout, kept for the double-tap animation's end.
   double _maxScale = 1;
+
+  /// An image has been painted. Changing [path] (the original replacing the master)
+  /// resets the image's frame, which faded the master out until the original decoded,
+  /// showing the thumbnail beneath; once painted, the old image stays until the new
+  /// one's first frame (gapless) and only the first image fades in. Set while
+  /// building, as the image reports its frames; it changes nothing on screen itself.
+  bool _painted = false;
+
+  /// The placeholder is gone, once the first image has faded in over it.
+  bool _placeholderGone = false;
 
   @override
   void initState() {
@@ -1258,22 +1337,34 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto> with SingleTickerProvide
             panEnabled: _zoomed,
             onInteractionStart: (_) => _zoom.stop(),
             onInteractionEnd: (_) => _settled(),
-            child: SizedBox.expand(
-              child: Image.file(
-                File(widget.path),
-                fit: BoxFit.contain,
-                gaplessPlayback: true,
-                // The first image fades in over the thumbnail below; a later one (the
-                // original replacing the master) swaps in place, since the old one stays.
-                frameBuilder: (context, child, frame, synchronous) => synchronous
-                    ? child
-                    : AnimatedOpacity(
-                        opacity: frame == null ? 0 : 1,
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeOut,
-                        child: child,
-                      ),
-              ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (!_placeholderGone) widget.placeholder,
+                Image.file(
+                  File(widget.path),
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                  frameBuilder: (context, child, frame, synchronous) {
+                    final visible = synchronous || frame != null || _painted;
+                    if ((synchronous || frame != null) && !_painted) {
+                      _painted = true;
+                      // Drop the placeholder once the fade has finished.
+                      Future<void>.delayed(const Duration(milliseconds: 250), () {
+                        if (mounted) setState(() => _placeholderGone = true);
+                      });
+                    }
+                    return synchronous
+                        ? child
+                        : AnimatedOpacity(
+                            opacity: visible ? 1 : 0,
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeOut,
+                            child: child,
+                          );
+                  },
+                ),
+              ],
             ),
           ),
         );

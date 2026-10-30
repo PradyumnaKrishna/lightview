@@ -2,11 +2,9 @@
 package `in`.onpy.lightview.engine.android
 
 import android.content.ContentResolver
-import android.content.ContentValues
 import android.net.Uri
-import android.os.Environment
-import android.provider.MediaStore
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.io.readBytesUpTo
 import `in`.onpy.lightview.engine.user.AlbumName
 import `in`.onpy.lightview.engine.user.AlbumResult
 import `in`.onpy.lightview.engine.user.FileHint
@@ -18,8 +16,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.time.Clock
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /**
  * The user's choices about items, as the app makes them: marks, albums, and
@@ -100,29 +96,10 @@ class Choices internal constructor(
                     ).flatMap { db.assetMetadataQueries.filesFor(it).executeAsList() }
                     .associate { Fingerprint(it.fingerprint!!) to FileHint(it.name, it.parent_path, it.size) }
             val text = UserStateFile.encode(state, hints, clock.instant())
-            val stamp =
-                DateTimeFormatter
-                    .ofPattern(
-                        "yyyy-MM-dd-HHmmss",
-                    ).format(clock.instant().atZone(ZoneId.systemDefault()))
-            val name = "lightview-choices-$stamp.json"
-            val values =
-                ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, name)
-                    put(MediaStore.Downloads.MIME_TYPE, "application/json")
-                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Light View")
-                    put(MediaStore.Downloads.IS_PENDING, 1)
-                }
-            val uri =
-                resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: return@withContext ExportResult.Failed("Downloads is not available")
-            try {
-                resolver.openOutputStream(uri, "w")!!.use { it.write(text.toByteArray()) }
-                resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-                ExportResult.Saved("Downloads/Light View/$name", state.marks.size, state.albums.size)
-            } catch (e: IOException) {
-                resolver.delete(uri, null, null)
-                ExportResult.Failed(e.message ?: "Could not write the file")
+            val name = "lightview-choices-${clock.fileStamp()}.json"
+            when (val saved = resolver.saveToDownloads(name, "application/json") { it.write(text.toByteArray()) }) {
+                is DownloadsWrite.Saved -> ExportResult.Saved(saved.path, state.marks.size, state.albums.size)
+                is DownloadsWrite.Failed -> ExportResult.Failed(saved.reason)
             }
         }
 

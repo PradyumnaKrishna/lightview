@@ -125,7 +125,6 @@ enum ExportOutcome { saved, failed }
 
 enum ImportOutcome {
   imported,
-  cancelled,
 
   /// Not a Light View export this version can read; [ImportMessage.reason] says why.
   invalid,
@@ -541,7 +540,7 @@ class StorageMessage {
     required this.originalCacheBytes,
   });
 
-  /// Master previews, kept: deleting them would cost their downloads again.
+  /// Master previews: full-screen images downloaded once and kept on the phone.
   int previewBytes;
 
   /// Grid thumbnails, made on the phone from previews and embedded images.
@@ -894,6 +893,86 @@ class ImportMessage {
   String? reason;
 }
 
+class BackupMessage {
+  BackupMessage({required this.outcome, required this.path, required this.reason});
+
+  ExportOutcome outcome;
+
+  /// Where the file was saved, e.g. `Downloads/Light View/lightview-backup-….zip`.
+  String? path;
+  String? reason;
+}
+
+/// Bytes of the library copied into the backup so far, of [total]; [total] is 0
+/// while the databases are still being copied.
+class BackupProgressMessage {
+  BackupProgressMessage({required this.written, required this.total});
+
+  int written;
+  int total;
+}
+
+/// What a full backup holds, as its manifest says.
+class BackupSummaryMessage {
+  BackupSummaryMessage({
+    required this.createdAtMillis,
+    required this.includesPreviews,
+    required this.thumbnails,
+    required this.previews,
+    required this.bytes,
+  });
+
+  int createdAtMillis;
+  bool includesPreviews;
+  int thumbnails;
+  int previews;
+
+  /// Everything it restores, uncompressed: about the space it takes on the phone.
+  int bytes;
+}
+
+enum RestoreOutcome {
+  cancelled,
+
+  /// A choices export, already merged; [RestoreMessage.choices] reports it.
+  choices,
+
+  /// A full backup this app can restore; [RestoreMessage.backup] describes it. Nothing changed yet.
+  fullBackup,
+
+  /// A zip that is not a backup this app can restore; [RestoreMessage.reason] says why.
+  invalid,
+  unreadable,
+}
+
+class RestoreMessage {
+  RestoreMessage({required this.outcome, required this.choices, required this.backup, required this.reason});
+
+  RestoreOutcome outcome;
+  ImportMessage? choices;
+  BackupSummaryMessage? backup;
+  String? reason;
+}
+
+enum RestoreStageOutcome {
+  /// Applied when the app next starts.
+  staged,
+
+  /// No full backup was picked.
+  nothingPicked,
+  invalid,
+
+  /// The file could not be read, or the phone has no room to extract it.
+  failed,
+}
+
+class RestoreStageMessage {
+  RestoreStageMessage({required this.outcome, required this.reason});
+
+  RestoreStageOutcome outcome;
+  String? reason;
+}
+
 /// A town, as the location filter lists and sends it, with how many items were taken there.
 class PlaceMessage {
   PlaceMessage({required this.city, required this.region, required this.country, required this.count});
@@ -1088,9 +1167,27 @@ abstract class EngineHostApi {
   @async
   ExportMessage exportChoices();
 
-  /// Opens the system file picker and merges the chosen export into what is already chosen.
+  /// Writes a full backup to the phone's Downloads/Light View folder: the library's
+  /// databases and thumbnails, and every kept preview when [includePreviews].
   @async
-  ImportMessage importChoices();
+  BackupMessage exportFullBackup(bool includePreviews);
+
+  /// How far the backup being written is; null when none is. Cheap, so a dialog polls it.
+  @async
+  BackupProgressMessage? backupProgress();
+
+  /// Opens the system file picker for a file to restore from. A choices export is
+  /// merged right away; a full backup is only checked and described, for [stageRestore].
+  @async
+  RestoreMessage pickRestore();
+
+  /// Prepares the full backup last picked with [pickRestore] to replace the library on
+  /// this phone at the next start; call [restartApp] after it is staged.
+  @async
+  RestoreStageMessage stageRestore();
+
+  /// Closes the app and opens it again, so a staged restore is applied.
+  void restartApp();
 
   /// Opens the system file picker for an rclone.conf, and keeps it (encrypted) if usable.
   @async

@@ -193,7 +193,6 @@ enum ExportOutcome { saved, failed }
 
 enum ImportOutcome {
   imported,
-  cancelled,
 
   /// Not a Light View export this version can read; [ImportMessage.reason] says why.
   invalid,
@@ -334,6 +333,32 @@ enum ListingCause {
 
   /// Any other error, including a listing cut short.
   other,
+}
+
+enum RestoreOutcome {
+  cancelled,
+
+  /// A choices export, already merged; [RestoreMessage.choices] reports it.
+  choices,
+
+  /// A full backup this app can restore; [RestoreMessage.backup] describes it. Nothing changed yet.
+  fullBackup,
+
+  /// A zip that is not a backup this app can restore; [RestoreMessage.reason] says why.
+  invalid,
+  unreadable,
+}
+
+enum RestoreStageOutcome {
+  /// Applied when the app next starts.
+  staged,
+
+  /// No full backup was picked.
+  nothingPicked,
+  invalid,
+
+  /// The file could not be read, or the phone has no room to extract it.
+  failed,
 }
 
 class RcloneImportMessage {
@@ -1384,7 +1409,7 @@ class StorageMessage {
     required this.originalCacheBytes,
   });
 
-  /// Master previews, kept: deleting them would cost their downloads again.
+  /// Master previews: full-screen images downloaded once and kept on the phone.
   int previewBytes;
 
   /// Grid thumbnails, made on the phone from previews and embedded images.
@@ -2401,6 +2426,261 @@ class ImportMessage {
   }
 }
 
+class BackupMessage {
+  BackupMessage({required this.outcome, this.path, this.reason});
+
+  ExportOutcome outcome;
+
+  /// Where the file was saved, e.g. `Downloads/Light View/lightview-backup-….zip`.
+  String? path;
+
+  String? reason;
+
+  List<Object?> _toList() {
+    return <Object?>[outcome, path, reason];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static BackupMessage decode(Object result) {
+    result as List<Object?>;
+    return BackupMessage(
+      outcome: result[0]! as ExportOutcome,
+      path: result[1] as String?,
+      reason: result[2] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! BackupMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(outcome, other.outcome) && _deepEquals(path, other.path) && _deepEquals(reason, other.reason);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'BackupMessage(outcome: $outcome, path: $path, reason: $reason)';
+  }
+}
+
+/// Bytes of the library copied into the backup so far, of [total]; [total] is 0
+/// while the databases are still being copied.
+class BackupProgressMessage {
+  BackupProgressMessage({required this.written, required this.total});
+
+  int written;
+
+  int total;
+
+  List<Object?> _toList() {
+    return <Object?>[written, total];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static BackupProgressMessage decode(Object result) {
+    result as List<Object?>;
+    return BackupProgressMessage(written: result[0]! as int, total: result[1]! as int);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! BackupProgressMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(written, other.written) && _deepEquals(total, other.total);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'BackupProgressMessage(written: $written, total: $total)';
+  }
+}
+
+/// What a full backup holds, as its manifest says.
+class BackupSummaryMessage {
+  BackupSummaryMessage({
+    required this.createdAtMillis,
+    required this.includesPreviews,
+    required this.thumbnails,
+    required this.previews,
+    required this.bytes,
+  });
+
+  int createdAtMillis;
+
+  bool includesPreviews;
+
+  int thumbnails;
+
+  int previews;
+
+  /// Everything it restores, uncompressed: about the space it takes on the phone.
+  int bytes;
+
+  List<Object?> _toList() {
+    return <Object?>[createdAtMillis, includesPreviews, thumbnails, previews, bytes];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static BackupSummaryMessage decode(Object result) {
+    result as List<Object?>;
+    return BackupSummaryMessage(
+      createdAtMillis: result[0]! as int,
+      includesPreviews: result[1]! as bool,
+      thumbnails: result[2]! as int,
+      previews: result[3]! as int,
+      bytes: result[4]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! BackupSummaryMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(createdAtMillis, other.createdAtMillis) &&
+        _deepEquals(includesPreviews, other.includesPreviews) &&
+        _deepEquals(thumbnails, other.thumbnails) &&
+        _deepEquals(previews, other.previews) &&
+        _deepEquals(bytes, other.bytes);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'BackupSummaryMessage(createdAtMillis: $createdAtMillis, includesPreviews: $includesPreviews, thumbnails: $thumbnails, previews: $previews, bytes: $bytes)';
+  }
+}
+
+class RestoreMessage {
+  RestoreMessage({required this.outcome, this.choices, this.backup, this.reason});
+
+  RestoreOutcome outcome;
+
+  ImportMessage? choices;
+
+  BackupSummaryMessage? backup;
+
+  String? reason;
+
+  List<Object?> _toList() {
+    return <Object?>[outcome, choices, backup, reason];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static RestoreMessage decode(Object result) {
+    result as List<Object?>;
+    return RestoreMessage(
+      outcome: result[0]! as RestoreOutcome,
+      choices: result[1] as ImportMessage?,
+      backup: result[2] as BackupSummaryMessage?,
+      reason: result[3] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! RestoreMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(outcome, other.outcome) &&
+        _deepEquals(choices, other.choices) &&
+        _deepEquals(backup, other.backup) &&
+        _deepEquals(reason, other.reason);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'RestoreMessage(outcome: $outcome, choices: $choices, backup: $backup, reason: $reason)';
+  }
+}
+
+class RestoreStageMessage {
+  RestoreStageMessage({required this.outcome, this.reason});
+
+  RestoreStageOutcome outcome;
+
+  String? reason;
+
+  List<Object?> _toList() {
+    return <Object?>[outcome, reason];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static RestoreStageMessage decode(Object result) {
+    result as List<Object?>;
+    return RestoreStageMessage(outcome: result[0]! as RestoreStageOutcome, reason: result[1] as String?);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! RestoreStageMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(outcome, other.outcome) && _deepEquals(reason, other.reason);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'RestoreStageMessage(outcome: $outcome, reason: $reason)';
+  }
+}
+
 /// A town, as the location filter lists and sends it, with how many items were taken there.
 class PlaceMessage {
   PlaceMessage({required this.city, this.region, this.country, required this.count});
@@ -2604,89 +2884,110 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ListingCause) {
       buffer.putUint8(153);
       writeValue(buffer, value.index);
-    } else if (value is RcloneImportMessage) {
+    } else if (value is RestoreOutcome) {
       buffer.putUint8(154);
-      writeValue(buffer, value.encode());
-    } else if (value is OpenItemMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is RestoreStageOutcome) {
       buffer.putUint8(155);
-      writeValue(buffer, value.encode());
-    } else if (value is OriginalMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is RcloneImportMessage) {
       buffer.putUint8(156);
       writeValue(buffer, value.encode());
-    } else if (value is SaveMessage) {
+    } else if (value is OpenItemMessage) {
       buffer.putUint8(157);
       writeValue(buffer, value.encode());
-    } else if (value is ScanMessage) {
+    } else if (value is OriginalMessage) {
       buffer.putUint8(158);
       writeValue(buffer, value.encode());
-    } else if (value is FolderMessage) {
+    } else if (value is SaveMessage) {
       buffer.putUint8(159);
       writeValue(buffer, value.encode());
-    } else if (value is StatusMessage) {
+    } else if (value is ScanMessage) {
       buffer.putUint8(160);
       writeValue(buffer, value.encode());
-    } else if (value is WorkItemMessage) {
+    } else if (value is FolderMessage) {
       buffer.putUint8(161);
       writeValue(buffer, value.encode());
-    } else if (value is ActivityMessage) {
+    } else if (value is StatusMessage) {
       buffer.putUint8(162);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewEstimateMessage) {
+    } else if (value is WorkItemMessage) {
       buffer.putUint8(163);
       writeValue(buffer, value.encode());
-    } else if (value is HealthCheckMessage) {
+    } else if (value is ActivityMessage) {
       buffer.putUint8(164);
       writeValue(buffer, value.encode());
-    } else if (value is RunMessage) {
+    } else if (value is PreviewEstimateMessage) {
       buffer.putUint8(165);
       writeValue(buffer, value.encode());
-    } else if (value is ReliabilityMessage) {
+    } else if (value is HealthCheckMessage) {
       buffer.putUint8(166);
       writeValue(buffer, value.encode());
-    } else if (value is StorageMessage) {
+    } else if (value is RunMessage) {
       buffer.putUint8(167);
       writeValue(buffer, value.encode());
-    } else if (value is ProblemMessage) {
+    } else if (value is ReliabilityMessage) {
       buffer.putUint8(168);
       writeValue(buffer, value.encode());
-    } else if (value is UnlistedFolderMessage) {
+    } else if (value is StorageMessage) {
       buffer.putUint8(169);
       writeValue(buffer, value.encode());
-    } else if (value is DayMessage) {
+    } else if (value is ProblemMessage) {
       buffer.putUint8(170);
       writeValue(buffer, value.encode());
-    } else if (value is FolderEntryMessage) {
+    } else if (value is UnlistedFolderMessage) {
       buffer.putUint8(171);
       writeValue(buffer, value.encode());
-    } else if (value is ItemMessage) {
+    } else if (value is DayMessage) {
       buffer.putUint8(172);
       writeValue(buffer, value.encode());
-    } else if (value is ItemDetailsMessage) {
+    } else if (value is FolderEntryMessage) {
       buffer.putUint8(173);
       writeValue(buffer, value.encode());
-    } else if (value is ItemsChangeMessage) {
+    } else if (value is ItemMessage) {
       buffer.putUint8(174);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumMessage) {
+    } else if (value is ItemDetailsMessage) {
       buffer.putUint8(175);
       writeValue(buffer, value.encode());
-    } else if (value is CreateAlbumMessage) {
+    } else if (value is ItemsChangeMessage) {
       buffer.putUint8(176);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumItemsMessage) {
+    } else if (value is AlbumMessage) {
       buffer.putUint8(177);
       writeValue(buffer, value.encode());
-    } else if (value is ExportMessage) {
+    } else if (value is CreateAlbumMessage) {
       buffer.putUint8(178);
       writeValue(buffer, value.encode());
-    } else if (value is ImportMessage) {
+    } else if (value is AlbumItemsMessage) {
       buffer.putUint8(179);
       writeValue(buffer, value.encode());
-    } else if (value is PlaceMessage) {
+    } else if (value is ExportMessage) {
       buffer.putUint8(180);
       writeValue(buffer, value.encode());
-    } else if (value is SearchMessage) {
+    } else if (value is ImportMessage) {
       buffer.putUint8(181);
+      writeValue(buffer, value.encode());
+    } else if (value is BackupMessage) {
+      buffer.putUint8(182);
+      writeValue(buffer, value.encode());
+    } else if (value is BackupProgressMessage) {
+      buffer.putUint8(183);
+      writeValue(buffer, value.encode());
+    } else if (value is BackupSummaryMessage) {
+      buffer.putUint8(184);
+      writeValue(buffer, value.encode());
+    } else if (value is RestoreMessage) {
+      buffer.putUint8(185);
+      writeValue(buffer, value.encode());
+    } else if (value is RestoreStageMessage) {
+      buffer.putUint8(186);
+      writeValue(buffer, value.encode());
+    } else if (value is PlaceMessage) {
+      buffer.putUint8(187);
+      writeValue(buffer, value.encode());
+    } else if (value is SearchMessage) {
+      buffer.putUint8(188);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -2772,60 +3073,76 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : ListingCause.values[value];
       case 154:
-        return RcloneImportMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : RestoreOutcome.values[value];
       case 155:
-        return OpenItemMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : RestoreStageOutcome.values[value];
       case 156:
-        return OriginalMessage.decode(readValue(buffer)!);
+        return RcloneImportMessage.decode(readValue(buffer)!);
       case 157:
-        return SaveMessage.decode(readValue(buffer)!);
+        return OpenItemMessage.decode(readValue(buffer)!);
       case 158:
-        return ScanMessage.decode(readValue(buffer)!);
+        return OriginalMessage.decode(readValue(buffer)!);
       case 159:
-        return FolderMessage.decode(readValue(buffer)!);
+        return SaveMessage.decode(readValue(buffer)!);
       case 160:
-        return StatusMessage.decode(readValue(buffer)!);
+        return ScanMessage.decode(readValue(buffer)!);
       case 161:
-        return WorkItemMessage.decode(readValue(buffer)!);
+        return FolderMessage.decode(readValue(buffer)!);
       case 162:
-        return ActivityMessage.decode(readValue(buffer)!);
+        return StatusMessage.decode(readValue(buffer)!);
       case 163:
-        return PreviewEstimateMessage.decode(readValue(buffer)!);
+        return WorkItemMessage.decode(readValue(buffer)!);
       case 164:
-        return HealthCheckMessage.decode(readValue(buffer)!);
+        return ActivityMessage.decode(readValue(buffer)!);
       case 165:
-        return RunMessage.decode(readValue(buffer)!);
+        return PreviewEstimateMessage.decode(readValue(buffer)!);
       case 166:
-        return ReliabilityMessage.decode(readValue(buffer)!);
+        return HealthCheckMessage.decode(readValue(buffer)!);
       case 167:
-        return StorageMessage.decode(readValue(buffer)!);
+        return RunMessage.decode(readValue(buffer)!);
       case 168:
-        return ProblemMessage.decode(readValue(buffer)!);
+        return ReliabilityMessage.decode(readValue(buffer)!);
       case 169:
-        return UnlistedFolderMessage.decode(readValue(buffer)!);
+        return StorageMessage.decode(readValue(buffer)!);
       case 170:
-        return DayMessage.decode(readValue(buffer)!);
+        return ProblemMessage.decode(readValue(buffer)!);
       case 171:
-        return FolderEntryMessage.decode(readValue(buffer)!);
+        return UnlistedFolderMessage.decode(readValue(buffer)!);
       case 172:
-        return ItemMessage.decode(readValue(buffer)!);
+        return DayMessage.decode(readValue(buffer)!);
       case 173:
-        return ItemDetailsMessage.decode(readValue(buffer)!);
+        return FolderEntryMessage.decode(readValue(buffer)!);
       case 174:
-        return ItemsChangeMessage.decode(readValue(buffer)!);
+        return ItemMessage.decode(readValue(buffer)!);
       case 175:
-        return AlbumMessage.decode(readValue(buffer)!);
+        return ItemDetailsMessage.decode(readValue(buffer)!);
       case 176:
-        return CreateAlbumMessage.decode(readValue(buffer)!);
+        return ItemsChangeMessage.decode(readValue(buffer)!);
       case 177:
-        return AlbumItemsMessage.decode(readValue(buffer)!);
+        return AlbumMessage.decode(readValue(buffer)!);
       case 178:
-        return ExportMessage.decode(readValue(buffer)!);
+        return CreateAlbumMessage.decode(readValue(buffer)!);
       case 179:
-        return ImportMessage.decode(readValue(buffer)!);
+        return AlbumItemsMessage.decode(readValue(buffer)!);
       case 180:
-        return PlaceMessage.decode(readValue(buffer)!);
+        return ExportMessage.decode(readValue(buffer)!);
       case 181:
+        return ImportMessage.decode(readValue(buffer)!);
+      case 182:
+        return BackupMessage.decode(readValue(buffer)!);
+      case 183:
+        return BackupProgressMessage.decode(readValue(buffer)!);
+      case 184:
+        return BackupSummaryMessage.decode(readValue(buffer)!);
+      case 185:
+        return RestoreMessage.decode(readValue(buffer)!);
+      case 186:
+        return RestoreStageMessage.decode(readValue(buffer)!);
+      case 187:
+        return PlaceMessage.decode(readValue(buffer)!);
+      case 188:
         return SearchMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -3641,10 +3958,52 @@ class EngineHostApi {
     return pigeonVar_replyValue! as ExportMessage;
   }
 
-  /// Opens the system file picker and merges the chosen export into what is already chosen.
-  Future<ImportMessage> importChoices() async {
+  /// Writes a full backup to the phone's Downloads/Light View folder: the library's
+  /// databases and thumbnails, and every kept preview when [includePreviews].
+  Future<BackupMessage> exportFullBackup(bool includePreviews) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.importChoices$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.lightview.EngineHostApi.exportFullBackup$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[includePreviews]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as BackupMessage;
+  }
+
+  /// How far the backup being written is; null when none is. Cheap, so a dialog polls it.
+  Future<BackupProgressMessage?> backupProgress() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.backupProgress$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as BackupProgressMessage?;
+  }
+
+  /// Opens the system file picker for a file to restore from. A choices export is
+  /// merged right away; a full backup is only checked and described, for [stageRestore].
+  Future<RestoreMessage> pickRestore() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.pickRestore$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3658,7 +4017,43 @@ class EngineHostApi {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as ImportMessage;
+    return pigeonVar_replyValue! as RestoreMessage;
+  }
+
+  /// Prepares the full backup last picked with [pickRestore] to replace the library on
+  /// this phone at the next start; call [restartApp] after it is staged.
+  Future<RestoreStageMessage> stageRestore() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.stageRestore$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as RestoreStageMessage;
+  }
+
+  /// Closes the app and opens it again, so a staged restore is applied.
+  Future<void> restartApp() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.restartApp$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
   /// Opens the system file picker for an rclone.conf, and keeps it (encrypted) if usable.

@@ -79,3 +79,8 @@ SELECT content_key FROM tag_dump WHERE content_key NOT IN (SELECT content_id FRO
 
 masterBytes:
 SELECT CAST(coalesce(sum(bytes), 0) AS INTEGER) FROM master;
+
+-- A restore without previews: rows naming a master file are dropped with the files.
+-- Failures stay, so undecodable originals are not downloaded again.
+forgetMasterFiles:
+DELETE FROM master WHERE failure IS NULL;

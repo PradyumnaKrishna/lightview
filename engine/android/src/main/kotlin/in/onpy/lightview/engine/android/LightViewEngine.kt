@@ -39,8 +39,10 @@ import `in`.onpy.lightview.engine.catalog.db.Asset_content
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Library_source
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport
+import `in`.onpy.lightview.engine.io.LocalFiles
 import `in`.onpy.lightview.engine.io.LocalStorage
 import `in`.onpy.lightview.engine.io.StorageFull
+import `in`.onpy.lightview.engine.io.readBytesUpTo
 import `in`.onpy.lightview.engine.kept.KeptContent
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.metadata.GeoPoint
@@ -135,7 +137,7 @@ class LightViewEngine internal constructor(
     private val clock: Clock = Clock.systemUTC(),
     // Masters are kept, as they cost a download; thumbnails are rebuildable.
     private val files: PreviewFiles =
-        PreviewFiles(File(context.noBackupFilesDir, "kept/masters"), File(context.noBackupFilesDir, "thumbs")),
+        LocalFiles(context.noBackupFilesDir).let { PreviewFiles(it.masters, it.thumbnails) },
 ) {
     private val indexLock = Mutex()
 
@@ -287,6 +289,9 @@ class LightViewEngine internal constructor(
 
     /** The user's marks and albums, and their export and import. */
     val choices = Choices(database, userData, resolver, clock)
+
+    /** Full backups and restoring them. */
+    val backups = Backups(context, LocalFiles(context.noBackupFilesDir), choices, resolver, clock)
 
     /** The imported rclone config, for folders read without RSAF. */
     private val rclone = Rclone(RcloneConfigStore(File(context.noBackupFilesDir, "rclone.conf.enc")))
@@ -931,8 +936,8 @@ class LightViewEngine internal constructor(
     suspend fun storage(): StorageUse =
         withContext(Dispatchers.IO) {
             val root = context.noBackupFilesDir
-            val previews = sizeOf(File(root, "kept/masters"))
-            val thumbnails = sizeOf(File(root, "thumbs"))
+            val previews = sizeOf(LocalFiles(root).masters)
+            val thumbnails = sizeOf(LocalFiles(root).thumbnails)
 
             // A database with its journal and WAL files beside it.
             fun database(name: String) =
@@ -1290,7 +1295,7 @@ private val StopReason.isPassingSourceFailure: Boolean
 
 /** What [LightViewEngine.storage] measured, in bytes. */
 data class StorageUse(
-    /** Kept master previews: removing them would cost their downloads again. */
+    /** Kept master previews: downloaded once, so they are never deleted to save space. */
     val previewBytes: Long,
     /** Grid thumbnails, made on the phone from previews and embedded images. */
     val thumbnailBytes: Long,

@@ -97,3 +97,8 @@ SELECT CAST(count(*) AS INTEGER) AS items,
 FROM asset_content ac
 LEFT JOIN preview_state p ON p.content_key = ac.content_key
 WHERE p.master IS NULL AND ac.local_date_time >= :since;
+
+-- A restore without previews: forget which masters were kept, so they are fetched
+-- again. 'undecodable' stays; it needs no file.
+forgetKeptMasters:
+UPDATE preview_state SET master = NULL WHERE master = 'kept';

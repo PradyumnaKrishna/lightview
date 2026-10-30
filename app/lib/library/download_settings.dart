@@ -7,8 +7,9 @@ import '../engine/engine_api.g.dart';
 import '../formatting.dart';
 import 'settings_page.dart';
 
-/// Settings › Downloads: when and how much the engine downloads in the background.
-/// Opening a photo is never limited by these, except mobile data set to Never.
+/// Settings › Sync: whether the library is up to date with the cloud, pausing, how
+/// much it downloads a day and over which networks. Opening a photo is never
+/// limited by these, except mobile data set to Never.
 class DownloadSettings extends StatefulWidget {
   const DownloadSettings({super.key, required this.api, required this.status});
 
@@ -53,6 +54,23 @@ class _DownloadSettingsState extends State<DownloadSettings> {
     if (gb != null) await _setLimit(gb);
   }
 
+  /// How long to pause, from a sheet of the choices.
+  Future<void> _askPause() async {
+    final choice = await showModalBottomSheet<_Pause>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final p in _Pause.values) ListTile(title: Text(p.label), onTap: () => Navigator.of(context).pop(p)),
+          ],
+        ),
+      ),
+    );
+    if (choice != null) await _pause(choice);
+  }
+
   Future<void> _pause(_Pause choice) {
     final now = DateTime.now();
     return switch (choice) {
@@ -74,7 +92,7 @@ class _DownloadSettingsState extends State<DownloadSettings> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         LibraryCheck(api: widget.api, status: status),
-        const SettingGroupTitle(icon: Icons.speed_outlined, title: 'Limits'),
+        const SettingGroupTitle(title: 'Limits'),
         if (status.downloadsPaused)
           ListTile(
             title: Text(until == null ? 'Paused until you resume' : 'Paused until ${formatMoment(context, until)}'),
@@ -86,14 +104,9 @@ class _DownloadSettingsState extends State<DownloadSettings> {
           )
         else
           ListTile(
-            title: const Text('Pause downloads'),
+            title: const Text('Pause syncing'),
             subtitle: const Text('Opening a photo still downloads it'),
-            trailing: PopupMenuButton<_Pause>(
-              tooltip: 'Pause',
-              onSelected: _pause,
-              itemBuilder: (context) => [for (final p in _Pause.values) PopupMenuItem(value: p, child: Text(p.label))],
-              child: const Padding(padding: EdgeInsets.all(8), child: Text('Pause…')),
-            ),
+            onTap: _askPause,
           ),
         ListTile(
           title: const Text('Daily download limit'),
@@ -113,7 +126,7 @@ class _DownloadSettingsState extends State<DownloadSettings> {
             },
           ),
         ),
-        const SettingGroupTitle(icon: Icons.cell_tower, title: 'Network'),
+        const SettingGroupTitle(title: 'Network'),
         ListTile(
           title: const Text('Mobile data'),
           subtitle: Text(_mobileDataHelp(status.mobileData)),
@@ -124,21 +137,6 @@ class _DownloadSettingsState extends State<DownloadSettings> {
             ],
             onChanged: (c) => c == null ? null : widget.api.setMobileData(c),
           ),
-        ),
-        const SettingGroupTitle(icon: Icons.charging_station_rounded, title: 'In the background'),
-        SwitchListTile(
-          title: const Text('Download previews only while charging'),
-          subtitle: const Text('Charging also lifts Android\'s limits on background work'),
-          value: status.mastersWhileChargingOnly,
-          onChanged: widget.api.setMastersWhileChargingOnly,
-        ),
-        SwitchListTile(
-          title: const Text('Keep working with the app closed'),
-          subtitle: const Text(
-            'Shows a notification while downloading. Works when battery optimisation is off for Light View.',
-          ),
-          value: status.workInForeground,
-          onChanged: widget.api.setWorkInForeground,
         ),
       ],
     );
@@ -243,7 +241,6 @@ class _PreviewSettingsState extends State<PreviewSettings> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SettingGroupTitle(
-          icon: Icons.photo_size_select_large,
           title: 'Previews on this phone',
           subtitle: 'A preview makes the grid sharp and the viewer instant, offline too. Making one downloads the photo once.',
         ),
@@ -397,7 +394,7 @@ class StorageUsage extends StatelessWidget {
     final parts = [
       (
         label: 'Previews',
-        detail: 'Kept: removing them would cost their downloads again',
+        detail: 'Full-screen images, downloaded once and kept on this phone',
         bytes: storage.previewBytes,
         color: palette[0],
       ),

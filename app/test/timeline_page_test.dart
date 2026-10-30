@@ -120,6 +120,28 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('scrolling shows the day on screen, with the year only when it is not this one', (tester) async {
+    final api = _FakeApi();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TimelinePage(api: api, statusStream: const Stream.empty()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scroll = tester.state<ScrollableState>(
+      find.descendant(of: find.byType(CustomScrollView), matching: find.byType(Scrollable)),
+    );
+
+    // Well into the second year back: past 2026 (this test's library starts in December 2026).
+    scroll.position.jumpTo(scroll.position.maxScrollExtent * 0.15);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final thisYear = DateTime.now().year;
+    expect(find.textContaining(RegExp(r'^\w+, \w+ \d+, (19|20)\d\d$')), findsOneWidget);
+    expect(find.textContaining(', $thisYear'), findsNothing);
+  });
+
   // Snapping to month starts made most of the timeline unreachable from the scrubber.
   testWidgets('the scrubber moves the timeline continuously, not month by month', (tester) async {
     final semantics = tester.ensureSemantics();

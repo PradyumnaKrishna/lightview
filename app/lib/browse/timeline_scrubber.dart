@@ -26,6 +26,7 @@ class TimelineScrubber extends StatefulWidget {
     required this.months,
     required this.extent,
     required this.onScrubbing,
+    required this.dateAt,
     required this.child,
   });
 
@@ -41,6 +42,9 @@ class TimelineScrubber extends StatefulWidget {
   /// Called with true when a drag starts and false when it ends. While dragging, the
   /// timeline passes through months the user does not stop at.
   final ValueChanged<bool> onScrubbing;
+
+  /// The day shown at scroll offset, for the pill at the top; null where there is none.
+  final DateTime? Function(double offset) dateAt;
   final Widget child;
 
   @override
@@ -92,10 +96,13 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
     return (position.pixels / position.maxScrollExtent).clamp(0.0, 1.0);
   }
 
-  /// The month at the top of the screen, or null before there are months.
-  String? _monthOnScreen(BuildContext context) {
-    final month = _monthAt(_position?.pixels ?? 0);
-    return month == null ? null : MaterialLocalizations.of(context).formatMonthYear(month);
+  /// The day at the top of the screen, as "Thu, May 25", with the year when it is not
+  /// this one ("Sun, May 25, 2025"); null before there are items.
+  String? _dateOnScreen(BuildContext context) {
+    final date = widget.dateAt(_position?.pixels ?? 0);
+    if (date == null) return null;
+    final day = MaterialLocalizations.of(context).formatMediumDate(date);
+    return date.year == DateTime.now().year ? day : '$day, ${date.year}';
   }
 
   /// The month showing at scroll [offset]; a month counts once its start is within a
@@ -187,7 +194,7 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
                   child: ValueListenableBuilder(
                     valueListenable: _thumbTop,
                     builder: (context, _, _) => _scrollable
-                        ? _DatePill(thumb: _thumbAnimation, label: _monthOnScreen(context))
+                        ? _DatePill(thumb: _thumbAnimation, label: _dateOnScreen(context))
                         : const SizedBox.shrink(),
                   ),
                 ),

@@ -54,6 +54,9 @@ class _TimelinePageState extends State<TimelinePage> {
   ({double width, int columns, List<TimelineDay> days})? _layoutFor;
   List<({DateTime month, double offset})> _monthStarts = const [];
 
+  /// Each day's end among all items (its count added to those before), for [_dateAt].
+  List<int> _dayEnds = const [];
+
   /// What the page last built from, so changes elsewhere in the timeline leave it be.
   List<TimelineDay>? _shownDays;
   Object? _shownError;
@@ -160,8 +163,31 @@ class _TimelinePageState extends State<TimelinePage> {
     _layout = fresh;
     _layoutFor = (width: width, columns: columns, days: days);
     _monthStarts = fresh.monthStarts(days);
+    var total = 0;
+    _dayEnds = [for (final day in days) total += day.count];
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadVisible());
     return fresh;
+  }
+
+  /// The day of the first item at scroll [offset] (or of the group whose header is
+  /// there), for the date pill.
+  DateTime? _dateAt(double offset) {
+    final layout = _layout;
+    final days = _layoutFor?.days;
+    if (layout == null || days == null || layout.itemCount == 0 || _dayEnds.length != days.length) return null;
+    final onScreen = layout.itemRange(offset, offset + 1);
+    final item = onScreen.end > onScreen.first ? onScreen.first : layout.segmentAtOffset(offset).firstItem;
+    var low = 0;
+    var high = _dayEnds.length - 1;
+    while (low < high) {
+      final middle = (low + high) >> 1;
+      if (_dayEnds[middle] > item) {
+        high = middle;
+      } else {
+        low = middle + 1;
+      }
+    }
+    return days[low].date;
   }
 
   bool _onScrollUpdate(ScrollUpdateNotification notification) {
@@ -279,6 +305,7 @@ class _TimelinePageState extends State<TimelinePage> {
                   months: _monthStarts,
                   extent: layout.extent,
                   onScrubbing: _setScrubbing,
+                  dateAt: _dateAt,
                   child: DragSelectRegion(
                     onStart: (index) => _selection.startDrag(index, _timeline.loadedAt),
                     onEnter: _selection.dragTo,

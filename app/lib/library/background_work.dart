@@ -4,6 +4,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
+import 'settings_page.dart';
 
 /// Says when something holds background work back (battery optimisation, a rare
 /// standby bucket, no run for a day and a half, ...), with Android's exemption prompt
@@ -103,9 +104,12 @@ class _BackgroundWorkCardState extends State<BackgroundWorkCard> {
 /// the app's process ended, so "Android never ran it" can be told from "it was stopped";
 /// and a diagnostics report, with no file or folder names, to share.
 class ReliabilityPage extends StatefulWidget {
-  const ReliabilityPage({super.key, required this.api});
+  const ReliabilityPage({super.key, required this.api, this.statusStream});
 
   final EngineHostApi api;
+
+  /// When given, the page opens with the background settings ([BackgroundSettings]).
+  final Stream<StatusMessage>? statusStream;
 
   @override
   State<ReliabilityPage> createState() => _ReliabilityPageState();
@@ -191,7 +195,7 @@ class _ReliabilityPageState extends State<ReliabilityPage> {
     final textTheme = Theme.of(context).textTheme;
     if (reliability == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Background reliability')),
+        appBar: AppBar(title: const Text('Background')),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
@@ -202,10 +206,19 @@ class _ReliabilityPageState extends State<ReliabilityPage> {
     final needsLook = others.where((c) => c.ok != true).toList();
     final fine = others.where((c) => c.ok == true).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('Background reliability')),
+      appBar: AppBar(title: const Text('Background')),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
+          if (widget.statusStream case final statusStream?)
+            StreamBuilder<StatusMessage>(
+              stream: statusStream,
+              builder: (context, snapshot) => switch (snapshot.data) {
+                null => const SizedBox.shrink(),
+                final status => BackgroundSettings(api: widget.api, status: status),
+              },
+            ),
+          const SettingGroupTitle(title: 'How it is going'),
           if (behind.isEmpty)
             ListTile(
               leading: Icon(Icons.check_circle_outline, color: colors.primary),
@@ -353,3 +366,34 @@ String healthHelp(HealthKind kind, {required bool? ok}) => switch (kind) {
         'is retiring it during 2026. Create your own client ID (rclone.org/drive/#making-your-own-client-id), '
         'add it to the Drive remote with rclone config, sign in again, and import the config here. Remotes:',
 };
+
+/// The user's choices about work while the app is closed: previews only on the
+/// charger, and running as a foreground service when the app is battery-exempt.
+class BackgroundSettings extends StatelessWidget {
+  const BackgroundSettings({super.key, required this.api, required this.status});
+
+  final EngineHostApi api;
+  final StatusMessage status;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const SettingGroupTitle(title: 'With the app closed'),
+      SwitchListTile(
+        title: const Text('Download previews only while charging'),
+        subtitle: const Text('Charging also lifts Android\'s limits on background work'),
+        value: status.mastersWhileChargingOnly,
+        onChanged: api.setMastersWhileChargingOnly,
+      ),
+      SwitchListTile(
+        title: const Text('Keep working with the app closed'),
+        subtitle: const Text(
+          'Shows a notification while downloading. Works when battery optimisation is off for Light View.',
+        ),
+        value: status.workInForeground,
+        onChanged: api.setWorkInForeground,
+      ),
+    ],
+  );
+}
