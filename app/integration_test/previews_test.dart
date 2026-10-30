@@ -32,6 +32,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:light_view/browse/folders_page.dart';
 import 'package:light_view/browse/item_tile.dart';
 import 'package:light_view/browse/timeline_page.dart';
+import 'package:light_view/common/nav_pill.dart';
 import 'package:light_view/engine/engine_api.g.dart';
 import 'package:light_view/engine/status_stream.dart';
 import 'package:light_view/main.dart';
@@ -135,7 +136,7 @@ void main() {
     final next = all[first.length];
     // Earlier tests leave a folder open over the Library tab; the timeline stays built behind.
     await _home(tester);
-    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Timeline')));
+    await tester.tap(find.descendant(of: find.byType(NavPill), matching: find.text('Photos')));
     // The newest item is the timeline's first tile, on screen without scrolling.
     final tile = find.descendant(
       of: find.byType(TimelinePage),
@@ -229,7 +230,7 @@ Future<void> _openFolder(WidgetTester tester, String path) async {
   // Folders live under the Library tab.
   if (find.byType(FoldersPage).evaluate().isEmpty) {
     await _home(tester);
-    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Library')));
+    await tester.tap(find.descendant(of: find.byType(NavPill), matching: find.text('Library')));
     await _until(tester, () => find.text('Folders').evaluate().isNotEmpty);
     await tester.tap(find.text('Folders'));
   }

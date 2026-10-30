@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -107,11 +106,10 @@ class _ItemGridPageState extends State<ItemGridPage> {
     unawaited(widget.api.requestVisible(ids));
   }
 
-  void _scrollBy(AxisDirection direction) {
+  void _scrollBy(double delta) {
     if (!_scroll.hasClients) return;
     final position = _scroll.position;
-    final step = direction == AxisDirection.down ? 40.0 : -40.0;
-    position.jumpTo(math.max(0, math.min(position.maxScrollExtent, position.pixels + step)));
+    position.jumpTo((position.pixels + delta).clamp(0.0, position.maxScrollExtent));
   }
 
   @override
@@ -172,6 +170,7 @@ class _ItemGridPageState extends State<ItemGridPage> {
                   child: ItemTile(
                     item: items[index],
                     selected: _selection.contains(items[index].id),
+                    selecting: selecting,
                     onOpen: selecting
                         ? () => _selection.toggle(items[index])
                         : () => Navigator.of(context).push(

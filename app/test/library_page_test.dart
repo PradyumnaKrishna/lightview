@@ -30,6 +30,7 @@ StatusMessage statusWith(ScanMessage scan) => StatusMessage(
   previewScope: PreviewScopeChoice.all,
   pausedUntilMillis: null,
   workInForeground: true,
+  groupByDate: true,
   originalCacheBytes: 1000000000,
   downloadedTodayBytes: 0,
   mastersWhileChargingOnly: true,
@@ -95,7 +96,11 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: DownloadSettings(api: api, status: statusWith(scan(ScanState.complete))),
+            child: DownloadSettings(
+              api: api,
+              status: statusWith(scan(ScanState.complete)),
+              statusStream: const Stream.empty(),
+            ),
           ),
         ),
       ),

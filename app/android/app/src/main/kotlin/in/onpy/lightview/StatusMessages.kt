@@ -66,6 +66,7 @@ internal fun EngineStatus.toMessage() =
         previewScope = settings.previewScope.toMessage(),
         pausedUntilMillis = settings.pausedUntil?.toEpochMilli(),
         workInForeground = settings.workInForeground,
+        groupByDate = settings.groupByDate,
         originalCacheBytes = settings.originalCacheBytes,
         downloadedTodayBytes = downloadedTodayBytes,
         mastersWhileChargingOnly = settings.mastersWhileChargingOnly,

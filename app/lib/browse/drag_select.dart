@@ -22,6 +22,8 @@ class DragSelectRegion extends StatefulWidget {
     required this.onStart,
     required this.onEnter,
     required this.onScroll,
+    this.topInset = 0,
+    this.bottomInset = 0,
     required this.child,
   });
 
@@ -31,8 +33,14 @@ class DragSelectRegion extends StatefulWidget {
   /// The drag moved onto item [index].
   final ValueChanged<int> onEnter;
 
-  /// Called every 50 ms while the finger is near an edge, with the direction to scroll.
-  final ValueChanged<AxisDirection> onScroll;
+  /// Called about every frame while the finger is near an edge, with how far to
+  /// scroll: negative up, positive down, faster the nearer the edge.
+  final ValueChanged<double> onScroll;
+
+  /// What floats over the top and bottom of the region (status bar, top row,
+  /// navigation or selection actions): the scrolling bands lie just inside them.
+  final double topInset;
+  final double bottomInset;
   final Widget child;
 
   @override
@@ -40,8 +48,12 @@ class DragSelectRegion extends StatefulWidget {
 }
 
 class _DragSelectRegionState extends State<DragSelectRegion> {
-  /// The edge bands that scroll, as a fraction of the region's height.
-  static const _edge = 0.10;
+  /// How tall the bands that scroll are.
+  static const _band = 96.0;
+
+  /// Scroll per frame at a band's outer edge, and at its inner edge.
+  static const _fastest = 30.0;
+  static const _slowest = 3.0;
 
   int? _anchor;
   int? _under;
@@ -93,15 +105,21 @@ class _DragSelectRegionState extends State<DragSelectRegion> {
     if (_anchor == null) return;
     final height = context.size?.height ?? 0;
     final y = details.localPosition.dy;
-    final direction = y > height * (1 - _edge)
-        ? AxisDirection.down
-        : y < height * _edge
-        ? AxisDirection.up
-        : null;
+    // How deep into a band the finger is, 0 to 1: negative for the top one.
+    final top = widget.topInset + _band;
+    final bottom = height - widget.bottomInset - _band;
+    final depth = y < top
+        ? -((top - y) / _band).clamp(0.0, 1.0)
+        : y > bottom
+        ? ((y - bottom) / _band).clamp(0.0, 1.0)
+        : 0.0;
     _scrollTimer?.cancel();
-    _scrollTimer = direction == null
+    _scrollTimer = depth == 0
         ? null
-        : Timer.periodic(const Duration(milliseconds: 50), (_) => widget.onScroll(direction));
+        : Timer.periodic(const Duration(milliseconds: 16), (_) {
+            final speed = _slowest + (_fastest - _slowest) * depth.abs();
+            widget.onScroll(depth.sign * speed);
+          });
     final index = _indexAt(details.globalPosition);
     if (index != null && index != _under) {
       _under = index;

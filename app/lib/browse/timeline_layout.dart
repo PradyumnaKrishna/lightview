@@ -80,13 +80,18 @@ List<TimelineGroup> groupDays(List<TimelineDay> days, TimelineGrouping grouping)
 /// within a group are [spacing] apart; groups follow each other directly.
 class TimelineLayout {
   /// Lays out [groups], in display order, across [width], with headers as tall as
-  /// [headerExtent] says.
+  /// [headerExtent] says. [leading] is space above the first group's header (for
+  /// what floats over the top of the page) and [trailing] space after the last row
+  /// (for what floats over its bottom): part of the layout, so scroll offsets and
+  /// layout offsets stay one and the same.
   TimelineLayout(
     this.groups, {
     required double width,
     required this.columns,
     required double Function(TimelineHeader) headerExtent,
     this.spacing = 2,
+    double leading = 0,
+    this.trailing = 0,
   }) : assert(columns > 0),
        tileExtent = (width - spacing * (columns - 1)) / columns {
     var child = 0;
@@ -96,7 +101,7 @@ class TimelineLayout {
       for (final (index, group) in groups.indexed)
         () {
           final rows = (group.count / columns).ceil();
-          final gridOffset = offset + headerExtent(group.header);
+          final gridOffset = offset + headerExtent(group.header) + (index == 0 ? leading : 0);
           final segment = TimelineSegment._(
             index: index,
             firstChild: child,
@@ -118,6 +123,9 @@ class TimelineLayout {
   }
 
   final List<TimelineGroup> groups;
+
+  /// Space after the last row; see the constructor.
+  final double trailing;
   final int columns;
   final double spacing;
 
@@ -131,7 +139,7 @@ class TimelineLayout {
   late final int childCount;
   late final int itemCount;
 
-  double get extent => segments.isEmpty ? 0 : segments.last.endOffset;
+  double get extent => segments.isEmpty ? 0 : segments.last.endOffset + trailing;
 
   double get _rowExtent => tileExtent + spacing;
 

@@ -282,6 +282,7 @@ class StatusMessage {
     required this.previewScope,
     required this.pausedUntilMillis,
     required this.workInForeground,
+    required this.groupByDate,
     required this.originalCacheBytes,
     required this.downloadedTodayBytes,
     required this.mastersWhileChargingOnly,
@@ -308,6 +309,9 @@ class StatusMessage {
   /// Background passes may run as a foreground service, with a notification, when the
   /// app is exempt from battery optimisation.
   bool workInForeground;
+
+  /// The timeline groups photos under day and month headings; off, one unbroken grid.
+  bool groupByDate;
 
   /// Space for originals viewed; 0 keeps only the one being viewed.
   int originalCacheBytes;
@@ -1059,6 +1063,10 @@ abstract class EngineHostApi {
 
   @async
   void setWorkInForeground(bool on);
+
+  /// Groups the timeline under day and month headings, or shows one unbroken grid.
+  @async
+  void setGroupByDate(bool on);
 
   @async
   SetBudgetOutcome setDailyBudget(int bytes);

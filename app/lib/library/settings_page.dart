@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../common/adaptive_columns.dart';
 import '../engine/engine_api.g.dart';
+import 'about_page.dart';
 import 'background_work.dart';
 import 'backup_settings.dart';
 import 'collections.dart';
@@ -25,62 +26,47 @@ class SettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sections = [
-      (
-        Icons.cloud_download_outlined,
-        'Sync',
-        'Check for new photos, pause, daily limit, mobile data',
-        () => _open(context, 'Sync', (s) => [DownloadSettings(api: api, status: s)]),
+    // In order: what the library fetches and keeps; the user's privacy and backups;
+    // work in the background; about. Rows are an icon and a title alone.
+    final rows = [
+      SettingRow(
+        icon: Icons.sync_rounded,
+        title: 'Sync',
+        onTap: () => _open(context, 'Sync', (s) => [DownloadSettings(api: api, status: s, statusStream: statusStream)]),
       ),
-      (
-        Icons.photo_size_select_large,
-        'Previews',
-        'Which photos get a preview, and what it costs',
-        () => _open(context, 'Previews', (s) => [PreviewSettings(api: api, status: s)]),
+      SettingRow(
+        icon: Icons.image_outlined,
+        title: 'Previews',
+        onTap: () => _open(context, 'Previews', (s) => [PreviewSettings(api: api, status: s)]),
       ),
-      (
-        Icons.pie_chart_outline_rounded,
-        'Storage',
-        'Space on this phone, and the original cache',
-        () => _open(context, 'Storage', (s) => [StorageSettings(api: api, status: s)]),
+      SettingRow(
+        icon: Icons.pie_chart_outline_rounded,
+        title: 'Storage',
+        onTap: () => _open(context, 'Storage', (s) => [StorageSettings(api: api, status: s)]),
       ),
-      (
-        Icons.lock_outline,
-        'Privacy',
-        'App lock',
-        () => _open(context, 'Privacy', (s) => [PrivacySettings(api: api, status: s)]),
+      SettingRow(
+        icon: Icons.lock_outline_rounded,
+        title: 'Privacy',
+        onTap: () => _open(context, 'Privacy', (s) => [PrivacySettings(api: api, status: s)]),
       ),
-      (
-        Icons.backup_outlined,
-        'Backup',
-        'Export your choices or the whole library, and restore them',
-        () => _open(context, 'Backup', (_) => [BackupSettings(api: api)]),
+      SettingRow(
+        icon: Icons.history_rounded,
+        title: 'Backup',
+        onTap: () => _open(context, 'Backup', (_) => [BackupSettings(api: api)]),
       ),
-      (
-        Icons.battery_alert_outlined,
-        'Background',
-        'Previews while charging, working with the app closed, what Android allows, diagnostics',
-        () => Navigator.of(context).push(
+      SettingRow(
+        icon: Icons.battery_charging_full_rounded,
+        title: 'Background',
+        onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => ReliabilityPage(api: api, statusStream: statusStream),
           ),
         ),
       ),
-      (
-        Icons.info_outline,
-        'About',
-        'Credits',
-        () => _open(
-          context,
-          'About',
-          (_) => const [
-            ListTile(
-              leading: Icon(Icons.place_outlined),
-              title: Text('Place names'),
-              subtitle: Text('From GeoNames (geonames.org), CC BY 4.0'),
-            ),
-          ],
-        ),
+      SettingRow(
+        icon: Icons.help_outline_rounded,
+        title: 'About',
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AboutPage())),
       ),
     ];
     return Scaffold(
@@ -89,34 +75,30 @@ class SettingsPage extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
           // One list on a phone, two columns on a tablet.
-          AdaptiveColumns(
-            children: [
-              for (final (icon, title, subtitle, onTap) in sections)
-                SettingRow(icon: icon, title: title, subtitle: subtitle, onTap: onTap),
-            ],
-          ),
+          AdaptiveColumns(children: rows),
         ],
       ),
     );
   }
 }
 
-/// A section on the Settings page or a link on the Library page, as Signal lays its
-/// settings out: a plain row with a quiet icon, the title, and a line under it; no
-/// card or boxed icon.
+/// A row linking to a settings page, as Signal lays its settings out: an icon and a
+/// title in the text colour, a line under it only when it helps; no card or boxed icon.
 class SettingRow extends StatelessWidget {
   const SettingRow({
     super.key,
     required this.icon,
     required this.title,
-    required this.subtitle,
+    this.subtitle,
     required this.onTap,
     this.trailing,
   });
 
   final IconData icon;
   final String title;
-  final String subtitle;
+
+  /// A line under the title; Signal's top-level rows have none.
+  final String? subtitle;
   final VoidCallback onTap;
 
   /// Shown at the end, e.g. a count badge.
@@ -125,13 +107,16 @@ class SettingRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final subtitle = this.subtitle;
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 2),
-      leading: Icon(icon, color: theme.colorScheme.onSurfaceVariant),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
+      leading: Icon(icon, color: theme.colorScheme.onSurface),
       minLeadingWidth: 24,
-      horizontalTitleGap: 20,
+      horizontalTitleGap: 28,
       title: Text(title, style: theme.textTheme.bodyLarge),
-      subtitle: Text(subtitle, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+      subtitle: subtitle == null
+          ? null
+          : Text(subtitle, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
       trailing: trailing,
       onTap: onTap,
     );
@@ -177,30 +162,63 @@ Widget settingsTileTheme(BuildContext context, Widget child) {
   );
 }
 
-/// A group's heading inside a settings page, as Signal's: its title in the accent
-/// colour, without an icon, and under it, when given, what the group is for.
+/// How far the rows around [context] are inset from the edge (their list tile
+/// theme's, else Flutter's 16), so headings and notes line up with them on any page.
+double rowInset(BuildContext context) =>
+    ListTileTheme.of(context).contentPadding?.resolve(Directionality.of(context)).left ?? 16;
+
+/// A short note at the top of a settings page saying what it is for, in the muted
+/// text colour, as Signal opens some pages.
+class SettingNote extends StatelessWidget {
+  const SettingNote(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final inset = rowInset(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(inset, 16, inset, 8),
+      child: Text(text, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+    );
+  }
+}
+
+/// A group's heading inside a settings page, as Signal's: a full-width divider from
+/// the group before, then the title in bold in the text colour, and under it, when
+/// given, what the group is for.
 class SettingGroupTitle extends StatelessWidget {
-  const SettingGroupTitle({super.key, required this.title, this.subtitle});
+  const SettingGroupTitle({super.key, required this.title, this.subtitle, this.divider = true});
 
   final String title;
   final String? subtitle;
+
+  /// Draws the divider above; off for a page's first group, which follows nothing.
+  final bool divider;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final subtitle = this.subtitle;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
-          if (subtitle != null) ...[
-            const SizedBox(height: 6),
-            Text(subtitle, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-          ],
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (divider) const Divider(height: 32),
+        Padding(
+          padding: EdgeInsets.fromLTRB(rowInset(context), divider ? 4 : 16, rowInset(context), 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+              if (subtitle != null) ...[
+                const SizedBox(height: 6),
+                Text(subtitle, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

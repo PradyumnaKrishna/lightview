@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
+import '../common/nav_pill.dart';
 import '../engine/engine_api.g.dart';
 import '../viewer/viewer_page.dart';
 import 'catalog_changes.dart';
@@ -29,7 +30,13 @@ import 'timeline_scrubber.dart';
 /// items and their selection, so items arriving or being selected rebuild just the
 /// rows that show them.
 class TimelinePage extends StatefulWidget {
-  const TimelinePage({super.key, required this.api, required this.statusStream, this.active = true});
+  const TimelinePage({
+    super.key,
+    required this.api,
+    required this.statusStream,
+    this.active = true,
+    this.onSelectingChanged,
+  });
 
   final EngineHostApi api;
   final Stream<StatusMessage> statusStream;
@@ -37,6 +44,10 @@ class TimelinePage extends StatefulWidget {
   /// Whether the page is the shown tab. A hidden page stays built (to keep its scroll
   /// position) but must not report items as on screen: they would be downloaded.
   final bool active;
+
+  /// Told when selecting starts and ends, so the page around it can give way to the
+  /// selection's actions (the navigation pill hides while they show).
+  final ValueChanged<bool>? onSelectingChanged;
 
   @override
   State<TimelinePage> createState() => _TimelinePageState();
@@ -47,11 +58,16 @@ class _TimelinePageState extends State<TimelinePage> {
   final _selection = Selection();
   late final _timeline = TimelineItems(widget.api);
   StreamSubscription<void>? _changes;
+  StreamSubscription<StatusMessage>? _settings;
+
+  /// The user's choice to group by day and month, from settings.
+  bool _groupByDate = true;
+  bool _selecting = false;
 
   /// Chosen by pinching; null until then, for the default at the current width.
   int? _chosenColumns;
   TimelineLayout? _layout;
-  ({double width, int columns, List<TimelineDay> days})? _layoutFor;
+  ({double width, int columns, List<TimelineDay> days, bool groupByDate, double top, double bottom})? _layoutFor;
   List<({DateTime month, double offset})> _monthStarts = const [];
 
   /// Each day's end among all items (its count added to those before), for [_dateAt].
@@ -90,6 +106,17 @@ class _TimelinePageState extends State<TimelinePage> {
     _timeline.addListener(_onTimelineChanged);
     unawaited(_timeline.reload());
     _changes = catalogChanges(widget.statusStream).listen((_) => unawaited(_timeline.reload()));
+    _settings = widget.statusStream.listen((status) {
+      if (status.groupByDate != _groupByDate) setState(() => _groupByDate = status.groupByDate);
+    });
+    _selection.addListener(_onSelection);
+  }
+
+  void _onSelection() {
+    final selecting = !_selection.isEmpty;
+    if (selecting == _selecting) return;
+    setState(() => _selecting = selecting);
+    widget.onSelectingChanged?.call(selecting);
   }
 
   @override
@@ -107,6 +134,7 @@ class _TimelinePageState extends State<TimelinePage> {
   @override
   void dispose() {
     unawaited(_changes?.cancel());
+    unawaited(_settings?.cancel());
     _settleTimer?.cancel();
     _timeline.dispose();
     _selection.dispose();
@@ -114,11 +142,10 @@ class _TimelinePageState extends State<TimelinePage> {
     super.dispose();
   }
 
-  void _scrollBy(AxisDirection direction) {
+  void _scrollBy(double delta) {
     if (!_scroll.hasClients) return;
     final position = _scroll.position;
-    final step = direction == AxisDirection.down ? 40.0 : -40.0;
-    position.jumpTo(math.max(0, math.min(position.maxScrollExtent, position.pixels + step)));
+    position.jumpTo((position.pixels + delta).clamp(0.0, position.maxScrollExtent));
   }
 
   /// Rebuilds when day sizes change; otherwise items arrived, which the rows show
@@ -145,23 +172,40 @@ class _TimelinePageState extends State<TimelinePage> {
     return (min: min, initial: initial, max: math.max(initial, (width / 48).floor()));
   }
 
-  TimelineLayout _layoutAt(double width, int columns, List<TimelineDay> days) {
+  /// The layout for the page's size, columns, days and grouping, with room above for
+  /// the status bar and below for the floating navigation; kept while those hold.
+  TimelineLayout _layoutAt(
+    double width,
+    int columns,
+    List<TimelineDay> days, {
+    required double top,
+    required double bottom,
+  }) {
     final key = _layoutFor;
     final layout = _layout;
-    if (layout != null && key != null && key.width == width && key.columns == columns && identical(key.days, days)) {
+    if (layout != null &&
+        key != null &&
+        key.width == width &&
+        key.columns == columns &&
+        identical(key.days, days) &&
+        key.groupByDate == _groupByDate &&
+        key.top == top &&
+        key.bottom == bottom) {
       return layout;
     }
     const spacing = 2.0;
     final tile = (width - spacing * (columns - 1)) / columns;
     final fresh = TimelineLayout(
-      groupDays(days, TimelineGrouping.forTile(tile)),
+      groupDays(days, _groupByDate ? TimelineGrouping.forTile(tile) : TimelineGrouping.none),
       width: width,
       columns: columns,
       headerExtent: _headerExtent,
       spacing: spacing,
+      leading: top,
+      trailing: bottom,
     );
     _layout = fresh;
-    _layoutFor = (width: width, columns: columns, days: days);
+    _layoutFor = (width: width, columns: columns, days: days, groupByDate: _groupByDate, top: top, bottom: bottom);
     _monthStarts = fresh.monthStarts(days);
     var total = 0;
     _dayEnds = [for (final day in days) total += day.count];
@@ -278,62 +322,105 @@ class _TimelinePageState extends State<TimelinePage> {
         },
         child: child!,
       ),
-      child: Scaffold(
-        appBar: _TimelineAppBar(selection: _selection),
-        bottomNavigationBar: ListenableBuilder(
-          listenable: _selection,
-          builder: (context, _) => _selection.isEmpty
-              ? const SizedBox.shrink()
-              : SelectionBar(api: widget.api, selection: _selection, scope: const LibraryScope()),
-        ),
-        body: switch (days) {
-          null when error != null => Center(child: Text('Could not load the timeline: $error')),
-          null => const Center(child: CircularProgressIndicator()),
-          [] => const _EmptyTimeline(),
-          _ => LayoutBuilder(
-            builder: (context, constraints) {
-              final range = _columnRange(constraints.maxWidth);
-              final columns = (_chosenColumns ?? range.initial).clamp(range.min, range.max);
-              final layout = _layoutAt(constraints.maxWidth, columns, days);
-              return GridPinchZoom(
-                columns: columns,
-                minColumns: range.min,
-                maxColumns: range.max,
-                onColumnsChanged: _setColumns,
-                child: TimelineScrubber(
-                  controller: _scroll,
-                  months: _monthStarts,
-                  extent: layout.extent,
-                  onScrubbing: _setScrubbing,
-                  dateAt: _dateAt,
-                  child: DragSelectRegion(
-                    onStart: (index) => _selection.startDrag(index, _timeline.loadedAt),
-                    onEnter: _selection.dragTo,
-                    onScroll: _scrollBy,
-                    child: NotificationListener<ScrollUpdateNotification>(
-                      onNotification: _onScrollUpdate,
-                      child: CustomScrollView(
-                        controller: _scroll,
-                        // Rows a screen ahead are built, so their thumbnails decode
-                        // before they scroll into view.
-                        scrollCacheExtent: const ScrollCacheExtent.viewport(1),
-                        slivers: [
-                          SliverTimeline(
-                            layout: layout,
-                            delegate: SliverChildBuilderDelegate(
-                              (context, index) => _child(layout, index),
-                              childCount: layout.childCount,
-                              addAutomaticKeepAlives: false,
+      child: Builder(
+        builder: (context) {
+          final padding = MediaQuery.paddingOf(context);
+          // Just below the status bar: headings carry their own space above their text,
+          // where the row of pills (date, menu) floats while scrolling.
+          final top = padding.top + 8;
+          final bottom = NavPill.space + padding.bottom;
+          final colors = Theme.of(context).colorScheme;
+          return Scaffold(
+            body: Stack(
+              children: [
+                switch (days) {
+                  null when error != null => Center(child: Text('Could not load the timeline: $error')),
+                  null => const Center(child: CircularProgressIndicator()),
+                  [] => const _EmptyTimeline(),
+                  _ => LayoutBuilder(
+                    builder: (context, constraints) {
+                      final range = _columnRange(constraints.maxWidth);
+                      final columns = (_chosenColumns ?? range.initial).clamp(range.min, range.max);
+                      final layout = _layoutAt(constraints.maxWidth, columns, days, top: top, bottom: bottom);
+                      return GridPinchZoom(
+                        columns: columns,
+                        minColumns: range.min,
+                        maxColumns: range.max,
+                        onColumnsChanged: _setColumns,
+                        child: TimelineScrubber(
+                          controller: _scroll,
+                          months: _monthStarts,
+                          extent: layout.extent,
+                          onScrubbing: _setScrubbing,
+                          dateAt: _dateAt,
+                          topInset: padding.top,
+                          bottomInset: bottom,
+                          pinned: _selecting,
+                          leading: _selecting ? _SelectedCount(selection: _selection) : null,
+                          trailing: _TimelineMenu(
+                            groupByDate: _groupByDate,
+                            onGroupByDate: (on) => unawaited(widget.api.setGroupByDate(on)),
+                          ),
+                          child: DragSelectRegion(
+                            onStart: (index) => _selection.startDrag(index, _timeline.loadedAt),
+                            onEnter: _selection.dragTo,
+                            onScroll: _scrollBy,
+                            // Edges where dragging scrolls: just inside what floats over the grid.
+                            topInset: padding.top + 56,
+                            bottomInset: _selecting ? 140 + padding.bottom : bottom,
+                            child: NotificationListener<ScrollUpdateNotification>(
+                              onNotification: _onScrollUpdate,
+                              child: CustomScrollView(
+                                controller: _scroll,
+                                // Rows a screen ahead are built, so their thumbnails decode
+                                // before they scroll into view.
+                                scrollCacheExtent: const ScrollCacheExtent.viewport(1),
+                                slivers: [
+                                  SliverTimeline(
+                                    layout: layout,
+                                    delegate: SliverChildBuilderDelegate(
+                                      (context, index) => _child(layout, index),
+                                      childCount: layout.childCount,
+                                      addAutomaticKeepAlives: false,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ],
+                        ),
+                      );
+                    },
+                  ),
+                },
+                // No header: a soft fade keeps the status bar readable over photos.
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    child: Container(
+                      height: padding.top + 16,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [colors.surface.withValues(alpha: 0.85), colors.surface.withValues(alpha: 0)],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              );
-            },
-          ),
+                if (_selecting)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: SelectionBar(api: widget.api, selection: _selection, scope: const LibraryScope()),
+                  ),
+              ],
+            ),
+          );
         },
       ),
     );
@@ -359,20 +446,66 @@ class _TimelinePageState extends State<TimelinePage> {
   }
 }
 
-/// The title, or the selection's count and a way out while items are selected.
-class _TimelineAppBar extends StatelessWidget implements PreferredSizeWidget {
-  const _TimelineAppBar({required this.selection});
+/// The count of selected items with a way out, at the start of the top row while
+/// selecting, as Google Photos shows it.
+class _SelectedCount extends StatelessWidget {
+  const _SelectedCount({required this.selection});
 
   final Selection selection;
 
   @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surfaceContainerHigh,
+      shape: const StadiumBorder(),
+      elevation: 2,
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: selection.clear,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 6, 14, 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.close_rounded, size: 18, semanticLabel: 'Clear selection'),
+              const SizedBox(width: 8),
+              ListenableBuilder(
+                listenable: selection,
+                builder: (context, _) => Text('${selection.length}', style: Theme.of(context).textTheme.titleSmall),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The timeline's menu, at the end of the top row: grouping by date or not.
+class _TimelineMenu extends StatelessWidget {
+  const _TimelineMenu({required this.groupByDate, required this.onGroupByDate});
+
+  final bool groupByDate;
+  final ValueChanged<bool> onGroupByDate;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: selection,
-    builder: (context, _) =>
-        selection.isEmpty ? AppBar(title: const Text('Timeline')) : selectionAppBar(context, selection),
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surfaceContainerHigh,
+    shape: const CircleBorder(),
+    elevation: 2,
+    child: PopupMenuButton<bool>(
+      tooltip: 'Timeline options',
+      iconSize: 18,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(),
+      style: IconButton.styleFrom(minimumSize: const Size(36, 36), fixedSize: const Size(36, 36)),
+      icon: const Icon(Icons.more_vert_rounded),
+      onSelected: onGroupByDate,
+      itemBuilder: (context) => [
+        CheckedPopupMenuItem(value: !groupByDate, checked: groupByDate, child: const Text('Group by date')),
+      ],
+    ),
   );
 }
 
@@ -385,7 +518,7 @@ class _GroupHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (group.header == TimelineHeader.none) return const SizedBox.shrink();
+    if (group.header == TimelineHeader.none) return SizedBox(height: extent);
     final localizations = MaterialLocalizations.of(context);
     final text = Theme.of(context).textTheme;
     final header = group.header;
@@ -442,6 +575,9 @@ class _TimelineRowState extends State<_TimelineRow> {
   late List<ItemMessage?> _items;
   late List<bool> _selected;
 
+  /// Something is selected, so every tile shows its circle.
+  late bool _selecting;
+
   @override
   void initState() {
     super.initState();
@@ -474,12 +610,18 @@ class _TimelineRowState extends State<_TimelineRow> {
   void _read() {
     _items = [for (var i = 0; i < widget.count; i++) widget.timeline.loadedAt(widget.first + i)];
     _selected = [for (final item in _items) item != null && widget.selection.contains(item.id)];
+    _selecting = !widget.selection.isEmpty;
   }
 
   void _onChanged() {
     final items = _items;
     final selected = _selected;
+    final selecting = _selecting;
     _read();
+    if (selecting != _selecting) {
+      setState(() {});
+      return;
+    }
     for (var i = 0; i < items.length; i++) {
       if (!identical(items[i], _items[i]) || selected[i] != _selected[i]) {
         setState(() {});
@@ -504,6 +646,7 @@ class _TimelineRowState extends State<_TimelineRow> {
                   item: _items[i],
                   extent: widget.tileExtent,
                   selected: _selected[i],
+                  selecting: _selecting,
                   onOpen: () => widget.onOpen(widget.first + i),
                 ),
               ),

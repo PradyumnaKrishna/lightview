@@ -1048,6 +1048,8 @@ data class StatusMessage (
    * app is exempt from battery optimisation.
    */
   val workInForeground: Boolean,
+  /** The timeline groups photos under day and month headings; off, one unbroken grid. */
+  val groupByDate: Boolean,
   /** Space for originals viewed; 0 keeps only the one being viewed. */
   val originalCacheBytes: Long,
   val downloadedTodayBytes: Long,
@@ -1081,18 +1083,19 @@ data class StatusMessage (
       val previewScope = pigeonVar_list[5] as PreviewScopeChoice
       val pausedUntilMillis = pigeonVar_list[6] as Long?
       val workInForeground = pigeonVar_list[7] as Boolean
-      val originalCacheBytes = pigeonVar_list[8] as Long
-      val downloadedTodayBytes = pigeonVar_list[9] as Long
-      val mastersWhileChargingOnly = pigeonVar_list[10] as Boolean
-      val downloadsPaused = pigeonVar_list[11] as Boolean
-      val downloadingPreviews = pigeonVar_list[12] as Boolean
-      val keptMasterBytes = pigeonVar_list[13] as Long
-      val appLock = pigeonVar_list[14] as Boolean
-      val choicesGeneration = pigeonVar_list[15] as Long
-      val problemFiles = pigeonVar_list[16] as Long
-      val unlistedFolders = pigeonVar_list[17] as Long
-      val storagePaused = pigeonVar_list[18] as Boolean
-      return StatusMessage(folders, indexing, nextDailyRunAtMillis, dailyBudgetBytes, mobileData, previewScope, pausedUntilMillis, workInForeground, originalCacheBytes, downloadedTodayBytes, mastersWhileChargingOnly, downloadsPaused, downloadingPreviews, keptMasterBytes, appLock, choicesGeneration, problemFiles, unlistedFolders, storagePaused)
+      val groupByDate = pigeonVar_list[8] as Boolean
+      val originalCacheBytes = pigeonVar_list[9] as Long
+      val downloadedTodayBytes = pigeonVar_list[10] as Long
+      val mastersWhileChargingOnly = pigeonVar_list[11] as Boolean
+      val downloadsPaused = pigeonVar_list[12] as Boolean
+      val downloadingPreviews = pigeonVar_list[13] as Boolean
+      val keptMasterBytes = pigeonVar_list[14] as Long
+      val appLock = pigeonVar_list[15] as Boolean
+      val choicesGeneration = pigeonVar_list[16] as Long
+      val problemFiles = pigeonVar_list[17] as Long
+      val unlistedFolders = pigeonVar_list[18] as Long
+      val storagePaused = pigeonVar_list[19] as Boolean
+      return StatusMessage(folders, indexing, nextDailyRunAtMillis, dailyBudgetBytes, mobileData, previewScope, pausedUntilMillis, workInForeground, groupByDate, originalCacheBytes, downloadedTodayBytes, mastersWhileChargingOnly, downloadsPaused, downloadingPreviews, keptMasterBytes, appLock, choicesGeneration, problemFiles, unlistedFolders, storagePaused)
     }
   }
   fun toList(): List<Any?> {
@@ -1105,6 +1108,7 @@ data class StatusMessage (
       previewScope,
       pausedUntilMillis,
       workInForeground,
+      groupByDate,
       originalCacheBytes,
       downloadedTodayBytes,
       mastersWhileChargingOnly,
@@ -1126,7 +1130,7 @@ data class StatusMessage (
       return true
     }
     val other = other as StatusMessage
-    return EngineApiPigeonUtils.deepEquals(this.folders, other.folders) && EngineApiPigeonUtils.deepEquals(this.indexing, other.indexing) && EngineApiPigeonUtils.deepEquals(this.nextDailyRunAtMillis, other.nextDailyRunAtMillis) && EngineApiPigeonUtils.deepEquals(this.dailyBudgetBytes, other.dailyBudgetBytes) && EngineApiPigeonUtils.deepEquals(this.mobileData, other.mobileData) && EngineApiPigeonUtils.deepEquals(this.previewScope, other.previewScope) && EngineApiPigeonUtils.deepEquals(this.pausedUntilMillis, other.pausedUntilMillis) && EngineApiPigeonUtils.deepEquals(this.workInForeground, other.workInForeground) && EngineApiPigeonUtils.deepEquals(this.originalCacheBytes, other.originalCacheBytes) && EngineApiPigeonUtils.deepEquals(this.downloadedTodayBytes, other.downloadedTodayBytes) && EngineApiPigeonUtils.deepEquals(this.mastersWhileChargingOnly, other.mastersWhileChargingOnly) && EngineApiPigeonUtils.deepEquals(this.downloadsPaused, other.downloadsPaused) && EngineApiPigeonUtils.deepEquals(this.downloadingPreviews, other.downloadingPreviews) && EngineApiPigeonUtils.deepEquals(this.keptMasterBytes, other.keptMasterBytes) && EngineApiPigeonUtils.deepEquals(this.appLock, other.appLock) && EngineApiPigeonUtils.deepEquals(this.choicesGeneration, other.choicesGeneration) && EngineApiPigeonUtils.deepEquals(this.problemFiles, other.problemFiles) && EngineApiPigeonUtils.deepEquals(this.unlistedFolders, other.unlistedFolders) && EngineApiPigeonUtils.deepEquals(this.storagePaused, other.storagePaused)
+    return EngineApiPigeonUtils.deepEquals(this.folders, other.folders) && EngineApiPigeonUtils.deepEquals(this.indexing, other.indexing) && EngineApiPigeonUtils.deepEquals(this.nextDailyRunAtMillis, other.nextDailyRunAtMillis) && EngineApiPigeonUtils.deepEquals(this.dailyBudgetBytes, other.dailyBudgetBytes) && EngineApiPigeonUtils.deepEquals(this.mobileData, other.mobileData) && EngineApiPigeonUtils.deepEquals(this.previewScope, other.previewScope) && EngineApiPigeonUtils.deepEquals(this.pausedUntilMillis, other.pausedUntilMillis) && EngineApiPigeonUtils.deepEquals(this.workInForeground, other.workInForeground) && EngineApiPigeonUtils.deepEquals(this.groupByDate, other.groupByDate) && EngineApiPigeonUtils.deepEquals(this.originalCacheBytes, other.originalCacheBytes) && EngineApiPigeonUtils.deepEquals(this.downloadedTodayBytes, other.downloadedTodayBytes) && EngineApiPigeonUtils.deepEquals(this.mastersWhileChargingOnly, other.mastersWhileChargingOnly) && EngineApiPigeonUtils.deepEquals(this.downloadsPaused, other.downloadsPaused) && EngineApiPigeonUtils.deepEquals(this.downloadingPreviews, other.downloadingPreviews) && EngineApiPigeonUtils.deepEquals(this.keptMasterBytes, other.keptMasterBytes) && EngineApiPigeonUtils.deepEquals(this.appLock, other.appLock) && EngineApiPigeonUtils.deepEquals(this.choicesGeneration, other.choicesGeneration) && EngineApiPigeonUtils.deepEquals(this.problemFiles, other.problemFiles) && EngineApiPigeonUtils.deepEquals(this.unlistedFolders, other.unlistedFolders) && EngineApiPigeonUtils.deepEquals(this.storagePaused, other.storagePaused)
   }
 
   override fun hashCode(): Int {
@@ -1139,6 +1143,7 @@ data class StatusMessage (
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.previewScope)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.pausedUntilMillis)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.workInForeground)
+    result = 31 * result + EngineApiPigeonUtils.deepHash(this.groupByDate)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.originalCacheBytes)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.downloadedTodayBytes)
     result = 31 * result + EngineApiPigeonUtils.deepHash(this.mastersWhileChargingOnly)
@@ -1153,7 +1158,7 @@ data class StatusMessage (
     return result
   }
   override fun toString(): String {
-    return "StatusMessage(folders=$folders, indexing=$indexing, nextDailyRunAtMillis=$nextDailyRunAtMillis, dailyBudgetBytes=$dailyBudgetBytes, mobileData=$mobileData, previewScope=$previewScope, pausedUntilMillis=$pausedUntilMillis, workInForeground=$workInForeground, originalCacheBytes=$originalCacheBytes, downloadedTodayBytes=$downloadedTodayBytes, mastersWhileChargingOnly=$mastersWhileChargingOnly, downloadsPaused=$downloadsPaused, downloadingPreviews=$downloadingPreviews, keptMasterBytes=$keptMasterBytes, appLock=$appLock, choicesGeneration=$choicesGeneration, problemFiles=$problemFiles, unlistedFolders=$unlistedFolders, storagePaused=$storagePaused)"
+    return "StatusMessage(folders=$folders, indexing=$indexing, nextDailyRunAtMillis=$nextDailyRunAtMillis, dailyBudgetBytes=$dailyBudgetBytes, mobileData=$mobileData, previewScope=$previewScope, pausedUntilMillis=$pausedUntilMillis, workInForeground=$workInForeground, groupByDate=$groupByDate, originalCacheBytes=$originalCacheBytes, downloadedTodayBytes=$downloadedTodayBytes, mastersWhileChargingOnly=$mastersWhileChargingOnly, downloadsPaused=$downloadsPaused, downloadingPreviews=$downloadingPreviews, keptMasterBytes=$keptMasterBytes, appLock=$appLock, choicesGeneration=$choicesGeneration, problemFiles=$problemFiles, unlistedFolders=$unlistedFolders, storagePaused=$storagePaused)"
   }
 }
 
@@ -3314,6 +3319,8 @@ interface EngineHostApi {
   /** Downloads every preview in scope now, whatever the charging setting, within the daily limit. */
   suspend fun downloadPreviewsNow()
   suspend fun setWorkInForeground(on: Boolean)
+  /** Groups the timeline under day and month headings, or shows one unbroken grid. */
+  suspend fun setGroupByDate(on: Boolean)
   suspend fun setDailyBudget(bytes: Long): SetBudgetOutcome
   suspend fun setMobileData(choice: MobileDataChoice)
   suspend fun setPreviewScope(scope: PreviewScopeChoice)
@@ -3655,6 +3662,26 @@ interface EngineHostApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 api.setWorkInForeground(onArg)
+                listOf(null)
+              } catch (exception: Throwable) {
+                EngineApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.lightview.EngineHostApi.setGroupByDate$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val onArg = args[0] as Boolean
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                api.setGroupByDate(onArg)
                 listOf(null)
               } catch (exception: Throwable) {
                 EngineApiPigeonUtils.wrapError(exception)

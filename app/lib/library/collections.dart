@@ -7,7 +7,6 @@ import '../browse/item_grid_page.dart';
 import '../browse/selection.dart';
 import '../engine/engine_api.g.dart';
 import '../lock/secure_screen.dart';
-import 'settings_page.dart';
 
 /// Hidden items, shown only after the device credential and kept out of screenshots
 /// and the recent-apps preview while open.
@@ -85,7 +84,6 @@ class PrivacySettings extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        const SettingGroupTitle(title: 'Privacy'),
         SwitchListTile(
           title: const Text('App lock'),
           subtitle: const Text('Ask for your screen lock when opening the app'),

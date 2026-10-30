@@ -111,61 +111,93 @@ class SelectionBar extends StatelessWidget {
     final allFavorite = items.every((i) => i.isFavorite);
     final ids = [for (final i in items) i.id];
     final scope = this.scope;
-    return BottomAppBar(
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          if (scope is! HiddenScope)
-            _Action(
-              icon: allFavorite ? Icons.favorite : Icons.favorite_border,
-              label: allFavorite ? 'Unfavorite' : 'Favorite',
-              onPressed: () => _mark(
-                context,
-                ids,
-                MarkKind.favorite,
-                !allFavorite,
-                allFavorite ? 'Removed from favorites' : 'Added to favorites',
+    final colors = Theme.of(context).colorScheme;
+    // A sheet rising from the bottom, as Google Photos shows its selection actions:
+    // a handle, then the actions in a row that scrolls when they do not fit.
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              margin: const EdgeInsets.only(top: 10, bottom: 6),
+              width: 32,
+              height: 4,
+              decoration: BoxDecoration(
+                color: colors.onSurfaceVariant.withValues(alpha: 0.4),
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
-          if (scope is AlbumScope) ...[
-            _Action(
-              icon: Icons.remove_circle_outline,
-              label: 'Remove',
-              onPressed: () => _removeFromAlbum(context, scope.albumId, ids),
-            ),
-            if (items.length == 1)
-              _Action(
-                icon: Icons.image_outlined,
-                label: 'Cover',
-                onPressed: () => _setCover(context, scope.albumId, ids.single),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+              child: Row(
+                children: [
+                  if (scope is! HiddenScope)
+                    _Action(
+                      icon: allFavorite ? Icons.favorite : Icons.favorite_border,
+                      label: allFavorite ? 'Unfavorite' : 'Favorite',
+                      onPressed: () => _mark(
+                        context,
+                        ids,
+                        MarkKind.favorite,
+                        !allFavorite,
+                        allFavorite ? 'Removed from favorites' : 'Added to favorites',
+                      ),
+                    ),
+                  if (scope is AlbumScope) ...[
+                    _Action(
+                      icon: Icons.remove_circle_outline,
+                      label: 'Remove',
+                      onPressed: () => _removeFromAlbum(context, scope.albumId, ids),
+                    ),
+                    if (items.length == 1)
+                      _Action(
+                        icon: Icons.image_outlined,
+                        label: 'Cover',
+                        onPressed: () => _setCover(context, scope.albumId, ids.single),
+                      ),
+                  ] else if (scope is! HiddenScope)
+                    _Action(
+                      icon: Icons.library_add_outlined,
+                      label: 'Album',
+                      onPressed: () => _addToAlbum(context, ids),
+                    ),
+                  if (scope is ArchiveScope)
+                    _Action(
+                      icon: Icons.unarchive_outlined,
+                      label: 'Unarchive',
+                      onPressed: () => _mark(context, ids, MarkKind.archived, false, 'Back in the timeline'),
+                    )
+                  else if (scope is! HiddenScope)
+                    _Action(
+                      icon: Icons.archive_outlined,
+                      label: 'Archive',
+                      onPressed: () => _mark(context, ids, MarkKind.archived, true, 'Archived'),
+                    ),
+                  if (scope is HiddenScope)
+                    _Action(
+                      icon: Icons.visibility_outlined,
+                      label: 'Unhide',
+                      onPressed: () => _mark(context, ids, MarkKind.hidden, false, 'No longer hidden'),
+                    )
+                  else
+                    _Action(
+                      icon: Icons.visibility_off_outlined,
+                      label: 'Hide',
+                      onPressed: () => _mark(context, ids, MarkKind.hidden, true, 'Hidden'),
+                    ),
+                ],
               ),
-          ] else if (scope is! HiddenScope)
-            _Action(icon: Icons.library_add_outlined, label: 'Album', onPressed: () => _addToAlbum(context, ids)),
-          if (scope is ArchiveScope)
-            _Action(
-              icon: Icons.unarchive_outlined,
-              label: 'Unarchive',
-              onPressed: () => _mark(context, ids, MarkKind.archived, false, 'Back in the timeline'),
-            )
-          else if (scope is! HiddenScope)
-            _Action(
-              icon: Icons.archive_outlined,
-              label: 'Archive',
-              onPressed: () => _mark(context, ids, MarkKind.archived, true, 'Archived'),
             ),
-          if (scope is HiddenScope)
-            _Action(
-              icon: Icons.visibility_outlined,
-              label: 'Unhide',
-              onPressed: () => _mark(context, ids, MarkKind.hidden, false, 'No longer hidden'),
-            )
-          else
-            _Action(
-              icon: Icons.visibility_off_outlined,
-              label: 'Hide',
-              onPressed: () => _mark(context, ids, MarkKind.hidden, true, 'Hidden'),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -223,9 +255,24 @@ class _Action extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextButton(
-      onPressed: onPressed,
-      child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(icon), Text(label)]),
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: 84,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: theme.colorScheme.onSurface),
+              const SizedBox(height: 8),
+              Text(label, style: theme.textTheme.labelLarge, textAlign: TextAlign.center, maxLines: 2),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

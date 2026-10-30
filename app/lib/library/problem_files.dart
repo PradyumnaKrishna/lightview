@@ -5,9 +5,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../browse/thumb_hash.dart';
+import '../browse/timeline_items.dart';
 import '../common/toast.dart';
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
+import '../viewer/viewer_page.dart';
+import 'settings_page.dart';
 
 /// "N files need attention" on the Library page, shown only when there are some;
 /// opens [ProblemFilesPage].
@@ -102,7 +105,7 @@ class _ProblemFilesPageState extends State<ProblemFilesPage> {
     );
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Needing attention'),
+        title: const Text('Sync issues'),
         actions: [
           if (retryable ?? false)
             TextButton(onPressed: () => _act(widget.api.retryAllProblems), child: const Text('Retry all')),
@@ -114,8 +117,11 @@ class _ProblemFilesPageState extends State<ProblemFilesPage> {
         final problems => ListView(
           padding: const EdgeInsets.only(bottom: 32),
           children: [
-            ..._folderSection(context),
-            for (final group in _Group.values) ..._section(context, group, problems.where(group.holds).toList()),
+            // A divider only between sections, none before the first.
+            for (final (i, section) in [
+              _folderSection(context),
+              for (final group in _Group.values) _section(context, group, problems.where(group.holds).toList()),
+            ].where((section) => section.isNotEmpty).indexed) ...[if (i > 0) const Divider(height: 32), ...section],
           ],
         ),
       },
@@ -151,12 +157,8 @@ class _ProblemFilesPageState extends State<ProblemFilesPage> {
       ];
     }
     return [
-      ListTile(
-        title: Text('${group.title} (${problems.length})', style: Theme.of(context).textTheme.titleSmall),
-        subtitle: Text(group.explanation),
-      ),
+      SettingGroupTitle(title: '${group.title} · ${problems.length}', subtitle: group.explanation, divider: false),
       ...rows,
-      const Divider(),
     ];
   }
 
@@ -164,13 +166,12 @@ class _ProblemFilesPageState extends State<ProblemFilesPage> {
     if (_folders.isEmpty) return const [];
     return [
       ListTile(
+        contentPadding: const EdgeInsets.fromLTRB(20, 8, 12, 0),
         title: Text(
-          'Folders that couldn’t be listed (${_folders.length})',
-          style: Theme.of(context).textTheme.titleSmall,
+          'Folders that couldn’t be listed · ${_folders.length}',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
         ),
-        subtitle: const Text(
-          'Files deleted from them aren’t noticed, and new ones aren’t found, until they are listed.',
-        ),
+        subtitle: const Text('Changes in them are found once they are listed.'),
         trailing: TextButton(onPressed: _listAgain, child: const Text('Retry')),
       ),
       for (final folder in _folders)
@@ -185,11 +186,23 @@ class _ProblemFilesPageState extends State<ProblemFilesPage> {
             folder.path.isEmpty ? listingReason(folder.cause) : '${folder.folderName} · ${listingReason(folder.cause)}',
           ),
         ),
-      const Divider(),
     ];
   }
 
+  /// Opens the item in the viewer, as far as this phone can show it.
+  Future<void> _open(ProblemMessage problem) async {
+    final details = await widget.api.itemDetails(problem.id);
+    if (!mounted) return;
+    if (details == null) {
+      showToast(context, 'This file is no longer in the library.');
+      return;
+    }
+    await Navigator.of(context)
+        .push(viewerRoute(ViewerPage(api: widget.api, items: ListViewerItems([details.item]), initialIndex: 0)));
+  }
+
   List<_Action> _actionsFor(ProblemMessage problem) => [
+    _Action('Open', () => unawaited(_open(problem))),
     if (!problem.ignored && (problem.kind == ProblemKind.waiting || problem.kind == ProblemKind.setAside))
       _Action('Retry now', () => _act(() => widget.api.retryProblems([problem.id]))),
     if (problem.ignored)
@@ -201,15 +214,11 @@ class _ProblemFilesPageState extends State<ProblemFilesPage> {
 
 /// The page's sections, in order. A problem the user ignores is listed only under [ignored].
 enum _Group {
-  waiting('Waiting to retry', 'These failed and are tried again automatically.', retryable: true),
-  setAside(
-    'Set aside',
-    'These failed every attempt. They are tried again if you retry them or the file changes.',
-    retryable: true,
-  ),
-  unreadable('Details can’t be read', 'These show by their file date. A future app version may read them.'),
-  undecodable('Can’t be shown on this phone', 'This phone can’t decode them, so they have no preview.'),
-  ignored('Ignored', 'Not counted as needing attention, and not retried.');
+  waiting('Waiting to retry', 'Tried again automatically.', retryable: true),
+  setAside('Set aside', 'Tried again when you retry them or the file changes.', retryable: true),
+  unreadable('Details can’t be read', 'Shown by their file date.'),
+  undecodable('Can’t be shown on this phone', 'This phone can’t decode them.'),
+  ignored('Ignored', 'Not counted as a sync issue, and not retried.');
 
   const _Group(this.title, this.explanation, {this.retryable = false});
 
@@ -241,13 +250,34 @@ class _ProblemRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final where = problem.folder.isEmpty
         ? formatBytes(problem.size)
         : '${problem.folder} · ${formatBytes(problem.size)}';
+    // What is wrong stands out in colour (amber while it will be retried, red when
+    // it is stuck); where the file is stays small and quiet beneath it.
+    final retrying = problem.kind == ProblemKind.waiting;
     return ListTile(
       leading: SizedBox.square(dimension: 56, child: _Thumbnail(problem: problem)),
       title: Text(problem.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text('$where\n${problemReason(problem, DateTime.now())}'),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            problemHeadline(problem, DateTime.now()),
+            style: theme.textTheme.bodyMedium?.copyWith(color: retrying ? Colors.amber.shade700 : colors.error),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          Text(
+            where,
+            style: theme.textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
       isThreeLine: true,
       onTap: () => _showDetails(context),
       trailing: PopupMenuButton<_Action>(
@@ -297,6 +327,25 @@ class _ProblemRow extends StatelessWidget {
       );
     },
   );
+}
+
+/// What went wrong and what happens next, in a few words for a row: "Couldn't read
+/// from the cloud · retrying in 2 h", "Set aside after 6 tries", "Can't be shown on
+/// this phone". The full sentence is [problemReason].
+String problemHeadline(ProblemMessage p, DateTime now) {
+  final cause = switch (p.cause) {
+    ProblemCause.notFound => 'No longer in the cloud',
+    ProblemCause.changed => 'Changed while it was read',
+    ProblemCause.readFailed => 'Couldn’t read from the cloud',
+    ProblemCause.interrupted => 'The app stopped while working on it',
+    ProblemCause.other || null => 'The cloud returned an error',
+  };
+  return switch (p.kind) {
+    ProblemKind.waiting => '$cause · retrying ${_inTime(p.nextAttemptAtMillis, now)}',
+    ProblemKind.setAside => '$cause · set aside after ${p.attempts} tries',
+    ProblemKind.unreadable => 'Details can’t be read · shown by its file date',
+    ProblemKind.undecodable => p.isVideo ? 'This video can’t be played here' : 'Can’t be shown on this phone',
+  };
 }
 
 /// One line saying what went wrong and what happens next, e.g. "Making the preview

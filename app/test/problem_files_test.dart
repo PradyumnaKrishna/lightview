@@ -55,8 +55,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Set aside (2)'), findsOneWidget);
-    expect(find.text('Can’t be shown on this phone (1)'), findsOneWidget);
+    expect(find.text('Set aside · 2'), findsOneWidget);
+    expect(find.text('Can’t be shown on this phone · 1'), findsOneWidget);
     expect(find.text('private.jpg'), findsNothing);
     expect(find.text('1 hidden item'), findsOneWidget);
 

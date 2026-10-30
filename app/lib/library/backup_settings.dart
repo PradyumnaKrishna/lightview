@@ -7,8 +7,8 @@ import '../engine/engine_api.g.dart';
 import '../formatting.dart';
 import 'settings_page.dart';
 
-/// Settings › Backup: exporting the user's choices, a full backup of the library on
-/// this phone, and restoring either. Everything is written to Downloads/Light View on
+/// Settings › Backup: backing up the library (with or without its previews) or only
+/// the user's choices, and restoring either. Everything is written to Downloads/Light View on
 /// the phone, never to the cloud. Both exports and a full restore ask for the screen
 /// lock first, as the files list hidden items.
 class BackupSettings extends StatelessWidget {
@@ -19,47 +19,46 @@ class BackupSettings extends StatelessWidget {
   /// Whether the user may go on: the credential passed, or the phone has no screen lock to ask for.
   Future<bool> _unlocked(String title) async => await api.authenticate(title) != AuthOutcome.failed;
 
-  Future<void> _exportChoices(BuildContext context) async {
+  /// Backs up what the user picks from a sheet: the library, the library with its
+  /// previews, or only their choices, each with its size.
+  Future<void> _backUp(BuildContext context) async {
+    final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    if (!await _unlocked('Export your choices')) return;
-    final result = await api.exportChoices();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          result.outcome == ExportOutcome.saved
-              ? 'Saved ${result.marks} marks and ${result.albums} albums to ${result.path}'
-              : 'Could not export: ${result.reason}',
+    void say(String text) => messenger.showSnackBar(SnackBar(content: Text(text)));
+    if (!await _unlocked('Back up')) return;
+    final storage = await api.storage();
+    if (!navigator.mounted) return;
+    final library = storage.thumbnailBytes + storage.detailBytes + storage.catalogBytes + storage.otherBytes;
+    final kind = await showModalBottomSheet<_Backup>(
+      context: navigator.context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (kind, title, size) in [
+              (_Backup.library, 'Library', formatBytes(library)),
+              (_Backup.withPreviews, 'Library and previews', formatBytes(library + storage.previewBytes)),
+              (_Backup.choices, 'Choices only', 'Favorites, archive, hidden, albums'),
+            ])
+              ListTile(title: Text(title), subtitle: Text(size), onTap: () => Navigator.pop(context, kind)),
+          ],
         ),
       ),
     );
-  }
-
-  Future<void> _exportFullBackup(BuildContext context) async {
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    if (!await _unlocked('Export a full backup')) return;
-    final storage = await api.storage();
-    if (!navigator.mounted) return;
-    final includePreviews = await showDialog<bool>(
-      context: navigator.context,
-      builder: (_) => _BackupOptionsDialog(previewBytes: storage.previewBytes),
-    );
-    if (includePreviews == null || !navigator.mounted) return;
+    if (kind == null || !navigator.mounted) return;
+    if (kind == _Backup.choices) {
+      final result = await api.exportChoices();
+      say(result.outcome == ExportOutcome.saved ? 'Saved to ${result.path}' : 'Could not back up: ${result.reason}');
+      return;
+    }
     final result = await showDialog<BackupMessage>(
       context: navigator.context,
       barrierDismissible: false,
-      builder: (_) => _BackupProgressDialog(api: api, includePreviews: includePreviews),
+      builder: (_) => _BackupProgressDialog(api: api, includePreviews: kind == _Backup.withPreviews),
     );
     if (result == null) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          result.outcome == ExportOutcome.saved
-              ? 'Backup saved to ${result.path}. Copy it off the phone to keep it safe.'
-              : 'Could not make the backup: ${result.reason}',
-        ),
-      ),
-    );
+    say(result.outcome == ExportOutcome.saved ? 'Saved to ${result.path}' : 'Could not back up: ${result.reason}');
   }
 
   Future<void> _restore(BuildContext context) async {
@@ -131,65 +130,16 @@ class BackupSettings extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        const SettingGroupTitle(
-          title: 'Backup',
-          subtitle:
-              'Your library lives only on this phone. A backup is saved to Downloads/Light View; '
-              'copy it somewhere private, as it lists your hidden items.',
-        ),
+        const SettingNote('Backups go to Downloads/Light View. Keep them private: they list your hidden items.'),
+        ListTile(title: const Text('Back up'), onTap: () => _backUp(context)),
         ListTile(
-          title: const Text('Export your choices'),
-          subtitle: const Text('Favorites, archive, hidden and albums, in a small file'),
-          onTap: () => _exportChoices(context),
-        ),
-        ListTile(
-          title: const Text('Export full backup'),
-          subtitle: const Text(
-            'Your choices, the catalog, photo details and thumbnails, so nothing has to be indexed or '
-            'downloaded again',
-          ),
-          onTap: () => _exportFullBackup(context),
-        ),
-        ListTile(
-          title: const Text('Restore from a backup'),
-          subtitle: const Text('A choices export is added to what is here; a full backup replaces the library'),
+          title: const Text('Restore'),
+          subtitle: const Text('From a backup file'),
           onTap: () => _restore(context),
         ),
       ],
     );
   }
-}
-
-/// Asks whether the backup includes previews, saying what they add; pops the answer.
-class _BackupOptionsDialog extends StatefulWidget {
-  const _BackupOptionsDialog({required this.previewBytes});
-
-  final int previewBytes;
-
-  @override
-  State<_BackupOptionsDialog> createState() => _BackupOptionsDialogState();
-}
-
-class _BackupOptionsDialogState extends State<_BackupOptionsDialog> {
-  var _includePreviews = false;
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Export full backup'),
-    content: SwitchListTile(
-      contentPadding: EdgeInsets.zero,
-      title: const Text('Include previews'),
-      subtitle: Text(
-        'Adds ${formatBytes(widget.previewBytes)}. Without them, previews are downloaded again after a restore.',
-      ),
-      value: _includePreviews,
-      onChanged: (on) => setState(() => _includePreviews = on),
-    ),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-      FilledButton(onPressed: () => Navigator.pop(context, _includePreviews), child: const Text('Export')),
-    ],
-  );
 }
 
 /// Writes the backup, showing how much is copied; pops the result when done.
@@ -260,12 +210,9 @@ class _RestoreConfirmDialog extends StatelessWidget {
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Restore this backup?'),
     content: Text(
-      'Made ${formatMoment(context, summary.createdAtMillis)}: ${summary.thumbnails} thumbnails, '
-      '${summary.includesPreviews ? '${summary.previews} previews' : 'no previews (they are downloaded again)'}, '
-      'about ${formatBytes(summary.bytes)} on this phone.\n\n'
-      'This replaces the library on this phone: your choices, the catalog, photo details and previews. '
-      'Light View restarts to finish. Afterwards, folders may need to be picked again, and the rclone '
-      'config imported again: a backup never holds them.',
+      '${formatMoment(context, summary.createdAtMillis)} · ${formatBytes(summary.bytes)} · '
+      '${summary.includesPreviews ? 'with previews' : 'without previews'}\n\n'
+      'It replaces the library on this phone, and the app restarts. Your rclone config isn’t in backups.',
     ),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
@@ -307,3 +254,6 @@ class _WhileDialogState<T> extends State<_WhileDialog<T>> {
     ),
   );
 }
+
+/// What a backup holds, as offered in the Back up sheet.
+enum _Backup { library, withPreviews, choices }

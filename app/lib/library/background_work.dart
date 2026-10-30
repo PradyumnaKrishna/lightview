@@ -4,6 +4,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
+import 'activity_page.dart';
 import 'settings_page.dart';
 
 /// Says when something holds background work back (battery optimisation, a rare
@@ -144,6 +145,16 @@ class _ReliabilityPageState extends State<ReliabilityPage> {
     }
   }
 
+  /// Opens a page titled [title] listing [rows].
+  void _page(String title, List<Widget> rows) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: ListView(padding: const EdgeInsets.only(bottom: 32), children: rows),
+      ),
+    ),
+  );
+
   Future<void> _shareDiagnostics() async {
     final report = await widget.api.diagnosticsReport();
     await SharePlus.instance.share(ShareParams(text: report, subject: 'Light View diagnostics'));
@@ -192,24 +203,39 @@ class _ReliabilityPageState extends State<ReliabilityPage> {
   Widget build(BuildContext context) {
     final reliability = _reliability;
     final colors = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
     if (reliability == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Background')),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
-    // Three checks say whether the library keeps up; the rest are what may hold it back.
+    // Three checks say whether the library keeps up; the rest are what may hold it
+    // back. The page shows what to act on; everything else is one tap away.
     const freshness = {HealthKind.listing, HealthKind.details, HealthKind.lastRun};
-    final behind = reliability.checks.where((c) => freshness.contains(c.kind) && c.ok == false).toList();
-    final others = reliability.checks.where((c) => !freshness.contains(c.kind)).toList();
-    final needsLook = others.where((c) => c.ok != true).toList();
-    final fine = others.where((c) => c.ok == true).toList();
+    final attention = [
+      ...reliability.checks.where((c) => freshness.contains(c.kind) && c.ok == false),
+      ...reliability.checks.where((c) => !freshness.contains(c.kind) && c.ok != true),
+    ];
+    final latest = reliability.runs.firstOrNull;
     return Scaffold(
-      appBar: AppBar(title: const Text('Background')),
+      appBar: AppBar(
+        title: const Text('Background'),
+        actions: [
+          IconButton(tooltip: 'Share diagnostics', icon: const Icon(Icons.ios_share), onPressed: _shareDiagnostics),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
+          _StatusHeader(
+            ok: attention.isEmpty,
+            title: attention.isEmpty
+                ? 'Background work is running well'
+                : attention.length == 1
+                ? '1 thing holds background work back'
+                : '${attention.length} things hold background work back',
+            line: latest == null ? 'No background run yet' : _lastRunLine(context, latest),
+          ),
           if (widget.statusStream case final statusStream?)
             StreamBuilder<StatusMessage>(
               stream: statusStream,
@@ -218,36 +244,38 @@ class _ReliabilityPageState extends State<ReliabilityPage> {
                 final status => BackgroundSettings(api: widget.api, status: status),
               },
             ),
-          const SettingGroupTitle(title: 'How it is going'),
-          if (behind.isEmpty)
+          if (attention.isNotEmpty) ...[
+            const SettingGroupTitle(title: 'Needs attention'),
+            for (final check in attention) _checkRow(check, colors),
+          ],
+          const Divider(height: 32),
+          if (widget.statusStream case final statusStream?)
             ListTile(
-              leading: Icon(Icons.check_circle_outline, color: colors.primary),
-              title: const Text('The library is keeping up'),
-              subtitle: const Text('Listed within 2 days, details read within a day, background work running'),
-            )
-          else
-            for (final check in behind) _checkRow(check, colors),
-          ListTile(title: Text('What may hold work back', style: textTheme.titleSmall)),
-          if (needsLook.isEmpty)
-            const ListTile(title: Text('Nothing: Android lets Light View work in the background.'))
-          else
-            for (final check in needsLook) _checkRow(check, colors),
-          if (fine.isNotEmpty)
-            ExpansionTile(
-              leading: Icon(Icons.check_circle_outline, color: colors.primary),
-              title: Text(fine.length == 1 ? '1 other check is fine' : '${fine.length} other checks are fine'),
-              children: [for (final check in fine) _checkRow(check, colors)],
+              title: const Text('Activity'),
+              subtitle: const Text('What is being listed, read and downloaded now'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ActivityPage(api: widget.api, statusStream: statusStream),
+                ),
+              ),
             ),
-          ExpansionTile(
-            title: const Text('Recent runs'),
-            subtitle: Text(reliability.runs.isEmpty ? 'None yet' : _lastRunLine(context, reliability.runs.first)),
-            children: [for (final group in _grouped(reliability.runs)) _RunRow(run: group.$1, repeats: group.$2)],
+          ListTile(
+            title: const Text('Checks'),
+            subtitle: Text(
+              '${reliability.checks.where((c) => c.ok == true).length} of ${reliability.checks.length} fine',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _page('Checks', [for (final check in reliability.checks) _checkRow(check, colors)]),
           ),
           ListTile(
-            leading: const Icon(Icons.ios_share),
-            title: const Text('Share diagnostics'),
-            subtitle: const Text('A text report with counts, sizes, checks and recent runs; no file or folder names'),
-            onTap: _shareDiagnostics,
+            title: const Text('Recent runs'),
+            subtitle: Text(latest == null ? 'None yet' : _lastRunLine(context, latest)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _page('Recent runs', [
+              if (reliability.runs.isEmpty) const ListTile(title: Text('None yet')),
+              for (final group in _grouped(reliability.runs)) _RunRow(run: group.$1, repeats: group.$2),
+            ]),
           ),
         ],
       ),
@@ -396,4 +424,37 @@ class BackgroundSettings extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// The page's answer at a glance, as the Sync page opens: an icon and a sentence, and
+/// when background work last ran.
+class _StatusHeader extends StatelessWidget {
+  const _StatusHeader({required this.ok, required this.title, required this.line});
+
+  final bool ok;
+  final String title;
+  final String line;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            ok ? Icons.check_circle_outline_rounded : Icons.warning_amber_rounded,
+            size: 36,
+            color: ok ? colors.primary : colors.error,
+          ),
+          const SizedBox(height: 12),
+          Text(title, style: theme.textTheme.titleLarge),
+          const SizedBox(height: 6),
+          Text(line, style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant)),
+        ],
+      ),
+    );
+  }
 }

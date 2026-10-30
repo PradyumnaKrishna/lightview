@@ -575,6 +575,11 @@ class LightViewEngine internal constructor(
         settingsStore.update { it.copy(workInForeground = on) }
     }
 
+    /** Groups the timeline under day and month headings, or shows one unbroken grid. */
+    suspend fun setGroupByDate(on: Boolean) {
+        settingsStore.update { it.copy(groupByDate = on) }
+    }
+
     /** Queues another pass to continue metadata work left by the current one, unless paused. */
     suspend fun continueIndexing() {
         val settings = settingsStore.current()

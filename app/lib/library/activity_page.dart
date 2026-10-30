@@ -133,7 +133,8 @@ class _LeftToDo extends StatelessWidget {
             ),
           ),
         ),
-        const SettingGroupTitle(title: 'Left to do'),
+        // The status card above already sets it apart.
+        const SettingGroupTitle(title: 'Left to do', divider: false),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:light_view/browse/item_tile.dart';
+import 'package:light_view/common/nav_pill.dart';
 import 'package:light_view/engine/engine_api.g.dart';
 
 import 'common.dart';
@@ -22,7 +23,7 @@ void main() {
     final items = {for (final i in await api.folderItems(entry.folderId, entry.path)) i.name: i.id};
 
     // The favorite through the app: Library → Folders → folder → viewer → heart.
-    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Library')));
+    await tester.tap(find.descendant(of: find.byType(NavPill), matching: find.text('Library')));
     await until(tester, () => find.text('Folders').evaluate().isNotEmpty);
     await tester.tap(find.text('Folders'));
     await until(tester, () => find.text(folder).evaluate().isNotEmpty);

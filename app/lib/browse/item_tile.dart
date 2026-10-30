@@ -21,6 +21,7 @@ class ItemTile extends StatelessWidget {
     required this.item,
     required this.onOpen,
     this.selected = false,
+    this.selecting = false,
     this.extent = tileExtent,
   });
 
@@ -30,6 +31,10 @@ class ItemTile extends StatelessWidget {
   /// Opens the item in the viewer, or toggles it while the page is selecting.
   final VoidCallback onOpen;
   final bool selected;
+
+  /// The page is selecting: every tile shows a circle to tick, and a selected one
+  /// draws in to a smaller rounded square.
+  final bool selecting;
 
   /// The tile's side, which sets the size its thumbnail decodes at.
   final double extent;
@@ -65,53 +70,97 @@ class ItemTile extends StatelessWidget {
             behavior: HitTestBehavior.opaque,
             onTap: onOpen,
             child: ColoredBox(
-              color: tint,
+              color: selected ? colors.surfaceContainerHighest : tint,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (thumbnail == null)
-                    placeholder ??
-                        Icon(item.isVideo ? Icons.movie_outlined : Icons.image_outlined, color: colors.onSurfaceVariant)
-                  else
-                    Image(
-                      image: thumbnail,
-                      key: ValueKey(item.thumbnailPath),
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
-                      // The ThumbHash shows only until the thumbnail's first frame.
-                      frameBuilder: (context, child, frame, sync) =>
-                          sync || frame != null ? child : placeholder ?? const SizedBox.shrink(),
-                      errorBuilder: (context, error, stack) => placeholder ?? const SizedBox.shrink(),
-                    ),
-                  Positioned(
-                    right: 4,
-                    top: 4,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (item.isMotionPhoto) const _Badge(icon: Icons.motion_photos_on_outlined),
-                        if (item.isLivePhoto && !item.isVideo) const _Badge(icon: Icons.motion_photos_auto_outlined),
-                      ],
+                  AnimatedPadding(
+                    duration: const Duration(milliseconds: 150),
+                    curve: Curves.easeOut,
+                    padding: EdgeInsets.all(selected ? extent * 0.08 : 0),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(selected ? 14 : 0),
+                      child: ColoredBox(
+                        color: tint,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (thumbnail == null)
+                              placeholder ??
+                                  Icon(
+                                    item.isVideo ? Icons.movie_outlined : Icons.image_outlined,
+                                    color: colors.onSurfaceVariant,
+                                  )
+                            else
+                              Image(
+                                image: thumbnail,
+                                key: ValueKey(item.thumbnailPath),
+                                fit: BoxFit.cover,
+                                gaplessPlayback: true,
+                                // The ThumbHash shows only until the thumbnail's first frame.
+                                frameBuilder: (context, child, frame, sync) =>
+                                    sync || frame != null ? child : placeholder ?? const SizedBox.shrink(),
+                                errorBuilder: (context, error, stack) => placeholder ?? const SizedBox.shrink(),
+                              ),
+                            Positioned(
+                              right: 4,
+                              top: 4,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (item.isMotionPhoto) const _Badge(icon: Icons.motion_photos_on_outlined),
+                                  if (item.isLivePhoto && !item.isVideo)
+                                    const _Badge(icon: Icons.motion_photos_auto_outlined),
+                                ],
+                              ),
+                            ),
+                            if (item.isVideo && duration != null)
+                              Positioned(
+                                right: 4,
+                                bottom: 4,
+                                child: _Badge(text: formatDuration(Duration(milliseconds: duration))),
+                              ),
+                            if (item.isFavorite)
+                              const Positioned(
+                                left: 4,
+                                bottom: 4,
+                                child: Icon(Icons.favorite, size: 16, color: Colors.white),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                  if (item.isVideo && duration != null)
-                    Positioned(
-                      right: 4,
-                      bottom: 4,
-                      child: _Badge(text: formatDuration(Duration(milliseconds: duration))),
-                    ),
-                  if (item.isFavorite)
-                    const Positioned(left: 4, bottom: 4, child: Icon(Icons.favorite, size: 16, color: Colors.white)),
-                  if (selected) ...[
-                    ColoredBox(color: colors.primary.withValues(alpha: 0.35)),
-                    Positioned(left: 4, top: 4, child: Icon(Icons.check_circle, color: colors.onPrimary)),
-                  ],
+                  if (selecting) Positioned(left: 6, top: 6, child: _Tick(selected: selected)),
                 ],
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The circle a selecting page shows on every tile: empty, or filled with a check.
+class _Tick extends StatelessWidget {
+  const _Tick({required this.selected});
+
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: selected ? colors.primary : Colors.black12,
+        border: Border.all(color: selected ? colors.surface : Colors.white, width: 1.5),
+        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 3)],
+      ),
+      child: selected ? Icon(Icons.check_rounded, size: 15, color: colors.onPrimary) : null,
     );
   }
 }

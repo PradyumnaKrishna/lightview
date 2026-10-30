@@ -14,10 +14,13 @@ import 'search_filters.dart';
 /// location, camera, date and media type chips. Results show under the chips; before
 /// a search, quick links lead to recent photos, videos and favorites.
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, required this.api, required this.statusStream});
+  const SearchPage({super.key, required this.api, required this.statusStream, this.onBack});
 
   final EngineHostApi api;
   final Stream<StatusMessage> statusStream;
+
+  /// Returns to Photos: Search is the one screen without the navigation pill.
+  final VoidCallback? onBack;
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -250,7 +253,10 @@ class _SearchPageState extends State<SearchPage> {
       );
     }
     return Scaffold(
-      appBar: AppBar(title: _searchField),
+      appBar: AppBar(
+        leading: widget.onBack == null ? null : BackButton(onPressed: widget.onBack),
+        title: _searchField,
+      ),
       body: ListView(
         children: [
           Padding(padding: const EdgeInsets.only(top: 12, bottom: 4), child: _chips),

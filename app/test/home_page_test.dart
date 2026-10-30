@@ -46,6 +46,7 @@ StatusMessage get _withAFolder => StatusMessage(
   previewScope: PreviewScopeChoice.all,
   pausedUntilMillis: null,
   workInForeground: true,
+  groupByDate: true,
   originalCacheBytes: 1000000000,
   downloadedTodayBytes: 0,
   mastersWhileChargingOnly: true,

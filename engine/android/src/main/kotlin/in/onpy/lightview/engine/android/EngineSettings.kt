@@ -39,6 +39,8 @@ import java.time.ZoneOffset
  *   the one being viewed.
  * @property appLock the app asks for the device credential when it opens and after
  *   it has been in the background for a while. Off by default.
+ * @property groupByDate the timeline groups photos under day and month headings (by
+ *   day while tiles are large, by month as they shrink); off, one unbroken grid.
  */
 data class EngineSettings(
     val dailyBudgetBytes: Long = 10_000_000_000,
@@ -50,6 +52,7 @@ data class EngineSettings(
     val workInForeground: Boolean = true,
     val originalCacheBytes: Long = 1_000_000_000,
     val appLock: Boolean = false,
+    val groupByDate: Boolean = true,
 ) {
     init {
         require(dailyBudgetBytes > 0) { "Daily budget must be positive" }
@@ -113,6 +116,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             prefs[WORK_IN_FOREGROUND] = updated.workInForeground
             prefs[ORIGINAL_CACHE] = updated.originalCacheBytes
             prefs[APP_LOCK] = updated.appLock
+            prefs[GROUP_BY_DATE] = updated.groupByDate
         }
         return updated
     }
@@ -137,6 +141,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             workInForeground = prefs[WORK_IN_FOREGROUND] ?: defaults.workInForeground,
             originalCacheBytes = prefs[ORIGINAL_CACHE] ?: defaults.originalCacheBytes,
             appLock = prefs[APP_LOCK] ?: defaults.appLock,
+            groupByDate = prefs[GROUP_BY_DATE] ?: defaults.groupByDate,
         )
     }
 
@@ -152,5 +157,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         val DOWNLOADS_PAUSED = booleanPreferencesKey("downloads_paused")
         val PREVIEWS_PAUSED = booleanPreferencesKey("previews_paused")
         val APP_LOCK = booleanPreferencesKey("app_lock")
+        val GROUP_BY_DATE = booleanPreferencesKey("group_by_date")
     }
 }

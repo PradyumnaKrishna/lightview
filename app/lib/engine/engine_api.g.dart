@@ -848,6 +848,7 @@ class StatusMessage {
     required this.previewScope,
     this.pausedUntilMillis,
     required this.workInForeground,
+    required this.groupByDate,
     required this.originalCacheBytes,
     required this.downloadedTodayBytes,
     required this.mastersWhileChargingOnly,
@@ -879,6 +880,9 @@ class StatusMessage {
   /// Background passes may run as a foreground service, with a notification, when the
   /// app is exempt from battery optimisation.
   bool workInForeground;
+
+  /// The timeline groups photos under day and month headings; off, one unbroken grid.
+  bool groupByDate;
 
   /// Space for originals viewed; 0 keeps only the one being viewed.
   int originalCacheBytes;
@@ -922,6 +926,7 @@ class StatusMessage {
       previewScope,
       pausedUntilMillis,
       workInForeground,
+      groupByDate,
       originalCacheBytes,
       downloadedTodayBytes,
       mastersWhileChargingOnly,
@@ -951,17 +956,18 @@ class StatusMessage {
       previewScope: result[5]! as PreviewScopeChoice,
       pausedUntilMillis: result[6] as int?,
       workInForeground: result[7]! as bool,
-      originalCacheBytes: result[8]! as int,
-      downloadedTodayBytes: result[9]! as int,
-      mastersWhileChargingOnly: result[10]! as bool,
-      downloadsPaused: result[11]! as bool,
-      downloadingPreviews: result[12]! as bool,
-      keptMasterBytes: result[13]! as int,
-      appLock: result[14]! as bool,
-      choicesGeneration: result[15]! as int,
-      problemFiles: result[16]! as int,
-      unlistedFolders: result[17]! as int,
-      storagePaused: result[18]! as bool,
+      groupByDate: result[8]! as bool,
+      originalCacheBytes: result[9]! as int,
+      downloadedTodayBytes: result[10]! as int,
+      mastersWhileChargingOnly: result[11]! as bool,
+      downloadsPaused: result[12]! as bool,
+      downloadingPreviews: result[13]! as bool,
+      keptMasterBytes: result[14]! as int,
+      appLock: result[15]! as bool,
+      choicesGeneration: result[16]! as int,
+      problemFiles: result[17]! as int,
+      unlistedFolders: result[18]! as int,
+      storagePaused: result[19]! as bool,
     );
   }
 
@@ -982,6 +988,7 @@ class StatusMessage {
         _deepEquals(previewScope, other.previewScope) &&
         _deepEquals(pausedUntilMillis, other.pausedUntilMillis) &&
         _deepEquals(workInForeground, other.workInForeground) &&
+        _deepEquals(groupByDate, other.groupByDate) &&
         _deepEquals(originalCacheBytes, other.originalCacheBytes) &&
         _deepEquals(downloadedTodayBytes, other.downloadedTodayBytes) &&
         _deepEquals(mastersWhileChargingOnly, other.mastersWhileChargingOnly) &&
@@ -1001,7 +1008,7 @@ class StatusMessage {
 
   @override
   String toString() {
-    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, mobileData: $mobileData, previewScope: $previewScope, pausedUntilMillis: $pausedUntilMillis, workInForeground: $workInForeground, originalCacheBytes: $originalCacheBytes, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, downloadsPaused: $downloadsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes, appLock: $appLock, choicesGeneration: $choicesGeneration, problemFiles: $problemFiles, unlistedFolders: $unlistedFolders, storagePaused: $storagePaused)';
+    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, mobileData: $mobileData, previewScope: $previewScope, pausedUntilMillis: $pausedUntilMillis, workInForeground: $workInForeground, groupByDate: $groupByDate, originalCacheBytes: $originalCacheBytes, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, downloadsPaused: $downloadsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes, appLock: $appLock, choicesGeneration: $choicesGeneration, problemFiles: $problemFiles, unlistedFolders: $unlistedFolders, storagePaused: $storagePaused)';
   }
 }
 
@@ -3384,6 +3391,21 @@ class EngineHostApi {
   Future<void> setWorkInForeground(bool on) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.lightview.EngineHostApi.setWorkInForeground$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[on]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// Groups the timeline under day and month headings, or shows one unbroken grid.
+  Future<void> setGroupByDate(bool on) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.setGroupByDate$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,

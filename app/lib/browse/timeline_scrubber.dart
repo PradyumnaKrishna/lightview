@@ -27,6 +27,11 @@ class TimelineScrubber extends StatefulWidget {
     required this.extent,
     required this.onScrubbing,
     required this.dateAt,
+    this.topInset = 0,
+    this.bottomInset = 0,
+    this.leading,
+    this.trailing,
+    this.pinned = false,
     required this.child,
   });
 
@@ -45,6 +50,20 @@ class TimelineScrubber extends StatefulWidget {
 
   /// The day shown at scroll offset, for the pill at the top; null where there is none.
   final DateTime? Function(double offset) dateAt;
+
+  /// Space at the top (the status bar) and bottom (the floating navigation) that the
+  /// top row and the thumb's track keep clear of.
+  final double topInset;
+  final double bottomInset;
+
+  /// Beside the date pill in the top row, at the start and the end: the count of
+  /// selected items, and a menu.
+  final Widget? leading;
+  final Widget? trailing;
+
+  /// Keeps the top row shown, as while selecting; otherwise it shows while the
+  /// timeline scrolls and fades out a little after.
+  final bool pinned;
   final Widget child;
 
   @override
@@ -53,7 +72,12 @@ class TimelineScrubber extends StatefulWidget {
 
 const _thumbHeight = 48.0;
 const _fadeIn = Duration(milliseconds: 300);
-const _fadeOut = Duration(milliseconds: 800);
+
+/// Long enough after scrolling stops to reach the menu beside the date.
+const _fadeOut = Duration(milliseconds: 2500);
+
+/// Height of the top row (date pill, menu), which the thumb's track starts below.
+const _topRow = 64.0;
 
 class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerProviderStateMixin {
   late final _thumb = AnimationController(vsync: this, duration: _fadeIn);
@@ -81,6 +105,9 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
     _thumbTop.dispose();
     super.dispose();
   }
+
+  /// Where the thumb's track starts: below the status bar and the top row.
+  double get _trackTop => widget.topInset + _topRow;
 
   ScrollPosition? get _position => widget.controller.hasClients ? widget.controller.position : null;
 
@@ -146,7 +173,7 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
     final box = context.findRenderObject()! as RenderBox;
     setState(() {
       _dragging = true;
-      _grab = (box.globalToLocal(details.globalPosition).dy - _thumbTop.value).clamp(0.0, _thumbHeight);
+      _grab = (box.globalToLocal(details.globalPosition).dy - _trackTop - _thumbTop.value).clamp(0.0, _thumbHeight);
       _lastMonth = _monthAt(_position?.pixels ?? 0);
     });
     _fadeOutTimer?.cancel();
@@ -159,7 +186,7 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
     if (_thumb.status != AnimationStatus.forward) unawaited(_thumb.forward());
 
     final box = context.findRenderObject()! as RenderBox;
-    final top = (box.globalToLocal(details.globalPosition).dy - _grab).clamp(0.0, _trackHeight);
+    final top = (box.globalToLocal(details.globalPosition).dy - _trackTop - _grab).clamp(0.0, _trackHeight);
     final offset = top / _trackHeight * position.maxScrollExtent;
     _thumbTop.value = top;
     position.jumpTo(offset);
@@ -180,29 +207,41 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        _trackHeight = constraints.maxHeight - _thumbHeight;
+        _trackHeight = constraints.maxHeight - _trackTop - widget.bottomInset - _thumbHeight;
         return NotificationListener<ScrollNotification>(
           onNotification: _onScroll,
           child: Stack(
             children: [
               RepaintBoundary(child: widget.child),
               PositionedDirectional(
-                top: 8,
-                start: 0,
-                end: 0,
+                top: widget.topInset + 16,
+                start: 8,
+                end: 8,
                 child: RepaintBoundary(
-                  child: ValueListenableBuilder(
-                    valueListenable: _thumbTop,
-                    builder: (context, _, _) => _scrollable
-                        ? _DatePill(thumb: _thumbAnimation, label: _dateOnScreen(context))
-                        : const SizedBox.shrink(),
+                  child: Row(
+                    children: [
+                      ?widget.leading,
+                      Expanded(
+                        child: ValueListenableBuilder(
+                          valueListenable: _thumbTop,
+                          builder: (context, _, _) => _scrollable
+                              ? _DatePill(
+                                  thumb: widget.pinned ? kAlwaysCompleteAnimation : _thumbAnimation,
+                                  label: _dateOnScreen(context),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ),
+                      if (widget.trailing case final trailing?)
+                        widget.pinned ? trailing : _Fading(thumb: _thumbAnimation, child: trailing),
+                    ],
                   ),
                 ),
               ),
               ValueListenableBuilder(
                 valueListenable: _thumbTop,
                 builder: (context, top, child) => PositionedDirectional(
-                  top: top,
+                  top: _trackTop + top,
                   end: 0,
                   child: !_scrollable
                       ? const SizedBox.shrink()
@@ -229,6 +268,25 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
   }
 }
 
+/// [child] shown with the date pill: faded in while the timeline scrolls, and not
+/// tappable while hidden.
+class _Fading extends StatelessWidget {
+  const _Fading({required this.thumb, required this.child});
+
+  final Animation<double> thumb;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: thumb,
+    builder: (context, child) => IgnorePointer(
+      ignoring: thumb.value == 0,
+      child: FadeTransition(opacity: thumb, child: child),
+    ),
+    child: child,
+  );
+}
+
 /// The month on screen, centred at the top while the timeline scrolls or is scrubbed.
 class _DatePill extends StatelessWidget {
   const _DatePill({required this.thumb, required this.label});
@@ -251,10 +309,10 @@ class _DatePill extends StatelessWidget {
             child: Material(
               elevation: 2,
               color: theme.colorScheme.surfaceContainerHigh,
-              borderRadius: const BorderRadius.all(Radius.circular(16)),
+              borderRadius: const BorderRadius.all(Radius.circular(20)),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                child: Text(label, style: theme.textTheme.labelLarge),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Text(label, style: theme.textTheme.titleMedium),
               ),
             ),
           ),

@@ -181,6 +181,8 @@ class MainActivity : FlutterFragmentActivity() {
 
         override suspend fun setWorkInForeground(on: Boolean) = engine().setWorkInForeground(on)
 
+        override suspend fun setGroupByDate(on: Boolean) = engine().setGroupByDate(on)
+
         override suspend fun activity() = engine().activity.snapshot().toMessage()
 
         override suspend fun reliability(): ReliabilityMessage {

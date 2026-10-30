@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 
+import '../albums/albums_page.dart';
 import '../browse/folders_page.dart';
 import '../browse/item_grid_page.dart';
 import '../browse/selection.dart';
+import '../common/nav_pill.dart';
 import '../common/tile_grid.dart';
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
@@ -57,68 +59,55 @@ class LibraryPage extends StatelessWidget {
       builder: (context, snapshot) {
         final status = snapshot.data;
         final hasFolders = status?.folders.isNotEmpty ?? false;
+        final bottom = NavPill.space + MediaQuery.paddingOf(context).bottom;
         return Scaffold(
-          appBar: AppBar(
-            title: const Text('Library'),
-            actions: [
-              if (status != null && hasFolders)
-                _ActivityButton(
-                  status: status,
-                  onPressed: () => _push(context, ActivityPage(api: api, statusStream: statusStream)),
-                ),
-            ],
-          ),
-          body: switch (status) {
-            null when snapshot.hasError => Center(child: Text('Engine unavailable: ${snapshot.error}')),
-            null => const Center(child: CircularProgressIndicator()),
-            _ when !hasFolders => ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                _EmptyLibrary(onChoose: () => _addFolder(context)),
-                // Importing choices before the first folder is indexed is fine: they attach later.
-                ListTile(
-                  leading: const Icon(Icons.settings_outlined),
-                  title: const Text('Settings'),
-                  onTap: () => _push(context, SettingsPage(api: api, statusStream: statusStream)),
-                ),
-              ],
-            ),
-            final status => ListView(
-              padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
-              children: [
-                // Only what needs the user now, as Immich shows warnings: paused, held back.
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (status.downloadsPaused)
-                        _PausedCard(until: status.pausedUntilMillis, onResume: () => api.setDownloadsPaused(false)),
-                      if (status.storagePaused) const _StorageLowCard(),
-                      BackgroundWorkCard(api: api),
-                    ],
+          body: SafeArea(
+            bottom: false,
+            child: switch (status) {
+              null when snapshot.hasError => Center(child: Text('Engine unavailable: ${snapshot.error}')),
+              null => const Center(child: CircularProgressIndicator()),
+              _ when !hasFolders => ListView(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, bottom),
+                children: [
+                  _EmptyLibrary(onChoose: () => _addFolder(context)),
+                  // Importing choices before the first folder is indexed is fine: they attach later.
+                  ListTile(
+                    leading: const Icon(Icons.settings_outlined),
+                    title: const Text('Settings'),
+                    onTap: () => _push(context, SettingsPage(api: api, statusStream: statusStream)),
                   ),
-                ),
-                const SizedBox(height: 8),
-                // The collections as one block of tiles.
-                TileGrid(items: _collections(context, status)),
-                const SizedBox(height: 8),
-                SettingRow(
-                  icon: Icons.settings_outlined,
-                  title: 'Settings',
-                  subtitle: 'Downloads, previews, storage, privacy',
-                  onTap: () => _push(context, SettingsPage(api: api, statusStream: statusStream)),
-                ),
-              ],
-            ),
-          },
+                ],
+              ),
+              final status => ListView(
+                padding: EdgeInsets.only(top: 8, bottom: bottom),
+                children: [
+                  // Only what needs the user now, as Immich shows warnings: paused, held back.
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (status.downloadsPaused)
+                          _PausedCard(until: status.pausedUntilMillis, onResume: () => api.setDownloadsPaused(false)),
+                        if (status.storagePaused) const _StorageLowCard(),
+                        BackgroundWorkCard(api: api),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  // The collections as one block of tiles.
+                  TileGrid(items: _collections(context, status)),
+                ],
+              ),
+            },
+          ),
         );
       },
     );
   }
 
-  /// The Library's destinations: the user's marks, the cloud's folders, and what
-  /// needs attention. Hidden shows no count, as it shows nothing until unlocked.
+  /// The Library's destinations: the user's marks, the cloud's folders, what needs
+  /// attention, and Settings. Hidden shows no count, as it shows nothing until unlocked.
   List<GridTileItem> _collections(BuildContext context, StatusMessage status) {
     final problems = status.problemFiles + status.unlistedFolders;
     ItemGridPage marked(String title, MarkKind kind, String empty, {SelectionScope scope = const LibraryScope()}) =>
@@ -162,6 +151,11 @@ class LibraryPage extends StatelessWidget {
         onTap: () => _push(context, HiddenPage(api: api, statusStream: statusStream, secureScreen: secureScreen)),
       ),
       GridTileItem(
+        icon: Icons.photo_album_outlined,
+        label: 'Albums',
+        onTap: () => _push(context, AlbumsPage(api: api, statusStream: statusStream)),
+      ),
+      GridTileItem(
         icon: Icons.folder_outlined,
         label: 'Folders',
         detail: 'As in the cloud',
@@ -176,11 +170,16 @@ class LibraryPage extends StatelessWidget {
       if (problems > 0)
         GridTileItem(
           icon: Icons.report_outlined,
-          label: 'Needing attention',
+          label: 'Sync issues',
           detail: status.unlistedFolders > 0 ? 'Folders and files' : 'Files',
           badge: problems,
           onTap: () => _push(context, ProblemFilesPage(api: api, statusStream: statusStream)),
         ),
+      GridTileItem(
+        icon: Icons.settings_outlined,
+        label: 'Settings',
+        onTap: () => _push(context, SettingsPage(api: api, statusStream: statusStream)),
+      ),
     ];
   }
 
@@ -209,6 +208,17 @@ class CloudFoldersPage extends StatelessWidget {
         appBar: AppBar(
           title: const Text('Cloud folders'),
           actions: [
+            IconButton(
+              tooltip: 'Activity',
+              icon: status != null && (status.indexing || status.downloadingPreviews)
+                  ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.timeline_rounded),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ActivityPage(api: api, statusStream: statusStream),
+                ),
+              ),
+            ),
             IconButton(
               tooltip: 'Index now',
               icon: const Icon(Icons.sync),
@@ -242,39 +252,6 @@ class CloudFoldersPage extends StatelessWidget {
       );
     },
   );
-}
-
-/// The app bar's way into Activity, after Immich's backup indicator: spinning while
-/// work runs, a warning when files need attention, and paused while downloads are.
-class _ActivityButton extends StatelessWidget {
-  const _ActivityButton({required this.status, required this.onPressed});
-
-  final StatusMessage status;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final working = status.indexing || status.downloadingPreviews;
-    final icon = switch (status) {
-      StatusMessage(downloadsPaused: true) => const Icon(Icons.pause_circle_outline),
-      StatusMessage(storagePaused: true) => Icon(Icons.pause_circle_outline, color: colors.error),
-      StatusMessage(problemFiles: > 0) ||
-      StatusMessage(unlistedFolders: > 0) => Icon(Icons.cloud_sync_outlined, color: colors.error),
-      _ => const Icon(Icons.cloud_sync_outlined),
-    };
-    return IconButton(
-      tooltip: 'Activity',
-      onPressed: onPressed,
-      icon: Stack(
-        alignment: Alignment.center,
-        children: [
-          icon,
-          if (working) const SizedBox.square(dimension: 34, child: CircularProgressIndicator(strokeWidth: 2)),
-        ],
-      ),
-    );
-  }
 }
 
 class _EmptyLibrary extends StatelessWidget {

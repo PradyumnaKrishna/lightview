@@ -5,16 +5,20 @@ import 'package:flutter/material.dart';
 
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
+import 'activity_page.dart';
 import 'settings_page.dart';
 
 /// Settings › Sync: whether the library is up to date with the cloud, pausing, how
 /// much it downloads a day and over which networks. Opening a photo is never
 /// limited by these, except mobile data set to Never.
 class DownloadSettings extends StatefulWidget {
-  const DownloadSettings({super.key, required this.api, required this.status});
+  const DownloadSettings({super.key, required this.api, required this.status, required this.statusStream});
 
   final EngineHostApi api;
   final StatusMessage status;
+
+  /// For the Activity page, which follows the engine's status itself.
+  final Stream<StatusMessage> statusStream;
 
   static const limitChoicesGb = [10, 25, 50];
 
@@ -91,7 +95,7 @@ class _DownloadSettingsState extends State<DownloadSettings> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        LibraryCheck(api: widget.api, status: status),
+        LibraryCheck(api: widget.api, status: status, statusStream: widget.statusStream),
         const SettingGroupTitle(title: 'Limits'),
         if (status.downloadsPaused)
           ListTile(
@@ -147,7 +151,10 @@ class _DownloadSettingsState extends State<DownloadSettings> {
 /// update screen: the state in plain words, when it last checked and checks next,
 /// and a button to check now ([EngineHostApi.indexNow]).
 class LibraryCheck extends StatelessWidget {
-  const LibraryCheck({super.key, required this.api, required this.status});
+  const LibraryCheck({super.key, required this.api, required this.status, required this.statusStream});
+
+  /// For the Activity page, opened beside Check now.
+  final Stream<StatusMessage> statusStream;
 
   final EngineHostApi api;
   final StatusMessage status;
@@ -187,9 +194,26 @@ class LibraryCheck extends StatelessWidget {
             style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
           ),
           const SizedBox(height: 16),
-          FilledButton.tonal(
-            onPressed: busy || status.folders.isEmpty ? null : api.indexNow,
-            child: Text(busy ? 'Checking…' : 'Check now'),
+          Row(
+            children: [
+              FilledButton.tonal(
+                onPressed: busy || status.folders.isEmpty ? null : api.indexNow,
+                child: Text(busy ? 'Checking…' : 'Check now'),
+              ),
+              const SizedBox(width: 8),
+              // What the engine is doing, file by file: spinning while it works.
+              TextButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ActivityPage(api: api, statusStream: statusStream),
+                  ),
+                ),
+                icon: status.indexing || status.downloadingPreviews
+                    ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.timeline_rounded),
+                label: const Text('Activity'),
+              ),
+            ],
           ),
         ],
       ),
@@ -241,6 +265,7 @@ class _PreviewSettingsState extends State<PreviewSettings> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SettingGroupTitle(
+          divider: false,
           title: 'Previews on this phone',
           subtitle: 'A preview makes the grid sharp and the viewer instant, offline too. Making one downloads the photo once.',
         ),
