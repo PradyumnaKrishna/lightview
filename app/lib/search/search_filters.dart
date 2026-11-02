@@ -261,27 +261,50 @@ class QuickDatePicker extends StatelessWidget {
   }
 }
 
-/// Everything, photos or videos; applies as soon as one is picked.
-class MediaTypePicker extends StatelessWidget {
-  const MediaTypePicker({super.key, required this.current, required this.onSelect});
+/// The media types search offers, in the order listed.
+const mediaTypes = [
+  (MediaType.photo, 'Photos', Icons.photo_outlined),
+  (MediaType.video, 'Videos', Icons.videocam_outlined),
+  (MediaType.motionPhoto, 'Motion photos', Icons.motion_photos_on_outlined),
+  (MediaType.livePhoto, 'Live Photos', Icons.motion_photos_auto_outlined),
+  (MediaType.raw, 'RAW', Icons.raw_on_outlined),
+  (MediaType.screenshot, 'Screenshots', Icons.screenshot_outlined),
+  (MediaType.panorama, 'Panoramas', Icons.panorama_outlined),
+];
 
-  final MediaFilter current;
-  final ValueChanged<MediaFilter> onSelect;
+/// How a media type is named in the picker and on its chip.
+String mediaTypeLabel(MediaType type) => mediaTypes.firstWhere((t) => t.$1 == type).$2;
+
+/// Any number of media types; [onChanged] receives the selection after every tap, and
+/// the sheet's Apply runs the search.
+class MediaTypePicker extends StatefulWidget {
+  const MediaTypePicker({super.key, required this.initial, required this.onChanged});
+
+  final Set<MediaType> initial;
+  final ValueChanged<Set<MediaType>> onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    return RadioGroup<MediaFilter>(
-      groupValue: current,
-      onChanged: (value) => onSelect(value ?? MediaFilter.any),
-      child: const Column(
-        children: [
-          RadioListTile(title: Text('All'), value: MediaFilter.any),
-          RadioListTile(title: Text('Photos'), value: MediaFilter.photos),
-          RadioListTile(title: Text('Videos'), value: MediaFilter.videos),
-        ],
-      ),
-    );
-  }
+  State<MediaTypePicker> createState() => _MediaTypePickerState();
+}
+
+class _MediaTypePickerState extends State<MediaTypePicker> {
+  late final _picked = Set.of(widget.initial);
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      for (final (type, label, icon) in mediaTypes)
+        CheckboxListTile(
+          secondary: Icon(icon),
+          title: Text(label),
+          value: _picked.contains(type),
+          onChanged: (on) {
+            setState(() => on == true ? _picked.add(type) : _picked.remove(type));
+            widget.onChanged(Set.of(_picked));
+          },
+        ),
+    ],
+  );
 }
 
 /// One choice from a list (a camera, a place); applies as soon as one is picked.

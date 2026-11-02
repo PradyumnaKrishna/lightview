@@ -10,6 +10,7 @@ import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.backup.BackupManifest
 import `in`.onpy.lightview.engine.backup.FullBackup
 import `in`.onpy.lightview.engine.backup.RestoreStaging
+import `in`.onpy.lightview.engine.backup.forgetDeviceState
 import `in`.onpy.lightview.engine.backup.forgetMasterFiles
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.openCatalog
@@ -31,9 +32,9 @@ import java.time.Clock
  *
  * A backup is written only to `Downloads/Light View/`, through MediaStore; a restore
  * reads the file the user picked, once, and stages it for the next start. Neither
- * touches the cloud source, and neither carries the rclone config: folders read
- * through rclone, or whose folder grant does not survive a reinstall, need attention
- * after a restore, which the status already reports.
+ * touches the cloud source. Neither carries this phone's own state ([forgetDeviceState])
+ * or the rclone config: folders read through rclone, or whose folder grant does not
+ * survive a reinstall, need attention after a restore, which the status already reports.
  */
 class Backups internal constructor(
     private val context: Context,
@@ -59,7 +60,7 @@ class Backups internal constructor(
             if (!writing.tryLock()) return@withContext BackupResult.Failed("A backup is already being made")
             try {
                 progress.value = BackupProgress(0, 0)
-                val backup = FullBackup(files, ::snapshot)
+                val backup = FullBackup(files, ::snapshot, ::forgetDeviceStateIn)
                 val name = "lightview-backup-${clock.fileStamp()}.zip"
                 val saved =
                     resolver.saveToDownloads(name, "application/zip") { out ->
@@ -153,6 +154,20 @@ class Backups internal constructor(
         }
     }
 
+    /**
+     * Clears this phone's state from a catalog snapshot, then compacts it so the cleared
+     * rows are not left in free pages of the file.
+     */
+    private fun forgetDeviceStateIn(catalog: File) {
+        val driver = AndroidSqliteDriver(CatalogDatabase.Schema, context, catalog.path)
+        try {
+            forgetDeviceState(openCatalog(driver))
+            driver.execute(null, "VACUUM", 0)
+        } finally {
+            driver.close()
+        }
+    }
+
     private fun appVersion(): String =
         context.packageManager
             .getPackageInfo(context.packageName, 0)
@@ -162,12 +177,14 @@ class Backups internal constructor(
     internal companion object {
         /** The restore staging over the engine's files, as both [Backups] and engine start use it. */
         fun restoreStaging(context: Context, files: LocalFiles) =
-            RestoreStaging(files) { catalog, kept ->
+            RestoreStaging(files) { catalog, kept, keepMasters ->
                 // Opening migrates a backup made by an older version first.
                 val catalogDriver = AndroidSqliteDriver(CatalogDatabase.Schema, context, catalog.path)
                 val keptDriver = AndroidSqliteDriver(KeptDatabase.Schema, context, kept.path)
                 try {
-                    forgetMasterFiles(openCatalog(catalogDriver), openKept(keptDriver))
+                    val catalogDb = openCatalog(catalogDriver)
+                    forgetDeviceState(catalogDb)
+                    if (!keepMasters) forgetMasterFiles(catalogDb, openKept(keptDriver))
                 } finally {
                     catalogDriver.close()
                     keptDriver.close()

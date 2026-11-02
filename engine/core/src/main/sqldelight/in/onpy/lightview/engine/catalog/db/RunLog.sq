@@ -53,3 +53,7 @@ SELECT min(r.started_at) AS since FROM metadata_due d
 JOIN asset a ON a.id = d.asset_id
 JOIN source_object so ON so.id = a.source_object_id
 JOIN scan_run r ON r.id = so.first_seen_scan;
+
+-- A backup or restore: the runs were this phone's, not the next one's.
+forgetAll:
+DELETE FROM run_log;

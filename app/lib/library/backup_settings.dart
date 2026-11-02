@@ -7,7 +7,7 @@ import '../engine/engine_api.g.dart';
 import '../formatting.dart';
 import 'settings_page.dart';
 
-/// Settings › Backup: backing up the library (with or without its previews) or only
+/// Settings › App data: backing up the library (with or without its previews) or only
 /// the user's choices, and restoring either. Everything is written to Downloads/Light View on
 /// the phone, never to the cloud. Both exports and a full restore ask for the screen
 /// lock first, as the files list hidden items.
@@ -25,7 +25,7 @@ class BackupSettings extends StatelessWidget {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     void say(String text) => messenger.showSnackBar(SnackBar(content: Text(text)));
-    if (!await _unlocked('Back up')) return;
+    if (!await _unlocked('Export app data')) return;
     final storage = await api.storage();
     if (!navigator.mounted) return;
     final library = storage.thumbnailBytes + storage.detailBytes + storage.catalogBytes + storage.otherBytes;
@@ -86,7 +86,7 @@ class BackupSettings extends StatelessWidget {
       context: navigator.context,
       builder: (context) => _RestoreConfirmDialog(summary: picked.backup!),
     );
-    if (confirmed != true || !await _unlocked('Restore a backup') || !navigator.mounted) return;
+    if (confirmed != true || !await _unlocked('Restore app data') || !navigator.mounted) return;
     final staged = await showDialog<RestoreStageMessage>(
       context: navigator.context,
       barrierDismissible: false,
@@ -102,7 +102,7 @@ class BackupSettings extends StatelessWidget {
           barrierDismissible: false,
           builder: (context) => AlertDialog(
             title: const Text('Restart to finish'),
-            content: const Text('The backup is ready. Light View restarts to put it in place.'),
+            content: const Text('The app data is ready. Light View restarts to put it in place.'),
             actions: [FilledButton(onPressed: api.restartApp, child: const Text('Restart'))],
           ),
         );
@@ -130,11 +130,15 @@ class BackupSettings extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        const SettingNote('Backups go to Downloads/Light View. Keep them private: they list your hidden items.'),
-        ListTile(title: const Text('Back up'), onTap: () => _backUp(context)),
+        const SettingNote(
+          'The app\u2019s own data (the library, your choices and, if you like, previews) saved to a file in '
+          'Downloads/Light View. Your photos are not copied: they stay in your cloud. Keep the files private: '
+          'they list your hidden items.',
+        ),
+        ListTile(title: const Text('Export app data'), onTap: () => _backUp(context)),
         ListTile(
-          title: const Text('Restore'),
-          subtitle: const Text('From a backup file'),
+          title: const Text('Restore app data'),
+          subtitle: const Text('From an exported file'),
           onTap: () => _restore(context),
         ),
       ],
@@ -182,7 +186,7 @@ class _BackupProgressDialogState extends State<_BackupProgressDialog> {
     final progress = _progress;
     final total = progress?.total ?? 0;
     return AlertDialog(
-      title: const Text('Making a backup'),
+      title: const Text('Exporting app data'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -208,7 +212,7 @@ class _RestoreConfirmDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Restore this backup?'),
+    title: const Text('Restore this app data?'),
     content: Text(
       '${formatMoment(context, summary.createdAtMillis)} · ${formatBytes(summary.bytes)} · '
       '${summary.includesPreviews ? 'with previews' : 'without previews'}\n\n'
@@ -255,5 +259,5 @@ class _WhileDialogState<T> extends State<_WhileDialog<T>> {
   );
 }
 
-/// What a backup holds, as offered in the Back up sheet.
+/// What an export holds, as offered in the Export app data sheet.
 enum _Backup { library, withPreviews, choices }

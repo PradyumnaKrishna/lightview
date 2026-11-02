@@ -112,6 +112,8 @@ void main() {
     }
     final duringDrag = (requested: api.requested.length, reported: api.visible.length);
     await drag.up();
+    // Loading starts once the timeline has rested a moment.
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
 
     expect(duringDrag, (requested: requested, reported: reported));

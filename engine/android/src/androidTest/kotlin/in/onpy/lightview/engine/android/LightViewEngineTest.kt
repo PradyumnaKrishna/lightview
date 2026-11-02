@@ -81,6 +81,37 @@ class LightViewEngineTest {
             assertEquals(ScanStatus.Incomplete, folder.lastScan?.status)
         }
 
+    @Test
+    fun syncAgainReadsAFileFromTheCloudOnceMore() =
+        runTest {
+            FakeDocumentsProvider.put("2024/a.jpg")
+            val sourceId = (engine.addFolder(FakeDocumentsProvider.treeUri) as AddFolderResult.Added).sourceId
+            engine.indexAll()
+            val item = engine.timeline.inFolder(sourceId, "2024").single()
+
+            engine.problems.syncAgain(listOf(item.id))
+
+            assertEquals(
+                1,
+                engine
+                    .status()
+                    .first()
+                    .folders
+                    .single()
+                    .pendingMetadata,
+            )
+            engine.indexAll(walks = Walks.None)
+            assertEquals(
+                0,
+                engine
+                    .status()
+                    .first()
+                    .folders
+                    .single()
+                    .pendingMetadata,
+            )
+        }
+
     // Listing runs on the schedule or when asked, not every time the app opens.
     @Test
     fun theOpenAppDoesNotWalkFolders() =

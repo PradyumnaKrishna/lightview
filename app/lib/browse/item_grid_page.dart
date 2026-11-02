@@ -125,9 +125,7 @@ class _ItemGridPageState extends State<ItemGridPage> {
         appBar: selecting
             ? selectionAppBar(context, _selection)
             : AppBar(title: widget.titleWidget ?? Text(widget.title), actions: widget.actions),
-        bottomNavigationBar: selecting
-            ? SelectionBar(api: widget.api, selection: _selection, scope: widget.scope)
-            : null,
+        bottomNavigationBar: SlidingSelectionBar(api: widget.api, selection: _selection, scope: widget.scope),
         body: Column(
           children: [
             ?widget.header,

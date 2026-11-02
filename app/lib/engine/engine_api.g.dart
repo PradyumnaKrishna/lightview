@@ -199,7 +199,14 @@ enum ImportOutcome {
   unreadable,
 }
 
-enum MediaFilter { any, photos, videos }
+/// What kind of item a search asks for; types overlap (a motion photo is also a photo).
+/// Each is decided from the catalog alone:
+/// - [motionPhoto]: a video embedded in the photo file;
+/// - [livePhoto]: an iPhone still whose video is in the library;
+/// - [raw]: a camera raw format (DNG, CR2, NEF, ARW…);
+/// - [screenshot]: "screenshot" in the name, or a PNG with no camera;
+/// - [panorama]: a still at least 2.5 times as long as it is wide.
+enum MediaType { photo, video, motionPhoto, livePhoto, raw, screenshot, panorama }
 
 enum OriginalOutcome { ready, unavailable, undecodable, gone, waitingForWifi }
 
@@ -362,16 +369,20 @@ enum RestoreStageOutcome {
 }
 
 class RcloneImportMessage {
-  RcloneImportMessage({required this.outcome, required this.remotes, this.reason});
+  RcloneImportMessage({required this.outcome, required this.remotes, required this.clients, this.reason});
 
   RcloneImportOutcome outcome;
 
   List<String> remotes;
 
+  /// Once imported, which Google client each Drive remote uses, one line each, e.g.
+  /// "gdrive: your own Google client …x7k2, with its secret"; never the secret.
+  List<String> clients;
+
   String? reason;
 
   List<Object?> _toList() {
-    return <Object?>[outcome, remotes, reason];
+    return <Object?>[outcome, remotes, clients, reason];
   }
 
   Object encode() {
@@ -383,7 +394,8 @@ class RcloneImportMessage {
     return RcloneImportMessage(
       outcome: result[0]! as RcloneImportOutcome,
       remotes: (result[1]! as List<Object?>).cast<String>(),
-      reason: result[2] as String?,
+      clients: (result[2]! as List<Object?>).cast<String>(),
+      reason: result[3] as String?,
     );
   }
 
@@ -398,6 +410,7 @@ class RcloneImportMessage {
     }
     return _deepEquals(outcome, other.outcome) &&
         _deepEquals(remotes, other.remotes) &&
+        _deepEquals(clients, other.clients) &&
         _deepEquals(reason, other.reason);
   }
 
@@ -407,7 +420,7 @@ class RcloneImportMessage {
 
   @override
   String toString() {
-    return 'RcloneImportMessage(outcome: $outcome, remotes: $remotes, reason: $reason)';
+    return 'RcloneImportMessage(outcome: $outcome, remotes: $remotes, clients: $clients, reason: $reason)';
   }
 }
 
@@ -561,7 +574,7 @@ class SaveMessage {
 
   SaveOutcome outcome;
 
-  /// Where the file went, e.g. `Downloads/Light View/IMG_1.jpg`; for [EngineHostApi.shareOriginal], the file's path.
+  /// Where the file went, e.g. `Downloads/Light View/IMG_1.jpg`; for [EngineHostApi.shareOriginals], the file's path.
   String? where;
 
   String? reason;
@@ -849,6 +862,7 @@ class StatusMessage {
     this.pausedUntilMillis,
     required this.workInForeground,
     required this.groupByDate,
+    this.timelineColumns,
     required this.originalCacheBytes,
     required this.downloadedTodayBytes,
     required this.mastersWhileChargingOnly,
@@ -883,6 +897,9 @@ class StatusMessage {
 
   /// The timeline groups photos under day and month headings; off, one unbroken grid.
   bool groupByDate;
+
+  /// The timeline's columns as last pinched; null for the default at the screen's width.
+  int? timelineColumns;
 
   /// Space for originals viewed; 0 keeps only the one being viewed.
   int originalCacheBytes;
@@ -927,6 +944,7 @@ class StatusMessage {
       pausedUntilMillis,
       workInForeground,
       groupByDate,
+      timelineColumns,
       originalCacheBytes,
       downloadedTodayBytes,
       mastersWhileChargingOnly,
@@ -957,17 +975,18 @@ class StatusMessage {
       pausedUntilMillis: result[6] as int?,
       workInForeground: result[7]! as bool,
       groupByDate: result[8]! as bool,
-      originalCacheBytes: result[9]! as int,
-      downloadedTodayBytes: result[10]! as int,
-      mastersWhileChargingOnly: result[11]! as bool,
-      downloadsPaused: result[12]! as bool,
-      downloadingPreviews: result[13]! as bool,
-      keptMasterBytes: result[14]! as int,
-      appLock: result[15]! as bool,
-      choicesGeneration: result[16]! as int,
-      problemFiles: result[17]! as int,
-      unlistedFolders: result[18]! as int,
-      storagePaused: result[19]! as bool,
+      timelineColumns: result[9] as int?,
+      originalCacheBytes: result[10]! as int,
+      downloadedTodayBytes: result[11]! as int,
+      mastersWhileChargingOnly: result[12]! as bool,
+      downloadsPaused: result[13]! as bool,
+      downloadingPreviews: result[14]! as bool,
+      keptMasterBytes: result[15]! as int,
+      appLock: result[16]! as bool,
+      choicesGeneration: result[17]! as int,
+      problemFiles: result[18]! as int,
+      unlistedFolders: result[19]! as int,
+      storagePaused: result[20]! as bool,
     );
   }
 
@@ -989,6 +1008,7 @@ class StatusMessage {
         _deepEquals(pausedUntilMillis, other.pausedUntilMillis) &&
         _deepEquals(workInForeground, other.workInForeground) &&
         _deepEquals(groupByDate, other.groupByDate) &&
+        _deepEquals(timelineColumns, other.timelineColumns) &&
         _deepEquals(originalCacheBytes, other.originalCacheBytes) &&
         _deepEquals(downloadedTodayBytes, other.downloadedTodayBytes) &&
         _deepEquals(mastersWhileChargingOnly, other.mastersWhileChargingOnly) &&
@@ -1008,7 +1028,7 @@ class StatusMessage {
 
   @override
   String toString() {
-    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, mobileData: $mobileData, previewScope: $previewScope, pausedUntilMillis: $pausedUntilMillis, workInForeground: $workInForeground, groupByDate: $groupByDate, originalCacheBytes: $originalCacheBytes, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, downloadsPaused: $downloadsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes, appLock: $appLock, choicesGeneration: $choicesGeneration, problemFiles: $problemFiles, unlistedFolders: $unlistedFolders, storagePaused: $storagePaused)';
+    return 'StatusMessage(folders: $folders, indexing: $indexing, nextDailyRunAtMillis: $nextDailyRunAtMillis, dailyBudgetBytes: $dailyBudgetBytes, mobileData: $mobileData, previewScope: $previewScope, pausedUntilMillis: $pausedUntilMillis, workInForeground: $workInForeground, groupByDate: $groupByDate, timelineColumns: $timelineColumns, originalCacheBytes: $originalCacheBytes, downloadedTodayBytes: $downloadedTodayBytes, mastersWhileChargingOnly: $mastersWhileChargingOnly, downloadsPaused: $downloadsPaused, downloadingPreviews: $downloadingPreviews, keptMasterBytes: $keptMasterBytes, appLock: $appLock, choicesGeneration: $choicesGeneration, problemFiles: $problemFiles, unlistedFolders: $unlistedFolders, storagePaused: $storagePaused)';
   }
 }
 
@@ -1212,7 +1232,7 @@ class PreviewEstimateMessage {
 }
 
 class HealthCheckMessage {
-  HealthCheckMessage({required this.kind, this.ok, required this.detail});
+  HealthCheckMessage({required this.kind, this.ok, required this.detail, required this.ignored});
 
   HealthKind kind;
 
@@ -1221,8 +1241,11 @@ class HealthCheckMessage {
 
   String detail;
 
+  /// The user chose not to be alerted about this check ([EngineHostApi.setHealthIgnored]).
+  bool ignored;
+
   List<Object?> _toList() {
-    return <Object?>[kind, ok, detail];
+    return <Object?>[kind, ok, detail, ignored];
   }
 
   Object encode() {
@@ -1231,7 +1254,12 @@ class HealthCheckMessage {
 
   static HealthCheckMessage decode(Object result) {
     result as List<Object?>;
-    return HealthCheckMessage(kind: result[0]! as HealthKind, ok: result[1] as bool?, detail: result[2]! as String);
+    return HealthCheckMessage(
+      kind: result[0]! as HealthKind,
+      ok: result[1] as bool?,
+      detail: result[2]! as String,
+      ignored: result[3]! as bool,
+    );
   }
 
   @override
@@ -1243,7 +1271,10 @@ class HealthCheckMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(kind, other.kind) && _deepEquals(ok, other.ok) && _deepEquals(detail, other.detail);
+    return _deepEquals(kind, other.kind) &&
+        _deepEquals(ok, other.ok) &&
+        _deepEquals(detail, other.detail) &&
+        _deepEquals(ignored, other.ignored);
   }
 
   @override
@@ -1252,7 +1283,7 @@ class HealthCheckMessage {
 
   @override
   String toString() {
-    return 'HealthCheckMessage(kind: $kind, ok: $ok, detail: $detail)';
+    return 'HealthCheckMessage(kind: $kind, ok: $ok, detail: $detail, ignored: $ignored)';
   }
 }
 
@@ -1828,6 +1859,8 @@ class ItemMessage {
 
   bool isMotionPhoto;
 
+  /// A Live Photo's still whose video is in the library, so the pair can play; a
+  /// still whose video was never added is a plain photo.
   bool isLivePhoto;
 
   /// Grid thumbnail file, once one exists.
@@ -2745,7 +2778,7 @@ class PlaceMessage {
 
 /// A search: every word of [text] and every filter given must hold.
 class SearchMessage {
-  SearchMessage({required this.text, this.fromDate, this.toDate, required this.media, this.camera, this.place});
+  SearchMessage({required this.text, this.fromDate, this.toDate, required this.mediaTypes, this.camera, this.place});
 
   String text;
 
@@ -2754,7 +2787,8 @@ class SearchMessage {
 
   String? toDate;
 
-  MediaFilter media;
+  /// An item of any of these types matches; empty for every item.
+  List<MediaType> mediaTypes;
 
   /// As [EngineHostApi.cameras] lists it.
   String? camera;
@@ -2763,7 +2797,7 @@ class SearchMessage {
   PlaceMessage? place;
 
   List<Object?> _toList() {
-    return <Object?>[text, fromDate, toDate, media, camera, place];
+    return <Object?>[text, fromDate, toDate, mediaTypes, camera, place];
   }
 
   Object encode() {
@@ -2776,7 +2810,7 @@ class SearchMessage {
       text: result[0]! as String,
       fromDate: result[1] as String?,
       toDate: result[2] as String?,
-      media: result[3]! as MediaFilter,
+      mediaTypes: (result[3]! as List<Object?>).cast<MediaType>(),
       camera: result[4] as String?,
       place: result[5] as PlaceMessage?,
     );
@@ -2794,7 +2828,7 @@ class SearchMessage {
     return _deepEquals(text, other.text) &&
         _deepEquals(fromDate, other.fromDate) &&
         _deepEquals(toDate, other.toDate) &&
-        _deepEquals(media, other.media) &&
+        _deepEquals(mediaTypes, other.mediaTypes) &&
         _deepEquals(camera, other.camera) &&
         _deepEquals(place, other.place);
   }
@@ -2805,7 +2839,7 @@ class SearchMessage {
 
   @override
   String toString() {
-    return 'SearchMessage(text: $text, fromDate: $fromDate, toDate: $toDate, media: $media, camera: $camera, place: $place)';
+    return 'SearchMessage(text: $text, fromDate: $fromDate, toDate: $toDate, mediaTypes: $mediaTypes, camera: $camera, place: $place)';
   }
 }
 
@@ -2852,7 +2886,7 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ImportOutcome) {
       buffer.putUint8(140);
       writeValue(buffer, value.index);
-    } else if (value is MediaFilter) {
+    } else if (value is MediaType) {
       buffer.putUint8(141);
       writeValue(buffer, value.index);
     } else if (value is OriginalOutcome) {
@@ -3042,7 +3076,7 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : ImportOutcome.values[value];
       case 141:
         final value = readValue(buffer) as int?;
-        return value == null ? null : MediaFilter.values[value];
+        return value == null ? null : MediaType.values[value];
       case 142:
         final value = readValue(buffer) as int?;
         return value == null ? null : OriginalOutcome.values[value];
@@ -3173,6 +3207,26 @@ class EngineHostApi {
 
   final String pigeonVar_messageChannelSuffix;
 
+  /// Whether a notification tap asked for the Activity page since last asked; true once.
+  Future<bool> takeActivityRequest() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.takeActivityRequest$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
+  }
+
   /// Opens the system folder picker and adds the chosen folder.
   Future<AddFolderOutcome> addFolder() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.addFolder$pigeonVar_messageChannelSuffix';
@@ -3287,16 +3341,17 @@ class EngineHostApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  /// The whole original as a file under its own name, for the share sheet.
-  Future<SaveMessage> shareOriginal(String id) async {
+  /// The whole originals as files under their own names, for the share sheet; one
+  /// result per id, in order.
+  Future<List<SaveMessage>> shareOriginals(List<String> ids) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.shareOriginal$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.lightview.EngineHostApi.shareOriginals$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -3304,7 +3359,7 @@ class EngineHostApi {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as SaveMessage;
+    return (pigeonVar_replyValue! as List<Object?>).cast<SaveMessage>();
   }
 
   Future<void> setOriginalCacheBytes(int bytes) async {
@@ -3412,6 +3467,36 @@ class EngineHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[on]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// Keeps the timeline's column count, as pinched, for the next time it opens.
+  Future<void> setTimelineColumns(int columns) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.setTimelineColumns$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[columns]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// Stops or resumes alerting about [kind]; the Background page lists it either way.
+  Future<void> setHealthIgnored(HealthKind kind, bool ignored) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.setHealthIgnored$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[kind, ignored]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
@@ -4118,6 +4203,27 @@ class EngineHostApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<String>();
   }
 
+  /// Which Google client each Drive remote of the imported config uses, one line each
+  /// as in [RcloneImportMessage.clients]; never the secret.
+  Future<List<String>> rcloneClients() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.lightview.EngineHostApi.rcloneClients$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<String>();
+  }
+
   /// Adds [path] inside [remote] as a library folder read through the built-in rclone.
   Future<AddFolderOutcome> addRcloneFolder(String remote, String path) async {
     final pigeonVar_channelName =
@@ -4196,10 +4302,11 @@ class EngineHostApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<UnlistedFolderMessage>();
   }
 
-  /// Tries the given files again now, with a full set of attempts.
-  Future<void> retryProblems(List<String> ids) async {
-    final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.retryProblems$pigeonVar_messageChannelSuffix';
+  /// Reads the given files again from the cloud as if new (details, then preview), for
+  /// any file whatever its problem but an ignored one; work starts at once. Returns how
+  /// many are synced again; the rest are ignored in Sync issues.
+  Future<int> syncAgain(List<String> ids) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.syncAgain$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4208,10 +4315,15 @@ class EngineHostApi {
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
-    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
   }
 
-  /// Tries every retrying and set-aside file again now.
+  /// Syncs every file with a problem the user does not ignore again ([syncAgain]).
   Future<void> retryAllProblems() async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.lightview.EngineHostApi.retryAllProblems$pigeonVar_messageChannelSuffix';

@@ -92,8 +92,10 @@ internal class WorkNotification(private val context: Context, private val part: 
 
         /** IDs earlier versions gave index, "Index now" and "Download previews now" notifications. */
         private val OLD_IDS = listOf(2, 3, 4)
-        private const val CHANNEL = "lightview.background"
-        private const val OLD_PREVIEWS_CHANNEL = "lightview.previews"
+        private const val CHANNEL = "lightview.work"
+
+        /** Channels of earlier versions: previews alone before 0.1.1, then all work, at low importance. */
+        private val OLD_CHANNELS = listOf("lightview.previews", "lightview.background")
 
         /** Handles open in this process. */
         private val open = LinkedHashSet<WorkNotification>()
@@ -124,12 +126,17 @@ internal class WorkNotification(private val context: Context, private val part: 
         /** Creates the channel (retiring earlier versions' channel and IDs) and returns the tap and Pause intents. */
         private fun setUp(context: Context): Pair<PendingIntent?, PendingIntent> {
             val manager = context.getSystemService(NotificationManager::class.java)
-            // Before 0.1.1 only preview passes had a notification, on their own channel;
-            // until 0.1.2 each kind of work had its own notification.
-            manager.deleteNotificationChannel(OLD_PREVIEWS_CHANNEL)
+            // Until 0.1.2 each kind of work had its own notification. A channel's importance
+            // cannot be raised once made, so the low one (shown only among silent
+            // notifications, without a status bar icon) gave way to a new channel.
+            OLD_CHANNELS.forEach(manager::deleteNotificationChannel)
             OLD_IDS.forEach(manager::cancel)
+            // Default importance for the status bar icon, but silent: it updates for hours.
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Background work", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(CHANNEL, "Background work", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                },
             )
             val pause =
                 PendingIntent.getBroadcast(
@@ -139,12 +146,27 @@ internal class WorkNotification(private val context: Context, private val part: 
                     PendingIntent.FLAG_IMMUTABLE,
                 )
             val open =
+                // A tap opens the Activity page, which says what the work is doing.
                 context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
-                    PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
+                    it.putExtra(NotificationTap.EXTRA, NotificationTap.ACTIVITY)
+                    PendingIntent.getActivity(
+                        context,
+                        0,
+                        it,
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    )
                 }
             return open to pause
         }
     }
+}
+
+/** What a tap on the work notification asks the app to open: an extra on its launch intent. */
+object NotificationTap {
+    const val EXTRA = "in.onpy.lightview.open"
+
+    /** The Activity page, which says what the work is doing. */
+    const val ACTIVITY = "activity"
 }
 
 /**

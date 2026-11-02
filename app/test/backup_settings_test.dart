@@ -46,12 +46,12 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('Back up'));
+    await tester.tap(find.text('Export app data'));
     await tester.pumpAndSettle();
     expect(api.calls, ['authenticate']);
 
     api.outcome = AuthOutcome.passed;
-    await tester.tap(find.text('Back up'));
+    await tester.tap(find.text('Export app data'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Library'));
     await tester.pumpAndSettle();

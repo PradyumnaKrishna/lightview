@@ -9,7 +9,8 @@ import 'settings_page.dart';
 
 /// Says when something holds background work back (battery optimisation, a rare
 /// standby bucket, no run for a day and a half, ...), with Android's exemption prompt
-/// at hand and a way to the [ReliabilityPage]. Hidden while every check passes.
+/// at hand and a way to the [ReliabilityPage]. Hidden while every check passes or
+/// the user ignored the ones that fail.
 ///
 /// The checks change outside the app (power saving, system settings), so they are
 /// asked again whenever the app comes back to the foreground.
@@ -41,11 +42,19 @@ class _BackgroundWorkCardState extends State<BackgroundWorkCard> {
 
   Future<void> _refresh() async {
     final reliability = await widget.api.reliability();
-    if (mounted) setState(() => _failing = reliability.checks.where((c) => c.ok == false).toList());
+    if (mounted) setState(() => _failing = reliability.checks.where((c) => c.ok == false && !c.ignored).toList());
   }
 
   Future<void> _allow() async {
     await widget.api.allowBackgroundWork();
+    await _refresh();
+  }
+
+  /// Stops alerting about what fails now; a check that fails later still alerts.
+  Future<void> _ignore(List<HealthCheckMessage> failing) async {
+    for (final check in failing) {
+      await widget.api.setHealthIgnored(check.kind, true);
+    }
     await _refresh();
   }
 
@@ -82,6 +91,7 @@ class _BackgroundWorkCardState extends State<BackgroundWorkCard> {
               OverflowBar(
                 alignment: MainAxisAlignment.end,
                 children: [
+                  TextButton(onPressed: () => _ignore(failing), child: const Text('Ignore')),
                   TextButton(
                     onPressed: () async {
                       await Navigator.of(context)
@@ -212,10 +222,12 @@ class _ReliabilityPageState extends State<ReliabilityPage> {
     // Three checks say whether the library keeps up; the rest are what may hold it
     // back. The page shows what to act on; everything else is one tap away.
     const freshness = {HealthKind.listing, HealthKind.details, HealthKind.lastRun};
-    final attention = [
+    final failing = [
       ...reliability.checks.where((c) => freshness.contains(c.kind) && c.ok == false),
       ...reliability.checks.where((c) => !freshness.contains(c.kind) && c.ok != true),
     ];
+    final attention = failing.where((c) => !c.ignored).toList();
+    final ignored = failing.where((c) => c.ignored).toList();
     final latest = reliability.runs.firstOrNull;
     return Scaffold(
       appBar: AppBar(
@@ -247,6 +259,21 @@ class _ReliabilityPageState extends State<ReliabilityPage> {
           if (attention.isNotEmpty) ...[
             const SettingGroupTitle(title: 'Needs attention'),
             for (final check in attention) _checkRow(check, colors),
+          ],
+          if (ignored.isNotEmpty) ...[
+            const SettingGroupTitle(title: 'Ignored'),
+            for (final check in ignored)
+              ListTile(
+                title: Text(healthTitle(check.kind, ok: check.ok)),
+                subtitle: const Text('Not shown on Library'),
+                trailing: TextButton(
+                  onPressed: () async {
+                    await widget.api.setHealthIgnored(check.kind, false);
+                    await _refresh();
+                  },
+                  child: const Text('Alert again'),
+                ),
+              ),
           ],
           const Divider(height: 32),
           if (widget.statusStream case final statusStream?)
@@ -369,7 +396,7 @@ String healthTitle(HealthKind kind, {required bool? ok}) => switch (kind) {
   HealthKind.backgroundRestricted => ok == true ? 'Background use is allowed' : 'Background use is restricted',
   HealthKind.samsungSleeping => 'Samsung sleeping apps',
   HealthKind.storage => ok == true ? 'Enough free space' : 'The phone is nearly full',
-  HealthKind.driveClient => 'Drive uses rclone\'s shared client ID',
+  HealthKind.driveClient => 'Drive is not using your own Google client',
 };
 
 /// What a check means, and what to do when it fails.
@@ -390,9 +417,11 @@ String healthHelp(HealthKind kind, {required bool? ok}) => switch (kind) {
         'Samsung otherwise stops apps not opened for a few days.',
   HealthKind.storage => '',
   HealthKind.driveClient =>
-    'Google throttles that shared ID, so downloads stall for about a minute at a time, and rclone '
-        'is retiring it during 2026. Create your own client ID (rclone.org/drive/#making-your-own-client-id), '
-        'add it to the Drive remote with rclone config, sign in again, and import the config here. Remotes:',
+    'Without a client ID, Drive goes through rclone\'s shared one, which Google throttles (downloads stall '
+        'about a minute at a time) and rclone is retiring during 2026; with an ID but no secret, Google '
+        'refuses to renew the sign-in. Create your own client (rclone.org/drive/#making-your-own-client-id), '
+        'add its client_id and client_secret to the Drive remote, run rclone config reconnect, and import '
+        'the config here. Remotes:',
 };
 
 /// The user's choices about work while the app is closed: previews only on the

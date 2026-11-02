@@ -26,13 +26,15 @@ import java.util.zip.ZipInputStream
  * Applying replaces the three databases, the thumbnails and the kept masters; masters
  * come only from the backup, so one without previews leaves none.
  *
- * @param forgetMasterFiles for a backup without previews, adjusts the staged catalog
- *   and kept store so they no longer claim master files (see [forgetMasterFiles]);
- *   opens each database file, which may migrate an older schema, and closes it.
+ * @param adopt fits the staged catalog and kept store to this phone: always
+ *   [forgetDeviceState] (backups made before it was applied at backup time carry
+ *   another phone's state), and for a backup without previews ([keepMasters] false)
+ *   [forgetMasterFiles]. Opens each database file, which may migrate an older schema,
+ *   and closes it.
  */
 class RestoreStaging(
     private val files: LocalFiles,
-    private val forgetMasterFiles: (catalog: File, kept: File) -> Unit,
+    private val adopt: (catalog: File, kept: File, keepMasters: Boolean) -> Unit,
 ) {
     private val staging = File(files.root, "restore")
     private val ready = File(staging, "READY")
@@ -69,12 +71,11 @@ class RestoreStaging(
                     Staged.Invalid("The file is damaged: ${e.message}")
                 }
             if (result is Staged.Ready) {
-                if (!result.manifest.includesPreviews) {
-                    forgetMasterFiles(
-                        File(staging, BackupDatabase.Catalog.fileName),
-                        File(staging, BackupDatabase.Kept.fileName),
-                    )
-                }
+                adopt(
+                    File(staging, BackupDatabase.Catalog.fileName),
+                    File(staging, BackupDatabase.Kept.fileName),
+                    result.manifest.includesPreviews,
+                )
                 val marker = File(staging, "READY.tmp")
                 marker.writeText(result.manifest.createdAt.toString())
                 Files.move(marker.toPath(), ready.toPath(), StandardCopyOption.ATOMIC_MOVE)
@@ -192,3 +193,19 @@ fun forgetMasterFiles(catalog: CatalogDatabase, kept: KeptDatabase) {
     catalog.previewQueries.forgetKeptMasters()
     kept.keptQueries.forgetMasterFiles()
 }
+
+/**
+ * Clears from [catalog] what describes this phone rather than the library, so a backup
+ * does not carry it to another phone: the day's download usage and reservations, the
+ * run log, and every work attempt with its error (the Sync issues waiting to retry or
+ * set aside). Each file is then due afresh. Kept data, the user's choices (including
+ * ignored issues), and outcomes decided by a file's content (unreadable, undecodable)
+ * stay.
+ */
+fun forgetDeviceState(catalog: CatalogDatabase) =
+    catalog.transaction {
+        catalog.downloadUsageQueries.forgetUsage()
+        catalog.downloadUsageQueries.dropAllReservations()
+        catalog.runLogQueries.forgetAll()
+        catalog.workQueries.forgetAttempts()
+    }

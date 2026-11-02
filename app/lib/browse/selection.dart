@@ -3,6 +3,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../common/sharing.dart';
+import '../common/toast.dart';
 import '../engine/engine_api.g.dart';
 
 /// Which page a selection is made on; it decides which actions apply.
@@ -97,6 +99,60 @@ PreferredSizeWidget selectionAppBar(BuildContext context, Selection selection) =
   title: Text('${selection.length} selected'),
 );
 
+/// The [SelectionBar] sliding up from the bottom as selecting starts and back down
+/// as it ends; it takes no room while hidden.
+class SlidingSelectionBar extends StatefulWidget {
+  const SlidingSelectionBar({super.key, required this.api, required this.selection, required this.scope});
+
+  final EngineHostApi api;
+  final Selection selection;
+  final SelectionScope scope;
+
+  /// How long the sheet takes to slide in or out.
+  static const duration = Duration(milliseconds: 250);
+
+  @override
+  State<SlidingSelectionBar> createState() => _SlidingSelectionBarState();
+}
+
+class _SlidingSelectionBarState extends State<SlidingSelectionBar> with SingleTickerProviderStateMixin {
+  late final _slide = AnimationController(
+    vsync: this,
+    duration: SlidingSelectionBar.duration,
+    value: widget.selection.isEmpty ? 0 : 1,
+  );
+  late final _curve = CurvedAnimation(parent: _slide, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.selection.addListener(_onSelection);
+  }
+
+  @override
+  void dispose() {
+    widget.selection.removeListener(_onSelection);
+    _slide.dispose();
+    super.dispose();
+  }
+
+  void _onSelection() {
+    if (widget.selection.isEmpty) {
+      _slide.reverse();
+    } else {
+      _slide.forward();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SizeTransition(
+    sizeFactor: _curve,
+    // The sheet's top shows first, so it rises from the bottom edge.
+    alignment: Alignment.topCenter,
+    child: SelectionBar(api: widget.api, selection: widget.selection, scope: widget.scope),
+  );
+}
+
 /// Actions for the selected items, for the bottom of a page.
 class SelectionBar extends StatelessWidget {
   const SelectionBar({super.key, required this.api, required this.selection, required this.scope});
@@ -105,8 +161,14 @@ class SelectionBar extends StatelessWidget {
   final Selection selection;
   final SelectionScope scope;
 
+  // Rebuilt on every change to the selection, not only when the page rebuilds: the
+  // timeline rebuilds only as selecting starts and ends, and the actions must apply
+  // to everything selected since.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: selection, builder: (context, _) => _sheet(context));
+
+  Widget _sheet(BuildContext context) {
     final items = selection.items;
     final allFavorite = items.every((i) => i.isFavorite);
     final ids = [for (final i in items) i.id];
@@ -139,6 +201,15 @@ class SelectionBar extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
               child: Row(
                 children: [
+                  // Hidden items are neither shared nor saved to Downloads, which other apps can read.
+                  if (scope is! HiddenScope) ...[
+                    _Action(
+                      icon: Icons.share_outlined,
+                      label: 'Share',
+                      onPressed: () => shareItems(context, api, items),
+                    ),
+                    _Action(icon: Icons.download_rounded, label: 'Save', onPressed: () => _save(context, items)),
+                  ],
                   if (scope is! HiddenScope)
                     _Action(
                       icon: allFavorite ? Icons.favorite : Icons.favorite_border,
@@ -169,18 +240,6 @@ class SelectionBar extends StatelessWidget {
                       label: 'Album',
                       onPressed: () => _addToAlbum(context, ids),
                     ),
-                  if (scope is ArchiveScope)
-                    _Action(
-                      icon: Icons.unarchive_outlined,
-                      label: 'Unarchive',
-                      onPressed: () => _mark(context, ids, MarkKind.archived, false, 'Back in the timeline'),
-                    )
-                  else if (scope is! HiddenScope)
-                    _Action(
-                      icon: Icons.archive_outlined,
-                      label: 'Archive',
-                      onPressed: () => _mark(context, ids, MarkKind.archived, true, 'Archived'),
-                    ),
                   if (scope is HiddenScope)
                     _Action(
                       icon: Icons.visibility_outlined,
@@ -193,10 +252,51 @@ class SelectionBar extends StatelessWidget {
                       label: 'Hide',
                       onPressed: () => _mark(context, ids, MarkKind.hidden, true, 'Hidden'),
                     ),
+                  // Last, at the far end, as in Google Photos.
+                  if (scope is ArchiveScope)
+                    _Action(
+                      icon: Icons.unarchive_outlined,
+                      label: 'Unarchive',
+                      onPressed: () => _mark(context, ids, MarkKind.archived, false, 'Back in the timeline'),
+                    )
+                  else if (scope is! HiddenScope)
+                    _Action(
+                      icon: Icons.archive_outlined,
+                      label: 'Archive',
+                      onPressed: () => _mark(context, ids, MarkKind.archived, true, 'Archived'),
+                    ),
+                  _Action(icon: Icons.sync_rounded, label: 'Sync again', onPressed: () => _syncAgain(context, ids)),
                 ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Saves each item's original to Downloads/Light View, one after another, saying
+  /// how it went once all are done.
+  Future<void> _save(BuildContext context, List<ItemMessage> items) async {
+    final messenger = ScaffoldMessenger.of(context);
+    showToast(context, items.length == 1 ? 'Saving the original…' : 'Saving ${items.length} originals…');
+    var saved = 0;
+    String? failure;
+    for (final item in items) {
+      final result = await api.saveOriginal(item.id);
+      if (result.outcome == SaveOutcome.saved) {
+        saved++;
+      } else {
+        failure ??= result.reason;
+      }
+    }
+    selection.clear();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          failure == null
+              ? 'Saved $saved to Downloads/Light View'
+              : 'Saved $saved of ${items.length} to Downloads/Light View; the rest failed: $failure',
         ),
       ),
     );
@@ -207,6 +307,25 @@ class SelectionBar extends StatelessWidget {
     final result = await api.setMark(ids, kind, on);
     selection.clear();
     messenger.showSnackBar(SnackBar(content: Text(_summary(done, result.notReady.length))));
+  }
+
+  /// Reads the items again from the cloud: their details, then their previews.
+  Future<void> _syncAgain(BuildContext context, List<String> ids) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final synced = await api.syncAgain(ids);
+    selection.clear();
+    final left = ids.length - synced;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          [
+            if (synced > 0) synced == 1 ? 'Syncing 1 item again' : 'Syncing $synced items again',
+            if (left > 0)
+              left == 1 ? '1 ignored in Sync issues is left out' : '$left ignored in Sync issues are left out',
+          ].join('. '),
+        ),
+      ),
+    );
   }
 
   Future<void> _addToAlbum(BuildContext context, List<String> ids) async {

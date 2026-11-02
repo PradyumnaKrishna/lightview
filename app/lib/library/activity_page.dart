@@ -135,18 +135,21 @@ class _LeftToDo extends StatelessWidget {
         ),
         // The status card above already sets it apart.
         const SettingGroupTitle(title: 'Left to do', divider: false),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              _Count(label: 'Details to read', count: sum((f) => f.pendingMetadata)),
-              const SizedBox(width: 8),
-              _Count(label: 'Previews to download', count: sum((f) => f.pendingMasters)),
-              const SizedBox(width: 8),
-              _Count(label: 'Thumbnails to make', count: sum((f) => f.pendingThumbnails)),
-            ],
+        // Only stages with work left; a row of zeros says nothing the absence does not.
+        switch ([
+          for (final (label, count) in [
+            ('Details to read', sum((f) => f.pendingMetadata)),
+            ('Previews to download', sum((f) => f.pendingMasters)),
+            ('Thumbnails to make', sum((f) => f.pendingThumbnails)),
+          ])
+            if (count > 0) _Count(label: label, count: count),
+        ]) {
+          [] => const ListTile(title: Text('Nothing left to do.')),
+          final counts => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Wrap(spacing: 32, runSpacing: 12, children: counts),
           ),
-        ),
+        },
         if (waiting > 0)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
@@ -161,7 +164,7 @@ class _LeftToDo extends StatelessWidget {
   }
 }
 
-/// One stage's count in a tile: the number large, what it counts beneath.
+/// One stage's count: the number large, what it counts on one line beneath.
 class _Count extends StatelessWidget {
   const _Count({required this.label, required this.count});
 
@@ -171,27 +174,16 @@ class _Count extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Expanded(
-      child: Card.filled(
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '$count',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  color: count == 0 ? theme.colorScheme.onSurfaceVariant : theme.colorScheme.primary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(label, style: theme.textTheme.labelMedium),
-            ],
-          ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '$count',
+          style: theme.textTheme.headlineSmall?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.w600),
         ),
-      ),
+        Text(label, maxLines: 1, style: theme.textTheme.bodyMedium),
+      ],
     );
   }
 }

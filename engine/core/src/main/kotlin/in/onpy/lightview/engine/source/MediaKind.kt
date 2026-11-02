@@ -7,35 +7,11 @@ enum class MediaKind(val dbValue: String) {
     ;
 
     companion object {
+        val rawExtensions =
+            setOf("dng", "arw", "cr2", "cr3", "crw", "nef", "nrw", "orf", "raf", "rw2", "srw", "pef", "x3f")
         private val imageExtensions =
-            setOf(
-                "jpg",
-                "jpeg",
-                "heic",
-                "heif",
-                "png",
-                "webp",
-                "gif",
-                "avif",
-                "jxl",
-                "tif",
-                "tiff",
-                "bmp",
-                // Raw formats
-                "dng",
-                "arw",
-                "cr2",
-                "cr3",
-                "crw",
-                "nef",
-                "nrw",
-                "orf",
-                "raf",
-                "rw2",
-                "srw",
-                "pef",
-                "x3f",
-            )
+            setOf("jpg", "jpeg", "heic", "heif", "png", "webp", "gif", "avif", "jxl", "tif", "tiff", "bmp") +
+                rawExtensions
         private val videoExtensions =
             setOf(
                 "mp4",

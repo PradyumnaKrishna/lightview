@@ -38,11 +38,14 @@ class _ProblemApi extends EngineHostApi {
   Future<List<UnlistedFolderMessage>> unlistedFolders() async => [];
 
   @override
-  Future<void> retryProblems(List<String> ids) async => retried.add(ids);
+  Future<int> syncAgain(List<String> ids) async {
+    retried.add(ids);
+    return ids.length;
+  }
 }
 
 void main() {
-  testWidgets('problem files are grouped, hidden ones only counted, and can be retried', (tester) async {
+  testWidgets('problem files are grouped, hidden ones only counted, and can be synced again', (tester) async {
     final api = _ProblemApi([
       problem('stuck', ProblemKind.setAside),
       problem('private', ProblemKind.setAside, hidden: true),
@@ -56,13 +59,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Set aside · 2'), findsOneWidget);
-    expect(find.text('Can’t be shown on this phone · 1'), findsOneWidget);
+    expect(find.text('No preview · 1'), findsOneWidget);
     expect(find.text('private.jpg'), findsNothing);
     expect(find.text('1 hidden item'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Actions').first);
+    await tester.tap(find.text('stuck.jpg'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Retry now'));
+    // The sheet's button; the hidden items' row has a button of the same name.
+    await tester.tap(find.text('Sync again').last);
     await tester.pumpAndSettle();
 
     expect(api.retried, [

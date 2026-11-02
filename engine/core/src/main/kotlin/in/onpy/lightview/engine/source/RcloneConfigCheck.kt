@@ -69,12 +69,36 @@ object RcloneConfigCheck {
     }
 
     /**
-     * The Drive remotes in [text] with no `client_id` of their own, so they use rclone's
-     * shared Google client: its quota is shared by every rclone user, so Google throttles
-     * it hard (a minute's wait at a time), and rclone is retiring it during 2026.
+     * The Drive remotes in [text] without a Google client of their own, a `client_id`
+     * and its `client_secret`: with no ID they use rclone's shared client, whose quota
+     * every rclone user shares, so Google throttles it hard (a minute's wait at a time)
+     * and rclone is retiring it during 2026; with an ID but no secret, Google refuses
+     * to refresh the sign-in.
      */
-    fun sharedClientRemotes(text: String): List<String> =
-        parse(text).filter { (_, keys) -> keys["type"] == "drive" && keys["client_id"].isNullOrBlank() }.keys.toList()
+    fun remotesWithoutOwnClient(text: String): List<String> =
+        drives(text)
+            .filter { (_, keys) ->
+                keys["client_id"].isNullOrBlank() || keys["client_secret"].isNullOrBlank()
+            }.keys
+            .toList()
+
+    /**
+     * Each Drive remote's Google client in a line, for the user to confirm what was
+     * imported without revealing it: the client ID's last characters, and whether a
+     * secret is set, never the secret.
+     */
+    fun driveClients(text: String): List<String> =
+        drives(text).map { (name, keys) ->
+            val id = keys["client_id"].orEmpty().removeSuffix(".apps.googleusercontent.com")
+            val secret = !keys["client_secret"].isNullOrBlank()
+            when {
+                id.isBlank() -> "$name: rclone's shared Google client"
+                !secret -> "$name: your client ID …${id.takeLast(6)}, but no client secret"
+                else -> "$name: your own Google client …${id.takeLast(6)}, with its secret"
+            }
+        }
+
+    private fun drives(text: String) = parse(text).filterValues { it["type"] == "drive" }
 
     /** INI sections to their keys and values, as rclone writes them. */
     private fun parse(text: String): Map<String, Map<String, String>> {

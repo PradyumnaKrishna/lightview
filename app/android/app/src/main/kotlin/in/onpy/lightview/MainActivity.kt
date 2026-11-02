@@ -25,6 +25,7 @@ import `in`.onpy.lightview.engine.android.EngineHost
 import `in`.onpy.lightview.engine.android.RemoveFolderResult
 import `in`.onpy.lightview.engine.android.RestoreFile
 import `in`.onpy.lightview.engine.android.SetBudgetResult
+import `in`.onpy.lightview.engine.android.work.NotificationTap
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import kotlinx.coroutines.CompletableDeferred
@@ -95,8 +96,24 @@ class MainActivity : FlutterFragmentActivity() {
     /** Either answer is fine: without the permission, background work still runs, just without a notification. */
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
+    /** A notification tap asked for the Activity page; the app takes it once, when it shows. */
+    @Volatile private var activityRequested = false
+
+    private fun noteOpenRequest(intent: Intent) {
+        if (intent.getStringExtra(NotificationTap.EXTRA) != NotificationTap.ACTIVITY) return
+        activityRequested = true
+        // Not again when the activity is recreated from the same intent.
+        intent.removeExtra(NotificationTap.EXTRA)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        noteOpenRequest(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        noteOpenRequest(intent)
         lifecycleScope.launch { engine().ensureScheduled() }
         // The open app has no job quota: work on the library while it is on screen.
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { engine().workWhileOpen() } }
@@ -132,6 +149,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private inner class HostApi : EngineHostApi {
+        override fun takeActivityRequest(): Boolean = activityRequested.also { activityRequested = false }
+
         override suspend fun addFolder(): AddFolderOutcome {
             // A second tap while the picker is open joins the pending request.
             val pick =
@@ -159,7 +178,7 @@ class MainActivity : FlutterFragmentActivity() {
 
         override suspend fun saveOriginal(id: String) = engine().saveOriginal(id).toMessage()
 
-        override suspend fun shareOriginal(id: String) = engine().shareOriginal(id).toMessage()
+        override suspend fun shareOriginals(ids: List<String>) = engine().shareOriginals(ids).map { it.toMessage() }
 
         override suspend fun readDetailsNow() = engine().readDetailsNow()
 
@@ -183,12 +202,18 @@ class MainActivity : FlutterFragmentActivity() {
 
         override suspend fun setGroupByDate(on: Boolean) = engine().setGroupByDate(on)
 
+        override suspend fun setTimelineColumns(columns: Long) = engine().setTimelineColumns(columns.toInt())
+
+        override suspend fun setHealthIgnored(kind: HealthKind, ignored: Boolean) =
+            engine().setHealthIgnored(kind.toEngine(), ignored)
+
         override suspend fun activity() = engine().activity.snapshot().toMessage()
 
         override suspend fun reliability(): ReliabilityMessage {
             val engine = engine()
+            val ignored = engine.settings().ignoredHealth
             return ReliabilityMessage(
-                checks = engine.reliability.checks().map { it.toMessage() },
+                checks = engine.reliability.checks().map { it.toMessage(ignored = it.kind in ignored) },
                 runs = engine.reliability.recentRuns().map { it.toMessage() },
             )
         }
@@ -205,7 +230,7 @@ class MainActivity : FlutterFragmentActivity() {
 
         override suspend fun unlistedFolders() = engine().problems.folders().map { it.toMessage() }
 
-        override suspend fun retryProblems(ids: List<String>) = engine().problems.retry(ids)
+        override suspend fun syncAgain(ids: List<String>) = engine().problems.syncAgain(ids).toLong()
 
         override suspend fun retryAllProblems() = engine().problems.retryAll()
 
@@ -314,11 +339,15 @@ class MainActivity : FlutterFragmentActivity() {
                     // rclone.conf has no registered type; the import checks what it reads.
                     pickConfig.launch(arrayOf("*/*"))
                 }
-            val file = pick.await() ?: return RcloneImportMessage(RcloneImportOutcome.CANCELLED, emptyList(), null)
+            val file =
+                pick.await()
+                    ?: return RcloneImportMessage(RcloneImportOutcome.CANCELLED, emptyList(), emptyList(), null)
             return engine().importRcloneConfig(file).toMessage()
         }
 
         override suspend fun rcloneRemotes() = engine().rcloneRemotes()
+
+        override suspend fun rcloneClients() = engine().rcloneClients()
 
         override suspend fun addRcloneFolder(remote: String, path: String) =
             engine().addRcloneFolder(remote, path).toOutcome()

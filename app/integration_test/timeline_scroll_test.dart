@@ -21,7 +21,9 @@
 // tree, which the app builds only under an accessibility service, so build times
 // read high; compare runs with each other.
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -69,6 +71,7 @@ class _FakeApi extends EngineHostApi {
             width: 320,
             height: 320,
             thumbnailPath: thumbnails[(_epochDay(day) * 10 + i) % thumbnails.length],
+            thumbHash: _thumbHash(_epochDay(day) * 10 + i),
             isMotionPhoto: false,
             isLivePhoto: false,
             isFavorite: false,
@@ -77,6 +80,10 @@ class _FakeApi extends EngineHostApi {
     ];
   }
 }
+
+/// A real ThumbHash with its last colour factor varied by [n], so every item has its
+/// own, as real items do, and placeholders are not served from the image cache.
+Uint8List _thumbHash(int n) => Uint8List.fromList(base64.decode('3OcRJYB4d3h/iIeHeEh3eIhw+j3A'))..last = n % 256;
 
 /// Writes [count] distinct 320 px PNG thumbnails and returns their paths.
 Future<List<String>> _makeThumbnails(int count) async {

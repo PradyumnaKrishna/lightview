@@ -25,8 +25,25 @@ class SearchTest {
 
     private fun search(word: String) =
         catalog.db.browseQueries
-            .search("%$word%", null, null, null, null, null, null, null, 100)
-            .executeAsList()
+            .search(
+                word = "%$word%",
+                fromMillis = null,
+                toMillis = null,
+                anyType = true,
+                photos = false,
+                videos = false,
+                motionPhotos = false,
+                livePhotos = false,
+                raw = false,
+                rawExtensions = emptySet(),
+                screenshots = false,
+                panoramas = false,
+                camera = null,
+                city = null,
+                region = null,
+                country = null,
+                limit = 100,
+            ).executeAsList()
             .map { it.name }
 
     private fun fingerprintOf(locator: String) =

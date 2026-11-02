@@ -102,3 +102,10 @@ WHERE p.master IS NULL AND ac.local_date_time >= :since;
 -- again. 'undecodable' stays; it needs no file.
 forgetKeptMasters:
 UPDATE preview_state SET master = NULL WHERE master = 'kept';
+
+-- Makes these contents' masters due again (a retry of ones that could not be made).
+forgetMasters:
+UPDATE preview_state SET master = NULL WHERE content_key IN ?;
+
+contentKeysOf:
+SELECT content_key FROM asset_content WHERE asset_id IN ?;

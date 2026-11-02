@@ -32,6 +32,8 @@ import (
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/config"
 	"github.com/unknwon/goconfig"
+	"golang.org/x/oauth2"
+	"google.golang.org/api/googleapi"
 
 	// Must initialise first: copies the process environment into Go's, which a
 	// gomobile library otherwise starts without (RSAF).
@@ -324,7 +326,7 @@ func (f *File) ReadAt(buf []byte, offset int64) (int, error) {
 	n, err := io.ReadFull(f.stream, buf)
 	f.pos += int64(n)
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		// Shorter than listed: the engine sees the short read and reports the change.
+		// Shorter than listed: the engine reports the short read as a failed read.
 		_ = f.stream.Close()
 		f.stream = nil
 		return n, nil
@@ -413,27 +415,63 @@ func (r *countingReader) Read(p []byte) (int, error) {
 }
 
 // classified prefixes err with its kind, which the engine maps to a source error:
-// "notFound:", "rateLimited:", "auth:", "offline:" or "other:".
+// "notFound:", "rateLimited:", "auth:", "offline:" or "other:" (a failure of this file
+// alone). Drive's answers are read from their status and reason codes, never from the
+// message, which carries URLs and file IDs.
 func classified(err error) error {
 	if err == nil {
 		return nil
 	}
+	var apiErr *googleapi.Error
+	var tokenErr *oauth2.RetrieveError
 	var netErr net.Error
-	message := err.Error()
 	kind := "other"
 	switch {
 	case errors.Is(err, fs.ErrorObjectNotFound), errors.Is(err, fs.ErrorDirNotFound):
 		kind = "notFound"
-	// Drive answers 403 to rate limits too; rclone retries them, and one that still
-	// fails means slowing down, not signing in again.
-	case strings.Contains(message, "rateLimitExceeded"), strings.Contains(message, "userRateLimitExceeded"),
-		strings.Contains(message, "429"):
-		kind = "rateLimited"
-	// Expired or revoked Google sign-in, refused credentials.
-	case strings.Contains(message, "invalid_grant"), strings.Contains(message, "401"), strings.Contains(message, "403"):
+	// An expired or revoked Google sign-in.
+	case errors.As(err, &tokenErr), strings.Contains(err.Error(), "invalid_grant"):
 		kind = "auth"
-	case errors.As(err, &netErr), errors.Is(err, context.DeadlineExceeded), strings.Contains(message, "no such host"):
+	case errors.As(err, &apiErr):
+		kind = driveKind(apiErr)
+	case errors.As(err, &netErr), errors.Is(err, context.DeadlineExceeded):
 		kind = "offline"
 	}
 	return fmt.Errorf("%s: %w", kind, err)
+}
+
+// driveKind is what a Drive API error means for the library. Drive answers 403 both
+// to rate limits and to refusals about one file (its download quota, a flagged file),
+// so the reason decides; a rate limit rclone still failed after its retries means
+// slowing down, not signing in again.
+func driveKind(err *googleapi.Error) string {
+	reasons := make([]string, 0, len(err.Errors))
+	for _, item := range err.Errors {
+		reasons = append(reasons, item.Reason)
+	}
+	has := func(names ...string) bool {
+		for _, name := range names {
+			for _, reason := range reasons {
+				if reason == name {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	switch {
+	case err.Code == 429, has("rateLimitExceeded", "userRateLimitExceeded"):
+		return "rateLimited"
+	case err.Code == 404:
+		return "notFound"
+	case err.Code == 401:
+		return "auth"
+	case err.Code == 403 && has("downloadQuotaExceeded", "cannotDownloadAbusiveFile", "fileNotDownloadable"):
+		return "other"
+	case err.Code == 403:
+		return "auth"
+	case err.Code >= 500:
+		return "offline"
+	}
+	return "other"
 }

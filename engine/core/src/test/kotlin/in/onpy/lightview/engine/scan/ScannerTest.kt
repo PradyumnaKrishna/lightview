@@ -8,8 +8,10 @@ import kotlinx.coroutines.test.runTest
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ScannerTest {
     private val catalog = TestCatalog()
@@ -20,6 +22,17 @@ class ScannerTest {
     private val scanner = Scanner(catalog.db, sweepGuard = SweepGuard(maxShare = 1.0))
 
     private suspend fun scan() = scanner.scan(catalog.sourceId, source)
+
+    @Test
+    fun `an index request walks each folder once, even when it is restarted`() =
+        runTest {
+            source.put("2024/a.jpg")
+            val requested = System.currentTimeMillis()
+            scan()
+
+            assertFalse(scanner.needsWalk(catalog.sourceId, freshSince = requested))
+            assertTrue(scanner.needsWalk(catalog.sourceId, freshSince = System.currentTimeMillis() + 1))
+        }
 
     @Test
     fun `catalogs media files and ignores everything else`() =

@@ -14,7 +14,7 @@ import 'search_filters.dart';
 /// location, camera, date and media type chips. Results show under the chips; before
 /// a search, quick links lead to recent photos, videos and favorites.
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, required this.api, required this.statusStream, this.onBack});
+  const SearchPage({super.key, required this.api, required this.statusStream, this.onBack, this.active = true});
 
   final EngineHostApi api;
   final Stream<StatusMessage> statusStream;
@@ -22,26 +22,43 @@ class SearchPage extends StatefulWidget {
   /// Returns to Photos: Search is the one screen without the navigation pill.
   final VoidCallback? onBack;
 
+  /// Search is on screen. It stays built behind the other tabs, so it takes the
+  /// keyboard each time it is opened and lets it go when left.
+  final bool active;
+
   @override
   State<SearchPage> createState() => _SearchPageState();
 }
 
 class _SearchPageState extends State<SearchPage> {
   final _field = TextEditingController();
+  final _focus = FocusNode();
+
+  @override
+  void didUpdateWidget(SearchPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active == oldWidget.active) return;
+    if (widget.active) {
+      _focus.requestFocus();
+    } else {
+      _focus.unfocus();
+    }
+  }
+
   String _text = '';
   PlaceMessage? _place;
   String? _camera;
   DateFilter? _date;
-  MediaFilter _media = MediaFilter.any;
+  Set<MediaType> _media = const {};
 
   @override
   void dispose() {
+    _focus.dispose();
     _field.dispose();
     super.dispose();
   }
 
-  bool get _searching =>
-      _text.isNotEmpty || _place != null || _camera != null || _date != null || _media != MediaFilter.any;
+  bool get _searching => _text.isNotEmpty || _place != null || _camera != null || _date != null || _media.isNotEmpty;
 
   static String _day(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -52,15 +69,22 @@ class _SearchPageState extends State<SearchPage> {
       text: _text,
       fromDate: range == null ? null : _day(range.start),
       toDate: range == null ? null : _day(range.end),
-      media: _media,
+      mediaTypes: _sortedMedia,
       camera: _camera,
       place: _place,
     );
   }
 
   /// Changes whenever the search does, so the results page starts afresh.
-  String get _signature =>
-      [_text, _place?.city, _place?.region, _place?.country, _camera, _date?.label(context), _media.name].join('|');
+  String get _signature => [
+    _text,
+    _place?.city,
+    _place?.region,
+    _place?.country,
+    _camera,
+    _date?.label(context),
+    ..._sortedMedia.map((t) => t.name),
+  ].join('|');
 
   static String _placeName(PlaceMessage p) => [p.city, p.region, p.country].nonNulls.join(', ');
 
@@ -143,19 +167,31 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  Future<void> _pickMedia() => _sheet(
-    (context) => FilterBottomSheetScaffold(
-      title: 'Media type',
-      onClear: () => setState(() => _media = MediaFilter.any),
-      child: MediaTypePicker(
-        current: _media,
-        onSelect: (media) {
-          setState(() => _media = media);
-          Navigator.of(context).pop();
-        },
+  /// In the order the picker lists them, so equal selections make equal searches.
+  List<MediaType> get _sortedMedia => [
+    for (final (type, _, _) in mediaTypes)
+      if (_media.contains(type)) type,
+  ];
+
+  /// The chip's value: the one type picked, or the first and how many more.
+  String? get _mediaLabel {
+    final picked = _sortedMedia;
+    if (picked.isEmpty) return null;
+    final first = mediaTypeLabel(picked.first);
+    return picked.length == 1 ? first : '$first +${picked.length - 1}';
+  }
+
+  Future<void> _pickMedia() {
+    var picked = _media;
+    return _sheet(
+      (context) => FilterBottomSheetScaffold(
+        title: 'Media type',
+        onClear: () => setState(() => _media = const {}),
+        onApply: () => setState(() => _media = picked),
+        child: MediaTypePicker(initial: _media, onChanged: (media) => picked = media),
       ),
-    ),
-  );
+    );
+  }
 
   void _submit(String text) => setState(() => _text = text.trim());
 
@@ -182,13 +218,16 @@ class _SearchPageState extends State<SearchPage> {
       ),
       child: TextField(
         controller: _field,
+        focusNode: _focus,
         textInputAction: TextInputAction.search,
+        textAlignVertical: TextAlignVertical.center,
         onSubmitted: _submit,
         decoration: InputDecoration(
-          contentPadding: const EdgeInsets.all(8),
-          prefixIcon: Icon(Icons.search, color: colors.primary),
+          isDense: true,
+          contentPadding: const EdgeInsets.fromLTRB(20, 12, 4, 12),
+          // At the end, as the search button that opened the page; clearing once there is text.
           suffixIcon: _text.isEmpty
-              ? null
+              ? Icon(Icons.search_rounded, color: colors.primary)
               : IconButton(
                   tooltip: 'Clear',
                   icon: const Icon(Icons.close),
@@ -226,11 +265,7 @@ class _SearchPageState extends State<SearchPage> {
         SearchFilterChip(
           icon: Icons.video_collection_outlined,
           label: 'Media type',
-          current: switch (_media) {
-            MediaFilter.any => null,
-            MediaFilter.photos => 'Photos',
-            MediaFilter.videos => 'Videos',
-          },
+          current: _mediaLabel,
           onTap: _pickMedia,
         ),
       ],
@@ -260,17 +295,13 @@ class _SearchPageState extends State<SearchPage> {
       body: ListView(
         children: [
           Padding(padding: const EdgeInsets.only(top: 12, bottom: 4), child: _chips),
-          const SizedBox(height: 40),
-          Icon(Icons.photo_library_outlined, size: 96, color: Theme.of(context).colorScheme.primary.withAlpha(120)),
           const SizedBox(height: 16),
-          Center(child: Text('Search your photos and videos', style: Theme.of(context).textTheme.labelLarge)),
-          const SizedBox(height: 32),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: _QuickLinks(
               onRecent: () => _open('Recently taken', () => widget.api.search(_emptyQuery)),
               onVideos: () =>
-                  _open('Videos', () => widget.api.search(SearchMessage(text: '', media: MediaFilter.videos))),
+                  _open('Videos', () => widget.api.search(SearchMessage(text: '', mediaTypes: [MediaType.video]))),
               onFavorites: () => _open('Favorites', () => widget.api.markedItems(MarkKind.favorite)),
             ),
           ),
@@ -279,7 +310,7 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  static final _emptyQuery = SearchMessage(text: '', media: MediaFilter.any);
+  static final _emptyQuery = SearchMessage(text: '', mediaTypes: []);
 }
 
 /// Immich's quick links before a search, in one rounded card.

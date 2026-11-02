@@ -44,6 +44,23 @@ Future<void> addFolder(BuildContext context, EngineHostApi api) async {
   }
 }
 
+/// Says how an import went: why a config was refused, or, once imported, which Google
+/// client each Drive remote uses, so the user can confirm their own client is in. True
+/// when it was imported.
+Future<bool> reportRcloneImport(BuildContext context, RcloneImportMessage imported) async {
+  if (imported.outcome == RcloneImportOutcome.cancelled || !context.mounted) return false;
+  final ok = imported.outcome == RcloneImportOutcome.imported;
+  await showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(ok ? 'Config imported' : 'This config cannot be used'),
+      content: Text(ok ? imported.clients.join('\n') : imported.reason ?? ''),
+      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('OK'))],
+    ),
+  );
+  return ok;
+}
+
 enum _Via { picker, rclone }
 
 /// Uses the imported config, or imports one, then asks which remote and folder to add.
@@ -52,22 +69,8 @@ Future<AddFolderOutcome?> _addRcloneFolder(BuildContext context, EngineHostApi a
   if (remotes.isEmpty) {
     final imported = await api.importRcloneConfig();
     if (!context.mounted) return null;
-    switch (imported.outcome) {
-      case RcloneImportOutcome.cancelled:
-        return null;
-      case RcloneImportOutcome.invalid || RcloneImportOutcome.unreadable:
-        await showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('This config cannot be used'),
-            content: Text(imported.reason ?? ''),
-            actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('OK'))],
-          ),
-        );
-        return null;
-      case RcloneImportOutcome.imported:
-        remotes = imported.remotes;
-    }
+    if (!await reportRcloneImport(context, imported)) return null;
+    remotes = imported.remotes;
   }
   if (!context.mounted) return null;
   final choice = await showDialog<(String, String)>(
@@ -78,7 +81,7 @@ Future<AddFolderOutcome?> _addRcloneFolder(BuildContext context, EngineHostApi a
   return api.addRcloneFolder(choice.$1, choice.$2);
 }
 
-/// Which remote, and which folder inside it; offers to replace the imported config.
+/// Which remote, and which folder inside it. The config itself is updated from Cloud folders.
 class _RcloneFolderDialog extends StatefulWidget {
   const _RcloneFolderDialog({required this.api, required this.remotes});
 
@@ -90,23 +93,13 @@ class _RcloneFolderDialog extends StatefulWidget {
 }
 
 class _RcloneFolderDialogState extends State<_RcloneFolderDialog> {
-  late List<String> _remotes = widget.remotes;
-  late String _remote = _remotes.first;
+  late String _remote = widget.remotes.first;
   final _path = TextEditingController();
 
   @override
   void dispose() {
     _path.dispose();
     super.dispose();
-  }
-
-  Future<void> _replaceConfig() async {
-    final imported = await widget.api.importRcloneConfig();
-    if (!mounted || imported.outcome != RcloneImportOutcome.imported) return;
-    setState(() {
-      _remotes = imported.remotes;
-      _remote = _remotes.first;
-    });
   }
 
   @override
@@ -119,18 +112,13 @@ class _RcloneFolderDialogState extends State<_RcloneFolderDialog> {
           DropdownButtonFormField<String>(
             initialValue: _remote,
             decoration: const InputDecoration(labelText: 'Remote'),
-            items: [for (final r in _remotes) DropdownMenuItem(value: r, child: Text(r))],
+            items: [for (final r in widget.remotes) DropdownMenuItem(value: r, child: Text(r))],
             onChanged: (r) => setState(() => _remote = r ?? _remote),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _path,
             decoration: const InputDecoration(labelText: 'Folder', hintText: 'Photos (empty for the whole remote)'),
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(onPressed: _replaceConfig, child: const Text('Import a different config')),
           ),
         ],
       ),

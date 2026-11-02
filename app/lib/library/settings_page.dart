@@ -51,8 +51,8 @@ class SettingsPage extends StatelessWidget {
       ),
       SettingRow(
         icon: Icons.history_rounded,
-        title: 'Backup',
-        onTap: () => _open(context, 'Backup', (_) => [BackupSettings(api: api)]),
+        title: 'App data',
+        onTap: () => _open(context, 'App data', (_) => [BackupSettings(api: api)]),
       ),
       SettingRow(
         icon: Icons.battery_charging_full_rounded,

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../albums/albums_page.dart';
@@ -90,6 +92,11 @@ class LibraryPage extends StatelessWidget {
                         if (status.downloadsPaused)
                           _PausedCard(until: status.pausedUntilMillis, onResume: () => api.setDownloadsPaused(false)),
                         if (status.storagePaused) const _StorageLowCard(),
+                        if (!status.downloadsPaused && (status.indexing || status.downloadingPreviews))
+                          _SyncingCard(
+                            status: status,
+                            onTap: () => _push(context, ActivityPage(api: api, statusStream: statusStream)),
+                          ),
                         BackgroundWorkCard(api: api),
                       ],
                     ),
@@ -246,12 +253,62 @@ class CloudFoldersPage extends StatelessWidget {
                   onRepick: () => addFolder(context, api),
                   onResolveHeld: (hide) => api.resolveHeldSweep(folder.id, hide),
                 ),
+              _RcloneConfigTile(api: api),
             ],
           ),
         },
       );
     },
   );
+}
+
+/// The imported rclone config, when there is one: which Google client each Drive remote
+/// uses, read from the app's own copy, and a way to update it. Updating changes nothing
+/// else: folders are tied to the remote's name and the decrypted file names, so the
+/// library, previews and albums stay.
+class _RcloneConfigTile extends StatefulWidget {
+  const _RcloneConfigTile({required this.api});
+
+  final EngineHostApi api;
+
+  @override
+  State<_RcloneConfigTile> createState() => _RcloneConfigTileState();
+}
+
+class _RcloneConfigTileState extends State<_RcloneConfigTile> {
+  List<String>? _clients;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final (remotes, clients) = await (widget.api.rcloneRemotes(), widget.api.rcloneClients()).wait;
+    if (mounted) setState(() => _clients = remotes.isEmpty ? null : clients);
+  }
+
+  Future<void> _update() async {
+    final imported = await widget.api.importRcloneConfig();
+    if (!mounted) return;
+    if (await reportRcloneImport(context, imported)) await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final clients = _clients;
+    if (clients == null) return const SizedBox.shrink();
+    return Card.outlined(
+      margin: const EdgeInsets.only(top: 8),
+      child: ListTile(
+        leading: const Icon(Icons.key_outlined),
+        title: const Text('rclone config'),
+        subtitle: Text(clients.isEmpty ? 'No Google Drive remote' : clients.join('\n')),
+        trailing: TextButton(onPressed: _update, child: const Text('Update')),
+      ),
+    );
+  }
 }
 
 class _EmptyLibrary extends StatelessWidget {
@@ -417,6 +474,33 @@ class ScanSummaryLine extends StatelessWidget {
 
 /// Shown while the user has paused background downloads (from a notification or
 /// the switch below), with the way to resume them.
+/// Sync is running: what is left, and the way to Activity.
+class _SyncingCard extends StatelessWidget {
+  const _SyncingCard({required this.status, required this.onTap});
+
+  final StatusMessage status;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final details = status.folders.fold(0, (sum, f) => sum + f.pendingMetadata);
+    final previews = status.folders.fold(0, (sum, f) => sum + f.pendingMasters);
+    final left = [if (details > 0) '$details details', if (previews > 0) '$previews previews'];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Card(
+        child: ListTile(
+          leading: const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2.5)),
+          title: const Text('Syncing'),
+          subtitle: Text(left.isEmpty ? 'Checking for new photos' : '${left.join(' · ')} left'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: onTap,
+        ),
+      ),
+    );
+  }
+}
+
 /// Background work paused itself because the phone is low on storage.
 class _StorageLowCard extends StatelessWidget {
   const _StorageLowCard();

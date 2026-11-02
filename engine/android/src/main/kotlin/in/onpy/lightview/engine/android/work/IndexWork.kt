@@ -21,15 +21,15 @@ import `in`.onpy.lightview.engine.android.Reliability
 import `in`.onpy.lightview.engine.android.Walks
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
- * Runs one index pass over every library folder. Walking and metadata work stop
- * before WorkManager's ~10 minute execution limit, or after half an hour when the
- * pass runs as a foreground service ([promoteIfAllowed]); if any remains, a follow-up pass
- * is queued under the daily pass's constraints. A walk resumes where the pass before
- * it stopped, and folders walked recently are not walked again, so a follow-up's
- * window goes to what is left.
+ * Runs one index pass over every library folder. Walking and metadata work stop before
+ * WorkManager's ~10 minute execution limit ([JOB_PASS]), in the foreground too; if any
+ * remains, a follow-up pass is queued under the daily pass's constraints. A walk
+ * resumes where the pass before it stopped, and folders walked recently are not walked
+ * again, so a follow-up's window goes to what is left.
  *
  * A pass that a source failure may have cut short (a dropped connection, a server
  * error) is retried with backoff; otherwise nothing would run until the daily pass.
@@ -48,10 +48,12 @@ class IndexWorker(context: Context, params: WorkerParameters, private val engine
         ) { engine, deadline, notification ->
             coroutineScope {
                 val progress = launch { engine.status().collect { notification.show(indexProgress(it)) } }
+                val requestedAt = inputData.getLong(IndexWork.REQUESTED_AT, 0L)
                 engine
                     .indexAll(
                         deadline,
                         if (inputData.getBoolean(IndexWork.FRESH, false)) Walks.All else Walks.Due,
+                        if (requestedAt > 0) Instant.ofEpochMilli(requestedAt) else Instant.now(),
                     ).also { progress.cancel() }
             }
         }
@@ -66,6 +68,9 @@ internal object IndexWork {
 
     /** Input of passes the user asked for, which walk every folder even if it was walked recently. */
     const val FRESH = "fresh"
+
+    /** Input: when the user asked (epoch millis); folders walked completely since are done. */
+    const val REQUESTED_AT = "requestedAt"
 
     /**
      * Tag of those passes, as WorkManager does not show a waiting pass's input: it keeps
@@ -145,7 +150,7 @@ internal object IndexWork {
             .apply { if (fresh) addTag(FRESH_TAG) }
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType(settings)).build())
-            .setInputData(workDataOf(FRESH to fresh))
+            .setInputData(workDataOf(FRESH to fresh, REQUESTED_AT to System.currentTimeMillis()))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
             .build()
 

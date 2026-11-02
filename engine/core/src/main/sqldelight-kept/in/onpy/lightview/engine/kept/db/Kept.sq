@@ -20,11 +20,8 @@ CREATE TABLE tag_dump (
     error TEXT
 );
 
--- One master preview per content key: a ~1440 px WebP of a photo, or a video's poster
--- frame, stored as a file named after the key (see MasterStore). The row is written
--- after the file, so a row always names a complete file. failure: the original could
--- not be decoded at master_version; final for that version, so it is never downloaded
--- again just to fail again.
+-- The row is written after the file, so a row always names a complete file. failure is final
+-- until a newer decoder version, so nothing is downloaded again just to fail again.
 CREATE TABLE master (
     content_key TEXT NOT NULL PRIMARY KEY,
     master_version INTEGER NOT NULL,
@@ -33,7 +30,8 @@ CREATE TABLE master (
     bytes INTEGER,
     source_bytes_read INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
-    failure TEXT
+    failure TEXT,
+    decoder_version INTEGER NOT NULL DEFAULT 1
 );
 
 -- The same content found again under another key reuses the first key instead of downloading again.
@@ -84,3 +82,17 @@ SELECT CAST(coalesce(sum(bytes), 0) AS INTEGER) FROM master;
 -- Failures stay, so undecodable originals are not downloaded again.
 forgetMasterFiles:
 DELETE FROM master WHERE failure IS NULL;
+
+outdatedFailures:
+SELECT content_key FROM master WHERE failure IS NOT NULL AND decoder_version < :decoderVersion;
+
+-- Forgets the masters of these keys, failed or not, so they are made again.
+forgetMasters:
+DELETE FROM master WHERE content_key IN ?;
+
+-- The user asked to read these contents again from the cloud: their kept headers go.
+forgetDumps:
+DELETE FROM tag_dump WHERE content_key IN ?;
+
+forgetBlocks:
+DELETE FROM block WHERE content_key IN ?;

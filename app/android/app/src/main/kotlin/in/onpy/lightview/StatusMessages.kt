@@ -36,7 +36,6 @@ import `in`.onpy.lightview.engine.android.UnlistedFolder
 import `in`.onpy.lightview.engine.backup.BackupManifest
 import `in`.onpy.lightview.engine.catalog.db.Run_log
 import `in`.onpy.lightview.engine.scan.ScanStatus
-import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.engine.work.Activity
@@ -45,6 +44,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeParseException
 import `in`.onpy.lightview.engine.android.HealthKind as EngineHealthKind
+import `in`.onpy.lightview.engine.android.MediaType as EngineMediaType
 import `in`.onpy.lightview.engine.android.ProblemCause as EngineProblemCause
 import `in`.onpy.lightview.engine.android.ProblemKind as EngineProblemKind
 
@@ -67,6 +67,7 @@ internal fun EngineStatus.toMessage() =
         pausedUntilMillis = settings.pausedUntil?.toEpochMilli(),
         workInForeground = settings.workInForeground,
         groupByDate = settings.groupByDate,
+        timelineColumns = settings.timelineColumns?.toLong(),
         originalCacheBytes = settings.originalCacheBytes,
         downloadedTodayBytes = downloadedTodayBytes,
         mastersWhileChargingOnly = settings.mastersWhileChargingOnly,
@@ -96,24 +97,24 @@ internal fun SaveResult.toMessage() =
         is SaveResult.Failed -> SaveMessage(SaveOutcome.FAILED, null, reason)
     }
 
-internal fun HealthCheck.toMessage() =
-    HealthCheckMessage(
-        kind =
-            when (kind) {
-                EngineHealthKind.Listing -> HealthKind.LISTING
-                EngineHealthKind.Details -> HealthKind.DETAILS
-                EngineHealthKind.LastRun -> HealthKind.LAST_RUN
-                EngineHealthKind.BatteryExempt -> HealthKind.BATTERY_EXEMPT
-                EngineHealthKind.StandbyBucket -> HealthKind.STANDBY_BUCKET
-                EngineHealthKind.PowerSave -> HealthKind.POWER_SAVE
-                EngineHealthKind.BackgroundRestricted -> HealthKind.BACKGROUND_RESTRICTED
-                EngineHealthKind.SamsungSleeping -> HealthKind.SAMSUNG_SLEEPING
-                EngineHealthKind.Storage -> HealthKind.STORAGE
-                EngineHealthKind.DriveClient -> HealthKind.DRIVE_CLIENT
-            },
-        ok = ok,
-        detail = detail,
-    )
+internal fun HealthCheck.toMessage(ignored: Boolean) =
+    HealthCheckMessage(kind = kind.toMessage(), ok = ok, detail = detail, ignored = ignored)
+
+internal fun EngineHealthKind.toMessage() =
+    when (this) {
+        EngineHealthKind.Listing -> HealthKind.LISTING
+        EngineHealthKind.Details -> HealthKind.DETAILS
+        EngineHealthKind.LastRun -> HealthKind.LAST_RUN
+        EngineHealthKind.BatteryExempt -> HealthKind.BATTERY_EXEMPT
+        EngineHealthKind.StandbyBucket -> HealthKind.STANDBY_BUCKET
+        EngineHealthKind.PowerSave -> HealthKind.POWER_SAVE
+        EngineHealthKind.BackgroundRestricted -> HealthKind.BACKGROUND_RESTRICTED
+        EngineHealthKind.SamsungSleeping -> HealthKind.SAMSUNG_SLEEPING
+        EngineHealthKind.Storage -> HealthKind.STORAGE
+        EngineHealthKind.DriveClient -> HealthKind.DRIVE_CLIENT
+    }
+
+internal fun HealthKind.toEngine() = EngineHealthKind.entries.first { it.toMessage() == this }
 
 internal fun Run_log.toMessage() =
     RunMessage(
@@ -480,11 +481,17 @@ internal fun SearchMessage.toQuery() =
         text = text,
         from = fromDate?.let(::parseDate),
         to = toDate?.let(::parseDate),
-        kind =
-            when (media) {
-                MediaFilter.PHOTOS -> MediaKind.Image
-                MediaFilter.VIDEOS -> MediaKind.Video
-                MediaFilter.ANY -> null
+        types =
+            mediaTypes.mapTo(mutableSetOf()) {
+                when (it) {
+                    MediaType.PHOTO -> EngineMediaType.Photo
+                    MediaType.VIDEO -> EngineMediaType.Video
+                    MediaType.MOTION_PHOTO -> EngineMediaType.MotionPhoto
+                    MediaType.LIVE_PHOTO -> EngineMediaType.LivePhoto
+                    MediaType.RAW -> EngineMediaType.Raw
+                    MediaType.SCREENSHOT -> EngineMediaType.Screenshot
+                    MediaType.PANORAMA -> EngineMediaType.Panorama
+                }
             },
         camera = camera,
         place = place?.let { PlaceFilter(it.city, it.region, it.country) },
@@ -492,9 +499,17 @@ internal fun SearchMessage.toQuery() =
 
 internal fun RcloneImportResult.toMessage() =
     when (this) {
-        is RcloneImportResult.Imported -> RcloneImportMessage(RcloneImportOutcome.IMPORTED, remotes, null)
-        is RcloneImportResult.Invalid -> RcloneImportMessage(RcloneImportOutcome.INVALID, emptyList(), reason)
-        is RcloneImportResult.Unreadable -> RcloneImportMessage(RcloneImportOutcome.UNREADABLE, emptyList(), reason)
+        is RcloneImportResult.Imported -> {
+            RcloneImportMessage(RcloneImportOutcome.IMPORTED, remotes, clients, null)
+        }
+
+        is RcloneImportResult.Invalid -> {
+            RcloneImportMessage(RcloneImportOutcome.INVALID, emptyList(), emptyList(), reason)
+        }
+
+        is RcloneImportResult.Unreadable -> {
+            RcloneImportMessage(RcloneImportOutcome.UNREADABLE, emptyList(), emptyList(), reason)
+        }
     }
 
 internal fun AddFolderResult.toOutcome() =

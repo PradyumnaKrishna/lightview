@@ -40,20 +40,26 @@ class RcloneConfigCheckTest {
     }
 
     @Test
-    fun `a Drive remote without its own client ID is reported as using the shared one`() {
+    fun `a Drive remote without its own client ID and secret is reported`() {
         val text =
             """
             [mine]
             type = drive
             scope = drive.readonly
             client_id = 123.apps.googleusercontent.com
+            client_secret = abc
+
+            [halfway]
+            type = drive
+            scope = drive.readonly
+            client_id = 456.apps.googleusercontent.com
 
             [shared]
             type = drive
             scope = drive.readonly
             """.trimIndent()
 
-        assertEquals(listOf("shared"), RcloneConfigCheck.sharedClientRemotes(text))
+        assertEquals(listOf("halfway", "shared"), RcloneConfigCheck.remotesWithoutOwnClient(text))
     }
 
     @Test

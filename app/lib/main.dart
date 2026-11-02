@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'browse/timeline_page.dart';
 import 'common/nav_pill.dart';
 import 'engine/engine_api.g.dart';
 import 'engine/status_stream.dart';
+import 'library/activity_page.dart';
 import 'library/library_page.dart';
 import 'lock/app_lock.dart';
 import 'lock/secure_screen.dart';
@@ -13,6 +16,12 @@ import 'search/search_page.dart';
 void main() {
   // sharedStatus listens to the engine's channel at once, which needs the binding.
   WidgetsFlutterBinding.ensureInitialized();
+  // Room for several screens of decoded grid thumbnails (about 0.5 MB each), so
+  // scrolling back shows them at once instead of decoding them again. Flutter's
+  // default, 100 MB, held only two or three screens.
+  PaintingBinding.instance.imageCache
+    ..maximumSizeBytes = 256 << 20
+    ..maximumSize = 3000;
   runApp(LightViewApp(api: EngineHostApi(), statusStream: sharedStatus(status())));
 }
 
@@ -70,13 +79,41 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Photos, Library, then Search, which opens from the round button.
   var _tab = 0;
   static const _search = 2;
 
   /// The timeline is selecting, so its actions take the pill's place.
   var _selecting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_openRequested());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_openRequested());
+  }
+
+  /// Opens the Activity page when the background-work notification was tapped.
+  Future<void> _openRequested() async {
+    if (!await widget.api.takeActivityRequest() || !mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ActivityPage(api: widget.api, statusStream: widget.statusStream),
+      ),
+    );
+  }
 
   void _go(int tab) => setState(() => _tab = tab);
 
@@ -105,7 +142,12 @@ class _HomePageState extends State<HomePage> {
                   onSelectingChanged: (selecting) => setState(() => _selecting = selecting),
                 ),
                 LibraryPage(api: widget.api, statusStream: widget.statusStream, secureScreen: widget.secureScreen),
-                SearchPage(api: widget.api, statusStream: widget.statusStream, onBack: () => _go(0)),
+                SearchPage(
+                  api: widget.api,
+                  statusStream: widget.statusStream,
+                  active: _tab == _search,
+                  onBack: () => _go(0),
+                ),
               ],
             ),
             if (pill)

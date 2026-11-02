@@ -3,6 +3,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../browse/thumb_hash.dart';
 import '../browse/timeline_items.dart';
@@ -100,15 +102,24 @@ class _ProblemFilesPageState extends State<ProblemFilesPage> {
   @override
   Widget build(BuildContext context) {
     final problems = _problems;
-    final retryable = problems?.any(
-      (p) => !p.ignored && (p.kind == ProblemKind.waiting || p.kind == ProblemKind.setAside),
-    );
+    final retryable = problems?.any((p) => !p.ignored) ?? false;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Sync issues'),
         actions: [
-          if (retryable ?? false)
-            TextButton(onPressed: () => _act(widget.api.retryAllProblems), child: const Text('Retry all')),
+          if (retryable) TextButton(onPressed: () => _act(widget.api.retryAllProblems), child: const Text('Retry all')),
+          if (problems != null && problems.isNotEmpty)
+            IconButton(
+              tooltip: 'Share report',
+              icon: const Icon(Icons.share_outlined),
+              // Hidden files are named only behind the device credential, never in a report.
+              onPressed: () => unawaited(
+                shareProblemReport([
+                  for (final p in problems)
+                    if (!p.hidden) p,
+                ]),
+              ),
+            ),
         ],
       ),
       body: switch (problems) {
@@ -133,18 +144,18 @@ class _ProblemFilesPageState extends State<ProblemFilesPage> {
     final shown = problems.where((p) => !p.hidden).toList();
     final hidden = problems.where((p) => p.hidden).toList();
     final rows = [
-      for (final problem in shown) _ProblemRow(problem: problem, actions: _actionsFor(problem)),
+      for (final problem in shown) _ProblemRow(problem: problem, onTap: () => unawaited(_showProblem(problem))),
       if (hidden.isNotEmpty)
         ListTile(
           leading: const SizedBox.square(dimension: 56, child: Icon(Icons.visibility_off_outlined)),
           title: Text(hidden.length == 1 ? '1 hidden item' : '${hidden.length} hidden items'),
           subtitle: const Text('Names are shown on the Hidden page only'),
-          trailing: group.retryable
-              ? TextButton(
-                  onPressed: () => _act(() => widget.api.retryProblems([for (final p in hidden) p.id])),
-                  child: const Text('Retry'),
-                )
-              : null,
+          trailing: group == _Group.ignored
+              ? null
+              : TextButton(
+                  onPressed: () => _act(() => widget.api.syncAgain([for (final p in hidden) p.id])),
+                  child: const Text('Sync again'),
+                ),
         ),
     ];
     if (group == _Group.ignored) {
@@ -201,30 +212,51 @@ class _ProblemFilesPageState extends State<ProblemFilesPage> {
         .push(viewerRoute(ViewerPage(api: widget.api, items: ListViewerItems([details.item]), initialIndex: 0)));
   }
 
-  List<_Action> _actionsFor(ProblemMessage problem) => [
-    _Action('Open', () => unawaited(_open(problem))),
-    if (!problem.ignored && (problem.kind == ProblemKind.waiting || problem.kind == ProblemKind.setAside))
-      _Action('Retry now', () => _act(() => widget.api.retryProblems([problem.id]))),
-    if (problem.ignored)
-      _Action('Stop ignoring', () => _act(() => widget.api.unignoreProblems([problem.id])))
-    else
-      _Action('Ignore', () => _act(() => widget.api.ignoreProblems([problem.id]))),
-  ];
+  /// One problem's sheet, where everything about it can be done; each action closes it
+  /// first. Swiping it down or tapping outside closes it too.
+  Future<void> _showProblem(ProblemMessage problem) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (sheet) {
+      void then(void Function() action) {
+        Navigator.pop(sheet);
+        action();
+      }
+
+      return _ProblemSheet(
+        problem: problem,
+        onSyncAgain: problem.ignored
+            ? null
+            : () => then(() => unawaited(_act(() => widget.api.syncAgain([problem.id])))),
+        onOpen: () => then(() => unawaited(_open(problem))),
+        onIgnore: () => then(
+          () => unawaited(
+            _act(
+              () =>
+                  problem.ignored ? widget.api.unignoreProblems([problem.id]) : widget.api.ignoreProblems([problem.id]),
+            ),
+          ),
+        ),
+        onShare: () => then(() => unawaited(shareProblemReport([problem]))),
+      );
+    },
+  );
 }
 
 /// The page's sections, in order. A problem the user ignores is listed only under [ignored].
 enum _Group {
-  waiting('Waiting to retry', 'Tried again automatically.', retryable: true),
-  setAside('Set aside', 'Tried again when you retry them or the file changes.', retryable: true),
+  waiting('Waiting to retry', 'Tried again automatically.'),
+  setAside('Set aside', 'Tried again when you sync them again or the file changes.'),
   unreadable('Details can’t be read', 'Shown by their file date.'),
-  undecodable('Can’t be shown on this phone', 'This phone can’t decode them.'),
+  undecodable('No preview', 'No preview could be made on this phone.'),
   ignored('Ignored', 'Not counted as a sync issue, and not retried.');
 
-  const _Group(this.title, this.explanation, {this.retryable = false});
+  const _Group(this.title, this.explanation);
 
   final String title;
   final String explanation;
-  final bool retryable;
 
   bool holds(ProblemMessage p) => switch (this) {
     ignored => p.ignored,
@@ -235,26 +267,18 @@ enum _Group {
   };
 }
 
-class _Action {
-  const _Action(this.label, this.run);
-
-  final String label;
-  final VoidCallback run;
-}
-
+/// One problem in the list: the file, what is wrong, and where it is. Tapping it
+/// opens its sheet ([_ProblemSheet]).
 class _ProblemRow extends StatelessWidget {
-  const _ProblemRow({required this.problem, required this.actions});
+  const _ProblemRow({required this.problem, required this.onTap});
 
   final ProblemMessage problem;
-  final List<_Action> actions;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final where = problem.folder.isEmpty
-        ? formatBytes(problem.size)
-        : '${problem.folder} · ${formatBytes(problem.size)}';
     // What is wrong stands out in colour (amber while it will be retried, red when
     // it is stuck); where the file is stays small and quiet beneath it.
     final retrying = problem.kind == ProblemKind.waiting;
@@ -271,7 +295,7 @@ class _ProblemRow extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
           ),
           Text(
-            where,
+            _where(problem),
             style: theme.textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -279,54 +303,124 @@ class _ProblemRow extends StatelessWidget {
         ],
       ),
       isThreeLine: true,
-      onTap: () => _showDetails(context),
-      trailing: PopupMenuButton<_Action>(
-        tooltip: 'Actions',
-        onSelected: (action) => action.run(),
-        itemBuilder: (context) => [for (final a in actions) PopupMenuItem(value: a, child: Text(a.label))],
+      onTap: onTap,
+    );
+  }
+}
+
+String _where(ProblemMessage p) => p.folder.isEmpty ? formatBytes(p.size) : '${p.folder} · ${formatBytes(p.size)}';
+
+/// A problem's sheet: the file, one sentence on what went wrong and what happens next,
+/// the technical message folded away, and the actions: Sync again first, Open beside
+/// it, and the rare ones (Ignore, Share details) in the corner menu.
+class _ProblemSheet extends StatelessWidget {
+  const _ProblemSheet({
+    required this.problem,
+    required this.onSyncAgain,
+    required this.onOpen,
+    required this.onIgnore,
+    required this.onShare,
+  });
+
+  final ProblemMessage problem;
+
+  /// Null for an ignored problem, which is not retried.
+  final VoidCallback? onSyncAgain;
+  final VoidCallback onOpen;
+  final VoidCallback onIgnore;
+  final VoidCallback onShare;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final quiet = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final last = problem.lastAttemptAtMillis;
+    final next = problem.nextAttemptAtMillis;
+    final attempts = problem.attempts;
+    final tries = [
+      if (attempts != null) 'Tried $attempts of ${problem.maxAttempts} times',
+      if (last != null) 'last ${formatMoment(context, last)}',
+      if (next != null && problem.kind == ProblemKind.waiting) 'next ${formatMoment(context, next)}',
+    ].join(' · ');
+    final detail = problem.detail;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 8, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              SizedBox.square(dimension: 48, child: _Thumbnail(problem: problem)),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      problem.name,
+                      style: theme.textTheme.titleMedium,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(_where(problem), style: quiet, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+              PopupMenuButton<VoidCallback>(
+                tooltip: 'More',
+                onSelected: (action) => action(),
+                itemBuilder: (context) => [
+                  PopupMenuItem(value: onIgnore, child: Text(problem.ignored ? 'Stop ignoring' : 'Ignore')),
+                  PopupMenuItem(value: onShare, child: const Text('Share details')),
+                ],
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 16, right: 16),
+            child: Text(problemReason(problem, DateTime.now()), style: theme.textTheme.bodyLarge),
+          ),
+          if (tries.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(tries, style: quiet),
+            ),
+          if (detail != null)
+            Theme(
+              // An expansion tile draws dividers above and below by default.
+              data: theme.copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: const EdgeInsets.only(right: 16),
+                childrenPadding: const EdgeInsets.only(right: 16, bottom: 8),
+                expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                title: Text('Technical details', style: theme.textTheme.bodyMedium),
+                children: [SelectableText(detail, style: quiet)],
+              ),
+            )
+          else
+            const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(onPressed: onOpen, child: const Text('Open')),
+                if (onSyncAgain case final syncAgain?) ...[
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    onPressed: syncAgain,
+                    icon: const Icon(Icons.sync_rounded),
+                    label: const Text('Sync again'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
-
-  Future<void> _showDetails(BuildContext context) => showDialog<void>(
-    context: context,
-    builder: (context) {
-      final last = problem.lastAttemptAtMillis;
-      final next = problem.nextAttemptAtMillis;
-      final attempts = problem.attempts;
-      return AlertDialog(
-        title: Text(problem.name),
-        content: SingleChildScrollView(
-          child: ListBody(
-            children: [
-              Text(problemReason(problem, DateTime.now())),
-              const SizedBox(height: 12),
-              Text('Folder: ${problem.folder.isEmpty ? '(top level)' : problem.folder}'),
-              Text('Size: ${formatBytes(problem.size)}'),
-              if (attempts != null) Text('Attempts: $attempts of ${problem.maxAttempts}'),
-              if (last != null) Text('Last tried: ${formatMoment(context, last)}'),
-              if (next != null && problem.kind == ProblemKind.waiting) Text('Next try: ${formatMoment(context, next)}'),
-              if (problem.detail case final detail?) ...[
-                const SizedBox(height: 12),
-                SelectableText(detail, style: Theme.of(context).textTheme.bodySmall),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          for (final a in actions)
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context);
-                a.run();
-              },
-              child: Text(a.label),
-            ),
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-        ],
-      );
-    },
-  );
 }
 
 /// What went wrong and what happens next, in a few words for a row: "Couldn't read
@@ -343,10 +437,17 @@ String problemHeadline(ProblemMessage p, DateTime now) {
   return switch (p.kind) {
     ProblemKind.waiting => '$cause · retrying ${_inTime(p.nextAttemptAtMillis, now)}',
     ProblemKind.setAside => '$cause · set aside after ${p.attempts} tries',
-    ProblemKind.unreadable => 'Details can’t be read · shown by its file date',
-    ProblemKind.undecodable => p.isVideo ? 'This video can’t be played here' : 'Can’t be shown on this phone',
+    ProblemKind.unreadable => _androidLeftover(p) ?? 'Details can’t be read · shown by its file date',
+    ProblemKind.undecodable => p.isVideo ? 'No preview frame · it may still play' : 'Can’t be shown on this phone',
   };
 }
+
+/// What an Android leftover file is, by its name; null for any other file.
+String? _androidLeftover(ProblemMessage p) => p.name.startsWith('.pending-')
+    ? 'An unfinished Android capture'
+    : p.name.startsWith('.trashed-')
+    ? 'A file deleted on an Android phone'
+    : null;
 
 /// One line saying what went wrong and what happens next, e.g. "Making the preview
 /// failed: reading it from the cloud failed. Trying again in 2 h (attempt 3 of 6)."
@@ -367,10 +468,14 @@ String problemReason(ProblemMessage p, DateTime now) {
       '$work failed: $cause. Trying again ${_inTime(p.nextAttemptAtMillis, now)} '
           '(attempt ${(p.attempts ?? 0) + 1} of ${p.maxAttempts}).',
     ProblemKind.setAside => '$work failed ${p.attempts} times; last: $cause.',
-    ProblemKind.unreadable => 'Its details can’t be read, so it shows by its file date.',
+    ProblemKind.unreadable =>
+      _androidLeftover(p) == null
+          ? 'Its details can’t be read, so it shows by its file date.'
+          : '${_androidLeftover(p)}: Android names files this way while a camera still writes them, '
+                'or after they are deleted, and sync tools copy them along. It can be deleted from the cloud.',
     ProblemKind.undecodable =>
       p.isVideo
-          ? 'This phone can’t decode this video, so it has no poster frame.'
+          ? 'No preview frame could be made from this video. It may still play: tap Open. Retry downloads it again.'
           : 'This phone can’t decode this photo, so it has no preview.',
   };
 }
@@ -418,4 +523,26 @@ class _Thumbnail extends StatelessWidget {
             ),
     );
   }
+}
+
+/// Shares [problems] as plain text through the system share sheet, for a bug report:
+/// what failed, where, how often and the technical message, with the app's version.
+Future<void> shareProblemReport(List<ProblemMessage> problems) async {
+  final version = (await PackageInfo.fromPlatform()).version;
+  String? moment(int? millis) => millis == null ? null : DateTime.fromMillisecondsSinceEpoch(millis).toIso8601String();
+  final report = [
+    'Light View $version · sync issues · ${DateTime.now().toIso8601String()}',
+    for (final p in problems)
+      [
+        '',
+        '${p.folder.isEmpty ? '' : '${p.folder}/'}${p.name} (${p.size} bytes${p.isVideo ? ', video' : ''})',
+        '${p.kind.name} while ${p.stage.name}${p.cause == null ? '' : ': ${p.cause!.name}'}',
+        if (p.attempts != null) 'attempts: ${p.attempts} of ${p.maxAttempts}',
+        if (moment(p.lastAttemptAtMillis) case final last?) 'last tried: $last',
+        if (moment(p.nextAttemptAtMillis) case final next?) 'next try: $next',
+        if (p.ignored) 'ignored',
+        if (p.detail case final detail?) 'detail: $detail',
+      ].join('\n'),
+  ].join('\n');
+  await SharePlus.instance.share(ShareParams(text: report, subject: 'Light View sync issues'));
 }

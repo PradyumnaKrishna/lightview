@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.backup
 import app.cash.sqldelight.Query
 import app.cash.sqldelight.driver.jdbc.ConnectionManager
 import app.cash.sqldelight.driver.jdbc.JdbcDriver
+import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
@@ -11,10 +12,12 @@ import `in`.onpy.lightview.engine.catalog.openUser
 import `in`.onpy.lightview.engine.io.LocalFiles
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.kept.db.Master
+import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -22,6 +25,7 @@ import java.io.File
 import java.sql.Connection
 import java.sql.DriverManager
 import java.time.Instant
+import java.util.zip.ZipInputStream
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -54,7 +58,7 @@ class FullBackupTest {
         val user: UserDatabase by lazy { openUser(driver("user.db")) }
         val userData by lazy { UserData(user, catalog) }
 
-        val restore = RestoreStaging(files) { catalog, kept -> forgetMasterFilesIn(catalog, kept) }
+        val restore = RestoreStaging(files) { catalog, kept, keepMasters -> adoptIn(catalog, kept, keepMasters) }
 
         fun sources() =
             catalog.librarySourceQueries
@@ -63,12 +67,20 @@ class FullBackupTest {
                 .map { it.display_name }
     }
 
-    private fun forgetMasterFilesIn(catalogFile: File, keptFile: File) {
+    private fun adoptIn(catalogFile: File, keptFile: File, keepMasters: Boolean) {
         val catalog = FileDriver(catalogFile)
         val kept = FileDriver(keptFile)
-        forgetMasterFiles(openCatalog(catalog), openKept(kept))
+        val catalogDb = openCatalog(catalog)
+        forgetDeviceState(catalogDb)
+        if (!keepMasters) forgetMasterFiles(catalogDb, openKept(kept))
         catalog.close()
         kept.close()
+    }
+
+    private fun forgetDeviceStateIn(catalogFile: File) {
+        val catalog = FileDriver(catalogFile)
+        forgetDeviceState(openCatalog(catalog))
+        catalog.close()
     }
 
     /** `VACUUM INTO` over a connection of its own, as on the phone. */
@@ -83,7 +95,11 @@ class FullBackupTest {
 
     private fun backup(phone: Phone, includePreviews: Boolean): ByteArray {
         val out = ByteArrayOutputStream()
-        FullBackup(phone.files, ::snapshot).write(out, includePreviews, Instant.EPOCH, "test") { _, _ -> }
+        FullBackup(
+            phone.files,
+            ::snapshot,
+            ::forgetDeviceStateIn,
+        ).write(out, includePreviews, Instant.EPOCH, "test") { _, _ -> }
         return out.toByteArray()
     }
 
@@ -114,6 +130,38 @@ class FullBackupTest {
     }
 
     @Test
+    fun `a backup leaves out this phone's download usage and sync attempts`() =
+        runTest {
+            val old = Phone(File(dir, "old"))
+            old.catalog.librarySourceQueries.insert("local", "/a", "Indexed", 0)
+            val sourceId =
+                old.catalog.librarySourceQueries
+                    .lastInsertedId()
+                    .executeAsOne()
+            val source = FakeMediaSource().apply { put("IMG_1.jpg") }
+            Scanner(old.catalog).scan(sourceId, source)
+            val asset =
+                old.catalog.assetQueries
+                    .forLocator(sourceId, "IMG_1.jpg")
+                    .executeAsOne()
+                    .id
+            old.catalog.downloadUsageQueries.add("2026-11-02", 1_000)
+            old.catalog.workQueries.beginAttempt("master", "key", asset, 3, 0, 0)
+            old.catalog.workQueries.failAttempt("ReadFailed", "Connection reset", 1, "master", "key")
+
+            val zip = backup(old, includePreviews = false)
+
+            val catalogFile = File(dir, "backed-up-catalog.db")
+            ZipInputStream(ByteArrayInputStream(zip)).use { entries ->
+                while (entries.nextEntry?.name != "${FullBackup.DATABASES}${BackupDatabase.Catalog.fileName}") Unit
+                catalogFile.outputStream().use { entries.copyTo(it) }
+            }
+            val backedUp = openCatalog(FileDriver(catalogFile).also { drivers += it })
+            assertNull(backedUp.downloadUsageQueries.bytesOn("2026-11-02").executeAsOneOrNull())
+            assertNull(backedUp.workQueries.attemptOf("master", "key").executeAsOneOrNull())
+        }
+
+    @Test
     fun `a staging that was never marked ready is not applied`() {
         val old = Phone(File(dir, "old"))
         old.catalog.librarySourceQueries.insert("local", "/a", "From the backup", 0)
@@ -131,7 +179,7 @@ class FullBackupTest {
     fun `a backup without previews restores with them to be downloaded again`() {
         val old = Phone(File(dir, "old"))
         old.catalog.previewQueries.setMaster("key", "kept")
-        old.kept.keptQueries.putMaster(Master("key", 1, 10, 10, 3, 3, 0, null))
+        old.kept.keptQueries.putMaster(Master("key", 1, 10, 10, 3, 3, 0, null, 1))
         old.files.masters.mkdirs()
         File(old.files.masters, "m.webp").writeBytes(byteArrayOf(1, 2, 3))
         old.files.thumbnails.mkdirs()

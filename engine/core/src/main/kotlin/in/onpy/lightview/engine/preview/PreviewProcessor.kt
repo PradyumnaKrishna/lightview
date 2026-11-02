@@ -96,6 +96,7 @@ class PreviewProcessor(
     private val batchSize: Long = 50,
     private val thumbVersion: Long = Previews.THUMB_VERSION,
     private val masterVersion: Long = Previews.MASTER_VERSION,
+    private val decoderVersion: Long = Previews.DECODER_VERSION,
     private val parallelFetches: Int = 3,
     private val maxPrefetchBytes: Int = 16 shl 20,
     prefetchMemoryBytes: Int = 48 shl 20,
@@ -143,6 +144,22 @@ class PreviewProcessor(
     }
 
     /**
+     * Makes the masters of [contentKeys] due again, forgetting that they could not be
+     * made: the user's retry of items no preview could be made for. Their originals
+     * are downloaded again by the next fetch, within its budget.
+     */
+    fun retryMasters(contentKeys: Collection<String>) {
+        if (contentKeys.isEmpty()) return
+        for (chunk in contentKeys.chunked(CHUNK)) {
+            // The catalog first: interrupted between the two, the item is as it was, since
+            // prepare mirrors a kept row back to the catalog.
+            catalog.previewQueries.forgetMasters(chunk)
+            kept.keptQueries.forgetMasters(chunk)
+            chunk.forEach { files.master(it).delete() }
+        }
+    }
+
+    /**
      * Fetches masters for library folder [sourceId], newest first, until done, out of
      * budget or time. [onProgress] receives the running totals after each item.
      *
@@ -171,9 +188,10 @@ class PreviewProcessor(
         budget: DownloadBudget?,
         since: Long = Long.MIN_VALUE,
         shouldContinue: suspend () -> Boolean = { true },
+        onProgress: (MasterReport) -> Unit = {},
     ): MasterReport =
         // Every fetched item leaves preview_state.master set, so re-querying cannot loop.
-        fetch(sources, budget, shouldContinue, onProgress = {}) { skipped ->
+        fetch(sources, budget, shouldContinue, onProgress) { skipped ->
             catalog.previewQueries
                 .pendingMastersAmong(assetIds, since, clock.millis(), ::MasterItem)
                 .executeAsList()
@@ -311,6 +329,11 @@ class PreviewProcessor(
         onProgress: (MasterReport) -> Unit,
         pending: (skipped: Set<String>) -> List<MasterItem>,
     ): MasterReport {
+        // Failures an older decoder recorded get one more try with this one, unless the
+        // user ignores them.
+        val outdated = kept.keptQueries.outdatedFailures(decoderVersion).executeAsList()
+        val ignored = outdated.chunked(CHUNK).flatMap { catalog.workQueries.ignoredMasters(it).executeAsList() }.toSet()
+        retryMasters(outdated - ignored)
         var report = MasterReport()
         // Items another fetch holds (the viewer, on-screen requests); failed items are
         // deferred by their attempt instead.
@@ -610,6 +633,7 @@ class PreviewProcessor(
                 source_bytes_read = bytesRead,
                 created_at = clock.millis(),
                 failure = failure,
+                decoder_version = decoderVersion,
             ),
         )
     }
@@ -766,6 +790,9 @@ class PreviewProcessor(
          * frame took under 1 MB, and a few times that covers an index at the far end.
          */
         const val VIDEO_RESERVATION_BYTES = 8L shl 20
+
+        /** Keys per `IN` list, well under SQLite's variable limit. */
+        const val CHUNK = 500
         const val MASTER_KEPT = "kept"
         const val MASTER_UNDECODABLE = "undecodable"
         const val TIER_MASTER = "master"

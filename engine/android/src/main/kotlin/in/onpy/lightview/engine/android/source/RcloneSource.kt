@@ -119,7 +119,9 @@ internal class RcloneSource(private val remotePath: String) : MediaSource {
                         e,
                     )
                 }
-            if (n <= 0) return -1
+            // Nothing before the listed end: the stream was cut short (or the file shrank,
+            // which the next walk finds). Never hand a decoder half a file as if whole.
+            if (n <= 0) throw SourceException(SourceError.ReadFailed, "$locator ended at $position of $size bytes")
             if (direct) dst.position(n) else dst.put(buffer, 0, n)
             return n
         }

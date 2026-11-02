@@ -44,6 +44,7 @@ class PreviewProcessorTest {
     private fun processor(
         on: TestCatalog = catalog,
         thumbVersion: Long = Previews.THUMB_VERSION,
+        decoderVersion: Long = Previews.DECODER_VERSION,
         parallelFetches: Int = 3,
         activity: Activity = Activity(),
     ) = PreviewProcessor(
@@ -53,6 +54,7 @@ class PreviewProcessorTest {
         codec,
         activity = activity,
         thumbVersion = thumbVersion,
+        decoderVersion = decoderVersion,
         parallelFetches = parallelFetches,
     )
 
@@ -79,6 +81,23 @@ class PreviewProcessorTest {
 
             assertEquals(3, report.fromMasters)
             assertEquals(opens, source.opens)
+        }
+
+    @Test
+    fun `an original no master could be made from is tried once more by a newer decoder`() =
+        runTest {
+            source.put("v.jpg")
+            scanAndReadMetadata()
+            codec.decodes = false
+            processor(decoderVersion = 1).fetchMasters(catalog.sourceId, source, budget = null)
+            val opens = source.opens
+            processor(decoderVersion = 1).fetchMasters(catalog.sourceId, source, budget = null)
+            assertEquals(opens, source.opens, "a failure is final for its decoder version")
+
+            codec.decodes = true
+            val report = processor(decoderVersion = 2).fetchMasters(catalog.sourceId, source, budget = null)
+
+            assertEquals(1, report.kept)
         }
 
     @Test
@@ -359,6 +378,8 @@ class PreviewProcessorTest {
 
     /** Reads the whole original (as a decoder would) and returns a small fake image. */
     private class FakeCodec : PreviewCodec {
+        /** False: every original reads fine but gives no image, as for an unsupported format. */
+        var decodes = true
         val embeddedInputs = mutableListOf<ByteArray>()
         val previewInputs = mutableListOf<MasterInput.Preview>()
 
@@ -374,6 +395,7 @@ class PreviewProcessorTest {
             } catch (e: SourceException) {
                 return MasterResult.SourceFailed(e.error)
             }
+            if (!decodes) return MasterResult.Undecodable("No frame")
             return MasterResult.Encoded(EncodedImage(ByteArray(100), 1440, 1080))
         }
 

@@ -79,6 +79,10 @@ const _fadeOut = Duration(milliseconds: 2500);
 /// Height of the top row (date pill, menu), which the thumb's track starts below.
 const _topRow = 64.0;
 
+/// The height of every pill in the top row (the date, and what sits beside it), so
+/// none stands taller than the date.
+const topPillHeight = 36.0;
+
 class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerProviderStateMixin {
   late final _thumb = AnimationController(vsync: this, duration: _fadeIn);
   late final _thumbAnimation = CurvedAnimation(parent: _thumb, curve: Curves.fastEaseInToSlowEaseOut);
@@ -310,9 +314,13 @@ class _DatePill extends StatelessWidget {
               elevation: 2,
               color: theme.colorScheme.surfaceContainerHigh,
               borderRadius: const BorderRadius.all(Radius.circular(20)),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: Text(label, style: theme.textTheme.titleMedium),
+              // As wide as the date: an aligned Container would fill the row.
+              child: SizedBox(
+                height: topPillHeight,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Align(widthFactor: 1, child: Text(label, style: theme.textTheme.titleSmall)),
+                ),
               ),
             ),
           ),

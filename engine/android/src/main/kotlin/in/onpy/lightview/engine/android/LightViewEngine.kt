@@ -21,6 +21,7 @@ import `in`.onpy.lightview.engine.android.preview.MediaContentProvider
 import `in`.onpy.lightview.engine.android.preview.PlayableOriginal
 import `in`.onpy.lightview.engine.android.preview.Playback
 import `in`.onpy.lightview.engine.android.preview.SourceDescriptors
+import `in`.onpy.lightview.engine.android.preview.VideoFrames
 import `in`.onpy.lightview.engine.android.source.DocumentTreeSource
 import `in`.onpy.lightview.engine.android.source.MissingConfigSource
 import `in`.onpy.lightview.engine.android.source.RcloneSource
@@ -201,7 +202,7 @@ class LightViewEngine internal constructor(
             context,
             database,
             clock,
-            sharedClientRemotes = { rclone.sharedClientRemotes() },
+            remotesWithoutOwnClient = { rclone.remotesWithoutOwnClient() },
             budgetSpent = { budget(settingsStore.current().dailyBudgetBytes).roomToday() == 0L },
             storagePaused = { storagePause.value },
         )
@@ -221,7 +222,7 @@ class LightViewEngine internal constructor(
             database,
             kept,
             files,
-            AndroidPreviewCodec(descriptors),
+            AndroidPreviewCodec(descriptors, VideoFrames(context)),
             clock,
             attempts,
             activity,
@@ -232,6 +233,13 @@ class LightViewEngine internal constructor(
     /** Guards [visibleRequest], which the UI thread and settings changes both replace or cancel. */
     private val visibleLock = Any()
     private var visibleRequest: Job? = null
+
+    /**
+     * The notification while previews of what is on screen download, kept across the
+     * requests a scrolling user makes so it does not flicker; under [visibleLock].
+     */
+    private var visibleNotification: WorkNotification? = null
+    private var visibleDismiss: Job? = null
 
     /**
      * Mirrors the settings, which the notifications' Pause action writes without the
@@ -279,10 +287,11 @@ class LightViewEngine internal constructor(
 
     /** Files the pipeline is retrying, set aside or cannot use; retrying starts work for them. */
     val problems =
-        Problems(database, kept, files, attempts.maxAttempts) {
+        Problems(database, kept, files, attempts.maxAttempts, previews::retryMasters) {
             val settings = settingsStore.current()
             if (!settings.downloadsPaused) {
-                IndexWork.runNow(workManager, settings)
+                // Details and previews only: syncing files again lists no folder.
+                IndexWork.runNow(workManager, settings, fresh = false)
                 withContext(Dispatchers.IO) { enqueuePreviewsIfPending(settings, ExistingWorkPolicy.KEEP) }
             }
         }
@@ -300,9 +309,9 @@ class LightViewEngine internal constructor(
     private fun loadPlaces() = context.bundledPlaces()
 
     internal val playback =
-        Playback(descriptors, locate = { assetId ->
+        Playback(descriptors, activity, locate = { assetId ->
             database.previewQueries.contentOf(assetId).executeAsOneOrNull()?.let { content ->
-                PlayableOriginal(content.size, content.motion_video_length) {
+                PlayableOriginal(nameOf(content.locator), content.size, content.motion_video_length) {
                     ownerSource(content.source_id).open(content.locator, ReadPattern.Sequential)
                 }
             }
@@ -364,13 +373,21 @@ class LightViewEngine internal constructor(
                     return@withContext RcloneImportResult.Unreadable(e.message ?: "No access to the file.")
                 }
             when (val result = rclone.import(text)) {
-                is RcloneConfigCheck.Result.Valid -> RcloneImportResult.Imported(result.remotes)
-                is RcloneConfigCheck.Result.Invalid -> RcloneImportResult.Invalid(result.reason)
+                is RcloneConfigCheck.Result.Valid -> {
+                    RcloneImportResult.Imported(result.remotes, RcloneConfigCheck.driveClients(text))
+                }
+
+                is RcloneConfigCheck.Result.Invalid -> {
+                    RcloneImportResult.Invalid(result.reason)
+                }
             }
         }
 
     /** The usable remotes of the imported rclone config; empty when there is none. */
     suspend fun rcloneRemotes(): List<String> = withContext(Dispatchers.IO) { rclone.remotes() }
+
+    /** Which Google client each Drive remote of the imported config uses, without revealing it. */
+    suspend fun rcloneClients(): List<String> = withContext(Dispatchers.IO) { rclone.driveClients() }
 
     /**
      * Adds [path] inside [remote] (from [rcloneRemotes]) as a library folder read through
@@ -493,13 +510,13 @@ class LightViewEngine internal constructor(
      *
      * @return true when a source failure that may pass stopped it, so the job is retried.
      */
-    internal suspend fun indexUntilDone(notification: WorkNotification, walks: Walks): Boolean =
+    internal suspend fun indexUntilDone(notification: WorkNotification, walks: Walks, requestedAt: Instant): Boolean =
         coroutineScope {
             val progress = launch { status().collect { notification.show(indexProgress(it)) } }
             var next = walks
             var result: IndexResult
             do {
-                result = indexAll(deadline = clock.instant().plus(FOREGROUND_PASS), next)
+                result = indexAll(deadline = clock.instant().plus(FOREGROUND_PASS), next, requestedAt)
                 if (next == Walks.All) next = Walks.Due
             } while (result.moreWork && !result.sourceFailed && backgroundAllowed())
             progress.cancel()
@@ -578,6 +595,20 @@ class LightViewEngine internal constructor(
     /** Groups the timeline under day and month headings, or shows one unbroken grid. */
     suspend fun setGroupByDate(on: Boolean) {
         settingsStore.update { it.copy(groupByDate = on) }
+    }
+
+    /** Keeps the timeline's column count, as pinched, for the next time it opens. */
+    suspend fun setTimelineColumns(columns: Int) {
+        settingsStore.update { it.copy(timelineColumns = columns) }
+    }
+
+    /** Stops or resumes alerting about [kind] failing; the Background page lists it either way. */
+    suspend fun setHealthIgnored(kind: HealthKind, ignored: Boolean) {
+        settingsStore.update {
+            it.copy(
+                ignoredHealth = if (ignored) it.ignoredHealth + kind else it.ignoredHealth - kind,
+            )
+        }
     }
 
     /** Queues another pass to continue metadata work left by the current one, unless paused. */
@@ -666,7 +697,8 @@ class LightViewEngine internal constructor(
             ResumeWork.cancel(workManager)
         } else {
             ResumeWork.cancel(workManager)
-            IndexWork.runNow(workManager, settings)
+            // Carries on where the work stopped; walks only folders that are due.
+            IndexWork.runNow(workManager, settings, fresh = false)
             withContext(Dispatchers.IO) { enqueuePreviewsIfPending(settings, ExistingWorkPolicy.KEEP) }
         }
     }
@@ -775,7 +807,8 @@ class LightViewEngine internal constructor(
      * Tells the engine which items are on screen. Items still visible half a second
      * later get their masters first, within the daily budget, the mobile-data setting
      * and the preview scope, but regardless of charging; a newer call replaces the
-     * request.
+     * request. While they download, the work notification says so, lingering briefly
+     * between requests so scrolling does not make it flicker.
      */
     fun requestVisible(assetIds: List<String>) =
         synchronized(visibleLock) {
@@ -791,15 +824,57 @@ class LightViewEngine internal constructor(
                         val budget = budget(settings.dailyBudgetBytes)
                         // A pause, a switch to mobile data or another preview scope stops the
                         // fetch before its next item; the processor pauses for storage itself.
-                        previews.fetchMastersFor(
-                            assetIds,
-                            ::sourceOf,
-                            budget,
-                            since = previewsSince(settings),
-                        ) {
-                            yieldToOwner()
-                            backgroundAllowed() && sameScope(settings)
+                        try {
+                            previews.fetchMastersFor(
+                                assetIds,
+                                ::sourceOf,
+                                budget,
+                                since = previewsSince(settings),
+                                shouldContinue = {
+                                    yieldToOwner()
+                                    backgroundAllowed() && sameScope(settings)
+                                },
+                                onProgress = { report ->
+                                    if (report.kept > 0) {
+                                        showVisibleProgress(
+                                            "On screen: " +
+                                                previewProgress(context, report.kept, report.bytesRead),
+                                        )
+                                    }
+                                },
+                            )
+                        } finally {
+                            dismissVisibleProgressLater()
                         }
+                    }
+                }
+        }
+
+    private fun showVisibleProgress(line: String) {
+        val notification =
+            synchronized(visibleLock) {
+                visibleDismiss?.cancel()
+                visibleDismiss = null
+                visibleNotification
+                    ?: WorkNotification(context, WorkNotification.Part.Previews).also { visibleNotification = it }
+            }
+        notification.show(line)
+    }
+
+    /** Removes the on-screen notification unless another request downloads within [VISIBLE_LINGER_MILLIS]. */
+    private fun dismissVisibleProgressLater() =
+        synchronized(visibleLock) {
+            if (visibleNotification == null) return@synchronized
+            visibleDismiss?.cancel()
+            visibleDismiss =
+                onDemand.launch {
+                    delay(VISIBLE_LINGER_MILLIS)
+                    synchronized(visibleLock) {
+                        // A download that started meanwhile replaced or cleared this job.
+                        if (visibleDismiss !== coroutineContext[Job]) return@synchronized
+                        visibleNotification?.dismiss()
+                        visibleNotification = null
+                        visibleDismiss = null
                     }
                 }
         }
@@ -916,19 +991,30 @@ class LightViewEngine internal constructor(
         }
 
     /**
-     * The whole original of [assetId] as a file under its own name, for the share
-     * sheet; a user read. [SaveResult.Saved] holds the file's path.
+     * The whole originals of [assetIds] as files under their own names, for the share
+     * sheet; user reads, one result per item in order ([SaveResult.Saved] holds the
+     * file's path).
      */
-    suspend fun shareOriginal(assetId: String): SaveResult =
+    suspend fun shareOriginals(assetIds: List<String>): List<SaveResult> =
         ownerRead {
             withContext(Dispatchers.IO) {
-                val content =
-                    database.previewQueries.contentOf(assetId).executeAsOneOrNull()
-                        ?: return@withContext SaveResult.Failed("This file is no longer in the library")
                 if (settings.mobileData == MobileData.Never && isMeteredNetwork()) {
-                    return@withContext SaveResult.Failed("Mobile data is set to download nothing; connect to Wi-Fi")
+                    return@withContext assetIds.map {
+                        SaveResult.Failed("Mobile data is set to download nothing; connect to Wi-Fi")
+                    }
                 }
-                originals.share(originalFile(content), nameOf(content.locator))
+                val contents = assetIds.map { database.previewQueries.contentOf(it).executeAsOneOrNull() }
+                val found = contents.filterNotNull().map { originalFile(it) to nameOf(it.locator) }
+                val shared = originals.share(found).iterator()
+                contents.map {
+                    if (it ==
+                        null
+                    ) {
+                        SaveResult.Failed("This file is no longer in the library")
+                    } else {
+                        shared.next()
+                    }
+                }
             }
         }
 
@@ -1057,24 +1143,31 @@ class LightViewEngine internal constructor(
      * the pass stops when it runs low or a write finds it full; see [storagePause].
      *
      * @param walks which folders to walk before reading metadata.
+     * @param requestedAt when the user asked, for [Walks.All]: folders walked completely
+     *   since are not walked again, so a restarted request picks up where it was.
      * @return what happened; [IndexResult.moreWork] means the deadline cut the pass
      *   short and another should follow.
      */
-    suspend fun indexAll(deadline: Instant = Instant.MAX, walks: Walks = Walks.All): IndexResult =
+    suspend fun indexAll(
+        deadline: Instant = Instant.MAX,
+        walks: Walks = Walks.All,
+        requestedAt: Instant = clock.instant(),
+    ): IndexResult =
         indexLock.withLock {
             withContext(Dispatchers.IO) {
                 pausingForStorage({ IndexResult(emptyList(), emptyList(), emptyList(), paused = it) }) {
-                    indexNow(deadline, walks)
+                    indexNow(deadline, walks, requestedAt)
                 }
             }
         }
 
-    private suspend fun indexNow(deadline: Instant, walks: Walks): IndexResult {
+    private suspend fun indexNow(deadline: Instant, walks: Walks, requestedAt: Instant): IndexResult {
         val scanner = Scanner(database, clock, activity = activity)
         val scans =
             database.librarySourceQueries.all().executeAsList().mapNotNull { source ->
                 if (walks == Walks.None || !stillPresent(source.id)) return@mapNotNull null
-                if (!scanner.needsWalk(source.id, fresh = walks == Walks.All)) return@mapNotNull null
+                val freshSince = requestedAt.toEpochMilli().takeIf { walks == Walks.All }
+                if (!scanner.needsWalk(source.id, freshSince)) return@mapNotNull null
                 scanner.scan(source.id, sourceAt(source.kind, source.root)) {
                     yieldToOwner()
                     clock.instant() < deadline
@@ -1159,6 +1252,7 @@ class LightViewEngine internal constructor(
         private const val SOURCE_KIND_RCLONE = "rclone"
         private const val MAX_CONFIG_BYTES = 1024 * 1024
         private const val VISIBLE_DELAY_MILLIS = 500L
+        private const val VISIBLE_LINGER_MILLIS = 3_000L
 
         /**
          * Time local work (places, thumbnails) gets after metadata in every pass: about
@@ -1391,8 +1485,11 @@ sealed interface AddFolderResult {
 
 /** Outcome of [LightViewEngine.importRcloneConfig]. */
 sealed interface RcloneImportResult {
-    /** Kept; [remotes] are the usable crypt remotes to add folders from. */
-    data class Imported(val remotes: List<String>) : RcloneImportResult
+    /**
+     * Kept; [remotes] are the usable crypt remotes to add folders from, and [clients]
+     * say which Google client each Drive remote uses ([RcloneConfigCheck.driveClients]).
+     */
+    data class Imported(val remotes: List<String>, val clients: List<String>) : RcloneImportResult
 
     /** Not usable; [reason] says why and what to do. */
     data class Invalid(val reason: String) : RcloneImportResult

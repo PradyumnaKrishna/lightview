@@ -133,7 +133,15 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
                     word = first,
                     fromMillis = query.from?.startMillis(),
                     toMillis = query.to?.plusDays(1)?.startMillis(),
-                    kind = query.kind?.dbValue,
+                    anyType = query.types.isEmpty(),
+                    photos = MediaType.Photo in query.types,
+                    videos = MediaType.Video in query.types,
+                    motionPhotos = MediaType.MotionPhoto in query.types,
+                    livePhotos = MediaType.LivePhoto in query.types,
+                    raw = MediaType.Raw in query.types,
+                    rawExtensions = MediaKind.rawExtensions,
+                    screenshots = MediaType.Screenshot in query.types,
+                    panoramas = MediaType.Panorama in query.types,
                     camera = query.camera,
                     city = query.place?.city,
                     region = query.place?.region,
@@ -176,7 +184,7 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
                             height = row.height,
                             orientation = row.orientation,
                             isMotionPhoto = row.motion_video_length != null,
-                            isLivePhoto = row.live_photo_id != null,
+                            isLivePhoto = row.live_video,
                             thumbnailPath = null,
                             thumbHash = null,
                             isFavorite = row.favorite,
@@ -220,7 +228,7 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
             height,
             orientation,
             motion_video_length,
-            live_photo_id,
+            live_video,
         ) {
             copy(
                 thumbnailPath = thumb_tier?.let { files.thumbnail(content_key, it, thumb_version!!).path },
@@ -241,7 +249,7 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
             height,
             orientation,
             motion_video_length,
-            live_photo_id,
+            live_video,
         ) {
             copy(
                 thumbnailPath = thumb_tier?.let { files.thumbnail(content_key, it, thumb_version!!).path },
@@ -262,7 +270,7 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
         height: Long?,
         orientation: Long?,
         motionVideoLength: Long?,
-        livePhotoId: String?,
+        liveVideo: Boolean,
         rest: TimelineItem.() -> TimelineItem,
     ) = TimelineItem(
         id = id,
@@ -274,7 +282,7 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
         height = height,
         orientation = orientation,
         isMotionPhoto = motionVideoLength != null,
-        isLivePhoto = livePhotoId != null,
+        isLivePhoto = liveVideo,
         thumbnailPath = null,
         thumbHash = null,
         isFavorite = false,
@@ -306,6 +314,7 @@ data class TimelineItem(
     /** EXIF orientation 1–8; 5–8 mean width and height display swapped. */
     val orientation: Long?,
     val isMotionPhoto: Boolean,
+    /** A Live Photo's still whose video is in the library, so the pair can play. */
     val isLivePhoto: Boolean,
     /** The grid thumbnail file, once one exists. */
     val thumbnailPath: String?,
@@ -321,6 +330,18 @@ data class AlbumSummary(val id: String, val name: String, val count: Long, val c
 /** A town and how many visible items were taken there. */
 data class PlaceCount(val city: String, val region: String?, val country: String?, val count: Long)
 
+/**
+ * What kind of item a search asks for. Types overlap (a motion photo is also a photo),
+ * and each is decided from the catalog alone, with no download:
+ * - [Photo], [Video]: the file's kind;
+ * - [MotionPhoto]: a video embedded in the photo file;
+ * - [LivePhoto]: an iPhone still whose video is in the library;
+ * - [Raw]: a camera raw format ([MediaKind.rawExtensions]);
+ * - [Screenshot]: "screenshot" in the name, or a PNG with no camera;
+ * - [Panorama]: a still at least 2.5 times as long as it is wide.
+ */
+enum class MediaType { Photo, Video, MotionPhoto, LivePhoto, Raw, Screenshot, Panorama }
+
 /** A place to search in, as [Timeline.places] lists it. */
 data class PlaceFilter(val city: String, val region: String?, val country: String?)
 
@@ -333,7 +354,8 @@ data class SearchQuery(
     val from: LocalDate? = null,
     /** Inclusive. */
     val to: LocalDate? = null,
-    val kind: MediaKind? = null,
+    /** An item of any of these types matches; empty for every item. */
+    val types: Set<MediaType> = emptySet(),
     /** As [Timeline.cameras] lists it. */
     val camera: String? = null,
     val place: PlaceFilter? = null,

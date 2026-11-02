@@ -59,6 +59,9 @@ class _DragSelectRegionState extends State<DragSelectRegion> {
   int? _under;
   Timer? _scrollTimer;
 
+  /// Fingers down: a long press made with two is the start of a pinch, not a selection.
+  final _pointers = <int>{};
+
   @override
   void dispose() {
     _scrollTimer?.cancel();
@@ -67,19 +70,24 @@ class _DragSelectRegionState extends State<DragSelectRegion> {
 
   @override
   Widget build(BuildContext context) {
-    return RawGestureDetector(
-      gestures: {
-        _EagerLongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<_EagerLongPressGestureRecognizer>(
-          _EagerLongPressGestureRecognizer.new,
-          (recognizer) {
-            recognizer.onLongPressStart = _onStart;
-            recognizer.onLongPressMoveUpdate = _onMove;
-            recognizer.onLongPressUp = _onEnd;
-            recognizer.onLongPressCancel = _onEnd;
-          },
-        ),
-      },
-      child: widget.child,
+    return Listener(
+      onPointerDown: (event) => _pointers.add(event.pointer),
+      onPointerUp: (event) => _pointers.remove(event.pointer),
+      onPointerCancel: (event) => _pointers.remove(event.pointer),
+      child: RawGestureDetector(
+        gestures: {
+          _EagerLongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<_EagerLongPressGestureRecognizer>(
+            _EagerLongPressGestureRecognizer.new,
+            (recognizer) {
+              recognizer.onLongPressStart = _onStart;
+              recognizer.onLongPressMoveUpdate = _onMove;
+              recognizer.onLongPressUp = _onEnd;
+              recognizer.onLongPressCancel = _onEnd;
+            },
+          ),
+        },
+        child: widget.child,
+      ),
     );
   }
 
@@ -96,6 +104,7 @@ class _DragSelectRegionState extends State<DragSelectRegion> {
   }
 
   void _onStart(LongPressStartDetails details) {
+    if (_pointers.length > 1) return;
     _anchor = _indexAt(details.globalPosition);
     _under = _anchor;
     if (_anchor != null) widget.onStart(_anchor!);

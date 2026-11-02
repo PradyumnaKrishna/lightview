@@ -35,7 +35,7 @@ import kotlin.math.min
  * decoded by Android, whatever its format (HEIC, RAW), to at most [VIEW_LONG_EDGE]
  * pixels on its long edge: about three times the master's detail in bounded memory.
  *
- * @param shareDir where [share] puts the file it hands to another app.
+ * @param shareDir where [share] puts the files it hands to another app.
  * @param limitBytes the cache's size, from the user's setting; read on every use.
  */
 class Originals internal constructor(
@@ -136,29 +136,47 @@ class Originals internal constructor(
         }
 
     /**
-     * The whole original as a file named [displayName], for another app to receive
-     * through the share sheet. It is downloaded into the cache unless already there and
-     * linked under its name in [shareDir], which holds only the latest shared file.
+     * The whole originals of [files], each as a file under its own name, for another
+     * app to receive through the share sheet. Each is downloaded into the cache unless
+     * already there and linked under its name in [shareDir], which holds only the
+     * latest share; two files of one name get "name (2).jpg" and so on.
+     *
+     * @return one result per file, in order: [SaveResult.Saved] holds its path.
      */
-    suspend fun share(file: OriginalFile, displayName: String): SaveResult =
+    suspend fun share(files: List<Pair<OriginalFile, String>>): List<SaveResult> =
         withContext(Dispatchers.IO) {
-            val original =
-                when (val got = download(file, File(dir, "${keyName(file.contentKey)}.orig"), length = null)) {
-                    is Downloaded.Failed -> return@withContext SaveResult.Unavailable(got.error)
-                    is Downloaded.Ready -> got.file
-                }
             shareDir.deleteRecursively()
             shareDir.mkdirs()
-            val shared = File(shareDir, displayName)
-            try {
-                // A hard link: the share needs no second copy, and survives the cache evicting the original.
-                Files.createLink(shared.toPath(), original.toPath())
-            } catch (e: IOException) {
-                return@withContext SaveResult.Failed(e.message ?: "Could not prepare the file")
-            }
-            evict(keep = setOf(original))
-            SaveResult.Saved(shared.path)
+            val kept = mutableSetOf<File>()
+            val results =
+                files.map { (file, displayName) ->
+                    val original =
+                        when (val got = download(file, File(dir, "${keyName(file.contentKey)}.orig"), length = null)) {
+                            is Downloaded.Failed -> return@map SaveResult.Unavailable(got.error)
+                            is Downloaded.Ready -> got.file
+                        }
+                    kept += original
+                    val shared = freeName(displayName)
+                    try {
+                        // A hard link: the share needs no second copy, and survives the cache evicting the original.
+                        Files.createLink(shared.toPath(), original.toPath())
+                        SaveResult.Saved(shared.path)
+                    } catch (e: IOException) {
+                        SaveResult.Failed(e.message ?: "Could not prepare the file")
+                    }
+                }
+            evict(keep = kept)
+            results
         }
+
+    /** [displayName] in [shareDir], numbered when a file of that name is already there. */
+    private fun freeName(displayName: String): File {
+        val stem = displayName.substringBeforeLast('.')
+        val extension = displayName.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+        return generateSequence(1) { it + 1 }
+            .map { n -> File(shareDir, if (n == 1) displayName else "$stem ($n)$extension") }
+            .first { !it.exists() }
+    }
 
     fun hasView(contentKey: String): Boolean = File(dir, "${keyName(contentKey)}.view.jpg").isFile
 

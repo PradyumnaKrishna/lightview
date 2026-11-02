@@ -50,12 +50,8 @@ FROM metadata_done d
 LEFT JOIN preview_state p ON p.content_key = d.content_key
 WHERE p.master IS NULL;
 
--- One row per content a stage tried and has not finished. The attempt is counted
--- when it starts, so content that kills the process (a decoder crash, the
--- low-memory killer) still uses up its attempts. error is NULL while an attempt
--- runs; one still NULL when the engine next opens died with its process
--- ('Interrupted'). parked: set aside after too many attempts, until retried by the
--- user or the content changes (a changed file is new content, with a new key).
+-- An attempt counts when it starts, so content that kills the process still uses up its
+-- attempts; running still set when the engine opens means the attempt died with the process.
 CREATE TABLE work_attempt (
     stage TEXT NOT NULL,              -- 'metadata' | 'master'
     content_key TEXT NOT NULL,
@@ -66,6 +62,7 @@ CREATE TABLE work_attempt (
     error TEXT,                       -- SourceError name, or 'Interrupted'
     detail TEXT,                      -- the technical message, for the problem list
     parked INTEGER NOT NULL DEFAULT 0,
+    running INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (stage, content_key)
 );
 
@@ -128,37 +125,60 @@ attemptOf:
 SELECT attempts FROM work_attempt WHERE stage = ? AND content_key = ?;
 
 beginAttempt:
-INSERT INTO work_attempt(stage, content_key, asset_id, attempts, last_attempt_at, next_attempt_at)
-VALUES (:stage, :contentKey, :assetId, :attempts, :now, :nextAttemptAt)
+INSERT INTO work_attempt(stage, content_key, asset_id, attempts, last_attempt_at, next_attempt_at, running)
+VALUES (:stage, :contentKey, :assetId, :attempts, :now, :nextAttemptAt, 1)
 ON CONFLICT(stage, content_key) DO UPDATE SET
     asset_id = excluded.asset_id, attempts = excluded.attempts, last_attempt_at = excluded.last_attempt_at,
-    next_attempt_at = excluded.next_attempt_at, error = NULL, detail = NULL;
+    next_attempt_at = excluded.next_attempt_at, running = 1;
 
 failAttempt:
-UPDATE work_attempt SET error = :error, detail = :detail, parked = :parked
+UPDATE work_attempt SET error = :error, detail = :detail, parked = :parked, running = 0
 WHERE stage = :stage AND content_key = :contentKey;
 
 -- The source went down or the pass was stopped: the attempt does not count.
 refundAttempt:
-UPDATE work_attempt SET attempts = attempts - 1, next_attempt_at = :now
+UPDATE work_attempt SET attempts = attempts - 1, next_attempt_at = :now, running = 0
 WHERE stage = :stage AND content_key = :contentKey;
 
 dropSpentAttempt:
 DELETE FROM work_attempt WHERE stage = :stage AND content_key = :contentKey AND attempts <= 0;
 
+-- The stage is done for this content, and so for every asset now holding it: attempts
+-- at what those files held before they changed say nothing any more.
 finishAttempt:
-DELETE FROM work_attempt WHERE stage = ? AND content_key = ?;
+DELETE FROM work_attempt
+WHERE stage = :stage
+  AND (content_key = :contentKey
+       OR asset_id IN (SELECT asset_id FROM asset_content WHERE content_key = :contentKey));
 
 -- Only run when the engine opens: any attempt still running then died with its process.
 closeInterrupted:
-UPDATE work_attempt SET error = 'Interrupted', parked = attempts >= :maxAttempts WHERE error IS NULL;
+UPDATE work_attempt SET error = 'Interrupted', detail = NULL, running = 0, parked = attempts >= :maxAttempts
+WHERE running = 1;
+
+dropOutdatedAttempts:
+DELETE FROM work_attempt WHERE NOT EXISTS (
+    SELECT 1 FROM asset_content ac WHERE ac.asset_id = work_attempt.asset_id AND ac.content_key = work_attempt.content_key
+);
+
+-- A backup or restore: attempts and their errors describe this phone's reads (its
+-- network, its pauses), so another phone starts each file afresh.
+forgetAttempts:
+DELETE FROM work_attempt;
 
 -- The user asked to try these again: due now, with a full set of attempts.
 retryAssets:
 UPDATE work_attempt SET attempts = 0, parked = 0, next_attempt_at = 0 WHERE asset_id IN ?;
 
-retryAll:
-UPDATE work_attempt SET attempts = 0, parked = 0, next_attempt_at = 0;
+-- Never retried, not even by a newer decoder.
+ignoredMasters:
+SELECT content_key FROM problem_ignored WHERE stage = 'master' AND content_key IN ?;
+
+ignoredAssets:
+SELECT DISTINCT asset_id FROM problem WHERE ignored = 1 AND asset_id IN ?;
+
+problemAssets:
+SELECT DISTINCT asset_id FROM problem WHERE ignored = 0;
 
 ignoreAttempts:
 INSERT OR IGNORE INTO problem_ignored(stage, content_key)
@@ -186,6 +206,6 @@ WHERE ac.asset_id IN ? AND p.master = 'undecodable';
 problems:
 SELECT * FROM problem;
 
--- The count behind "N files need attention".
+-- Files, not problems: one file can have a problem in each stage.
 problemCount:
-SELECT count(*) FROM problem WHERE ignored = 0;
+SELECT count(DISTINCT asset_id) FROM problem WHERE ignored = 0;

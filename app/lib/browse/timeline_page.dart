@@ -14,6 +14,7 @@ import 'grid_pinch_zoom.dart';
 import 'item_tile.dart';
 import 'selection.dart';
 import 'sliver_timeline.dart';
+import 'thumbnail_queue.dart';
 import 'timeline_items.dart';
 import 'timeline_layout.dart';
 import 'timeline_scrubber.dart';
@@ -64,7 +65,8 @@ class _TimelinePageState extends State<TimelinePage> {
   bool _groupByDate = true;
   bool _selecting = false;
 
-  /// Chosen by pinching; null until then, for the default at the current width.
+  /// Chosen by pinching, now or before (from settings); null for the default at the
+  /// current width.
   int? _chosenColumns;
   TimelineLayout? _layout;
   ({double width, int columns, List<TimelineDay> days, bool groupByDate, double top, double bottom})? _layoutFor;
@@ -81,9 +83,13 @@ class _TimelinePageState extends State<TimelinePage> {
   bool _scrubbing = false;
 
   /// The timeline moves fast (a fling, or the scrubber dragged) and has not rested for
-  /// [_settle]: items passed through are neither loaded nor reported as on screen.
-  /// Resting, even with a finger still on the scrubber, loads what is there.
-  bool _moving = false;
+  /// [_settle]: only the items on screen load, none are reported as on screen, and
+  /// tiles leave out their badges ([GridMotion]). Resting, even with a finger still on
+  /// the scrubber, preloads around what is there.
+  final _moving = ValueNotifier(false);
+
+  /// Orders thumbnail decodes: on screen and top to bottom first.
+  final _thumbnails = ThumbnailQueue();
   Timer? _settleTimer;
 
   /// The on-screen items last reported, so unchanged sets are not resent.
@@ -91,7 +97,11 @@ class _TimelinePageState extends State<TimelinePage> {
 
   /// Content within this distance of the viewport is loaded ahead of scrolling.
   static const _preloadDistance = 1500.0;
-  static const _settle = Duration(milliseconds: 100);
+
+  /// Long enough that the pause as a finger lands for the next swipe does not count
+  /// as resting: loading then, over items not loaded yet, rebuilt their rows in one
+  /// heavy frame and the next swipe started with a hitch.
+  static const _settle = Duration(milliseconds: 250);
 
   static double _headerExtent(TimelineHeader header) => switch (header) {
     TimelineHeader.none => 0,
@@ -107,7 +117,13 @@ class _TimelinePageState extends State<TimelinePage> {
     unawaited(_timeline.reload());
     _changes = catalogChanges(widget.statusStream).listen((_) => unawaited(_timeline.reload()));
     _settings = widget.statusStream.listen((status) {
-      if (status.groupByDate != _groupByDate) setState(() => _groupByDate = status.groupByDate);
+      final columns = _chosenColumns ?? status.timelineColumns;
+      if (status.groupByDate != _groupByDate || columns != _chosenColumns) {
+        setState(() {
+          _groupByDate = status.groupByDate;
+          _chosenColumns = columns;
+        });
+      }
     });
     _selection.addListener(_onSelection);
   }
@@ -116,7 +132,14 @@ class _TimelinePageState extends State<TimelinePage> {
     final selecting = !_selection.isEmpty;
     if (selecting == _selecting) return;
     setState(() => _selecting = selecting);
-    widget.onSelectingChanged?.call(selecting);
+    if (selecting) {
+      widget.onSelectingChanged?.call(true);
+    } else {
+      // The navigation comes back once the actions have slid away.
+      Future<void>.delayed(SlidingSelectionBar.duration, () {
+        if (mounted && !_selecting) widget.onSelectingChanged?.call(false);
+      });
+    }
   }
 
   @override
@@ -136,6 +159,7 @@ class _TimelinePageState extends State<TimelinePage> {
     unawaited(_changes?.cancel());
     unawaited(_settings?.cancel());
     _settleTimer?.cancel();
+    _moving.dispose();
     _timeline.dispose();
     _selection.dispose();
     _scroll.dispose();
@@ -237,10 +261,10 @@ class _TimelinePageState extends State<TimelinePage> {
   bool _onScrollUpdate(ScrollUpdateNotification notification) {
     if (notification.depth != 0 || !_scroll.hasClients) return false;
     if (_scrubbing || _scroll.position.recommendDeferredLoading(context)) {
-      _moving = true;
+      _moving.value = true;
       _settleTimer?.cancel();
       _settleTimer = Timer(_settle, () {
-        _moving = false;
+        _moving.value = false;
         _loadVisible();
       });
     }
@@ -248,14 +272,23 @@ class _TimelinePageState extends State<TimelinePage> {
     return false;
   }
 
-  /// Loads the items near the viewport, within [_preloadDistance], and reports those
-  /// on screen.
+  /// Loads the items on screen and, once resting, those within [_preloadDistance] of
+  /// it, and reports those on screen. During a fling only the screen loads, so its
+  /// tiles fill in as they pass without a preload's work on every frame.
   void _loadVisible() {
     final layout = _layout;
-    if (_moving || layout == null || layout.itemCount == 0 || !_scroll.hasClients) return;
+    if (layout == null || layout.itemCount == 0 || !_scroll.hasClients) return;
     final position = _scroll.position;
     final top = position.pixels;
     final bottom = top + position.viewportDimension;
+    final visible = layout.itemRange(top, bottom);
+    _thumbnails.visible = visible;
+    if (_moving.value) {
+      // A fling shows what it passes; the scrubber jumps across months, so only where
+      // it stops loads, not every month on the way.
+      if (!_scrubbing) unawaited(_timeline.loadRange(visible.first, visible.end));
+      return;
+    }
     final near = layout.itemRange(math.max(0, top - _preloadDistance), bottom + _preloadDistance);
     unawaited(_timeline.loadRange(near.first, near.end));
     _reportVisible(layout, top, bottom);
@@ -287,6 +320,7 @@ class _TimelinePageState extends State<TimelinePage> {
         ? null
         : layout.itemRange(_scroll.offset, _scroll.offset + 1);
     setState(() => _chosenColumns = columns);
+    unawaited(widget.api.setTimelineColumns(columns));
     if (onScreen == null || onScreen.end <= onScreen.first) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final layout = _layout;
@@ -347,6 +381,7 @@ class _TimelinePageState extends State<TimelinePage> {
                         minColumns: range.min,
                         maxColumns: range.max,
                         onColumnsChanged: _setColumns,
+                        controller: _scroll,
                         child: TimelineScrubber(
                           controller: _scroll,
                           months: _monthStarts,
@@ -370,21 +405,27 @@ class _TimelinePageState extends State<TimelinePage> {
                             bottomInset: _selecting ? 140 + padding.bottom : bottom,
                             child: NotificationListener<ScrollUpdateNotification>(
                               onNotification: _onScrollUpdate,
-                              child: CustomScrollView(
-                                controller: _scroll,
-                                // Rows a screen ahead are built, so their thumbnails decode
-                                // before they scroll into view.
-                                scrollCacheExtent: const ScrollCacheExtent.viewport(1),
-                                slivers: [
-                                  SliverTimeline(
-                                    layout: layout,
-                                    delegate: SliverChildBuilderDelegate(
-                                      (context, index) => _child(layout, index),
-                                      childCount: layout.childCount,
-                                      addAutomaticKeepAlives: false,
+                              child: GridMotion(
+                                moving: _moving,
+                                queue: _thumbnails,
+                                child: CustomScrollView(
+                                  controller: _scroll,
+                                  physics: const _MomentumScrollPhysics(),
+                                  // Rows two screens ahead are built (as Immich does), so once
+                                  // the timeline rests their thumbnails decode before they
+                                  // scroll into view.
+                                  scrollCacheExtent: const ScrollCacheExtent.viewport(2),
+                                  slivers: [
+                                    SliverTimeline(
+                                      layout: layout,
+                                      delegate: SliverChildBuilderDelegate(
+                                        (context, index) => _child(layout, index),
+                                        childCount: layout.childCount,
+                                        addAutomaticKeepAlives: false,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -411,13 +452,12 @@ class _TimelinePageState extends State<TimelinePage> {
                     ),
                   ),
                 ),
-                if (_selecting)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: SelectionBar(api: widget.api, selection: _selection, scope: const LibraryScope()),
-                  ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: SlidingSelectionBar(api: widget.api, selection: _selection, scope: const LibraryScope()),
+                ),
               ],
             ),
           );
@@ -463,8 +503,9 @@ class _SelectedCount extends StatelessWidget {
       child: InkWell(
         customBorder: const StadiumBorder(),
         onTap: selection.clear,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 6, 14, 6),
+        child: Container(
+          height: topPillHeight,
+          padding: const EdgeInsets.fromLTRB(10, 0, 14, 0),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -496,11 +537,17 @@ class _TimelineMenu extends StatelessWidget {
     elevation: 2,
     child: PopupMenuButton<bool>(
       tooltip: 'Timeline options',
-      iconSize: 18,
+      // The plain glyph a size up: its dots read heavier, as Google Photos' do.
+      iconSize: 22,
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints(),
-      style: IconButton.styleFrom(minimumSize: const Size(36, 36), fixedSize: const Size(36, 36)),
-      icon: const Icon(Icons.more_vert_rounded),
+      // Shrink-wrapped: the default 48 px tap target made the circle larger than the pills.
+      style: IconButton.styleFrom(
+        minimumSize: const Size.square(topPillHeight),
+        fixedSize: const Size.square(topPillHeight),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      icon: const Icon(Icons.more_vert),
       onSelected: onGroupByDate,
       itemBuilder: (context) => [
         CheckedPopupMenuItem(value: !groupByDate, checked: groupByDate, child: const Text('Group by date')),
@@ -647,6 +694,7 @@ class _TimelineRowState extends State<_TimelineRow> {
                   extent: widget.tileExtent,
                   selected: _selected[i],
                   selecting: _selecting,
+                  order: widget.first + i,
                   onOpen: () => widget.onOpen(widget.first + i),
                 ),
               ),
@@ -673,4 +721,21 @@ class _EmptyTimeline extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Android's scrolling, but a swipe during a fling adds to its speed instead of
+/// starting from rest, as on iOS and in Google Photos; and a new drag mid-fling is
+/// picked up after a smaller move. Both are Flutter's iOS physics' values.
+class _MomentumScrollPhysics extends ClampingScrollPhysics {
+  const _MomentumScrollPhysics({super.parent});
+
+  @override
+  _MomentumScrollPhysics applyTo(ScrollPhysics? ancestor) => _MomentumScrollPhysics(parent: buildParent(ancestor));
+
+  @override
+  double carriedMomentum(double existingVelocity) =>
+      existingVelocity.sign * math.min(0.000816 * math.pow(existingVelocity.abs(), 1.967).toDouble(), 40000.0);
+
+  @override
+  double get dragStartDistanceMotionThreshold => 3.5;
 }

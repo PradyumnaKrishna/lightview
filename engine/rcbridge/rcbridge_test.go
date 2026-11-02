@@ -5,8 +5,12 @@ package rcbridge
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +18,7 @@ import (
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/config/obscure"
 	"github.com/rclone/rclone/fs/object"
+	"google.golang.org/api/googleapi"
 )
 
 type recordingSaver struct{ saved []string }
@@ -198,4 +203,28 @@ func BenchmarkReads(b *testing.B) {
 	}
 	b.Run("Headers", func(b *testing.B) { read(b, false, func(size int64) int64 { return min(size, 64*1024) }) })
 	b.Run("Whole", func(b *testing.B) { read(b, true, func(size int64) int64 { return size }) })
+}
+
+func TestDriveErrorsAreClassifiedByStatusAndReasonNotByMessage(t *testing.T) {
+	kindOf := func(err error) string { return strings.SplitN(classified(err).Error(), ":", 2)[0] }
+	drive := func(code int, reason string) error {
+		return fmt.Errorf("couldn't open: %w", &googleapi.Error{Code: code, Errors: []googleapi.ErrorItem{{Reason: reason}}})
+	}
+	// A dropped connection whose URL happens to hold "403" and "429".
+	offline := &url.Error{Op: "Get", URL: "https://www.googleapis.com/drive/v3/files/1a403b429?alt=media", Err: &net.OpError{Op: "dial", Err: errors.New("connection refused")}}
+
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{offline, "offline"},
+		{drive(403, "userRateLimitExceeded"), "rateLimited"},
+		{drive(403, "downloadQuotaExceeded"), "other"},
+		{drive(403, "insufficientFilePermissions"), "auth"},
+		{drive(503, "backendError"), "offline"},
+	} {
+		if got := kindOf(c.err); got != c.want {
+			t.Errorf("%v: got %s, want %s", c.err, got, c.want)
+		}
+	}
 }

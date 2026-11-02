@@ -53,6 +53,8 @@ dependencies {
     implementation(libs.sqldelight.coroutines)
     api(libs.work.runtime)
     implementation(libs.datastore.preferences)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.inspector.frame)
     // Java bindings of the rclone bridge; the native part comes through jniLibs above.
     implementation(files(layout.buildDirectory.file("rcbridge/rcbridge.jar")).builtBy(buildRcbridge))
 

@@ -3,10 +3,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kTouchSlop;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
 import '../browse/item_details_sheet.dart';
@@ -14,6 +13,7 @@ import '../browse/item_tile.dart';
 import '../browse/selection.dart';
 import '../browse/thumb_hash.dart';
 import '../browse/timeline_items.dart';
+import '../common/sharing.dart';
 import '../common/toast.dart';
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
@@ -285,70 +285,16 @@ class _ViewerPageState extends State<ViewerPage> {
     }
   }
 
-  /// Shares the photo's master preview at once, or its whole original after
-  /// downloading it; the user picks each time. A video shares its original.
-  Future<void> _share(ItemMessage item) async {
-    final original = item.isVideo ? true : await _askShareOriginal();
-    if (original == null || !mounted) return;
-    final params = original ? await _originalToShare(item) : await _previewToShare(item);
-    if (params != null) await SharePlus.instance.share(params);
-  }
-
-  Future<bool?> _askShareOriginal() => showModalBottomSheet<bool>(
-    context: context,
-    showDragHandle: true,
-    builder: (context) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.image_outlined),
-            title: const Text('Share preview'),
-            subtitle: const Text('The copy on this phone, up to 1440 px. Shares at once.'),
-            onTap: () => Navigator.of(context).pop(false),
-          ),
-          ListTile(
-            leading: const Icon(Icons.hd_outlined),
-            title: const Text('Share original'),
-            subtitle: const Text('The whole file, downloaded first.'),
-            onTap: () => Navigator.of(context).pop(true),
-          ),
-        ],
-      ),
-    ),
+  /// Shares the photo's preview at once, or its original after downloading it, as
+  /// the user picks; the original's download shows in the pill meanwhile.
+  Future<void> _share(ItemMessage item) => shareItems(
+    context,
+    widget.api,
+    [item],
+    preparingOriginals: (preparing) {
+      if (mounted) setState(() => _sharingFor = preparing ? item.id : null);
+    },
   );
-
-  /// The master under the photo's own name; masters are WebP.
-  Future<ShareParams?> _previewToShare(ItemMessage item) async {
-    final opened = await widget.api.openItem(item.id);
-    final path = opened.masterPath;
-    if (opened.outcome != OpenOutcome.photo || path == null) {
-      if (mounted) showToast(context, 'The preview is not on this phone yet.', type: ToastType.error);
-      return null;
-    }
-    final dot = item.name.lastIndexOf('.');
-    final name = '${dot > 0 ? item.name.substring(0, dot) : item.name}.webp';
-    return ShareParams(
-      files: [XFile(path, mimeType: 'image/webp')],
-      fileNameOverrides: [name],
-    );
-  }
-
-  Future<ShareParams?> _originalToShare(ItemMessage item) async {
-    setState(() => _sharingFor = item.id);
-    final result = await widget.api.shareOriginal(item.id);
-    if (!mounted) return null;
-    setState(() => _sharingFor = null);
-    switch (result.outcome) {
-      case SaveOutcome.saved:
-        return ShareParams(files: [XFile(result.where!)]);
-      case SaveOutcome.unavailable:
-        showToast(context, 'The original cannot be read right now (${result.reason}).', type: ToastType.error);
-      case SaveOutcome.failed:
-        showToast(context, 'Could not share: ${result.reason}', type: ToastType.error);
-    }
-    return null;
-  }
 
   /// The top bar's actions, after Immich's viewer: motion, favorite, and a menu.
   List<Widget> _topActions(ItemMessage item, ThemeData appTheme) {
@@ -391,6 +337,7 @@ class _ViewerPageState extends State<ViewerPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _MenuItem(icon: Icons.info_outline_rounded, label: 'Info', onPressed: _showDetails),
+                  _MenuItem(icon: Icons.sync_rounded, label: 'Sync again', onPressed: () => _syncAgain(item)),
                   // Hidden items are neither added to albums nor saved to Downloads, which other apps can read.
                   if (scope is! HiddenScope) ...[
                     _MenuItem(icon: Icons.add_rounded, label: 'Add to album', onPressed: () => _addToAlbum(item)),
@@ -454,6 +401,16 @@ class _ViewerPageState extends State<ViewerPage> {
     ];
   }
 
+  /// Reads the item again from the cloud: its details, then its preview.
+  Future<void> _syncAgain(ItemMessage item) async {
+    final synced = await widget.api.syncAgain([item.id]);
+    if (!mounted) return;
+    showToast(
+      context,
+      synced == 0 ? 'It is ignored in Sync issues; stop ignoring it to sync it' : 'Syncing it again from the cloud',
+    );
+  }
+
   void _showDetails() {
     final item = widget.items[_index];
     if (item != null) unawaited(showItemDetails(context, widget.api, item.id));
@@ -478,12 +435,21 @@ class _ViewerPageState extends State<ViewerPage> {
   /// Where the one finger down started, while a swipe may still begin.
   Offset? _swipeStart;
 
+  /// Two fingers have been down since the first landed: the pages hold still.
+  bool _pinching = false;
+
   void _onPointerDown(PointerDownEvent event) {
     _pointers.add(event.pointer);
     if (_pointers.length == 1) {
       _swipeStart = event.position;
     } else {
       _cancelSwipe(); // a second finger: it is a pinch
+      // The pages may have taken the first finger as a swipe before this one landed:
+      // they stop, and go back to the photo being zoomed.
+      if (!_pinching) setState(() => _pinching = true);
+      if (_pages.hasClients && _pages.page != _index.toDouble()) {
+        unawaited(_pages.animateToPage(_index, duration: const Duration(milliseconds: 150), curve: Curves.easeOut));
+      }
     }
   }
 
@@ -509,6 +475,7 @@ class _ViewerPageState extends State<ViewerPage> {
   void _onPointerUp(PointerEvent event) {
     _pointers.remove(event.pointer);
     if (_pointers.isNotEmpty) return;
+    if (_pinching) setState(() => _pinching = false);
     final swiping = _swipeStart != null && _dragIntent != _DragIntent.undecided;
     _swipeStart = null;
     if (swiping) _onDragEnd();
@@ -569,8 +536,8 @@ class _ViewerPageState extends State<ViewerPage> {
                     onNotification: _onPageScroll,
                     child: PageView.builder(
                       controller: _pages,
-                      // Still while zoomed (drags pan the photo) and while swiping down or up.
-                      physics: _zoomed || _dragIntent != _DragIntent.undecided
+                      // Still while zoomed (drags pan the photo), pinching, and swiping down or up.
+                      physics: _zoomed || _pinching || _dragIntent != _DragIntent.undecided
                           ? const NeverScrollableScrollPhysics()
                           : const PageScrollPhysics(),
                       itemCount: widget.items.length,
@@ -1087,7 +1054,10 @@ class _Title extends StatelessWidget {
     final taken = DateTime.fromMillisecondsSinceEpoch(item.localDateTimeMillis, isUtc: true);
     final localizations = MaterialLocalizations.of(context);
     final text = Theme.of(context).textTheme;
-    final date = localizations.formatMediumDate(taken);
+    // "Fri, Aug 15"; earlier years say which.
+    final date = taken.year == DateTime.now().year
+        ? localizations.formatMediumDate(taken)
+        : '${localizations.formatMediumDate(taken)}, ${localizations.formatYear(taken)}';
     final time = localizations.formatTimeOfDay(TimeOfDay.fromDateTime(taken));
     final city = place?.split(',').first.trim();
     return Column(
@@ -1328,48 +1298,92 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto> with SingleTickerProvide
         final dpr = MediaQuery.devicePixelRatioOf(context);
         final fitted = math.min(constraints.maxWidth / widget.width, constraints.maxHeight / widget.height) * dpr;
         _maxScale = math.max(2.5, 1.5 / fitted);
+        final size = constraints.biggest;
         return GestureDetector(
           onDoubleTapDown: (details) => _doubleTap = details,
           onDoubleTap: _toggleZoom,
-          child: InteractiveViewer(
-            transformationController: _transform,
-            maxScale: _maxScale,
-            panEnabled: _zoomed,
-            onInteractionStart: (_) => _zoom.stop(),
-            onInteractionEnd: (_) => _settled(),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (!_placeholderGone) widget.placeholder,
-                Image.file(
-                  File(widget.path),
-                  fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                  frameBuilder: (context, child, frame, synchronous) {
-                    final visible = synchronous || frame != null || _painted;
-                    if ((synchronous || frame != null) && !_painted) {
-                      _painted = true;
-                      // Drop the placeholder once the fade has finished.
-                      Future<void>.delayed(const Duration(milliseconds: 250), () {
-                        if (mounted) setState(() => _placeholderGone = true);
-                      });
-                    }
-                    return synchronous
-                        ? child
-                        : AnimatedOpacity(
-                            opacity: visible ? 1 : 0,
-                            duration: const Duration(milliseconds: 250),
-                            curve: Curves.easeOut,
-                            child: child,
-                          );
-                  },
+          child: RawGestureDetector(
+            gestures: {
+              _EagerScaleGestureRecognizer: GestureRecognizerFactoryWithHandlers<_EagerScaleGestureRecognizer>(
+                _EagerScaleGestureRecognizer.new,
+                (recognizer) {
+                  recognizer.onStart = _onScaleStart;
+                  recognizer.onUpdate = (details) => _onScaleUpdate(details, size);
+                  recognizer.onEnd = (_) => _onScaleEnd();
+                },
+              ),
+            },
+            child: ClipRect(
+              child: ValueListenableBuilder(
+                valueListenable: _transform,
+                builder: (context, matrix, child) => Transform(transform: matrix, child: child),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (!_placeholderGone) widget.placeholder,
+                    Image.file(
+                      File(widget.path),
+                      fit: BoxFit.contain,
+                      gaplessPlayback: true,
+                      frameBuilder: (context, child, frame, synchronous) {
+                        final visible = synchronous || frame != null || _painted;
+                        if ((synchronous || frame != null) && !_painted) {
+                          _painted = true;
+                          // Drop the placeholder once the fade has finished.
+                          Future<void>.delayed(const Duration(milliseconds: 250), () {
+                            if (mounted) setState(() => _placeholderGone = true);
+                          });
+                        }
+                        return synchronous
+                            ? child
+                            : AnimatedOpacity(
+                                opacity: visible ? 1 : 0,
+                                duration: const Duration(milliseconds: 250),
+                                curve: Curves.easeOut,
+                                child: child,
+                              );
+                      },
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         );
       },
     );
+  }
+
+  /// The transform as a gesture started, and the point under its focal point in the
+  /// photo's own coordinates, which stays under the fingers as they move.
+  Matrix4 _gestureStart = Matrix4.identity();
+  Offset _anchor = Offset.zero;
+
+  /// The photo was zoomed as the gesture started: one finger then pans it; otherwise
+  /// one finger is the pages' swipe, or the swipes down and up.
+  bool _panning = false;
+
+  void _onScaleStart(ScaleStartDetails details) {
+    _zoom.stop();
+    _gestureStart = _transform.value.clone();
+    _anchor = MatrixUtils.transformPoint(Matrix4.inverted(_gestureStart), details.localFocalPoint);
+    _panning = _zoomed;
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails details, Size size) {
+    if (details.pointerCount < 2 && !_panning) return;
+    final scale = (_gestureStart.getMaxScaleOnAxis() * details.scale).clamp(1.0, _maxScale);
+    // Keep the photo covering the page: no edge pulled in past the page's.
+    final dx = (details.localFocalPoint.dx - _anchor.dx * scale).clamp(size.width * (1 - scale), 0.0);
+    final dy = (details.localFocalPoint.dy - _anchor.dy * scale).clamp(size.height * (1 - scale), 0.0);
+    _transform.value = Matrix4.identity()
+      ..translateByDouble(dx, dy, 0, 1)
+      ..scaleByDouble(scale, scale, 1, 1);
+  }
+
+  void _onScaleEnd() {
+    if (!_zoomed) _transform.value = Matrix4.identity();
+    _settled();
   }
 
   /// Animates to 2.5× around the tapped point, or back to the whole photo.
@@ -1497,4 +1511,11 @@ class _VideoControls extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Keeps following a pinch after the pages' swipe has taken the first finger: a second
+/// finger landing a moment late still zooms the photo instead of sliding the pages.
+class _EagerScaleGestureRecognizer extends ScaleGestureRecognizer {
+  @override
+  void rejectGesture(int pointer) => acceptGesture(pointer);
 }

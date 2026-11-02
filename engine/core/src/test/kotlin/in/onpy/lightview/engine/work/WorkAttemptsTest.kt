@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.work
+
+import `in`.onpy.lightview.engine.FakeMediaSource
+import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.scan.Scanner
+import `in`.onpy.lightview.engine.source.SourceError
+import kotlinx.coroutines.test.runTest
+import java.time.Clock
+import java.time.Instant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class WorkAttemptsTest {
+    private val catalog = TestCatalog()
+    private val source = FakeMediaSource()
+    private val attempts = WorkAttempts(catalog.db, Clock.systemUTC())
+
+    private fun problems() =
+        catalog.db.workQueries
+            .problemCount()
+            .executeAsOne()
+
+    private fun contentKey() =
+        catalog.db.previewQueries
+            .contentOf(catalog.assetAt("a.jpg")!!.id)
+            .executeAsOne()
+            .content_key
+
+    @Test
+    fun `a file that failed, then changed and was processed, is no longer a problem`() =
+        runTest {
+            source.put("a.jpg")
+            Scanner(catalog.db).scan(catalog.sourceId, source)
+            val asset = catalog.assetAt("a.jpg")!!.id
+            attempts.begin(WorkAttempts.Stage.Metadata, contentKey(), asset)
+            attempts.fail(WorkAttempts.Stage.Metadata, contentKey(), SourceError.ReadFailed, "Connection reset")
+            assertEquals(1, problems())
+
+            source.put("a.jpg", size = 2_000, modifiedAt = Instant.parse("2025-01-01T00:00:00Z"))
+            Scanner(catalog.db).scan(catalog.sourceId, source)
+            attempts.begin(WorkAttempts.Stage.Metadata, contentKey(), asset)
+            attempts.finish(WorkAttempts.Stage.Metadata, contentKey())
+
+            assertEquals(0, problems())
+        }
+}

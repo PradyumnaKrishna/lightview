@@ -25,7 +25,7 @@ import kotlin.coroutines.cancellation.CancellationException
 /**
  * Runs one background pass as this worker:
  * - does nothing while downloads are paused;
- * - runs in the foreground when allowed ([promoteIfAllowed]), for longer;
+ * - runs in the foreground when allowed ([promoteIfAllowed]), still within [JOB_PASS];
  * - logs the run and how it ended ([Reliability]), with the system's stop reason;
  * - queues a follow-up ([continueLater]) when work is left, and retries with backoff
  *   after a source failure or an unexpected one;
@@ -44,7 +44,7 @@ internal suspend fun CoroutineWorker.runPass(
         if (engine.downloadsPaused()) return ListenableWorker.Result.success()
         val foreground = promoteIfAllowed(notification, engine.settings().workInForeground)
         run = withContext(Dispatchers.IO) { engine.reliability.begin(work, triggerOf(tags), foreground) }
-        val result = pass(engine, Instant.now().plus(if (foreground) FOREGROUND_PASS else JOB_PASS), notification)
+        val result = pass(engine, Instant.now().plus(JOB_PASS), notification)
         val storageFull = result.storageFull
         when {
             // Retrying would only find the phone full again; the next scheduled pass checks.
@@ -96,10 +96,17 @@ private fun triggerOf(tags: Set<String>) = tags.firstOrNull { it.startsWith(TRIG
 
 private const val TRIGGER = "trigger:"
 
-/** A pass as a job: stops itself before JobScheduler's ten-minute limit. */
+/**
+ * A WorkManager pass stops itself before JobScheduler's ten-minute limit, in the
+ * foreground too: promoting a worker starts a foreground service, but its job keeps
+ * running under JobScheduler, which still times it out at ten minutes. Each timeout
+ * counts against the app (Android 16+ allows a few a day), and past that it treats
+ * the app as buggy and stops honouring its battery exemption, delaying every later
+ * pass. Work left over goes to a follow-up pass instead.
+ */
 internal val JOB_PASS: Duration = Duration.ofMinutes(8)
 
-/** A pass as a foreground service, which no ten-minute limit applies to. */
+/** A pass in a user-initiated data transfer job ([TransferJobs]), which no ten-minute limit applies to. */
 internal val FOREGROUND_PASS: Duration = Duration.ofMinutes(30)
 
 /**

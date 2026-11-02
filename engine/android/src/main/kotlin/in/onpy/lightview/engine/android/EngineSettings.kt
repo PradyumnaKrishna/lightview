@@ -6,8 +6,10 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -41,6 +43,10 @@ import java.time.ZoneOffset
  *   it has been in the background for a while. Off by default.
  * @property groupByDate the timeline groups photos under day and month headings (by
  *   day while tiles are large, by month as they shrink); off, one unbroken grid.
+ * @property timelineColumns the timeline's columns as last pinched; null for the
+ *   default at the screen's width.
+ * @property ignoredHealth checks the user chose not to be alerted about; the Background
+ *   page still lists them.
  */
 data class EngineSettings(
     val dailyBudgetBytes: Long = 10_000_000_000,
@@ -53,10 +59,13 @@ data class EngineSettings(
     val originalCacheBytes: Long = 1_000_000_000,
     val appLock: Boolean = false,
     val groupByDate: Boolean = true,
+    val timelineColumns: Int? = null,
+    val ignoredHealth: Set<HealthKind> = emptySet(),
 ) {
     init {
         require(dailyBudgetBytes > 0) { "Daily budget must be positive" }
         require(pausedUntil == null || downloadsPaused) { "Only a pause can end" }
+        require(timelineColumns == null || timelineColumns > 0) { "Columns must be positive" }
     }
 
     /** Background work waits for an unmetered network. */
@@ -117,6 +126,8 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             prefs[ORIGINAL_CACHE] = updated.originalCacheBytes
             prefs[APP_LOCK] = updated.appLock
             prefs[GROUP_BY_DATE] = updated.groupByDate
+            updated.timelineColumns?.let { prefs[TIMELINE_COLUMNS] = it } ?: prefs.remove(TIMELINE_COLUMNS)
+            prefs[IGNORED_HEALTH] = updated.ignoredHealth.map { it.name }.toSet()
         }
         return updated
     }
@@ -142,6 +153,13 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             originalCacheBytes = prefs[ORIGINAL_CACHE] ?: defaults.originalCacheBytes,
             appLock = prefs[APP_LOCK] ?: defaults.appLock,
             groupByDate = prefs[GROUP_BY_DATE] ?: defaults.groupByDate,
+            timelineColumns = prefs[TIMELINE_COLUMNS]?.takeIf { it > 0 },
+            ignoredHealth =
+                prefs[IGNORED_HEALTH]
+                    .orEmpty()
+                    .mapNotNull { name ->
+                        HealthKind.entries.firstOrNull { it.name == name }
+                    }.toSet(),
         )
     }
 
@@ -158,5 +176,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         val PREVIEWS_PAUSED = booleanPreferencesKey("previews_paused")
         val APP_LOCK = booleanPreferencesKey("app_lock")
         val GROUP_BY_DATE = booleanPreferencesKey("group_by_date")
+        val TIMELINE_COLUMNS = intPreferencesKey("timeline_columns")
+        val IGNORED_HEALTH = stringSetPreferencesKey("ignored_health")
     }
 }

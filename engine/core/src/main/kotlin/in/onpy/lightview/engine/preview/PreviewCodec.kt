@@ -6,17 +6,13 @@ import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceFile
 
 /**
- * What previews look like, and the versions that say when they must be redone.
- *
- * - [MASTER_VERSION] is a **re-fetch** version: masters are made from originals, so a
- *   change means downloading again. Never bumped silently; an older master stays in
- *   use until a deliberate, budgeted re-fetch replaces it.
- * - [THUMB_VERSION] is a **local-rebuild** version: thumbnails come from masters or
- *   kept embedded previews, so bumping it costs no download.
+ * [MASTER_VERSION] means downloading again, so it is never bumped silently. [THUMB_VERSION]
+ * rebuilds locally. [DECODER_VERSION] retries only failed originals, within the daily budget.
  */
 object Previews {
     const val MASTER_VERSION = 1L
     const val THUMB_VERSION = 1L
+    const val DECODER_VERSION = 2L
 
     /** Never upscaled. */
     const val MASTER_LONG_EDGE = 1440

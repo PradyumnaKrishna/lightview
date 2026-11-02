@@ -40,10 +40,14 @@ enum RcloneImportOutcome {
 }
 
 class RcloneImportMessage {
-  RcloneImportMessage({required this.outcome, required this.remotes, required this.reason});
+  RcloneImportMessage({required this.outcome, required this.remotes, required this.clients, required this.reason});
 
   RcloneImportOutcome outcome;
   List<String> remotes;
+
+  /// Once imported, which Google client each Drive remote uses, one line each, e.g.
+  /// "gdrive: your own Google client …x7k2, with its secret"; never the secret.
+  List<String> clients;
   String? reason;
 }
 
@@ -131,7 +135,14 @@ enum ImportOutcome {
   unreadable,
 }
 
-enum MediaFilter { any, photos, videos }
+/// What kind of item a search asks for; types overlap (a motion photo is also a photo).
+/// Each is decided from the catalog alone:
+/// - [motionPhoto]: a video embedded in the photo file;
+/// - [livePhoto]: an iPhone still whose video is in the library;
+/// - [raw]: a camera raw format (DNG, CR2, NEF, ARW…);
+/// - [screenshot]: "screenshot" in the name, or a PNG with no camera;
+/// - [panorama]: a still at least 2.5 times as long as it is wide.
+enum MediaType { photo, video, motionPhoto, livePhoto, raw, screenshot, panorama }
 
 /// Result of [EngineHostApi.openItem]; fields beyond [outcome] are set as documented on [OpenOutcome].
 class OpenItemMessage {
@@ -186,7 +197,7 @@ class SaveMessage {
 
   SaveOutcome outcome;
 
-  /// Where the file went, e.g. `Downloads/Light View/IMG_1.jpg`; for [EngineHostApi.shareOriginal], the file's path.
+  /// Where the file went, e.g. `Downloads/Light View/IMG_1.jpg`; for [EngineHostApi.shareOriginals], the file's path.
   String? where;
   String? reason;
 }
@@ -283,6 +294,7 @@ class StatusMessage {
     required this.pausedUntilMillis,
     required this.workInForeground,
     required this.groupByDate,
+    required this.timelineColumns,
     required this.originalCacheBytes,
     required this.downloadedTodayBytes,
     required this.mastersWhileChargingOnly,
@@ -312,6 +324,9 @@ class StatusMessage {
 
   /// The timeline groups photos under day and month headings; off, one unbroken grid.
   bool groupByDate;
+
+  /// The timeline's columns as last pinched; null for the default at the screen's width.
+  int? timelineColumns;
 
   /// Space for originals viewed; 0 keeps only the one being viewed.
   int originalCacheBytes;
@@ -476,13 +491,16 @@ enum HealthKind {
 }
 
 class HealthCheckMessage {
-  HealthCheckMessage({required this.kind, required this.ok, required this.detail});
+  HealthCheckMessage({required this.kind, required this.ok, required this.detail, required this.ignored});
 
   HealthKind kind;
 
   /// Null when the app cannot tell.
   bool? ok;
   String detail;
+
+  /// The user chose not to be alerted about this check ([EngineHostApi.setHealthIgnored]).
+  bool ignored;
 }
 
 /// One background run, or how the app's process ended ([work] `exit`).
@@ -745,6 +763,9 @@ class ItemMessage {
   /// EXIF orientation 1–8; 5–8 mean width and height display swapped.
   int? orientation;
   bool isMotionPhoto;
+
+  /// A Live Photo's still whose video is in the library, so the pair can play; a
+  /// still whose video was never added is a plain photo.
   bool isLivePhoto;
 
   /// Grid thumbnail file, once one exists.
@@ -993,7 +1014,7 @@ class SearchMessage {
     required this.text,
     required this.fromDate,
     required this.toDate,
-    required this.media,
+    required this.mediaTypes,
     required this.camera,
     required this.place,
   });
@@ -1003,7 +1024,9 @@ class SearchMessage {
   /// Inclusive local dates, `yyyy-MM-dd`.
   String? fromDate;
   String? toDate;
-  MediaFilter media;
+
+  /// An item of any of these types matches; empty for every item.
+  List<MediaType> mediaTypes;
 
   /// As [EngineHostApi.cameras] lists it.
   String? camera;
@@ -1015,6 +1038,9 @@ class SearchMessage {
 /// Commands the UI sends to the engine.
 @HostApi()
 abstract class EngineHostApi {
+  /// Whether a notification tap asked for the Activity page since last asked; true once.
+  bool takeActivityRequest();
+
   /// Opens the system folder picker and adds the chosen folder.
   @async
   AddFolderOutcome addFolder();
@@ -1039,9 +1065,10 @@ abstract class EngineHostApi {
   @async
   void readDetailsNow();
 
-  /// The whole original as a file under its own name, for the share sheet.
+  /// The whole originals as files under their own names, for the share sheet; one
+  /// result per id, in order.
   @async
-  SaveMessage shareOriginal(String id);
+  List<SaveMessage> shareOriginals(List<String> ids);
 
   @async
   void setOriginalCacheBytes(int bytes);
@@ -1067,6 +1094,14 @@ abstract class EngineHostApi {
   /// Groups the timeline under day and month headings, or shows one unbroken grid.
   @async
   void setGroupByDate(bool on);
+
+  /// Keeps the timeline's column count, as pinched, for the next time it opens.
+  @async
+  void setTimelineColumns(int columns);
+
+  /// Stops or resumes alerting about [kind]; the Background page lists it either way.
+  @async
+  void setHealthIgnored(HealthKind kind, bool ignored);
 
   @async
   SetBudgetOutcome setDailyBudget(int bytes);
@@ -1205,6 +1240,11 @@ abstract class EngineHostApi {
   @async
   List<String> rcloneRemotes();
 
+  /// Which Google client each Drive remote of the imported config uses, one line each
+  /// as in [RcloneImportMessage.clients]; never the secret.
+  @async
+  List<String> rcloneClients();
+
   /// Adds [path] inside [remote] as a library folder read through the built-in rclone.
   @async
   AddFolderOutcome addRcloneFolder(String remote, String path);
@@ -1221,11 +1261,13 @@ abstract class EngineHostApi {
   @async
   List<UnlistedFolderMessage> unlistedFolders();
 
-  /// Tries the given files again now, with a full set of attempts.
+  /// Reads the given files again from the cloud as if new (details, then preview), for
+  /// any file whatever its problem but an ignored one; work starts at once. Returns how
+  /// many are synced again; the rest are ignored in Sync issues.
   @async
-  void retryProblems(List<String> ids);
+  int syncAgain(List<String> ids);
 
-  /// Tries every retrying and set-aside file again now.
+  /// Syncs every file with a problem the user does not ignore again ([syncAgain]).
   @async
   void retryAllProblems();
 

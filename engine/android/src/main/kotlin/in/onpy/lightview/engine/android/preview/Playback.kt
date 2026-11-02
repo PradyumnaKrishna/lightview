@@ -5,12 +5,18 @@ import android.content.res.AssetFileDescriptor
 import `in`.onpy.lightview.engine.io.ReadAheadFile
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
+import `in`.onpy.lightview.engine.work.Activity
 import java.io.FileNotFoundException
+import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/** An original that can be played: its size, the motion clip's length if any, and how to open it. */
-internal class PlayableOriginal(val size: Long, val motionVideoLength: Long?, val open: () -> SourceFile)
+internal class PlayableOriginal(
+    val name: String,
+    val size: Long,
+    val motionVideoLength: Long?,
+    val open: () -> SourceFile,
+)
 
 /**
  * Opens originals for playback as descriptors over byte ranges: the whole file, or
@@ -21,17 +27,26 @@ internal class PlayableOriginal(val size: Long, val motionVideoLength: Long?, va
  * stay open with their [ReadAheadFile] blocks until [idleMillis] after the last
  * reader closed them. Closing flushes the metered source's byte count.
  *
+ * Each open original is a download in [activity], counting what it read against the
+ * file's size, so the Activity page and the viewer show how much has come down.
+ *
  * @param locate the original behind an asset ID; null when the asset is gone.
  */
 internal class Playback(
     private val descriptors: SourceDescriptors,
+    private val activity: Activity,
     private val locate: (assetId: String) -> PlayableOriginal?,
     private val maxOpen: Int = 2,
     private val idleMillis: Long = 15_000,
     private val readAheadBytes: Int = 8 shl 20,
 ) {
-    private class Entry(val file: ReadAheadFile) {
+    private class Entry(val file: ReadAheadFile, val work: Activity.Work) {
         var readers = 0
+
+        fun close() {
+            file.close()
+            work.finish(Activity.Outcome.Done)
+        }
     }
 
     private val open = LinkedHashMap<String, Entry>()
@@ -63,15 +78,17 @@ internal class Playback(
         synchronized(this) { open[assetId]?.let { return use(assetId, it) } }
         // Opening reaches the provider and may be slow; do it outside the lock, which
         // release() on the descriptors' threads also takes.
+        val work = activity.start(Activity.Stage.Opening, assetId, original.name, totalBytes = original.size)
         val fresh =
             try {
-                Entry(ReadAheadFile(original.open(), readAheadBytes))
+                Entry(ReadAheadFile(original.open().counting(work), readAheadBytes), work)
             } catch (e: SourceException) {
+                work.finish(Activity.Outcome.Failed, e.error.name)
                 throw FileNotFoundException("Cannot open $assetId: ${e.error}").apply { initCause(e) }
             }
         synchronized(this) {
             val existing = open[assetId]
-            if (existing != null) fresh.file.close() // another open won the race
+            if (existing != null) fresh.close() // another open won the race
             return use(assetId, existing ?: fresh)
         }
     }
@@ -84,7 +101,7 @@ internal class Playback(
         while (open.size > maxOpen) {
             val idle = open.entries.firstOrNull { it.value.readers == 0 } ?: break
             open.remove(idle.key)
-            idle.value.file.close()
+            idle.value.close()
         }
         return entry
     }
@@ -95,9 +112,16 @@ internal class Playback(
             synchronized(this) {
                 if (entry.readers == 0 && open[assetId] === entry) {
                     open.remove(assetId)
-                    entry.file.close()
+                    entry.close()
                 }
             }
         }, idleMillis, TimeUnit.MILLISECONDS)
+    }
+}
+
+private fun SourceFile.counting(work: Activity.Work): SourceFile {
+    val file = this
+    return object : SourceFile by file {
+        override fun read(position: Long, dst: ByteBuffer): Int = file.read(position, dst).also(work::read)
     }
 }

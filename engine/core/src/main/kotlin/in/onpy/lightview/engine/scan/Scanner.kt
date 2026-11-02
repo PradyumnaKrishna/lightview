@@ -64,15 +64,26 @@ class Scanner(
 ) {
     /**
      * Whether [sourceId] should be walked now: a walk is in progress, or the last one
-     * is due for repeating, or [fresh] (the user asked to index now).
+     * is due for repeating, or the user asked to index at [freshSince] (epoch millis)
+     * and no complete walk has started since. So a request the system restarts (after
+     * an app update, say) resumes or skips what it already walked instead of walking
+     * everything again.
      */
-    fun needsWalk(sourceId: Long, fresh: Boolean): Boolean {
+    fun needsWalk(sourceId: Long, freshSince: Long? = null): Boolean {
         val last = db.scanRunQueries.latest(sourceId).executeAsOneOrNull() ?: return true
         val now = clock.millis()
         return when (ScanStatus.fromDb(last.status)) {
-            ScanStatus.Running -> true
-            ScanStatus.Complete -> fresh || last.started_at < now - freshAfter.toMillis()
-            else -> fresh || (last.finished_at ?: 0) < now - retryIncompleteAfter.toMillis()
+            ScanStatus.Running -> {
+                true
+            }
+
+            ScanStatus.Complete -> {
+                (freshSince != null && last.started_at < freshSince) || last.started_at < now - freshAfter.toMillis()
+            }
+
+            else -> {
+                freshSince != null || (last.finished_at ?: 0) < now - retryIncompleteAfter.toMillis()
+            }
         }
     }
 

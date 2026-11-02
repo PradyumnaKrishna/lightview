@@ -2,16 +2,17 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../engine/engine_api.g.dart';
 import '../formatting.dart';
 import 'drag_select.dart';
 import 'thumb_hash.dart';
+import 'thumbnail_queue.dart';
 
-/// Grid tile for one item: its ThumbHash at once, then its thumbnail file, decoded
-/// at tile size (never a master). Without either, a placeholder whose tint is stable
-/// per item keeps the grid recognisable while scrolling. Favorites carry a heart;
+/// Grid tile for one item: the placeholder colour ([tilePlaceholderColor]), then its
+/// thumbnail file in place, decoded at tile size (never a master). Favorites carry a heart;
 /// a selected tile is tinted behind a check mark.
 ///
 /// A long press is left to the page's [DragSelectRegion], which starts selecting.
@@ -23,6 +24,7 @@ class ItemTile extends StatelessWidget {
     this.selected = false,
     this.selecting = false,
     this.extent = tileExtent,
+    this.order,
   });
 
   /// Null while the month containing this tile is still loading.
@@ -39,69 +41,73 @@ class ItemTile extends StatelessWidget {
   /// The tile's side, which sets the size its thumbnail decodes at.
   final double extent;
 
+  /// The tile's position in its grid, for the grid's [ThumbnailQueue]; null decodes
+  /// at once.
+  final int? order;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final item = this.item;
-    if (item == null) return ColoredBox(color: colors.surfaceContainerHighest);
+    final tint = tilePlaceholderColor(context);
+    if (item == null) return ColoredBox(color: tint);
 
-    final hue = (item.id.hashCode % 360).abs().toDouble();
-    final tint = HSLColor.fromAHSL(
-      1,
-      hue,
-      0.25,
-      Theme.of(context).brightness == Brightness.dark ? 0.25 : 0.82,
-    ).toColor();
     final duration = item.durationMs;
-    final hash = item.thumbHash;
-    final placeholder = hash == null ? null : Image(image: ThumbHashImage(hash), fit: BoxFit.cover);
+    // While the grid moves fast its tiles still show their thumbnails, as Google Photos
+    // does, but leave out their badges until it rests.
+    final moving = GridMotion.of(context);
     final thumbnail = thumbnailImage(item, MediaQuery.devicePixelRatioOf(context), extent: extent);
+    final queue = order == null ? null : GridMotion.queueOf(context);
     // A plain gesture and colour rather than InkWell and Ink: ink paints on the
     // Material outside the grid's scroll view, which would repaint on every scroll
-    // frame. The boundary keeps a thumbnail's arrival from repainting its neighbours.
-    return RepaintBoundary(
-      child: itemHero(
-        item,
-        Semantics(
-          label: item.name,
-          button: true,
-          selected: selected,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onOpen,
-            child: ColoredBox(
-              color: selected ? colors.surfaceContainerHighest : tint,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  AnimatedPadding(
-                    duration: const Duration(milliseconds: 150),
-                    curve: Curves.easeOut,
-                    padding: EdgeInsets.all(selected ? extent * 0.08 : 0),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(selected ? 14 : 0),
-                      child: ColoredBox(
-                        color: tint,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            if (thumbnail == null)
-                              placeholder ??
-                                  Icon(
-                                    item.isVideo ? Icons.movie_outlined : Icons.image_outlined,
-                                    color: colors.onSurfaceVariant,
-                                  )
-                            else
-                              Image(
-                                image: thumbnail,
+    // frame. No repaint boundary or clip of its own unless selected: grids put one
+    // boundary around each row already, and a layer and an antialiased clip on every
+    // tile made rasterising, not building, what slowed scrolling.
+    return itemHero(
+      item,
+      Semantics(
+        label: item.name,
+        button: true,
+        selected: selected,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onOpen,
+          child: ColoredBox(
+            color: selected ? colors.surfaceContainerHighest : tint,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                AnimatedPadding(
+                  duration: const Duration(milliseconds: 150),
+                  curve: Curves.easeOut,
+                  padding: EdgeInsets.all(selected ? extent * 0.08 : 0),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(selected ? 14 : 0),
+                    clipBehavior: selected ? Clip.antiAlias : Clip.none,
+                    child: ColoredBox(
+                      color: tint,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          // Not made yet: say what will be here, once the grid rests.
+                          if (thumbnail == null && !moving && item.thumbnailPath == null)
+                            Icon(
+                              item.isVideo ? Icons.movie_outlined : Icons.image_outlined,
+                              color: colors.onSurfaceVariant,
+                            )
+                          else if (thumbnail != null)
+                            switch (queue) {
+                              // Not decoded yet in a grid that orders its decodes: wait a turn.
+                              final queue? when !_isDecoded(thumbnail) => _QueuedThumbnail(
                                 key: ValueKey(item.thumbnailPath),
-                                fit: BoxFit.cover,
-                                gaplessPlayback: true,
-                                // The ThumbHash shows only until the thumbnail's first frame.
-                                frameBuilder: (context, child, frame, sync) =>
-                                    sync || frame != null ? child : placeholder ?? const SizedBox.shrink(),
-                                errorBuilder: (context, error, stack) => placeholder ?? const SizedBox.shrink(),
+                                queue: queue,
+                                order: order!,
+                                image: thumbnail,
                               ),
+                              _ => _thumbnail(thumbnail, item.thumbnailPath),
+                            },
+                          // Badges only while the grid rests.
+                          if (!moving) ...[
                             Positioned(
                               right: 4,
                               top: 4,
@@ -127,13 +133,13 @@ class ItemTile extends StatelessWidget {
                                 child: Icon(Icons.favorite, size: 16, color: Colors.white),
                               ),
                           ],
-                        ),
+                        ],
                       ),
                     ),
                   ),
-                  if (selecting) Positioned(left: 6, top: 6, child: _Tick(selected: selected)),
-                ],
-              ),
+                ),
+                if (selecting) Positioned(left: 6, top: 6, child: _Tick(selected: selected)),
+              ],
             ),
           ),
         ),
@@ -270,6 +276,106 @@ List<String> visibleItemIds(List<ItemMessage> items, double width, double top, d
   final first = max(0, (top / grid.rowExtent).floor() * grid.columns);
   final end = min(items.length, (bottom / grid.rowExtent).ceil() * grid.columns);
   return [for (var i = first; i < end; i++) items[i].id];
+}
+
+/// The colour of a tile before its thumbnail shows, the same for every tile as in
+/// Google Photos: #333 in the dark theme, a light grey in the light one.
+Color tilePlaceholderColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFF333333) : const Color(0xFFE3E3E3);
+
+/// Whether the grid around a tile is moving fast (a fling, or its scrubber dragged).
+/// Its tiles then leave out their badges until it rests.
+class GridMotion extends InheritedNotifier<ValueListenable<bool>> {
+  const GridMotion({super.key, required ValueListenable<bool> moving, this.queue, required super.child})
+    : super(notifier: moving);
+
+  /// Orders the grid's decodes, on screen and top to bottom first; null decodes at once.
+  final ThumbnailQueue? queue;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<GridMotion>()?.notifier?.value ?? false;
+
+  static ThumbnailQueue? queueOf(BuildContext context) => context.getInheritedWidgetOfExactType<GridMotion>()?.queue;
+}
+
+/// A grid thumbnail, at once when decoded and otherwise fading in over the placeholder
+/// colour in 100 ms. [onShown] runs once its first frame or error is in.
+Widget _thumbnail(ImageProvider image, String? path, {VoidCallback? onShown}) => Image(
+  image: image,
+  key: ValueKey(path),
+  fit: BoxFit.cover,
+  gaplessPlayback: true,
+  // Decoded at about the tile's size, so mipmaps (medium, the default) would cost the
+  // GPU for nothing.
+  filterQuality: FilterQuality.low,
+  frameBuilder: (context, child, frame, sync) {
+    if (sync || frame != null) onShown?.call();
+    return sync
+        ? child
+        : AnimatedOpacity(
+            opacity: frame == null ? 0 : 1,
+            duration: const Duration(milliseconds: 100),
+            curve: Curves.easeOut,
+            child: child,
+          );
+  },
+  errorBuilder: (context, error, stack) {
+    onShown?.call();
+    return const SizedBox.shrink();
+  },
+);
+
+/// A thumbnail decoded when its [ThumbnailQueue] turn comes, which it holds until its
+/// first frame is in and gives back if the tile goes first.
+class _QueuedThumbnail extends StatefulWidget {
+  const _QueuedThumbnail({super.key, required this.queue, required this.order, required this.image});
+
+  final ThumbnailQueue queue;
+  final int order;
+  final ImageProvider image;
+
+  @override
+  State<_QueuedThumbnail> createState() => _QueuedThumbnailState();
+}
+
+class _QueuedThumbnailState extends State<_QueuedThumbnail> {
+  late final _turn = widget.queue.request(widget.order, () {
+    if (mounted) setState(() => _started = true);
+  });
+  var _started = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _turn; // asks now, in build order
+  }
+
+  @override
+  void dispose() {
+    _turn.end();
+    super.dispose();
+  }
+
+  var _shownOnce = false;
+
+  // Ended after the frame: ending starts the next tiles, which must not rebuild mid-build.
+  void _shown() {
+    if (_shownOnce) return;
+    _shownOnce = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _turn.end());
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _started ? _thumbnail(widget.image, null, onShown: _shown) : const SizedBox.shrink();
+}
+
+/// Whether [image] is decoded, or being decoded, in the image cache. File images find
+/// their cache key synchronously, so this costs a lookup.
+bool _isDecoded(ImageProvider image) {
+  Object? key;
+  image.obtainKey(ImageConfiguration.empty).then((k) => key = k);
+  return key != null && PaintingBinding.instance.imageCache.containsKey(key!);
 }
 
 /// The item's grid thumbnail, decoded with its short side at an [extent] tile's size,

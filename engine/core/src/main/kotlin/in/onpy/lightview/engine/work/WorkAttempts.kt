@@ -87,10 +87,14 @@ class WorkAttempts(
 
     /**
      * Marks attempts left open by a process that died, and sets aside content that has
-     * used up its attempts that way; call only when the engine opens.
+     * used up its attempts that way; drops attempts at content files no longer hold.
+     * Call only when the engine opens.
      */
     fun closeInterrupted() {
-        db.workQueries.closeInterrupted(maxAttempts.toLong())
+        db.transaction {
+            db.workQueries.closeInterrupted(maxAttempts.toLong())
+            db.workQueries.dropOutdatedAttempts()
+        }
     }
 
     private fun backoff(attempts: Long): Long {

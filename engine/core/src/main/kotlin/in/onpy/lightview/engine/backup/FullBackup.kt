@@ -26,11 +26,20 @@ import java.util.zip.ZipOutputStream
  * bytes), `databases/<name>.db` (deflated), `thumbs/<name>.webp` and
  * `masters/<name>.webp` (stored: WebP is already compressed).
  *
+ * This phone's own state (download usage, run log, work attempts) is left out: the
+ * catalog's snapshot goes through [forgetDeviceState] before it is written.
+ *
  * @param snapshot copies a live database into a new file that is consistent at one
  *   moment, while the engine keeps writing; on Android `VACUUM INTO` over a second
  *   connection, which reads in a WAL snapshot and blocks no writer.
+ * @param forgetDeviceState opens the catalog snapshot, applies [forgetDeviceState]
+ *   to it, and closes it.
  */
-class FullBackup(private val files: LocalFiles, private val snapshot: (database: File, into: File) -> Unit) {
+class FullBackup(
+    private val files: LocalFiles,
+    private val snapshot: (database: File, into: File) -> Unit,
+    private val forgetDeviceState: (catalog: File) -> Unit,
+) {
     /**
      * Writes the backup to [out], streaming: memory use does not grow with its size.
      * The databases are snapshotted first, then the image files are copied; a master's
@@ -58,6 +67,7 @@ class FullBackup(private val files: LocalFiles, private val snapshot: (database:
         try {
             val databases = BackupDatabase.entries.associateWith { File(work, it.fileName) }
             databases.forEach { (db, into) -> snapshot(files.database(db.fileName), into) }
+            forgetDeviceState(databases.getValue(BackupDatabase.Catalog))
             val thumbnails = webpFiles(files.thumbnails)
             val previews = if (includePreviews) webpFiles(files.masters) else emptyList()
             val manifest =

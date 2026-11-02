@@ -31,7 +31,7 @@ class _FakeApi extends EngineHostApi {
 }
 
 void main() {
-  testWidgets('a filter chip searches at once and shows the results under the chips', (tester) async {
+  testWidgets('a filter searches once applied and shows the results under the chips', (tester) async {
     final api = _FakeApi();
     await tester.pumpWidget(
       MaterialApp(
@@ -45,11 +45,14 @@ void main() {
     await tester.tap(find.text('Media type'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Videos'));
+    await tester.tap(find.text('Motion photos'));
+    await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
 
-    expect((api.searches.last.text, api.searches.last.media), ('goa', MediaFilter.videos));
+    expect(api.searches.last.text, 'goa');
+    expect(api.searches.last.mediaTypes, [MediaType.video, MediaType.motionPhoto]);
     expect(find.byWidgetPredicate((w) => w is ItemTile && w.item?.name == 'clip.mp4'), findsOneWidget);
     // The chip now shows its value.
-    expect(find.text('Videos'), findsOneWidget);
+    expect(find.text('Videos +1'), findsOneWidget);
   });
 }

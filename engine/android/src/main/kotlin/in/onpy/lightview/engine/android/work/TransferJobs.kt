@@ -10,6 +10,7 @@ import android.content.Context
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import android.os.PersistableBundle
 import androidx.annotation.RequiresApi
 import `in`.onpy.lightview.engine.android.EngineSettings
 import `in`.onpy.lightview.engine.android.LightViewEngine
@@ -22,6 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -73,12 +75,16 @@ object TransferJobs {
                 .setUserInitiated(true)
                 .setRequiredNetwork(network)
                 .setEstimatedNetworkBytes(estimatedBytes.coerceAtLeast(1), 0)
+                .setExtras(PersistableBundle().apply { putLong(REQUESTED_AT, System.currentTimeMillis()) })
                 .build()
         return context.getSystemService(JobScheduler::class.java).schedule(job) == JobScheduler.RESULT_SUCCESS
     }
 
     /** Job IDs well clear of WorkManager's, which uses JobScheduler from 0 upwards. */
     private const val JOB_ID_BASE = 0x4c560000
+
+    /** Extra: when the user asked (epoch millis), kept when the system restarts the job. */
+    internal const val REQUESTED_AT = "requestedAt"
 }
 
 /** Schedules a [TransferJobs] job; false when it cannot be one, so the caller falls back. */
@@ -109,10 +115,13 @@ class TransferJobService : JobService() {
                 val work = if (kind == TransferJobs.Kind.Previews) Reliability.Work.Previews else Reliability.Work.Index
                 val run = engine.reliability.begin(work, "job", foreground = true)
                 runs[params.jobId] = run
+                // A restarted job keeps its first request's time, so what it walked stays walked.
+                val requestedAt =
+                    Instant.ofEpochMilli(params.extras.getLong(TransferJobs.REQUESTED_AT, System.currentTimeMillis()))
                 val sourceFailed =
                     when (kind) {
-                        TransferJobs.Kind.Index -> engine.indexUntilDone(notification, Walks.All)
-                        TransferJobs.Kind.Details -> engine.indexUntilDone(notification, Walks.None)
+                        TransferJobs.Kind.Index -> engine.indexUntilDone(notification, Walks.All, requestedAt)
+                        TransferJobs.Kind.Details -> engine.indexUntilDone(notification, Walks.None, requestedAt)
                         TransferJobs.Kind.Previews -> engine.fetchMastersUntilDone(notification)
                     }
                 run.finish(if (sourceFailed) Reliability.Outcome.Waiting else Reliability.Outcome.Done)

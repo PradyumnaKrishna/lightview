@@ -18,13 +18,16 @@ import java.time.Instant
  * final failure records, the same rows that decide what the pipeline works on, so
  * this list never disagrees with the work or the status count.
  *
- * @param afterRetry starts work for retried items; called after the retry is recorded.
+ * @param retryMasters makes the masters of these contents due again
+ *   ([in.onpy.lightview.engine.preview.PreviewProcessor.retryMasters]).
+ * @param afterRetry starts work for files synced again; called once that is recorded.
  */
 class Problems internal constructor(
     private val db: CatalogDatabase,
     private val kept: KeptDatabase,
     private val files: PreviewFiles,
     private val maxAttempts: Int,
+    private val retryMasters: (contentKeys: List<String>) -> Unit,
     private val afterRetry: suspend () -> Unit,
 ) {
     /** Every problem, ignored ones included (flagged), newest attempt first. */
@@ -98,20 +101,47 @@ class Problems internal constructor(
         }
 
     /**
-     * Tries the given items again at once, with a full set of attempts. Only retrying
-     * items have something to retry; unreadable and undecodable ones are final for
-     * their version, so they are left as they are.
+     * Reads the given files again from the cloud as if they were new: their details and
+     * header blocks, then their preview, each with a full set of attempts. What was kept
+     * for them is dropped first; their content keys, and so the user's choices, stay.
+     * Works for any file, whatever its problem or none (the viewer's "Sync again"), but
+     * one whose problem the user ignores, which stays untouched until unignored. The
+     * user asked, so it is worth the bandwidth, and work starts at once.
+     *
+     * @return how many of [assetIds] are synced again; the rest are ignored.
      */
-    suspend fun retry(assetIds: List<String>) {
-        if (assetIds.isEmpty()) return
-        withContext(Dispatchers.IO) { db.workQueries.retryAssets(assetIds) }
-        afterRetry()
+    suspend fun syncAgain(assetIds: List<String>): Int {
+        if (assetIds.isEmpty()) return 0
+        var synced = 0
+        withContext(Dispatchers.IO) {
+            for (requested in assetIds.chunked(CHUNK)) {
+                val chunk =
+                    requested -
+                        db.workQueries
+                            .ignoredAssets(requested)
+                            .executeAsList()
+                            .toSet()
+                if (chunk.isEmpty()) continue
+                synced += chunk.size
+                val keys = db.previewQueries.contentKeysOf(chunk).executeAsList()
+                kept.transaction {
+                    kept.keptQueries.forgetDumps(keys)
+                    kept.keptQueries.forgetBlocks(keys)
+                }
+                db.transaction {
+                    db.assetMetadataQueries.readAgain(chunk)
+                    db.workQueries.retryAssets(chunk)
+                }
+                retryMasters(keys)
+            }
+        }
+        if (synced > 0) afterRetry()
+        return synced
     }
 
-    /** Tries every retrying and set-aside item again at once. */
+    /** Syncs every file with a problem the user does not ignore again. */
     suspend fun retryAll() {
-        withContext(Dispatchers.IO) { db.workQueries.retryAll() }
-        afterRetry()
+        syncAgain(withContext(Dispatchers.IO) { db.workQueries.problemAssets().executeAsList() })
     }
 
     /**
@@ -225,3 +255,6 @@ enum class ProblemCause {
             }
     }
 }
+
+/** Asset IDs per `IN` list, well under SQLite's variable limit. */
+private const val CHUNK = 500

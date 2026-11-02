@@ -21,10 +21,10 @@ import java.util.concurrent.TimeUnit
  *
  * WorkManager work, promoted to a foreground service only when the app is exempt
  * from battery optimisation ([promoteIfAllowed]): otherwise Android refuses it to
- * background work. Each pass stops before WorkManager's ~10 minute limit (half an
- * hour in the foreground) and queues a follow-up if masters remain; a pass a source
- * failure cut short is retried with backoff. While a pass runs it shows a progress notification with a **Pause** action, removed when
- * the pass ends however it ends.
+ * background work. Each pass stops before WorkManager's ~10 minute limit ([JOB_PASS]),
+ * in the foreground too, and queues a follow-up if masters remain; a pass a source
+ * failure cut short is retried with backoff. While a pass runs it shows a progress
+ * notification with a **Pause** action, removed when the pass ends however it ends.
  */
 class PreviewWorker(context: Context, params: WorkerParameters, private val engine: () -> LightViewEngine) :
     CoroutineWorker(context, params) {
@@ -49,10 +49,29 @@ internal object PreviewWork {
     /**
      * Queues a pass unless paused. [policy] KEEP after an index pass; REPLACE when
      * settings change, so new constraints apply to the pass and any follow-up.
+     *
+     * KEEP still replaces a pass that is only waiting out a retry: each pass Android
+     * stopped counts as a failed attempt and doubles the wait, which after a few had
+     * every later request kept behind a wait of hours. Blocks; call on an IO thread.
      */
     fun enqueue(workManager: WorkManager, settings: EngineSettings, policy: ExistingWorkPolicy) {
         if (settings.downloadsPaused) return
-        workManager.enqueueUniqueWork(PREVIEWS, policy, request(settings))
+        val effective =
+            if (policy == ExistingWorkPolicy.KEEP &&
+                waitingOutRetry(workManager)
+            ) {
+                ExistingWorkPolicy.REPLACE
+            } else {
+                policy
+            }
+        workManager.enqueueUniqueWork(PREVIEWS, effective, request(settings))
+    }
+
+    /** A pass is queued after a failed or stopped attempt, and none is running. */
+    private fun waitingOutRetry(workManager: WorkManager): Boolean {
+        val passes = workManager.getWorkInfosForUniqueWork(PREVIEWS).get()
+        return passes.none { it.state == WorkInfo.State.RUNNING } &&
+            passes.any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount > 0 }
     }
 
     /**
