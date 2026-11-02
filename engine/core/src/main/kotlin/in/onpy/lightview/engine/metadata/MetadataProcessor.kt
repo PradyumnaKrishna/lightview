@@ -34,10 +34,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -66,6 +69,9 @@ import kotlin.coroutines.cancellation.CancellationException
  *   it aside; the run continues with other files;
  * - a source-wide failure, or a per-file one while the source does not answer: the
  *   run stops and the attempt is refunded, so nothing is recorded against the file;
+ * - a read that receives nothing for [stallLimit]: closed, and then a per-file
+ *   failure like any other, so a file whose reads always stall is finally set aside
+ *   instead of holding up every pass until the system stops it (which refunds it);
  * - a read the budget refused part-way: refunded, and the run stops for the day;
  * - local storage below its floor, or a write that found it full ([LocalStorage]):
  *   the run stops with [StopReason.LocalResource], and every attempt in progress is
@@ -93,6 +99,8 @@ import kotlin.coroutines.cancellation.CancellationException
  *   waiting on round trips, so a few at once fill the connection; Drive's per-user
  *   rate limit (about ten requests a second, which rclone paces) caps the useful number.
  * @param readDispatcher where header reads run; they block on the network.
+ * @param stallLimit how long a header read may go without receiving data before it
+ *   is ended as failed; well inside a pass, so a stalled read cannot outlast it.
  */
 class MetadataProcessor(
     private val catalog: CatalogDatabase,
@@ -111,6 +119,7 @@ class MetadataProcessor(
     private val parallelReads: Int = 4,
     private val readDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val storage: LocalStorage = LocalStorage.Unchecked,
+    private val stallLimit: Duration = Duration.ofSeconds(60),
 ) {
     private val content = KeptContent(kept)
 
@@ -298,12 +307,14 @@ class MetadataProcessor(
 
         /**
          * Headers being read into [file], which collects the blocks it fetches, within
-         * [reservation] (null without a budget).
+         * [reservation] (null without a budget). [lastData] is when the read last
+         * received bytes, or started ([System.nanoTime]).
          */
         class Reading(
             val file: CachingSourceFile,
             val work: Activity.Work,
             val reservation: Reservation?,
+            val lastData: AtomicLong,
             val read: Deferred<TagRead>,
         ) : Step
     }
@@ -353,12 +364,17 @@ class MetadataProcessor(
             throw e
         }
         val work = activity.start(Activity.Stage.Details, item.id, nameOf(item.locator))
+        val lastData = AtomicLong(System.nanoTime())
         val file =
             CachingSourceFile(item.size, cached) {
                 val original = source.open(item.locator)
-                (reservation?.meter(original) ?: original).counting(work::read).also { work.mark("open") }
+                (reservation?.meter(original) ?: original)
+                    .counting {
+                        lastData.set(System.nanoTime())
+                        work.read(it)
+                    }.also { work.mark("open") }
             }
-        return Step.Reading(file, work, reservation, async(readDispatcher) { readTags(file, item.size) })
+        return Step.Reading(file, work, reservation, lastData, async(readDispatcher) { readTags(file, item.size) })
     }
 
     /** Reads headers only; touches no database, so reads can run side by side. */
@@ -388,12 +404,29 @@ class MetadataProcessor(
      * reservation first: whatever the outcome, the bytes it read were downloaded.
      */
     private suspend fun finish(item: Pending, step: Step.Reading): Outcome {
-        val read = step.read.await()
+        val read = awaitRead(step)
         val reservation = step.reservation
         reservation?.settle()
         // Blocks fetched before the refusal are dropped with the rest: the item is read again.
         if (reservation?.refused == true) return Outcome.OverBudget
         return finish(item, step.file, step.work, read)
+    }
+
+    /**
+     * The read's result, or a failure once it has received nothing for [stallLimit]:
+     * then it is closed, which ends a read blocked on the network, and waited for, so
+     * nothing still reads into its blocks.
+     */
+    private suspend fun awaitRead(step: Step.Reading): TagRead {
+        val limit = stallLimit.toNanos()
+        while (true) {
+            val left = limit - (System.nanoTime() - step.lastData.get())
+            if (left <= 0) break
+            withTimeoutOrNull((left + 999_999) / 1_000_000) { step.read.await() }?.let { return it }
+        }
+        step.file.close()
+        step.read.join()
+        return TagRead.Failed(SourceError.ReadFailed, "Received nothing for ${stallLimit.toSeconds()} s")
     }
 
     private fun finish(item: Pending, file: CachingSourceFile, work: Activity.Work, read: TagRead): Outcome =

@@ -15,16 +15,19 @@ CREATE TABLE work_target (
 INSERT INTO work_target VALUES (0, 0, 0, 0);
 
 -- Items whose metadata needs (re)deriving: never processed, content changed, an
--- older extractor or rules version, or no fingerprint yet.
+-- older extractor or rules version, or no fingerprint yet. Content whose metadata
+-- problem the user ignores is never due, not even for a newer extractor, until
+-- unignored or changed (a changed file is new content).
 CREATE VIEW metadata_due AS
 SELECT ac.asset_id, ac.source_id, ac.kind, ac.locator, ac.size, ac.modified_at, ac.content_key,
        ps.fingerprint AS previous_fingerprint
 FROM asset_content ac
 JOIN work_target t
 LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
-WHERE ps.asset_id IS NULL OR ps.content_size != ac.size OR ps.content_modified_at != ac.modified_at
-   OR ps.extractor_version < t.extractor_version OR ps.rules_version < t.rules_version
-   OR ps.fingerprint IS NULL;
+WHERE (ps.asset_id IS NULL OR ps.content_size != ac.size OR ps.content_modified_at != ac.modified_at
+       OR ps.extractor_version < t.extractor_version OR ps.rules_version < t.rules_version
+       OR ps.fingerprint IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'metadata' AND i.content_key = ac.content_key);
 
 -- Items whose metadata is read from their current content: later stages wait for
 -- it, because it keeps the header blocks they reuse and gives the capture date
@@ -43,12 +46,14 @@ LEFT JOIN preview_state p ON p.content_key = d.content_key
 WHERE p.content_key IS NULL OR p.thumb_version IS NULL OR p.thumb_version < t.thumb_version
    OR (p.master = 'kept' AND (p.thumb_tier IS NULL OR p.thumb_tier != 'master'));
 
--- Masters never fetched for content whose metadata is read.
+-- Masters never fetched for content whose metadata is read, but for content whose
+-- preview problem the user ignores.
 CREATE VIEW master_due AS
 SELECT d.asset_id, d.kind, d.source_id, d.locator, d.content_key, d.orientation, d.local_date_time
 FROM metadata_done d
 LEFT JOIN preview_state p ON p.content_key = d.content_key
-WHERE p.master IS NULL;
+WHERE p.master IS NULL
+  AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'master' AND i.content_key = d.content_key);
 
 -- An attempt counts when it starts, so content that kills the process still uses up its
 -- attempts; running still set when the engine opens means the attempt died with the process.
@@ -78,7 +83,9 @@ CREATE TABLE problem_ignored (
 
 -- Every problem the user should see, present files only, with whether the user
 -- ignores it and whether the file is hidden:
--- - waiting / setAside: failed attempts still retrying, or parked;
+-- - waiting / setAside: failed attempts at the file's current content still
+--   retrying, or parked, unless the stage got done another way (a master kept
+--   before, or details read for the same content under another file);
 -- - unreadable: metadata could not be parsed (final for this extractor version);
 -- - undecodable: no master could be made (final for this master version).
 CREATE VIEW problem AS
@@ -88,10 +95,19 @@ SELECT w.stage, CASE WHEN w.parked THEN 'setAside' ELSE 'waiting' END AS problem
        EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = w.stage AND i.content_key = w.content_key) AS ignored,
        EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'hidden') AS hidden
 FROM work_attempt w
+JOIN asset_content ac ON ac.asset_id = w.asset_id AND ac.content_key = w.content_key
 JOIN asset a ON a.id = w.asset_id
 JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN processing_state ps ON ps.asset_id = a.id
-WHERE so.missing_since IS NULL AND w.error IS NOT NULL
+WHERE w.error IS NOT NULL
+  AND CASE w.stage
+          WHEN 'metadata' THEN NOT EXISTS (
+              SELECT 1 FROM processing_state s JOIN work_target t
+              WHERE s.asset_id = w.asset_id AND s.content_size = ac.size AND s.content_modified_at = ac.modified_at
+                AND s.extractor_version >= t.extractor_version AND s.rules_version >= t.rules_version
+                AND s.fingerprint IS NOT NULL)
+          ELSE NOT EXISTS (SELECT 1 FROM preview_state p WHERE p.content_key = w.content_key AND p.master IS NOT NULL)
+      END
 UNION ALL
 SELECT 'metadata', 'unreadable', d.asset_id, d.content_key, so.name, so.parent_path, so.size, d.kind,
        NULL, NULL, ps.error, ps.updated_at, NULL,

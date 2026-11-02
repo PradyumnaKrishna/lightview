@@ -174,14 +174,18 @@ class LibraryPage extends StatelessWidget {
         detail: _foldersLine(status),
         onTap: () => _push(context, CloudFoldersPage(api: api, statusStream: statusStream)),
       ),
-      if (problems > 0)
-        GridTileItem(
-          icon: Icons.report_outlined,
-          label: 'Sync issues',
-          detail: status.unlistedFolders > 0 ? 'Folders and files' : 'Files',
-          badge: problems,
-          onTap: () => _push(context, ProblemFilesPage(api: api, statusStream: statusStream)),
-        ),
+      // Always there, so ignored issues stay reachable to stop ignoring them.
+      GridTileItem(
+        icon: Icons.report_outlined,
+        label: 'Sync issues',
+        detail: switch (problems) {
+          0 => 'Nothing needs attention',
+          _ when status.unlistedFolders > 0 => 'Folders and files',
+          _ => 'Files',
+        },
+        badge: problems > 0 ? problems : null,
+        onTap: () => _push(context, ProblemFilesPage(api: api, statusStream: statusStream)),
+      ),
       GridTileItem(
         icon: Icons.settings_outlined,
         label: 'Settings',

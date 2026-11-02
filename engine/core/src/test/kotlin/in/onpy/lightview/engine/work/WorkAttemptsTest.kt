@@ -44,4 +44,18 @@ class WorkAttemptsTest {
 
             assertEquals(0, problems())
         }
+
+    @Test
+    fun `a failed preview is no longer a problem once a master is kept another way`() =
+        runTest {
+            source.put("a.jpg")
+            Scanner(catalog.db).scan(catalog.sourceId, source)
+            attempts.begin(WorkAttempts.Stage.Master, contentKey(), catalog.assetAt("a.jpg")!!.id)
+            attempts.fail(WorkAttempts.Stage.Master, contentKey(), SourceError.ReadFailed, "Connection reset")
+
+            // A master kept before (a restore, or the same content under another file).
+            catalog.db.previewQueries.setMaster(contentKey(), "kept")
+
+            assertEquals(0, problems())
+        }
 }

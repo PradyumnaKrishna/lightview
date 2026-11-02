@@ -14,6 +14,7 @@ import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +48,7 @@ class MetadataProcessorTest {
         on: TestCatalog = catalog,
         rulesVersion: Long = MediaRules.RULES_VERSION,
         parallelReads: Int = 4,
+        stallLimit: Duration = Duration.ofSeconds(60),
     ) = MetadataProcessor(
         on.db,
         kept,
@@ -56,6 +58,7 @@ class MetadataProcessorTest {
         deviceZone = ZoneOffset.UTC,
         rulesVersion = rulesVersion,
         parallelReads = parallelReads,
+        stallLimit = stallLimit,
     )
 
     private suspend fun scanAndProcess(
@@ -301,6 +304,55 @@ class MetadataProcessorTest {
 
             assertEquals(StopReason.SourceUnavailable(SourceError.Offline), failed.stop)
             assertEquals(1, retried.processed)
+        }
+
+    @Test
+    fun `a read that stalls is ended and counted against its file`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            Scanner(catalog.db).scan(catalog.sourceId, source)
+            // Receives nothing until closed, as a stalled network read; left alone, it
+            // completes after a while.
+            val stalling =
+                object : MediaSource by source {
+                    override fun open(locator: String, pattern: ReadPattern): SourceFile {
+                        val file = source.open(locator, pattern)
+                        val closed = CountDownLatch(1)
+                        return object : SourceFile by file {
+                            override fun read(position: Long, dst: ByteBuffer): Int {
+                                if (closed.await(3, TimeUnit.SECONDS)) {
+                                    throw SourceException(SourceError.ReadFailed, "Closed while reading")
+                                }
+                                return file.read(position, dst)
+                            }
+
+                            override fun close() = closed.countDown()
+                        }
+                    }
+                }
+
+            val report =
+                processor(stallLimit = Duration.ofMillis(200)).process(catalog.sourceId, stalling, budget = null)
+
+            assertEquals(1 to StopReason.Done, report.skipped to report.stop)
+        }
+
+    @Test
+    fun `an ignored file is not read again once its attempts are forgotten`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            source.failingReads["a.jpg"] = SourceError.ReadFailed
+            scanAndProcess()
+            catalog.db.workQueries.ignoreAttempts(listOf(catalog.assetAt("a.jpg")!!.id))
+            // A backup or restore forgets attempts; so did a read refunded to nothing.
+            catalog.db.workQueries.forgetAttempts()
+            source.failingReads.clear()
+            val opens = source.opens
+
+            val report = processor().process(catalog.sourceId, source, budget = null)
+
+            assertEquals(0, report.processed)
+            assertEquals(opens, source.opens)
         }
 
     @Test

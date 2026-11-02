@@ -49,14 +49,15 @@ ORDER BY d.local_date_time DESC
 LIMIT :limit;
 
 -- The given assets (for example, those on screen) without a master, with the same
--- scope and backoff rules.
+-- scope, backoff and ignore rules.
 pendingMastersAmong:
 SELECT ac.asset_id, ac.kind, ac.source_id, ac.locator, ac.content_key, ac.orientation, ac.size
 FROM asset_content ac
 LEFT JOIN preview_state p ON p.content_key = ac.content_key
 LEFT JOIN work_attempt w ON w.stage = 'master' AND w.content_key = ac.content_key
 WHERE ac.asset_id IN :assetIds AND p.master IS NULL AND ac.local_date_time >= :since
-  AND (w.content_key IS NULL OR (w.parked = 0 AND w.next_attempt_at <= :now));
+  AND (w.content_key IS NULL OR (w.parked = 0 AND w.next_attempt_at <= :now))
+  AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'master' AND i.content_key = ac.content_key);
 
 contentOf:
 SELECT * FROM asset_content WHERE asset_id = ?;

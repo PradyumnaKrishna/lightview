@@ -241,7 +241,11 @@ func List(root string, dir string) (*EntryList, error) {
 // Over crypt, a request after the first reuses the file header the first one read, so
 // it costs one HTTP request rather than two; crypt still fetches whole 64 KiB blocks.
 type File struct {
-	mu        sync.Mutex
+	mu sync.Mutex
+	// Every request of this file runs under ctx, so Close can end one that hangs (a
+	// stalled download) from another thread, while the read holds mu.
+	ctx       context.Context
+	cancel    context.CancelFunc
 	object    fs.Object
 	readAhead bool
 	stream    io.ReadCloser
@@ -268,7 +272,8 @@ func Open(root string, path string, readAhead bool) (*File, error) {
 			return nil, classified(err)
 		}
 	}
-	file := &File{readAhead: readAhead}
+	ctx, cancel := context.WithCancel(context.Background())
+	file := &File{readAhead: readAhead, ctx: ctx, cancel: cancel}
 	file.object = metered(object, &file.received)
 	return file, nil
 }
@@ -341,7 +346,7 @@ func (f *File) request(offset int64, want int64) error {
 	if !f.readAhead {
 		end, limit = offset+want, want
 	}
-	ctx := context.Background()
+	ctx := f.ctx
 	if f.stream != nil {
 		// A crypt stream seeks without reading the file header again.
 		if seeker, ok := f.stream.(fs.RangeSeeker); ok {
@@ -365,8 +370,10 @@ func (f *File) request(offset int64, want int64) error {
 	return nil
 }
 
-// Close ends any download in progress.
+// Close ends any download in progress, a read blocked in another thread included,
+// which then fails; the file reads nothing after it.
 func (f *File) Close() error {
+	f.cancel()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stream == nil {

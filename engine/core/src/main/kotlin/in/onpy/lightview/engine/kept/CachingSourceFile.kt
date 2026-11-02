@@ -21,6 +21,9 @@ import java.nio.ByteBuffer
  * Newly fetched blocks are collected in [fetched]; the caller persists them only
  * after a successful parse, so a failed read never leaves partial data behind.
  *
+ * [close] may come from another thread while a read blocks, to end a stalled read:
+ * the read then fails, and nothing is opened after it.
+ *
  * @param cached blocks already kept for this content, by block index.
  * @param open opens the original; called at most once, on the first miss.
  */
@@ -30,6 +33,7 @@ class CachingSourceFile(
     private val open: () -> SourceFile,
 ) : SourceFile {
     private var original: SourceFile? = null
+    private var closed = false
     val fetched = linkedMapOf<Long, ByteArray>()
 
     override fun read(position: Long, dst: ByteBuffer): Int {
@@ -54,7 +58,7 @@ class CachingSourceFile(
      * @throws SourceException with [SourceError.Changed] when the file ends early.
      */
     private fun fetch(first: Long, last: Long): ByteArray {
-        val file = original ?: open().also { original = it }
+        val file = opened()
         val end = minOf(last, first + MAX_RUN_BLOCKS - 1, (size - 1) / BLOCK_SIZE)
         var count = 1L
         while (first + count <= end && (first + count) !in cached && (first + count) !in fetched) count++
@@ -70,8 +74,17 @@ class CachingSourceFile(
         return fetched.getValue(first)
     }
 
+    private fun opened(): SourceFile =
+        synchronized(this) {
+            if (closed) throw SourceException(SourceError.ReadFailed, "Closed")
+            original ?: open().also { original = it }
+        }
+
     override fun close() {
-        original?.close()
+        synchronized(this) {
+            closed = true
+            original
+        }?.close()
     }
 
     companion object {
