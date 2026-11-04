@@ -19,8 +19,6 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 /**
- * User choices that govern downloading and indexing, plus the app lock.
- *
  * Kept outside the catalog, which is rebuildable and must never hold the only copy
  * of something the user chose.
  *
@@ -39,8 +37,6 @@ import java.time.ZoneOffset
  *   ten minutes, and not stopped by OEM battery managers.
  * @property originalCacheBytes space for originals viewed or zoomed into; 0 keeps only
  *   the one being viewed.
- * @property appLock the app asks for the device credential when it opens and after
- *   it has been in the background for a while. Off by default.
  * @property groupByDate the timeline groups photos under day and month headings (by
  *   day while tiles are large, by month as they shrink); off, one unbroken grid.
  * @property timelineColumns the timeline's columns as last pinched; null for the
@@ -57,7 +53,6 @@ data class EngineSettings(
     val pausedUntil: Instant? = null,
     val workInForeground: Boolean = true,
     val originalCacheBytes: Long = 1_000_000_000,
-    val appLock: Boolean = false,
     val groupByDate: Boolean = true,
     val timelineColumns: Int? = null,
     val ignoredHealth: Set<HealthKind> = emptySet(),
@@ -123,7 +118,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             updated.pausedUntil?.let { prefs[PAUSED_UNTIL] = it.toEpochMilli() } ?: prefs.remove(PAUSED_UNTIL)
             prefs[WORK_IN_FOREGROUND] = updated.workInForeground
             prefs[ORIGINAL_CACHE] = updated.originalCacheBytes
-            prefs[APP_LOCK] = updated.appLock
             prefs[GROUP_BY_DATE] = updated.groupByDate
             updated.timelineColumns?.let { prefs[TIMELINE_COLUMNS] = it } ?: prefs.remove(TIMELINE_COLUMNS)
             prefs[IGNORED_HEALTH] = updated.ignoredHealth.map { it.name }.toSet()
@@ -148,7 +142,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             pausedUntil = prefs[PAUSED_UNTIL]?.takeIf { paused }?.let(Instant::ofEpochMilli),
             workInForeground = prefs[WORK_IN_FOREGROUND] ?: defaults.workInForeground,
             originalCacheBytes = prefs[ORIGINAL_CACHE]?.takeIf { it >= 0 } ?: defaults.originalCacheBytes,
-            appLock = prefs[APP_LOCK] ?: defaults.appLock,
             groupByDate = prefs[GROUP_BY_DATE] ?: defaults.groupByDate,
             timelineColumns = prefs[TIMELINE_COLUMNS]?.takeIf { it > 0 },
             ignoredHealth =
@@ -169,7 +162,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         val ORIGINAL_CACHE = longPreferencesKey("original_cache_bytes")
         val MASTERS_WHILE_CHARGING_ONLY = booleanPreferencesKey("masters_while_charging_only")
         val DOWNLOADS_PAUSED = booleanPreferencesKey("downloads_paused")
-        val APP_LOCK = booleanPreferencesKey("app_lock")
         val GROUP_BY_DATE = booleanPreferencesKey("group_by_date")
         val TIMELINE_COLUMNS = intPreferencesKey("timeline_columns")
         val IGNORED_HEALTH = stringSetPreferencesKey("ignored_health")

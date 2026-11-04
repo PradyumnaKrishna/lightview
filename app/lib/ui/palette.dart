@@ -17,6 +17,7 @@ class Palette extends ThemeExtension<Palette> {
     required this.divider,
     required this.placeholder,
     required this.onMedia,
+    required this.scrim,
   });
 
   /// Behind everything.
@@ -40,6 +41,9 @@ class Palette extends ThemeExtension<Palette> {
 
   final Color onMedia;
 
+  /// Behind controls over media, such as the viewer's pills and bar gradients.
+  final Color scrim;
+
   static const light = Palette(
     background: Color(0xFFFAFAF9),
     surface: Color(0xFFFFFFFF),
@@ -52,6 +56,7 @@ class Palette extends ThemeExtension<Palette> {
     divider: Color(0xFFE6E6E3),
     placeholder: Color(0xFFE9E9E6),
     onMedia: Color(0xFFFFFFFF),
+    scrim: Color(0x8A000000),
   );
 
   static const dark = Palette(
@@ -66,6 +71,7 @@ class Palette extends ThemeExtension<Palette> {
     divider: Color(0xFF2C2C2A),
     placeholder: Color(0xFF242422),
     onMedia: Color(0xFFFFFFFF),
+    scrim: Color(0x8A000000),
   );
 
   List<Color> get _all => [
@@ -80,6 +86,7 @@ class Palette extends ThemeExtension<Palette> {
     divider,
     placeholder,
     onMedia,
+    scrim,
   ];
 
   static Palette _from(List<Color> c) => Palette(
@@ -94,6 +101,7 @@ class Palette extends ThemeExtension<Palette> {
     divider: c[8],
     placeholder: c[9],
     onMedia: c[10],
+    scrim: c[11],
   );
 
   @override

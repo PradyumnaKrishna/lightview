@@ -14,11 +14,13 @@ void main() {
 
   testWidgets('the nav pill switches tabs, and each tab keeps its state', (tester) async {
     await tester.pumpWidget(const ProviderScope(child: LightViewApp()));
+    await tester.pumpAndSettle();
     expect(find.byType(PhotosPage), findsOneWidget);
 
     await tapTab(tester, 'Library');
     expect(find.byType(LibraryPage), findsOneWidget);
 
+    await tester.scrollUntilVisible(find.text('Components'), 200);
     await tester.tap(find.text('Components'));
     await tester.pumpAndSettle();
     expect(find.byType(KitPage), findsOneWidget);

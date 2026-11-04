@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:light_view/infrastructure/engine/fake_engine.dart';
+import 'package:light_view/presentation/timeline/timeline_view.dart';
+import 'package:light_view/providers/engine_providers.dart';
+import 'package:light_view/providers/selection_provider.dart';
+import 'package:light_view/ui/components/media_tile.dart';
+import 'package:light_view/ui/theme.dart';
+
+void main() {
+  MediaTile tileAt(WidgetTester tester, Offset point) => tester
+      .widgetList<MediaTile>(find.byType(MediaTile))
+      .firstWhere((tile) => tester.getRect(find.byWidget(tile)).contains(point));
+
+  Future<void> show(WidgetTester tester, FakeEngine engine) => tester.pumpWidget(
+    ProviderScope(
+      overrides: [engineProvider.overrideWithValue(engine)],
+      child: MaterialApp(
+        theme: appTheme(Brightness.light),
+        home: const Scaffold(body: TimelineView()),
+      ),
+    ),
+  );
+
+  testWidgets('the newest day comes first, and items load as the timeline scrolls', (tester) async {
+    await show(tester, FakeEngine(itemCount: 2000));
+    await tester.pumpAndSettle();
+    expect(find.text('October 2026'), findsOneWidget);
+    expect(find.byType(MediaTile), findsWidgets);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -20000));
+    await tester.pumpAndSettle();
+
+    expect(find.text('October 2026'), findsNothing, reason: 'scrolled well past the newest month');
+    expect(find.byType(MediaTile), findsWidgets, reason: 'items there have loaded too');
+  });
+
+  testWidgets('spreading two fingers makes tiles larger and keeps the row under them in place', (tester) async {
+    // At 800 px and a pixel ratio of 3, tiles may range from 6 to 16 columns: the spread
+    // goes from the default 7 to 6.
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await show(tester, FakeEngine(itemCount: 2000));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -3000));
+    await tester.pumpAndSettle();
+    final middle = tester.getCenter(find.byType(CustomScrollView));
+    final tiles = find.byType(MediaTile).evaluate().map((e) => tester.getRect(find.byWidget(e.widget))).toList()
+      ..sort((x, y) => (x.center - middle).distance.compareTo((y.center - middle).distance));
+    final focal = tiles.first.center;
+    final under = tileAt(tester, focal);
+    final before = tester.getSize(find.byType(MediaTile).first).width;
+
+    final a = await tester.startGesture(focal - const Offset(40, 0), pointer: 7);
+    final b = await tester.startGesture(focal + const Offset(40, 0), pointer: 8);
+    await a.moveBy(const Offset(-60, 0));
+    await b.moveBy(const Offset(60, 0));
+    await a.up();
+    await b.up();
+    await tester.pumpAndSettle();
+
+    expect(tester.getSize(find.byType(MediaTile).first).width, greaterThan(before));
+    // Its column changes with the count; its row stays under the fingers.
+    final again = find.byWidgetPredicate((w) => w is MediaTile && w.label == under.label);
+    final rect = tester.getRect(again);
+    expect(rect.top <= focal.dy && focal.dy <= rect.bottom, isTrue, reason: '$rect around ${focal.dy}');
+  });
+
+  testWidgets('dragging the scrubber reaches the end, and items load where it stops', (tester) async {
+    await show(tester, FakeEngine(itemCount: 2000));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300)); // the thumb shows while scrolling
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final thumb = await tester.startGesture(tester.getCenter(find.byIcon(Icons.unfold_more)));
+    await thumb.moveBy(const Offset(0, 20));
+    await thumb.moveBy(const Offset(0, 2000));
+    await tester.pump();
+    expect(find.byType(MediaTile), findsNothing, reason: 'nothing loads while the thumb moves');
+    await thumb.up();
+    await tester.pumpAndSettle();
+
+    final position = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!.position;
+    expect(position.pixels, position.maxScrollExtent);
+    expect(find.byType(MediaTile), findsWidgets);
+  });
+
+  testWidgets('a long press selects, a drag extends the range, and the sheet sums it up', (tester) async {
+    await show(tester, FakeEngine(itemCount: 2000));
+    await tester.pumpAndSettle();
+    final tiles = find.byType(MediaTile);
+    final first = tester.getCenter(tiles.at(0));
+    final third = tester.getCenter(tiles.at(2));
+
+    final finger = await tester.startGesture(first);
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+    await finger.moveTo(third);
+    await finger.up();
+    await tester.pumpAndSettle();
+    await tester.pump(summaryAfter); // the summary waits for the selection to settle
+
+    expect(tester.widgetList<MediaTile>(tiles).where((t) => t.selected).length, 3);
+    expect(find.textContaining('3 items'), findsOneWidget);
+  });
+
+  testWidgets('while selecting, a tap toggles an item, and the count clears the selection', (tester) async {
+    await show(tester, FakeEngine(itemCount: 2000));
+    await tester.pumpAndSettle();
+    final tiles = find.byType(MediaTile);
+    await tester.longPress(tiles.at(0));
+    await tester.pumpAndSettle();
+
+    await tester.tap(tiles.at(1));
+    await tester.pumpAndSettle();
+    expect(tester.widgetList<MediaTile>(tiles).where((t) => t.selected).length, 2);
+
+    await tester.tap(find.byTooltip('Clear selection'));
+    await tester.pumpAndSettle();
+    expect(tester.widgetList<MediaTile>(tiles).any((t) => t.selecting), isFalse);
+    await tester.pump(summaryAfter);
+  });
+
+  testWidgets('a drag that starts on a selected item deselects its range', (tester) async {
+    await show(tester, FakeEngine(itemCount: 2000));
+    await tester.pumpAndSettle();
+    final tiles = find.byType(MediaTile);
+    Future<void> dragSelect(int from, int to) async {
+      final finger = await tester.startGesture(tester.getCenter(tiles.at(from)));
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+      await finger.moveTo(tester.getCenter(tiles.at(to)));
+      await finger.up();
+      await tester.pumpAndSettle();
+    }
+
+    await dragSelect(0, 2);
+    await dragSelect(1, 2);
+
+    expect([for (final t in tester.widgetList<MediaTile>(tiles).take(3)) t.selected], [true, false, false]);
+    await tester.pump(summaryAfter);
+  });
+
+  testWidgets('an empty library says how to add photos', (tester) async {
+    await show(tester, FakeEngine(itemCount: 0));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No photos yet'), findsOneWidget);
+  });
+}

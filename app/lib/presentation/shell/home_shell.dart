@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
+import '../../domain/models/scope.dart';
+import '../../providers/selection_provider.dart';
 
 import '../../ui/components/nav_pill.dart';
 import '../../ui/tokens.dart';
 
-/// The home tabs, with the nav pill floating over them. Each tab keeps its own
-/// navigation stack and scroll position.
-class HomeShell extends StatelessWidget {
+class HomeShell extends ConsumerWidget {
   const HomeShell({super.key, required this.shell});
 
   final StatefulNavigationShell shell;
@@ -18,9 +20,10 @@ class HomeShell extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final media = MediaQuery.of(context);
-    const pillTop = Space.l + NavPill.height;
+    final selecting = ref.watch(selectionProvider(timelineScope)).isNotEmpty;
+    final pillTop = selecting ? 0.0 : Space.l + NavPill.height;
     return Stack(
       children: [
         // The tabs see the pill as part of the bottom inset, so their safe areas and
@@ -29,19 +32,20 @@ class HomeShell extends StatelessWidget {
           data: media.copyWith(padding: media.padding.copyWith(bottom: media.padding.bottom + pillTop)),
           child: shell,
         ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: Space.l + media.padding.bottom,
-          child: Center(
-            child: NavPill(
-              destinations: destinations,
-              selected: shell.currentIndex,
-              // Tapping the open tab again returns it to its first page.
-              onSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+        if (!selecting)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: Space.l + media.padding.bottom,
+            child: Center(
+              child: NavPill(
+                destinations: destinations,
+                selected: shell.currentIndex,
+                // Tapping the open tab again returns it to its first page.
+                onSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+              ),
             ),
           ),
-        ),
       ],
     );
   }

@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-import '../../ui/components/page_scaffold.dart';
-import '../../ui/components/state_view.dart';
+import '../timeline/timeline_view.dart';
 
-/// The timeline. A placeholder until its screen is built.
+/// The Photos tab: the timeline, which draws under the status bar and keeps its own
+/// insets. With no app bar to set them, it picks status-bar icons that read on its
+/// background.
 class PhotosPage extends StatelessWidget {
   const PhotosPage({super.key});
 
   @override
-  Widget build(BuildContext context) => const PageScaffold(
-    body: StateView.empty(icon: Icons.photo_outlined, title: 'Photos', message: 'The timeline comes next.'),
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+    value: Theme.of(context).brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+    child: const Scaffold(body: TimelineView()),
   );
 }

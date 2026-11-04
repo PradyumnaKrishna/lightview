@@ -50,7 +50,7 @@ class MediaTile extends StatelessWidget {
     }
     return Semantics(
       label: label,
-      button: true,
+      button: onTap != null,
       selected: selecting ? selected : null,
       child: GestureDetector(
         onTap: onTap,

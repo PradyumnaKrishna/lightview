@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+/// The Library's wording.
+abstract final class LibraryStrings {
+  static const title = 'Library';
+  static const favorites = 'Favorites';
+  static const archive = 'Archive';
+  static const hidden = 'Hidden';
+  static const albums = 'Albums';
+  static const folders = 'Folders';
+  static const foldersDetail = 'As in the cloud';
+  static const cloudFolders = 'Cloud folders';
+  static const health = 'Library health';
+  static const settings = 'Settings';
+  static const later = 'Coming soon';
+
+  static const noFavorites = 'No favorites yet';
+  static const noFavoritesMessage = 'Tap the heart on a photo to add it here.';
+  static const noArchive = 'Nothing archived';
+  static const noArchiveMessage = 'Archived photos leave the timeline but stay in folders, albums and search.';
+  static const noHidden = 'Nothing hidden';
+  static const emptyAlbum = 'This album is empty';
+  static const emptyFolder = 'No photos here';
+  static const loadFailed = 'Couldn\'t load this';
+  static const retry = 'Try again';
+
+  static const unlock = 'Unlock';
+  static const showHidden = 'Show hidden items';
+  static const hiddenLocked = 'Hidden items are locked';
+
+  static const noAlbums = 'No albums yet';
+  static const newAlbum = 'New album';
+  static const albumName = 'Album name';
+  static const create = 'Create';
+  static const cancel = 'Cancel';
+  static const rename = 'Rename';
+  static const save = 'Save';
+  static const useNewestAsCover = 'Use newest as cover';
+  static const deleteAlbum = 'Delete album';
+  static const deleteAlbumMessage = 'The photos stay in your library.';
+  static const delete = 'Delete';
+
+  /// "12 items".
+  static String items(int n) => '$n item${n == 1 ? '' : 's'}';
+}
