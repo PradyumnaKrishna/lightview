@@ -8,8 +8,7 @@ import java.nio.ByteOrder
 // Stand-ins for camera files: JPEG markers that previews are found and measured by, then
 // filler. Enough for LargePreview, not decodable.
 
-/** A JPEG of [width] × [height] and [size] bytes, with an EXIF segment when [exif]. */
-internal fun previewJpeg(width: Int, height: Int, size: Int, exif: Boolean = false): ByteArray {
+fun previewJpeg(width: Int, height: Int, size: Int, exif: Boolean = false): ByteArray {
     val out = ByteArrayOutputStream()
     out.write(byteArrayOf(0xFF.toByte(), 0xD8.toByte()))
     if (exif) segment(out, 0xE1, "Exif\u0000\u0000MM\u0000*".toByteArray(Charsets.ISO_8859_1) + ByteArray(40))
@@ -32,7 +31,7 @@ internal fun previewJpeg(width: Int, height: Int, size: Int, exif: Boolean = fal
  * A DNG-like TIFF: IFD0 (orientation, one SubIFD) and a SubIFD holding [preview] as a
  * single JPEG strip, placed after [rawBytes] of sensor data as cameras write it.
  */
-internal fun testDng(preview: ByteArray, rawBytes: Int = 4 shl 20, orientation: Int = 1): ByteArray {
+fun testDng(preview: ByteArray, rawBytes: Int = 4 shl 20, orientation: Int = 1): ByteArray {
     val subIfd = 8 + 2 + 2 * 12 + 4
     val raw = subIfd + 2 + 3 * 12 + 4
     val previewAt = raw + rawBytes
@@ -56,7 +55,7 @@ internal fun testDng(preview: ByteArray, rawBytes: Int = 4 shl 20, orientation: 
  * A JPEG of [primarySize] bytes followed by [second], listed in an MPF index with MP
  * type [type]: 0x010002 for a camera's full-HD preview, 0 for an Ultra HDR gain map.
  */
-internal fun mpfJpeg(second: ByteArray, type: Int, primarySize: Int = 2 shl 20): ByteArray {
+fun mpfJpeg(second: ByteArray, type: Int, primarySize: Int = 2 shl 20): ByteArray {
     // APP2: "MPF\0", then a big-endian TIFF header whose IFD has the MP Entry list (0xB002).
     val tiffSize = 8 + 2 + 12 + 4 + 2 * 16
     val app2Start = 2

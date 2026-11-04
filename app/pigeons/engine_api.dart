@@ -8,7 +8,8 @@ import 'package:pigeon/pigeon.dart';
   PigeonOptions(
     dartOut: 'lib/engine/engine_api.g.dart',
     kotlinOut: 'android/app/src/main/kotlin/in/onpy/lightview/EngineApi.g.kt',
-    kotlinOptions: KotlinOptions(package: 'in.onpy.lightview'),
+    // `in` is a Kotlin keyword; Pigeon writes the package verbatim, so it is escaped here.
+    kotlinOptions: KotlinOptions(package: '`in`.onpy.lightview'),
     copyrightHeader: 'pigeons/copyright.txt',
   ),
 )
@@ -1065,6 +1066,11 @@ abstract class EngineHostApi {
   @async
   void readDetailsNow();
 
+  /// The preview (master) path of each photo already on the phone, in order; null for
+  /// a photo without one yet, or a video. Downloads nothing.
+  @async
+  List<String?> keptPreviews(List<String> ids);
+
   /// The whole originals as files under their own names, for the share sheet; one
   /// result per id, in order.
   @async
@@ -1137,7 +1143,8 @@ abstract class EngineHostApi {
   @async
   ItemDetailsMessage? itemDetails(String id);
 
-  /// Opens an item in the viewer. A photo without a master is downloaded now (counted, never blocked by the budget).
+  /// Opens an item in the viewer. A photo without a master is downloaded now (counted, never blocked by the budget);
+  /// [keptPreviews] gives masters without downloading.
   @async
   OpenItemMessage openItem(String id);
 

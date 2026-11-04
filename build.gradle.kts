@@ -10,7 +10,9 @@ spotless {
     kotlin {
         target("engine/**/src/**/*.kt", "app/android/app/src/**/*.kt")
         targetExclude("**/*.g.kt", "**/build/**")
-        ktlint(libs.versions.ktlint.get())
+        // Packages are in.onpy.lightview, and `in` is a Kotlin keyword written in
+        // backticks, which ktlint's package-name rule rejects.
+        ktlint(libs.versions.ktlint.get()).editorConfigOverride(mapOf("ktlint_standard_package-name" to "disabled"))
         licenseHeader("// SPDX-License-Identifier: GPL-3.0-or-later\n")
     }
     kotlinGradle {

@@ -14,34 +14,6 @@ import '../formatting.dart';
 import '../viewer/viewer_page.dart';
 import 'settings_page.dart';
 
-/// "N files need attention" on the Library page, shown only when there are some;
-/// opens [ProblemFilesPage].
-class ProblemFilesTile extends StatelessWidget {
-  const ProblemFilesTile({super.key, required this.api, required this.statusStream, required this.count});
-
-  final EngineHostApi api;
-  final Stream<StatusMessage> statusStream;
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Card.outlined(
-      child: ListTile(
-        leading: Icon(Icons.report_outlined, color: colors.error),
-        title: Text(count == 1 ? '1 file needs attention' : '$count files need attention'),
-        subtitle: const Text('Files that failed, were set aside, or can’t be shown on this phone'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => ProblemFilesPage(api: api, statusStream: statusStream),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Every folder the latest listing could not read, and every file the engine is
 /// retrying, has set aside, or cannot use, grouped by what the user can do about it,
 /// with Retry and Ignore. Reloads when the status reports different counts. Hidden

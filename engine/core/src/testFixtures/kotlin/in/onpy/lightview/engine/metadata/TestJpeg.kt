@@ -4,13 +4,8 @@ package `in`.onpy.lightview.engine.metadata
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 
-/**
- * Builds a JPEG header carrying chosen EXIF tags, followed by [padding] bytes that
- * stand in for image data. Enough for metadata-extractor; not a decodable image.
- *
- * @param thumbnail bytes stored as the EXIF (IFD1) thumbnail, if any.
- */
-internal fun testJpeg(
+/** Enough for metadata-extractor; not a decodable image. */
+fun testJpeg(
     dateTimeOriginal: String,
     offset: String? = null,
     orientation: Int = 1,

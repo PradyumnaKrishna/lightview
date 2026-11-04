@@ -4,10 +4,8 @@ package `in`.onpy.lightview.engine.android
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Uri
-import android.os.BatteryManager
 import android.os.StatFs
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
@@ -25,10 +23,10 @@ import `in`.onpy.lightview.engine.android.preview.VideoFrames
 import `in`.onpy.lightview.engine.android.source.DocumentTreeSource
 import `in`.onpy.lightview.engine.android.source.MissingConfigSource
 import `in`.onpy.lightview.engine.android.source.RcloneSource
-import `in`.onpy.lightview.engine.android.work.FOREGROUND_PASS
 import `in`.onpy.lightview.engine.android.work.IndexWork
 import `in`.onpy.lightview.engine.android.work.PreviewWork
 import `in`.onpy.lightview.engine.android.work.ResumeWork
+import `in`.onpy.lightview.engine.android.work.TRANSFER_JOB_PASS
 import `in`.onpy.lightview.engine.android.work.TransferJobs
 import `in`.onpy.lightview.engine.android.work.UserJobs
 import `in`.onpy.lightview.engine.android.work.WorkNotification
@@ -516,7 +514,7 @@ class LightViewEngine internal constructor(
             var next = walks
             var result: IndexResult
             do {
-                result = indexAll(deadline = clock.instant().plus(FOREGROUND_PASS), next, requestedAt)
+                result = indexAll(deadline = clock.instant().plus(TRANSFER_JOB_PASS), next, requestedAt)
                 if (next == Walks.All) next = Walks.Due
             } while (result.moreWork && !result.sourceFailed && backgroundAllowed())
             progress.cancel()
@@ -528,7 +526,7 @@ class LightViewEngine internal constructor(
         var result: PreviewPassResult
         do {
             result =
-                fetchMasters(clock.instant().plus(FOREGROUND_PASS)) { kept, bytes ->
+                fetchMasters(clock.instant().plus(TRANSFER_JOB_PASS)) { kept, bytes ->
                     notification.show(previewProgress(context, kept, bytes))
                 }
         } while (result.moreWork && !result.sourceFailed && backgroundAllowed())
@@ -558,7 +556,7 @@ class LightViewEngine internal constructor(
                     coroutineScope {
                         val masters =
                             if (!settings.mastersWhileChargingOnly ||
-                                isCharging()
+                                context.isOnPower()
                             ) {
                                 async { fetchMasters(deadline) }
                             } else {
@@ -572,16 +570,6 @@ class LightViewEngine internal constructor(
         } finally {
             if (moreWork) withContext(NonCancellable) { continueIndexing() }
         }
-    }
-
-    /**
-     * Whether the phone is on power. Not [BatteryManager.isCharging], which is false
-     * once a plugged-in battery is full: a tablet left on its charger at 100% then
-     * never downloaded previews "while charging".
-     */
-    private fun isCharging(): Boolean {
-        val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        return (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
     }
 
     /** Whether the user lets passes run as a foreground service when the app is battery-exempt. */
@@ -988,6 +976,24 @@ class LightViewEngine internal constructor(
             val name = nameOf(content.locator)
             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
             originals.save(originalFile(content), name, mime)
+        }
+
+    /**
+     * The kept master of each photo in [assetIds], in order: its file's path, or null
+     * for a photo with no master on the phone yet, a video, or an item gone from the
+     * library. Reads nothing from the source, so sharing previews never downloads.
+     */
+    suspend fun keptPreviews(assetIds: List<String>): List<String?> =
+        withContext(Dispatchers.IO) {
+            assetIds.map { id ->
+                database.previewQueries
+                    .contentOf(id)
+                    .executeAsOneOrNull()
+                    ?.takeIf { MediaKind.fromDb(it.kind) == MediaKind.Image }
+                    ?.let { files.master(it.content_key) }
+                    ?.takeIf { it.isFile }
+                    ?.path
+            }
         }
 
     /**

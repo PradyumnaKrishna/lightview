@@ -11,13 +11,17 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import android.os.PersistableBundle
+import android.util.Log
 import androidx.annotation.RequiresApi
 import `in`.onpy.lightview.engine.android.EngineSettings
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.Reliability
 import `in`.onpy.lightview.engine.android.Walks
 import `in`.onpy.lightview.engine.android.engine
+import `in`.onpy.lightview.engine.io.LocalStorage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -109,27 +113,60 @@ class TransferJobService : JobService() {
         val notification = WorkNotification(this, kind.part).also { notifications[params.jobId] = it }
         // Detached at the end: the notification is shared with other work, and goes when the last of it does.
         setNotification(params, notification.id, notification.build("Starting"), JOB_END_NOTIFICATION_POLICY_DETACH)
-        running[params.jobId] =
-            scope.launch {
-                val engine = applicationContext.engine
-                val work = if (kind == TransferJobs.Kind.Previews) Reliability.Work.Previews else Reliability.Work.Index
-                val run = engine.reliability.begin(work, "job", foreground = true)
-                runs[params.jobId] = run
-                // A restarted job keeps its first request's time, so what it walked stays walked.
-                val requestedAt =
-                    Instant.ofEpochMilli(params.extras.getLong(TransferJobs.REQUESTED_AT, System.currentTimeMillis()))
-                val sourceFailed =
-                    when (kind) {
-                        TransferJobs.Kind.Index -> engine.indexUntilDone(notification, Walks.All, requestedAt)
-                        TransferJobs.Kind.Details -> engine.indexUntilDone(notification, Walks.None, requestedAt)
-                        TransferJobs.Kind.Previews -> engine.fetchMastersUntilDone(notification)
+        // Started once recorded, so its own finally always finds itself in [running].
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                // Every exit calls jobFinished: a job left unfinished holds its notification
+                // and blocks the next request until the system times it out.
+                var reschedule = false
+                try {
+                    val engine = applicationContext.engine
+                    val work =
+                        if (kind ==
+                            TransferJobs.Kind.Previews
+                        ) {
+                            Reliability.Work.Previews
+                        } else {
+                            Reliability.Work.Index
+                        }
+                    val run = engine.reliability.begin(work, "job", foreground = true)
+                    runs[params.jobId] = run
+                    // A restarted job keeps its first request's time, so what it walked stays walked.
+                    val requestedAt =
+                        Instant.ofEpochMilli(
+                            params.extras.getLong(TransferJobs.REQUESTED_AT, System.currentTimeMillis()),
+                        )
+                    reschedule =
+                        when (kind) {
+                            TransferJobs.Kind.Index -> engine.indexUntilDone(notification, Walks.All, requestedAt)
+                            TransferJobs.Kind.Details -> engine.indexUntilDone(notification, Walks.None, requestedAt)
+                            TransferJobs.Kind.Previews -> engine.fetchMastersUntilDone(notification)
+                        }
+                    runs
+                        .remove(
+                            params.jobId,
+                        )?.finish(if (reschedule) Reliability.Outcome.Waiting else Reliability.Outcome.Done)
+                } catch (e: CancellationException) {
+                    throw e // onStopJob logged it and the system reschedules
+                } catch (e: Exception) {
+                    // A full disk would fail again at once; the next scheduled pass checks for space.
+                    val full = LocalStorage.fullIn(e)
+                    if (full == null) Log.e("LightView", "${kind.name} job failed", e)
+                    runCatching {
+                        runs.remove(params.jobId)?.finish(
+                            if (full != null) Reliability.Outcome.Waiting else Reliability.Outcome.Failed,
+                            full?.let { "Storage full: ${it.detail}" } ?: e.toString(),
+                        )
                     }
-                run.finish(if (sourceFailed) Reliability.Outcome.Waiting else Reliability.Outcome.Done)
-                notifications.remove(params.jobId)?.dismiss()
-                runs.remove(params.jobId)
-                running.remove(params.jobId)
-                jobFinished(params, sourceFailed)
+                    reschedule = full == null
+                } finally {
+                    notifications.remove(params.jobId)?.dismiss()
+                    runs.remove(params.jobId)
+                    if (running.remove(params.jobId) != null) jobFinished(params, reschedule)
+                }
             }
+        running[params.jobId] = job
+        job.start()
         return true
     }
 

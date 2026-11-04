@@ -48,15 +48,16 @@ Future<bool?> _askOriginal(BuildContext context, int count) => showModalBottomSh
   ),
 );
 
-/// The masters, each under its photo's own name (masters are WebP). Items without a
-/// preview on this phone yet are left out, and the user is told how many.
+/// The masters already on the phone, each under its photo's own name (masters are
+/// WebP). Nothing is downloaded: items without a preview yet are left out, and the
+/// user is told how many.
 Future<ShareParams?> _previews(BuildContext context, EngineHostApi api, List<ItemMessage> items) async {
+  final paths = await api.keptPreviews([for (final item in items) item.id]);
   final files = <XFile>[];
   final names = <String>[];
-  for (final item in items) {
-    final opened = await api.openItem(item.id);
-    final path = opened.masterPath;
-    if (opened.outcome != OpenOutcome.photo || path == null) continue;
+  for (final (i, item) in items.indexed) {
+    final path = paths[i];
+    if (path == null) continue;
     final dot = item.name.lastIndexOf('.');
     files.add(XFile(path, mimeType: 'image/webp'));
     names.add('${dot > 0 ? item.name.substring(0, dot) : item.name}.webp');

@@ -3210,7 +3210,7 @@ class EngineHostApi {
   /// Whether a notification tap asked for the Activity page since last asked; true once.
   Future<bool> takeActivityRequest() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.takeActivityRequest$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.takeActivityRequest$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3229,7 +3229,8 @@ class EngineHostApi {
 
   /// Opens the system folder picker and adds the chosen folder.
   Future<AddFolderOutcome> addFolder() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.addFolder$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.EngineHostApi.addFolder$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3248,7 +3249,7 @@ class EngineHostApi {
 
   Future<RemoveFolderOutcome> removeFolder(int folderId) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.removeFolder$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.removeFolder$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3269,7 +3270,7 @@ class EngineHostApi {
   /// deleting them); otherwise they stay visible. Returns the number of files hidden.
   Future<int> resolveHeldSweep(int folderId, bool hide) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.resolveHeldSweep$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.resolveHeldSweep$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3289,7 +3290,7 @@ class EngineHostApi {
   /// The photo's original for zooming: downloaded once (counted, never limited), then cached.
   Future<OriginalMessage> viewOriginal(String id) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.viewOriginal$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.viewOriginal$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3309,7 +3310,7 @@ class EngineHostApi {
   /// Saves the whole original to the phone's Downloads/Light View.
   Future<SaveMessage> saveOriginal(String id) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.saveOriginal$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.saveOriginal$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3329,7 +3330,7 @@ class EngineHostApi {
   /// Reads the details of files already listed, without listing folders again.
   Future<void> readDetailsNow() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.readDetailsNow$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.readDetailsNow$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3341,11 +3342,32 @@ class EngineHostApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
+  /// The preview (master) path of each photo already on the phone, in order; null for
+  /// a photo without one yet, or a video. Downloads nothing.
+  Future<List<String?>> keptPreviews(List<String> ids) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.EngineHostApi.keptPreviews$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<String?>();
+  }
+
   /// The whole originals as files under their own names, for the share sheet; one
   /// result per id, in order.
   Future<List<SaveMessage>> shareOriginals(List<String> ids) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.shareOriginals$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.shareOriginals$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3364,7 +3386,7 @@ class EngineHostApi {
 
   Future<void> setOriginalCacheBytes(int bytes) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.setOriginalCacheBytes$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.setOriginalCacheBytes$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3377,7 +3399,7 @@ class EngineHostApi {
   }
 
   Future<StorageMessage> storage() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.storage$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.EngineHostApi.storage$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3397,7 +3419,7 @@ class EngineHostApi {
   /// Empties the original cache; returns the bytes freed.
   Future<int> clearOriginalCache() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.clearOriginalCache$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.clearOriginalCache$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3416,7 +3438,7 @@ class EngineHostApi {
 
   /// Indexes until done, as a user-initiated job on Android 14+.
   Future<void> indexNow() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.indexNow$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.EngineHostApi.indexNow$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3431,7 +3453,7 @@ class EngineHostApi {
   /// Downloads every preview in scope now, whatever the charging setting, within the daily limit.
   Future<void> downloadPreviewsNow() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.downloadPreviewsNow$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.downloadPreviewsNow$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3445,7 +3467,7 @@ class EngineHostApi {
 
   Future<void> setWorkInForeground(bool on) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.setWorkInForeground$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.setWorkInForeground$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3460,7 +3482,7 @@ class EngineHostApi {
   /// Groups the timeline under day and month headings, or shows one unbroken grid.
   Future<void> setGroupByDate(bool on) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.setGroupByDate$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.setGroupByDate$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3475,7 +3497,7 @@ class EngineHostApi {
   /// Keeps the timeline's column count, as pinched, for the next time it opens.
   Future<void> setTimelineColumns(int columns) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.setTimelineColumns$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.setTimelineColumns$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3490,7 +3512,7 @@ class EngineHostApi {
   /// Stops or resumes alerting about [kind]; the Background page lists it either way.
   Future<void> setHealthIgnored(HealthKind kind, bool ignored) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.setHealthIgnored$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.setHealthIgnored$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3504,7 +3526,7 @@ class EngineHostApi {
 
   Future<SetBudgetOutcome> setDailyBudget(int bytes) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.setDailyBudget$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.setDailyBudget$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3523,7 +3545,7 @@ class EngineHostApi {
 
   Future<void> setMobileData(MobileDataChoice choice) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.setMobileData$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.setMobileData$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3537,7 +3559,7 @@ class EngineHostApi {
 
   Future<void> setPreviewScope(PreviewScopeChoice scope) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.setPreviewScope$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.setPreviewScope$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3552,7 +3574,7 @@ class EngineHostApi {
   /// Items, bytes to download and space on the phone for each preview scope.
   Future<List<PreviewEstimateMessage>> previewEstimates() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.previewEstimates$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.previewEstimates$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3572,7 +3594,7 @@ class EngineHostApi {
   /// Pauses background downloads until [untilMillis], when they resume by themselves.
   Future<void> pauseDownloadsUntil(int untilMillis) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.pauseDownloadsUntil$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.pauseDownloadsUntil$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3587,7 +3609,7 @@ class EngineHostApi {
   /// Days with media, newest first; [folderId] null means all folders.
   Future<List<DayMessage>> timelineDays(int? folderId) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.timelineDays$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.timelineDays$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3607,7 +3629,7 @@ class EngineHostApi {
   /// Items captured on the days from [fromEpochDay] up to but not including [untilEpochDay], newest first.
   Future<List<ItemMessage>> timelineItems(int fromEpochDay, int untilEpochDay, int? folderId) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.timelineItems$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.timelineItems$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3630,7 +3652,7 @@ class EngineHostApi {
 
   Future<List<FolderEntryMessage>> folderEntries() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.folderEntries$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.folderEntries$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3649,7 +3671,7 @@ class EngineHostApi {
 
   Future<List<ItemMessage>> folderItems(int folderId, String path) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.folderItems$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.folderItems$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3668,7 +3690,7 @@ class EngineHostApi {
 
   Future<ItemDetailsMessage?> itemDetails(String id) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.itemDetails$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.itemDetails$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3685,9 +3707,10 @@ class EngineHostApi {
     return pigeonVar_replyValue as ItemDetailsMessage?;
   }
 
-  /// Opens an item in the viewer. A photo without a master is downloaded now (counted, never blocked by the budget).
+  /// Opens an item in the viewer. A photo without a master is downloaded now (counted, never blocked by the budget);
+  /// [keptPreviews] gives masters without downloading.
   Future<OpenItemMessage> openItem(String id) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.openItem$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.EngineHostApi.openItem$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3707,7 +3730,7 @@ class EngineHostApi {
   /// The items on screen; those still shown half a second later get their previews first.
   Future<void> requestVisible(List<String> ids) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.requestVisible$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.requestVisible$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3721,7 +3744,7 @@ class EngineHostApi {
 
   Future<void> setMastersWhileChargingOnly(bool chargingOnly) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.setMastersWhileChargingOnly$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.setMastersWhileChargingOnly$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3736,7 +3759,7 @@ class EngineHostApi {
   /// Pauses or resumes background downloads; resuming continues indexing and previews.
   Future<void> setDownloadsPaused(bool paused) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.setDownloadsPaused$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.setDownloadsPaused$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3750,7 +3773,7 @@ class EngineHostApi {
 
   /// Sets or clears [kind] on the items.
   Future<ItemsChangeMessage> setMark(List<String> ids, MarkKind kind, bool on) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.setMark$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.EngineHostApi.setMark$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3770,7 +3793,7 @@ class EngineHostApi {
   /// Favorites, archived or hidden items, newest first.
   Future<List<ItemMessage>> markedItems(MarkKind kind) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.markedItems$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.markedItems$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3788,7 +3811,7 @@ class EngineHostApi {
   }
 
   Future<List<AlbumMessage>> albums() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.albums$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.EngineHostApi.albums$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3807,7 +3830,7 @@ class EngineHostApi {
 
   Future<List<ItemMessage>> albumItems(String albumId) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.albumItems$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.albumItems$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3826,7 +3849,7 @@ class EngineHostApi {
 
   Future<CreateAlbumMessage> createAlbum(String name) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.createAlbum$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.createAlbum$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3845,7 +3868,7 @@ class EngineHostApi {
 
   Future<AlbumOutcome> renameAlbum(String albumId, String name) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.renameAlbum$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.renameAlbum$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3864,7 +3887,7 @@ class EngineHostApi {
 
   Future<AlbumOutcome> deleteAlbum(String albumId) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.deleteAlbum$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.deleteAlbum$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3883,7 +3906,7 @@ class EngineHostApi {
 
   Future<AlbumItemsMessage> addToAlbum(String albumId, List<String> ids) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.addToAlbum$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.addToAlbum$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3902,7 +3925,7 @@ class EngineHostApi {
 
   Future<AlbumItemsMessage> removeFromAlbum(String albumId, List<String> ids) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.removeFromAlbum$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.removeFromAlbum$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3922,7 +3945,7 @@ class EngineHostApi {
   /// Makes the item the album's cover; null goes back to the newest item.
   Future<AlbumOutcome> setAlbumCover(String albumId, String? itemId) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.setAlbumCover$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.setAlbumCover$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3941,7 +3964,7 @@ class EngineHostApi {
 
   /// Matching items, newest first, at most 500.
   Future<List<ItemMessage>> search(SearchMessage query) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.search$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.EngineHostApi.search$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3960,7 +3983,7 @@ class EngineHostApi {
 
   /// Cameras that took visible items, for the search filter.
   Future<List<String>> cameras() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.cameras$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.EngineHostApi.cameras$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3979,7 +4002,7 @@ class EngineHostApi {
 
   /// Towns where visible items were taken, most photographed first (at most 200).
   Future<List<PlaceMessage>> places() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.places$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.EngineHostApi.places$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -3999,7 +4022,7 @@ class EngineHostApi {
   /// Asks for the device's fingerprint, face, PIN, pattern or password.
   Future<AuthOutcome> authenticate(String title) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.authenticate$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.authenticate$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4019,7 +4042,7 @@ class EngineHostApi {
   /// Keeps the screen out of screenshots and the recent-apps preview while set.
   Future<void> setSecureScreen(bool secure) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.setSecureScreen$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.setSecureScreen$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4033,7 +4056,7 @@ class EngineHostApi {
 
   Future<void> setAppLock(bool enabled) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.setAppLock$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.setAppLock$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4048,7 +4071,7 @@ class EngineHostApi {
   /// Saves everything chosen to the phone's Downloads/Light View folder.
   Future<ExportMessage> exportChoices() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.exportChoices$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.exportChoices$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4069,7 +4092,7 @@ class EngineHostApi {
   /// databases and thumbnails, and every kept preview when [includePreviews].
   Future<BackupMessage> exportFullBackup(bool includePreviews) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.exportFullBackup$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.exportFullBackup$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4089,7 +4112,7 @@ class EngineHostApi {
   /// How far the backup being written is; null when none is. Cheap, so a dialog polls it.
   Future<BackupProgressMessage?> backupProgress() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.backupProgress$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.backupProgress$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4110,7 +4133,7 @@ class EngineHostApi {
   /// merged right away; a full backup is only checked and described, for [stageRestore].
   Future<RestoreMessage> pickRestore() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.pickRestore$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.pickRestore$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4131,7 +4154,7 @@ class EngineHostApi {
   /// this phone at the next start; call [restartApp] after it is staged.
   Future<RestoreStageMessage> stageRestore() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.stageRestore$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.stageRestore$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4151,7 +4174,7 @@ class EngineHostApi {
   /// Closes the app and opens it again, so a staged restore is applied.
   Future<void> restartApp() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.restartApp$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.restartApp$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4166,7 +4189,7 @@ class EngineHostApi {
   /// Opens the system file picker for an rclone.conf, and keeps it (encrypted) if usable.
   Future<RcloneImportMessage> importRcloneConfig() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.importRcloneConfig$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.importRcloneConfig$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4186,7 +4209,7 @@ class EngineHostApi {
   /// The usable crypt remotes of the imported rclone config; empty when there is none.
   Future<List<String>> rcloneRemotes() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.rcloneRemotes$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.rcloneRemotes$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4207,7 +4230,7 @@ class EngineHostApi {
   /// as in [RcloneImportMessage.clients]; never the secret.
   Future<List<String>> rcloneClients() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.rcloneClients$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.rcloneClients$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4227,7 +4250,7 @@ class EngineHostApi {
   /// Adds [path] inside [remote] as a library folder read through the built-in rclone.
   Future<AddFolderOutcome> addRcloneFolder(String remote, String path) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.addRcloneFolder$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.addRcloneFolder$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4246,7 +4269,7 @@ class EngineHostApi {
 
   /// The work in flight, file by file, and what just finished; cheap, so the Activity page polls it.
   Future<ActivityMessage> activity() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.activity$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.EngineHostApi.activity$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4265,7 +4288,7 @@ class EngineHostApi {
 
   /// Files that are retrying, set aside, unreadable or undecodable, ignored ones included.
   Future<List<ProblemMessage>> problems() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.problems$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.EngineHostApi.problems$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4285,7 +4308,7 @@ class EngineHostApi {
   /// Folders the latest listing of each library folder could not read; [indexNow] retries them.
   Future<List<UnlistedFolderMessage>> unlistedFolders() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.unlistedFolders$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.unlistedFolders$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4306,7 +4329,8 @@ class EngineHostApi {
   /// any file whatever its problem but an ignored one; work starts at once. Returns how
   /// many are synced again; the rest are ignored in Sync issues.
   Future<int> syncAgain(List<String> ids) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.lightview.EngineHostApi.syncAgain$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.EngineHostApi.syncAgain$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4326,7 +4350,7 @@ class EngineHostApi {
   /// Syncs every file with a problem the user does not ignore again ([syncAgain]).
   Future<void> retryAllProblems() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.retryAllProblems$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.retryAllProblems$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4341,7 +4365,7 @@ class EngineHostApi {
   /// Stops counting the files as needing attention, and stops retrying them.
   Future<void> ignoreProblems(List<String> ids) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.ignoreProblems$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.ignoreProblems$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4356,7 +4380,7 @@ class EngineHostApi {
   /// Counts the files as needing attention again.
   Future<void> unignoreProblems(List<String> ids) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.unignoreProblems$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.unignoreProblems$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4373,7 +4397,7 @@ class EngineHostApi {
   /// runs. It names no file and no folder.
   Future<String> diagnosticsReport() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.diagnosticsReport$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.diagnosticsReport$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4393,7 +4417,7 @@ class EngineHostApi {
   /// Health checks and recent background runs; changes outside the app, so ask on resume.
   Future<ReliabilityMessage> reliability() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.reliability$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.reliability$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4413,7 +4437,7 @@ class EngineHostApi {
   /// Opens a system settings page; false when none could be opened.
   Future<bool> openSystemSettings(SystemSettingsPage page) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.openSystemSettings$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.openSystemSettings$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4434,7 +4458,7 @@ class EngineHostApi {
   /// already, and answers the state once the prompt closes.
   Future<BackgroundWorkState> allowBackgroundWork() async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.lightview.EngineHostApi.allowBackgroundWork$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.light_view.EngineHostApi.allowBackgroundWork$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -4464,7 +4488,7 @@ Stream<StatusMessage> status({String instanceName = ''}) {
     instanceName = '.$instanceName';
   }
   final EventChannel statusChannel = EventChannel(
-    'dev.flutter.pigeon.lightview.EngineEvents.status$instanceName',
+    'dev.flutter.pigeon.light_view.EngineEvents.status$instanceName',
     pigeonMethodCodec,
   );
   return statusChannel.receiveBroadcastStream().map((dynamic event) {

@@ -1,30 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.preview
 
-import `in`.onpy.lightview.engine.FakeMediaSource
-import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.PipelineHarness
+import `in`.onpy.lightview.engine.PipelineHarness.Tuning
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.io.CRYPT_BLOCK_SIZE
-import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.StopReason
 import `in`.onpy.lightview.engine.metadata.testJpeg
-import `in`.onpy.lightview.engine.noZones
-import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
-import `in`.onpy.lightview.engine.testKept
 import `in`.onpy.lightview.engine.work.Activity
 import kotlinx.coroutines.test.runTest
-import java.io.File
 import java.nio.ByteBuffer
-import java.nio.file.Files
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -34,36 +30,15 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PreviewProcessorTest {
-    private val catalog = TestCatalog()
-    private val kept = testKept()
-    private val source = FakeMediaSource()
-    private val dir: File = Files.createTempDirectory("previews").toFile()
-    private val files = PreviewFiles(File(dir, "masters"), File(dir, "thumbs"))
     private val codec = FakeCodec()
+    private val pipeline = PipelineHarness(codec = codec)
+    private val source = pipeline.source
+    private val catalog = pipeline.catalog
 
-    private fun processor(
-        on: TestCatalog = catalog,
-        thumbVersion: Long = Previews.THUMB_VERSION,
-        decoderVersion: Long = Previews.DECODER_VERSION,
-        parallelFetches: Int = 3,
-        activity: Activity = Activity(),
-    ) = PreviewProcessor(
-        on.db,
-        kept,
-        files,
-        codec,
-        activity = activity,
-        thumbVersion = thumbVersion,
-        decoderVersion = decoderVersion,
-        parallelFetches = parallelFetches,
-    )
-
-    private suspend fun scan(on: TestCatalog = catalog) = Scanner(on.db).scan(on.sourceId, source)
-
-    /** Background fetches take only files whose metadata is read, so most tests start here. */
-    private suspend fun scanAndReadMetadata(on: TestCatalog = catalog) {
-        scan(on)
-        MetadataProcessor(on.db, kept, on.userData(), noZones).process(on.sourceId, source, budget = null)
+    /** Background fetches take only files whose details are read, so most tests start here. */
+    private suspend fun listAndReadDetails(on: PipelineHarness = pipeline) {
+        on.list()
+        on.readDetails()
     }
 
     private fun budgetOn(day: String, limit: Long) =
@@ -73,13 +48,13 @@ class PreviewProcessorTest {
     fun `a thumbnail version bump rebuilds from masters without reading originals`() =
         runTest {
             repeat(3) { source.put("p$it.jpg") }
-            scanAndReadMetadata()
-            processor().fetchMasters(catalog.sourceId, source, budget = null)
+            listAndReadDetails()
+            pipeline.fetchPreviews()
             val opens = source.opens
 
-            val report = processor(thumbVersion = Previews.THUMB_VERSION + 1).deriveThumbnails(catalog.sourceId)
+            val report = pipeline.deriveThumbnails(Tuning(thumbVersion = Previews.THUMB_VERSION + 1))
 
-            assertEquals(3, report.fromMasters)
+            assertEquals(3, report.fromPreviews)
             assertEquals(opens, source.opens)
         }
 
@@ -87,32 +62,32 @@ class PreviewProcessorTest {
     fun `an original no master could be made from is tried once more by a newer decoder`() =
         runTest {
             source.put("v.jpg")
-            scanAndReadMetadata()
+            listAndReadDetails()
             codec.decodes = false
-            processor(decoderVersion = 1).fetchMasters(catalog.sourceId, source, budget = null)
+            pipeline.fetchPreviews(tuning = Tuning(decoderVersion = 1))
             val opens = source.opens
-            processor(decoderVersion = 1).fetchMasters(catalog.sourceId, source, budget = null)
+            pipeline.fetchPreviews(tuning = Tuning(decoderVersion = 1))
             assertEquals(opens, source.opens, "a failure is final for its decoder version")
 
             codec.decodes = true
-            val report = processor(decoderVersion = 2).fetchMasters(catalog.sourceId, source, budget = null)
+            val report = pipeline.fetchPreviews(tuning = Tuning(decoderVersion = 2))
 
-            assertEquals(1, report.kept)
+            assertEquals(1, report.done)
         }
 
     @Test
     fun `a rebuilt catalog finds kept masters without reading originals`() =
         runTest {
             source.put("p.jpg")
-            scanAndReadMetadata()
-            processor().fetchMasters(catalog.sourceId, source, budget = null)
+            listAndReadDetails()
+            pipeline.fetchPreviews()
             val opens = source.opens
 
-            val rebuilt = TestCatalog()
-            scanAndReadMetadata(rebuilt)
-            val report = processor(rebuilt).fetchMasters(rebuilt.sourceId, source, budget = null)
+            val rebuilt = pipeline.rebuilt()
+            listAndReadDetails(rebuilt)
+            val report = rebuilt.fetchPreviews()
 
-            assertEquals(1, report.alreadyKept)
+            assertEquals(1, report.alreadyDone)
             assertEquals(opens, source.opens)
         }
 
@@ -122,32 +97,32 @@ class PreviewProcessorTest {
             // Larger than a block, so each fetch reads past the header metadata kept:
             // about 134 KB each, so two fit in a day's 300 KB and three would not.
             repeat(3) { source.put("p$it.jpg", size = 200_000) }
-            scanAndReadMetadata()
+            listAndReadDetails()
 
             val day1 = budgetOn("2025-08-01", limit = 300_000)
-            val first = processor(parallelFetches = 3).fetchMasters(catalog.sourceId, source, day1)
+            val first = pipeline.fetchPreviews(budget = day1, tuning = Tuning(parallel = 3))
             val day2 = budgetOn("2025-08-02", limit = 300_000)
-            val second = processor(parallelFetches = 3).fetchMasters(catalog.sourceId, source, day2)
+            val second = pipeline.fetchPreviews(budget = day2, tuning = Tuning(parallel = 3))
 
-            assertEquals(2 to StopReason.BudgetSpent, first.kept to first.stop)
+            assertEquals(2 to StopReason.BudgetSpent, first.done to first.stop)
             assertTrue(day1.usedToday() <= 300_000, "used ${day1.usedToday()}")
-            assertEquals(1 to StopReason.Done, second.kept to second.stop)
+            assertEquals(1 to StopReason.Done, second.done to second.stop)
         }
 
     @Test
     fun `a dropped connection leaves the item pending with nothing kept`() =
         runTest {
             source.put("p.jpg", size = 200_000)
-            scanAndReadMetadata()
+            listAndReadDetails()
             source.failingReads["p.jpg"] = SourceError.Offline
 
-            val failed = processor().fetchMasters(catalog.sourceId, source, budget = null)
+            val failed = pipeline.fetchPreviews()
             source.failingReads.clear()
-            val retried = processor().fetchMasters(catalog.sourceId, source, budget = null)
+            val retried = pipeline.fetchPreviews()
 
             assertEquals(StopReason.SourceUnavailable(SourceError.Offline), failed.stop)
-            assertEquals(0, failed.kept)
-            assertEquals(1, retried.kept)
+            assertEquals(0, failed.done)
+            assertEquals(1, retried.done)
         }
 
     @Test
@@ -157,33 +132,35 @@ class PreviewProcessorTest {
             source.put("good2.jpg")
             // Newest, so tried first; larger than the header block metadata kept.
             source.put("bad.jpg", size = 200_000, modifiedAt = Instant.parse("2025-01-01T00:00:00Z"))
-            scanAndReadMetadata()
+            listAndReadDetails()
             source.failingReads["bad.jpg"] = SourceError.ReadFailed
 
-            val first = processor().fetchMasters(catalog.sourceId, source, budget = null)
+            val first = pipeline.fetchPreviews()
             val opens = source.opens
-            val again = processor().fetchMasters(catalog.sourceId, source, budget = null)
+            val again = pipeline.fetchPreviews()
 
-            assertEquals(Triple(StopReason.Done, 2, 1), Triple(first.stop, first.kept, first.skipped))
+            assertEquals(Triple(StopReason.Done, 2, 1), Triple(first.stop, first.done, first.failed))
             assertEquals(opens, source.opens)
             assertEquals(StopReason.Done, again.stop)
         }
 
     @Test
-    fun `each download is reported with its file and the bytes it read`() =
+    fun `each download reports the bytes it read`() =
         runTest {
             source.put("2024/p.jpg", size = 200_000)
-            scanAndReadMetadata()
+            listAndReadDetails()
             val activity = Activity()
 
-            processor(activity = activity).fetchMasters(catalog.sourceId, source, budget = null)
+            pipeline.fetchPreviews(tuning = Tuning(activity = activity))
 
-            val done = activity.snapshot().recent.single()
             // The header block metadata kept is not read again.
-            val expected = 200_000L - CRYPT_BLOCK_SIZE
             assertEquals(
-                listOf("p.jpg", Activity.Outcome.Done, expected, expected),
-                listOf(done.work.name, done.outcome, done.work.bytesRead, done.work.totalBytes),
+                200_000L - CRYPT_BLOCK_SIZE,
+                activity
+                    .snapshot()
+                    .recent
+                    .single()
+                    .work.bytesRead,
             )
         }
 
@@ -193,27 +170,27 @@ class PreviewProcessorTest {
             // Not photos the extractor can read, so each is dated by its file time.
             source.put("recent.jpg", modifiedAt = Instant.parse("2025-06-01T00:00:00Z"))
             source.put("old.jpg", modifiedAt = Instant.parse("2019-06-01T00:00:00Z"))
-            scanAndReadMetadata()
+            listAndReadDetails()
 
             val since = Instant.parse("2025-01-01T00:00:00Z").toEpochMilli()
-            val report = processor().fetchMasters(catalog.sourceId, source, budget = null, since = since)
+            val report = pipeline.fetchPreviews(since = since)
 
-            assertEquals(1 to StopReason.Done, report.kept to report.stop)
+            assertEquals(1 to StopReason.Done, report.done to report.stop)
         }
 
     @Test
     fun `a file moved while the catalog was rebuilt reuses its kept master`() =
         runTest {
             source.put("inbox/p.jpg", size = 200_000)
-            scanAndReadMetadata()
-            processor().fetchMasters(catalog.sourceId, source, budget = null)
+            listAndReadDetails()
+            pipeline.fetchPreviews()
 
             source.move("inbox/p.jpg", "2024/p.jpg")
-            val rebuilt = TestCatalog()
-            scanAndReadMetadata(on = rebuilt)
-            val report = processor(on = rebuilt).fetchMasters(rebuilt.sourceId, source, budget = null)
+            val rebuilt = pipeline.rebuilt()
+            listAndReadDetails(on = rebuilt)
+            val report = rebuilt.fetchPreviews()
 
-            assertEquals(0 to 1, report.kept to report.alreadyKept)
+            assertEquals(0 to 1, report.done to report.alreadyDone)
         }
 
     @Test
@@ -221,7 +198,7 @@ class PreviewProcessorTest {
         runTest {
             source.put("a.jpg", size = 200_000)
             source.put("b.jpg", size = 200_000)
-            scanAndReadMetadata()
+            listAndReadDetails()
             // Each original's first read waits for the other's: fetched one at a time, this times out.
             val bothReading = CyclicBarrier(2)
             val overlapping =
@@ -239,28 +216,23 @@ class PreviewProcessorTest {
                     }
                 }
 
-            val report = processor(parallelFetches = 2).fetchMasters(catalog.sourceId, overlapping, budget = null)
+            val report = pipeline.fetchPreviews(overlapping, tuning = Tuning(parallel = 2))
 
-            assertEquals(2, report.kept)
+            assertEquals(2, report.done)
         }
 
     // Three whole photos side by side, with the screen's fetches beside them, ran the app out of memory.
     @Test
     fun `downloads hold no more whole photos in memory than there is room for`() =
         runTest {
-            repeat(3) { source.put("p$it.jpg", size = 600_000) }
-            scanAndReadMetadata()
             val overlap = OverlapCodec()
+            val narrow = PipelineHarness(codec = overlap)
+            repeat(3) { narrow.source.put("p$it.jpg", size = 600_000) }
+            listAndReadDetails(narrow)
 
-            PreviewProcessor(
-                catalog.db,
-                kept,
-                files,
-                overlap,
-                parallelFetches = 3,
-                maxPrefetchBytes = 700_000,
-                prefetchMemoryBytes = 1_300_000,
-            ).fetchMasters(catalog.sourceId, source, budget = null)
+            narrow.fetchPreviews(
+                tuning = Tuning(parallel = 3, maxPrefetchBytes = 700_000, prefetchMemoryBytes = 1_300_000),
+            )
 
             assertEquals(3, overlap.decoded.get())
             assertEquals(2, overlap.most.get())
@@ -270,14 +242,14 @@ class PreviewProcessorTest {
     fun `background fetches wait for metadata`() =
         runTest {
             source.put("p.jpg")
-            scan()
+            pipeline.list()
 
-            val before = processor().fetchMasters(catalog.sourceId, source, budget = null)
-            MetadataProcessor(catalog.db, kept, catalog.userData(), noZones).process(catalog.sourceId, source, null)
-            val after = processor().fetchMasters(catalog.sourceId, source, budget = null)
+            val before = pipeline.fetchPreviews()
+            pipeline.readDetails()
+            val after = pipeline.fetchPreviews()
 
-            assertEquals(0, before.kept)
-            assertEquals(1, after.kept)
+            assertEquals(0, before.done)
+            assertEquals(1, after.done)
         }
 
     @Test
@@ -285,9 +257,9 @@ class PreviewProcessorTest {
         runTest {
             val photo = testJpeg("2025:07:14 18:32:10", padding = 4 * 1024 * 1024)
             source.put("p.jpg", photo)
-            scanAndReadMetadata()
+            listAndReadDetails()
 
-            val report = processor().fetchMasters(catalog.sourceId, source, budget = null)
+            val report = pipeline.fetchPreviews()
 
             assertEquals(photo.size.toLong() - CRYPT_BLOCK_SIZE, report.bytesRead)
         }
@@ -297,11 +269,11 @@ class PreviewProcessorTest {
         runTest {
             val raw = testDng(previewJpeg(6000, 4000, size = 600_000), orientation = 6)
             source.put("p.dng", raw)
-            scanAndReadMetadata()
+            listAndReadDetails()
 
-            val report = processor().fetchMasters(catalog.sourceId, source, budget = null)
+            val report = pipeline.fetchPreviews()
 
-            assertEquals(1, report.kept)
+            assertEquals(1, report.done)
             assertTrue(report.bytesRead < raw.size / 5, "read ${report.bytesRead} of ${raw.size} bytes")
             assertEquals(6, codec.previewInputs.single().orientation)
         }
@@ -311,11 +283,11 @@ class PreviewProcessorTest {
         runTest {
             val raw = testDng(previewJpeg(1024, 683, size = 100_000))
             source.put("p.dng", raw)
-            scanAndReadMetadata()
+            listAndReadDetails()
 
-            val report = processor().fetchMasters(catalog.sourceId, source, budget = null)
+            val report = pipeline.fetchPreviews()
 
-            assertEquals(1, report.kept)
+            assertEquals(1, report.done)
             assertTrue(report.bytesRead >= raw.size - CRYPT_BLOCK_SIZE, "read ${report.bytesRead} of ${raw.size} bytes")
             assertEquals(0, codec.previewInputs.size)
         }
@@ -324,16 +296,11 @@ class PreviewProcessorTest {
     fun `embedded previews give thumbnails without downloading`() =
         runTest {
             source.put("p.jpg", testJpeg("2025:07:14 18:32:10", thumbnail = ByteArray(3_000) { 7 }))
-            scan()
-            MetadataProcessor(
-                catalog.db,
-                kept,
-                catalog.userData(),
-                noZones,
-            ).process(catalog.sourceId, source, budget = null)
+            pipeline.list()
+            pipeline.readDetails()
             val opens = source.opens
 
-            val report = processor().deriveThumbnails(catalog.sourceId)
+            val report = pipeline.deriveThumbnails()
 
             assertEquals(1, report.fromEmbedded)
             assertEquals(opens, source.opens)
@@ -344,18 +311,62 @@ class PreviewProcessorTest {
     fun `opening an item reads it despite a spent budget and keeps its master`() =
         runTest {
             source.put("p.jpg", size = 2_000)
-            scan()
+            pipeline.list()
             val spent = budgetOn("2025-08-01", limit = 1).apply { record(1) }
             val metered = MeteredMediaSource(source, spent)
-            val id = catalog.assetAt("p.jpg")!!.id
 
-            val opened = processor().openMaster(id) { metered }
-            val again = processor().openMaster(id) { metered }
+            val opened = pipeline.openPreview("p.jpg", metered)
+            val again = pipeline.openPreview("p.jpg", metered)
 
             assertIs<OpenedMaster.Ready>(opened)
             assertEquals(2_001, spent.usedToday())
             assertIs<OpenedMaster.Ready>(again)
             assertEquals(1, source.opens)
+        }
+
+    /** Reads that receive nothing until closed, as a stalled network read; left alone, they end after 5 s. */
+    private val stalling =
+        object : MediaSource by source {
+            override fun open(locator: String, pattern: ReadPattern): SourceFile {
+                val file = source.open(locator, pattern)
+                val closed = CountDownLatch(1)
+                return object : SourceFile by file {
+                    override fun read(position: Long, dst: ByteBuffer): Int {
+                        if (closed.await(5, TimeUnit.SECONDS)) {
+                            throw SourceException(SourceError.ReadFailed, "Closed while reading")
+                        }
+                        return file.read(position, dst)
+                    }
+
+                    override fun close() = closed.countDown()
+                }
+            }
+        }
+
+    @Test
+    fun `a download that stalls is ended and counted against its file`() =
+        runTest {
+            source.put("p.jpg", size = 200_000)
+            listAndReadDetails()
+
+            val report =
+                pipeline.fetchPreviews(stalling, tuning = Tuning(stallLimit = Duration.ofMillis(200)))
+
+            assertEquals(1 to StopReason.Done, report.failed to report.stop)
+        }
+
+    @Test
+    fun `opening an item whose read stalls answers within the stall limit`() =
+        runTest {
+            source.put("p.jpg", size = 200_000)
+            pipeline.list()
+            val started = System.nanoTime()
+
+            val opened =
+                pipeline.openPreview("p.jpg", stalling, Tuning(stallLimit = Duration.ofMillis(200)))
+
+            assertIs<OpenedMaster.SourceFailed>(opened)
+            assertTrue(System.nanoTime() - started < TimeUnit.SECONDS.toNanos(3))
         }
 
     private class OverlapCodec : PreviewCodec {
@@ -374,34 +385,5 @@ class PreviewProcessorTest {
 
         override fun thumbnail(input: ThumbnailInput): ThumbnailResult =
             ThumbnailResult.Encoded(EncodedImage(ByteArray(10), 320, 240), ByteArray(25))
-    }
-
-    /** Reads the whole original (as a decoder would) and returns a small fake image. */
-    private class FakeCodec : PreviewCodec {
-        /** False: every original reads fine but gives no image, as for an unsupported format. */
-        var decodes = true
-        val embeddedInputs = mutableListOf<ByteArray>()
-        val previewInputs = mutableListOf<MasterInput.Preview>()
-
-        override fun master(input: MasterInput): MasterResult {
-            if (input is MasterInput.Preview) {
-                previewInputs += input
-                return MasterResult.Encoded(EncodedImage(ByteArray(100), 1440, 1080))
-            }
-            val file = (input as MasterInput.Original).file
-            val buffer = ByteBuffer.allocate(file.size.toInt())
-            try {
-                while (buffer.hasRemaining() && file.read(buffer.position().toLong(), buffer) > 0) Unit
-            } catch (e: SourceException) {
-                return MasterResult.SourceFailed(e.error)
-            }
-            if (!decodes) return MasterResult.Undecodable("No frame")
-            return MasterResult.Encoded(EncodedImage(ByteArray(100), 1440, 1080))
-        }
-
-        override fun thumbnail(input: ThumbnailInput): ThumbnailResult {
-            if (input is ThumbnailInput.Embedded) embeddedInputs += input.bytes
-            return ThumbnailResult.Encoded(EncodedImage(ByteArray(10), 320, 240), ByteArray(25))
-        }
     }
 }

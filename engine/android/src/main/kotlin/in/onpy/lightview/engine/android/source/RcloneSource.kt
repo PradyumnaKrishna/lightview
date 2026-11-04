@@ -92,7 +92,8 @@ internal class RcloneSource(private val remotePath: String) : MediaSource {
             }
         }
 
-    private class BridgeFile(private val file: in.onpy.lightview.rcbridge.File, private val locator: String) : SourceFile {
+    private class BridgeFile(private val file: `in`.onpy.lightview.rcbridge.File, private val locator: String) :
+        SourceFile {
         override val size: Long = file.size()
 
         override val bytesReceived: Long get() = file.received()

@@ -6,6 +6,7 @@ import `in`.onpy.lightview.engine.budget.Reservation
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.io.CRYPT_BLOCK_SIZE
 import `in`.onpy.lightview.engine.io.LocalStorage
+import `in`.onpy.lightview.engine.io.StallWatch
 import `in`.onpy.lightview.engine.io.StorageFull
 import `in`.onpy.lightview.engine.io.counting
 import `in`.onpy.lightview.engine.io.readBlock
@@ -38,6 +39,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
 import java.time.Clock
+import java.time.Duration
 import java.util.TreeMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -84,6 +86,9 @@ import kotlin.coroutines.cancellation.CancellationException
  *   every fetch this processor runs (background passes and the photos on screen
  *   alike); a download waits for room rather than running the app out of memory.
  * @param readDispatcher where downloads run; they block on the network.
+ * @param stallLimit how long one read of an original may wait for data before the
+ *   download is ended and counted against its file ([StallWatch]). The viewer's own
+ *   downloads, and the viewer waiting on a background one, are bounded by it too.
  */
 class PreviewProcessor(
     private val catalog: CatalogDatabase,
@@ -102,6 +107,7 @@ class PreviewProcessor(
     prefetchMemoryBytes: Int = 48 shl 20,
     private val readDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val storage: LocalStorage = LocalStorage.Unchecked,
+    private val stallLimit: Duration = Duration.ofSeconds(60),
 ) {
     /** Room for whole photos in memory, in KiB; see `prefetchMemoryBytes`. */
     private val prefetchMemory =
@@ -539,15 +545,31 @@ class PreviewProcessor(
 
     /** Reads the original and makes its master; touches no database, so downloads can run side by side. */
     private fun download(step: Step.Download, source: MediaSource, work: Activity.Work): Downloaded {
+        val watch = StallWatch(stallLimit)
+        val watched =
+            object : MediaSource by source {
+                override fun open(locator: String, pattern: ReadPattern) = watch.watch(source.open(locator, pattern))
+            }
+        val stall =
+            MasterResult.SourceFailed(
+                SourceError.ReadFailed,
+                "Received nothing for ${stallLimit.toSeconds()} s",
+            )
         val result =
             try {
                 when (step.kind) {
-                    MediaKind.Image -> photoMaster(step, source, work)
-                    MediaKind.Video -> streamedMaster(step, source, work)
+                    MediaKind.Image -> photoMaster(step, watched, work)
+                    MediaKind.Video -> streamedMaster(step, watched, work)
                 }
             } catch (e: SourceException) {
                 MasterResult.SourceFailed(e.error, e.message)
+            } catch (e: Exception) {
+                if (!watch.stalled) throw e
+                stall
             }
+        // A decoder may report a read that ended as undecodable. A stall is the file's
+        // read failure, retried after its backoff, never a final verdict on the file.
+        if (watch.stalled) return Downloaded(stall, work.bytesRead).also { work.mark("stalled") }
         work.mark("decoded")
         return Downloaded(result, work.bytesRead)
     }

@@ -3,9 +3,9 @@ package `in`.onpy.lightview.engine.user
 
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.noZones
+import `in`.onpy.lightview.engine.readDetails
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.testKept
 import `in`.onpy.lightview.engine.testUser
@@ -27,13 +27,7 @@ class UserStateTest {
 
         suspend fun index() {
             Scanner(catalog.db).scan(catalog.sourceId, source)
-            MetadataProcessor(
-                catalog.db,
-                testKept(),
-                choices,
-                noZones,
-                deviceZone = ZoneOffset.UTC,
-            ).process(catalog.sourceId, source, budget = null)
+            readDetails(catalog, source, user = choices)
         }
 
         fun fingerprintOf(locator: String) =
@@ -111,6 +105,16 @@ class UserStateTest {
 
         assertEquals(listOf(MarkEntry(Fingerprint(good), Mark.Favorite, 1)), decoded.state.marks)
         assertEquals(2, decoded.skipped)
+    }
+
+    @Test
+    fun `an export from the previous app imports`() {
+        val text = """{"format": "lumavault-user-state", "version": 1, "marks": [
+            {"fingerprint": "${"a".repeat(64)}", "kind": "favorite", "markedAt": 1}]}"""
+
+        val decoded = assertIs<UserStateFile.Decoded.Valid>(UserStateFile.decode(text))
+
+        assertEquals(1, decoded.state.marks.size)
     }
 
     @Test

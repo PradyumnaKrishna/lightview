@@ -3,11 +3,11 @@ package `in`.onpy.lightview.engine.catalog
 
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.noZones
 import `in`.onpy.lightview.engine.places.PlaceProcessor
 import `in`.onpy.lightview.engine.places.placesTable
+import `in`.onpy.lightview.engine.readDetails
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.testKept
 import `in`.onpy.lightview.engine.user.AlbumName
@@ -62,14 +62,7 @@ class SearchTest {
             source.put("party.jpg", testJpeg("2025:07:15 21:00:00"))
             source.put("secret.jpg", testJpeg("2025:07:16 08:00:00"))
             Scanner(catalog.db).scan(catalog.sourceId, source)
-            MetadataProcessor(
-                catalog.db,
-                testKept(),
-                choices,
-                noZones,
-                deviceZone = ZoneOffset.UTC,
-            ).process(catalog.sourceId, source, null)
-            // Positions as metadata extraction records them from GPS tags.
+            readDetails(catalog, source, user = choices)
             catalog.driver.execute(null, "UPDATE asset_metadata SET latitude = 15.544, longitude = 73.755", 0)
             PlaceProcessor(catalog.db, { placesTable("15.4909\t73.8278\tPanaji\tGoa\tIndia\tAsia/Kolkata") }).process()
             val album = choices.createAlbum(AlbumName.parse("Birthday")!!)

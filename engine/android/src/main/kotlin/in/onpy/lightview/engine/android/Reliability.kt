@@ -6,7 +6,6 @@ import android.app.ApplicationExitInfo
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.net.ConnectivityManager
-import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.StatFs
@@ -71,7 +70,7 @@ class Reliability internal constructor(
                 clock.millis(),
                 usageStats.appStandbyBucket.toLong(),
                 power.isIgnoringBatteryOptimizations(context.packageName).asLong(),
-                context.getSystemService(BatteryManager::class.java).isCharging.asLong(),
+                context.isOnPower().asLong(),
                 context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered.asLong(),
                 foreground.asLong(),
             )

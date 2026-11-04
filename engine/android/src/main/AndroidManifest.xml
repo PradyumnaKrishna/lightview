@@ -23,7 +23,7 @@
         <!-- Originals for the app's own player; read-only and not exported. -->
         <provider
             android:name="in.onpy.lightview.engine.android.preview.MediaContentProvider"
-            android:authorities="${applicationId}.lightview.media"
+            android:authorities="${applicationId}.media"
             android:exported="false" />
 
         <receiver

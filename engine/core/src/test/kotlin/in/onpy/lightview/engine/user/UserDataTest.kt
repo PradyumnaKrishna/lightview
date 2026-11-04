@@ -3,9 +3,9 @@ package `in`.onpy.lightview.engine.user
 
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.noZones
+import `in`.onpy.lightview.engine.readDetails
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.testKept
 import `in`.onpy.lightview.engine.testUser
@@ -25,13 +25,7 @@ class UserDataTest {
 
     private suspend fun scanAndProcess(on: TestCatalog = catalog, userData: UserData = choices) {
         Scanner(on.db).scan(on.sourceId, source)
-        MetadataProcessor(
-            on.db,
-            kept,
-            userData,
-            noZones,
-            deviceZone = ZoneOffset.UTC,
-        ).process(on.sourceId, source, budget = null)
+        readDetails(on, source, kept, userData)
     }
 
     private fun fingerprintOf(locator: String, on: TestCatalog = catalog): Fingerprint {

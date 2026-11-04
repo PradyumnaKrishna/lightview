@@ -107,7 +107,7 @@ private const val TRIGGER = "trigger:"
 internal val JOB_PASS: Duration = Duration.ofMinutes(8)
 
 /** A pass in a user-initiated data transfer job ([TransferJobs]), which no ten-minute limit applies to. */
-internal val FOREGROUND_PASS: Duration = Duration.ofMinutes(30)
+internal val TRANSFER_JOB_PASS: Duration = Duration.ofMinutes(30)
 
 /**
  * Runs this worker as a `dataSync` foreground service with [notification], when the

@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.places.Places
 import `in`.onpy.lightview.engine.preview.EmbeddedPreview
+import `in`.onpy.lightview.engine.readDetails
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.LocalFolderSource
 import `in`.onpy.lightview.engine.source.MediaKind
@@ -211,12 +212,14 @@ class GroundTruthTest {
                             .executeAsOne()
                     }
                 files += Scanner(catalog.db).scan(id, folder).added.toInt()
-                MetadataProcessor(
-                    catalog.db,
-                    testKept(),
-                    catalog.userData(),
-                    zoneAt,
-                ).process(id, folder, budget)
+                readDetails(
+                    catalog,
+                    folder,
+                    zoneAt = zoneAt,
+                    sourceId = id,
+                    budget = budget,
+                    deviceZone = ZoneId.systemDefault(),
+                )
             }
             val totalBytes = fixtures.resolve("public").walkFiles() + fixtures.resolve("generated").walkFiles()
             val perFile = budget.usedToday() / files

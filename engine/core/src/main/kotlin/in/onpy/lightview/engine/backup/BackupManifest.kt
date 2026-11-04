@@ -68,6 +68,13 @@ data class BackupManifest(
         const val VERSION = 1
 
         /**
+         * The format name the app's earlier versions (before the rename to Light View)
+         * wrote. Its backups are the same format, so the user's library moves across
+         * with zero downloads; only reading accepts it.
+         */
+        private const val PREVIOUS_APP_FORMAT = "lumavault-backup"
+
+        /**
          * Reads a manifest and checks that this app can restore the backup: a known
          * format version, and no database newer than this app's schema (a newer app
          * made it; restoring would fail to open).
@@ -75,7 +82,9 @@ data class BackupManifest(
         fun decode(text: String): Decoded {
             try {
                 val root = JSONObject(text)
-                if (root.optString("format") != FORMAT) return Decoded.Invalid("Not a Light View backup")
+                if (root.optString("format") !in setOf(FORMAT, PREVIOUS_APP_FORMAT)) {
+                    return Decoded.Invalid("Not a Light View backup")
+                }
                 val version = root.optInt("version", -1)
                 if (version !in 1..VERSION) return Decoded.Invalid("Backup version $version is not supported")
                 val schemaObject = root.getJSONObject("schemas")

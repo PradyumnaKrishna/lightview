@@ -10,7 +10,7 @@ import java.time.Instant
  * `mdat` of [mediaBytes], then a `moov` whose `mvhd` carries [creationTime].
  * Enough for metadata-extractor; not a playable video.
  */
-internal fun testMp4(creationTime: Instant, mediaBytes: Int): ByteArray {
+fun testMp4(creationTime: Instant, mediaBytes: Int): ByteArray {
     val secondsSince1904 = creationTime.epochSecond + 2_082_844_800L
     val mvhd =
         ByteBuffer

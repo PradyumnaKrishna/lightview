@@ -178,6 +178,8 @@ class MainActivity : FlutterFragmentActivity() {
 
         override suspend fun saveOriginal(id: String) = engine().saveOriginal(id).toMessage()
 
+        override suspend fun keptPreviews(ids: List<String>) = engine().keptPreviews(ids)
+
         override suspend fun shareOriginals(ids: List<String>) = engine().shareOriginals(ids).map { it.toMessage() }
 
         override suspend fun readDetailsNow() = engine().readDetailsNow()

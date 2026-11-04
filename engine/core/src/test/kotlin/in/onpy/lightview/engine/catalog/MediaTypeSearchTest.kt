@@ -3,9 +3,9 @@ package `in`.onpy.lightview.engine.catalog
 
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.noZones
+import `in`.onpy.lightview.engine.readDetails
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.testKept
@@ -67,9 +67,7 @@ class MediaTypeSearchTest {
                 )
             names.forEach { source.put(it, testJpeg("2025:07:14 18:32:10")) }
             Scanner(catalog.db).scan(catalog.sourceId, source)
-            MetadataProcessor(catalog.db, testKept(), catalog.userData(), noZones, deviceZone = ZoneOffset.UTC)
-                .process(catalog.sourceId, source, null)
-            // What extraction records for these kinds of file.
+            readDetails(catalog, source)
             setMetadata("PXL_1.MP.jpg", "motion_video_length = 1000")
             setMetadata("IMG_2.HEIC", "live_photo_id = 'A'")
             setMetadata("IMG_2.MOV", "live_photo_id = 'A'")

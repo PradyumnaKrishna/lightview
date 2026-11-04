@@ -4,13 +4,11 @@ package `in`.onpy.lightview.engine.metadata
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import `in`.onpy.lightview.engine.FakeMediaSource
-import `in`.onpy.lightview.engine.MutableClock
-import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.PipelineHarness
+import `in`.onpy.lightview.engine.PipelineHarness.Tuning
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.kept.CachingSourceFile
-import `in`.onpy.lightview.engine.noZones
-import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
@@ -37,43 +35,24 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class MetadataProcessorTest {
-    private val catalog = TestCatalog()
     private val keptDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-    private val kept = openKept(keptDriver)
-    private val source = FakeMediaSource()
+    private val pipeline = PipelineHarness(kept = openKept(keptDriver))
+    private val source = pipeline.source
+    private val catalog = pipeline.catalog
 
-    private val clock = MutableClock()
-
-    private fun processor(
-        on: TestCatalog = catalog,
-        rulesVersion: Long = MediaRules.RULES_VERSION,
-        parallelReads: Int = 4,
-        stallLimit: Duration = Duration.ofSeconds(60),
-    ) = MetadataProcessor(
-        on.db,
-        kept,
-        on.userData(),
-        noZones,
-        clock = clock,
-        deviceZone = ZoneOffset.UTC,
-        rulesVersion = rulesVersion,
-        parallelReads = parallelReads,
-        stallLimit = stallLimit,
-    )
-
-    private suspend fun scanAndProcess(
-        on: TestCatalog = catalog,
+    private suspend fun listAndRead(
+        on: PipelineHarness = pipeline,
         budget: DownloadBudget? = null,
-        processor: MetadataProcessor = processor(on),
-    ): ProcessReport {
-        Scanner(on.db).scan(on.sourceId, source)
-        return processor.process(on.sourceId, source, budget)
+        tuning: Tuning = Tuning(),
+    ): PipelineHarness.PassResult {
+        on.list()
+        return on.readDetails(budget = budget, tuning = tuning)
     }
 
-    private fun localDateTime(locator: String, on: TestCatalog = catalog): LocalDateTime {
-        val id = on.assetAt(locator)!!.id
+    private fun localDateTime(locator: String, on: PipelineHarness = pipeline): LocalDateTime {
+        val id = on.catalog.assetAt(locator)!!.id
         val millis =
-            on.db.browseQueries
+            on.catalog.db.browseQueries
                 .details(id)
                 .executeAsOne()
                 .local_date_time
@@ -89,7 +68,7 @@ class MetadataProcessorTest {
             source.put("a.jpg", testJpeg("2025:07:14 18:32:10", offset = "+05:30", padding = 4 * 1024 * 1024))
             val budget = budgetOn("2025-08-01")
 
-            scanAndProcess(budget = budget)
+            listAndRead(budget = budget)
 
             assertEquals(LocalDateTime.parse("2025-07-14T18:32:10"), localDateTime("a.jpg"))
             assertEquals(CachingSourceFile.BLOCK_SIZE.toLong(), budget.usedToday())
@@ -99,12 +78,12 @@ class MetadataProcessorTest {
     fun `a rules change re-derives from kept tags without reading files`() =
         runTest {
             source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
-            scanAndProcess()
+            listAndRead()
             val opens = source.opens
 
-            val report = scanAndProcess(processor = processor(rulesVersion = MediaRules.RULES_VERSION + 1))
+            val report = listAndRead(tuning = Tuning(rulesVersion = MediaRules.RULES_VERSION + 1))
 
-            assertEquals(1, report.processed)
+            assertEquals(1, report.done)
             assertEquals(opens, source.opens)
         }
 
@@ -112,11 +91,11 @@ class MetadataProcessorTest {
     fun `a rebuilt catalog finds kept data without reading files`() =
         runTest {
             source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
-            scanAndProcess()
+            listAndRead()
             val opens = source.opens
 
-            val rebuilt = TestCatalog()
-            scanAndProcess(on = rebuilt)
+            val rebuilt = pipeline.rebuilt()
+            listAndRead(on = rebuilt)
 
             assertEquals(opens, source.opens)
             assertEquals(LocalDateTime.parse("2025-07-14T18:32:10"), localDateTime("a.jpg", on = rebuilt))
@@ -126,13 +105,13 @@ class MetadataProcessorTest {
     fun `a moved photo keeps its metadata and is not read again`() =
         runTest {
             source.put("inbox/a.jpg", testJpeg("2025:07:14 18:32:10"))
-            scanAndProcess()
+            listAndRead()
             val opens = source.opens
 
             source.move("inbox/a.jpg", "2025/a.jpg")
-            val report = scanAndProcess()
+            val report = listAndRead()
 
-            assertEquals(0, report.processed)
+            assertEquals(0, report.done)
             assertEquals(opens, source.opens)
             assertEquals(LocalDateTime.parse("2025-07-14T18:32:10"), localDateTime("2025/a.jpg"))
         }
@@ -150,11 +129,11 @@ class MetadataProcessorTest {
             val oneBlock = CachingSourceFile.BLOCK_SIZE.toLong()
 
             // Reads side by side each reserve their block first, so only one fits on day 1.
-            val day1 = scanAndProcess(budget = budgetOn("2025-08-01", limit = oneBlock))
-            val day2 = scanAndProcess(budget = budgetOn("2025-08-02", limit = 10 * oneBlock))
+            val day1 = listAndRead(budget = budgetOn("2025-08-01", limit = oneBlock))
+            val day2 = listAndRead(budget = budgetOn("2025-08-02", limit = 10 * oneBlock))
 
-            assertEquals(1 to StopReason.BudgetSpent, day1.processed to day1.stop)
-            assertEquals(2 to StopReason.Done, day2.processed to day2.stop)
+            assertEquals(1 to StopReason.BudgetSpent, day1.done to day1.stop)
+            assertEquals(2 to StopReason.Done, day2.done to day2.stop)
         }
 
     @Test
@@ -178,11 +157,11 @@ class MetadataProcessorTest {
                         }
                     }
                 }
-            Scanner(catalog.db).scan(catalog.sourceId, source)
+            pipeline.list()
 
-            val report = processor(parallelReads = 2).process(catalog.sourceId, overlapping, budget = null)
+            val report = pipeline.readDetails(overlapping, tuning = Tuning(parallel = 2))
 
-            assertEquals(2, report.processed)
+            assertEquals(2, report.done)
         }
 
     @Test
@@ -191,12 +170,12 @@ class MetadataProcessorTest {
             source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
             source.failingReads["a.jpg"] = SourceError.Offline
 
-            val failed = scanAndProcess()
+            val failed = listAndRead()
             source.failingReads.clear()
-            val retried = scanAndProcess()
+            val retried = listAndRead()
 
-            assertEquals(0 to StopReason.SourceUnavailable(SourceError.Offline), failed.processed to failed.stop)
-            assertEquals(1, retried.processed)
+            assertEquals(0 to StopReason.SourceUnavailable(SourceError.Offline), failed.done to failed.stop)
+            assertEquals(1, retried.done)
             assertEquals(LocalDateTime.parse("2025-07-14T18:32:10"), localDateTime("a.jpg"))
         }
 
@@ -207,7 +186,7 @@ class MetadataProcessorTest {
             source.put("big.mp4", video)
             val budget = budgetOn("2025-08-01")
 
-            scanAndProcess(budget = budget)
+            listAndRead(budget = budget)
 
             assertEquals(LocalDateTime.parse("2024-02-03T04:05:06"), localDateTime("big.mp4"))
             assertTrue(budget.usedToday() < 1024 * 1024, "read ${budget.usedToday()} bytes")
@@ -220,9 +199,9 @@ class MetadataProcessorTest {
             source.put("old.jpg", testJpeg("2020:01:01 10:00:00"), modifiedAt = Instant.parse("2020-01-01T10:00:00Z"))
             source.failingReads["new.jpg"] = SourceError.ReadFailed
 
-            val report = scanAndProcess()
+            val report = listAndRead()
 
-            assertEquals(1 to 1, report.processed to report.skipped)
+            assertEquals(1 to 1, report.done to report.failed)
             assertEquals(StopReason.Done, report.stop)
             assertEquals(LocalDateTime.parse("2020-01-01T10:00:00"), localDateTime("old.jpg"))
         }
@@ -232,13 +211,13 @@ class MetadataProcessorTest {
         runTest {
             source.put("broken.jpg", ByteArray(100) { 7 }, modifiedAt = Instant.parse("2019-05-05T12:00:00Z"))
 
-            val first = scanAndProcess()
+            val first = listAndRead()
             val opens = source.opens
-            val second = scanAndProcess()
+            val second = listAndRead()
 
             assertEquals(1, first.unreadable)
             assertEquals(LocalDateTime.parse("2019-05-05T12:00:00"), localDateTime("broken.jpg"))
-            assertEquals(0, second.processed)
+            assertEquals(0, second.done)
             assertEquals(opens, source.opens)
         }
 
@@ -256,9 +235,9 @@ class MetadataProcessorTest {
             }
             source.put("old.jpg", testJpeg("2020:01:01 10:00:00"), modifiedAt = Instant.parse("2020-01-01T10:00:00Z"))
 
-            val report = scanAndProcess()
+            val report = listAndRead()
 
-            assertEquals(Triple(1, 5, StopReason.Done), Triple(report.processed, report.skipped, report.stop))
+            assertEquals(Triple(1, 5, StopReason.Done), Triple(report.done, report.failed, report.stop))
         }
 
     @Test
@@ -267,17 +246,17 @@ class MetadataProcessorTest {
             source.put("crash.jpg", testJpeg("2025:07:14 10:00:00"), modifiedAt = Instant.parse("2025-07-14T10:00:00Z"))
             source.put("old.jpg", testJpeg("2020:01:01 10:00:00"), modifiedAt = Instant.parse("2020-01-01T10:00:00Z"))
             source.crashingReads += "crash.jpg"
-            Scanner(catalog.db).scan(catalog.sourceId, source)
+            pipeline.list()
 
-            repeat(WorkAttempts(catalog.db, clock).maxAttempts) {
+            repeat(WorkAttempts(catalog.db, pipeline.clock).maxAttempts) {
                 assertFailsWith<FakeMediaSource.SimulatedCrash> {
-                    processor(parallelReads = 1).process(catalog.sourceId, source, budget = null)
+                    pipeline.readDetails(source, tuning = Tuning(parallel = 1))
                 }
                 // The engine opening again after the process died.
-                WorkAttempts(catalog.db, clock).closeInterrupted()
-                clock.advance(Duration.ofDays(2))
+                WorkAttempts(catalog.db, pipeline.clock).closeInterrupted()
+                pipeline.clock.advance(Duration.ofDays(2))
             }
-            val report = processor(parallelReads = 1).process(catalog.sourceId, source, budget = null)
+            val report = pipeline.readDetails(source, tuning = Tuning(parallel = 1))
 
             assertEquals(StopReason.Done, report.stop)
             assertEquals(
@@ -293,24 +272,24 @@ class MetadataProcessorTest {
     fun `a file failing while the source is down costs the file nothing`() =
         runTest {
             source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
-            Scanner(catalog.db).scan(catalog.sourceId, source)
+            pipeline.list()
             source.failingReads["a.jpg"] = SourceError.ReadFailed
             source.down = SourceError.Offline
 
-            val failed = processor().process(catalog.sourceId, source, budget = null)
+            val failed = pipeline.readDetails(source)
             source.failingReads.clear()
             source.down = null
-            val retried = processor().process(catalog.sourceId, source, budget = null)
+            val retried = pipeline.readDetails(source)
 
             assertEquals(StopReason.SourceUnavailable(SourceError.Offline), failed.stop)
-            assertEquals(1, retried.processed)
+            assertEquals(1, retried.done)
         }
 
     @Test
     fun `a read that stalls is ended and counted against its file`() =
         runTest {
             source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
-            Scanner(catalog.db).scan(catalog.sourceId, source)
+            pipeline.list()
             // Receives nothing until closed, as a stalled network read; left alone, it
             // completes after a while.
             val stalling =
@@ -332,9 +311,9 @@ class MetadataProcessorTest {
                 }
 
             val report =
-                processor(stallLimit = Duration.ofMillis(200)).process(catalog.sourceId, stalling, budget = null)
+                pipeline.readDetails(stalling, tuning = Tuning(stallLimit = Duration.ofMillis(200)))
 
-            assertEquals(1 to StopReason.Done, report.skipped to report.stop)
+            assertEquals(1 to StopReason.Done, report.failed to report.stop)
         }
 
     @Test
@@ -342,16 +321,16 @@ class MetadataProcessorTest {
         runTest {
             source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
             source.failingReads["a.jpg"] = SourceError.ReadFailed
-            scanAndProcess()
+            listAndRead()
             catalog.db.workQueries.ignoreAttempts(listOf(catalog.assetAt("a.jpg")!!.id))
             // A backup or restore forgets attempts; so did a read refunded to nothing.
             catalog.db.workQueries.forgetAttempts()
             source.failingReads.clear()
             val opens = source.opens
 
-            val report = processor().process(catalog.sourceId, source, budget = null)
+            val report = pipeline.readDetails(source)
 
-            assertEquals(0, report.processed)
+            assertEquals(0, report.done)
             assertEquals(opens, source.opens)
         }
 
@@ -359,7 +338,7 @@ class MetadataProcessorTest {
     fun `a cancelled read releases its reservation`() =
         runTest {
             source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
-            Scanner(catalog.db).scan(catalog.sourceId, source)
+            pipeline.list()
             val reading = CountDownLatch(1)
             val proceed = CountDownLatch(1)
             val stalling =
@@ -377,7 +356,7 @@ class MetadataProcessorTest {
                 }
             val budget = budgetOn("2025-08-01")
 
-            val pass = launch(Dispatchers.Default) { processor().process(catalog.sourceId, stalling, budget) }
+            val pass = launch(Dispatchers.Default) { pipeline.readDetails(stalling, budget) }
             withContext(Dispatchers.IO) { reading.await(5, TimeUnit.SECONDS) }
             pass.cancel()
             proceed.countDown()
@@ -390,17 +369,17 @@ class MetadataProcessorTest {
     fun `a full disk pauses the run and costs the file no attempt`() =
         runTest {
             source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
-            Scanner(catalog.db).scan(catalog.sourceId, source)
+            pipeline.list()
             // SQLite caps the kept store at its current size, so keeping header blocks fails with SQLITE_FULL.
             maxKeptPages(1)
 
-            val full = processor().process(catalog.sourceId, source, budget = null)
+            val full = pipeline.readDetails(source)
             maxKeptPages(1_000_000)
-            val resumed = processor().process(catalog.sourceId, source, budget = null)
+            val resumed = pipeline.readDetails(source)
 
             assertIs<StopReason.LocalResource>(full.stop)
             // Due at once, with no backoff waited out: the pause counted no attempt.
-            assertEquals(1, resumed.processed)
+            assertEquals(1, resumed.done)
         }
 
     private fun maxKeptPages(pages: Int) {

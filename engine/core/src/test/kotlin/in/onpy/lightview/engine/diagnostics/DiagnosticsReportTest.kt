@@ -4,9 +4,9 @@ package `in`.onpy.lightview.engine.diagnostics
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.noZones
+import `in`.onpy.lightview.engine.readDetails
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.testKept
@@ -28,14 +28,7 @@ class DiagnosticsReportTest {
             source.unreadableDirs += "Private Bob"
             source.failingReads["Holiday Ana/beach-with-ana.jpg"] = SourceError.ReadFailed
             Scanner(catalog.db, clock).scan(catalog.sourceId, source)
-            MetadataProcessor(
-                catalog.db,
-                testKept(),
-                catalog.userData(),
-                noZones,
-                clock = clock,
-                deviceZone = ZoneOffset.UTC,
-            ).process(catalog.sourceId, source, budget = null)
+            readDetails(catalog, source, clock = clock)
 
             val text =
                 DiagnosticsReport("Light View test", clock.instant())

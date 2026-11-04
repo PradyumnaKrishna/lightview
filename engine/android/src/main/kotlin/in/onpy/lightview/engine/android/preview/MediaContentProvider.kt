@@ -10,13 +10,7 @@ import android.net.Uri
 import `in`.onpy.lightview.engine.android.engine
 import java.io.FileNotFoundException
 
-/**
- * Serves originals to the app's own player as `content://<app>.lightview.media/asset/<id>`
- * and `.../motion/<id>` (the clip inside a motion photo). Not exported, and read-only:
- * any mode other than `"r"` is refused, and there is nothing to insert, update or delete.
- *
- * Reads are user reads: metered, never blocked by the daily budget.
- */
+// Read-only: any mode other than "r" is refused. Reads are user reads, never blocked by the daily budget.
 class MediaContentProvider : ContentProvider() {
     override fun onCreate() = true
 
@@ -49,7 +43,7 @@ class MediaContentProvider : ContentProvider() {
         private const val ASSET = "asset"
         private const val MOTION = "motion"
 
-        private fun authority(context: Context) = "${context.packageName}.lightview.media"
+        private fun authority(context: Context) = "${context.packageName}.media"
 
         fun assetUri(context: Context, assetId: String): Uri =
             Uri

@@ -4,6 +4,9 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.sqldelight)
+    // Fakes, fixture media and the pipeline harness, shared by this module's tests and,
+    // through testFixtures(project(":engine:core")), by the Android engine's.
+    `java-test-fixtures`
 }
 
 kotlin {
@@ -48,6 +51,9 @@ dependencies {
     implementation(libs.metadata.extractor)
     // Export files are JSON; Android ships org.json, so only tests need the library itself.
     compileOnly(libs.org.json)
+
+    testFixturesImplementation(libs.coroutines.core)
+    testFixturesImplementation(libs.sqldelight.sqlite.driver)
 
     testImplementation(kotlin("test"))
     testImplementation(platform(libs.junit.bom))

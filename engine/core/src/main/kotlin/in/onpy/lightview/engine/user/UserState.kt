@@ -50,6 +50,12 @@ object UserStateFile {
     const val FORMAT = "lightview-user-state"
     const val VERSION = 1
 
+    /**
+     * The format name the app's earlier versions (before the rename to Light View) wrote.
+     * Its exports are the same format; only reading accepts it.
+     */
+    private const val PREVIOUS_APP_FORMAT = "lumavault-user-state"
+
     fun encode(state: UserState, files: Map<Fingerprint, FileHint>, exportedAt: Instant): String =
         JSONObject()
             .put("format", FORMAT)
@@ -120,7 +126,11 @@ object UserStateFile {
             } catch (e: JSONException) {
                 return Decoded.Invalid("Not JSON: ${e.message}")
             }
-        if (root.optString("format") != FORMAT) return Decoded.Invalid("Not a Light View export")
+        if (root.optString("format") !in
+            setOf(FORMAT, PREVIOUS_APP_FORMAT)
+        ) {
+            return Decoded.Invalid("Not a Light View export")
+        }
         val version = root.optInt("version", -1)
         if (version !in 1..VERSION) return Decoded.Invalid("Export version $version is not supported")
         var skipped = 0

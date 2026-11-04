@@ -75,6 +75,3 @@ UPDATE scan_run SET held_missing = NULL WHERE source_id = ? AND held_missing IS 
 
 byId:
 SELECT * FROM scan_run WHERE id = ?;
-
-forSource:
-SELECT * FROM scan_run WHERE source_id = ? ORDER BY id;

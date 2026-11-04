@@ -3,9 +3,9 @@ package `in`.onpy.lightview.engine.catalog
 
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.noZones
+import `in`.onpy.lightview.engine.readDetails
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.testKept
 import kotlinx.coroutines.test.runTest
@@ -30,9 +30,7 @@ class LivePhotoTest {
             source.put("IMG_1.mov", testJpeg("2025:07:14 18:32:10"))
             source.put("IMG_2.jpg", testJpeg("2025:07:15 09:00:00"))
             Scanner(catalog.db).scan(catalog.sourceId, source)
-            MetadataProcessor(catalog.db, testKept(), catalog.userData(), noZones, deviceZone = ZoneOffset.UTC)
-                .process(catalog.sourceId, source, null)
-            // Content Identifiers as metadata extraction records them; IMG_2's video was never added.
+            readDetails(catalog, source)
             for ((locator, liveId) in listOf("IMG_1.jpg" to "A", "IMG_1.mov" to "A", "IMG_2.jpg" to "B")) {
                 val assetId = catalog.assetAt(locator)!!.id
                 catalog.driver.execute(

@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.metadata
 
+import com.drew.imaging.ImageMetadataReader
+import com.drew.lang.Rational
+import com.drew.metadata.StringValue
+import com.drew.metadata.xmp.XmpDirectory
 import `in`.onpy.lightview.engine.io.ReadAllowance
 import `in`.onpy.lightview.engine.io.SourceInputStream
 import `in`.onpy.lightview.engine.io.readUpTo
 import `in`.onpy.lightview.engine.preview.EmbeddedPreview
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
-import com.drew.imaging.ImageMetadataReader
-import com.drew.lang.Rational
-import com.drew.metadata.StringValue
-import com.drew.metadata.xmp.XmpDirectory
 import java.util.Date
 
 /** Outcome of reading one file's tags. */

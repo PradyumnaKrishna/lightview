@@ -12,7 +12,7 @@ import java.time.Instant
 
 /**
  * Files the pipeline is retrying, has set aside, or cannot use, and folders the latest
- * walk could not list, for the user to see and act on (the app's "Problem files" sheet).
+ * walk could not list, for the user to see and act on (the app's Sync issues page).
  *
  * Everything is read from the catalog's `problems` query over `work_attempt` and the
  * final failure records, the same rows that decide what the pipeline works on, so
