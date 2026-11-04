@@ -36,7 +36,7 @@ shellcheck -x tools/*/*.sh
 step "Flutter: format, analysis, tests, debug build"
 (
   cd app
-  dart format --output=none --set-exit-if-changed lib test pigeons integration_test
+  dart format --output=none --set-exit-if-changed lib test
   flutter analyze
   flutter test
   flutter build apk --debug

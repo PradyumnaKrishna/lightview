@@ -1,13 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- The app lock and the Hidden page ask for the device's biometric or screen lock. -->
-    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
-    <!--
-      Lets the Library page show Android's prompt to exempt the app from battery
-      optimisation, so indexing runs while the app is closed (see MainActivity).
-    -->
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-
     <!--
       No backups: the app holds decrypted file names and, later, thumbnails of an
       encrypted library. User data gets an explicit export instead.
