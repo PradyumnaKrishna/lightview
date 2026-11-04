@@ -11,8 +11,15 @@ enum class NameMode { Standard, Obfuscate, Off }
 enum class NameEncoding { Base32, Base64 }
 
 /**
- * One rclone crypt remote's settings, as an `rclone.conf` section holds them. Light View
- * imports only this section: the Drive token comes from its own sign-in.
+ * Where a crypt remote's encrypted folder is in Drive: [path] below folder
+ * [rootFolderId], which is, as rclone has it, the Drive remote's `root_folder_id`, else
+ * its `team_drive`, else `root` (My Drive). [path] is as rclone writes it: a `/` inside a
+ * name is `／`.
+ */
+data class DriveLocation(val rootFolderId: String, val path: String)
+
+/**
+ * Only the crypt section and where its Drive remote starts are imported: the Drive token comes from its own sign-in.
  *
  * @property salt empty when the remote has no `password2`; [CryptKeys] then uses rclone's default.
  */
@@ -23,9 +30,11 @@ data class CryptConfig(
     val directoryNames: Boolean,
     val encoding: NameEncoding,
     val suffix: String,
+    /** Null when the remote is not on a Drive remote this config describes. */
+    val location: DriveLocation?,
 ) {
     sealed interface Parsed {
-        /** [section] is the remote's own section of the config, the only part worth keeping. */
+        /** [section] keeps the Drive remote's folder settings, never its token or client. */
         data class Valid(val config: CryptConfig, val section: String) : Parsed
 
         /** Not a crypt section Light View can read; [reason] says why, for the user. */
@@ -35,7 +44,11 @@ data class CryptConfig(
     companion object {
         /** Reads the only crypt section when [remote] is null. */
         fun parse(text: String, remote: String? = null): Parsed {
-            val sections = sections(text).filterValues { it["type"] == "crypt" }
+            if (text.lineSequence().any { it.startsWith("RCLONE_ENCRYPT_V0:") }) {
+                return Parsed.Invalid("This config is encrypted: export a plain copy with `rclone config show`.")
+            }
+            val all = sections(text)
+            val sections = all.filterValues { it["type"] == "crypt" }
             val name =
                 when {
                     remote != null -> {
@@ -56,6 +69,21 @@ data class CryptConfig(
                     }
                 }
             val section = sections.getValue(name)
+            // Only "drive:path" on a Drive remote in this file has a location: guessing My Drive
+            // could open a same-named folder elsewhere.
+            val remotePath = section["remote"].orEmpty()
+            val driveName = remotePath.substringBefore(':')
+            val keptDrive =
+                all[driveName]
+                    ?.takeIf { ':' in remotePath && it["type"] == "drive" }
+                    ?.filter { (key, value) -> (key == "root_folder_id" || key == "team_drive") && value.isNotEmpty() }
+            val location =
+                keptDrive?.let {
+                    DriveLocation(
+                        it["root_folder_id"] ?: it["team_drive"] ?: "root",
+                        remotePath.substringAfter(':').trim('/'),
+                    )
+                }
             val password = section["password"]?.let(::reveal) ?: return Parsed.Invalid("The remote has no password.")
             val names =
                 when (section["filename_encryption"] ?: "standard") {
@@ -94,8 +122,15 @@ data class CryptConfig(
                                 "." + it.removePrefix(".")
                             }
                         },
+                    location = location,
                 ),
-                section = "[$name]\n" + section.entries.joinToString("") { (key, value) -> "$key = $value\n" },
+                section =
+                    "[$name]\n" + section.entries.joinToString("") { (key, value) -> "$key = $value\n" } +
+                        keptDrive
+                            ?.let { kept ->
+                                "\n[$driveName]\ntype = drive\n" +
+                                    kept.entries.joinToString("") { "${it.key} = ${it.value}\n" }
+                            }.orEmpty(),
             )
         }
 

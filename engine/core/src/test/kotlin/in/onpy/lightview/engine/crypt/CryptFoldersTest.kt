@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.crypt
+
+import `in`.onpy.lightview.engine.source.DriveSource
+import `in`.onpy.lightview.engine.source.FakeDrive
+import `in`.onpy.lightview.engine.source.Listing
+import `in`.onpy.lightview.engine.source.TokenProvider
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+
+class CryptFoldersTest {
+    private val case = File(javaClass.getResource("/crypt/standard")!!.toURI())
+
+    // My Drive holding the encrypted remote at Backups/photos, beside an unrelated folder.
+    private val myDrive =
+        Files.createTempDirectory("mydrive").toFile().apply {
+            case.resolve("cipher").copyRecursively(resolve("Backups/photos"))
+            resolve("Documents").mkdirs()
+        }
+    private val drive = FakeDrive(myDrive)
+    private val tokens =
+        object : TokenProvider {
+            override fun token() = drive.token
+
+            override fun invalidate(token: String) = Unit
+        }
+    private val source = DriveSource("root", tokens, drive.api)
+
+    @AfterTest
+    fun stop() {
+        drive.close()
+        myDrive.deleteRecursively()
+    }
+
+    /** The config as Light View keeps it after an import, for [remote] on Drive remote `gdrive`. */
+    private fun kept(remote: String, drive: String = "[gdrive]\ntype = drive\n"): CryptConfig {
+        val text = case.resolve("rclone.conf").readText() + "remote = $remote\n\n$drive"
+        val imported = assertIs<CryptConfig.Parsed.Valid>(CryptConfig.parse(text))
+        assertFalse("token" in imported.section, "the Drive remote's token is never kept")
+        return assertIs<CryptConfig.Parsed.Valid>(CryptConfig.parse(imported.section)).config
+    }
+
+    private fun browse(config: CryptConfig) = CryptFolders(source, config, CryptKeys.derive(config))
+
+    @Test
+    fun `browsing starts at the remote's folder, found from its path, with names decrypted`() {
+        val folders = browse(kept("gdrive:Backups/photos"))
+        val top = assertIs<Browse.At>(folders.top())
+        assertEquals(listOf("2024", "sizes"), top.folders.map { it.name })
+        assertEquals(
+            listOf("Goa trip"),
+            assertIs<Browse.At>(folders.open(top.folders.first().id)).folders.map { it.name },
+        )
+    }
+
+    @Test
+    fun `the Drive remote's root folder is kept and the path starts there`() {
+        val backups = assertIs<Listing.Listed>(source.folders("root")).dirs.single { it.path == "Backups" }.id
+        val rooted = kept("gdrive:photos", "[gdrive]\ntype = drive\nroot_folder_id = $backups\ntoken = secret\n")
+
+        assertEquals(browse(kept("gdrive:Backups/photos")).top(), browse(rooted).top())
+    }
+
+    @Test
+    fun `with no Drive remote in the config, or no folder at its path, browsing starts from a link`() {
+        assertEquals(Browse.NotFound, browse(kept("gdrive:Backups/photos", drive = "")).top())
+        assertEquals(Browse.NotFound, browse(kept("gdrive:Backups/elsewhere")).top())
+    }
+
+    @Test
+    fun `a pasted Drive link gives its folder ID`() {
+        assertEquals(
+            "1AbCdEfGhIjK",
+            CryptFolders.folderIdOf("https://drive.google.com/drive/folders/1AbCdEfGhIjK?usp=sharing"),
+        )
+        assertEquals("1AbCdEfGhIjK", CryptFolders.folderIdOf("https://drive.google.com/drive/u/0/folders/1AbCdEfGhIjK"))
+        assertEquals("1AbCdEfGhIjK", CryptFolders.folderIdOf("https://drive.google.com/open?id=1AbCdEfGhIjK"))
+        assertEquals("1AbCdEfGhIjK", CryptFolders.folderIdOf(" 1AbCdEfGhIjK "))
+        assertNull(CryptFolders.folderIdOf("my photos"))
+    }
+}

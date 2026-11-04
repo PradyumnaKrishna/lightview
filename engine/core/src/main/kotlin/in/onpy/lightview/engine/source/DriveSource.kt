@@ -40,15 +40,35 @@ class DriveSource(
 ) : MediaSource {
     override val root = SourceDir(folderId, "")
 
-    override fun list(dir: SourceDir): Listing {
+    override fun list(dir: SourceDir): Listing = listing(dir, foldersOnly = false)
+
+    /**
+     * The subfolders of Drive folder [id], as [Listing.Listed] dirs whose path is the
+     * folder's name; no files. Shortcuts to folders count, as their targets, as rclone
+     * follows them. For browsing, where listing every file would be waste.
+     */
+    fun folders(id: String): Listing =
+        when (val listing = listing(SourceDir(id, ""), foldersOnly = true)) {
+            is Listing.Listed -> listing.copy(files = emptyList())
+            is Listing.Failed -> listing
+        }
+
+    private fun listing(dir: SourceDir, foldersOnly: Boolean): Listing {
         val files = mutableListOf<SourceEntry>()
         val dirs = mutableListOf<SourceDir>()
         var complete = true
         var page: String? = null
         do {
             val query =
-                "q=" + encode("'${dir.id}' in parents and trashed = false") +
-                    "&fields=" + encode("nextPageToken,files(id,name,mimeType,size,modifiedTime)") +
+                "q=" +
+                    encode(
+                        "'${dir.id}' in parents and trashed = false" +
+                            if (foldersOnly) " and (mimeType = '$FOLDER' or mimeType = '$SHORTCUT')" else "",
+                    ) +
+                    "&fields=" +
+                    encode(
+                        "nextPageToken,files(id,name,mimeType,size,modifiedTime,shortcutDetails(targetId,targetMimeType))",
+                    ) +
                     "&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true" +
                     (page?.let { "&pageToken=" + encode(it) } ?: "")
             val json =
@@ -72,6 +92,11 @@ class DriveSource(
                 val mime = item.optString("mimeType")
                 if (mime == FOLDER) {
                     dirs += SourceDir(id, path)
+                    continue
+                }
+                val target = item.optJSONObject("shortcutDetails")
+                if (foldersOnly && mime == SHORTCUT && target?.optString("targetMimeType") == FOLDER) {
+                    target.optString("targetId").ifEmpty { null }?.let { dirs += SourceDir(it, path) }
                     continue
                 }
                 // Google Docs and shortcuts have no bytes of their own: not media.
@@ -257,6 +282,7 @@ class DriveSource(
 
     private companion object {
         const val FOLDER = "application/vnd.google-apps.folder"
+        const val SHORTCUT = "application/vnd.google-apps.shortcut"
         const val TIMEOUT_MILLIS = 30_000
 
         val RATE_REASONS = listOf("rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "quotaExceeded")

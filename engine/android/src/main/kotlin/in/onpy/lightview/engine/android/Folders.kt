@@ -2,7 +2,9 @@
 package `in`.onpy.lightview.engine.android
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.crypt.Browse
 import `in`.onpy.lightview.engine.crypt.CryptConfig
+import `in`.onpy.lightview.engine.crypt.CryptFolders
 import `in`.onpy.lightview.engine.crypt.CryptKeys
 import `in`.onpy.lightview.engine.crypt.CryptSource
 import `in`.onpy.lightview.engine.source.DriveSource
@@ -48,6 +50,24 @@ class Folders internal constructor(
                 crypt = null
             }
         }
+
+    /**
+     * Where the user starts picking a folder: the crypt remote's own folder in Drive,
+     * found from the kept config, or [Browse.NotFound] when it is not where the config
+     * says (then [browseLink]). Blocks on the network, as do the other two.
+     */
+    fun browseTop(): Browse = cryptFolders()?.top() ?: Browse.NoConfig
+
+    /** Drive folder [id]'s subfolders, names decrypted. */
+    fun browse(id: String): Browse = cryptFolders()?.open(id) ?: Browse.NoConfig
+
+    /** The folder a pasted Drive [link] points to. */
+    fun browseLink(link: String): Browse =
+        cryptFolders()?.let { folders -> CryptFolders.folderIdOf(link)?.let(folders::open) ?: Browse.NotFound }
+            ?: Browse.NoConfig
+
+    private fun cryptFolders() =
+        cryptKeys()?.let { (config, keys) -> CryptFolders(DriveSource("root", tokens), config, keys) }
 
     /**
      * Adds Drive folder [folderId], named [name], after listing it once, so a wrong
