@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.android
+package `in`.onpy.lightview.engine.library
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
@@ -22,7 +22,7 @@ import java.time.Instant
  *   ([in.onpy.lightview.engine.preview.PreviewProcessor.retryMasters]).
  * @param afterRetry starts work for files synced again; called once that is recorded.
  */
-class Problems internal constructor(
+class Issues(
     private val db: CatalogDatabase,
     private val kept: KeptDatabase,
     private val files: PreviewFiles,
@@ -31,15 +31,15 @@ class Problems internal constructor(
     private val afterRetry: suspend () -> Unit,
 ) {
     /** Every problem, ignored ones included (flagged), newest attempt first. */
-    suspend fun list(): List<Problem> =
+    suspend fun list(): List<Issue> =
         withContext(Dispatchers.IO) {
             db.workQueries
                 .problems()
                 .executeAsList()
                 .map { row ->
-                    val kind = ProblemKind.fromDb(row.problem)
+                    val kind = IssueKind.fromDb(row.problem)
                     val preview = db.previewQueries.stateOf(row.content_key).executeAsOneOrNull()
-                    Problem(
+                    Issue(
                         assetId = row.asset_id,
                         kind = kind,
                         stage = WorkAttempts.Stage.fromDb(row.stage),
@@ -59,10 +59,10 @@ class Problems internal constructor(
                         thumbHash = preview?.thumbhash,
                         attempts = row.attempts,
                         maxAttempts = maxAttempts,
-                        cause = row.error?.let(ProblemCause::fromDb),
+                        cause = row.error?.let(IssueCause::fromDb),
                         detail =
                             when (kind) {
-                                ProblemKind.Undecodable -> {
+                                IssueKind.Undecodable -> {
                                     kept.keptQueries
                                         .masterFor(row.content_key)
                                         .executeAsOneOrNull()
@@ -81,11 +81,6 @@ class Problems internal constructor(
                 }.sortedByDescending { it.lastAttemptAt }
         }
 
-    /**
-     * Folders the latest ended walk of each library folder could not list, by folder
-     * and path. Files in them may have been deleted unnoticed, and new ones not found,
-     * until a walk lists them; indexing again retries them.
-     */
     suspend fun folders(): List<UnlistedFolder> =
         withContext(Dispatchers.IO) {
             db.walkQueries.unlisted().executeAsList().map {
@@ -144,10 +139,6 @@ class Problems internal constructor(
         syncAgain(withContext(Dispatchers.IO) { db.workQueries.problemAssets().executeAsList() })
     }
 
-    /**
-     * Stops counting the given items as needing attention, and stops retrying them.
-     * They stay listed as ignored, and come back if their file changes (new content).
-     */
     suspend fun ignore(assetIds: List<String>) {
         if (assetIds.isEmpty()) return
         withContext(Dispatchers.IO) {
@@ -160,18 +151,15 @@ class Problems internal constructor(
         }
     }
 
-    /** Counts the given items as needing attention again; set-aside ones stay set aside until retried. */
     suspend fun unignore(assetIds: List<String>) {
         if (assetIds.isEmpty()) return
         withContext(Dispatchers.IO) { db.workQueries.unignore(assetIds) }
     }
 }
 
-/** One file in the problem list. */
-data class Problem(
+data class Issue(
     val assetId: String,
-    val kind: ProblemKind,
-    /** The stage that failed: reading details (metadata) or making the preview (master). */
+    val kind: IssueKind,
     val stage: WorkAttempts.Stage,
     val name: String,
     val folder: String,
@@ -182,70 +170,52 @@ data class Problem(
     /** Attempts so far; null for final problems, which are not retried. */
     val attempts: Long?,
     val maxAttempts: Int,
-    /** What the last attempt hit; null for final problems, whose reason is [detail]. */
-    val cause: ProblemCause?,
-    /** The technical message: the source's error, the parser's or the decoder's reason. */
+    val cause: IssueCause?,
     val detail: String?,
     val lastAttemptAt: Instant?,
-    /** When it is tried again; null when it is not retried. */
     val nextAttemptAt: Instant?,
     val ignored: Boolean,
-    /** The user hid this file; the app shows it only behind the device credential. */
+    /** The app shows hidden files only behind the device credential. */
     val hidden: Boolean,
 )
 
-/** A folder inside a library folder that could not be listed; see [Problems.folders]. */
 data class UnlistedFolder(
     val folderId: Long,
-    /** The library folder's name. */
     val folderName: String,
-    /** Below the library folder; empty for the library folder itself. */
     val path: String,
-    /** What listing it hit. */
     val error: SourceError,
-    /** When the walk that failed to list it ended. */
     val at: Instant?,
 )
 
-enum class ProblemKind(val dbValue: String) {
-    /** Failed, and tried again after a backoff. */
+enum class IssueKind(val dbValue: String) {
     Waiting("waiting"),
 
-    /** Failed every attempt; tried again only when the user asks or the file changes. */
     SetAside("setAside"),
 
-    /** Its details (metadata) cannot be parsed; it shows by its file date. */
     Unreadable("unreadable"),
 
-    /** This phone cannot decode it, so it has no preview. */
     Undecodable("undecodable"),
     ;
 
     companion object {
-        fun fromDb(value: String): ProblemKind = entries.first { it.dbValue == value }
+        fun fromDb(value: String): IssueKind = entries.first { it.dbValue == value }
     }
 }
 
-/** What a retrying item's last attempt hit. */
-enum class ProblemCause {
-    /** Gone since it was listed; the next complete listing hides it. */
+enum class IssueCause {
     NotFound,
 
-    /** It changed while it was read. */
     Changed,
 
-    /** Reading it failed while the source otherwise worked (for example, a block that won't decrypt). */
     ReadFailed,
 
-    /** The app was closed or ran out of memory while working on it. */
     Interrupted,
 
-    /** Any other source error. */
     Other,
     ;
 
     companion object {
-        fun fromDb(value: String): ProblemCause =
+        fun fromDb(value: String): IssueCause =
             when (value) {
                 WorkAttempts.INTERRUPTED -> Interrupted
                 SourceError.NotFound.name -> NotFound

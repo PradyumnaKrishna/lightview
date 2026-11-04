@@ -1,4 +1,4 @@
--- Read-only browsing over present files (see Timeline in engine/android).
+-- Read-only browsing over present files (see Library).
 --
 -- Where the user's marks show (user_mark, a copy of user.db):
 -- - hidden items appear only on the Hidden page;
@@ -51,10 +51,23 @@ LEFT JOIN asset_place pl ON pl.asset_id = b.id;
 
 -- Day buckets, newest first, as 'YYYY-MM-DD'. local_date_time is wall-clock millis
 -- read as UTC. Counted over browse_item, so they match what inRange returns.
+--
+-- A day whose signature is unchanged needs no refetch. Each row mixes every field a
+-- tile shows, modulo a prime, and is weighted by a number of its own, so that opposite
+-- changes on two items of a day (one favorited, one unfavorited) do not cancel.
+-- Values stay far inside 64 bits: under 2^16 times 2^20 per row.
 days:
-SELECT date(local_date_time / 1000.0, 'unixepoch') AS day, count(*) AS count
-FROM browse_item
-WHERE (:sourceId IS NULL OR source_id = :sourceId) AND archived = 0 AND hidden = 0
+SELECT date(b.local_date_time / 1000.0, 'unixepoch') AS day, count(*) AS count,
+       sum((a.source_object_id * 40503 % 65521 + 1) * ((b.local_date_time % 1000003)
+         + 3 * coalesce(b.width, 0) + 5 * coalesce(b.height, 0) + 7 * coalesce(b.orientation, 0)
+         + 11 * (coalesce(b.duration_ms, 0) % 1000003) + 13 * (b.motion_video_length IS NOT NULL)
+         + 17 * b.live_video + 19 * b.favorite + 23 * (b.fingerprint IS NOT NULL)
+         + 29 * coalesce(b.thumb_version, 0) + 31 * coalesce(unicode(b.thumb_tier) + 7 * length(b.thumb_tier), 0)
+         + 37 * coalesce(length(b.thumbhash), 0) + 41 * length(b.name) + 43 * unicode(substr(b.name, -5))
+         ) % 1000003) AS signature
+FROM browse_item b
+JOIN asset a ON a.id = b.id
+WHERE (:sourceId IS NULL OR b.source_id = :sourceId) AND b.archived = 0 AND b.hidden = 0
 GROUP BY day
 ORDER BY day DESC;
 
@@ -71,11 +84,6 @@ WHERE hidden = 0
 GROUP BY source_id, parent_path
 ORDER BY source_id, parent_path;
 
-inFolder:
-SELECT * FROM browse_item
-WHERE source_id = ? AND parent_path = ? AND hidden = 0
-ORDER BY local_date_time DESC, id;
-
 details:
 SELECT t.*, so.locator, so.modified_at, ps.error, pl.city, pl.region, pl.country
 FROM timeline_asset t
@@ -85,14 +93,28 @@ LEFT JOIN processing_state ps ON ps.asset_id = t.id
 LEFT JOIN asset_place pl ON pl.asset_id = t.id
 WHERE t.id = ?;
 
-favorites:
-SELECT * FROM browse_item WHERE favorite = 1 AND hidden = 0 ORDER BY local_date_time DESC, id;
+-- One page of a scope, newest first: a folder (:sourceId and :path), a mark
+-- ('favorite', 'archived' or 'hidden'), or an album. Hidden items appear only when
+-- the scope asks for them.
+scoped:
+SELECT * FROM browse_item
+WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 ELSE hidden = 0 END
+  AND (:mark IS NOT 'favorite' OR favorite = 1)
+  AND (:mark IS NOT 'archived' OR archived = 1)
+  AND (:sourceId IS NULL OR source_id = :sourceId)
+  AND (:path IS NULL OR parent_path = :path)
+  AND (:albumId IS NULL OR fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
+ORDER BY local_date_time DESC, id
+LIMIT :limit OFFSET :offset;
 
-archived:
-SELECT * FROM browse_item WHERE archived = 1 AND hidden = 0 ORDER BY local_date_time DESC, id;
-
-hidden:
-SELECT * FROM browse_item WHERE hidden = 1 ORDER BY local_date_time DESC, id;
+scopedCount:
+SELECT count(*) FROM browse_item
+WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 ELSE hidden = 0 END
+  AND (:mark IS NOT 'favorite' OR favorite = 1)
+  AND (:mark IS NOT 'archived' OR archived = 1)
+  AND (:sourceId IS NULL OR source_id = :sourceId)
+  AND (:path IS NULL OR parent_path = :path)
+  AND (:albumId IS NULL OR fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId));
 
 albums:
 SELECT al.id, al.name, al.cover, al.updated_at,
@@ -107,11 +129,6 @@ SELECT b.* FROM browse_item b JOIN user_album_item ai ON ai.fingerprint = b.fing
 WHERE ai.album_id = :albumId AND b.hidden = 0
 ORDER BY (b.fingerprint = (SELECT cover FROM user_album WHERE id = :albumId)) DESC, b.local_date_time DESC
 LIMIT 1;
-
-inAlbum:
-SELECT b.* FROM browse_item b JOIN user_album_item ai ON ai.fingerprint = b.fingerprint
-WHERE ai.album_id = ? AND b.hidden = 0
-ORDER BY b.local_date_time DESC, b.id;
 
 -- The caller checks words after :word on search_text. A place matches on city, region and country
 -- together, since town names repeat.
@@ -134,7 +151,7 @@ WHERE hidden = 0
   AND (:camera IS NULL OR trim(coalesce(make, '') || ' ' || coalesce(model, '')) = :camera)
   AND (:city IS NULL OR (city = :city AND region IS :region AND country IS :country))
 ORDER BY local_date_time DESC, id
-LIMIT :limit;
+LIMIT :limit OFFSET :offset;
 
 places:
 SELECT city, region, country, count(*) AS count

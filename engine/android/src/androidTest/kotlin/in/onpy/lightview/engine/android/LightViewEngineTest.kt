@@ -13,6 +13,7 @@ import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.catalog.openUser
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
+import `in`.onpy.lightview.engine.library.ItemQuery
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +21,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -86,29 +89,13 @@ class LightViewEngineTest {
             source.put("2024/a.jpg")
             val sourceId = (engine.addFolder("test", "root", "Test") as AddFolderResult.Added).sourceId
             engine.indexAll()
-            val item = engine.timeline.inFolder(sourceId, "2024").single()
+            val item = engine.library.items(ItemQuery.Folder(sourceId, "2024")).single()
 
-            engine.problems.syncAgain(listOf(item.id))
+            engine.issues.syncAgain(listOf(item.id))
 
-            assertEquals(
-                1,
-                engine
-                    .status()
-                    .first()
-                    .folders
-                    .single()
-                    .pendingMetadata,
-            )
+            statusWhere { it.folders.single().pendingMetadata == 1L }
             engine.indexAll(walks = Walks.None)
-            assertEquals(
-                0,
-                engine
-                    .status()
-                    .first()
-                    .folders
-                    .single()
-                    .pendingMetadata,
-            )
+            statusWhere { it.folders.single().pendingMetadata == 0L }
         }
 
     // Listing runs on the schedule or when asked, not every time the app opens.
@@ -121,16 +108,15 @@ class LightViewEngineTest {
 
             engine.indexAll(walks = Walks.None)
 
-            assertEquals(
-                0,
-                engine
-                    .status()
-                    .first()
-                    .folders
-                    .single()
-                    .presentFiles,
-            )
+            statusWhere { it.folders.single().presentFiles == 0L }
         }
+
+    /**
+     * The first status that [holds], in real time: status is sampled, so the latest one
+     * may still be from before the step the test just took.
+     */
+    private suspend fun statusWhere(holds: (EngineStatus) -> Boolean) =
+        withContext(Dispatchers.Default) { withTimeout(5_000) { engine.status().first(holds) } }
 
     @Test
     fun aRemovedFolderLeavesTheLibrary() =

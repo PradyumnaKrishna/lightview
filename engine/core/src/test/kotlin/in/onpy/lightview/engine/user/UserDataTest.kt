@@ -40,7 +40,7 @@ class UserDataTest {
 
     private fun favorites(on: TestCatalog = catalog) =
         on.db.browseQueries
-            .favorites()
+            .scoped("favorite", null, null, null, Long.MAX_VALUE, 0)
             .executeAsList()
             .map { it.name }
 
@@ -91,7 +91,7 @@ class UserDataTest {
             assertEquals(
                 listOf("a.jpg"),
                 catalog.db.browseQueries
-                    .inAlbum(album)
+                    .scoped("", null, null, album, Long.MAX_VALUE, 0)
                     .executeAsList()
                     .map { it.name },
             )

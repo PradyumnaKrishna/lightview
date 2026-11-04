@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.android
+package `in`.onpy.lightview.engine.library
 
+import app.cash.sqldelight.coroutines.asFlow
 import `in`.onpy.lightview.engine.catalog.db.Browse_item
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Search_item
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.source.MediaKind
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -23,14 +30,30 @@ import java.time.ZoneOffset
  *
  * @param sourceId restricts results to one library folder; null means all.
  */
-class Timeline internal constructor(private val db: CatalogDatabase, private val files: PreviewFiles) {
+class Library(private val db: CatalogDatabase, private val files: PreviewFiles) {
+    private companion object {
+        /** Items per page: a few screens of tiles. */
+        const val PAGE = 256L
+    }
+
     /** Days that contain media, newest first, with how many items each holds. */
     suspend fun days(sourceId: Long? = null): List<DayBucket> =
         withContext(Dispatchers.IO) {
             db.browseQueries
                 .days(sourceId)
                 .executeAsList()
-                .map { DayBucket(LocalDate.parse(it.day!!), it.count) }
+                .map { DayBucket(LocalDate.parse(it.day!!), it.count, it.signature) }
+        }
+
+    /** Fetch on each emission: no change can fall between the fetch and the subscription. */
+    fun changes(every: Duration = Duration.ofSeconds(1)): Flow<Unit> =
+        flow {
+            merge(db.browseQueries.days(null).asFlow(), db.browseQueries.albums().asFlow())
+                .conflate()
+                .collect {
+                    emit(Unit)
+                    delay(every.toMillis())
+                }
         }
 
     /** Items captured on the days from [from] up to but not including [until], newest first. */
@@ -54,42 +77,51 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
             }
         }
 
-    /** Items directly inside one folder, newest first. */
-    suspend fun inFolder(sourceId: Long, path: String): List<TimelineItem> =
-        withContext(
-            Dispatchers.IO,
-        ) {
-            db.browseQueries
-                .inFolder(sourceId, path)
-                .executeAsList()
-                .map { it.toItem() }
+    /**
+     * One page of [query]'s items, newest first: [limit] items from [offset]. Hidden items
+     * appear only in [ItemQuery.Hidden]; archived ones leave the timeline but stay in
+     * folders, albums and search.
+     */
+    suspend fun items(query: ItemQuery, offset: Long = 0, limit: Long = PAGE): List<TimelineItem> =
+        withContext(Dispatchers.IO) {
+            when (query) {
+                is ItemQuery.Search -> {
+                    search(query.query, offset, limit).map { it.toItem() }
+                }
+
+                is ItemQuery.Scope -> {
+                    val (mark, folder, album) = scope(query)
+                    db.browseQueries
+                        .scoped(mark, folder?.first, folder?.second, album, limit, offset)
+                        .executeAsList()
+                        .map { it.toItem() }
+                }
+            }
         }
 
-    /** Favorites, newest first. */
-    suspend fun favorites(): List<TimelineItem> =
+    /** How many items [query] holds. */
+    suspend fun count(query: ItemQuery): Long =
         withContext(Dispatchers.IO) {
-            db.browseQueries
-                .favorites()
-                .executeAsList()
-                .map { it.toItem() }
+            when (query) {
+                is ItemQuery.Search -> {
+                    search(query.query, 0, Long.MAX_VALUE).size.toLong()
+                }
+
+                is ItemQuery.Scope -> {
+                    val (mark, folder, album) = scope(query)
+                    db.browseQueries.scopedCount(mark, folder?.first, folder?.second, album).executeAsOne()
+                }
+            }
         }
 
-    /** Archived items, newest first. */
-    suspend fun archived(): List<TimelineItem> =
-        withContext(Dispatchers.IO) {
-            db.browseQueries
-                .archived()
-                .executeAsList()
-                .map { it.toItem() }
-        }
-
-    /** Hidden items, newest first; the app shows them only after the device credential. */
-    suspend fun hidden(): List<TimelineItem> =
-        withContext(Dispatchers.IO) {
-            db.browseQueries
-                .hidden()
-                .executeAsList()
-                .map { it.toItem() }
+    /** The scoped query's parameters for [query]: a mark (none is ""), a folder, or an album. */
+    private fun scope(query: ItemQuery.Scope): Triple<String, Pair<Long, String>?, String?> =
+        when (query) {
+            is ItemQuery.Folder -> Triple("", query.sourceId to query.path, null)
+            ItemQuery.Favorites -> Triple("favorite", null, null)
+            ItemQuery.Archived -> Triple("archived", null, null)
+            ItemQuery.Hidden -> Triple("hidden", null, null)
+            is ItemQuery.Album -> Triple("", null, query.id)
         }
 
     /** Albums, most recently changed first, each with its cover item. */
@@ -109,25 +141,19 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
             }
         }
 
-    /** The album's present, non-hidden items, newest first. */
-    suspend fun inAlbum(albumId: String): List<TimelineItem> =
-        withContext(Dispatchers.IO) {
-            db.browseQueries
-                .inAlbum(albumId)
-                .executeAsList()
-                .map { it.toItem() }
-        }
-
     /**
-     * Items matching [query], newest first, at most [limit]. Every word must appear in
-     * the item's name, folder, camera, lens, description, place or album names
-     * (case-insensitive, anywhere in a word); every filter given must hold. Hidden
-     * items never match.
+     * [limit] items from [offset] of those matching [query], newest first. Every word must
+     * appear in the item's name, folder, camera, lens, description, place or album names
+     * (case-insensitive, anywhere in a word); every filter given must hold. Hidden items
+     * never match.
      */
-    suspend fun search(query: SearchQuery, limit: Int = 500): List<TimelineItem> =
-        withContext(Dispatchers.IO) {
-            val words = query.words
-            val first = words.firstOrNull()?.let { "%${escapeLike(it)}%" } ?: "%"
+    private fun search(query: SearchQuery, offset: Long, limit: Long): List<Search_item> {
+        val words = query.words
+        val first = words.firstOrNull()?.let { "%${escapeLike(it)}%" } ?: "%"
+        // SQL matches the first word, so with one word or none it pages too; later words
+        // are checked here, over every match.
+        val paged = words.size <= 1
+        val rows =
             db.browseQueries
                 .search(
                     word = first,
@@ -146,15 +172,17 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
                     city = query.place?.city,
                     region = query.place?.region,
                     country = query.place?.country,
-                    // The first word narrows in SQL; later words are checked here.
-                    limit = if (words.size > 1) Long.MAX_VALUE else limit.toLong(),
+                    limit = if (paged) limit else Long.MAX_VALUE,
+                    offset = if (paged) offset else 0,
                 ).executeAsList()
-                .asSequence()
-                .filter { row -> words.drop(1).all { it in row.search_text } }
-                .take(limit)
-                .map { it.toItem() }
-                .toList()
-        }
+        if (paged) return rows
+        return rows
+            .asSequence()
+            .filter { row -> words.drop(1).all { it in row.search_text } }
+            .drop(offset.toInt())
+            .take(limit.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            .toList()
+    }
 
     /** Places of visible items, most photographed first (at most 200), for the location filter. */
     suspend fun places(): List<PlaceCount> =
@@ -229,14 +257,13 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
             orientation,
             motion_video_length,
             live_video,
-        ) {
-            copy(
-                thumbnailPath = thumb_tier?.let { files.thumbnail(content_key, it, thumb_version!!).path },
-                thumbHash = thumbhash,
-                isFavorite = favorite,
-                markable = fingerprint != null,
-            )
-        }
+            content_key,
+            thumb_tier,
+            thumb_version,
+            thumbhash,
+            favorite,
+            fingerprint,
+        )
 
     private fun Search_item.toItem() =
         item(
@@ -250,16 +277,15 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
             orientation,
             motion_video_length,
             live_video,
-        ) {
-            copy(
-                thumbnailPath = thumb_tier?.let { files.thumbnail(content_key, it, thumb_version!!).path },
-                thumbHash = thumbhash,
-                isFavorite = favorite,
-                markable = fingerprint != null,
-            )
-        }
+            content_key,
+            thumb_tier,
+            thumb_version,
+            thumbhash,
+            favorite,
+            fingerprint,
+        )
 
-    /** The fields every browsing row shares; [rest] fills in what its row type adds. */
+    /** One browsing row as an item; both row types carry these columns. */
     private fun item(
         id: String,
         kind: String,
@@ -271,7 +297,12 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
         orientation: Long?,
         motionVideoLength: Long?,
         liveVideo: Boolean,
-        rest: TimelineItem.() -> TimelineItem,
+        contentKey: String,
+        thumbTier: String?,
+        thumbVersion: Long?,
+        thumbHash: ByteArray?,
+        favorite: Boolean,
+        fingerprint: String?,
     ) = TimelineItem(
         id = id,
         isVideo = MediaKind.fromDb(kind) == MediaKind.Video,
@@ -283,22 +314,23 @@ class Timeline internal constructor(private val db: CatalogDatabase, private val
         orientation = orientation,
         isMotionPhoto = motionVideoLength != null,
         isLivePhoto = liveVideo,
-        thumbnailPath = null,
-        thumbHash = null,
-        isFavorite = false,
-        markable = false,
-    ).rest()
+        thumbnailPath = thumbTier?.let { files.thumbnail(contentKey, it, thumbVersion!!).path },
+        thumbHash = thumbHash,
+        isFavorite = favorite,
+        markable = fingerprint != null,
+    )
 
     /** Makes [word] match itself literally in a LIKE pattern escaped with `\`. */
     private fun escapeLike(word: String) = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     private fun wallClock(millis: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneOffset.UTC)
 
-    /** The wall-clock start of this day, as stored: epoch millis read as UTC. */
+    /** Stored times are wall-clock millis read as UTC. */
     private fun LocalDate.startMillis() = atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
 }
 
-data class DayBucket(val day: LocalDate, val count: Long)
+/** [signature] moves when anything the day's tiles show changes; a collision is about one in a million. */
+data class DayBucket(val day: LocalDate, val count: Long, val signature: Long)
 
 data class FolderEntry(val sourceId: Long, val path: String, val count: Long)
 
@@ -314,14 +346,12 @@ data class TimelineItem(
     /** EXIF orientation 1–8; 5–8 mean width and height display swapped. */
     val orientation: Long?,
     val isMotionPhoto: Boolean,
-    /** A Live Photo's still whose video is in the library, so the pair can play. */
     val isLivePhoto: Boolean,
     /** The grid thumbnail file, once one exists. */
     val thumbnailPath: String?,
     /** ~25-byte placeholder to paint before [thumbnailPath] loads. */
     val thumbHash: ByteArray?,
     val isFavorite: Boolean,
-    /** The item can be marked or added to albums: its metadata, and so its fingerprint, is read. */
     val markable: Boolean,
 )
 
@@ -330,33 +360,19 @@ data class AlbumSummary(val id: String, val name: String, val count: Long, val c
 /** A town and how many visible items were taken there. */
 data class PlaceCount(val city: String, val region: String?, val country: String?, val count: Long)
 
-/**
- * What kind of item a search asks for. Types overlap (a motion photo is also a photo),
- * and each is decided from the catalog alone, with no download:
- * - [Photo], [Video]: the file's kind;
- * - [MotionPhoto]: a video embedded in the photo file;
- * - [LivePhoto]: an iPhone still whose video is in the library;
- * - [Raw]: a camera raw format ([MediaKind.rawExtensions]);
- * - [Screenshot]: "screenshot" in the name, or a PNG with no camera;
- * - [Panorama]: a still at least 2.5 times as long as it is wide.
- */
+/** Types overlap (a motion photo is also a photo), and each is decided from the catalog alone, with no download. */
 enum class MediaType { Photo, Video, MotionPhoto, LivePhoto, Raw, Screenshot, Panorama }
 
-/** A place to search in, as [Timeline.places] lists it. */
 data class PlaceFilter(val city: String, val region: String?, val country: String?)
 
-/**
- * A search: free text plus optional filters, all of which must hold. Built from what
- * the app sends; [text] is split into lower-case words.
- */
 data class SearchQuery(
     val text: String,
     val from: LocalDate? = null,
     /** Inclusive. */
     val to: LocalDate? = null,
-    /** An item of any of these types matches; empty for every item. */
+    /** Empty matches every item. */
     val types: Set<MediaType> = emptySet(),
-    /** As [Timeline.cameras] lists it. */
+    /** As [Library.cameras] lists it. */
     val camera: String? = null,
     val place: PlaceFilter? = null,
 ) {
@@ -392,3 +408,22 @@ data class ItemDetails(
     /** Where it was taken, named offline from its position: "Panaji, Goa, India". */
     val place: String?,
 )
+
+/** What a page of items comes from. The timeline pages by day instead: [Library.days]. */
+sealed interface ItemQuery {
+    /** A query answered by one SQL scope rather than a search. */
+    sealed interface Scope : ItemQuery
+
+    data class Folder(val sourceId: Long, val path: String) : Scope
+
+    data object Favorites : Scope
+
+    data object Archived : Scope
+
+    /** The app shows these only after the device credential. */
+    data object Hidden : Scope
+
+    data class Album(val id: String) : Scope
+
+    data class Search(val query: SearchQuery) : ItemQuery
+}

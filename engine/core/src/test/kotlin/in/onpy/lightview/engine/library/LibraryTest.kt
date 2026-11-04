@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.library
+
+import `in`.onpy.lightview.engine.PipelineHarness
+import `in`.onpy.lightview.engine.metadata.testJpeg
+import `in`.onpy.lightview.engine.user.Fingerprint
+import `in`.onpy.lightview.engine.user.Mark
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.time.Duration
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+
+class LibraryTest {
+    private val pipeline = PipelineHarness()
+    private val library = Library(pipeline.catalog.db, pipeline.files)
+    private val july14 = LocalDate.parse("2025-07-14")
+    private val july15 = LocalDate.parse("2025-07-15")
+
+    private suspend fun signatures() = library.days().associate { it.day to it.signature }
+
+    @Test
+    fun `a day's signature moves when its tiles change, and the change feed reports it`() =
+        runBlocking {
+            pipeline.source.put("a.jpg", testJpeg("2025:07:14 10:00:00"))
+            pipeline.source.put("b.jpg", testJpeg("2025:07:15 10:00:00"))
+            pipeline.list()
+            pipeline.readDetails()
+            val changes = library.changes(Duration.ofMillis(10)).flowOn(Dispatchers.Default).produceIn(this)
+            withTimeout(5_000) { changes.receive() } // the first emission: fetch now
+
+            val unthumbed = signatures()
+            pipeline.deriveThumbnails()
+            val thumbed = signatures()
+            assertNotEquals(unthumbed[july14], thumbed[july14])
+
+            val id = pipeline.catalog.assetAt("a.jpg")!!.id
+            val fingerprint =
+                pipeline.catalog.db.assetMetadataQueries
+                    .fingerprintsOf(listOf(id))
+                    .executeAsOne()
+                    .fingerprint!!
+            pipeline.catalog.userData(pipeline.user).mark(setOf(Fingerprint(fingerprint)), Mark.Favorite, on = true)
+            val marked = signatures()
+            assertNotEquals(thumbed[july14], marked[july14])
+            assertEquals(thumbed[july15], marked[july15])
+
+            withTimeout(5_000) { changes.receive() }
+            changes.cancel()
+        }
+}

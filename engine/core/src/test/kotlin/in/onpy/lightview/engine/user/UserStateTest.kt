@@ -65,14 +65,14 @@ class UserStateTest {
             assertEquals(
                 listOf("a.jpg"),
                 fresh.catalog.db.browseQueries
-                    .hidden()
+                    .scoped("hidden", null, null, null, Long.MAX_VALUE, 0)
                     .executeAsList()
                     .map { it.name },
             )
             assertEquals(
                 listOf("b.jpg"),
                 fresh.catalog.db.browseQueries
-                    .inAlbum(album)
+                    .scoped("", null, null, album, Long.MAX_VALUE, 0)
                     .executeAsList()
                     .map { it.name },
             )

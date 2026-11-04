@@ -3,7 +3,7 @@
 -- state together, so a walk stopped or killed part-way resumes at the next pending
 -- folder. Only a walk that listed every folder may mark files missing (Scanner).
 -- Once a walk ends, only its failed folders stay, as the folders that could not be
--- listed (Problems), until the source's next walk ends.
+-- listed (Issues), until the source's next walk ends.
 CREATE TABLE walk_dir (
     scan_run_id INTEGER NOT NULL REFERENCES scan_run(id) ON DELETE CASCADE,
     dir_id TEXT NOT NULL,                    -- the source's handle: a path, or a document ID over SAF

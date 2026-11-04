@@ -38,6 +38,8 @@ import `in`.onpy.lightview.engine.io.StorageFull
 import `in`.onpy.lightview.engine.io.readBytesUpTo
 import `in`.onpy.lightview.engine.kept.KeptContent
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
+import `in`.onpy.lightview.engine.library.Issues
+import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.metadata.GeoPoint
 import `in`.onpy.lightview.engine.metadata.MediaRules
 import `in`.onpy.lightview.engine.metadata.MetadataProcessor
@@ -75,9 +77,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
@@ -95,7 +97,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
- * The library engine as seen by the app: folders, indexing, status and [timeline].
+ * The library engine as seen by the app: folders, indexing, status and [library].
  *
  * One instance per process, created with [create] and owned by the app's
  * `Application` ([EngineHost]); the catalog has a single writer, and index passes are
@@ -281,11 +283,10 @@ class LightViewEngine internal constructor(
         settings.previewScope.since(LocalDateTime.now(clock.withZone(ZoneId.systemDefault())))
 
     /** Read-only views of the catalog for browsing. */
-    val timeline = Timeline(database, files)
+    val library = Library(database, files)
 
-    /** Files the pipeline is retrying, set aside or cannot use; retrying starts work for them. */
-    val problems =
-        Problems(database, kept, files, attempts.maxAttempts, previews::retryMasters) {
+    val issues =
+        Issues(database, kept, files, attempts.maxAttempts, previews::retryMasters) {
             val settings = settingsStore.current()
             // Details and previews only: syncing files again lists no folder.
             if (!settings.downloadsPaused) withContext(Dispatchers.IO) { queueWorkAgain(settings) }
@@ -744,17 +745,20 @@ class LightViewEngine internal constructor(
 
     /**
      * Live status, shared by every collector: emits on catalog changes (including each
-     * committed batch), settings and work state; bursts are conflated, and repeats of
-     * the same status are not emitted.
+     * committed batch), settings and work state, at most once a second, always ending on
+     * the latest; repeats of the same status are not emitted.
      */
     fun status(): Flow<EngineStatus> = sharedStatus
 
     private val sharedStatus =
-        statusFeed
-            .flow()
-            .conflate()
-            .distinctUntilChanged()
-            .shareIn(onDemand, SharingStarted.WhileSubscribed(5_000), replay = 1)
+        flow {
+            // Waiting here instead of conflating holds the status queries back too: each
+            // catalog flow coalesces its notifications until the next status is wanted.
+            statusFeed.flow().distinctUntilChanged().collect {
+                emit(it)
+                delay(1_000)
+            }
+        }.shareIn(onDemand, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     /**
      * One index pass, called by the index worker: walks every library folder that

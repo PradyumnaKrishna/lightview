@@ -43,6 +43,7 @@ class SearchTest {
                 region = null,
                 country = null,
                 limit = 100,
+                offset = 0,
             ).executeAsList()
             .map { it.name }
 

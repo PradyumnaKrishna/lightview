@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android
 
+import `in`.onpy.lightview.engine.library.Issues
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.SourceError
 import java.time.Instant
@@ -16,9 +17,8 @@ data class EngineStatus(
     val downloadingPreviews: Boolean,
     /** Changes whenever the user's marks or albums change, so pages showing them reload. */
     val choicesGeneration: Long,
-    /** Files that need the user's attention, ignored ones left out (see [Problems]). */
+    /** Files that need the user's attention, ignored ones left out (see [Issues]). */
     val problemFiles: Long,
-    /** Folders the latest walk could not list (see [Problems.folders]). */
     val unlistedFolders: Long,
     val storagePaused: Boolean,
 )
