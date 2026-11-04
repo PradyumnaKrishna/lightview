@@ -101,10 +101,10 @@ class IndexWorkTest {
             FakeDocumentsProvider.put("2025/a.jpg")
             engine.addFolder(FakeDocumentsProvider.treeUri)
 
-            engine.setDownloadsPaused(true)
+            engine.updateSettings { it.copy(downloadsPaused = true) }
             runPass()
             val whilePaused = FakeDocumentsProvider.openedModes.size
-            engine.setDownloadsPaused(false)
+            engine.updateSettings { it.copy(downloadsPaused = false) }
             runPass()
 
             assertEquals(0, whilePaused)

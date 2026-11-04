@@ -20,7 +20,7 @@ import java.time.Duration
 class ResumeWorker(context: Context, params: WorkerParameters, private val engine: () -> LightViewEngine) :
     CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        withContext(Dispatchers.IO) { engine() }.setDownloadsPaused(false)
+        withContext(Dispatchers.IO) { engine() }.updateSettings { it.copy(downloadsPaused = false, pausedUntil = null) }
         return Result.success()
     }
 }

@@ -79,7 +79,7 @@ object TransferJobs {
                 .setUserInitiated(true)
                 .setRequiredNetwork(network)
                 .setEstimatedNetworkBytes(estimatedBytes.coerceAtLeast(1), 0)
-                .setExtras(PersistableBundle().apply { putLong(REQUESTED_AT, System.currentTimeMillis()) })
+                .setExtras(PersistableBundle().apply { putLong(WALK_SINCE, System.currentTimeMillis()) })
                 .build()
         return context.getSystemService(JobScheduler::class.java).schedule(job) == JobScheduler.RESULT_SUCCESS
     }
@@ -88,7 +88,7 @@ object TransferJobs {
     private const val JOB_ID_BASE = 0x4c560000
 
     /** Extra: when the user asked (epoch millis), kept when the system restarts the job. */
-    internal const val REQUESTED_AT = "requestedAt"
+    internal const val WALK_SINCE = "walkSince"
 }
 
 /** Schedules a [TransferJobs] job; false when it cannot be one, so the caller falls back. */
@@ -132,14 +132,14 @@ class TransferJobService : JobService() {
                     val run = engine.reliability.begin(work, "job", foreground = true)
                     runs[params.jobId] = run
                     // A restarted job keeps its first request's time, so what it walked stays walked.
-                    val requestedAt =
+                    val walkSince =
                         Instant.ofEpochMilli(
-                            params.extras.getLong(TransferJobs.REQUESTED_AT, System.currentTimeMillis()),
+                            params.extras.getLong(TransferJobs.WALK_SINCE, System.currentTimeMillis()),
                         )
                     reschedule =
                         when (kind) {
-                            TransferJobs.Kind.Index -> engine.indexUntilDone(notification, Walks.All, requestedAt)
-                            TransferJobs.Kind.Details -> engine.indexUntilDone(notification, Walks.None, requestedAt)
+                            TransferJobs.Kind.Index -> engine.indexUntilDone(notification, Walks.Since(walkSince))
+                            TransferJobs.Kind.Details -> engine.indexUntilDone(notification, Walks.None)
                             TransferJobs.Kind.Previews -> engine.fetchMastersUntilDone(notification)
                         }
                     runs

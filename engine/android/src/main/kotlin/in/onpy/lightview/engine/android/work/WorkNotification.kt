@@ -9,8 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
-import androidx.work.WorkManager
-import `in`.onpy.lightview.engine.android.SettingsStore
+import `in`.onpy.lightview.engine.android.engine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -170,18 +169,17 @@ object NotificationTap {
 }
 
 /**
- * The notifications' Pause action: records the pause and stops preview passes. It
- * writes the setting and cancels the work directly, without opening the engine's
- * databases, so it finishes well inside a broadcast's time limit. A running index
- * pass sees the setting through the engine and stops before its next file.
+ * The notifications' Pause action: pauses downloads through the engine, so the pause
+ * has its effects (running work stops before its next file, previews are cancelled, a
+ * timed pause's resume is dropped). A notification shows while the engine works, so it
+ * is already open.
  */
 class PauseDownloadsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                SettingsStore(context.applicationContext).update { it.copy(downloadsPaused = true, pausedUntil = null) }
-                PreviewWork.cancel(WorkManager.getInstance(context))
+                context.applicationContext.engine.updateSettings { it.copy(downloadsPaused = true, pausedUntil = null) }
             } finally {
                 pending.finish()
             }

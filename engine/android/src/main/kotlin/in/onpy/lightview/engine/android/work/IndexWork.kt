@@ -48,13 +48,9 @@ class IndexWorker(context: Context, params: WorkerParameters, private val engine
         ) { engine, deadline, notification ->
             coroutineScope {
                 val progress = launch { engine.status().collect { notification.show(indexProgress(it)) } }
-                val requestedAt = inputData.getLong(IndexWork.REQUESTED_AT, 0L)
-                engine
-                    .indexAll(
-                        deadline,
-                        if (inputData.getBoolean(IndexWork.FRESH, false)) Walks.All else Walks.Due,
-                        if (requestedAt > 0) Instant.ofEpochMilli(requestedAt) else Instant.now(),
-                    ).also { progress.cancel() }
+                val walkSince = inputData.getLong(IndexWork.WALK_SINCE, -1)
+                val walks = if (walkSince < 0) Walks.Due else Walks.Since(Instant.ofEpochMilli(walkSince))
+                engine.indexAll(deadline, walks).also { progress.cancel() }
             }
         }
 }
@@ -66,17 +62,17 @@ internal object IndexWork {
     const val NOW = "lightview.index.now"
     const val CONTINUE = "lightview.index.continue"
 
-    /** Input of passes the user asked for, which walk every folder even if it was walked recently. */
-    const val FRESH = "fresh"
-
-    /** Input: when the user asked (epoch millis); folders walked completely since are done. */
-    const val REQUESTED_AT = "requestedAt"
+    /**
+     * Input of passes that walk every folder: when the user asked (epoch millis);
+     * folders walked completely since are done. Passes without it walk only folders due.
+     */
+    const val WALK_SINCE = "walkSince"
 
     /**
      * Tag of those passes, as WorkManager does not show a waiting pass's input: it keeps
-     * them fresh when re-queued, and lets a fresh request replace a details-only one.
+     * them walking when re-queued, and lets one replace a details-only pass.
      */
-    private const val FRESH_TAG = "lightview.index.fresh"
+    private const val WALK_TAG = "lightview.index.walk"
 
     /**
      * Wait before retrying a pass a source failure cut short, doubling each time: long
@@ -130,7 +126,7 @@ internal object IndexWork {
         val waiting = waitingNow(workManager)
         val policy =
             if (fresh && waiting != null &&
-                FRESH_TAG !in waiting.tags
+                WALK_TAG !in waiting.tags
             ) {
                 ExistingWorkPolicy.REPLACE
             } else {
@@ -147,10 +143,10 @@ internal object IndexWork {
     private fun nowRequest(settings: EngineSettings, fresh: Boolean) =
         OneTimeWorkRequestBuilder<IndexWorker>()
             .addTag(trigger("now"))
-            .apply { if (fresh) addTag(FRESH_TAG) }
+            .apply { if (fresh) addTag(WALK_TAG) }
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType(settings)).build())
-            .setInputData(workDataOf(FRESH to fresh, REQUESTED_AT to System.currentTimeMillis()))
+            .apply { if (fresh) setInputData(workDataOf(WALK_SINCE to System.currentTimeMillis())) }
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
             .build()
 
@@ -168,7 +164,7 @@ internal object IndexWork {
      */
     fun updateWaiting(workManager: WorkManager, settings: EngineSettings) {
         waitingNow(workManager)?.let {
-            workManager.enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, nowRequest(settings, FRESH_TAG in it.tags))
+            workManager.enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, nowRequest(settings, WALK_TAG in it.tags))
         }
         if (isWaiting(workManager, CONTINUE)) {
             workManager.enqueueUniqueWork(CONTINUE, ExistingWorkPolicy.REPLACE, continueRequest(settings))

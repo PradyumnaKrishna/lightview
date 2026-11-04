@@ -82,7 +82,7 @@ class PreviewWorkTest {
             engine.indexAll()
             val chargingOnly = previewPass()
 
-            engine.setMastersWhileChargingOnly(false)
+            engine.updateSettings { it.copy(mastersWhileChargingOnly = false) }
             val anyTime = previewPass()
 
             assertTrue(chargingOnly.constraints.requiresCharging())
@@ -97,9 +97,9 @@ class PreviewWorkTest {
             engine.addFolder(FakeDocumentsProvider.treeUri)
             engine.indexAll()
 
-            engine.setDownloadsPaused(true)
+            engine.updateSettings { it.copy(downloadsPaused = true) }
             val whilePaused = previewPasses().filterNot { it.state.isFinished }
-            engine.setDownloadsPaused(false)
+            engine.updateSettings { it.copy(downloadsPaused = false) }
             val resumed = previewPass()
 
             assertEquals(emptyList(), whilePaused)
@@ -115,7 +115,7 @@ class PreviewWorkTest {
             engine.indexAll()
             val opensBefore = FakeDocumentsProvider.openedModes.size
 
-            engine.setPreviewScope(PreviewScope.Opened)
+            engine.updateSettings { it.copy(previewScope = PreviewScope.Opened) }
             val pass = engine.fetchMasters(Instant.now().plusSeconds(60))
 
             assertEquals(0, pass.reports.sumOf { it.kept })

@@ -66,6 +66,7 @@ data class EngineSettings(
         require(dailyBudgetBytes > 0) { "Daily budget must be positive" }
         require(pausedUntil == null || downloadsPaused) { "Only a pause can end" }
         require(timelineColumns == null || timelineColumns > 0) { "Columns must be positive" }
+        require(originalCacheBytes >= 0) { "The original cache cannot be negative" }
     }
 
     /** Background work waits for an unmetered network. */
@@ -116,11 +117,9 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             updated = transform(fromPreferences(prefs))
             prefs[DAILY_BUDGET] = updated.dailyBudgetBytes
             prefs[MOBILE_DATA] = updated.mobileData.name
-            prefs.remove(WIFI_ONLY)
             prefs[MASTERS_WHILE_CHARGING_ONLY] = updated.mastersWhileChargingOnly
             prefs[PREVIEW_SCOPE] = updated.previewScope.name
             prefs[DOWNLOADS_PAUSED] = updated.downloadsPaused
-            prefs.remove(PREVIEWS_PAUSED)
             updated.pausedUntil?.let { prefs[PAUSED_UNTIL] = it.toEpochMilli() } ?: prefs.remove(PAUSED_UNTIL)
             prefs[WORK_IN_FOREGROUND] = updated.workInForeground
             prefs[ORIGINAL_CACHE] = updated.originalCacheBytes
@@ -134,23 +133,21 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
 
     private fun fromPreferences(prefs: Preferences): EngineSettings {
         val defaults = EngineSettings()
-        val paused = prefs[DOWNLOADS_PAUSED] ?: prefs[PREVIEWS_PAUSED] ?: defaults.downloadsPaused
+        val paused = prefs[DOWNLOADS_PAUSED] ?: defaults.downloadsPaused
         return EngineSettings(
-            dailyBudgetBytes = prefs[DAILY_BUDGET] ?: defaults.dailyBudgetBytes,
+            // Reading never throws: a stored value the model would refuse falls back to its default.
+            dailyBudgetBytes = prefs[DAILY_BUDGET]?.takeIf { it > 0 } ?: defaults.dailyBudgetBytes,
             mobileData =
                 prefs[MOBILE_DATA]?.let { name -> MobileData.entries.firstOrNull { it.name == name } }
-                    // Before 0.1.2 a Wi-Fi-only switch: off meant everything could use mobile data.
-                    ?: prefs[WIFI_ONLY]?.let { if (it) MobileData.OpenedOnly else MobileData.Everything }
                     ?: defaults.mobileData,
             mastersWhileChargingOnly = prefs[MASTERS_WHILE_CHARGING_ONLY] ?: defaults.mastersWhileChargingOnly,
             previewScope =
                 prefs[PREVIEW_SCOPE]?.let { name -> PreviewScope.entries.firstOrNull { it.name == name } }
                     ?: defaults.previewScope,
-            // Before 0.1.1 the pause covered previews only, under PREVIEWS_PAUSED.
             downloadsPaused = paused,
             pausedUntil = prefs[PAUSED_UNTIL]?.takeIf { paused }?.let(Instant::ofEpochMilli),
             workInForeground = prefs[WORK_IN_FOREGROUND] ?: defaults.workInForeground,
-            originalCacheBytes = prefs[ORIGINAL_CACHE] ?: defaults.originalCacheBytes,
+            originalCacheBytes = prefs[ORIGINAL_CACHE]?.takeIf { it >= 0 } ?: defaults.originalCacheBytes,
             appLock = prefs[APP_LOCK] ?: defaults.appLock,
             groupByDate = prefs[GROUP_BY_DATE] ?: defaults.groupByDate,
             timelineColumns = prefs[TIMELINE_COLUMNS]?.takeIf { it > 0 },
@@ -165,7 +162,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
 
     private companion object {
         val DAILY_BUDGET = longPreferencesKey("daily_budget_bytes")
-        val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         val MOBILE_DATA = stringPreferencesKey("mobile_data")
         val PREVIEW_SCOPE = stringPreferencesKey("preview_scope")
         val PAUSED_UNTIL = longPreferencesKey("paused_until")
@@ -173,7 +169,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         val ORIGINAL_CACHE = longPreferencesKey("original_cache_bytes")
         val MASTERS_WHILE_CHARGING_ONLY = booleanPreferencesKey("masters_while_charging_only")
         val DOWNLOADS_PAUSED = booleanPreferencesKey("downloads_paused")
-        val PREVIEWS_PAUSED = booleanPreferencesKey("previews_paused")
         val APP_LOCK = booleanPreferencesKey("app_lock")
         val GROUP_BY_DATE = booleanPreferencesKey("group_by_date")
         val TIMELINE_COLUMNS = intPreferencesKey("timeline_columns")
