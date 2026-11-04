@@ -8,12 +8,13 @@ import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.PipelineHarness.Tuning
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.catalog.openKept
-import `in`.onpy.lightview.engine.kept.CachingSourceFile
+import `in`.onpy.lightview.engine.io.BlockFile
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
+import `in`.onpy.lightview.engine.work.Derivations
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -71,7 +72,7 @@ class MetadataProcessorTest {
             listAndRead(budget = budget)
 
             assertEquals(LocalDateTime.parse("2025-07-14T18:32:10"), localDateTime("a.jpg"))
-            assertEquals(CachingSourceFile.BLOCK_SIZE.toLong(), budget.usedToday())
+            assertEquals(BlockFile.BLOCK.toLong(), budget.usedToday())
         }
 
     @Test
@@ -81,7 +82,30 @@ class MetadataProcessorTest {
             listAndRead()
             val opens = source.opens
 
-            val report = listAndRead(tuning = Tuning(rulesVersion = MediaRules.RULES_VERSION + 1))
+            val report = listAndRead(tuning = Tuning(derivations = Derivations(rules = MediaRules.RULES_VERSION + 1)))
+
+            assertEquals(1, report.done)
+            assertEquals(opens, source.opens)
+        }
+
+    @Test
+    fun `an extractor change re-reads from kept blocks without downloading`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            listAndRead()
+            val opens = source.opens
+
+            val report =
+                listAndRead(
+                    tuning =
+                        Tuning(
+                            derivations =
+                                Derivations(
+                                    extractor =
+                                        TagReader.EXTRACTOR_VERSION + 1,
+                                ),
+                        ),
+                )
 
             assertEquals(1, report.done)
             assertEquals(opens, source.opens)
@@ -126,7 +150,7 @@ class MetadataProcessorTest {
                     modifiedAt = Instant.parse("2025-07-1${i}T10:00:00Z"),
                 )
             }
-            val oneBlock = CachingSourceFile.BLOCK_SIZE.toLong()
+            val oneBlock = BlockFile.BLOCK.toLong()
 
             // Reads side by side each reserve their block first, so only one fits on day 1.
             val day1 = listAndRead(budget = budgetOn("2025-08-01", limit = oneBlock))
@@ -240,6 +264,35 @@ class MetadataProcessorTest {
             assertEquals(Triple(1, 5, StopReason.Done), Triple(report.done, report.failed, report.stop))
         }
 
+    /** [source], refusing the first [refusals] opens as Drive does once its pacer gives up. */
+    private fun rateLimited(refusals: Int) =
+        object : MediaSource by source {
+            var left = refusals
+
+            override fun open(locator: String, pattern: ReadPattern): SourceFile {
+                synchronized(this) { if (left-- > 0) throw SourceException(SourceError.RateLimited, "Slow down") }
+                return source.open(locator, pattern)
+            }
+        }
+
+    @Test
+    fun `a rate limit that outlasts the source's own waits stops the pass, costing no file anything`() =
+        runTest {
+            (1..3).forEach { source.put("p$it.jpg", testJpeg("2025:07:1$it 10:00:00")) }
+            pipeline.list()
+
+            val report = pipeline.readDetails(rateLimited(refusals = Int.MAX_VALUE))
+
+            assertEquals(StopReason.SourceUnavailable(SourceError.RateLimited), report.stop)
+            assertEquals(
+                0,
+                catalog.db.workQueries
+                    .problems()
+                    .executeAsList()
+                    .size,
+            )
+        }
+
     @Test
     fun `a file that kills the process is set aside after its attempts`() =
         runTest {
@@ -283,37 +336,6 @@ class MetadataProcessorTest {
 
             assertEquals(StopReason.SourceUnavailable(SourceError.Offline), failed.stop)
             assertEquals(1, retried.done)
-        }
-
-    @Test
-    fun `a read that stalls is ended and counted against its file`() =
-        runTest {
-            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
-            pipeline.list()
-            // Receives nothing until closed, as a stalled network read; left alone, it
-            // completes after a while.
-            val stalling =
-                object : MediaSource by source {
-                    override fun open(locator: String, pattern: ReadPattern): SourceFile {
-                        val file = source.open(locator, pattern)
-                        val closed = CountDownLatch(1)
-                        return object : SourceFile by file {
-                            override fun read(position: Long, dst: ByteBuffer): Int {
-                                if (closed.await(3, TimeUnit.SECONDS)) {
-                                    throw SourceException(SourceError.ReadFailed, "Closed while reading")
-                                }
-                                return file.read(position, dst)
-                            }
-
-                            override fun close() = closed.countDown()
-                        }
-                    }
-                }
-
-            val report =
-                pipeline.readDetails(stalling, tuning = Tuning(stallLimit = Duration.ofMillis(200)))
-
-            assertEquals(1 to StopReason.Done, report.failed to report.stop)
         }
 
     @Test

@@ -25,6 +25,8 @@ class FakeDrive(private val folder: File, val token: String = "token", private v
 
     var ignoreRanges = false
 
+    var mediaDelayMillis = 0L
+
     var requests = 0
         private set
 
@@ -41,6 +43,19 @@ class FakeDrive(private val folder: File, val token: String = "token", private v
     }
 
     private fun idOf(file: File) = ids.entries.first { it.value == file }.key
+
+    /** Keeps the ID, as Drive does. */
+    fun move(from: String, to: String) {
+        val id = idOf(folder.resolve(from))
+        val target = folder.resolve(to).apply { parentFile.mkdirs() }
+        check(folder.resolve(from).renameTo(target))
+        target.parentFile.let { dir ->
+            generateSequence(dir) { it.parentFile }.takeWhile { it != folder }.forEach { d ->
+                if (ids.values.none { it == d }) ids["id${ids.size}"] = d
+            }
+        }
+        ids[id] = target
+    }
 
     private fun serve(exchange: HttpExchange) {
         requests++
@@ -60,7 +75,17 @@ class FakeDrive(private val folder: File, val token: String = "token", private v
         if (id.isEmpty()) return list(exchange, params)
         val file = ids[id] ?: return reply(exchange, 404, "{}")
         if (params["alt"] == "media") return media(exchange, file)
-        reply(exchange, 200, JSONObject().put("size", file.length().toString()).put("trashed", false).toString())
+        val parents = if (file == folder) JSONArray() else JSONArray(listOf(idOf(file.parentFile)))
+        reply(
+            exchange,
+            200,
+            JSONObject()
+                .put("id", id)
+                .put("size", file.length().toString())
+                .put("trashed", false)
+                .put("parents", parents)
+                .toString(),
+        )
     }
 
     private fun list(exchange: HttpExchange, params: Map<String, String>) {
@@ -83,6 +108,7 @@ class FakeDrive(private val folder: File, val token: String = "token", private v
             .apply { if (file.isFile) put("size", file.length().toString()) }
 
     private fun media(exchange: HttpExchange, file: File) {
+        Thread.sleep(mediaDelayMillis)
         val bytes = file.readBytes()
         val range =
             exchange.requestHeaders

@@ -22,114 +22,108 @@ import java.time.ZoneId
  * days instead of downloading the library in one burst. Days follow the device's
  * local calendar.
  *
- * The budget is a reservation ledger, so background reads never overshoot the limit,
- * however many run at once or however long they read:
- * - before a background read, [reserve] holds its expected bytes, or refuses when
- *   they do not fit beside today's usage and the other reservations;
+ * Background reads never overshoot the limit, however many run at once or however long
+ * they read:
+ * - before a background read, [reserve] holds its expected bytes, or refuses when they
+ *   do not fit beside today's usage and the other reservations;
  * - the read goes through [Reservation.meter], which grows the reservation when the
  *   read needs more, and refuses the read when today has no room left;
- * - [Reservation.settle] then counts the bytes actually read as used and frees the
- *   rest, whether the read finished, failed or was cancelled;
- * - [closeInterrupted], when the engine opens, counts reservations a dead process
- *   left as used in full: bandwidth wasted by a kill is counted, not hidden.
+ * - [Reservation.settle] then counts the bytes received as used and frees the rest,
+ *   whether the read finished, failed or was cancelled.
+ *
+ * Reservations live in memory: one budget per process, so every pass shares them.
+ * Usage is saved to the catalog once [flushBytes] are unsaved, and whenever no read
+ * holds a reservation, so only a process killed mid-read leaves up to that much
+ * uncounted.
  *
  * The user's own reads (opening a photo, View original, Save, Share) are counted
  * through [record] ([MeteredMediaSource]) but never limited.
+ *
+ * @param limit today's limit, read at each reservation, so a settings change applies at once.
  */
 class DownloadBudget(
     private val db: CatalogDatabase,
-    val dailyLimitBytes: Long,
+    private val limit: () -> Long,
     private val clock: Clock = Clock.systemDefaultZone(),
-    private val zone: ZoneId = clock.zone,
+    private val zone: () -> ZoneId = { clock.zone },
+    private val flushBytes: Long = 8L shl 20,
 ) {
-    /** Bytes counted today: settled background reads, reservations of dead runs, and the user's reads. */
+    constructor(
+        db: CatalogDatabase,
+        dailyLimitBytes: Long,
+        clock: Clock = Clock.systemDefaultZone(),
+        zone: ZoneId = clock.zone,
+    ) :
+        this(db, { dailyLimitBytes }, clock, { zone })
+
+    private val reserved = mutableMapOf<String, Long>()
+    private val unsaved = mutableMapOf<String, Long>()
+
+    @Synchronized
     fun usedToday(): Long = usedOn(today())
 
-    /** Bytes held today by reads in progress. */
-    fun reservedToday(): Long = db.downloadUsageQueries.reservedOn(today()).executeAsOne()
+    @Synchronized
+    fun reservedToday(): Long = reserved[today()] ?: 0
 
     /** Bytes a new reservation may still take today. */
+    @Synchronized
     fun roomToday(): Long = roomOn(today())
 
-    /**
-     * Holds [bytes] of today's budget for one background read.
-     *
-     * @return the reservation, which the caller must [settle][Reservation.settle]; or
-     *   null when [bytes] do not fit, and the read must wait (for reads in flight to
-     *   settle, or for tomorrow).
-     */
+    /** @return null when [bytes] do not fit today; otherwise the caller must [settle][Reservation.settle] it. */
+    @Synchronized
     fun reserve(bytes: Long): Reservation? {
         require(bytes >= 0) { "Negative reservation: $bytes" }
         val day = today()
-        return synchronized(ledger) {
-            db.transactionWithResult {
-                if (bytes > roomOn(day)) return@transactionWithResult null
-                db.downloadUsageQueries.reserve(day, bytes)
-                Reservation(this@DownloadBudget, db.downloadUsageQueries.lastReservation().executeAsOne(), day, bytes)
-            }
-        }
+        if (bytes > roomOn(day)) return null
+        reserved.merge(day, bytes, Long::plus)
+        return Reservation(this, day, bytes)
     }
 
-    /** Counts a user's read of [bytes]; never refused. */
+    @Synchronized
     fun record(bytes: Long) {
-        if (bytes > 0) db.downloadUsageQueries.add(today(), bytes)
+        if (bytes > 0) count(today(), bytes)
     }
 
-    /**
-     * Counts every reservation left open as used in full, on the day it was made; call
-     * only when the engine opens, when no read of this process holds one.
-     */
-    fun closeInterrupted() {
-        synchronized(ledger) {
-            db.writing {
-                for (left in db.downloadUsageQueries.allReservations().executeAsList()) {
-                    if (left.bytes > 0) db.downloadUsageQueries.add(left.day, left.bytes)
-                }
-                db.downloadUsageQueries.dropAllReservations()
-            }
+    @Synchronized
+    internal fun grow(day: String, bytes: Long): Boolean {
+        if (bytes > roomOn(day)) return false
+        reserved.merge(day, bytes, Long::plus)
+        return true
+    }
+
+    @Synchronized
+    internal fun settle(day: String, held: Long, used: Long) {
+        reserved.merge(day, -held, Long::plus)
+        count(day, used)
+    }
+
+    private fun count(day: String, bytes: Long) {
+        if (bytes > 0) unsaved.merge(day, bytes, Long::plus)
+        if (unsaved.values.sum() >= flushBytes || reserved.values.all { it == 0L }) save()
+    }
+
+    // On a full disk the usage stays unsaved, for the next try.
+    private fun save() {
+        if (unsaved.isEmpty()) return
+        try {
+            db.writing { unsaved.forEach { (day, bytes) -> db.downloadUsageQueries.add(day, bytes) } }
+            unsaved.clear()
+        } catch (e: Exception) {
+            LocalStorage.fullIn(e) ?: throw e
         }
     }
 
-    /** Adds [bytes] to reservation [id] of [day] when they fit; see [Reservation.meter]. */
-    internal fun grow(id: Long, day: String, bytes: Long): Boolean =
-        synchronized(ledger) {
-            db.transactionWithResult {
-                if (bytes > roomOn(day)) return@transactionWithResult false
-                db.downloadUsageQueries.growReservation(bytes, id)
-                true
-            }
-        }
+    private fun usedOn(day: String): Long =
+        (db.downloadUsageQueries.bytesOn(day).executeAsOneOrNull() ?: 0L) + (unsaved[day] ?: 0)
 
-    /** Replaces reservation [id] of [day] with the [bytes] actually read. */
-    internal fun settle(id: Long, day: String, bytes: Long) {
-        synchronized(ledger) {
-            db.writing {
-                if (bytes > 0) db.downloadUsageQueries.add(day, bytes)
-                db.downloadUsageQueries.dropReservation(id)
-            }
-        }
-    }
+    private fun roomOn(day: String): Long = (limit() - usedOn(day) - (reserved[day] ?: 0)).coerceAtLeast(0)
 
-    private fun usedOn(day: String): Long = db.downloadUsageQueries.bytesOn(day).executeAsOneOrNull() ?: 0L
-
-    private fun roomOn(day: String): Long =
-        (dailyLimitBytes - usedOn(day) - db.downloadUsageQueries.reservedOn(day).executeAsOne()).coerceAtLeast(0)
-
-    private fun today(): String = LocalDate.now(clock.withZone(zone)).toString()
-
-    private companion object {
-        /**
-         * Serialises every check-and-reserve in the process, whichever instance makes it:
-         * engines create a budget per pass, and passes run side by side.
-         */
-        val ledger = Any()
-    }
+    private fun today(): String = LocalDate.now(clock.withZone(zone())).toString()
 }
 
 /** Thread-safe: the read runs on an IO thread while the pass that made it settles it. */
 class Reservation internal constructor(
     private val budget: DownloadBudget,
-    private val id: Long,
     private val day: String,
     private var reserved: Long,
 ) {
@@ -142,10 +136,9 @@ class Reservation internal constructor(
         private set
 
     /**
-     * [file], reading within this reservation. A read past it grows the reservation
-     * (by [GROW_BYTES] when that fits, else by what the read needs); when today has no
-     * room for it, the read throws a [SourceException] and sets [refused]. After
-     * [settle], every read is refused, so a cancelled download stops at its next read.
+     * Charges what the network delivered where [file] counts it (crypt reads whole blocks and
+     * tags), else the bytes read. After [settle] every read is refused, so a cancelled download
+     * stops at its next read.
      */
     fun meter(file: SourceFile): SourceFile =
         object : SourceFile by file {
@@ -153,11 +146,13 @@ class Reservation internal constructor(
                 val wanted = minOf(dst.remaining().toLong(), file.size - position)
                 if (wanted <= 0) return file.read(position, dst)
                 if (!claim(wanted)) throw SourceException(SourceError.Unknown, "Today's download limit is reached")
+                val before = file.bytesReceived
                 var n = 0
                 try {
                     n = file.read(position, dst)
                 } finally {
-                    unclaim(wanted - n.coerceAtLeast(0))
+                    val cost = before?.let { file.bytesReceived!! - it } ?: n.coerceAtLeast(0).toLong()
+                    unclaim(wanted - cost)
                 }
                 return n
             }
@@ -171,13 +166,7 @@ class Reservation internal constructor(
     fun settle() {
         if (settled) return
         settled = true
-        try {
-            budget.settle(id, day, claimed)
-        } catch (e: Exception) {
-            // The catalog is full: the reservation stays, and counts in full when the
-            // engine next opens, so the bytes are never lost from the count.
-            LocalStorage.fullIn(e) ?: throw e
-        }
+        budget.settle(day, reserved, claimed)
     }
 
     @Synchronized
@@ -187,8 +176,8 @@ class Reservation internal constructor(
         if (missing > 0) {
             val grown =
                 when {
-                    budget.grow(id, day, maxOf(missing, GROW_BYTES)) -> maxOf(missing, GROW_BYTES)
-                    budget.grow(id, day, missing) -> missing
+                    budget.grow(day, maxOf(missing, GROW_BYTES)) -> maxOf(missing, GROW_BYTES)
+                    budget.grow(day, missing) -> missing
                     else -> return false.also { refused = true }
                 }
             reserved += grown
@@ -209,21 +198,8 @@ class Reservation internal constructor(
     }
 }
 
-/**
- * Wraps a source so every byte an original costs is recorded against [budget], for
- * the user's reads, which are counted but never limited: the bytes its reads
- * received from the network ([SourceFile.bytesReceived]) where the source counts
- * them, otherwise the bytes read. (Background reads go through a [Reservation],
- * which counts bytes read: they are range reads, which receive what they read.)
- *
- * Counts are flushed every [flushEveryBytes] and on close, so a crash loses at most
- * that much accounting.
- */
-class MeteredMediaSource(
-    private val delegate: MediaSource,
-    private val budget: DownloadBudget,
-    private val flushEveryBytes: Long = 8L * 1024 * 1024,
-) : MediaSource {
+/** For the user's reads, counted but never limited; background reads use a [Reservation]. */
+class MeteredMediaSource(private val delegate: MediaSource, private val budget: DownloadBudget) : MediaSource {
     override val root: SourceDir get() = delegate.root
 
     override fun list(dir: SourceDir): Listing = delegate.list(dir)
@@ -233,29 +209,11 @@ class MeteredMediaSource(
     override fun open(locator: String, pattern: ReadPattern): SourceFile {
         val file = delegate.open(locator, pattern)
         return object : SourceFile by file {
-            private var read = 0L
-            private var recorded = 0L
-
-            private val cost: Long get() = file.bytesReceived ?: read
-
             override fun read(position: Long, dst: ByteBuffer): Int {
-                val n = file.read(position, dst)
-                if (n > 0) {
-                    read += n
-                    if (cost - recorded >= flushEveryBytes) flush()
+                val before = file.bytesReceived
+                return file.read(position, dst).also { n ->
+                    budget.record(before?.let { file.bytesReceived!! - it } ?: n.toLong())
                 }
-                return n
-            }
-
-            override fun close() {
-                flush()
-                file.close()
-            }
-
-            private fun flush() {
-                val total = cost
-                budget.record(total - recorded)
-                recorded = total
             }
         }
     }

@@ -14,6 +14,7 @@ import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.engine.work.Derivations
 import kotlinx.coroutines.test.runTest
 import java.nio.ByteBuffer
 import java.time.Clock
@@ -22,6 +23,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
@@ -52,7 +54,16 @@ class PreviewProcessorTest {
             pipeline.fetchPreviews()
             val opens = source.opens
 
-            val report = pipeline.deriveThumbnails(Tuning(thumbVersion = Previews.THUMB_VERSION + 1))
+            val report =
+                pipeline.deriveThumbnails(
+                    Tuning(
+                        derivations =
+                            Derivations(
+                                thumbnails =
+                                    Previews.THUMB_VERSION + 1,
+                            ),
+                    ),
+                )
 
             assertEquals(3, report.fromPreviews)
             assertEquals(opens, source.opens)
@@ -64,15 +75,36 @@ class PreviewProcessorTest {
             source.put("v.jpg")
             listAndReadDetails()
             codec.decodes = false
-            pipeline.fetchPreviews(tuning = Tuning(decoderVersion = 1))
+            pipeline.fetchPreviews(tuning = Tuning(derivations = Derivations(decoder = 1)))
             val opens = source.opens
-            pipeline.fetchPreviews(tuning = Tuning(decoderVersion = 1))
+            pipeline.fetchPreviews(tuning = Tuning(derivations = Derivations(decoder = 1)))
             assertEquals(opens, source.opens, "a failure is final for its decoder version")
 
             codec.decodes = true
-            val report = pipeline.fetchPreviews(tuning = Tuning(decoderVersion = 2))
+            val report = pipeline.fetchPreviews(tuning = Tuning(derivations = Derivations(decoder = 2)))
 
             assertEquals(1, report.done)
+        }
+
+    @Test
+    fun `a retry keeps a kept master and tries one that could not be made`() =
+        runTest {
+            val tuning = Tuning()
+            source.put("bad.jpg", size = 200_000)
+            listAndReadDetails()
+            codec.decodes = false
+            pipeline.fetchPreviews(tuning = tuning)
+            codec.decodes = true
+            source.put("good.jpg", size = 200_000)
+            listAndReadDetails()
+            pipeline.fetchPreviews(tuning = tuning)
+            val opens = source.opens
+
+            pipeline.issues(tuning).retry(listOf("bad.jpg", "good.jpg").map { catalog.assetAt(it)!!.id })
+            val report = pipeline.fetchPreviews(tuning = tuning)
+
+            assertEquals(1, report.done)
+            assertEquals(opens + 1, source.opens)
         }
 
     @Test
@@ -324,49 +356,48 @@ class PreviewProcessorTest {
             assertEquals(1, source.opens)
         }
 
-    /** Reads that receive nothing until closed, as a stalled network read; left alone, they end after 5 s. */
-    private val stalling =
-        object : MediaSource by source {
-            override fun open(locator: String, pattern: ReadPattern): SourceFile {
-                val file = source.open(locator, pattern)
-                val closed = CountDownLatch(1)
-                return object : SourceFile by file {
-                    override fun read(position: Long, dst: ByteBuffer): Int {
-                        if (closed.await(5, TimeUnit.SECONDS)) {
-                            throw SourceException(SourceError.ReadFailed, "Closed while reading")
-                        }
-                        return file.read(position, dst)
-                    }
-
-                    override fun close() = closed.countDown()
-                }
-            }
-        }
-
     @Test
-    fun `a download that stalls is ended and counted against its file`() =
+    fun `an item the viewer is opening is left to it, and a pass fetches the rest`() =
         runTest {
-            source.put("p.jpg", size = 200_000)
+            source.put("a.jpg", size = 200_000)
+            source.put("b.jpg", size = 200_000)
             listAndReadDetails()
+            val opensBefore = source.opens
+            val reading = CountDownLatch(1)
+            val go = CountDownLatch(1)
+            // The viewer's read of a.jpg waits until the pass is done.
+            val held =
+                object : MediaSource by source {
+                    override fun open(locator: String, pattern: ReadPattern): SourceFile {
+                        val file = source.open(locator, pattern)
+                        if (locator != "a.jpg") return file
+                        return object : SourceFile by file {
+                            override fun read(position: Long, dst: ByteBuffer): Int {
+                                reading.countDown()
+                                go.await(5, TimeUnit.SECONDS)
+                                return file.read(position, dst)
+                            }
+                        }
+                    }
+                }
+            val tuning = Tuning() // one processor for both, as in the engine
+            val viewer =
+                Executors.newSingleThreadExecutor().submit<OpenedMaster> {
+                    pipeline.openPreview(
+                        "a.jpg",
+                        held,
+                        tuning,
+                    )
+                }
+            assertTrue(reading.await(5, TimeUnit.SECONDS))
 
-            val report =
-                pipeline.fetchPreviews(stalling, tuning = Tuning(stallLimit = Duration.ofMillis(200)))
+            val pass = pipeline.fetchPreviews(held, tuning = tuning)
+            go.countDown()
 
-            assertEquals(1 to StopReason.Done, report.failed to report.stop)
-        }
-
-    @Test
-    fun `opening an item whose read stalls answers within the stall limit`() =
-        runTest {
-            source.put("p.jpg", size = 200_000)
-            pipeline.list()
-            val started = System.nanoTime()
-
-            val opened =
-                pipeline.openPreview("p.jpg", stalling, Tuning(stallLimit = Duration.ofMillis(200)))
-
-            assertIs<OpenedMaster.SourceFailed>(opened)
-            assertTrue(System.nanoTime() - started < TimeUnit.SECONDS.toNanos(3))
+            assertEquals(1, pass.done)
+            assertIs<OpenedMaster.Ready>(viewer.get(5, TimeUnit.SECONDS))
+            // a.jpg was downloaded once, by the viewer.
+            assertEquals(2, source.opens - opensBefore)
         }
 
     private class OverlapCodec : PreviewCodec {

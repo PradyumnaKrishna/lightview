@@ -28,17 +28,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * The decoder boundary on Android.
- *
- * - Photos: `ImageDecoder`, which applies JPEG and HEIF rotation itself, decoding
- *   straight to the target size with a software bitmap. Embedded previews decode the
- *   same way, then take the photo's orientation.
- * - Videos: a representative frame from [VideoFrames], through Media3.
- * - Both read the original through the source, photos via a proxy descriptor
- *   ([SourceDescriptors]); a source failure seen there wins over the decoder's error.
- *
- * One heavy decode runs at a time across the process ([decodeSlot]), so memory stays
- * bounded at about one master-sized bitmap plus decoder buffers.
+ * One photo decode and one video frame at a time across the process, so memory stays bounded at
+ * about two master-sized bitmaps. Videos have their own slot because they decode while streaming
+ * from the source: a slow one must not hold up every photo behind it.
  */
 internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors, private val videoFrames: VideoFrames) :
     PreviewCodec {
@@ -65,7 +57,8 @@ internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors, p
 
     private fun original(file: SourceFile, kind: MediaKind): MasterResult {
         val asked = SystemClock.elapsedRealtime()
-        decodeSlot.acquire()
+        val slot = if (kind == MediaKind.Video) videoSlot else decodeSlot
+        slot.acquire()
         val started = SystemClock.elapsedRealtime()
         try {
             if (kind == MediaKind.Video) {
@@ -107,7 +100,7 @@ internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors, p
                 descriptor.fd.close()
             }
         } finally {
-            decodeSlot.release()
+            slot.release()
             // Time waiting for the slot, and holding it: for a video that includes reading
             // the frame from the source, since the decoder reads as it decodes.
             val now = SystemClock.elapsedRealtime()
@@ -250,6 +243,7 @@ internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors, p
 
         /** One heavy decode at a time across the process, shared with [in.onpy.lightview.engine.android.Originals]. */
         val decodeSlot = Semaphore(1)
+        val videoSlot = Semaphore(1)
 
         fun masterSize(size: Size): Size =
             scaled(

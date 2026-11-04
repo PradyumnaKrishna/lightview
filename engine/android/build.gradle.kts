@@ -34,6 +34,7 @@ dependencies {
     implementation(libs.sqldelight.coroutines)
     api(libs.work.runtime)
     implementation(libs.datastore.preferences)
+    implementation(libs.lifecycle.process)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.inspector.frame)
 

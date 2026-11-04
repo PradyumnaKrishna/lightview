@@ -3,13 +3,13 @@ package `in`.onpy.lightview.engine.android
 
 import android.content.ContentResolver
 import android.content.Context
-import android.content.Intent
 import android.net.ConnectivityManager
-import android.net.Uri
 import android.os.StatFs
 import android.os.storage.StorageManager
-import android.provider.DocumentsContract
 import android.util.Log
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
@@ -30,22 +30,18 @@ import `in`.onpy.lightview.engine.android.work.previewProgress
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.catalog.db.Library_source
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport
 import `in`.onpy.lightview.engine.io.LocalFiles
 import `in`.onpy.lightview.engine.io.LocalStorage
 import `in`.onpy.lightview.engine.io.StorageFull
-import `in`.onpy.lightview.engine.io.readBytesUpTo
 import `in`.onpy.lightview.engine.kept.KeptContent
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.library.Issues
 import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.metadata.GeoPoint
-import `in`.onpy.lightview.engine.metadata.MediaRules
 import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.ProcessReport
 import `in`.onpy.lightview.engine.metadata.StopReason
-import `in`.onpy.lightview.engine.metadata.TagReader
 import `in`.onpy.lightview.engine.places.PlaceProcessor
 import `in`.onpy.lightview.engine.preview.MasterReport
 import `in`.onpy.lightview.engine.preview.PreviewFiles
@@ -63,8 +59,8 @@ import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.engine.work.Derivations
 import `in`.onpy.lightview.engine.work.WorkAttempts
-import `in`.onpy.lightview.engine.work.WorkTargets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -89,7 +85,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -165,7 +160,7 @@ class LightViewEngine internal constructor(
             context,
             database,
             clock,
-            budgetSpent = { budget(settingsStore.current().dailyBudgetBytes).roomToday() == 0L },
+            budgetSpent = { budget.roomToday() == 0L },
             storagePaused = { storagePause.value },
         )
 
@@ -239,10 +234,8 @@ class LightViewEngine internal constructor(
         userData.syncMirror()
         // Attempts and download reservations still open died with the previous process.
         attempts.closeInterrupted()
-        budget(Long.MAX_VALUE).closeInterrupted()
         // The stages' current versions, so status counts are right before any pass runs.
-        WorkTargets.metadata(database, TagReader.EXTRACTOR_VERSION, MediaRules.RULES_VERSION)
-        WorkTargets.thumbnails(database, Previews.THUMB_VERSION)
+        Derivations().record(database)
         // Kept data from before content IDs, mapped by fingerprint: local and idempotent,
         // slow only once (about a second per thousand files).
         onDemand.launch { KeptContent(kept).backfill() }
@@ -360,7 +353,7 @@ class LightViewEngine internal constructor(
     suspend fun downloadPreviewsNow() {
         val settings = resumed()
         val estimate = previewEstimates().first { it.scope == settings.previewScope }.downloadBytes
-        val room = budget(settings.dailyBudgetBytes).roomToday()
+        val room = budget.roomToday()
         if (!userJobs.schedule(TransferJobs.Kind.Previews, settings, minOf(estimate, room))) {
             PreviewWork.runNow(workManager, settings)
         }
@@ -405,10 +398,11 @@ class LightViewEngine internal constructor(
      * each photo gets its preview as soon as its details are in. It never walks
      * folders: listing runs on the schedule or when the user asks, not each time the
      * app starts. The open app has no job quota, so this is the surest window Android
-     * gives. Previews follow the charging setting. Cancel it when the app leaves the
-     * screen; work it leaves is queued for background passes.
+     * gives. Previews follow the charging setting. It runs while the app is in front
+     * ([followTheApp]) and is cancelled when it leaves; work it leaves is queued for
+     * background passes.
      */
-    suspend fun workWhileOpen() {
+    private suspend fun workWhileOpen() {
         var moreWork = false
         try {
             while (true) {
@@ -434,6 +428,18 @@ class LightViewEngine internal constructor(
             }
         } finally {
             if (moreWork) withContext(NonCancellable) { continueIndexing() }
+        }
+    }
+
+    /**
+     * Works while any of the app's screens is started, as Android reports it, so neither
+     * the UI nor the contract starts or stops it.
+     */
+    private fun followTheApp() {
+        onDemand.launch(Dispatchers.Main) {
+            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                withContext(Dispatchers.Default) { workWhileOpen() }
+            }
         }
     }
 
@@ -577,7 +583,6 @@ class LightViewEngine internal constructor(
         onProgress: (kept: Int, bytes: Long) -> Unit,
     ): PreviewPassResult {
         val settings = settingsStore.current()
-        val budget = budget(settings.dailyBudgetBytes)
         // Totals of folders already finished; the current folder reports its own as it goes.
         var kept = 0
         var bytes = 0L
@@ -620,7 +625,6 @@ class LightViewEngine internal constructor(
                         delay(VISIBLE_DELAY_MILLIS)
                         if (!backgroundAllowed()) return@launch
                         val settings = settingsStore.current()
-                        val budget = budget(settings.dailyBudgetBytes)
                         // A pause, a switch to mobile data or another preview scope stops the
                         // fetch before its next item; the processor pauses for storage itself.
                         try {
@@ -728,18 +732,15 @@ class LightViewEngine internal constructor(
         )
     }
 
-    /**
-     * Library folder [sourceId] for the user's reads: counted in today's usage, never
-     * limited. Background reads use [sourceOf] and reserve their bytes instead.
-     */
-    private fun ownerSource(sourceId: Long): MediaSource =
-        MeteredMediaSource(sourceOf(sourceId), budget(Long.MAX_VALUE))
+    // Counted, never limited; background reads reserve their bytes instead.
+    private fun ownerSource(sourceId: Long): MediaSource = MeteredMediaSource(sourceOf(sourceId), budget)
 
     private fun sourceOf(sourceId: Long): MediaSource = folders.sourceOf(sourceId)
 
-    /** Today's budget; days follow the device's zone at the time of use. */
-    private fun budget(dailyLimitBytes: Long) =
-        DownloadBudget(database, dailyLimitBytes, clock.withZone(ZoneId.systemDefault()))
+    // Days follow the device's zone at the time of use.
+    private val budget by lazy {
+        DownloadBudget(database, { live.value.dailyBudgetBytes }, clock, zone = { ZoneId.systemDefault() })
+    }
 
     private fun isMeteredNetwork() = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
@@ -798,7 +799,6 @@ class LightViewEngine internal constructor(
                 }
             }
 
-        val budget = budget(settingsStore.current().dailyBudgetBytes)
         // Time zones and place names share one table, loaded only if a file needs it.
         val places = lazy(::loadPlaces)
         val zoneAt = { p: GeoPoint -> places.value.zoneAt(p.latitude, p.longitude) }
@@ -885,7 +885,8 @@ class LightViewEngine internal constructor(
 
         /**
          * Creates the engine. Call once per process, from the app's [EngineHost], and
-         * off the main thread: it opens and may migrate the databases.
+         * off the main thread: it opens and may migrate the databases. From then on it
+         * works while the app is in front ([followTheApp]).
          */
         fun create(context: Context): LightViewEngine {
             val app = context.applicationContext
@@ -897,7 +898,7 @@ class LightViewEngine internal constructor(
                 user = databases.user,
                 settingsStore = SettingsStore(app),
                 workManager = WorkManager.getInstance(app),
-            )
+            ).apply { followTheApp() }
         }
     }
 }

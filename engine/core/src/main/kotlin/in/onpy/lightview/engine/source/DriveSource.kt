@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.source
 
+import okhttp3.Authenticator
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URI
+import java.net.SocketTimeoutException
 import java.net.URLEncoder
 import java.nio.ByteBuffer
+import java.time.Duration
 import java.time.Instant
 
 /** Access tokens for Drive, from the user's sign-in (Android) or a fake (tests). */
@@ -25,19 +29,34 @@ interface TokenProvider {
  * list, read byte ranges and check that a file exists, and nothing else. Locators are
  * Drive file IDs, so a moved or renamed file keeps its locator.
  *
- * Every failure is classified here, once: no network is [SourceError.Offline], 401 is
- * [SourceError.AuthExpired], 403 for rate or quota reasons and 429 are
- * [SourceError.RateLimited], other 403s [SourceError.PermissionRevoked], 404
+ * Requests go through OkHttp: one shared connection pool (HTTP/2 to Drive), a refused
+ * token replaced once ([Authenticator]), and one [DrivePacer] for the process, which
+ * slows every request down when Drive asks, as rclone does.
+ *
+ * Every failure that remains is classified here, once: no network is
+ * [SourceError.Offline], 401 is [SourceError.AuthExpired], 403 for rate or quota reasons
+ * and 429 are [SourceError.RateLimited], other 403s [SourceError.PermissionRevoked], 404
  * [SourceError.NotFound], and the rest [SourceError.Unknown].
  *
  * @param folderId the library folder.
  * @param api Drive's API root; tests point it at a fake server.
+ * @param client shared by every Drive source, so they share connections.
+ * @param pacer shared by every Drive source; tests give one that does not wait.
  */
 class DriveSource(
     folderId: String,
     private val tokens: TokenProvider,
     private val api: String = "https://www.googleapis.com/drive/v3",
+    client: OkHttpClient = SHARED,
+    pacer: DrivePacer = DrivePacer.DRIVE,
 ) : MediaSource {
+    private val http =
+        client
+            .newBuilder()
+            .authenticator(TokenRefresh(tokens))
+            .addInterceptor(pacer)
+            .build()
+
     override val root = SourceDir(folderId, "")
 
     override fun list(dir: SourceDir): Listing = listing(dir, foldersOnly = false)
@@ -122,29 +141,38 @@ class DriveSource(
             pattern,
         )
 
+    /**
+     * Present only while the file is in this library folder: one moved elsewhere in the
+     * user's Drive is gone from the library, as one trashed or deleted is. Walks up the
+     * file's parents, a request per level, until it meets the library folder.
+     */
     override fun probe(locator: String): Presence =
         try {
-            if (json(
-                    "files/$locator?fields=trashed&supportsAllDrives=true",
-                ).optBoolean("trashed")
-            ) {
-                Presence.Gone
-            } else {
-                Presence.Present
+            var id = locator
+            repeat(MAX_DEPTH) {
+                val file = json("files/$id?fields=trashed,parents&supportsAllDrives=true")
+                val parents = file.optJSONArray("parents")
+                if (file.optBoolean("trashed") || parents == null || parents.length() == 0) return Presence.Gone
+                if ((0 until parents.length()).any { parents.optString(it) == rootId }) return Presence.Present
+                id = parents.optString(0)
             }
+            Presence.Gone
         } catch (e: SourceException) {
             if (e.error == SourceError.NotFound) Presence.Gone else Presence.Unknown(e.error)
         }
 
-    /**
-     * Ranges read one request each. Sequential reads keep one response open from where
-     * reading started, and reopen only when a read jumps.
-     */
+    /** "root" names My Drive by alias, which no parent list shows. */
+    private val rootId by lazy {
+        if (root.id == "root") json("files/root?fields=id").getString("id") else root.id
+    }
+
+    /** Sequential reads keep a bounded response open, so bytes Drive sends past what is read stay few. */
     private inner class DriveFile(private val id: String, override val size: Long, private val pattern: ReadPattern) :
         SourceFile {
         private val media = "$api/files/$id?alt=media&supportsAllDrives=true"
         private var stream: InputStream? = null
         private var streamAt = -1L
+        private var streamEnd = -1L
         private var received = 0L
 
         /** Bytes the network delivered, which is what the daily budget counts. */
@@ -155,14 +183,17 @@ class DriveSource(
             if (position >= size) return -1
             val want = minOf(dst.remaining().toLong(), size - position).toInt()
             if (pattern == ReadPattern.Ranges) {
-                return get(media, position until position + want).use { body -> fill(body, dst, want) }
+                return get(media, position until position + want, timedOut = SourceError.ReadFailed).use { body ->
+                    fill(body, dst, want)
+                }
             }
-            if (position != streamAt) {
+            if (position != streamAt || position >= streamEnd) {
                 stream?.close()
-                stream = get(media, position until size)
+                streamEnd = minOf(size, position + CHUNK)
+                stream = get(media, position until streamEnd, timedOut = SourceError.ReadFailed)
                 streamAt = position
             }
-            return fill(stream!!, dst, want).also { streamAt += it }
+            return fill(stream!!, dst, minOf(want.toLong(), streamEnd - position).toInt()).also { streamAt += it }
         }
 
         private fun fill(body: InputStream, dst: ByteBuffer, want: Int): Int {
@@ -174,6 +205,9 @@ class DriveSource(
                     if (n < 0) break
                     read += n
                 }
+            } catch (e: SocketTimeoutException) {
+                // Nothing arrived for the read timeout: this file's read failed, as a stall.
+                throw SourceException(SourceError.ReadFailed, STALLED, e)
             } catch (e: IOException) {
                 throw SourceException(SourceError.Offline, e.message ?: "The connection dropped", e)
             }
@@ -206,49 +240,59 @@ class DriveSource(
     }
 
     /**
-     * A GET of [url], optionally of [range], with the user's token; retried once with a
-     * fresh token when Drive refuses the one it had. The body is the caller's to close.
+     * A GET of [url], optionally of [range], with the user's token. The body is the
+     * caller's to close; reading it may still throw [IOException], which callers report
+     * as [SourceError.Offline] (an interrupted wait for the pacer is one too). An answer
+     * that does not come within the read timeout is [timedOut]: for a file's bytes,
+     * that file's [SourceError.ReadFailed].
      */
-    private fun get(url: String, range: LongRange? = null): InputStream {
-        repeat(2) { attempt ->
-            val token = tokens.token() ?: throw SourceException(SourceError.AuthExpired, "Sign in to Drive again")
-            val connection =
-                try {
-                    (URI(url).toURL().openConnection() as HttpURLConnection).apply {
-                        requestMethod = "GET"
-                        connectTimeout = TIMEOUT_MILLIS
-                        readTimeout = TIMEOUT_MILLIS
-                        setRequestProperty("Authorization", "Bearer $token")
-                        range?.let { setRequestProperty("Range", "bytes=${it.first}-${it.last}") }
-                    }
-                } catch (e: IOException) {
-                    throw SourceException(SourceError.Offline, e.message ?: "No connection", e)
-                }
-            val status =
-                try {
-                    connection.responseCode
-                } catch (e: IOException) {
-                    throw SourceException(SourceError.Offline, e.message ?: "No connection", e)
-                }
-            if (status in 200..299) {
-                return try {
-                    connection.inputStream.also {
-                        // A server may ignore the range and send the whole file from its start.
-                        if (status == 200 && range != null && range.first > 0) it.skipNBytes(range.first)
-                    }
-                } catch (e: IOException) {
-                    throw SourceException(SourceError.Offline, e.message ?: "The connection dropped", e)
-                }
+    private fun get(url: String, range: LongRange? = null, timedOut: SourceError = SourceError.Offline): InputStream {
+        val token = tokens.token() ?: throw SourceException(SourceError.AuthExpired, "Sign in to Drive again")
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .apply { range?.let { header("Range", "bytes=${it.first}-${it.last}") } }
+                .get()
+                .build()
+        val response =
+            try {
+                http.newCall(request).execute()
+            } catch (e: SocketTimeoutException) {
+                throw SourceException(timedOut, STALLED, e)
+            } catch (e: IOException) {
+                throw SourceException(SourceError.Offline, e.message ?: "No connection", e)
             }
-            val reason = runCatching { connection.errorStream?.use { String(it.readBytes()) } }.getOrNull().orEmpty()
-            connection.disconnect()
-            if (status == 401 && attempt == 0) {
-                tokens.invalidate(token)
-                return@repeat
-            }
-            throw SourceException(classify(status, reason), "Drive answered $status")
+        if (!response.isSuccessful) {
+            val reason = response.use { runCatching { it.peekBody(REASON_BYTES).string() }.getOrDefault("") }
+            throw SourceException(classify(response.code, reason), "Drive answered ${response.code}")
         }
-        throw SourceException(SourceError.AuthExpired, "Drive refused a fresh token")
+        return try {
+            response.body.byteStream().also {
+                // A server may ignore the range and send the whole file from its start.
+                if (response.code == 200 && range != null && range.first > 0) it.skipExactly(range.first)
+            }
+        } catch (e: IOException) {
+            response.close()
+            throw SourceException(SourceError.Offline, e.message ?: "The connection dropped", e)
+        }
+    }
+
+    /** Replaces a token Drive refused, once: a fresh one refused too means signing in again. */
+    private class TokenRefresh(private val tokens: TokenProvider) : Authenticator {
+        override fun authenticate(route: okhttp3.Route?, response: Response): Request? {
+            if (response.priorResponse != null) return null
+            response.request
+                .header("Authorization")
+                ?.removePrefix("Bearer ")
+                ?.let(tokens::invalidate)
+            val fresh = tokens.token() ?: return null
+            return response.request
+                .newBuilder()
+                .header("Authorization", "Bearer $fresh")
+                .build()
+        }
     }
 
     private fun classify(status: Int, body: String): SourceError =
@@ -280,13 +324,47 @@ class DriveSource(
 
     private fun encode(text: String) = URLEncoder.encode(text, Charsets.UTF_8)
 
-    private companion object {
+    internal companion object {
+        val STALL_LIMIT: Duration = Duration.ofSeconds(60)
+
+        const val MAX_DEPTH = 32
+
+        /** Bytes one sequential request asks for; see [DriveFile]. */
+        const val CHUNK = 8L shl 20
+        val STALLED = "Received nothing for ${STALL_LIMIT.toSeconds()} s"
+
+        /** One client for every Drive source: a shared pool and dispatcher. */
+        val SHARED: OkHttpClient =
+            OkHttpClient
+                .Builder()
+                .connectTimeout(Duration.ofSeconds(30))
+                // The stall limit: a read that receives nothing for this long fails as its
+                // file's, so one stuck file cannot hold up a pass, nor the viewer.
+                .readTimeout(STALL_LIMIT)
+                .build()
+
+        /** Enough of an error answer to find Drive's reason in it. */
+        internal const val REASON_BYTES = 4096L
+
         const val FOLDER = "application/vnd.google-apps.folder"
         const val SHORTCUT = "application/vnd.google-apps.shortcut"
-        const val TIMEOUT_MILLIS = 30_000
 
         val RATE_REASONS = listOf("rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "quotaExceeded")
 
         val FILE_REASONS = listOf("downloadQuotaExceeded", "cannotDownloadAbusiveFile")
+    }
+}
+
+/** [InputStream.skipNBytes] needs Android 14. */
+private fun InputStream.skipExactly(count: Long) {
+    var left = count
+    while (left > 0) {
+        val skipped = skip(left)
+        if (skipped > 0) {
+            left -= skipped
+        } else {
+            if (read() < 0) throw java.io.EOFException("The answer ended early")
+            left--
+        }
     }
 }

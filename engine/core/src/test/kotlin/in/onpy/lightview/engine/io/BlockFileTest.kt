@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.kept
+package `in`.onpy.lightview.engine.io
 
 import `in`.onpy.lightview.engine.source.SourceFile
 import java.nio.ByteBuffer
@@ -7,12 +7,11 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 
-class CachingSourceFileTest {
-    private val block = CachingSourceFile.BLOCK_SIZE
+class BlockFileTest {
+    private val block = BlockFile.BLOCK
 
-    /** A file of [blocks] blocks that counts the reads it serves, each one request to a range-reading source. */
     private class CountingFile(blocks: Int) : SourceFile {
-        val bytes = ByteArray(blocks * CachingSourceFile.BLOCK_SIZE) { (it % 251).toByte() }
+        val bytes = ByteArray(blocks * BlockFile.BLOCK) { (it % 251).toByte() }
         var reads = 0
         override val size = bytes.size.toLong()
 
@@ -32,7 +31,7 @@ class CachingSourceFileTest {
         val original = CountingFile(blocks = 8)
         // Block 5 is kept: the run stops before it, and it is not downloaded again.
         val file =
-            CachingSourceFile(original.size, mapOf(5L to original.bytes.copyOfRange(5 * block, 6 * block))) { original }
+            BlockFile(original.size, mapOf(5L to original.bytes.copyOfRange(5 * block, 6 * block))) { original }
 
         val read = ByteArray(7 * block)
         val buffer = ByteBuffer.wrap(read)

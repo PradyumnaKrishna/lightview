@@ -101,7 +101,7 @@ interface SourceFile : Closeable {
     val bytesReceived: Long? get() = null
 
     /**
-     * Reads up to `dst.remaining()` bytes starting at [position] into [dst].
+     * A read that receives nothing for the stall limit fails with [SourceError.ReadFailed], the file's own.
      *
      * @return -1 at or past the end.
      */

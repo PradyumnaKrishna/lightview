@@ -89,12 +89,7 @@ internal class WorkNotification(private val context: Context, private val part: 
         /** The notification's ID, shared by every pass, job and foreground service. */
         const val ID = 1
 
-        /** IDs earlier versions gave index, "Index now" and "Download previews now" notifications. */
-        private val OLD_IDS = listOf(2, 3, 4)
         private const val CHANNEL = "lightview.work"
-
-        /** Channels of earlier versions: previews alone before 0.1.1, then all work, at low importance. */
-        private val OLD_CHANNELS = listOf("lightview.previews", "lightview.background")
 
         /** Handles open in this process. */
         private val open = LinkedHashSet<WorkNotification>()
@@ -122,14 +117,9 @@ internal class WorkNotification(private val context: Context, private val part: 
                 .addAction(Notification.Action.Builder(null, "Pause", pause).build())
         }
 
-        /** Creates the channel (retiring earlier versions' channel and IDs) and returns the tap and Pause intents. */
+        /** Creates the channel and returns the tap and Pause intents. */
         private fun setUp(context: Context): Pair<PendingIntent?, PendingIntent> {
             val manager = context.getSystemService(NotificationManager::class.java)
-            // Until 0.1.2 each kind of work had its own notification. A channel's importance
-            // cannot be raised once made, so the low one (shown only among silent
-            // notifications, without a status bar icon) gave way to a new channel.
-            OLD_CHANNELS.forEach(manager::deleteNotificationChannel)
-            OLD_IDS.forEach(manager::cancel)
             // Default importance for the status bar icon, but silent: it updates for hours.
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Background work", NotificationManager.IMPORTANCE_DEFAULT).apply {

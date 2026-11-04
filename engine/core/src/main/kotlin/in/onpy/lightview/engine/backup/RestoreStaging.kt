@@ -205,7 +205,6 @@ fun forgetMasterFiles(catalog: CatalogDatabase, kept: KeptDatabase) {
 fun forgetDeviceState(catalog: CatalogDatabase) =
     catalog.transaction {
         catalog.downloadUsageQueries.forgetUsage()
-        catalog.downloadUsageQueries.dropAllReservations()
         catalog.runLogQueries.forgetAll()
         catalog.workQueries.forgetAttempts()
     }

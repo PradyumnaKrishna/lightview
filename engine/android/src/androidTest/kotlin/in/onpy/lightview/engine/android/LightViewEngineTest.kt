@@ -83,21 +83,6 @@ class LightViewEngineTest {
             assertEquals(ScanStatus.Incomplete, folder.lastScan?.status)
         }
 
-    @Test
-    fun syncAgainReadsAFileFromTheCloudOnceMore() =
-        runTest {
-            source.put("2024/a.jpg")
-            val sourceId = (engine.addFolder("test", "root", "Test") as AddFolderResult.Added).sourceId
-            engine.indexAll()
-            val item = engine.library.items(ItemQuery.Folder(sourceId, "2024")).single()
-
-            engine.issues.syncAgain(listOf(item.id))
-
-            statusWhere { it.folders.single().pendingMetadata == 1L }
-            engine.indexAll(walks = Walks.None)
-            statusWhere { it.folders.single().pendingMetadata == 0L }
-        }
-
     // Listing runs on the schedule or when asked, not every time the app opens.
     @Test
     fun theOpenAppDoesNotWalkFolders() =

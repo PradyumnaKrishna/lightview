@@ -3,8 +3,13 @@ package `in`.onpy.lightview.engine.scan
 
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.source.DrivePacer
+import `in`.onpy.lightview.engine.source.DriveSource
+import `in`.onpy.lightview.engine.source.FakeDrive
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.TokenProvider
 import kotlinx.coroutines.test.runTest
+import java.nio.file.Files
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -253,6 +258,40 @@ class ScannerTest {
             assertEquals(0, report.missing)
             assertEquals(movedId, catalog.assetAt("2024/trip/IMG_1.jpg")!!.id)
             assertEquals(renamedId, catalog.assetAt("inbox/beach.jpg")!!.id)
+        }
+
+    @Test
+    fun `a file moved on Drive keeps its ID, its asset and shows its new folder and name`() =
+        runTest {
+            val folder = Files.createTempDirectory("drive").toFile()
+            folder.resolve("inbox").mkdirs()
+            folder.resolve("inbox/IMG_1.jpg").writeBytes(ByteArray(100))
+            FakeDrive(folder).use { drive ->
+                val tokens =
+                    object : TokenProvider {
+                        override fun token() = drive.token
+
+                        override fun invalidate(token: String) = Unit
+                    }
+                val source = DriveSource("root", tokens, drive.api, pacer = DrivePacer(sleep = {}))
+                scanner.scan(catalog.sourceId, source)
+                val before =
+                    catalog.db.sourceObjectQueries
+                        .knownForSource(catalog.sourceId)
+                        .executeAsOne()
+
+                drive.move("inbox/IMG_1.jpg", "2024/trip/beach.jpg")
+                val report = scanner.scan(catalog.sourceId, source)
+
+                val after =
+                    catalog.db.sourceObjectQueries
+                        .knownForSource(catalog.sourceId)
+                        .executeAsOne()
+                assertEquals(before.id to before.locator, after.id to after.locator)
+                assertEquals("2024/trip" to "beach.jpg", after.parent_path to after.name)
+                assertEquals(1L to 0L, report.moved to report.added)
+            }
+            folder.deleteRecursively()
         }
 
     @Test

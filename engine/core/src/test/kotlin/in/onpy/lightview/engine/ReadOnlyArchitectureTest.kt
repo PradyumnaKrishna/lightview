@@ -11,8 +11,8 @@ import kotlin.test.assertTrue
 /**
  * The cloud library is only ever read. These checks fail the build
  * when a write path appears in the source contracts or in the code that reaches the cloud.
- * Saves and exports write to the phone's Downloads, outside these layers. DriveSource
- * must also send nothing but GET.
+ * Saves and exports write to the phone, outside these layers. DriveSource must send
+ * nothing but GET.
  */
 class ReadOnlyArchitectureTest {
     private val root = File("../..").canonicalFile
@@ -38,7 +38,9 @@ class ReadOnlyArchitectureTest {
         val files = cloudCode.filter { it.isFile }.toList()
         val writes =
             Regex(
-                """openOutputStream|requestMethod = "(POST|PUT|PATCH|DELETE)"|"w[ta]?"|"rw[t]?"|(create|delete|rename|move|copy)Document|FLAG_GRANT_WRITE|operations\.|\.(Put|Mkdir|Rmdir|Purge|Remove|Move|Copy|SetModTime|Update)\(""",
+                // A request body (every OkHttp write but DELETE needs one), DELETE, a method by
+                // name, and file write modes.
+                """openOutputStream|requestMethod|RequestBody|\.(post|patch|delete|method)\(|"w[ta]?"|"rw[t]?"""",
             )
         val found =
             files

@@ -51,6 +51,7 @@ dependencies {
     implementation(libs.sqldelight.coroutines)
     implementation(libs.metadata.extractor)
     implementation(libs.bouncycastle)
+    implementation(libs.okhttp)
     // Export files are JSON; Android ships org.json, so only tests need the library itself.
     compileOnly(libs.org.json)
 

@@ -17,6 +17,7 @@ import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.catalog.openUser
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
+import `in`.onpy.lightview.engine.library.ItemQuery
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import kotlinx.coroutines.CoroutineScope
@@ -81,21 +82,14 @@ class IndexWorkTest {
     fun aFollowUpPassDoesNotWalkAFolderWalkedRecently() =
         runBlocking {
             source.put("2025/a.jpg")
-            engine.addFolder("test", "root", "Test")
+            val folder = (engine.addFolder("test", "root", "Test") as AddFolderResult.Added).sourceId
             runPass()
 
             source.put("2025/b.jpg")
             runPass()
 
-            assertEquals(
-                1,
-                engine
-                    .status()
-                    .first()
-                    .folders
-                    .single()
-                    .presentFiles,
-            )
+            // The catalog, not status, which is sampled and may still show the first pass.
+            assertEquals(1, engine.library.count(ItemQuery.Folder(folder, "2025")))
         }
 
     @Test

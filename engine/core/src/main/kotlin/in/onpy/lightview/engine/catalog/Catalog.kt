@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.catalog
 
+import app.cash.sqldelight.TransacterImpl
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
@@ -42,13 +43,9 @@ private fun ensureSchema(driver: SqlDriver, schema: SqlSchema<QueryResult.Value<
             .value
     check(current <= target) { "Schema version $current is newer than this app's $target" }
     if (current == target) return
-    driver.execute(null, "BEGIN", 0)
-    try {
+    // SQLDelight's own transaction, so it holds one connection whatever the driver's pooling.
+    object : TransacterImpl(driver) {}.transaction {
         if (current == 0L) schema.create(driver) else schema.migrate(driver, current, target)
         driver.execute(null, "PRAGMA user_version = $target", 0)
-        driver.execute(null, "COMMIT", 0)
-    } catch (e: Throwable) {
-        driver.execute(null, "ROLLBACK", 0)
-        throw e
     }
 }

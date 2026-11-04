@@ -86,13 +86,6 @@ DELETE FROM master WHERE failure IS NULL;
 outdatedFailures:
 SELECT content_key FROM master WHERE failure IS NOT NULL AND decoder_version < :decoderVersion;
 
--- Forgets the masters of these keys, failed or not, so they are made again.
+-- A kept master is never dropped here: it cost a download and nothing replaces it.
 forgetMasters:
-DELETE FROM master WHERE content_key IN ?;
-
--- The user asked to read these contents again from the cloud: their kept headers go.
-forgetDumps:
-DELETE FROM tag_dump WHERE content_key IN ?;
-
-forgetBlocks:
-DELETE FROM block WHERE content_key IN ?;
+DELETE FROM master WHERE content_key IN ? AND failure IS NOT NULL;

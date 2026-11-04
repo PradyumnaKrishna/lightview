@@ -2,12 +2,9 @@
 package `in`.onpy.lightview.engine.android
 
 import android.content.ContentResolver
-import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
-import android.os.Environment
-import android.provider.MediaStore
 import `in`.onpy.lightview.engine.android.preview.AndroidPreviewCodec
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
@@ -106,32 +103,25 @@ class Originals internal constructor(
     suspend fun save(file: OriginalFile, displayName: String, mimeType: String?): SaveResult =
         withContext(Dispatchers.IO) {
             val cached = File(dir, "${keyName(file.contentKey)}.orig")
-            val values =
-                ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, displayName)
-                    mimeType?.let { put(MediaStore.Downloads.MIME_TYPE, it) }
-                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Light View")
-                    put(MediaStore.Downloads.IS_PENDING, 1)
-                }
-            val uri =
-                resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: return@withContext SaveResult.Failed("Downloads is not available")
             try {
-                resolver.openOutputStream(uri, "w")!!.use { out ->
-                    if (cached.isFile) {
-                        cached.inputStream().use { it.copyTo(out) }
-                    } else {
-                        copyOriginal(file, out, length = null)
+                val saved =
+                    resolver.saveToDownloads(displayName, mimeType) { out ->
+                        if (cached.isFile) {
+                            cached.inputStream().use {
+                                it.copyTo(
+                                    out,
+                                )
+                            }
+                        } else {
+                            copyOriginal(file, out, length = null)
+                        }
                     }
+                when (saved) {
+                    is DownloadsWrite.Saved -> SaveResult.Saved(saved.path)
+                    is DownloadsWrite.Failed -> SaveResult.Failed(saved.reason)
                 }
-                resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-                SaveResult.Saved("Downloads/Light View/$displayName")
             } catch (e: SourceException) {
-                resolver.delete(uri, null, null)
                 SaveResult.Unavailable(e.error)
-            } catch (e: IOException) {
-                resolver.delete(uri, null, null)
-                SaveResult.Failed(e.message ?: "Could not write the file")
             }
         }
 

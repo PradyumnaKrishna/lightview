@@ -225,6 +225,7 @@ class Scanner(
                 tally.changed,
                 tally.reappeared,
                 tally.ignored,
+                tally.moved,
                 runId,
             )
         }
@@ -312,7 +313,7 @@ class Scanner(
                 }
 
                 Presence.Present -> {
-                    db.sourceObjectQueries.markSeen(runId, candidate.id)
+                    db.sourceObjectQueries.confirmPresent(runId, candidate.id)
                 }
 
                 is Presence.Unknown -> {
@@ -385,6 +386,8 @@ class Scanner(
 
             existing.size != entry.size || existing.modified_at != modifiedAt -> {
                 db.sourceObjectQueries.markChanged(
+                    name = entry.name,
+                    parentPath = entry.parentPath,
                     size = entry.size,
                     modifiedAt = modifiedAt,
                     mimeType = entry.mimeType,
@@ -397,7 +400,8 @@ class Scanner(
             }
 
             else -> {
-                db.sourceObjectQueries.markSeen(scan = runId, id = existing.id)
+                db.sourceObjectQueries.markSeen(entry.name, entry.parentPath, scan = runId, id = existing.id)
+                if (existing.name != entry.name || existing.parent_path != entry.parentPath) tally.moved++
                 if (existing.missing_since != null) tally.reappeared++
             }
         }
@@ -448,6 +452,7 @@ class Scanner(
         var changed = 0L
         var reappeared = 0L
         var ignored = 0L
+        var moved = 0L
     }
 }
 

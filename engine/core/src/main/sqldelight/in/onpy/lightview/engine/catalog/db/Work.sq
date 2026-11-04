@@ -159,13 +159,9 @@ WHERE stage = :stage AND content_key = :contentKey;
 dropSpentAttempt:
 DELETE FROM work_attempt WHERE stage = :stage AND content_key = :contentKey AND attempts <= 0;
 
--- The stage is done for this content, and so for every asset now holding it: attempts
--- at what those files held before they changed say nothing any more.
+-- By key and index only, as it runs inside a pass's write transaction.
 finishAttempt:
-DELETE FROM work_attempt
-WHERE stage = :stage
-  AND (content_key = :contentKey
-       OR asset_id IN (SELECT asset_id FROM asset_content WHERE content_key = :contentKey));
+DELETE FROM work_attempt WHERE stage = :stage AND (content_key = :contentKey OR asset_id = :assetId);
 
 -- Only run when the engine opens: any attempt still running then died with its process.
 closeInterrupted:

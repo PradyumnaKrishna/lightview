@@ -14,11 +14,8 @@ import kotlin.test.assertTrue
 import kotlin.test.fail
 
 /**
- * Kill-at-every-commit for reading details: the process is killed every few file opens
- * (each following the previous file's commit) and restarted as the engine restarts,
- * closing interrupted attempts and counting a dead run's reservations as used. Wherever
- * the kills land, every file ends with the details an unkilled pass reads, none is set
- * aside, and the bandwidth the kills wasted is counted, not hidden.
+ * Wherever the kills land, every file ends as an unkilled pass leaves it. A read a kill cut
+ * short may go uncounted, as the budget is kept in memory.
  */
 class MetadataKillTest {
     private val files = 12
@@ -32,7 +29,7 @@ class MetadataKillTest {
         val clock = pipeline.clock
         repeat(files) { source.put("IMG_$it.jpg", testJpeg("2025:07:${10 + it} 10:00:00")) }
         pipeline.list()
-        val budget = DownloadBudget(catalog.db, 1_000_000_000, clock)
+        var budget = DownloadBudget(catalog.db, 1_000_000_000, clock)
         val opensBefore = source.steps
 
         var restarts = 0
@@ -44,7 +41,7 @@ class MetadataKillTest {
                 if (++restarts > 200) fail("killed every $killEvery opens, reading never finished")
                 // The engine opening again after the process died.
                 WorkAttempts(catalog.db, clock).closeInterrupted()
-                budget.closeInterrupted()
+                budget = DownloadBudget(catalog.db, 1_000_000_000, clock)
                 // Past an interrupted file's first backoff, as the next pass would be.
                 clock.advance(Duration.ofHours(1))
             }
@@ -77,7 +74,10 @@ class MetadataKillTest {
                 val killed = run(killEvery = every)
                 assertEquals(reference.dates, killed.dates, "killed every $every opens")
                 assertEquals(0, killed.problems, "killed every $every opens")
-                assertTrue(killed.usedBytes >= reference.usedBytes, "killed every $every opens: wasted bytes hidden")
+                assertTrue(
+                    killed.usedBytes >= reference.usedBytes,
+                    "killed every $every opens: finished reads uncounted",
+                )
             }
         }
 }

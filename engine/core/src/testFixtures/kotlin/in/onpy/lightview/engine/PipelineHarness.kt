@@ -3,8 +3,8 @@ package `in`.onpy.lightview.engine
 
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
+import `in`.onpy.lightview.engine.library.Issues
 import `in`.onpy.lightview.engine.metadata.GeoPoint
-import `in`.onpy.lightview.engine.metadata.MediaRules
 import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.StopReason
 import `in`.onpy.lightview.engine.preview.FakeCodec
@@ -12,13 +12,14 @@ import `in`.onpy.lightview.engine.preview.OpenedMaster
 import `in`.onpy.lightview.engine.preview.PreviewCodec
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.preview.PreviewProcessor
-import `in`.onpy.lightview.engine.preview.Previews
 import `in`.onpy.lightview.engine.scan.ScanReport
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.engine.work.Derivations
+import `in`.onpy.lightview.engine.work.WorkAttempts
 import java.io.File
 import java.nio.file.Files
 import java.time.Clock
@@ -50,12 +51,8 @@ class PipelineHarness(
         },
 ) {
     data class Tuning(
-        val rulesVersion: Long = MediaRules.RULES_VERSION,
-        val thumbVersion: Long = Previews.THUMB_VERSION,
-        val decoderVersion: Long = Previews.DECODER_VERSION,
-        /** Files read or downloaded at once. */
+        val derivations: Derivations = Derivations(),
         val parallel: Int? = null,
-        val stallLimit: Duration = Duration.ofSeconds(60),
         val maxPrefetchBytes: Int = 16 shl 20,
         val prefetchMemoryBytes: Int = 48 shl 20,
         val activity: Activity = Activity(),
@@ -110,11 +107,19 @@ class PipelineHarness(
         return ThumbnailResult(fromPreviews = report.fromMasters, fromEmbedded = report.fromEmbedded)
     }
 
+    fun issues(tuning: Tuning = Tuning()) =
+        Issues(catalog.db, kept, files, WorkAttempts(catalog.db, clock).maxAttempts, previews(tuning)::retryMasters) {}
+
     /** Opens [locator]'s preview for the viewer: a user's read, never limited by the budget. */
     fun openPreview(locator: String, from: MediaSource = source, tuning: Tuning = Tuning()): OpenedMaster =
         previews(tuning).openMaster(catalog.assetAt(locator)!!.id) { from }
 
-    private fun previews(tuning: Tuning) =
+    // One processor per tuning, as the engine keeps one: calls with the same tuning share its claims.
+    private val previewsByTuning = mutableMapOf<Tuning, PreviewProcessor>()
+
+    private fun previews(tuning: Tuning) = previewsByTuning.getOrPut(tuning) { previewProcessor(tuning) }
+
+    private fun previewProcessor(tuning: Tuning) =
         PreviewProcessor(
             catalog.db,
             kept,
@@ -122,12 +127,10 @@ class PipelineHarness(
             codec,
             clock = clock,
             activity = tuning.activity,
-            thumbVersion = tuning.thumbVersion,
-            decoderVersion = tuning.decoderVersion,
+            derivations = tuning.derivations,
             parallelFetches = tuning.parallel ?: 3,
             maxPrefetchBytes = tuning.maxPrefetchBytes,
             prefetchMemoryBytes = tuning.prefetchMemoryBytes,
-            stallLimit = tuning.stallLimit,
         )
 }
 
@@ -152,9 +155,8 @@ suspend fun readDetails(
             zoneAt,
             clock = clock,
             deviceZone = deviceZone,
-            rulesVersion = tuning.rulesVersion,
+            derivations = tuning.derivations,
             parallelReads = tuning.parallel ?: 4,
-            stallLimit = tuning.stallLimit,
         ).process(sourceId, from, budget)
     return PipelineHarness.PassResult(
         done = report.processed,

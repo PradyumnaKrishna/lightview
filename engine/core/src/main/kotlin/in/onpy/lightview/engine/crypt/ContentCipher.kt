@@ -25,23 +25,16 @@ class ContentCipher(private val keys: CryptKeys) {
     }
 
     /**
-     * The plaintext of [file] for positional reads.
+     * A read fetches every block it covers in one read of [file] (one request over Drive).
      *
-     * @throws SourceException [SourceError.Corrupt] when the header or size is not rclone
-     *   crypt's; a block that fails its check throws the same from [SourceFile.read].
+     * @throws SourceException [SourceError.Corrupt] when the size is not rclone crypt's; a block that fails its
+     *   check throws the same from [SourceFile.read].
      */
-    fun open(file: SourceFile): SourceFile {
-        val size = plainSize(file.size) ?: throw SourceException(SourceError.Corrupt, "Not an rclone crypt file")
-        val header = ByteBuffer.allocate(HEADER)
-        while (header.hasRemaining() && file.read(header.position().toLong(), header) > 0) Unit
-        if (header.hasRemaining() || !header.array().copyOf(MAGIC.size).contentEquals(MAGIC)) {
-            throw SourceException(SourceError.Corrupt, "Not an rclone crypt file")
-        }
-        return Plain(file, size, header.array().copyOfRange(MAGIC.size, HEADER))
-    }
+    fun open(file: SourceFile): SourceFile =
+        Plain(file, plainSize(file.size) ?: throw SourceException(SourceError.Corrupt, "Not an rclone crypt file"))
 
-    private inner class Plain(private val cipher: SourceFile, override val size: Long, private val nonce: ByteArray) :
-        SourceFile by cipher {
+    private inner class Plain(private val cipher: SourceFile, override val size: Long) : SourceFile by cipher {
+        private var nonce: ByteArray? = null
         private var cachedIndex = -1L
         private var cached = ByteArray(0)
 
@@ -49,28 +42,67 @@ class ContentCipher(private val keys: CryptKeys) {
         @Synchronized
         override fun read(position: Long, dst: ByteBuffer): Int {
             if (position >= size) return -1
-            val index = position / BLOCK
-            val block = block(index)
-            val offset = (position - index * BLOCK).toInt()
-            val count = minOf(dst.remaining(), block.size - offset)
-            dst.put(block, offset, count)
+            val first = position / BLOCK
+            if (first == cachedIndex) return copy(cached, position - first * BLOCK, dst)
+            val end = minOf(size, position + minOf(dst.remaining().toLong(), MAX_SPAN))
+            val last = (end - 1) / BLOCK
+            val blocks = readSpan(first, last)
+            var copied = 0
+            blocks.forEachIndexed { i, block ->
+                copied +=
+                    copy(
+                        block,
+                        if (i ==
+                            0
+                        ) {
+                            position - first * BLOCK
+                        } else {
+                            0
+                        },
+                        dst,
+                    )
+            }
+            cached = blocks.last()
+            cachedIndex = last
+            return copied
+        }
+
+        private fun copy(block: ByteArray, from: Long, dst: ByteBuffer): Int {
+            val count = minOf(dst.remaining(), block.size - from.toInt())
+            dst.put(block, from.toInt(), count)
             return count
         }
 
-        /** Block [index], decrypted and checked; the last one is kept, as reads come in small steps. */
-        private fun block(index: Long): ByteArray {
-            if (index == cachedIndex) return cached
-            val start = HEADER + index * BLOCK_CIPHER
-            val box = ByteBuffer.allocate(minOf(BLOCK_CIPHER.toLong(), cipher.size - start).toInt())
-            while (box.hasRemaining() && cipher.read(start + box.position(), box) > 0) Unit
-            if (box.hasRemaining()) throw SourceException(SourceError.Changed, "The file ended early")
-            cached = open(box.array(), blockNonce(index))
-            cachedIndex = index
-            return cached
+        private fun readSpan(first: Long, last: Long): List<ByteArray> {
+            val withHeader = nonce == null && first == 0L
+            if (nonce == null && !withHeader) nonce = header(readFully(0, HEADER))
+            val start = HEADER + first * BLOCK_CIPHER
+            val end = minOf(cipher.size, HEADER + (last + 1) * BLOCK_CIPHER)
+            val bytes = readFully(if (withHeader) 0 else start, (end - if (withHeader) 0 else start).toInt())
+            if (withHeader) nonce = header(bytes)
+            val boxes = if (withHeader) HEADER else 0
+            return (first..last).map { index ->
+                val from = boxes + ((index - first) * BLOCK_CIPHER).toInt()
+                open(bytes.copyOfRange(from, minOf(bytes.size, from + BLOCK_CIPHER)), blockNonce(index))
+            }
+        }
+
+        private fun readFully(position: Long, length: Int): ByteArray {
+            val buffer = ByteBuffer.allocate(length)
+            while (buffer.hasRemaining() && cipher.read(position + buffer.position(), buffer) > 0) Unit
+            if (buffer.hasRemaining()) throw SourceException(SourceError.Changed, "The file ended early")
+            return buffer.array()
+        }
+
+        private fun header(bytes: ByteArray): ByteArray {
+            if (bytes.size < HEADER || !bytes.copyOf(MAGIC.size).contentEquals(MAGIC)) {
+                throw SourceException(SourceError.Corrupt, "Not an rclone crypt file")
+            }
+            return bytes.copyOfRange(MAGIC.size, HEADER)
         }
 
         private fun blockNonce(index: Long): ByteArray {
-            val out = nonce.copyOf()
+            val out = nonce!!.copyOf()
             var carry = index
             var i = 0
             // rclone adds the block index to the nonce as a little-endian number.
@@ -107,5 +139,8 @@ class ContentCipher(private val keys: CryptKeys) {
         const val TAG = 16
         const val BLOCK = 65536
         const val BLOCK_CIPHER = BLOCK + TAG
+
+        /** Caps one read's plaintext, so a large read holds little memory. */
+        const val MAX_SPAN = 64L * BLOCK
     }
 }

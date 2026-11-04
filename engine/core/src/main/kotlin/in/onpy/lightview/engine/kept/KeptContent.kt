@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.kept
 
+import `in`.onpy.lightview.engine.io.BlockFile
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.user.Fingerprint
 
@@ -51,7 +52,7 @@ class KeptContent(private val kept: KeptDatabase) {
                                 .executeAsOneOrNull()
                                 ?.data_
                         }
-                    if (first == null || first.size.toLong() != minOf(size, CachingSourceFile.BLOCK_SIZE.toLong())) {
+                    if (first == null || first.size.toLong() != minOf(size, BlockFile.BLOCK.toLong())) {
                         continue
                     }
                     register(id, Fingerprint.of(size, first))

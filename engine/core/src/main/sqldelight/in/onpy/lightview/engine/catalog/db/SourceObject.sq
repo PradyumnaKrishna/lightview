@@ -24,7 +24,7 @@ CREATE TABLE source_object (
 CREATE INDEX source_object_last_seen ON source_object(source_id, last_seen_scan);
 
 knownForSource:
-SELECT id, locator, size, modified_at, missing_since FROM source_object WHERE source_id = ?;
+SELECT id, locator, name, parent_path, size, modified_at, missing_since FROM source_object WHERE source_id = ?;
 
 insert:
 INSERT INTO source_object(
@@ -32,13 +32,18 @@ INSERT INTO source_object(
     first_seen_scan, last_seen_scan
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, :scan, :scan);
 
+-- With stable file IDs as locators (Drive), a move or rename keeps the locator.
 markSeen:
+UPDATE source_object SET name = :name, parent_path = :parentPath, last_seen_scan = :scan, missing_since = NULL
+WHERE id = :id;
+
+confirmPresent:
 UPDATE source_object SET last_seen_scan = :scan, missing_since = NULL WHERE id = :id;
 
 markChanged:
 UPDATE source_object
-SET size = :size, modified_at = :modifiedAt, mime_type = :mimeType, remote_id = :remoteId,
-    revision = revision + 1, last_seen_scan = :scan, missing_since = NULL
+SET name = :name, parent_path = :parentPath, size = :size, modified_at = :modifiedAt, mime_type = :mimeType,
+    remote_id = :remoteId, revision = revision + 1, last_seen_scan = :scan, missing_since = NULL
 WHERE id = :id;
 
 addedInScan:

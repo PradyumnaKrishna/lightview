@@ -94,7 +94,3 @@ WHERE ps.fingerprint IN ?;
 setLocalDateTime:
 UPDATE asset SET local_date_time = ? WHERE id = ?;
 
--- Makes these assets' metadata due again (metadata_due: an older extractor version),
--- keeping their content keys, so moved files stay who they are.
-readAgain:
-UPDATE processing_state SET extractor_version = 0 WHERE asset_id IN ?;

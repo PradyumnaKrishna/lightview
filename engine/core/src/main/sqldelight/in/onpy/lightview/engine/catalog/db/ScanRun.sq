@@ -43,7 +43,7 @@ SELECT * FROM scan_run WHERE source_id = ? ORDER BY id DESC LIMIT 1;
 addProgress:
 UPDATE scan_run
 SET seen = seen + :seen, added = added + :added, changed = changed + :changed,
-    reappeared = reappeared + :reappeared, ignored = ignored + :ignored, cause = NULL
+    reappeared = reappeared + :reappeared, ignored = ignored + :ignored, moved = moved + :moved, cause = NULL
 WHERE id = :id;
 
 waiting:

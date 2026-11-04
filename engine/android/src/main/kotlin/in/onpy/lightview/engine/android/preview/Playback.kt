@@ -2,7 +2,7 @@
 package `in`.onpy.lightview.engine.android.preview
 
 import android.content.res.AssetFileDescriptor
-import `in`.onpy.lightview.engine.io.ReadAheadFile
+import `in`.onpy.lightview.engine.io.BlockFile
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.work.Activity
@@ -19,18 +19,8 @@ internal class PlayableOriginal(
 )
 
 /**
- * Opens originals for playback as descriptors over byte ranges: the whole file, or
- * the video embedded at the end of a motion photo (players honour the range, so the
- * clip is never copied).
- *
- * Players reopen their content URI on every seek, so the last [maxOpen] originals
- * stay open with their [ReadAheadFile] blocks until [idleMillis] after the last
- * reader closed them. Closing flushes the metered source's byte count.
- *
- * Each open original is a download in [activity], counting what it read against the
- * file's size, so the Activity page and the viewer show how much has come down.
- *
- * @param locate the original behind an asset ID; null when the asset is gone.
+ * Players reopen their content URI on every seek, so the last [maxOpen] originals stay open until
+ * [idleMillis] after the last reader closed them. A motion clip is a byte range, never copied.
  */
 internal class Playback(
     private val descriptors: SourceDescriptors,
@@ -40,7 +30,7 @@ internal class Playback(
     private val idleMillis: Long = 15_000,
     private val readAheadBytes: Int = 8 shl 20,
 ) {
-    private class Entry(val file: ReadAheadFile, val work: Activity.Work) {
+    private class Entry(val file: BlockFile, val work: Activity.Work) {
         var readers = 0
 
         fun close() {
@@ -81,7 +71,12 @@ internal class Playback(
         val work = activity.start(Activity.Stage.Opening, assetId, original.name, totalBytes = original.size)
         val fresh =
             try {
-                Entry(ReadAheadFile(original.open().counting(work), readAheadBytes), work)
+                Entry(
+                    original.open().counting(work).let { file ->
+                        BlockFile(file.size, holdBytes = readAheadBytes) { file }
+                    },
+                    work,
+                )
             } catch (e: SourceException) {
                 work.finish(Activity.Outcome.Failed, e.error.name)
                 throw FileNotFoundException("Cannot open $assetId: ${e.error}").apply { initCause(e) }

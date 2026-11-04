@@ -57,9 +57,9 @@ class WorkAttempts(
         }
     }
 
-    /** The attempt ended with a recorded outcome; the content no longer needs this stage. */
-    fun finish(stage: Stage, contentKey: String) {
-        db.workQueries.finishAttempt(stage.dbValue, contentKey)
+    /** The attempt ended with a recorded outcome; the content, and [assetId], no longer need this stage. */
+    fun finish(stage: Stage, contentKey: String, assetId: String) {
+        db.workQueries.finishAttempt(stage.dbValue, contentKey, assetId)
     }
 
     /** The content failed on its own; parked once it has used up [maxAttempts]. */
@@ -106,20 +106,5 @@ class WorkAttempts(
         const val INTERRUPTED = "Interrupted"
 
         private const val MAX_DETAIL = 500
-    }
-}
-
-/**
- * Records the derivation versions a stage works to, so the catalog's `*_due` views
- * (shared by work queries and status) know what "current" means. Each stage calls
- * its own before working; the engine records all of them when it opens.
- */
-object WorkTargets {
-    fun metadata(db: CatalogDatabase, extractorVersion: Long, rulesVersion: Long) {
-        db.workQueries.setMetadataTarget(extractorVersion, rulesVersion)
-    }
-
-    fun thumbnails(db: CatalogDatabase, thumbVersion: Long) {
-        db.workQueries.setThumbnailTarget(thumbVersion)
     }
 }

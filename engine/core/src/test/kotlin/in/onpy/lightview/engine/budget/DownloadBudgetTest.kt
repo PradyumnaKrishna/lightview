@@ -32,8 +32,10 @@ class DownloadBudgetTest {
             zone = ZoneId.of("Asia/Kolkata"),
         )
 
-    private fun readFully(source: MeteredMediaSource, locator: String) =
-        source.open(locator).use { file ->
+    private fun readFully(source: MeteredMediaSource, locator: String) = readFully(source.open(locator))
+
+    private fun readFully(file: SourceFile) =
+        file.use {
             val buffer = ByteBuffer.allocate(256)
             var position = 0L
             while (true) {
@@ -48,7 +50,7 @@ class DownloadBudgetTest {
     fun `user reads count against the local day, unlimited, and the budget resets the next day`() {
         // 18:00 UTC is 23:30 in Kolkata; 19:00 UTC is already the next local day.
         val evening = budgetAt("2025-03-01T18:00:00Z")
-        val metered = MeteredMediaSource(source, evening, flushEveryBytes = 100)
+        val metered = MeteredMediaSource(source, evening)
 
         readFully(metered, "a.jpg")
         readFully(metered, "b.jpg")
@@ -67,33 +69,56 @@ class DownloadBudgetTest {
     }
 
     @Test
-    fun `a reservation left by a dead run counts as used`() {
-        budgetAt().reserve(600)
+    fun `usage is saved once no read is in progress, so the next process counts it`() {
+        val clock = Clock.fixed(Instant.parse("2025-03-01T12:00:00Z"), ZoneOffset.UTC)
+        val budget = DownloadBudget(catalog.db, 1_000_000, clock)
+        val first = budget.reserve(300)!!
+        val second = budget.reserve(300)!!
+        readFully(first.meter(source.open("a.jpg")))
+        first.settle()
+        // A process starting now (a budget over the same catalog) need not see that yet.
+        readFully(second.meter(source.open("a.jpg")))
+        second.settle()
 
-        // The engine opening again after the process died.
-        budgetAt().closeInterrupted()
-
-        assertEquals(600, budgetAt().usedToday())
+        assertEquals(1_200, budget.usedToday())
+        assertEquals(budget.usedToday(), DownloadBudget(catalog.db, 1_000_000, clock).usedToday())
     }
+
+    // Each read receives a whole 1 kB block, as crypt does, however little it asks for.
+    private val blocky =
+        object : MediaSource by source {
+            override fun open(locator: String, pattern: ReadPattern): SourceFile {
+                val file = source.open(locator, pattern)
+                return object : SourceFile by file {
+                    override var bytesReceived: Long? = 0L
+
+                    override fun read(position: Long, dst: ByteBuffer): Int =
+                        file.read(position, dst).also { if (it > 0) bytesReceived = bytesReceived!! + 1_000 }
+                }
+            }
+        }
 
     @Test
     fun `a source that counts bytes received is metered by them, not by bytes read`() {
-        // Each read receives a whole 1 kB block, as crypt does, however little it asks for.
-        val blocky =
-            object : MediaSource by source {
-                override fun open(locator: String, pattern: ReadPattern): SourceFile {
-                    val file = source.open(locator, pattern)
-                    return object : SourceFile by file {
-                        override var bytesReceived: Long? = 0L
-
-                        override fun read(position: Long, dst: ByteBuffer): Int =
-                            file.read(position, dst).also { if (it > 0) bytesReceived = bytesReceived!! + 1_000 }
-                    }
-                }
-            }
         val budget = budgetAt("2025-03-01T12:00:00Z")
 
         readFully(MeteredMediaSource(blocky, budget), "a.jpg")
+
+        assertEquals(3_000, budget.usedToday())
+    }
+
+    @Test
+    fun `a background read is charged the bytes received too`() {
+        val budget =
+            DownloadBudget(
+                catalog.db,
+                dailyLimitBytes = 1_000_000,
+                clock = Clock.fixed(Instant.parse("2025-03-01T12:00:00Z"), ZoneOffset.UTC),
+            )
+        val reservation = budget.reserve(100)!!
+
+        readFully(reservation.meter(blocky.open("a.jpg")))
+        reservation.settle()
 
         assertEquals(3_000, budget.usedToday())
     }

@@ -3,6 +3,8 @@ package `in`.onpy.lightview.engine.android
 
 import android.content.Context
 import androidx.sqlite.db.SupportSQLiteDatabase
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlSchema
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.openCatalog
@@ -31,48 +33,30 @@ internal object EngineDatabases {
 
     fun open(context: Context): Opened {
         Backups.restoreStaging(context, LocalFiles(context.noBackupFilesDir)).applyIfReady()
-        val catalog =
-            AndroidSqliteDriver(
-                schema = CatalogDatabase.Schema,
-                context = context,
-                name = "catalog.db",
-                callback =
-                    object : AndroidSqliteDriver.Callback(CatalogDatabase.Schema) {
-                        override fun onConfigure(db: SupportSQLiteDatabase) {
-                            db.setForeignKeyConstraintsEnabled(true)
-                            db.enableWriteAheadLogging()
-                        }
-                    },
-                useNoBackupDirectory = true,
-            )
-        val kept =
-            AndroidSqliteDriver(
-                schema = KeptDatabase.Schema,
-                context = context,
-                name = "kept.db",
-                callback =
-                    object : AndroidSqliteDriver.Callback(KeptDatabase.Schema) {
-                        override fun onConfigure(db: SupportSQLiteDatabase) {
-                            db.enableWriteAheadLogging()
-                        }
-                    },
-                useNoBackupDirectory = true,
-            )
-        val user =
-            AndroidSqliteDriver(
-                schema = UserDatabase.Schema,
-                context = context,
-                name = "user.db",
-                callback =
-                    object : AndroidSqliteDriver.Callback(UserDatabase.Schema) {
-                        override fun onConfigure(db: SupportSQLiteDatabase) {
-                            // Album items cascade with their album.
-                            db.setForeignKeyConstraintsEnabled(true)
-                            db.enableWriteAheadLogging()
-                        }
-                    },
-                useNoBackupDirectory = true,
-            )
+        val catalog = driver(context, CatalogDatabase.Schema, "catalog.db", foreignKeys = true)
+        val kept = driver(context, KeptDatabase.Schema, "kept.db", foreignKeys = false)
+        // Album items cascade with their album.
+        val user = driver(context, UserDatabase.Schema, "user.db", foreignKeys = true)
         return Opened(openCatalog(catalog), openKept(kept), openUser(user))
     }
+
+    /** A database in no-backup storage, in WAL mode, created or migrated as it opens. */
+    private fun driver(
+        context: Context,
+        schema: SqlSchema<QueryResult.Value<Unit>>,
+        name: String,
+        foreignKeys: Boolean,
+    ) = AndroidSqliteDriver(
+        schema = schema,
+        context = context,
+        name = name,
+        callback =
+            object : AndroidSqliteDriver.Callback(schema) {
+                override fun onConfigure(db: SupportSQLiteDatabase) {
+                    db.setForeignKeyConstraintsEnabled(foreignKeys)
+                    db.enableWriteAheadLogging()
+                }
+            },
+        useNoBackupDirectory = true,
+    )
 }

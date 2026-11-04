@@ -69,10 +69,17 @@ internal object IndexWork {
     const val WALK_SINCE = "walkSince"
 
     /**
-     * Tag of those passes, as WorkManager does not show a waiting pass's input: it keeps
-     * them walking when re-queued, and lets one replace a details-only pass.
+     * Tag of those passes, with the same time, as WorkManager does not show a waiting
+     * pass's input: re-queued, it keeps both the walk and when it was asked for, and it
+     * lets one replace a details-only pass.
      */
-    private const val WALK_TAG = "lightview.index.walk"
+    private const val WALK_SINCE_TAG = "lightview.index.walkSince:"
+
+    private fun walkSince(info: WorkInfo): Long? =
+        info.tags
+            .firstOrNull { it.startsWith(WALK_SINCE_TAG) }
+            ?.removePrefix(WALK_SINCE_TAG)
+            ?.toLong()
 
     /**
      * Wait before retrying a pass a source failure cut short, doubling each time: long
@@ -125,14 +132,16 @@ internal object IndexWork {
     fun runNow(workManager: WorkManager, settings: EngineSettings, fresh: Boolean = true) {
         val waiting = waitingNow(workManager)
         val policy =
-            if (fresh && waiting != null &&
-                WALK_TAG !in waiting.tags
-            ) {
+            if (fresh && waiting != null && walkSince(waiting) == null) {
                 ExistingWorkPolicy.REPLACE
             } else {
                 ExistingWorkPolicy.KEEP
             }
-        workManager.enqueueUniqueWork(NOW, policy, nowRequest(settings, fresh))
+        workManager.enqueueUniqueWork(
+            NOW,
+            policy,
+            nowRequest(settings, if (fresh) System.currentTimeMillis() else null),
+        )
     }
 
     /** Queues a follow-up pass after the current one, under the daily constraints. */
@@ -140,13 +149,14 @@ internal object IndexWork {
         workManager.enqueueUniqueWork(CONTINUE, ExistingWorkPolicy.APPEND_OR_REPLACE, continueRequest(settings))
     }
 
-    private fun nowRequest(settings: EngineSettings, fresh: Boolean) =
+    /** A pass asked for now; with [walkSince], it first walks every folder not listed since then. */
+    private fun nowRequest(settings: EngineSettings, walkSince: Long?) =
         OneTimeWorkRequestBuilder<IndexWorker>()
             .addTag(trigger("now"))
-            .apply { if (fresh) addTag(WALK_TAG) }
+            .apply { walkSince?.let { addTag(WALK_SINCE_TAG + it) } }
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType(settings)).build())
-            .apply { if (fresh) setInputData(workDataOf(WALK_SINCE to System.currentTimeMillis())) }
+            .apply { walkSince?.let { setInputData(workDataOf(WALK_SINCE to it)) } }
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
             .build()
 
@@ -164,7 +174,7 @@ internal object IndexWork {
      */
     fun updateWaiting(workManager: WorkManager, settings: EngineSettings) {
         waitingNow(workManager)?.let {
-            workManager.enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, nowRequest(settings, WALK_TAG in it.tags))
+            workManager.enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, nowRequest(settings, walkSince(it)))
         }
         if (isWaiting(workManager, CONTINUE)) {
             workManager.enqueueUniqueWork(CONTINUE, ExistingWorkPolicy.REPLACE, continueRequest(settings))

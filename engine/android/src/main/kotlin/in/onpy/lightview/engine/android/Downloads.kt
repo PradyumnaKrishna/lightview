@@ -19,21 +19,18 @@ internal sealed interface DownloadsWrite<out T> {
 }
 
 /**
- * Writes a new file to `Downloads/Light View/` through MediaStore, the one place the
- * app writes outside its own storage; never through a document picker that could
- * point into the cloud. The file stays pending (invisible) until [write] returns,
- * and is deleted when it throws an [IOException], such as when the phone is full.
- * Call off the main thread.
+ * MediaStore only, never a document picker that could point into the cloud. The file stays
+ * pending (invisible) until [write] returns, and is deleted when it throws.
  */
 internal fun <T> ContentResolver.saveToDownloads(
     name: String,
-    mimeType: String,
+    mimeType: String?,
     write: (OutputStream) -> T,
 ): DownloadsWrite<T> {
     val values =
         ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
-            put(MediaStore.Downloads.MIME_TYPE, mimeType)
+            mimeType?.let { put(MediaStore.Downloads.MIME_TYPE, it) }
             put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Light View")
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
@@ -44,8 +41,9 @@ internal fun <T> ContentResolver.saveToDownloads(
         val value = openOutputStream(uri, "w")!!.use(write)
         update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
         DownloadsWrite.Saved("Downloads/Light View/$name", value)
-    } catch (e: IOException) {
+    } catch (e: Exception) {
         delete(uri, null, null)
+        if (e !is IOException) throw e
         DownloadsWrite.Failed(e.message ?: "Could not write the file")
     }
 }

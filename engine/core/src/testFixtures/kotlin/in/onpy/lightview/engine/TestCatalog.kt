@@ -23,10 +23,9 @@ val noZones: (GeoPoint) -> ZoneId? = { null }
 
 fun testUser(): UserDatabase = openUser(JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY))
 
-/** A fresh in-memory catalog with one registered source, for tests. */
 class TestCatalog {
-    /** For tests that set up states the engine's queries cannot reach, such as old schemas. */
-    val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+    /** For setting up states the engine's queries cannot reach, such as old schemas. */
+    val driver = TestSqliteDriver()
     val db: CatalogDatabase = openCatalog(driver)
     val sourceId: Long =
         db.transactionWithResult {

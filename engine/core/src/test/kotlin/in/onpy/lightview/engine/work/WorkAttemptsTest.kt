@@ -40,7 +40,7 @@ class WorkAttemptsTest {
             source.put("a.jpg", size = 2_000, modifiedAt = Instant.parse("2025-01-01T00:00:00Z"))
             Scanner(catalog.db).scan(catalog.sourceId, source)
             attempts.begin(WorkAttempts.Stage.Metadata, contentKey(), asset)
-            attempts.finish(WorkAttempts.Stage.Metadata, contentKey())
+            attempts.finish(WorkAttempts.Stage.Metadata, contentKey(), asset)
 
             assertEquals(0, problems())
         }
