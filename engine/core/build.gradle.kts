@@ -1,6 +1,6 @@
 // Platform-independent engine: source contract, catalog, scanner, download budget.
 // Plain JVM so it is tested on the development machine; Android-specific pieces
-// (RSAF source, WorkManager, decoders) live in a separate module that depends on it.
+// (WorkManager, decoders, the Keystore) live in a separate module that depends on it.
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.sqldelight)
@@ -49,11 +49,13 @@ sqldelight {
 dependencies {
     implementation(libs.coroutines.core)
     implementation(libs.metadata.extractor)
+    implementation(libs.bouncycastle)
     // Export files are JSON; Android ships org.json, so only tests need the library itself.
     compileOnly(libs.org.json)
 
     testFixturesImplementation(libs.coroutines.core)
     testFixturesImplementation(libs.sqldelight.sqlite.driver)
+    testFixturesImplementation(libs.org.json)
 
     testImplementation(kotlin("test"))
     testImplementation(platform(libs.junit.bom))

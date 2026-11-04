@@ -18,9 +18,6 @@ import `in`.onpy.lightview.engine.android.preview.PlayableOriginal
 import `in`.onpy.lightview.engine.android.preview.Playback
 import `in`.onpy.lightview.engine.android.preview.SourceDescriptors
 import `in`.onpy.lightview.engine.android.preview.VideoFrames
-import `in`.onpy.lightview.engine.android.source.DocumentTreeSource
-import `in`.onpy.lightview.engine.android.source.MissingConfigSource
-import `in`.onpy.lightview.engine.android.source.RcloneSource
 import `in`.onpy.lightview.engine.android.work.IndexWork
 import `in`.onpy.lightview.engine.android.work.PreviewWork
 import `in`.onpy.lightview.engine.android.work.ResumeWork
@@ -57,16 +54,15 @@ import `in`.onpy.lightview.engine.scan.ScanReport
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.MediaSource
-import `in`.onpy.lightview.engine.source.RcloneConfigCheck
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.TokenProvider
 import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import `in`.onpy.lightview.engine.work.WorkTargets
-import `in`.onpy.lightview.engine.work.nameOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -107,7 +103,7 @@ import java.time.ZoneId
  *
  * @example
  *   val engine = LightViewEngine.create(context) // off the main thread: opens databases
- *   engine.addFolder(treeUriFromPicker)          // persists read-only access, starts indexing
+ *   engine.addDriveFolder(folderId, name)        // listed once, then indexed
  *   engine.status().collect { render(it) }
  */
 class LightViewEngine internal constructor(
@@ -127,7 +123,10 @@ class LightViewEngine internal constructor(
             TransferJobs.schedule(context, kind, settings, bytes)
         },
     private val resolver: ContentResolver = context.contentResolver,
-    private val grants: UriGrants = ResolverUriGrants(context),
+    /** Drive access; signed out until in-app sign-in exists. */
+    private val tokens: TokenProvider = SignedOut,
+    /** Sources for folders of other kinds than Drive: tests' fakes. */
+    sources: (kind: String, root: String) -> MediaSource? = { _, _ -> null },
     /** Timestamps only; calendar days follow the device's zone at the time of use. */
     private val clock: Clock = Clock.systemUTC(),
     // Masters are kept, as they cost a download; thumbnails are rebuildable.
@@ -164,7 +163,6 @@ class LightViewEngine internal constructor(
             context,
             database,
             clock,
-            remotesWithoutOwnClient = { rclone.remotesWithoutOwnClient() },
             budgetSpent = { budget(settingsStore.current().dailyBudgetBytes).roomToday() == 0L },
             storagePaused = { storagePause.value },
         )
@@ -299,8 +297,9 @@ class LightViewEngine internal constructor(
     /** Full backups and restoring them. */
     val backups = Backups(context, LocalFiles(context.noBackupFilesDir), choices, resolver, clock)
 
-    /** The imported rclone config, for folders read without RSAF. */
-    private val rclone = Rclone(RcloneConfigStore(File(context.noBackupFilesDir, "rclone.conf.enc")))
+    /** The library's folders and the source each reads through. */
+    val folders =
+        Folders(database, SecretStore(File(context.noBackupFilesDir, "crypt.conf.enc")), tokens, clock, sources)
 
     /** Reads the bundled place table (about 15 MB in memory); each index pass loads it at most once. */
     private fun loadPlaces() = context.bundledPlaces()
@@ -308,148 +307,22 @@ class LightViewEngine internal constructor(
     internal val playback =
         Playback(descriptors, activity, locate = { assetId ->
             database.previewQueries.contentOf(assetId).executeAsOneOrNull()?.let { content ->
-                PlayableOriginal(nameOf(content.locator), content.size, content.motion_video_length) {
+                PlayableOriginal(content.name, content.size, content.motion_video_length) {
                     ownerSource(content.source_id).open(content.locator, ReadPattern.Sequential)
                 }
             }
         })
 
-    /**
-     * Adds a folder chosen with `ACTION_OPEN_DOCUMENT_TREE` and starts indexing it.
-     *
-     * Only read access is persisted, even though the picker also grants write.
-     * Picking a folder already in the library re-persists its grant and indexes it
-     * again; this is how access is restored after it was revoked.
-     */
-    suspend fun addFolder(treeUri: Uri): AddFolderResult {
-        try {
-            grants.persistRead(treeUri)
-        } catch (_: SecurityException) {
-            return AddFolderResult.GrantRejected
-        }
-        val result =
-            withContext(Dispatchers.IO) {
-                val root = treeUri.toString()
-                // A provider query; never made while holding the catalog's write lock.
-                val name = displayNameOf(treeUri)
-                database.transactionWithResult<AddFolderResult> {
-                    database.librarySourceQueries.byRoot(SOURCE_KIND_SAF, root).executeAsOneOrNull()?.let {
-                        return@transactionWithResult AddFolderResult.AlreadyAdded(it)
-                    }
-                    database.librarySourceQueries.insert(SOURCE_KIND_SAF, root, name, clock.millis())
-                    AddFolderResult.Added(database.librarySourceQueries.lastInsertedId().executeAsOne())
-                }
-            }
-        indexNow()
-        return result
-    }
+    /** Adds Drive folder [folderId] (see [Folders.addDrive]) and starts indexing it. */
+    suspend fun addDriveFolder(folderId: String, name: String): AddFolderResult =
+        withContext(
+            Dispatchers.IO,
+        ) { folders.addDrive(folderId, name) }.also { if (it is AddFolderResult.Added) indexNow() }
 
-    /**
-     * Reads an `rclone.conf` the user picked (once, read-only) and keeps it, encrypted,
-     * when it has a usable remote; see [RcloneConfigCheck] for what is usable. Files
-     * larger than 1 MiB are refused: a config is a few kilobytes.
-     */
-    suspend fun importRcloneConfig(file: Uri): RcloneImportResult =
-        withContext(Dispatchers.IO) {
-            val text =
-                try {
-                    resolver.openInputStream(file)?.use { input ->
-                        val bytes = input.readBytesUpTo(MAX_CONFIG_BYTES + 1)
-                        if (bytes.size >
-                            MAX_CONFIG_BYTES
-                        ) {
-                            return@withContext RcloneImportResult.Invalid(
-                                "This file is too large to be an rclone config.",
-                            )
-                        }
-                        bytes.decodeToString()
-                    } ?: return@withContext RcloneImportResult.Unreadable("The file could not be opened.")
-                } catch (e: IOException) {
-                    return@withContext RcloneImportResult.Unreadable(e.message ?: "The file could not be read.")
-                } catch (e: SecurityException) {
-                    return@withContext RcloneImportResult.Unreadable(e.message ?: "No access to the file.")
-                }
-            when (val result = rclone.import(text)) {
-                is RcloneConfigCheck.Result.Valid -> {
-                    RcloneImportResult.Imported(result.remotes, RcloneConfigCheck.driveClients(text))
-                }
-
-                is RcloneConfigCheck.Result.Invalid -> {
-                    RcloneImportResult.Invalid(result.reason)
-                }
-            }
-        }
-
-    /** The usable remotes of the imported rclone config; empty when there is none. */
-    suspend fun rcloneRemotes(): List<String> = withContext(Dispatchers.IO) { rclone.remotes() }
-
-    /** Which Google client each Drive remote of the imported config uses, without revealing it. */
-    suspend fun rcloneClients(): List<String> = withContext(Dispatchers.IO) { rclone.driveClients() }
-
-    /**
-     * Adds [path] inside [remote] (from [rcloneRemotes]) as a library folder read through
-     * the built-in rclone, and starts indexing it. The folder is listed once first, so a
-     * wrong path or a lost connection is reported now rather than as an empty library.
-     */
-    suspend fun addRcloneFolder(remote: String, path: String): AddFolderResult {
-        val result =
-            withContext(Dispatchers.IO) {
-                if (remote !in rclone.remotes() ||
-                    !rclone.ensureLoaded()
-                ) {
-                    return@withContext AddFolderResult.RemoteUnusable
-                }
-                val root = "$remote:${path.trim().trim('/')}"
-                RcloneSource(root).check()?.let { return@withContext AddFolderResult.FolderUnreadable(it) }
-                database.transactionWithResult<AddFolderResult> {
-                    database.librarySourceQueries.byRoot(SOURCE_KIND_RCLONE, root).executeAsOneOrNull()?.let {
-                        return@transactionWithResult AddFolderResult.AlreadyAdded(it)
-                    }
-                    database.librarySourceQueries.insert(SOURCE_KIND_RCLONE, root, root, clock.millis())
-                    AddFolderResult.Added(database.librarySourceQueries.lastInsertedId().executeAsOne())
-                }
-            }
-        if (result is AddFolderResult.Added || result is AddFolderResult.AlreadyAdded) indexNow()
-        return result
-    }
-
-    /**
-     * Removes a folder and its catalog entries, and what gave access to it: the
-     * persisted grant of an RSAF folder, or the rclone config once no rclone folder is
-     * left. Does not wait for a running index pass, which skips folders removed while
-     * it runs.
-     */
-    suspend fun removeFolder(sourceId: Long): RemoveFolderResult {
-        val removed =
-            withContext(Dispatchers.IO) {
-                database.transactionWithResult<Library_source?> {
-                    val source = database.librarySourceQueries.byId(sourceId).executeAsOneOrNull()
-                    if (source != null) {
-                        database.librarySourceQueries.deleteAssetsOf(sourceId)
-                        database.librarySourceQueries.delete(sourceId)
-                    }
-                    source
-                }
-            } ?: return RemoveFolderResult.NotFound
-        when (removed.kind) {
-            // Folder roots are unique, so no other folder relies on this grant.
-            SOURCE_KIND_SAF -> {
-                grants.release(Uri.parse(removed.root))
-            }
-
-            SOURCE_KIND_RCLONE -> {
-                withContext(Dispatchers.IO) {
-                    val others =
-                        database.librarySourceQueries
-                            .all()
-                            .executeAsList()
-                            .any { it.kind == SOURCE_KIND_RCLONE }
-                    if (!others) rclone.forget()
-                }
-            }
-        }
-        return RemoveFolderResult.Removed
-    }
+    internal suspend fun addFolder(kind: String, root: String, name: String): AddFolderResult =
+        withContext(
+            Dispatchers.IO,
+        ) { folders.add(kind, root, name) }.also { if (it is AddFolderResult.Added) indexNow() }
 
     /** Hidden files are never deleted and keep their user data. */
     suspend fun resolveHeldSweep(sourceId: Long, hide: Boolean): Long =
@@ -712,7 +585,7 @@ class LightViewEngine internal constructor(
                 previews
                     .fetchMasters(
                         source.id,
-                        sourceAt(source.kind, source.root),
+                        sourceOf(source.id),
                         budget,
                         since = previewsSince(settings),
                         shouldContinue = {
@@ -861,17 +734,7 @@ class LightViewEngine internal constructor(
     private fun ownerSource(sourceId: Long): MediaSource =
         MeteredMediaSource(sourceOf(sourceId), budget(Long.MAX_VALUE))
 
-    private fun sourceOf(sourceId: Long): MediaSource {
-        val source = database.librarySourceQueries.byId(sourceId).executeAsOne()
-        return sourceAt(source.kind, source.root)
-    }
-
-    /** The source for a library folder: RSAF's document tree, or the built-in rclone. */
-    private fun sourceAt(kind: String, root: String): MediaSource =
-        when (kind) {
-            SOURCE_KIND_RCLONE -> if (rclone.ensureLoaded()) RcloneSource(root) else MissingConfigSource
-            else -> DocumentTreeSource(resolver, Uri.parse(root))
-        }
+    private fun sourceOf(sourceId: Long): MediaSource = folders.sourceOf(sourceId)
 
     /** Today's budget; days follow the device's zone at the time of use. */
     private fun budget(dailyLimitBytes: Long) =
@@ -925,7 +788,7 @@ class LightViewEngine internal constructor(
             database.librarySourceQueries.all().executeAsList().mapNotNull { source ->
                 if (walks == Walks.None || !stillPresent(source.id)) return@mapNotNull null
                 if (!scanner.needsWalk(source.id, (walks as? Walks.Since)?.time?.toEpochMilli())) return@mapNotNull null
-                scanner.scan(source.id, sourceAt(source.kind, source.root)) {
+                scanner.scan(source.id, sourceOf(source.id)) {
                     reads.awaitIdle()
                     clock.instant() < deadline
                 }
@@ -949,7 +812,7 @@ class LightViewEngine internal constructor(
             )
         val metadata =
             database.librarySourceQueries.all().executeAsList().map { source ->
-                processor.process(source.id, sourceAt(source.kind, source.root), budget) {
+                processor.process(source.id, sourceOf(source.id), budget) {
                     reads.awaitIdle()
                     clock.instant() < deadline && backgroundAllowed()
                 }
@@ -990,24 +853,8 @@ class LightViewEngine internal constructor(
     private fun stillPresent(sourceId: Long) = database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() != null
 
     /** The folder's display name, or its document ID when the provider cannot say (offline, revoked). */
-    private fun displayNameOf(treeUri: Uri): String {
-        val documentId = DocumentsContract.getTreeDocumentId(treeUri)
-        val documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
-        return try {
-            resolver
-                .query(documentUri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
-                ?.use { if (it.moveToFirst()) it.getString(0) else null }
-        } catch (_: IllegalStateException) {
-            null // RSAF's rclone and network errors
-        } catch (_: SecurityException) {
-            null
-        } ?: documentId
-    }
 
     companion object {
-        private const val SOURCE_KIND_SAF = "saf"
-        private const val SOURCE_KIND_RCLONE = "rclone"
-        private const val MAX_CONFIG_BYTES = 1024 * 1024
         private const val VISIBLE_DELAY_MILLIS = 500L
         private const val VISIBLE_LINGER_MILLIS = 3_000L
 
@@ -1048,37 +895,6 @@ class LightViewEngine internal constructor(
                 workManager = WorkManager.getInstance(app),
             )
         }
-    }
-}
-
-/** Persisted URI permissions; separated so tests can use trees without a picker grant. */
-internal interface UriGrants {
-    fun persistRead(uri: Uri)
-
-    fun release(uri: Uri)
-}
-
-/**
- * Grants through the content resolver. A tree served by this app's own provider (the
- * debug build's test fixtures) needs none: an app can always read its own provider.
- */
-private class ResolverUriGrants(private val context: Context) : UriGrants {
-    override fun persistRead(uri: Uri) {
-        if (isOwn(uri)) return
-        context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-
-    override fun release(uri: Uri) {
-        if (isOwn(uri)) return
-        // Releasing a grant that is already gone is harmless.
-        runCatching {
-            context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-    }
-
-    private fun isOwn(uri: Uri): Boolean {
-        val authority = uri.authority ?: return false
-        return context.packageManager.resolveContentProvider(authority, 0)?.packageName == context.packageName
     }
 }
 
@@ -1178,42 +994,4 @@ sealed interface Walks {
 
     /** None: only read metadata for files already listed. */
     data object None : Walks
-}
-
-/** Outcome of [LightViewEngine.addFolder]. */
-sealed interface AddFolderResult {
-    data class Added(val sourceId: Long) : AddFolderResult
-
-    /** The folder was already in the library; nothing changed. */
-    data class AlreadyAdded(val sourceId: Long) : AddFolderResult
-
-    /** The picker's URI carried no persistable read grant. */
-    data object GrantRejected : AddFolderResult
-
-    /** The rclone remote is not a usable remote of the imported config, or none is imported. */
-    data object RemoteUnusable : AddFolderResult
-
-    /** The rclone folder could not be listed: it does not exist, or the remote is unreachable. */
-    data class FolderUnreadable(val error: SourceError) : AddFolderResult
-}
-
-/** Outcome of [LightViewEngine.importRcloneConfig]. */
-sealed interface RcloneImportResult {
-    /**
-     * Kept; [remotes] are the usable crypt remotes to add folders from, and [clients]
-     * say which Google client each Drive remote uses ([RcloneConfigCheck.driveClients]).
-     */
-    data class Imported(val remotes: List<String>, val clients: List<String>) : RcloneImportResult
-
-    /** Not usable; [reason] says why and what to do. */
-    data class Invalid(val reason: String) : RcloneImportResult
-
-    data class Unreadable(val reason: String) : RcloneImportResult
-}
-
-/** Outcome of [LightViewEngine.removeFolder]. */
-sealed interface RemoveFolderResult {
-    data object Removed : RemoveFolderResult
-
-    data object NotFound : RemoveFolderResult
 }

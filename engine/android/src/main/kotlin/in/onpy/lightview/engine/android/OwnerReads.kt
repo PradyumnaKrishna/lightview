@@ -13,7 +13,6 @@ import `in`.onpy.lightview.engine.preview.PreviewProcessor
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.work.nameOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -160,7 +159,7 @@ class OwnerReads internal constructor(
             if (noMobileData()) {
                 return@withContext SaveResult.Failed("Mobile data is set to download nothing; connect to Wi-Fi")
             }
-            val name = nameOf(content.locator)
+            val name = content.name
             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
             originals.save(originalFile(content), name, mime)
         }
@@ -197,7 +196,7 @@ class OwnerReads internal constructor(
                     }
                 }
                 val contents = assetIds.map { database.previewQueries.contentOf(it).executeAsOneOrNull() }
-                val found = contents.filterNotNull().map { originalFile(it) to nameOf(it.locator) }
+                val found = contents.filterNotNull().map { originalFile(it) to it.name }
                 val shared = originals.share(found).iterator()
                 contents.map {
                     if (it ==
@@ -222,7 +221,7 @@ class OwnerReads internal constructor(
     private fun originalFile(content: Asset_content) =
         OriginalFile(
             assetId = content.asset_id,
-            name = nameOf(content.locator),
+            name = content.name,
             contentKey = content.content_key,
             locator = content.locator,
             source = source(content.source_id),

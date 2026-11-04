@@ -95,6 +95,3 @@ class Activity(
             synchronized(recent) { recent.toList() },
         )
 }
-
-/** The file name of a locator: its last `/`-separated part. */
-fun nameOf(locator: String): String = locator.substringAfterLast('/')

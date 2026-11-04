@@ -11,7 +11,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-export PATH="$HOME/development/flutter/bin:$HOME/go/bin:$PATH"
+export PATH="$HOME/development/flutter/bin:$PATH"
 
 device=false
 [[ "${1:-}" == "--device" ]] && device=true
@@ -26,9 +26,6 @@ if $device; then
   step "Instrumented engine tests on $ANDROID_SERIAL"
   ./gradlew -q :engine:android:connectedDebugAndroidTest
 fi
-
-step "rclone bridge"
-(cd engine/rcbridge && go vet ./... && go test ./...)
 
 step "Shell scripts"
 shellcheck -x tools/*/*.sh

@@ -27,7 +27,6 @@ import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import `in`.onpy.lightview.engine.work.WorkTargets
-import `in`.onpy.lightview.engine.work.nameOf
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -218,6 +217,7 @@ class PreviewProcessor(
                 content.kind,
                 content.source_id,
                 content.locator,
+                content.name,
                 content.content_key,
                 content.orientation,
                 content.size,
@@ -245,7 +245,7 @@ class PreviewProcessor(
                     }
 
                     is Step.Download -> {
-                        val work = activity.start(Activity.Stage.Opening, item.assetId, nameOf(item.locator))
+                        val work = activity.start(Activity.Stage.Opening, item.assetId, item.name)
                         finish(item, download(step, source, work)).also { it.finishing(work) }
                     }
                 }
@@ -280,6 +280,7 @@ class PreviewProcessor(
         val kind: String,
         val sourceId: Long,
         val locator: String,
+        val name: String,
         val contentKey: String,
         val orientation: Long?,
         val size: Long,
@@ -448,7 +449,7 @@ class PreviewProcessor(
                                     release(item.contentKey, claim)
                                     throw e
                                 }
-                                val work = activity.start(Activity.Stage.Preview, item.assetId, nameOf(item.locator))
+                                val work = activity.start(Activity.Stage.Preview, item.assetId, item.name)
                                 inFlight +=
                                     InFlight(
                                         item,

@@ -5,7 +5,7 @@
 -- The key a file was first processed under while it is unchanged (so a moved file keeps it),
 -- otherwise `locator|size|modified_at`. The single definition of the content-key rule.
 CREATE VIEW asset_content AS
-SELECT a.id AS asset_id, a.kind, a.local_date_time, so.source_id, so.locator, so.size, so.modified_at,
+SELECT a.id AS asset_id, a.kind, a.local_date_time, so.source_id, so.locator, so.name, so.size, so.modified_at,
        coalesce(CASE WHEN ps.content_size = so.size AND ps.content_modified_at = so.modified_at THEN ps.content_key END,
                 so.locator || '|' || so.size || '|' || so.modified_at) AS content_key,
        m.orientation, m.motion_video_length
@@ -38,7 +38,7 @@ LIMIT :limit;
 -- waiting out a failed attempt's backoff or set aside. On-screen and opened items do
 -- not wait for metadata (pendingMastersAmong, contentOf).
 pendingMasters:
-SELECT d.asset_id, d.kind, d.source_id, d.locator, d.content_key, d.orientation, so.size
+SELECT d.asset_id, d.kind, d.source_id, d.locator, so.name, d.content_key, d.orientation, so.size
 FROM master_due d
 JOIN asset a ON a.id = d.asset_id
 JOIN source_object so ON so.id = a.source_object_id
@@ -51,7 +51,7 @@ LIMIT :limit;
 -- The given assets (for example, those on screen) without a master, with the same
 -- scope, backoff and ignore rules.
 pendingMastersAmong:
-SELECT ac.asset_id, ac.kind, ac.source_id, ac.locator, ac.content_key, ac.orientation, ac.size
+SELECT ac.asset_id, ac.kind, ac.source_id, ac.locator, ac.name, ac.content_key, ac.orientation, ac.size
 FROM asset_content ac
 LEFT JOIN preview_state p ON p.content_key = ac.content_key
 LEFT JOIN work_attempt w ON w.stage = 'master' AND w.content_key = ac.content_key

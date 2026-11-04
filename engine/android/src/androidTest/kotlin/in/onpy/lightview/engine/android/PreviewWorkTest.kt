@@ -11,6 +11,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
+import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.android.work.PreviewWork
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.openCatalog
@@ -38,12 +39,12 @@ import kotlin.test.assertTrue
 @RunWith(AndroidJUnit4::class)
 class PreviewWorkTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val source = FakeMediaSource()
     private lateinit var engine: LightViewEngine
     private lateinit var workManager: WorkManager
 
     @Before
     fun setUp() {
-        FakeDocumentsProvider.reset()
         // Workers get this test's engine the way the app's do: through the worker factory.
         WorkManagerTestInitHelper.initializeTestWorkManager(
             context,
@@ -67,7 +68,7 @@ class PreviewWorkTest {
                 workManager = workManager,
                 // Index now runs through WorkManager here; the test process hosts no engine for jobs.
                 userJobs = { _, _, _ -> false },
-                grants = NoGrants,
+                sources = { _, _ -> source },
                 files = PreviewFiles(File(dir, "masters"), File(dir, "thumbs")),
             )
     }
@@ -77,8 +78,8 @@ class PreviewWorkTest {
     @Test
     fun backgroundMastersRequireChargingOnlyWhenTheSettingSaysSo() =
         runBlocking {
-            FakeDocumentsProvider.put("2025/a.jpg", testPhoto())
-            engine.addFolder(FakeDocumentsProvider.treeUri)
+            source.put("2025/a.jpg", testPhoto())
+            engine.addFolder("test", "root", "Test")
             engine.indexAll()
             val chargingOnly = previewPass()
 
@@ -93,8 +94,8 @@ class PreviewWorkTest {
     @Test
     fun pausingStopsMasterDownloadsUntilResumed() =
         runBlocking {
-            FakeDocumentsProvider.put("2025/a.jpg", testPhoto())
-            engine.addFolder(FakeDocumentsProvider.treeUri)
+            source.put("2025/a.jpg", testPhoto())
+            engine.addFolder("test", "root", "Test")
             engine.indexAll()
 
             engine.updateSettings { it.copy(downloadsPaused = true) }
@@ -110,16 +111,16 @@ class PreviewWorkTest {
     @Test
     fun aPassUnderOnlyOpenedPreviewsDownloadsNone() =
         runBlocking {
-            FakeDocumentsProvider.put("2025/a.jpg", testPhoto())
-            engine.addFolder(FakeDocumentsProvider.treeUri)
+            source.put("2025/a.jpg", testPhoto())
+            engine.addFolder("test", "root", "Test")
             engine.indexAll()
-            val opensBefore = FakeDocumentsProvider.openedModes.size
+            val opensBefore = source.opens
 
             engine.updateSettings { it.copy(previewScope = PreviewScope.Opened) }
             val pass = engine.fetchMasters(Instant.now().plusSeconds(60))
 
             assertEquals(0, pass.reports.sumOf { it.kept })
-            assertEquals(opensBefore, FakeDocumentsProvider.openedModes.size)
+            assertEquals(opensBefore, source.opens)
         }
 
     private fun previewPasses(): List<WorkInfo> = workManager.getWorkInfosForUniqueWork(PreviewWork.PREVIEWS).get()
@@ -139,11 +140,5 @@ class PreviewWorkTest {
     private fun testPhoto(): ByteArray {
         val bitmap = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(230, 120, 30)) }
         return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
-    }
-
-    private object NoGrants : UriGrants {
-        override fun persistRead(uri: android.net.Uri) = Unit
-
-        override fun release(uri: android.net.Uri) = Unit
     }
 }

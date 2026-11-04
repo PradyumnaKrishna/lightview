@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android
 
-import android.net.Uri
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
+import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
@@ -30,12 +30,11 @@ import kotlin.test.assertEquals
 @RunWith(AndroidJUnit4::class)
 class LightViewEngineTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val grants = RecordingGrants()
+    private val source = FakeMediaSource()
     private lateinit var engine: LightViewEngine
 
     @Before
     fun setUp() {
-        FakeDocumentsProvider.reset()
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
         val settingsFile = File(context.cacheDir, "settings-${System.nanoTime()}.preferences_pb")
         engine =
@@ -54,20 +53,20 @@ class LightViewEngineTest {
                 workManager = WorkManager.getInstance(context),
                 // Index now runs through WorkManager here; the test process hosts no engine for jobs.
                 userJobs = { _, _, _ -> false },
-                grants = grants,
+                sources = { _, _ -> source },
             )
     }
 
     @Test
     fun outageDuringIndexingNeverHidesFiles() =
         runTest {
-            FakeDocumentsProvider.put("2024/a.jpg")
-            FakeDocumentsProvider.put("2025/b.mp4")
-            FakeDocumentsProvider.put("notes.txt")
-            engine.addFolder(FakeDocumentsProvider.treeUri)
+            source.put("2024/a.jpg")
+            source.put("2025/b.mp4")
+            source.put("notes.txt")
+            engine.addFolder("test", "root", "Test")
             engine.indexAll()
 
-            FakeDocumentsProvider.throwingDirs += "${FakeDocumentsProvider.ROOT}/2025"
+            source.unreadableDirs += "2025"
             engine.indexAll()
 
             val folder =
@@ -84,8 +83,8 @@ class LightViewEngineTest {
     @Test
     fun syncAgainReadsAFileFromTheCloudOnceMore() =
         runTest {
-            FakeDocumentsProvider.put("2024/a.jpg")
-            val sourceId = (engine.addFolder(FakeDocumentsProvider.treeUri) as AddFolderResult.Added).sourceId
+            source.put("2024/a.jpg")
+            val sourceId = (engine.addFolder("test", "root", "Test") as AddFolderResult.Added).sourceId
             engine.indexAll()
             val item = engine.timeline.inFolder(sourceId, "2024").single()
 
@@ -116,9 +115,9 @@ class LightViewEngineTest {
     @Test
     fun theOpenAppDoesNotWalkFolders() =
         runTest {
-            engine.addFolder(FakeDocumentsProvider.treeUri)
+            engine.addFolder("test", "root", "Test")
             engine.indexAll()
-            FakeDocumentsProvider.put("2024/a.jpg")
+            source.put("2024/a.jpg")
 
             engine.indexAll(walks = Walks.None)
 
@@ -134,22 +133,21 @@ class LightViewEngineTest {
         }
 
     @Test
-    fun removingAFolderReleasesItsGrant() =
+    fun aRemovedFolderLeavesTheLibrary() =
         runTest {
-            val id = (engine.addFolder(FakeDocumentsProvider.treeUri) as AddFolderResult.Added).sourceId
+            val id = (engine.addFolder("test", "root", "Test") as AddFolderResult.Added).sourceId
 
-            engine.removeFolder(id)
+            engine.folders.remove(id)
 
-            assertEquals(listOf(FakeDocumentsProvider.treeUri), grants.released)
             assertEquals(emptyList(), engine.status().first().folders)
         }
 
     @Test
     fun addingAFolderTwiceKeepsOneCopy() =
         runTest {
-            val first = engine.addFolder(FakeDocumentsProvider.treeUri) as AddFolderResult.Added
+            val first = engine.addFolder("test", "root", "Test") as AddFolderResult.Added
 
-            val second = engine.addFolder(FakeDocumentsProvider.treeUri)
+            val second = engine.addFolder("test", "root", "Test")
 
             assertEquals(AddFolderResult.AlreadyAdded(first.sourceId), second)
             assertEquals(
@@ -160,16 +158,6 @@ class LightViewEngineTest {
                     .folders.size,
             )
         }
-
-    private class RecordingGrants : UriGrants {
-        val released = mutableListOf<Uri>()
-
-        override fun persistRead(uri: Uri) = Unit
-
-        override fun release(uri: Uri) {
-            released += uri
-        }
-    }
 
     // The asset packager unpacks assets named .gz, which left the engine without its place table.
     @Test

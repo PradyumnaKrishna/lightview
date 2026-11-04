@@ -33,8 +33,6 @@ class Reliability internal constructor(
     private val context: Context,
     private val db: CatalogDatabase,
     private val clock: Clock,
-    /** Drive remotes using rclone's shared Google client; empty when none, or no rclone config. */
-    private val remotesWithoutOwnClient: () -> List<String> = { emptyList() },
     /** Today's download limit is used up, so details wait for tomorrow. */
     private val budgetSpent: suspend () -> Boolean = { false },
     /** Why the latest background pass paused for storage; null when it did not. */
@@ -152,8 +150,6 @@ class Reliability internal constructor(
                 )
                 val exempt = power.isIgnoringBatteryOptimizations(context.packageName)
                 add(HealthCheck(HealthKind.BatteryExempt, exempt, ""))
-                val shared = remotesWithoutOwnClient()
-                if (shared.isNotEmpty()) add(HealthCheck(HealthKind.DriveClient, false, shared.joinToString()))
                 val bucket = usageStats.appStandbyBucket
                 val rationed = bucket > UsageStatsManager.STANDBY_BUCKET_FREQUENT
                 add(HealthCheck(HealthKind.StandbyBucket, !rationed, bucketName(bucket)))
@@ -282,9 +278,6 @@ enum class HealthKind {
 
     /** Samsung puts unused apps to sleep; the app cannot tell, so the user checks. */
     SamsungSleeping,
-
-    /** A Drive remote uses rclone's shared Google client, which Google throttles; listed only when one does. */
-    DriveClient,
 
     /**
      * At least 1 GB free and no pass paused for storage; below [LocalStorage.FLOOR_BYTES],

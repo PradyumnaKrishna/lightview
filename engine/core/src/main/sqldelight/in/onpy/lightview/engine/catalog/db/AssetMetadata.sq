@@ -44,7 +44,7 @@ CREATE TABLE processing_state (
 CREATE INDEX processing_state_fingerprint ON processing_state(fingerprint);
 
 pending:
-SELECT d.asset_id AS id, d.kind, d.locator, d.size, d.modified_at, d.content_key, d.previous_fingerprint
+SELECT d.asset_id AS id, d.kind, d.locator, d.name, d.size, d.modified_at, d.content_key, d.previous_fingerprint
 FROM metadata_due d
 LEFT JOIN work_attempt w ON w.stage = 'metadata' AND w.content_key = d.content_key
 WHERE d.source_id = :sourceId AND (w.content_key IS NULL OR (w.parked = 0 AND w.next_attempt_at <= :now))

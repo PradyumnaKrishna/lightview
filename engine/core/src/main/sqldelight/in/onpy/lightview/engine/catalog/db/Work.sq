@@ -19,7 +19,7 @@ INSERT INTO work_target VALUES (0, 0, 0, 0);
 -- problem the user ignores is never due, not even for a newer extractor, until
 -- unignored or changed (a changed file is new content).
 CREATE VIEW metadata_due AS
-SELECT ac.asset_id, ac.source_id, ac.kind, ac.locator, ac.size, ac.modified_at, ac.content_key,
+SELECT ac.asset_id, ac.source_id, ac.kind, ac.locator, ac.name, ac.size, ac.modified_at, ac.content_key,
        ps.fingerprint AS previous_fingerprint
 FROM asset_content ac
 JOIN work_target t
@@ -33,7 +33,7 @@ WHERE (ps.asset_id IS NULL OR ps.content_size != ac.size OR ps.content_modified_
 -- it, because it keeps the header blocks they reuse and gives the capture date
 -- they are ordered by.
 CREATE VIEW metadata_done AS
-SELECT ac.asset_id, ac.source_id, ac.kind, ac.locator, ac.content_key, ac.orientation, ac.local_date_time
+SELECT ac.asset_id, ac.source_id, ac.kind, ac.locator, ac.name, ac.content_key, ac.orientation, ac.local_date_time
 FROM asset_content ac
 JOIN processing_state ps ON ps.asset_id = ac.asset_id
     AND ps.content_size = ac.size AND ps.content_modified_at = ac.modified_at;

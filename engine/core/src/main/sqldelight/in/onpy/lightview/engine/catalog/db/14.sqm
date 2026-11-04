@@ -1,0 +1,31 @@
+-- The file's name, so names never come from a locator: over Drive and crypt a locator is an opaque ID.
+DROP VIEW asset_content;
+DROP VIEW metadata_due;
+DROP VIEW metadata_done;
+CREATE VIEW asset_content AS
+SELECT a.id AS asset_id, a.kind, a.local_date_time, so.source_id, so.locator, so.name, so.size, so.modified_at,
+       coalesce(CASE WHEN ps.content_size = so.size AND ps.content_modified_at = so.modified_at THEN ps.content_key END,
+                so.locator || '|' || so.size || '|' || so.modified_at) AS content_key,
+       m.orientation, m.motion_video_length
+FROM asset a
+JOIN source_object so ON so.id = a.source_object_id
+LEFT JOIN processing_state ps ON ps.asset_id = a.id
+LEFT JOIN asset_metadata m ON m.asset_id = a.id
+WHERE so.missing_since IS NULL;
+
+CREATE VIEW metadata_due AS
+SELECT ac.asset_id, ac.source_id, ac.kind, ac.locator, ac.name, ac.size, ac.modified_at, ac.content_key,
+       ps.fingerprint AS previous_fingerprint
+FROM asset_content ac
+JOIN work_target t
+LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
+WHERE (ps.asset_id IS NULL OR ps.content_size != ac.size OR ps.content_modified_at != ac.modified_at
+       OR ps.extractor_version < t.extractor_version OR ps.rules_version < t.rules_version
+       OR ps.fingerprint IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'metadata' AND i.content_key = ac.content_key);
+
+CREATE VIEW metadata_done AS
+SELECT ac.asset_id, ac.source_id, ac.kind, ac.locator, ac.name, ac.content_key, ac.orientation, ac.local_date_time
+FROM asset_content ac
+JOIN processing_state ps ON ps.asset_id = ac.asset_id
+    AND ps.content_size = ac.size AND ps.content_modified_at = ac.modified_at;

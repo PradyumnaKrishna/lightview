@@ -24,7 +24,6 @@ import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import `in`.onpy.lightview.engine.work.WorkTargets
-import `in`.onpy.lightview.engine.work.nameOf
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -363,7 +362,7 @@ class MetadataProcessor(
             reservation?.settle()
             throw e
         }
-        val work = activity.start(Activity.Stage.Details, item.id, nameOf(item.locator))
+        val work = activity.start(Activity.Stage.Details, item.id, item.name)
         val lastData = AtomicLong(System.nanoTime())
         val file =
             CachingSourceFile(item.size, cached) {

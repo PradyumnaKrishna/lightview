@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <!--
-      The built-in rclone reads Google Drive itself. Flutter grants INTERNET only to
+      The engine reads Google Drive itself. Flutter grants INTERNET only to
       debug builds, and without it Android refuses every lookup ("no such host").
     -->
     <uses-permission android:name="android.permission.INTERNET" />

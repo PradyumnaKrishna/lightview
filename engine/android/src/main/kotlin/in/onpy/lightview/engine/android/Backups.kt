@@ -33,8 +33,8 @@ import java.time.Clock
  * A backup is written only to `Downloads/Light View/`, through MediaStore; a restore
  * reads the file the user picked, once, and stages it for the next start. Neither
  * touches the cloud source. Neither carries this phone's own state ([forgetDeviceState])
- * or the rclone config: folders read through rclone, or whose folder grant does not
- * survive a reinstall, need attention after a restore, which the status already reports.
+ * or the crypt config and Drive sign-in: after a restore the user signs in and imports
+ * the config again, which the status reports.
  */
 class Backups internal constructor(
     private val context: Context,

@@ -83,8 +83,12 @@ enum class SourceError(val perFile: Boolean) {
 
     Changed(perFile = true),
 
-    /** Reading this file failed while the source otherwise works, e.g. a crypt block that will not decrypt. */
     ReadFailed(perFile = true),
+
+    /** Damaged, or not encrypted with this remote's keys. */
+    Corrupt(perFile = true),
+
+    KeyMismatch(perFile = false),
 }
 
 class SourceException(val error: SourceError, message: String, cause: Throwable? = null) : Exception(message, cause)

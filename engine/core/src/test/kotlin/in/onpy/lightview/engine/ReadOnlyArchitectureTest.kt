@@ -11,7 +11,8 @@ import kotlin.test.assertTrue
 /**
  * The cloud library is only ever read. These checks fail the build
  * when a write path appears in the source contracts or in the code that reaches the cloud.
- * Saves and exports write to the phone's Downloads, outside these layers.
+ * Saves and exports write to the phone's Downloads, outside these layers. DriveSource
+ * must also send nothing but GET.
  */
 class ReadOnlyArchitectureTest {
     private val root = File("../..").canonicalFile
@@ -32,13 +33,12 @@ class ReadOnlyArchitectureTest {
     @Test
     fun `nothing that reaches the cloud calls a write`() {
         val cloudCode =
-            root.resolve("engine/android/src/main/kotlin").walk().filter { "/source/" in it.path } +
-                root.resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/source").walk() +
-                root.resolve("engine/rcbridge").walk().filter { it.extension == "go" && !it.name.endsWith("_test.go") }
+            root.resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/source").walk() +
+                root.resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/crypt").walk()
         val files = cloudCode.filter { it.isFile }.toList()
         val writes =
             Regex(
-                """openOutputStream|"w[ta]?"|"rw[t]?"|(create|delete|rename|move|copy)Document|FLAG_GRANT_WRITE|operations\.|\.(Put|Mkdir|Rmdir|Purge|Remove|Move|Copy|SetModTime|Update)\(""",
+                """openOutputStream|requestMethod = "(POST|PUT|PATCH|DELETE)"|"w[ta]?"|"rw[t]?"|(create|delete|rename|move|copy)Document|FLAG_GRANT_WRITE|operations\.|\.(Put|Mkdir|Rmdir|Purge|Remove|Move|Copy|SetModTime|Update)\(""",
             )
         val found =
             files
@@ -46,7 +46,7 @@ class ReadOnlyArchitectureTest {
                     writes.findAll(file.readText()).map { "${file.relativeTo(root)}: ${it.value}" }
                 }
 
-        assertTrue(files.size >= 5, "scanned only ${files.size} files")
+        assertTrue(files.size >= 8, "scanned only ${files.size} files")
         assertEquals(emptyList(), found)
     }
 }

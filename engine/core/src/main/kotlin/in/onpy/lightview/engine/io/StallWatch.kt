@@ -9,8 +9,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Ends reads that stall. A file from [watch] whose `read` waits longer than [limit]
- * is closed from a watchdog thread. Closing ends a read blocked on the network (RSAF's
- * pipe, rclone's context), so the read fails, and [stalled] tells the caller why.
+ * is closed from a watchdog thread. Closing ends a read blocked on the network, so the
+ * read fails, and [stalled] tells the caller why.
  *
  * Only one `read` call blocked for the whole limit counts. A slow download that keeps
  * receiving is not a stall, and neither is decoding between reads.
