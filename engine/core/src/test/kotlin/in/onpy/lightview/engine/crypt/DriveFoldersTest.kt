@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.crypt
 
+import `in`.onpy.lightview.engine.source.Browse
+import `in`.onpy.lightview.engine.source.DriveFolders
+import `in`.onpy.lightview.engine.source.DriveLocation
 import `in`.onpy.lightview.engine.source.DriveSource
 import `in`.onpy.lightview.engine.source.FakeDrive
 import `in`.onpy.lightview.engine.source.Listing
@@ -14,10 +17,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 
-class CryptFoldersTest {
+class DriveFoldersTest {
     private val case = File(javaClass.getResource("/crypt/standard")!!.toURI())
 
-    // My Drive holding the encrypted remote at Backups/photos, beside an unrelated folder.
     private val myDrive =
         Files.createTempDirectory("mydrive").toFile().apply {
             case.resolve("cipher").copyRecursively(resolve("Backups/photos"))
@@ -38,7 +40,6 @@ class CryptFoldersTest {
         myDrive.deleteRecursively()
     }
 
-    /** The config as Light View keeps it after an import, for [remote] on Drive remote `gdrive`. */
     private fun kept(remote: String, drive: String = "[gdrive]\ntype = drive\n"): CryptConfig {
         val text = case.resolve("rclone.conf").readText() + "remote = $remote\n\n$drive"
         val imported = assertIs<CryptConfig.Parsed.Valid>(CryptConfig.parse(text))
@@ -46,7 +47,8 @@ class CryptFoldersTest {
         return assertIs<CryptConfig.Parsed.Valid>(CryptConfig.parse(imported.section)).config
     }
 
-    private fun browse(config: CryptConfig) = CryptFolders(source, config, CryptKeys.derive(config))
+    private fun browse(config: CryptConfig) =
+        DriveFolders(source, config.location, NameCipher(CryptKeys.derive(config), config)::decryptFolder)
 
     @Test
     fun `browsing starts at the remote's folder, found from its path, with names decrypted`() {
@@ -74,14 +76,21 @@ class CryptFoldersTest {
     }
 
     @Test
+    fun `a plain Drive library is browsed from My Drive, names as they are`() {
+        val top = assertIs<Browse.At>(DriveFolders(source, DriveLocation.PLAIN).top())
+
+        assertEquals(listOf("Backups", "Documents"), top.folders.map { it.name })
+    }
+
+    @Test
     fun `a pasted Drive link gives its folder ID`() {
         assertEquals(
             "1AbCdEfGhIjK",
-            CryptFolders.folderIdOf("https://drive.google.com/drive/folders/1AbCdEfGhIjK?usp=sharing"),
+            DriveFolders.folderIdOf("https://drive.google.com/drive/folders/1AbCdEfGhIjK?usp=sharing"),
         )
-        assertEquals("1AbCdEfGhIjK", CryptFolders.folderIdOf("https://drive.google.com/drive/u/0/folders/1AbCdEfGhIjK"))
-        assertEquals("1AbCdEfGhIjK", CryptFolders.folderIdOf("https://drive.google.com/open?id=1AbCdEfGhIjK"))
-        assertEquals("1AbCdEfGhIjK", CryptFolders.folderIdOf(" 1AbCdEfGhIjK "))
-        assertNull(CryptFolders.folderIdOf("my photos"))
+        assertEquals("1AbCdEfGhIjK", DriveFolders.folderIdOf("https://drive.google.com/drive/u/0/folders/1AbCdEfGhIjK"))
+        assertEquals("1AbCdEfGhIjK", DriveFolders.folderIdOf("https://drive.google.com/open?id=1AbCdEfGhIjK"))
+        assertEquals("1AbCdEfGhIjK", DriveFolders.folderIdOf(" 1AbCdEfGhIjK "))
+        assertNull(DriveFolders.folderIdOf("my photos"))
     }
 }

@@ -100,7 +100,7 @@ import java.time.ZoneId
  *
  * @example
  *   val engine = LightViewEngine.create(context) // off the main thread: opens databases
- *   engine.addDriveFolder(folderId, name)        // listed once, then indexed
+ *   engine.addDriveFolder(folderId, name, Encryption.RcloneCrypt)        // listed once, then indexed
  *   engine.status().collect { render(it) }
  */
 class LightViewEngine internal constructor(
@@ -307,11 +307,9 @@ class LightViewEngine internal constructor(
             }
         })
 
-    /** Adds Drive folder [folderId] (see [Folders.addDrive]) and starts indexing it. */
-    suspend fun addDriveFolder(folderId: String, name: String): AddFolderResult =
-        withContext(
-            Dispatchers.IO,
-        ) { folders.addDrive(folderId, name) }.also { if (it is AddFolderResult.Added) indexNow() }
+    suspend fun addDriveFolder(folderId: String, name: String, encryption: Encryption): AddFolderResult =
+        withContext(Dispatchers.IO) { folders.addDrive(folderId, name, encryption) }
+            .also { if (it is AddFolderResult.Added) indexNow() }
 
     internal suspend fun addFolder(kind: String, root: String, name: String): AddFolderResult =
         withContext(

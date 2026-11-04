@@ -2,11 +2,13 @@
 package `in`.onpy.lightview.engine.android
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.crypt.Browse
 import `in`.onpy.lightview.engine.crypt.CryptConfig
-import `in`.onpy.lightview.engine.crypt.CryptFolders
 import `in`.onpy.lightview.engine.crypt.CryptKeys
 import `in`.onpy.lightview.engine.crypt.CryptSource
+import `in`.onpy.lightview.engine.crypt.NameCipher
+import `in`.onpy.lightview.engine.source.Browse
+import `in`.onpy.lightview.engine.source.DriveFolders
+import `in`.onpy.lightview.engine.source.DriveLocation
 import `in`.onpy.lightview.engine.source.DriveSource
 import `in`.onpy.lightview.engine.source.Listing
 import `in`.onpy.lightview.engine.source.MediaSource
@@ -21,10 +23,10 @@ import `in`.onpy.lightview.engine.source.check
 import java.time.Clock
 
 /**
- * The library's folders and what each reads through. A Drive folder ([KIND_DRIVE]) is
- * read with [DriveSource] and decrypted with [CryptSource], using the one crypt config
- * the user imported, kept in [secrets]. Tests add folders of their own kinds through
- * [sources].
+ * The library's folders and what each reads through: a plain Drive folder
+ * ([KIND_DRIVE]) with [DriveSource], an rclone crypt one ([KIND_CRYPT]) decrypted with
+ * [CryptSource] as well, using the one crypt config the user imported, kept in
+ * [secrets]. Tests add folders of their own kinds through [sources].
  *
  * @param sources a source for a folder of another kind, or null; tests' fakes.
  */
@@ -51,31 +53,38 @@ class Folders internal constructor(
             }
         }
 
-    /**
-     * Where the user starts picking a folder: the crypt remote's own folder in Drive,
-     * found from the kept config, or [Browse.NotFound] when it is not where the config
-     * says (then [browseLink]). Blocks on the network, as do the other two.
-     */
-    fun browseTop(): Browse = cryptFolders()?.top() ?: Browse.NoConfig
+    /** Blocks on the network, as do the other browse calls. */
+    fun browseTop(encryption: Encryption): Browse = browser(encryption)?.top() ?: Browse.NoConfig
 
-    /** Drive folder [id]'s subfolders, names decrypted. */
-    fun browse(id: String): Browse = cryptFolders()?.open(id) ?: Browse.NoConfig
+    fun browse(id: String, encryption: Encryption): Browse = browser(encryption)?.open(id) ?: Browse.NoConfig
 
-    /** The folder a pasted Drive [link] points to. */
-    fun browseLink(link: String): Browse =
-        cryptFolders()?.let { folders -> CryptFolders.folderIdOf(link)?.let(folders::open) ?: Browse.NotFound }
+    fun browseLink(link: String, encryption: Encryption): Browse =
+        browser(encryption)?.let { folders -> DriveFolders.folderIdOf(link)?.let(folders::open) ?: Browse.NotFound }
             ?: Browse.NoConfig
 
-    private fun cryptFolders() =
-        cryptKeys()?.let { (config, keys) -> CryptFolders(DriveSource("root", tokens), config, keys) }
+    private fun browser(encryption: Encryption): DriveFolders? {
+        val drive = DriveSource("root", tokens)
+        return when (encryption) {
+            Encryption.None -> {
+                DriveFolders(drive, DriveLocation.PLAIN)
+            }
+
+            Encryption.RcloneCrypt -> {
+                cryptKeys()?.let { (config, keys) ->
+                    DriveFolders(drive, config.location, NameCipher(keys, config)::decryptFolder)
+                }
+            }
+        }
+    }
 
     /**
-     * Adds Drive folder [folderId], named [name], after listing it once, so a wrong
-     * folder or crypt config fails here rather than in the background.
+     * Adds Drive folder [folderId], named [name], read as [encryption] says, after listing
+     * it once, so a wrong folder or crypt config fails here rather than in the background.
      */
-    fun addDrive(folderId: String, name: String): AddFolderResult {
-        sourceAt(KIND_DRIVE, folderId).check()?.let { return AddFolderResult.FolderUnreadable(it) }
-        return add(KIND_DRIVE, folderId, name)
+    fun addDrive(folderId: String, name: String, encryption: Encryption): AddFolderResult {
+        val kind = if (encryption == Encryption.RcloneCrypt) KIND_CRYPT else KIND_DRIVE
+        sourceAt(kind, folderId).check()?.let { return AddFolderResult.FolderUnreadable(it) }
+        return add(kind, folderId, name)
     }
 
     /** Adds a folder of [kind] at [root]; tests add their own kinds this way. */
@@ -89,7 +98,7 @@ class Folders internal constructor(
         }
 
     /**
-     * Removes a folder and its catalog entries; the crypt config goes with the last Drive
+     * Removes a folder and its catalog entries; the crypt config goes with the last crypt
      * folder. Choices are kept, keyed by content. A running pass skips removed folders.
      */
     @Synchronized
@@ -101,11 +110,11 @@ class Folders internal constructor(
                         ?: return@transactionWithResult null
                 database.librarySourceQueries.deleteAssetsOf(sourceId)
                 database.librarySourceQueries.delete(sourceId)
-                folder.kind == KIND_DRIVE &&
+                folder.kind == KIND_CRYPT &&
                     database.librarySourceQueries
                         .all()
                         .executeAsList()
-                        .none { it.kind == KIND_DRIVE }
+                        .none { it.kind == KIND_CRYPT }
             } ?: return RemoveFolderResult.NotFound
         if (lastDrive) {
             secrets.delete()
@@ -125,6 +134,10 @@ class Folders internal constructor(
         sources(kind, root)
             ?: when (kind) {
                 KIND_DRIVE -> {
+                    DriveSource(root, tokens)
+                }
+
+                KIND_CRYPT -> {
                     cryptKeys()?.let { (config, keys) ->
                         CryptSource(DriveSource(root, tokens), config, keys)
                     }
@@ -156,6 +169,7 @@ class Folders internal constructor(
 
     companion object {
         const val KIND_DRIVE = "drive"
+        const val KIND_CRYPT = "drive-crypt"
     }
 }
 
@@ -178,4 +192,10 @@ internal object SignedOut : TokenProvider {
     override fun token(): String? = null
 
     override fun invalidate(token: String) = Unit
+}
+
+enum class Encryption {
+    None,
+
+    RcloneCrypt,
 }

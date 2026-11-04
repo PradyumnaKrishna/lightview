@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.crypt
 
+import `in`.onpy.lightview.engine.source.DriveLocation
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
@@ -9,14 +10,6 @@ import javax.crypto.spec.SecretKeySpec
 enum class NameMode { Standard, Obfuscate, Off }
 
 enum class NameEncoding { Base32, Base64 }
-
-/**
- * Where a crypt remote's encrypted folder is in Drive: [path] below folder
- * [rootFolderId], which is, as rclone has it, the Drive remote's `root_folder_id`, else
- * its `team_drive`, else `root` (My Drive). [path] is as rclone writes it: a `/` inside a
- * name is `／`.
- */
-data class DriveLocation(val rootFolderId: String, val path: String)
 
 /**
  * Only the crypt section and where its Drive remote starts are imported: the Drive token comes from its own sign-in.
