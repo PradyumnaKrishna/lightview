@@ -58,7 +58,7 @@ class _Host extends LibraryApi {
   ];
 
   @override
-  Future<SummaryMessage> summary(List<String> ids) async => SummaryMessage(count: 0, videos: 0, bytes: 0);
+  Future<SummaryMessage> summary(List<String> ids) async => SummaryMessage(count: 0, videos: 0, bytes: 0, favorites: 0);
 }
 
 class _Choices extends ChoicesApi {

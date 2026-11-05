@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/library_index.dart';
+import '../../domain/models/mark.dart';
 import '../../domain/models/media_item.dart';
 import '../../domain/models/repair.dart';
 import '../../domain/models/scope.dart';
@@ -22,6 +23,7 @@ import '../../ui/components/media_tile.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../choices/choice_actions.dart';
 import '../repair/repair_sheet.dart';
 import '../repair/repair_strings.dart';
 import 'selection_strings.dart';
@@ -426,7 +428,7 @@ class _SelectionCount extends ConsumerWidget {
 }
 
 /// The docked selection sheet: every action in one row, and what the selection holds.
-/// Repair works now; the rest wait for the engine contract and show off.
+/// Each action applies to the whole selection, then clears it.
 class _SelectionSheet extends ConsumerWidget {
   const _SelectionSheet({required this.scope});
 
@@ -436,17 +438,57 @@ class _SelectionSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final summary = ref.watch(selectionSummaryProvider(scope)).value;
     final text = Theme.of(context).textTheme;
-    const actions = [
-      (Icons.share_outlined, SelectionStrings.share),
-      (Icons.favorite_border, SelectionStrings.favorite),
-      (Icons.library_add_outlined, SelectionStrings.addToAlbum),
-      (Icons.archive_outlined, SelectionStrings.archive),
-      (Icons.visibility_off_outlined, SelectionStrings.hide),
-      (Icons.download_outlined, SelectionStrings.save),
-    ];
+    final hidden = scope.kind == ScopeKind.hidden;
+    final archived = scope.kind == ScopeKind.archived;
+    final allFavorites = summary != null && summary.count > 0 && summary.favorites == summary.count;
+    // Applies to what is selected now, then clears the selection.
+    VoidCallback act(Future<void> Function(Set<String> ids) action) => () async {
+      final selection = ref.read(selectionProvider(scope).notifier);
+      await action(ref.read(selectionProvider(scope)));
+      if (context.mounted) selection.clear();
+    };
     return ActionSheet(
       actions: [
-        for (final (icon, label) in actions) IconAction(icon: icon, label: label, onPressed: null),
+        if (!hidden) ...[
+          IconAction(
+            icon: Icons.share_outlined,
+            label: SelectionStrings.share,
+            onPressed: act((ids) => shareItems(context, ref, ids)),
+          ),
+          // Sets, not toggles (features 3.13): all favorites already, it unfavorites them.
+          IconAction(
+            icon: allFavorites ? Icons.heart_broken_outlined : Icons.favorite_border,
+            label: allFavorites ? SelectionStrings.unfavorite : SelectionStrings.favorite,
+            onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.favorite, on: !allFavorites)),
+          ),
+          IconAction(
+            icon: Icons.library_add_outlined,
+            label: SelectionStrings.addToAlbum,
+            onPressed: act((ids) => addToAlbum(context, ref, ids)),
+          ),
+          if (scope.kind == ScopeKind.album)
+            IconAction(
+              icon: Icons.playlist_remove,
+              label: SelectionStrings.removeFromAlbum,
+              onPressed: act((ids) => removeFromAlbum(context, ref, scope.key!, ids)),
+            ),
+          IconAction(
+            icon: archived ? Icons.unarchive_outlined : Icons.archive_outlined,
+            label: archived ? SelectionStrings.unarchive : SelectionStrings.archive,
+            onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.archived, on: !archived)),
+          ),
+        ],
+        IconAction(
+          icon: hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+          label: hidden ? SelectionStrings.unhide : SelectionStrings.hide,
+          onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.hidden, on: !hidden)),
+        ),
+        if (!hidden)
+          IconAction(
+            icon: Icons.download_outlined,
+            label: SelectionStrings.save,
+            onPressed: act((ids) => saveItems(context, ref, ids)),
+          ),
         IconAction(
           icon: Icons.build_outlined,
           label: SelectionStrings.repair,

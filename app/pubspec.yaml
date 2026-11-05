@@ -1,7 +1,7 @@
 name: light_view
 description: "Private gallery for an rclone-crypt Google Drive library"
 publish_to: 'none'
-version: 0.3.5+23
+version: 0.4.0+24
 
 environment:
   sdk: ^3.13.7
@@ -11,6 +11,7 @@ dependencies:
     sdk: flutter
   flutter_riverpod: ^3.4.3
   go_router: ^18.1.2
+  video_player: ^2.14.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

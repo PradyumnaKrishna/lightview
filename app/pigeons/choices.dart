@@ -15,11 +15,12 @@ enum MarkMessage { favorite, archived, hidden }
 
 enum AlbumOutcome { done, notFound, invalidName, notReady }
 
-/// What a change to items did: [notReady] items have no details yet, so nothing changed for them.
+/// [changed]: items whose mark moved (empty for albums); [notReady]: items without details, left unchanged.
 class ItemsChangeMessage {
-  ItemsChangeMessage({required this.outcome, required this.notReady});
+  ItemsChangeMessage({required this.outcome, required this.changed, required this.notReady});
 
   AlbumOutcome outcome;
+  List<String> changed;
   List<String> notReady;
 }
 

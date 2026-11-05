@@ -10,9 +10,13 @@ abstract final class SelectionStrings {
   static String count(int count) => '$count selected';
   static const share = 'Share';
   static const favorite = 'Favorite';
+  static const unfavorite = 'Unfavorite';
   static const addToAlbum = 'Add to album';
   static const archive = 'Archive';
   static const hide = 'Hide';
+  static const unhide = 'Unhide';
+  static const unarchive = 'Unarchive';
+  static const removeFromAlbum = 'Remove from album';
   static const save = 'Save';
   static const repair = 'Repair…';
 

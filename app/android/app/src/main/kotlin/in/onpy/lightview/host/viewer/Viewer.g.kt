@@ -352,6 +352,52 @@ data class NotOpenedMessage (
     return "NotOpenedMessage(reason=$reason)"
   }
 }
+
+/**
+ * What saving or sharing did: [done] items, [notDone] that couldn't be read now (offline,
+ * waiting for Wi-Fi, gone, or, for previews, none kept yet).
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class CountMessage (
+  val done: Long,
+  val notDone: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): CountMessage {
+      val done = pigeonVar_list[0] as Long
+      val notDone = pigeonVar_list[1] as Long
+      return CountMessage(done, notDone)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      done,
+      notDone,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as CountMessage
+    return ViewerPigeonUtils.deepEquals(this.done, other.done) && ViewerPigeonUtils.deepEquals(this.notDone, other.notDone)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.done)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.notDone)
+    return result
+  }
+  override fun toString(): String {
+    return "CountMessage(done=$done, notDone=$notDone)"
+  }
+}
 private open class ViewerPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -375,6 +421,11 @@ private open class ViewerPigeonCodec : StandardMessageCodec() {
           NotOpenedMessage.fromList(it)
         }
       }
+      133.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          CountMessage.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -396,6 +447,10 @@ private open class ViewerPigeonCodec : StandardMessageCodec() {
         stream.write(132)
         writeValue(stream, value.toList())
       }
+      is CountMessage -> {
+        stream.write(133)
+        writeValue(stream, value.toList())
+      }
       else -> super.writeValue(stream, value)
     }
   }
@@ -404,6 +459,15 @@ private open class ViewerPigeonCodec : StandardMessageCodec() {
 
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface ViewerApi {
+  /** The photo's original at screen size (HD), downloading it as the user's read. */
+  suspend fun viewOriginal(itemId: String): OpenedMessage
+  /** Saves the originals to Downloads/Light View, as the user's reads. */
+  suspend fun save(itemIds: List<String>): CountMessage
+  /**
+   * Opens the share sheet with the items' previews already on the phone, or with
+   * [originals] their originals, downloaded first.
+   */
+  suspend fun share(itemIds: List<String>, originals: Boolean): CountMessage
   /** Opens [itemId]: downloads its preview when none is kept, as the user's read. */
   suspend fun open(itemId: String): OpenedMessage
 
@@ -416,6 +480,64 @@ interface ViewerApi {
     @JvmOverloads
     fun setUp(binaryMessenger: BinaryMessenger, api: ViewerApi?, messageChannelSuffix: String = "") {
       val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ViewerApi.viewOriginal$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val itemIdArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.viewOriginal(itemIdArg))
+              } catch (exception: Throwable) {
+                ViewerPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ViewerApi.save$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val itemIdsArg = args[0] as List<String>
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.save(itemIdsArg))
+              } catch (exception: Throwable) {
+                ViewerPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ViewerApi.share$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val itemIdsArg = args[0] as List<String>
+            val originalsArg = args[1] as Boolean
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.share(itemIdsArg, originalsArg))
+              } catch (exception: Throwable) {
+                ViewerPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
       run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ViewerApi.open$separatedMessageChannelSuffix", codec)
         if (api != null) {

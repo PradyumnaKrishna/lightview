@@ -181,6 +181,7 @@ ORDER BY count DESC, camera;
 summaryOf:
 SELECT count(*) AS items, CAST(coalesce(sum(t.kind = 'video'), 0) AS INTEGER) AS videos,
        CAST(coalesce(sum(t.size), 0) AS INTEGER) AS bytes,
+       CAST(coalesce(sum(t.favorite), 0) AS INTEGER) AS favorites,
        min(t.local_date_time) AS first, max(t.local_date_time) AS last
 FROM timeline_asset t
 WHERE t.id IN ?;

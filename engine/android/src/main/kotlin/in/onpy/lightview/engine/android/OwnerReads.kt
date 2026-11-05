@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.time.Duration
 
 /**
@@ -153,6 +154,7 @@ class OwnerReads internal constructor(
 
     private suspend fun saveOriginalNow(assetId: String): SaveResult =
         withContext(Dispatchers.IO) {
+            if (assetId in hiddenAmong(listOf(assetId))) return@withContext SaveResult.Failed(HIDDEN)
             val content =
                 database.previewQueries.contentOf(assetId).executeAsOneOrNull()
                     ?: return@withContext SaveResult.Failed("This file is no longer in the library")
@@ -171,7 +173,9 @@ class OwnerReads internal constructor(
      */
     suspend fun keptPreviews(assetIds: List<String>): List<String?> =
         withContext(Dispatchers.IO) {
+            val hidden = hiddenAmong(assetIds)
             assetIds.map { id ->
+                if (id in hidden) return@map null
                 database.previewQueries
                     .contentOf(id)
                     .executeAsOneOrNull()
@@ -181,6 +185,28 @@ class OwnerReads internal constructor(
                     ?.path
             }
         }
+
+    /**
+     * The kept previews of [assetIds], copied into a share folder of their own under each
+     * file's name (`IMG_1.webp`), in order; null for an item with none kept yet, a video, a
+     * hidden item, or one gone. Reads nothing from the source.
+     */
+    suspend fun sharePreviews(assetIds: List<String>): List<String?> {
+        val kept = keptPreviews(assetIds)
+        return withContext(Dispatchers.IO) {
+            val folder = originals.shareFolder()
+            assetIds.zip(kept).map { (id, path) ->
+                val preview = path?.let(::File) ?: return@map null
+                val name =
+                    database.previewQueries
+                        .contentOf(id)
+                        .executeAsOneOrNull()
+                        ?.name
+                        ?.substringBeforeLast('.') ?: id
+                preview.copyTo(File(folder, "$name.${preview.extension}"), overwrite = true).path
+            }
+        }
+    }
 
     /**
      * The whole originals of [assetIds] as files under their own names, for the share
@@ -195,7 +221,14 @@ class OwnerReads internal constructor(
                         SaveResult.Failed("Mobile data is set to download nothing; connect to Wi-Fi")
                     }
                 }
-                val contents = assetIds.map { database.previewQueries.contentOf(it).executeAsOneOrNull() }
+                val hidden = hiddenAmong(assetIds)
+                val contents =
+                    assetIds.map { id ->
+                        database.previewQueries
+                            .contentOf(id)
+                            .executeAsOneOrNull()
+                            ?.takeUnless { id in hidden }
+                    }
                 val found = contents.filterNotNull().map { originalFile(it) to it.name }
                 val shared = originals.share(found).iterator()
                 contents.map {
@@ -209,6 +242,10 @@ class OwnerReads internal constructor(
                 }
             }
         }
+
+    /** The user's hidden items among [assetIds]: never shared or saved (features 4.8). Call on IO. */
+    private fun hiddenAmong(assetIds: List<String>): Set<String> =
+        assetIds.chunked(CHUNK).flatMapTo(mutableSetOf()) { database.userMirrorQueries.hiddenAmong(it).executeAsList() }
 
     /** Empties the original cache, returning the bytes freed; viewing an original again downloads it again. */
     suspend fun clearOriginals(): Long =
@@ -232,6 +269,11 @@ class OwnerReads internal constructor(
 
     private companion object {
         val OWNER_YIELD = Duration.ofMinutes(1).toMillis()
+
+        /** Stays well under SQLite's bound-parameter limit. */
+        const val CHUNK = 500
+
+        const val HIDDEN = "Hidden items are never saved or shared"
     }
 }
 

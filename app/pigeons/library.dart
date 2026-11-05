@@ -106,11 +106,12 @@ class FolderMessage {
 }
 
 class SummaryMessage {
-  SummaryMessage({required this.count, required this.videos, required this.bytes});
+  SummaryMessage({required this.count, required this.videos, required this.bytes, required this.favorites});
 
   int count;
   int videos;
   int bytes;
+  int favorites;
   int? firstDay;
   int? lastDay;
 }

@@ -106,6 +106,7 @@ class PigeonLibrary implements LibraryClient {
       photos: s.count - s.videos,
       videos: s.videos,
       bytes: s.bytes,
+      favorites: s.favorites,
       first: s.firstDay == null ? DateTime.utc(1970) : _day(s.firstDay!),
       last: s.lastDay == null ? DateTime.utc(1970) : _day(s.lastDay!),
     );

@@ -103,6 +103,9 @@ enum WorkStageMessage { listing, readingDetails, downloadingPreview, opening }
 
 enum WorkResultMessage { done, failed, stopped }
 
+/// Where a notification's tap asks the app to go.
+enum DestinationMessage { activity }
+
 class StorageMessage {
   StorageMessage({
     required this.previews,
@@ -492,23 +495,26 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is WorkResultMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.index);
-    } else if (value is StorageMessage) {
+    } else if (value is DestinationMessage) {
       buffer.putUint8(136);
-      writeValue(buffer, value.encode());
-    } else if (value is PreviewEstimateMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is StorageMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is RunMessage) {
+    } else if (value is PreviewEstimateMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is WorkNowMessage) {
+    } else if (value is RunMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is WorkDoneMessage) {
+    } else if (value is WorkNowMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is ActivityMessage) {
+    } else if (value is WorkDoneMessage) {
       buffer.putUint8(141);
+      writeValue(buffer, value.encode());
+    } else if (value is ActivityMessage) {
+      buffer.putUint8(142);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -540,21 +546,46 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : WorkResultMessage.values[value];
       case 136:
-        return StorageMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : DestinationMessage.values[value];
       case 137:
-        return PreviewEstimateMessage.decode(readValue(buffer)!);
+        return StorageMessage.decode(readValue(buffer)!);
       case 138:
-        return RunMessage.decode(readValue(buffer)!);
+        return PreviewEstimateMessage.decode(readValue(buffer)!);
       case 139:
-        return WorkNowMessage.decode(readValue(buffer)!);
+        return RunMessage.decode(readValue(buffer)!);
       case 140:
-        return WorkDoneMessage.decode(readValue(buffer)!);
+        return WorkNowMessage.decode(readValue(buffer)!);
       case 141:
+        return WorkDoneMessage.decode(readValue(buffer)!);
+      case 142:
         return ActivityMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
   }
+}
+
+const StandardMethodCodec pigeonMethodCodec = StandardMethodCodec(_PigeonCodec());
+
+/// Places the app is asked to open, from notification taps: one listener, the router.
+/// Returns a broadcast [Stream] of events from the `navigation` event channel.
+///
+/// Each call to this method creates a new [EventChannel], so it should
+/// not be called multiple times for the same `instanceName`. To deliver
+/// events to multiple listeners, call this method once and listen to the
+/// returned broadcast stream multiple times instead.
+Stream<DestinationMessage> navigation({String instanceName = ''}) {
+  if (instanceName.isNotEmpty) {
+    instanceName = '.$instanceName';
+  }
+  final EventChannel navigationChannel = EventChannel(
+    'dev.flutter.pigeon.light_view.DeviceEvents.navigation$instanceName',
+    pigeonMethodCodec,
+  );
+  return navigationChannel.receiveBroadcastStream().map((dynamic event) {
+    return event as DestinationMessage;
+  });
 }
 
 class DeviceApi {
@@ -611,6 +642,20 @@ class DeviceApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// Marked sensitive, so clipboard previews hide it; cleared after a minute.
+  Future<void> copySecret(String text) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.DeviceApi.copySecret$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[text]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);

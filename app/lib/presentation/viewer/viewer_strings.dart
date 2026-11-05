@@ -10,6 +10,13 @@ abstract final class ViewerStrings {
   static const share = 'Share';
   static const hide = 'Hide';
   static const archive = 'Archive';
+  static const unhide = 'Unhide';
+  static const addToAlbum = 'Add to album';
+  static const save = 'Save';
+  static const play = 'Play';
+  static const mute = 'Mute';
+  static const cantPlay = 'Can\'t play this video here';
+  static const unarchive = 'Unarchive';
   static const hd = 'HD';
   static const details = 'Details';
   static const taken = 'Taken';

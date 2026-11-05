@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'infrastructure/engine/clients.dart';
 import 'infrastructure/engine/fake_engine.dart';
+import 'providers/engine_providers.dart';
 import 'routing/router.dart';
+import 'routing/routes.dart';
 import 'ui/theme.dart';
 
 void main() {
@@ -31,14 +36,14 @@ void main() {
 }
 
 /// Light View: the theme for each brightness, and one router for the app's lifetime.
-class LightViewApp extends StatefulWidget {
+class LightViewApp extends ConsumerStatefulWidget {
   const LightViewApp({super.key});
 
   @override
-  State<LightViewApp> createState() => _LightViewAppState();
+  ConsumerState<LightViewApp> createState() => _LightViewAppState();
 }
 
-class _LightViewAppState extends State<LightViewApp> {
+class _LightViewAppState extends ConsumerState<LightViewApp> {
   final GoRouter _router = appRouter();
 
   @override
@@ -48,11 +53,17 @@ class _LightViewAppState extends State<LightViewApp> {
   }
 
   @override
-  Widget build(BuildContext context) => MaterialApp.router(
-    title: 'Light View',
-    theme: appTheme(Brightness.light),
-    darkTheme: appTheme(Brightness.dark),
-    routerConfig: _router,
-    debugShowCheckedModeBanner: false,
-  );
+  Widget build(BuildContext context) {
+    // A notification's tap opens its page.
+    ref.listen(navigationProvider, (_, next) {
+      if (next case AsyncData(value: Destination.activity)) unawaited(_router.push(Routes.activity));
+    });
+    return MaterialApp.router(
+      title: 'Light View',
+      theme: appTheme(Brightness.light),
+      darkTheme: appTheme(Brightness.dark),
+      routerConfig: _router,
+      debugShowCheckedModeBanner: false,
+    );
+  }
 }

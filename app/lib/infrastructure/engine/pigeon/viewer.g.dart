@@ -222,6 +222,50 @@ class NotOpenedMessage extends OpenedMessage {
   }
 }
 
+/// What saving or sharing did: [done] items, [notDone] that couldn't be read now (offline,
+/// waiting for Wi-Fi, gone, or, for previews, none kept yet).
+class CountMessage {
+  CountMessage({required this.done, required this.notDone});
+
+  int done;
+
+  int notDone;
+
+  List<Object?> _toList() {
+    return <Object?>[done, notDone];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static CountMessage decode(Object result) {
+    result as List<Object?>;
+    return CountMessage(done: result[0]! as int, notDone: result[1]! as int);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CountMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(done, other.done) && _deepEquals(notDone, other.notDone);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CountMessage(done: $done, notDone: $notDone)';
+  }
+}
+
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -241,6 +285,9 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is NotOpenedMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
+    } else if (value is CountMessage) {
+      buffer.putUint8(133);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -258,6 +305,8 @@ class _PigeonCodec extends StandardMessageCodec {
         return OpenedVideoMessage.decode(readValue(buffer)!);
       case 132:
         return NotOpenedMessage.decode(readValue(buffer)!);
+      case 133:
+        return CountMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -276,6 +325,64 @@ class ViewerApi {
   static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
 
   final String pigeonVar_messageChannelSuffix;
+
+  /// The photo's original at screen size (HD), downloading it as the user's read.
+  Future<OpenedMessage> viewOriginal(String itemId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.viewOriginal$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[itemId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as OpenedMessage;
+  }
+
+  /// Saves the originals to Downloads/Light View, as the user's reads.
+  Future<CountMessage> save(List<String> itemIds) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.save$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[itemIds]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as CountMessage;
+  }
+
+  /// Opens the share sheet with the items' previews already on the phone, or with
+  /// [originals] their originals, downloaded first.
+  Future<CountMessage> share(List<String> itemIds, bool originals) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.share$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[itemIds, originals]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as CountMessage;
+  }
 
   /// Opens [itemId]: downloads its preview when none is kept, as the user's read.
   Future<OpenedMessage> open(String itemId) async {

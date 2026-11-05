@@ -66,3 +66,9 @@ INSERT OR REPLACE INTO user_album_item VALUES ?;
 
 removeItemsOfAlbum:
 DELETE FROM user_album_item WHERE album_id = ?;
+
+-- Never shared, saved or added to albums (privacy).
+hiddenAmong:
+SELECT ps.asset_id FROM processing_state ps
+JOIN user_mark um ON um.fingerprint = ps.fingerprint AND um.kind = 'hidden'
+WHERE ps.asset_id IN ?;

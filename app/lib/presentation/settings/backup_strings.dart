@@ -34,6 +34,8 @@ abstract final class BackupStrings {
       'Backups and choices exports are encrypted with this passphrase. Write it down and keep it safe: '
       'restoring after a reinstall or on another phone needs it, and nobody can recover it for you.';
   static const notNow = 'Not now';
+  static const copy = 'Copy';
+  static const copied = 'Copied; cleared from the clipboard in a minute';
   static const wroteItDown = 'I wrote it down';
   static const typeItBack = 'Type the passphrase';
   static const enterPassphrase = 'This file was made by another install of Light View. Enter its passphrase.';

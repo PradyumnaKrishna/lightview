@@ -73,4 +73,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(engine.repaired, {'rederive'});
   });
+
+  testWidgets('a favorite set in the viewer shows at once, and Undo takes it back', (tester) async {
+    final engine = FakeEngine(itemCount: 2000);
+    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MediaTile).first);
+    await tester.pumpAndSettle();
+    // The heart on the viewer's own button, not the tiles' badges under it.
+    Finder heart(IconData icon) => find.descendant(of: find.byTooltip('Favorite'), matching: find.byIcon(icon));
+    final wasFavorite = heart(Icons.favorite).evaluate().isNotEmpty;
+
+    await tester.tap(find.byTooltip('Favorite'));
+    await tester.pumpAndSettle();
+    expect(heart(wasFavorite ? Icons.favorite_border : Icons.favorite), findsOneWidget);
+
+    // Shown by the shell's scaffold too, under the viewer; the viewer's is on top.
+    await tester.tap(find.text('Undo').last);
+    await tester.pumpAndSettle();
+    expect(heart(wasFavorite ? Icons.favorite : Icons.favorite_border), findsOneWidget);
+  });
 }

@@ -2,7 +2,13 @@
 package `in`.onpy.lightview.host
 
 import android.app.KeyguardManager
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.os.PersistableBundle
 import android.view.WindowManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
@@ -86,6 +92,19 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
         val launch = activity.packageManager.getLaunchIntentForPackage(activity.packageName) ?: return
         activity.startActivity(Intent.makeRestartActivityTask(launch.component))
         exitProcess(0)
+    }
+
+    override fun copySecret(text: String) {
+        val clipboard = activity.getSystemService(ClipboardManager::class.java)
+        val clip =
+            ClipData.newPlainText(null, text).apply {
+                description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+            }
+        clipboard.setPrimaryClip(clip)
+        // Cleared after a minute, unless something else was copied meanwhile.
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (clipboard.primaryClip?.getItemAt(0)?.text == text) clipboard.clearPrimaryClip()
+        }, SECRET_KEPT_MS)
     }
 
     override fun appVersion(): String =
@@ -196,7 +215,8 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
         }
 
     private companion object {
-        /** Biometrics or the screen lock itself, whichever the user uses. */
+        const val SECRET_KEPT_MS = 60_000L
+
         const val LOCKS = BIOMETRIC_STRONG or DEVICE_CREDENTIAL
     }
 }

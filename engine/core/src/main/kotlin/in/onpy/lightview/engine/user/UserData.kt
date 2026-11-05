@@ -90,6 +90,15 @@ class UserData(
         )
     }
 
+    /** Which of [fingerprints] carry [mark] now. */
+    fun marked(fingerprints: Set<Fingerprint>, mark: Mark): Set<Fingerprint> =
+        fingerprints
+            .map { it.hex }
+            .chunked(CHUNK)
+            .flatMap { choices.marksFor(it).executeAsList() }
+            .filter { it.kind == mark.dbValue }
+            .mapTo(mutableSetOf()) { Fingerprint(it.fingerprint) }
+
     /** Creates an empty album and returns its ID. */
     fun createAlbum(name: AlbumName): String {
         val id = UUID.randomUUID().toString()

@@ -543,7 +543,14 @@ class FolderMessage {
 }
 
 class SummaryMessage {
-  SummaryMessage({required this.count, required this.videos, required this.bytes, this.firstDay, this.lastDay});
+  SummaryMessage({
+    required this.count,
+    required this.videos,
+    required this.bytes,
+    required this.favorites,
+    this.firstDay,
+    this.lastDay,
+  });
 
   int count;
 
@@ -551,12 +558,14 @@ class SummaryMessage {
 
   int bytes;
 
+  int favorites;
+
   int? firstDay;
 
   int? lastDay;
 
   List<Object?> _toList() {
-    return <Object?>[count, videos, bytes, firstDay, lastDay];
+    return <Object?>[count, videos, bytes, favorites, firstDay, lastDay];
   }
 
   Object encode() {
@@ -569,8 +578,9 @@ class SummaryMessage {
       count: result[0]! as int,
       videos: result[1]! as int,
       bytes: result[2]! as int,
-      firstDay: result[3] as int?,
-      lastDay: result[4] as int?,
+      favorites: result[3]! as int,
+      firstDay: result[4] as int?,
+      lastDay: result[5] as int?,
     );
   }
 
@@ -586,6 +596,7 @@ class SummaryMessage {
     return _deepEquals(count, other.count) &&
         _deepEquals(videos, other.videos) &&
         _deepEquals(bytes, other.bytes) &&
+        _deepEquals(favorites, other.favorites) &&
         _deepEquals(firstDay, other.firstDay) &&
         _deepEquals(lastDay, other.lastDay);
   }
@@ -596,7 +607,7 @@ class SummaryMessage {
 
   @override
   String toString() {
-    return 'SummaryMessage(count: $count, videos: $videos, bytes: $bytes, firstDay: $firstDay, lastDay: $lastDay)';
+    return 'SummaryMessage(count: $count, videos: $videos, bytes: $bytes, favorites: $favorites, firstDay: $firstDay, lastDay: $lastDay)';
   }
 }
 

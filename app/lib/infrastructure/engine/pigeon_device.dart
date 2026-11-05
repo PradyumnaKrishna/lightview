@@ -18,6 +18,13 @@ class PigeonDevice implements DeviceClient {
   final pigeon.DeviceApi _api;
 
   @override
+  Stream<Destination> navigation() => pigeon.navigation().map(
+    (m) => switch (m) {
+      pigeon.DestinationMessage.activity => Destination.activity,
+    },
+  );
+
+  @override
   Future<AuthOutcome> authenticate(String reason) async => switch (await _api.authenticate(reason)) {
     pigeon.AuthMessage.passed => AuthOutcome.passed,
     pigeon.AuthMessage.failed => AuthOutcome.failed,
@@ -29,6 +36,9 @@ class PigeonDevice implements DeviceClient {
 
   @override
   Future<void> restart() => _api.restart();
+
+  @override
+  Future<void> copySecret(String text) => _api.copySecret(text);
 
   @override
   Future<String> appVersion() => _api.appVersion();

@@ -63,7 +63,7 @@ internal class LibraryHost(private val engine: () -> LightViewEngine) : LibraryA
     override suspend fun summary(ids: List<String>): SummaryMessage =
         io {
             val s = engine().library.summary(ids)
-            SummaryMessage(s.items, s.videos, s.bytes, s.first?.toEpochDay(), s.last?.toEpochDay())
+            SummaryMessage(s.items, s.videos, s.bytes, s.favorites, s.first?.toEpochDay(), s.last?.toEpochDay())
         }
 
     private fun ScopeMessage.toQuery(): ItemQuery =

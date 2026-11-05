@@ -92,16 +92,18 @@ enum MarkMessage { favorite, archived, hidden }
 
 enum AlbumOutcome { done, notFound, invalidName, notReady }
 
-/// What a change to items did: [notReady] items have no details yet, so nothing changed for them.
+/// [changed]: items whose mark moved (empty for albums); [notReady]: items without details, left unchanged.
 class ItemsChangeMessage {
-  ItemsChangeMessage({required this.outcome, required this.notReady});
+  ItemsChangeMessage({required this.outcome, required this.changed, required this.notReady});
 
   AlbumOutcome outcome;
+
+  List<String> changed;
 
   List<String> notReady;
 
   List<Object?> _toList() {
-    return <Object?>[outcome, notReady];
+    return <Object?>[outcome, changed, notReady];
   }
 
   Object encode() {
@@ -112,7 +114,8 @@ class ItemsChangeMessage {
     result as List<Object?>;
     return ItemsChangeMessage(
       outcome: result[0]! as AlbumOutcome,
-      notReady: (result[1]! as List<Object?>).cast<String>(),
+      changed: (result[1]! as List<Object?>).cast<String>(),
+      notReady: (result[2]! as List<Object?>).cast<String>(),
     );
   }
 
@@ -125,7 +128,9 @@ class ItemsChangeMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(outcome, other.outcome) && _deepEquals(notReady, other.notReady);
+    return _deepEquals(outcome, other.outcome) &&
+        _deepEquals(changed, other.changed) &&
+        _deepEquals(notReady, other.notReady);
   }
 
   @override
@@ -134,7 +139,7 @@ class ItemsChangeMessage {
 
   @override
   String toString() {
-    return 'ItemsChangeMessage(outcome: $outcome, notReady: $notReady)';
+    return 'ItemsChangeMessage(outcome: $outcome, changed: $changed, notReady: $notReady)';
   }
 }
 

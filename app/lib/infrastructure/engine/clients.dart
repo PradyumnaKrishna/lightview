@@ -8,6 +8,7 @@ import '../../domain/models/folder_entry.dart';
 import '../../domain/models/health.dart';
 import '../../domain/models/library_day.dart';
 import '../../domain/models/library_status.dart';
+import '../../domain/models/mark.dart';
 import '../../domain/models/media_item.dart';
 import '../../domain/models/opened.dart';
 import '../../domain/models/outcome.dart';
@@ -47,16 +48,34 @@ abstract interface class LibraryClient {
   Future<SelectionSummary?> summary(Set<String> ids);
 }
 
-/// Opening items in the viewer.
+/// Opening items in the viewer, their originals, saving and sharing: the user's reads.
 abstract interface class ViewerClient {
+  /// Downloads the original when it isn't cached.
+  Future<Opened> viewOriginal(String itemId);
+
+  /// Saves the originals of [ids] to Downloads/Light View; how many were, and weren't.
+  Future<({int done, int notDone})> save(Set<String> ids);
+
+  /// Opens the share sheet with the previews of [ids] already on the phone, or with
+  /// [originals] their originals, downloaded first; how many went, and didn't.
+  Future<({int done, int notDone})> share(Set<String> ids, {required bool originals});
+
   /// Opens [itemId] in the viewer, downloading its preview when none is kept: the user's read.
   Future<Opened> open(String itemId);
 }
 
-/// The user's albums.
+/// The user's marks and albums.
 abstract interface class ChoicesClient {
-  /// Creates an empty album named [name] (1–100 characters once trimmed); its ID, or
-  /// null when the engine refused the name.
+  /// [changed] is exactly what Undo must reverse; [notReady] items have no details yet and stayed
+  /// as they were.
+  Future<({Set<String> changed, Set<String> notReady})> setMark(Set<String> ids, Mark mark, {required bool on});
+
+  /// [notReady] items have no details yet and were left out.
+  Future<({AlbumChange change, Set<String> notReady})> addToAlbum(String albumId, Set<String> ids);
+
+  Future<AlbumChange> removeFromAlbum(String albumId, Set<String> ids);
+
+  /// Null when the engine refused the name (1–100 characters once trimmed).
   Future<String?> createAlbum(String name);
 
   Future<AlbumChange> renameAlbum(String id, String name);
@@ -142,6 +161,9 @@ abstract interface class HealthClient {
 
 /// The phone and the app's own state: the screen lock, storage, background runs, activity.
 abstract interface class DeviceClient {
+  /// Each destination arrives once.
+  Stream<Destination> navigation();
+
   /// What each preview setting would cost.
   Future<List<PreviewEstimate>> previewEstimates();
 
@@ -169,6 +191,9 @@ abstract interface class DeviceClient {
   Future<void> restart();
 
   Future<AuthOutcome> authenticate(String reason);
+
+  /// Copies [text] marked sensitive, cleared from the clipboard after a minute.
+  Future<void> copySecret(String text);
 
   Future<void> setSecureScreen({required bool on});
 }
@@ -207,6 +232,9 @@ abstract interface class BackupClient {
   /// nothing changed.
   Future<Outcome<void>> stageRestore(PickedFile file, {String? passphrase});
 }
+
+/// Where the app is asked to go.
+enum Destination { activity }
 
 /// What asking for the device credential gave.
 enum AuthOutcome { passed, failed, unavailable }

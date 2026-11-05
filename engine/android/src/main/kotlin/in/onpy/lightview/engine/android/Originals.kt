@@ -128,15 +128,14 @@ class Originals internal constructor(
     /**
      * The whole originals of [files], each as a file under its own name, for another
      * app to receive through the share sheet. Each is downloaded into the cache unless
-     * already there and linked under its name in [shareDir], which holds only the
-     * latest share; two files of one name get "name (2).jpg" and so on.
+     * already there and linked under its name in a folder of its own ([shareFolder]);
+     * two files of one name get "name (2).jpg" and so on.
      *
      * @return one result per file, in order: [SaveResult.Saved] holds its path.
      */
     suspend fun share(files: List<Pair<OriginalFile, String>>): List<SaveResult> =
         withContext(Dispatchers.IO) {
-            shareDir.deleteRecursively()
-            shareDir.mkdirs()
+            val folder = shareFolder()
             val kept = mutableSetOf<File>()
             val results =
                 files.map { (file, displayName) ->
@@ -146,7 +145,7 @@ class Originals internal constructor(
                             is Downloaded.Ready -> got.file
                         }
                     kept += original
-                    val shared = freeName(displayName)
+                    val shared = freeName(folder, displayName)
                     try {
                         // A hard link: the share needs no second copy, and survives the cache evicting the original.
                         Files.createLink(shared.toPath(), original.toPath())
@@ -159,12 +158,25 @@ class Originals internal constructor(
             results
         }
 
-    /** [displayName] in [shareDir], numbered when a file of that name is already there. */
-    private fun freeName(displayName: String): File {
+    /**
+     * A new folder in [shareDir] for one share. Shares older than a day are removed first:
+     * a receiver that reads late (a mail draft, a queued upload) still finds its files,
+     * and old shares don't pile up. Call on IO.
+     */
+    fun shareFolder(): File {
+        val dayAgo = System.currentTimeMillis() - SHARE_KEPT_MS
+        shareDir.listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.deleteRecursively() }
+        return generateSequence(System.currentTimeMillis()) { it + 1 }
+            .map { File(shareDir, it.toString()) }
+            .first { it.mkdirs() }
+    }
+
+    /** [displayName] in [folder], numbered when a file of that name is already there. */
+    private fun freeName(folder: File, displayName: String): File {
         val stem = displayName.substringBeforeLast('.')
         val extension = displayName.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
         return generateSequence(1) { it + 1 }
-            .map { n -> File(shareDir, if (n == 1) displayName else "$stem ($n)$extension") }
+            .map { n -> File(folder, if (n == 1) displayName else "$stem ($n)$extension") }
             .first { !it.exists() }
     }
 
@@ -263,7 +275,10 @@ class Originals internal constructor(
         MessageDigest.getInstance("SHA-256").digest(contentKey.toByteArray()).joinToString("") { "%02x".format(it) }
 
     companion object {
-        /** About 12 MP at 4:3, three times the master's detail. */
+        /** How long a share's files stay for its receiver. */
+        const val SHARE_KEPT_MS = 24 * 60 * 60 * 1000L
+
+        /** Long edge of a view image: about 12 MP at 4:3, three times the master's detail. */
         const val VIEW_LONG_EDGE = 4096
         private const val VIEW_QUALITY = 92
         private const val COPY_BUFFER = 1 shl 20

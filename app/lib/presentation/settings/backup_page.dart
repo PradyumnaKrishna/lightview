@@ -171,13 +171,18 @@ class BackupPage extends ConsumerWidget {
     // Out of screenshots and the recent apps list while the passphrase shows or is typed.
     await device.setSecureScreen(on: true);
     try {
-      return context.mounted && await _showPassphrase(context, backup, passphrase);
+      return context.mounted && await _showPassphrase(context, device, backup, passphrase);
     } finally {
       await device.setSecureScreen(on: false);
     }
   }
 
-  static Future<bool> _showPassphrase(BuildContext context, BackupClient backup, String passphrase) async {
+  static Future<bool> _showPassphrase(
+    BuildContext context,
+    DeviceClient device,
+    BackupClient backup,
+    String passphrase,
+  ) async {
     final noted = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -198,6 +203,13 @@ class BackupPage extends ConsumerWidget {
           ],
         ),
         actions: [
+          TextButton(
+            onPressed: () async {
+              await device.copySecret(passphrase);
+              if (context.mounted) showToast(context, BackupStrings.copied);
+            },
+            child: const Text(BackupStrings.copy),
+          ),
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text(BackupStrings.notNow)),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text(BackupStrings.wroteItDown)),
         ],

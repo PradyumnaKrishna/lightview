@@ -13,6 +13,7 @@ import '../../domain/models/folder_entry.dart';
 import '../../domain/models/health.dart';
 import '../../domain/models/library_day.dart';
 import '../../domain/models/library_status.dart';
+import '../../domain/models/mark.dart';
 import '../../domain/models/media_item.dart';
 import '../../domain/models/opened.dart';
 import '../../domain/models/outcome.dart';
@@ -626,10 +627,13 @@ class FakeEngine
     final days = <LibraryDay>[];
     for (final f in _items.where(_filter(scope))) {
       final day = _dayOf(f.item);
+      // Signed by its items and their marks, as the engine's days are.
+      final mark = Object.hash(f.item.id, f.item.isFavorite);
       if (days.isNotEmpty && days.last.day == day) {
-        days[days.length - 1] = (day: day, count: days.last.count + 1, signature: 0);
+        final last = days.last;
+        days[days.length - 1] = (day: day, count: last.count + 1, signature: Object.hash(last.signature, mark));
       } else {
-        days.add((day: day, count: 1, signature: 0));
+        days.add((day: day, count: 1, signature: mark));
       }
     }
     return List.unmodifiable(days);
@@ -666,6 +670,28 @@ class FakeEngine
   Future<Opened> open(String itemId) => Completer<Opened>().future;
 
   @override
+  Stream<Destination> navigation() => const Stream.empty();
+
+  @override
+  Future<Opened> viewOriginal(String itemId) => Completer<Opened>().future;
+
+  /// What the last save and share asked for, for tests.
+  Set<String> saved = {};
+  ({Set<String> ids, bool originals})? sharedLast;
+
+  @override
+  Future<({int done, int notDone})> save(Set<String> ids) async {
+    saved = ids;
+    return (done: ids.length, notDone: 0);
+  }
+
+  @override
+  Future<({int done, int notDone})> share(Set<String> ids, {required bool originals}) async {
+    sharedLast = (ids: ids, originals: originals);
+    return (done: ids.length, notDone: 0);
+  }
+
+  @override
   Future<List<AlbumSummary>> albums() async => [
     for (final album in _albums)
       () {
@@ -678,6 +704,77 @@ class FakeEngine
         );
       }(),
   ];
+
+  @override
+  Future<({Set<String> changed, Set<String> notReady})> setMark(Set<String> ids, Mark mark, {required bool on}) async {
+    final changed = <String>{};
+    for (final f in _items.where((f) => ids.contains(f.item.id))) {
+      final was = switch (mark) {
+        Mark.favorite => f.item.isFavorite,
+        Mark.archived => f.archived,
+        Mark.hidden => f.hidden,
+      };
+      if (was != on) changed.add(f.item.id);
+      switch (mark) {
+        case Mark.favorite:
+          f.item = MediaItem(
+            id: f.item.id,
+            kind: f.item.kind,
+            capturedAt: f.item.capturedAt,
+            width: f.item.width,
+            height: f.item.height,
+            duration: f.item.duration,
+            isFavorite: on,
+          );
+        case Mark.archived:
+          f.archived = on;
+        case Mark.hidden:
+          f.hidden = on;
+      }
+    }
+    _libraryChanged();
+    return (changed: changed, notReady: const <String>{});
+  }
+
+  @override
+  Future<({AlbumChange change, Set<String> notReady})> addToAlbum(String albumId, Set<String> ids) async {
+    final album = _albums.where((a) => a.id == albumId).firstOrNull;
+    if (album == null) return (change: AlbumChange.gone, notReady: const <String>{});
+    for (final f in _items.where((f) => ids.contains(f.item.id))) {
+      f.albums.add(album.name);
+    }
+    _libraryChanged();
+    return (change: AlbumChange.done, notReady: const <String>{});
+  }
+
+  @override
+  Future<AlbumChange> removeFromAlbum(String albumId, Set<String> ids) async {
+    final album = _albums.where((a) => a.id == albumId).firstOrNull;
+    if (album == null) return AlbumChange.gone;
+    for (final f in _items.where((f) => ids.contains(f.item.id))) {
+      f.albums.remove(album.name);
+    }
+    _libraryChanged();
+    return AlbumChange.done;
+  }
+
+  /// A choice changed the library: the generation moves, so pages read it again.
+  void _libraryChanged() {
+    _days.clear();
+    setStatus(
+      LibraryStatus(
+        state: _status.state,
+        detailsLeft: _status.detailsLeft,
+        previewsLeft: _status.previewsLeft,
+        lastCheck: _status.lastCheck,
+        nextCheck: _status.nextCheck,
+        usedTodayBytes: _status.usedTodayBytes,
+        waitingFor: _status.waitingFor,
+        needsOwner: _status.needsOwner,
+        libraryGeneration: _status.libraryGeneration + 1,
+      ),
+    );
+  }
 
   @override
   Future<String?> createAlbum(String name) async {
@@ -717,6 +814,12 @@ class FakeEngine
   @override
   Future<void> setSecureScreen({required bool on}) async => secureScreen = on;
 
+  /// The last secret copied, for tests.
+  String? copied;
+
+  @override
+  Future<void> copySecret(String text) async => copied = text;
+
   @override
   Future<List<FolderEntry>> folders(String path) async {
     final prefix = path.isEmpty ? '' : '$path/';
@@ -747,6 +850,7 @@ class FakeEngine
       photos: items.length - videos,
       videos: videos,
       bytes: items.fold(0, (sum, f) => sum + f.bytes),
+      favorites: items.where((f) => f.item.isFavorite).length,
       first: days.first,
       last: days.last,
     );
@@ -828,9 +932,9 @@ class _Fake {
     required this.types,
   });
 
-  final MediaItem item;
-  final bool archived;
-  final bool hidden;
+  MediaItem item;
+  bool archived;
+  bool hidden;
   final Set<String> albums;
   final String folder;
   final int bytes;

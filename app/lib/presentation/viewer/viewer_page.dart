@@ -1,20 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../domain/library_index.dart';
+import '../../domain/models/mark.dart';
 import '../../domain/models/media_item.dart';
 import '../../domain/models/opened.dart';
 import '../../domain/models/repair.dart';
 import '../../domain/models/scope.dart';
+import '../../infrastructure/engine/clients.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/icon_action.dart';
 import '../../ui/components/state_view.dart';
+import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../choices/choice_actions.dart';
+import '../choices/choice_strings.dart';
 import '../common_strings.dart';
 import '../repair/repair_sheet.dart';
 import '../repair/repair_strings.dart';
@@ -50,6 +57,47 @@ class ViewerPage extends ConsumerStatefulWidget {
 }
 
 class _ViewerPageState extends ConsumerState<ViewerPage> {
+  /// Marks set here, applied when the viewer closes (features 3.12): applied at once, an
+  /// item hidden, archived or unfavorited in Favorites would leave the scope and the
+  /// viewer would jump to the next one. The buttons show them at once, with Undo.
+  final Map<(String, Mark), bool> _pending = {};
+
+  /// Read in [initState]: the marks are applied in [dispose], where providers can't be read.
+  late final ChoicesClient _choices;
+
+  @override
+  void initState() {
+    super.initState();
+    _choices = ref.read(choicesClientProvider);
+  }
+
+  /// Whether [item] is [mark]ed, counting the marks set here.
+  bool _marked(MediaItem item, Mark mark) =>
+      _pending[(item.id, mark)] ??
+      switch (mark) {
+        Mark.favorite => item.isFavorite,
+        Mark.hidden => widget.scope.kind == ScopeKind.hidden,
+        Mark.archived => widget.scope.kind == ScopeKind.archived,
+      };
+
+  void _mark(MediaItem item, Mark mark, {required bool on}) {
+    setState(() => _pending[(item.id, mark)] = on);
+    showToast(
+      context,
+      ChoiceStrings.marked(mark, on: on, count: 1),
+      action: (
+        CommonStrings.undo,
+        () {
+          if (mounted) {
+            setState(() => _pending[(item.id, mark)] = !on);
+          } else {
+            unawaited(_choices.setMark({item.id}, mark, on: !on));
+          }
+        },
+      ),
+    );
+  }
+
   late final _pages = PageController(initialPage: widget.at);
 
   late int _current = widget.at;
@@ -64,6 +112,14 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
 
   @override
   void dispose() {
+    // One call per mark and direction; a mark set back to how it was changes nothing.
+    final byChange = <(Mark, bool), Set<String>>{};
+    for (final MapEntry(key: (id, mark), value: on) in _pending.entries) {
+      byChange.putIfAbsent((mark, on), () => {}).add(id);
+    }
+    for (final MapEntry(key: (mark, on), value: ids) in byChange.entries) {
+      unawaited(_choices.setMark(ids, mark, on: on));
+    }
     _pages.dispose();
     super.dispose();
   }
@@ -160,14 +216,34 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
               ),
             ),
             if (_bars && _drag == 0) ...[
-              Positioned(top: 0, left: 0, right: 0, child: _TopBar(item: item)),
-              Positioned(left: 0, right: 0, bottom: 0, child: _BottomBar(item: item)),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: _TopBar(item: item, scope: widget.scope, marked: _marked, onMark: _mark),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: _BottomBar(item: item, scope: widget.scope, marked: _marked, onMark: _mark),
+              ),
             ],
           ],
         ),
       ),
     );
   }
+}
+
+/// Items whose original the user asked to see (HD) while the viewer is open.
+final _hdProvider = NotifierProvider.autoDispose<_Hd, Set<String>>(_Hd.new);
+
+class _Hd extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const {};
+
+  void show(String id) => state = {...state, id};
 }
 
 /// One page: item [number] fitted to the screen, zoomable to 2.5×.
@@ -286,6 +362,8 @@ class _Media extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.palette;
     final opened = settled ? ref.watch(openedProvider(item.id)) : null;
+    final hd = settled && ref.watch(_hdProvider.select((ids) => ids.contains(item.id)));
+    final original = hd ? ref.watch(originalProvider(item.id)).value : null;
     // The preview knows its real shape; the catalog's is unknown (0) until details are read.
     final (width, height) = switch (opened?.value) {
       OpenedPhoto(:final width, :final height) => (width, height),
@@ -299,11 +377,17 @@ class _Media extends ConsumerWidget {
         children: [
           if (thumbnail != null) _file(thumbnail) else ColoredBox(color: palette.placeholder),
           ...switch (opened) {
-            AsyncData(value: OpenedPhoto(:final path)) => [_file(path)],
+            AsyncData(value: OpenedPhoto(:final path)) => [
+              _file(path),
+              // HD: the original over the preview once it arrives, or why it can't come.
+              if (original case OpenedPhoto(path: final hdPath)) _file(hdPath),
+              if (original case NotOpened(:final reason)) _Notice(ViewerStrings.notOpened(reason)),
+            ],
             // Playback comes with a player (plan): the poster, and play to come.
-            AsyncData(value: OpenedVideo(:final posterPath)) => [
+            AsyncData(value: OpenedVideo(:final uri, :final posterPath)) => [
               if (posterPath != null) _file(posterPath),
-              Icon(Icons.play_circle_outline, size: IconSizes.large, color: palette.onMedia),
+              // Keyed by its stream, so a page reused for another item never keeps this player.
+              _Video(key: ValueKey(uri), uri: uri),
             ],
             AsyncData(value: NotOpened(:final reason)) => [
               _Notice(
@@ -335,6 +419,110 @@ class _Media extends ConsumerWidget {
     frameBuilder: (_, child, frame, sync) => sync || frame != null ? child : const SizedBox.shrink(),
     errorBuilder: (_, _, _) => const SizedBox.shrink(),
   );
+}
+
+/// A video streamed from Drive through the engine's media provider, on the user's tap:
+/// the poster stays until the first frame shows (Immich's way). Tap pauses and resumes.
+class _Video extends StatefulWidget {
+  const _Video({super.key, required this.uri});
+
+  final String uri;
+
+  @override
+  State<_Video> createState() => _VideoState();
+}
+
+class _VideoState extends State<_Video> {
+  VideoPlayerController? _controller;
+  var _failed = false;
+
+  Future<void> _play() async {
+    final controller = VideoPlayerController.contentUri(Uri.parse(widget.uri));
+    setState(() => _controller = controller);
+    try {
+      await controller.initialize();
+      await controller.play();
+    } on Exception {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  /// Starts again from scratch: the stream may have failed for a reason that passed.
+  void _retry() {
+    unawaited(_controller?.dispose());
+    setState(() {
+      _controller = null;
+      _failed = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_controller?.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final controller = _controller;
+    if (_failed) return _Notice(ViewerStrings.cantPlay, retry: _retry);
+    if (controller == null) {
+      return Center(
+        child: IconButton(
+          icon: Icon(Icons.play_circle_outline, size: IconSizes.large, color: palette.onMedia),
+          tooltip: ViewerStrings.play,
+          onPressed: _play,
+        ),
+      );
+    }
+    return ValueListenableBuilder(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        if (value.hasError) return _Notice(ViewerStrings.cantPlay, retry: _retry);
+        if (!value.isInitialized) return const Center(child: CircularProgressIndicator());
+        return GestureDetector(
+          onTap: () => value.isPlaying ? controller.pause() : controller.play(),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Center(
+                child: AspectRatio(aspectRatio: value.aspectRatio, child: VideoPlayer(controller)),
+              ),
+              if (!value.isPlaying)
+                Center(
+                  child: Icon(Icons.play_circle_outline, size: IconSizes.large, color: palette.onMedia),
+                ),
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        const SizedBox(width: Space.m),
+                        Text(
+                          '${ViewerStrings.length(value.position)} / ${ViewerStrings.length(value.duration)}',
+                          style: TextStyle(color: palette.onMedia),
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          icon: Icon(value.volume == 0 ? Icons.volume_off : Icons.volume_up, color: palette.onMedia),
+                          tooltip: ViewerStrings.mute,
+                          onPressed: () => controller.setVolume(value.volume == 0 ? 1 : 0),
+                        ),
+                      ],
+                    ),
+                    VideoProgressIndicator(controller, allowScrubbing: true),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// Why an item isn't shown, on a band over its thumbnail, with Try again when trying can help.
@@ -394,14 +582,17 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// Back, the date over the time, Favorite and More; over a gradient.
-class _TopBar extends StatelessWidget {
-  const _TopBar({required this.item});
+/// Back, the date over the time, Favorite (not on Hidden) and More; over a gradient.
+class _TopBar extends ConsumerWidget {
+  const _TopBar({required this.item, required this.scope, required this.marked, required this.onMark});
 
   final MediaItem? item;
+  final Scope scope;
+  final bool Function(MediaItem item, Mark mark) marked;
+  final void Function(MediaItem item, Mark mark, {required bool on}) onMark;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final item = this.item;
     final text = Theme.of(context).textTheme;
     final palette = context.palette;
@@ -447,18 +638,32 @@ class _TopBar extends StatelessWidget {
                   ),
                 ),
               const Spacer(),
-              // Off until the engine contract carries marks.
-              const _Pill(
-                child: IconButton(icon: Icon(Icons.favorite_border), tooltip: ViewerStrings.favorite, onPressed: null),
-              ),
-              const SizedBox(width: Space.s),
+              if (item != null && scope.kind != ScopeKind.hidden) ...[
+                _Pill(
+                  child: IconButton(
+                    icon: Icon(marked(item, Mark.favorite) ? Icons.favorite : Icons.favorite_border),
+                    tooltip: ViewerStrings.favorite,
+                    onPressed: () => onMark(item, Mark.favorite, on: !marked(item, Mark.favorite)),
+                  ),
+                ),
+                const SizedBox(width: Space.s),
+              ],
               _Pill(
                 child: PopupMenuButton<void>(
                   icon: const Icon(Icons.more_vert),
                   tooltip: ViewerStrings.more,
                   enabled: item != null,
                   itemBuilder: (_) => [
-                    // Info, Add to album and Save come with the engine contract.
+                    if (scope.kind != ScopeKind.hidden)
+                      PopupMenuItem(
+                        child: const Text(ViewerStrings.addToAlbum),
+                        onTap: () => addToAlbum(context, ref, {item!.id}),
+                      ),
+                    if (scope.kind != ScopeKind.hidden)
+                      PopupMenuItem(
+                        child: const Text(ViewerStrings.save),
+                        onTap: () => saveItems(context, ref, {item!.id}),
+                      ),
                     PopupMenuItem(
                       child: const Text(ViewerStrings.repair),
                       onTap: () =>
@@ -475,14 +680,22 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-/// Share, Hide, Archive and, for photos, HD; off until the engine contract.
-class _BottomBar extends StatelessWidget {
-  const _BottomBar({required this.item});
+/// Share (not on Hidden), Hide or Unhide, Archive or Unarchive (not on Hidden) and, for
+/// photos, HD.
+class _BottomBar extends ConsumerWidget {
+  const _BottomBar({required this.item, required this.scope, required this.marked, required this.onMark});
 
   final MediaItem? item;
+  final Scope scope;
+  final bool Function(MediaItem item, Mark mark) marked;
+  final void Function(MediaItem item, Mark mark, {required bool on}) onMark;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final item = this.item;
+    // Share and Archive are never offered for a hidden item, marked here or in Hidden.
+    final hidden = item != null && marked(item, Mark.hidden);
+    final archived = item != null && marked(item, Mark.archived);
     final palette = context.palette;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -497,21 +710,43 @@ class _BottomBar extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
-            IconAction(icon: Icons.share_outlined, label: ViewerStrings.share, onPressed: null, color: palette.onMedia),
+            if (!hidden)
+              IconAction(
+                icon: Icons.share_outlined,
+                label: ViewerStrings.share,
+                // A video has no preview to share: its original goes, without asking.
+                onPressed: item == null
+                    ? null
+                    : () => shareItems(context, ref, {item.id}, originals: item.kind == MediaKind.video ? true : null),
+                color: palette.onMedia,
+              ),
             IconAction(
-              icon: Icons.visibility_off_outlined,
-              label: ViewerStrings.hide,
-              onPressed: null,
+              icon: hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+              label: hidden ? ViewerStrings.unhide : ViewerStrings.hide,
+              onPressed: item == null ? null : () => onMark(item, Mark.hidden, on: !hidden),
               color: palette.onMedia,
             ),
-            IconAction(
-              icon: Icons.archive_outlined,
-              label: ViewerStrings.archive,
-              onPressed: null,
-              color: palette.onMedia,
-            ),
+            if (!hidden)
+              IconAction(
+                icon: archived ? Icons.unarchive_outlined : Icons.archive_outlined,
+                label: archived ? ViewerStrings.unarchive : ViewerStrings.archive,
+                onPressed: item == null ? null : () => onMark(item, Mark.archived, on: !archived),
+                color: palette.onMedia,
+              ),
             if (item?.kind == MediaKind.photo)
-              IconAction(icon: Icons.hd_outlined, label: ViewerStrings.hd, onPressed: null, color: palette.onMedia),
+              IconAction(
+                // Solid once the original shows.
+                // Read only once asked for: watching it otherwise would download originals.
+                icon:
+                    item != null &&
+                        ref.watch(_hdProvider.select((ids) => ids.contains(item.id))) &&
+                        ref.watch(originalProvider(item.id)).value is OpenedPhoto
+                    ? Icons.hd
+                    : Icons.hd_outlined,
+                label: ViewerStrings.hd,
+                onPressed: item == null ? null : () => ref.read(_hdProvider.notifier).show(item.id),
+                color: palette.onMedia,
+              ),
           ],
         ),
       ),

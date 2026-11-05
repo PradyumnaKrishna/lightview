@@ -291,6 +291,16 @@ enum class WorkResultMessage(val raw: Int) {
   }
 }
 
+enum class DestinationMessage(val raw: Int) {
+  ACTIVITY(0);
+
+  companion object {
+    fun ofRaw(raw: Int): DestinationMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 /** Generated class from Pigeon that represents data sent in messages. */
 data class StorageMessage (
   val previews: Long,
@@ -647,31 +657,36 @@ private open class DevicePigeonCodec : StandardMessageCodec() {
         }
       }
       136.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          StorageMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          DestinationMessage.ofRaw(it.toInt())
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewEstimateMessage.fromList(it)
+          StorageMessage.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          RunMessage.fromList(it)
+          PreviewEstimateMessage.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          WorkNowMessage.fromList(it)
+          RunMessage.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          WorkDoneMessage.fromList(it)
+          WorkNowMessage.fromList(it)
         }
       }
       141.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          WorkDoneMessage.fromList(it)
+        }
+      }
+      142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           ActivityMessage.fromList(it)
         }
@@ -709,28 +724,32 @@ private open class DevicePigeonCodec : StandardMessageCodec() {
         stream.write(135)
         writeValue(stream, value.raw.toLong())
       }
-      is StorageMessage -> {
+      is DestinationMessage -> {
         stream.write(136)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PreviewEstimateMessage -> {
+      is StorageMessage -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is RunMessage -> {
+      is PreviewEstimateMessage -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is WorkNowMessage -> {
+      is RunMessage -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is WorkDoneMessage -> {
+      is WorkNowMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is ActivityMessage -> {
+      is WorkDoneMessage -> {
         stream.write(141)
+        writeValue(stream, value.toList())
+      }
+      is ActivityMessage -> {
+        stream.write(142)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -738,13 +757,100 @@ private open class DevicePigeonCodec : StandardMessageCodec() {
   }
 }
 
+val DevicePigeonMethodCodec = StandardMethodCodec(DevicePigeonCodec())
 
+
+
+private class DevicePigeonStreamHandler<T>(
+    val wrapper: DevicePigeonEventChannelWrapper<T>
+) : EventChannel.StreamHandler {
+  var pigeonSink: PigeonEventSink<T>? = null
+
+  override fun onListen(p0: Any?, sink: EventChannel.EventSink) {
+    pigeonSink = PigeonEventSink<T>(sink)
+    wrapper.onListen(p0, pigeonSink!!)
+  }
+
+  override fun onCancel(p0: Any?) {
+    pigeonSink = null
+    wrapper.onCancel(p0)
+  }
+}
+
+interface DevicePigeonEventChannelWrapper<T> {
+  fun onListen(p0: Any?, sink: PigeonEventSink<T>) {}
+
+  fun onCancel(p0: Any?) {}
+}
+
+class PigeonEventSink<T>(private val sink: EventChannel.EventSink) {
+  fun success(value: T) {
+    sink.success(value)
+  }
+
+  fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
+    sink.error(errorCode, errorMessage, errorDetails)
+  }
+
+  fun endOfStream() {
+    sink.endOfStream()
+  }
+}
+      
+/** Places the app is asked to open, from notification taps: one listener, the router. */
+/** A typed channel for communicating with the Flutter application using asynchronous event streams. */
+class NavigationEventChannel(messenger: BinaryMessenger, instanceName: String = "") {
+  private val channel: EventChannel
+
+  init {
+    var channelName = "dev.flutter.pigeon.light_view.DeviceEvents.navigation"
+    if (instanceName.isNotEmpty()) {
+      channelName += ".$instanceName"
+    }
+    channel = EventChannel(messenger, channelName, DevicePigeonMethodCodec)
+  }
+
+  /**
+   * Sets the stream handler for this channel, replacing any previous handler.
+   *
+   * Pass `null` to remove the event channel registration.
+   */
+  fun setStreamHandler(streamHandler: NavigationStreamHandler?) {
+    val internalHandler = streamHandler?.let { DevicePigeonStreamHandler<DestinationMessage>(it) }
+    channel.setStreamHandler(internalHandler)
+  }
+}
+
+abstract class NavigationStreamHandler : DevicePigeonEventChannelWrapper<DestinationMessage> {
+  companion object {
+    /**
+     * Creates and returns a new event channel that calls the provided stream handler.
+     *
+     * The returned channel can be stored to allow changing or removing the stream handler.
+     * If the handler will not be changed for the lifetime of the engine associated with the messenger,
+     * the return value can be ignored.
+     */
+    fun register(messenger: BinaryMessenger, streamHandler: NavigationStreamHandler, instanceName: String = ""): NavigationEventChannel {
+      val channel = NavigationEventChannel(messenger, instanceName)
+      channel.setStreamHandler(streamHandler)
+      return channel
+    }
+  }
+
+  // Implement methods from DevicePigeonEventChannelWrapper
+  override fun onListen(p0: Any?, sink: PigeonEventSink<DestinationMessage>) {}
+
+  override fun onCancel(p0: Any?) {}
+}
+      
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface DeviceApi {
   suspend fun authenticate(reason: String): AuthMessage
   fun setSecureScreen(on: Boolean)
   /** Starts the app afresh, which applies a staged restore. */
   fun restart()
+  /** Copies [text] marked sensitive (hidden from clipboard previews), cleared after a minute. */
+  fun copySecret(text: String)
   fun appVersion(): String
   suspend fun diagnostics(): String
   suspend fun storage(): StorageMessage
@@ -808,6 +914,24 @@ interface DeviceApi {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
               api.restart()
+              listOf(null)
+            } catch (exception: Throwable) {
+              DevicePigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.DeviceApi.copySecret$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val textArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.copySecret(textArg)
               listOf(null)
             } catch (exception: Throwable) {
               DevicePigeonUtils.wrapError(exception)

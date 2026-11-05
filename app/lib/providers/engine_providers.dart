@@ -88,6 +88,14 @@ extension on Ref {
   }
 }
 
+/// Places notification taps ask the app to open.
+final navigationProvider = StreamProvider((ref) => ref.watch(deviceClientProvider).navigation());
+
+/// An item's original at screen size (HD), once the user asked for it on its page.
+final originalProvider = FutureProvider.autoDispose.family<Opened, String>(
+  (ref, id) => ref.watch(viewerClientProvider).viewOriginal(id),
+);
+
 /// An item opened in the viewer: its preview, while its page is shown.
 final openedProvider = FutureProvider.autoDispose.family<Opened, String>(
   (ref, id) => ref.watch(viewerClientProvider).open(id),

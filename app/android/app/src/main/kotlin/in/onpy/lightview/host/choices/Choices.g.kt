@@ -226,25 +226,28 @@ enum class AlbumOutcome(val raw: Int) {
 }
 
 /**
- * What a change to items did: [notReady] items have no details yet, so nothing changed for them.
+ * [changed]: items whose mark moved (empty for albums); [notReady]: items without details, left unchanged.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class ItemsChangeMessage (
   val outcome: AlbumOutcome,
+  val changed: List<String>,
   val notReady: List<String>
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): ItemsChangeMessage {
       val outcome = pigeonVar_list[0] as AlbumOutcome
-      val notReady = pigeonVar_list[1] as List<String>
-      return ItemsChangeMessage(outcome, notReady)
+      val changed = pigeonVar_list[1] as List<String>
+      val notReady = pigeonVar_list[2] as List<String>
+      return ItemsChangeMessage(outcome, changed, notReady)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       outcome,
+      changed,
       notReady,
     )
   }
@@ -256,17 +259,18 @@ data class ItemsChangeMessage (
       return true
     }
     val other = other as ItemsChangeMessage
-    return ChoicesPigeonUtils.deepEquals(this.outcome, other.outcome) && ChoicesPigeonUtils.deepEquals(this.notReady, other.notReady)
+    return ChoicesPigeonUtils.deepEquals(this.outcome, other.outcome) && ChoicesPigeonUtils.deepEquals(this.changed, other.changed) && ChoicesPigeonUtils.deepEquals(this.notReady, other.notReady)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + ChoicesPigeonUtils.deepHash(this.outcome)
+    result = 31 * result + ChoicesPigeonUtils.deepHash(this.changed)
     result = 31 * result + ChoicesPigeonUtils.deepHash(this.notReady)
     return result
   }
   override fun toString(): String {
-    return "ItemsChangeMessage(outcome=$outcome, notReady=$notReady)"
+    return "ItemsChangeMessage(outcome=$outcome, changed=$changed, notReady=$notReady)"
   }
 }
 

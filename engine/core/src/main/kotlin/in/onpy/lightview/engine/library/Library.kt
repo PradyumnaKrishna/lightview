@@ -101,6 +101,7 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
                     items = parts.sumOf { it.items },
                     videos = parts.sumOf { it.videos ?: 0L },
                     bytes = parts.sumOf { it.bytes ?: 0L },
+                    favorites = parts.sumOf { it.favorites ?: 0L },
                     first = parts.mapNotNull { it.first }.minOrNull()?.let { wallClock(it).toLocalDate() },
                     last = parts.mapNotNull { it.last }.maxOrNull()?.let { wallClock(it).toLocalDate() },
                 )
@@ -425,6 +426,8 @@ data class SelectionSummary(
     val items: Long,
     val videos: Long,
     val bytes: Long,
+    /** How many are favorites: all of them, and the selection's Favorite unfavorites. */
+    val favorites: Long,
     val first: LocalDate?,
     val last: LocalDate?,
 )

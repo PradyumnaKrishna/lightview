@@ -100,6 +100,15 @@ class ActivityMessage {
   List<WorkDoneMessage> recent;
 }
 
+/// Where a notification's tap asks the app to go.
+enum DestinationMessage { activity }
+
+/// Places the app is asked to open, from notification taps: one listener, the router.
+@EventChannelApi()
+abstract class DeviceEvents {
+  DestinationMessage navigation();
+}
+
 @HostApi()
 abstract class DeviceApi {
   @async
@@ -109,6 +118,9 @@ abstract class DeviceApi {
 
   /// Starts the app afresh, which applies a staged restore.
   void restart();
+
+  /// Marked sensitive, so clipboard previews hide it; cleared after a minute.
+  void copySecret(String text);
 
   String appVersion();
 

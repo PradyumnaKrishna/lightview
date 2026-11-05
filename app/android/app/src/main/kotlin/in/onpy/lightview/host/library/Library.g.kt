@@ -661,6 +661,7 @@ data class SummaryMessage (
   val count: Long,
   val videos: Long,
   val bytes: Long,
+  val favorites: Long,
   val firstDay: Long? = null,
   val lastDay: Long? = null
 )
@@ -670,9 +671,10 @@ data class SummaryMessage (
       val count = pigeonVar_list[0] as Long
       val videos = pigeonVar_list[1] as Long
       val bytes = pigeonVar_list[2] as Long
-      val firstDay = pigeonVar_list[3] as Long?
-      val lastDay = pigeonVar_list[4] as Long?
-      return SummaryMessage(count, videos, bytes, firstDay, lastDay)
+      val favorites = pigeonVar_list[3] as Long
+      val firstDay = pigeonVar_list[4] as Long?
+      val lastDay = pigeonVar_list[5] as Long?
+      return SummaryMessage(count, videos, bytes, favorites, firstDay, lastDay)
     }
   }
   fun toList(): List<Any?> {
@@ -680,6 +682,7 @@ data class SummaryMessage (
       count,
       videos,
       bytes,
+      favorites,
       firstDay,
       lastDay,
     )
@@ -692,7 +695,7 @@ data class SummaryMessage (
       return true
     }
     val other = other as SummaryMessage
-    return LibraryPigeonUtils.deepEquals(this.count, other.count) && LibraryPigeonUtils.deepEquals(this.videos, other.videos) && LibraryPigeonUtils.deepEquals(this.bytes, other.bytes) && LibraryPigeonUtils.deepEquals(this.firstDay, other.firstDay) && LibraryPigeonUtils.deepEquals(this.lastDay, other.lastDay)
+    return LibraryPigeonUtils.deepEquals(this.count, other.count) && LibraryPigeonUtils.deepEquals(this.videos, other.videos) && LibraryPigeonUtils.deepEquals(this.bytes, other.bytes) && LibraryPigeonUtils.deepEquals(this.favorites, other.favorites) && LibraryPigeonUtils.deepEquals(this.firstDay, other.firstDay) && LibraryPigeonUtils.deepEquals(this.lastDay, other.lastDay)
   }
 
   override fun hashCode(): Int {
@@ -700,12 +703,13 @@ data class SummaryMessage (
     result = 31 * result + LibraryPigeonUtils.deepHash(this.count)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.videos)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.bytes)
+    result = 31 * result + LibraryPigeonUtils.deepHash(this.favorites)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.firstDay)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.lastDay)
     return result
   }
   override fun toString(): String {
-    return "SummaryMessage(count=$count, videos=$videos, bytes=$bytes, firstDay=$firstDay, lastDay=$lastDay)"
+    return "SummaryMessage(count=$count, videos=$videos, bytes=$bytes, favorites=$favorites, firstDay=$firstDay, lastDay=$lastDay)"
   }
 }
 private open class LibraryPigeonCodec : StandardMessageCodec() {

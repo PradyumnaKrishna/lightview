@@ -6,6 +6,7 @@ class SelectionSummary {
     required this.photos,
     required this.videos,
     required this.bytes,
+    this.favorites = 0,
     required this.first,
     required this.last,
   });
@@ -14,6 +15,9 @@ class SelectionSummary {
   final int photos;
   final int videos;
   final int bytes;
+
+  /// When all are, Favorite unfavorites.
+  final int favorites;
 
   /// The oldest and newest capture days, as wall-clock dates.
   final DateTime first;

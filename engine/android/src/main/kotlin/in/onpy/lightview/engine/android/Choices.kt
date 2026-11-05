@@ -38,12 +38,17 @@ class Choices internal constructor(
     private val resolver: ContentResolver,
     private val clock: Clock,
 ) {
-    /** Sets or clears [mark] on the items. */
+    /**
+     * Sets or clears [mark] on the items; [ItemsChange.changed] names the ones whose mark
+     * moved, so undoing touches exactly those (a favorite already set stays one).
+     */
     suspend fun setMark(assetIds: List<String>, mark: Mark, on: Boolean): ItemsChange =
         withContext(Dispatchers.IO) {
-            val (fingerprints, notReady) = resolve(assetIds)
+            val (found, notReady) = fingerprintsOf(assetIds)
+            val fingerprints = found.values.toSet()
+            val before = userData.marked(fingerprints, mark)
             userData.mark(fingerprints, mark, on)
-            ItemsChange(changed = assetIds.size - notReady.size, notReady = notReady)
+            ItemsChange(changed = found.filterValues { (it in before) != on }.keys.toList(), notReady = notReady)
         }
 
     suspend fun createAlbum(name: String): CreateAlbumResult =
@@ -65,8 +70,14 @@ class Choices internal constructor(
 
     suspend fun addToAlbum(albumId: String, assetIds: List<String>): AlbumItemsChange =
         withContext(Dispatchers.IO) {
-            val (fingerprints, notReady) = resolve(assetIds)
-            AlbumItemsChange(userData.addToAlbum(albumId, fingerprints).toChange(), notReady)
+            // Hidden items never join albums: they are left out and reported like ones not ready.
+            val hidden =
+                assetIds
+                    .chunked(
+                        CHUNK,
+                    ).flatMapTo(mutableSetOf()) { db.userMirrorQueries.hiddenAmong(it).executeAsList() }
+            val (fingerprints, notReady) = resolve(assetIds - hidden)
+            AlbumItemsChange(userData.addToAlbum(albumId, fingerprints).toChange(), notReady + hidden)
         }
 
     suspend fun removeFromAlbum(albumId: String, assetIds: List<String>): AlbumItemsChange =
@@ -204,15 +215,17 @@ class Choices internal constructor(
             }
         }
 
-    /** The fingerprints of the items that have one, and the IDs of those that do not. */
-    private fun resolve(assetIds: List<String>): Pair<Set<Fingerprint>, List<String>> {
+    private fun resolve(assetIds: List<String>): Pair<Set<Fingerprint>, List<String>> =
+        fingerprintsOf(assetIds).let { (found, notReady) -> found.values.toSet() to notReady }
+
+    private fun fingerprintsOf(assetIds: List<String>): Pair<Map<String, Fingerprint>, List<String>> {
         val found =
             assetIds
                 .distinct()
                 .chunked(500)
                 .flatMap { db.assetMetadataQueries.fingerprintsOf(it).executeAsList() }
                 .associate { it.asset_id to Fingerprint(it.fingerprint) }
-        return found.values.toSet() to assetIds.filterNot { it in found }
+        return found to assetIds.filterNot { it in found }
     }
 
     private fun AlbumResult.toChange() =
@@ -222,13 +235,15 @@ class Choices internal constructor(
         }
 
     private companion object {
+        /** Stays well under SQLite's bound-parameter limit. */
+        const val CHUNK = 500
+
         /** Far beyond any real export (about 150 bytes per choice). */
         const val MAX_IMPORT_BYTES = 32 * 1024 * 1024
     }
 }
 
-/** How many items a change applied to; [notReady] items have no metadata yet and were left out. */
-data class ItemsChange(val changed: Int, val notReady: List<String>)
+data class ItemsChange(val changed: List<String>, val notReady: List<String>)
 
 sealed interface CreateAlbumResult {
     data class Created(val albumId: String) : CreateAlbumResult

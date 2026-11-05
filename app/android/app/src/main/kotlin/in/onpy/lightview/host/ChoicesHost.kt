@@ -21,7 +21,8 @@ internal class ChoicesHost(private val engine: () -> LightViewEngine) : ChoicesA
                 MarkMessage.ARCHIVED -> Mark.Archived
                 MarkMessage.HIDDEN -> Mark.Hidden
             }
-        return ItemsChangeMessage(AlbumOutcome.DONE, engine().choices.setMark(itemIds, engineMark, on).notReady)
+        val change = engine().choices.setMark(itemIds, engineMark, on)
+        return ItemsChangeMessage(AlbumOutcome.DONE, change.changed, change.notReady)
     }
 
     override suspend fun createAlbum(name: String): CreatedAlbumMessage =
@@ -52,5 +53,5 @@ internal class ChoicesHost(private val engine: () -> LightViewEngine) : ChoicesA
             AlbumChange.NotReady -> AlbumOutcome.NOT_READY
         }
 
-    private fun AlbumItemsChange.toMessage() = ItemsChangeMessage(result.toMessage(), notReady)
+    private fun AlbumItemsChange.toMessage() = ItemsChangeMessage(result.toMessage(), emptyList(), notReady)
 }

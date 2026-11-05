@@ -40,8 +40,29 @@ class NotOpenedMessage extends OpenedMessage {
   NotOpenedReason reason;
 }
 
+/// What saving or sharing did: [done] items, [notDone] that couldn't be read now (offline,
+/// waiting for Wi-Fi, gone, or, for previews, none kept yet).
+class CountMessage {
+  CountMessage({required this.done, required this.notDone});
+  int done;
+  int notDone;
+}
+
 @HostApi()
 abstract class ViewerApi {
+  /// The photo's original at screen size (HD), downloading it as the user's read.
+  @async
+  OpenedMessage viewOriginal(String itemId);
+
+  /// Saves the originals to Downloads/Light View, as the user's reads.
+  @async
+  CountMessage save(List<String> itemIds);
+
+  /// Opens the share sheet with the items' previews already on the phone, or with
+  /// [originals] their originals, downloaded first.
+  @async
+  CountMessage share(List<String> itemIds, bool originals);
+
   /// Opens [itemId]: downloads its preview when none is kept, as the user's read.
   @async
   OpenedMessage open(String itemId);
