@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+/// Asks before doing something that can't be undone; true when the user agreed.
+/// Cancel is Material's own word; [action] names what happens ("Delete", "Remove").
+Future<bool> confirm(BuildContext context, {required String title, String? message, required String action}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: message == null ? null : Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+          ),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
+        ],
+      ),
+    ) ??
+    false;
+
+Future<void> tell(BuildContext context, {required String title, required String message}) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: Text(title),
+    content: Text(message),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(MaterialLocalizations.of(context).okButtonLabel)),
+    ],
+  ),
+);
+
+/// Asks for one line of text; null when cancelled. [action] stays off until [valid]
+/// accepts the trimmed text (by default, until it is not empty).
+Future<String?> askText(
+  BuildContext context, {
+  required String title,
+  required String action,
+  String? label,
+  String initial = '',
+  int? maxLength,
+  TextInputType? keyboardType,
+  List<TextInputFormatter>? inputFormatters,
+  bool Function(String text)? valid,
+}) => showDialog<String>(
+  context: context,
+  builder: (_) => _TextDialog(
+    title: title,
+    action: action,
+    label: label,
+    initial: initial,
+    maxLength: maxLength,
+    keyboardType: keyboardType,
+    inputFormatters: inputFormatters,
+    valid: valid ?? (text) => text.isNotEmpty,
+  ),
+);
+
+/// Owns its text controller, which must outlive the dialog's closing animation.
+class _TextDialog extends StatefulWidget {
+  const _TextDialog({
+    required this.title,
+    required this.action,
+    required this.label,
+    required this.initial,
+    required this.maxLength,
+    required this.keyboardType,
+    required this.inputFormatters,
+    required this.valid,
+  });
+
+  final String title;
+  final String action;
+  final String? label;
+  final String initial;
+  final int? maxLength;
+  final TextInputType? keyboardType;
+  final List<TextInputFormatter>? inputFormatters;
+  final bool Function(String text) valid;
+
+  @override
+  State<_TextDialog> createState() => _TextDialogState();
+}
+
+class _TextDialogState extends State<_TextDialog> {
+  late final _text = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: TextField(
+      controller: _text,
+      autofocus: true,
+      maxLength: widget.maxLength,
+      keyboardType: widget.keyboardType,
+      inputFormatters: widget.inputFormatters,
+      decoration: InputDecoration(labelText: widget.label),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+      ),
+      ListenableBuilder(
+        listenable: _text,
+        builder: (context, _) {
+          final text = _text.text.trim();
+          return FilledButton(
+            onPressed: widget.valid(text) ? () => Navigator.pop(context, text) : null,
+            child: Text(widget.action),
+          );
+        },
+      ),
+    ],
+  );
+}

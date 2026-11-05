@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import '../domain/models/health.dart';
 import '../domain/models/scope.dart';
 
 /// Every path in the app, so links are written once.
@@ -7,6 +8,20 @@ abstract final class Routes {
   static const photos = '/photos';
   static const library = '/library';
 
+  static const search = '/search';
+  static const activity = '/activity';
+  static const cloudFolders = '/cloud-folders';
+  static const addFolder = '/cloud-folders/add';
+  static const health = '/health';
+  static const healthChecks = '/health/checks';
+  static String healthGroup(ProblemGroup group) => '/health/${group.name}';
+  static const settings = '/settings';
+  static const settingsSync = '/settings/sync';
+  static const settingsPreviews = '/settings/previews';
+  static const settingsStorage = '/settings/storage';
+  static const settingsBackup = '/settings/backup';
+  static const settingsBackground = '/settings/background';
+  static const settingsAbout = '/settings/about';
   static const favorites = '/favorites';
   static const archive = '/archive';
   static const hidden = '/hidden';

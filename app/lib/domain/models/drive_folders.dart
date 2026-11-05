@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'outcome.dart';
+
+enum Encryption { plain, crypt }
+
+typedef PickableFolder = ({String id, String name});
+
+sealed class Browse {
+  const Browse();
+}
+
+/// Folder [id], named [name] as Drive shows it (crypt names decrypted), holds
+/// [folders]: add it, or open one of them.
+final class BrowseAt extends Browse {
+  const BrowseAt(this.id, this.name, this.folders);
+  final String id;
+  final String name;
+  final List<PickableFolder> folders;
+}
+
+final class BrowseNotFound extends Browse {
+  const BrowseNotFound();
+}
+
+final class BrowseNoConfig extends Browse {
+  const BrowseNoConfig();
+}
+
+final class BrowseFailed extends Browse {
+  const BrowseFailed(this.cause);
+  final Cause cause;
+}
+
+/// What importing `rclone.conf` gave: the crypt remote kept, or why the file can't be
+/// used, worded by the engine (no crypt remote, not a Drive remote, a wrong password).
+sealed class CryptImport {
+  const CryptImport();
+}
+
+final class CryptImported extends CryptImport {
+  const CryptImported(this.remote);
+  final String remote;
+}
+
+final class CryptUnusable extends CryptImport {
+  const CryptUnusable(this.reason);
+  final String reason;
+}
+
+final class CryptImportCancelled extends CryptImport {
+  const CryptImportCancelled();
+}
+
+/// Adding lists the folder once, so an unreadable folder is never added.
+sealed class AddFolderResult {
+  const AddFolderResult();
+}
+
+final class FolderAdded extends AddFolderResult {
+  const FolderAdded(this.sourceId);
+  final int sourceId;
+}
+
+final class FolderAlreadyAdded extends AddFolderResult {
+  const FolderAlreadyAdded(this.sourceId);
+  final int sourceId;
+}
+
+final class FolderUnreadable extends AddFolderResult {
+  const FolderUnreadable(this.cause);
+  final Cause cause;
+}
+
+sealed class ScanState {
+  const ScanState();
+}
+
+final class ScanListing extends ScanState {
+  const ScanListing(this.found, {required this.waitingForCloud});
+  final int found;
+  final bool waitingForCloud;
+}
+
+final class ScanComplete extends ScanState {
+  const ScanComplete(this.at, {required this.added, required this.changed, required this.missing});
+  final DateTime at;
+  final int added;
+  final int changed;
+  final int missing;
+}
+
+/// Partly listed: nothing was marked missing.
+final class ScanIncomplete extends ScanState {
+  const ScanIncomplete(this.at);
+  final DateTime at;
+}
+
+final class ScanFailed extends ScanState {
+  const ScanFailed(this.cause);
+  final Cause cause;
+}
+
+enum RemoveFolderResult { removed, notFound }
+
+/// A library folder as Cloud folders shows it, by the engine's source ID ([PickableFolder]
+/// IDs are Drive's, a different kind).
+typedef LibraryFolder = ({
+  int id,
+  String name,
+  Encryption encryption,
+  int files,
+  int missing,
+  int awaitingDetails,
+  ScanState scan,
+});

@@ -12,6 +12,7 @@ class ListRow extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.icon,
+    this.iconColor,
     this.trailing,
     this.onTap,
     this.destructive = false,
@@ -20,6 +21,8 @@ class ListRow extends StatelessWidget {
   final String title;
   final String? subtitle;
   final IconData? icon;
+
+  final Color? iconColor;
   final Widget? trailing;
   final VoidCallback? onTap;
   final bool destructive;
@@ -30,7 +33,7 @@ class ListRow extends StatelessWidget {
     final subtitle = this.subtitle;
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: Space.l),
-      leading: icon == null ? null : Icon(icon, color: destructive ? palette.danger : palette.muted),
+      leading: icon == null ? null : Icon(icon, color: iconColor ?? (destructive ? palette.danger : palette.muted)),
       title: Text(title, style: TextStyle(color: destructive ? palette.danger : palette.text)),
       subtitle: subtitle == null ? null : Text(subtitle, style: TextStyle(color: palette.muted)),
       trailing: trailing,

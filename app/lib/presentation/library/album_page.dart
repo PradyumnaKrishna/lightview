@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/scope.dart';
 import '../../providers/engine_providers.dart';
+import '../../ui/components/dialogs.dart';
 import 'albums_page.dart';
 import 'item_grid_page.dart';
 import 'library_strings.dart';
@@ -38,24 +39,13 @@ class AlbumPage extends ConsumerWidget {
               case _Action.newestCover:
                 await engine.setAlbumCover(id, null);
               case _Action.delete:
-                final sure = await showDialog<bool>(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: const Text(LibraryStrings.deleteAlbum),
-                    content: const Text(LibraryStrings.deleteAlbumMessage),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        child: const Text(LibraryStrings.cancel),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(context, true),
-                        child: const Text(LibraryStrings.delete),
-                      ),
-                    ],
-                  ),
+                final sure = await confirm(
+                  context,
+                  title: LibraryStrings.deleteAlbum,
+                  message: LibraryStrings.deleteAlbumMessage,
+                  action: LibraryStrings.delete,
                 );
-                if (sure != true) return;
+                if (!sure) return;
                 await engine.deleteAlbum(id);
                 if (context.mounted) context.pop();
             }

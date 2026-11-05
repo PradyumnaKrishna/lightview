@@ -4,12 +4,22 @@ import 'package:flutter/material.dart';
 import '../tokens.dart';
 
 class FilterPill extends StatelessWidget {
-  const FilterPill({super.key, required this.label, required this.selected, required this.onSelected, this.icon});
+  const FilterPill({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+    this.icon,
+    this.onDeleted,
+  });
 
   final String label;
   final bool selected;
   final ValueChanged<bool> onSelected;
   final IconData? icon;
+
+  /// With it, a selected pill shows ✕ to clear itself (the Material input-chip way).
+  final VoidCallback? onDeleted;
 
   @override
   Widget build(BuildContext context) => FilterChip(
@@ -19,5 +29,6 @@ class FilterPill extends StatelessWidget {
     showCheckmark: false,
     shape: const StadiumBorder(),
     onSelected: onSelected,
+    onDeleted: selected ? onDeleted : null,
   );
 }

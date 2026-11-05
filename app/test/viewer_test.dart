@@ -64,4 +64,22 @@ void main() {
     expect(zoomed.transformationController!.value, isNot(before), reason: 'the photo moved');
     expect(tester.widget<PageView>(find.byType(PageView)).controller!.page, 1, reason: 'still on the same page');
   });
+
+  testWidgets('Repair runs the free repair, leaving the download to the user', (tester) async {
+    final engine = FakeEngine(itemCount: 2000);
+    await tester.pumpWidget(
+      ProviderScope(overrides: [engineProvider.overrideWithValue(engine)], child: const LightViewApp()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MediaTile).first);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Repair…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+    expect(engine.repaired, {'rederive'});
+  });
 }

@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/library_index.dart';
 import '../../domain/models/media_item.dart';
+import '../../domain/models/repair.dart';
 import '../../domain/models/scope.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/selection_provider.dart';
@@ -20,6 +21,8 @@ import '../../ui/components/media_tile.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../repair/repair_sheet.dart';
+import '../repair/repair_strings.dart';
 import 'selection_strings.dart';
 import 'sliver_timeline.dart';
 import 'timeline_drag_select.dart';
@@ -422,7 +425,7 @@ class _SelectionCount extends ConsumerWidget {
 }
 
 /// The docked selection sheet: every action in one row, and what the selection holds.
-/// The actions wait for the engine contract, so they show but are off.
+/// Repair works now; the rest wait for the engine contract and show off.
 class _SelectionSheet extends ConsumerWidget {
   const _SelectionSheet({required this.scope});
 
@@ -439,10 +442,24 @@ class _SelectionSheet extends ConsumerWidget {
       (Icons.archive_outlined, SelectionStrings.archive),
       (Icons.visibility_off_outlined, SelectionStrings.hide),
       (Icons.download_outlined, SelectionStrings.save),
-      (Icons.build_outlined, SelectionStrings.repair),
     ];
     return ActionSheet(
-      actions: [for (final (icon, label) in actions) IconAction(icon: icon, label: label, onPressed: null)],
+      actions: [
+        for (final (icon, label) in actions) IconAction(icon: icon, label: label, onPressed: null),
+        IconAction(
+          icon: Icons.build_outlined,
+          label: SelectionStrings.repair,
+          onPressed: () async {
+            final selection = ref.read(selectionProvider(scope).notifier);
+            await showRepairSheet(
+              context,
+              target: ItemsTarget(ref.read(selectionProvider(scope))),
+              title: RepairStrings.repair,
+            );
+            if (context.mounted) selection.clear();
+          },
+        ),
+      ],
       summary: summary == null
           ? const SizedBox.shrink()
           : Column(

@@ -9,6 +9,7 @@ import '../../routing/routes.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/tokens.dart';
+import '../common_strings.dart';
 import '../timeline/timeline_view.dart';
 import 'library_strings.dart';
 
@@ -57,12 +58,12 @@ class FoldersPage extends ConsumerWidget {
       ),
       body: switch ((folders, days)) {
         (AsyncError(), _) || (_, AsyncError()) => StateView.error(
-          title: LibraryStrings.loadFailed,
+          title: CommonStrings.loadFailed,
           action: FilledButton(
             onPressed: () => ref
               ..invalidate(foldersProvider(path))
               ..invalidate(daysProvider(scope)),
-            child: const Text(LibraryStrings.retry),
+            child: const Text(CommonStrings.tryAgain),
           ),
         ),
         (AsyncData(), AsyncData()) when withPhotos => TimelineView(

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/library_index.dart';
 import '../domain/models/album.dart';
 import '../domain/models/folder_entry.dart';
+import '../domain/models/health.dart';
 import '../domain/models/library_day.dart';
 import '../domain/models/media_item.dart';
 import '../domain/models/scope.dart';
@@ -67,6 +68,43 @@ final albumsProvider = FutureProvider.autoDispose<List<AlbumSummary>>((ref) => r
 final foldersProvider = FutureProvider.autoDispose.family<List<FolderEntry>, String>(
   (ref, path) => ref.watch(engineProvider).folders(path),
 );
+
+/// The library's state, for cards, Settings and Activity.
+final statusProvider = StreamProvider((ref) => ref.watch(engineProvider).status());
+
+/// The user's settings.
+final settingsProvider = StreamProvider((ref) => ref.watch(engineProvider).settings());
+
+final previewEstimatesProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).previewEstimates());
+final storageProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).storage());
+final runsProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).runs());
+
+/// What work is doing now, only while Activity listens.
+final activityProvider = StreamProvider.autoDispose((ref) => ref.watch(engineProvider).activity());
+final backupFolderProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).backupFolder());
+final backupSizesProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).backupSizes());
+
+/// Library health's top level, and one problem group's files.
+final healthProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).health());
+final problemsProvider = FutureProvider.autoDispose.family<List<ProblemFile>, ProblemGroup>(
+  (ref, group) => ref.watch(engineProvider).problems(group),
+);
+
+/// The signed-in account (null when signed out), the library folders and the kept crypt
+/// remote; invalidated after the user changes them.
+final accountProvider = FutureProvider((ref) => ref.watch(engineProvider).account());
+final libraryFoldersProvider = FutureProvider((ref) {
+  // Counts and listing state move as indexing runs.
+  ref.watch(statusProvider);
+  return ref.watch(engineProvider).libraryFolders();
+});
+final cryptRemoteProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).cryptRemote());
+final appVersionProvider = FutureProvider((ref) => ref.watch(engineProvider).appVersion());
+
+/// Search's filter choices: towns, cameras and years with visible items.
+final placesProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).places());
+final camerasProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).cameras());
+final yearsProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).years());
 
 /// Blocks screenshots and the recent-apps preview while anything watches it (Hidden).
 final secureScreenProvider = Provider.autoDispose<void>((ref) {

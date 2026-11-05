@@ -1,12 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
 import 'dart:math';
 
+import '../../domain/models/activity.dart';
 import '../../domain/models/album.dart';
+import '../../domain/models/background_run.dart';
+import '../../domain/models/backup.dart';
+import '../../domain/models/drive_folders.dart';
 import '../../domain/models/folder_entry.dart';
+import '../../domain/models/health.dart';
 import '../../domain/models/library_day.dart';
+import '../../domain/models/library_status.dart';
 import '../../domain/models/media_item.dart';
+import '../../domain/models/outcome.dart';
+import '../../domain/models/repair.dart';
 import '../../domain/models/scope.dart';
+import '../../domain/models/search_query.dart';
 import '../../domain/models/selection_summary.dart';
+import '../../domain/models/settings.dart';
+import '../../domain/models/storage_use.dart';
 import 'engine_client.dart';
 
 /// A generated library at the user's scale: [itemCount] items over ten years up to
@@ -17,7 +29,26 @@ import 'engine_client.dart';
 /// in a "year/month" folder. Days and capture times are wall-clock values held in UTC
 /// fields, so no time zone or daylight-saving change can move an item to another day.
 class FakeEngine implements EngineClient {
-  FakeEngine({this.itemCount = 15600, DateTime? newest, int seed = 7, this.auth = AuthOutcome.passed}) {
+  FakeEngine({
+    this.itemCount = 15600,
+    DateTime? newest,
+    int seed = 7,
+    this.auth = AuthOutcome.passed,
+    bool signedIn = true,
+  }) : _account = signedIn ? 'user@example.com' : null,
+       _crypt = itemCount > 0 ? 'gcrypt:Library' : null {
+    if (!signedIn) _status = const LibraryStatus(state: SyncState.signedOut);
+    if (itemCount > 0) {
+      _folders.add((
+        id: 1,
+        name: 'Library',
+        encryption: Encryption.crypt,
+        files: itemCount,
+        missing: 3,
+        awaitingDetails: 0,
+        scan: ScanComplete(DateTime.now().subtract(const Duration(hours: 3)), added: 4, changed: 0, missing: 0),
+      ));
+    }
     final random = Random(seed);
     var left = itemCount;
     for (
@@ -51,19 +82,520 @@ class FakeEngine implements EngineClient {
   ];
   var _created = 0;
 
-  bool _inScope(_Fake f, Scope scope) => switch (scope.kind) {
-    ScopeKind.timeline => !f.hidden && !f.archived,
-    ScopeKind.favorites => !f.hidden && f.item.isFavorite,
-    ScopeKind.archived => !f.hidden && f.archived,
-    ScopeKind.hidden => f.hidden,
-    ScopeKind.album => !f.hidden && f.albums.contains(scope.key),
-    ScopeKind.folder => !f.hidden && f.folder == scope.key,
+  /// Which items [scope] holds.
+  static bool Function(_Fake) _filter(Scope scope) => switch (scope.kind) {
+    ScopeKind.timeline => (f) => !f.hidden && !f.archived,
+    ScopeKind.favorites => (f) => !f.hidden && f.item.isFavorite,
+    ScopeKind.archived => (f) => !f.hidden && f.archived,
+    ScopeKind.hidden => (f) => f.hidden,
+    ScopeKind.album => (f) => !f.hidden && f.albums.contains(scope.key),
+    ScopeKind.folder => (f) => !f.hidden && f.folder == scope.key,
+    ScopeKind.search => _matcher(SearchQuery.decode(scope.key!)),
   };
+
+  /// The search rules: every word somewhere in the name, folder,
+  /// camera, place or album names; every filter; never hidden, archived included.
+  static bool Function(_Fake) _matcher(SearchQuery query) {
+    final terms = query.words.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    return (f) {
+      if (f.hidden) return false;
+      if (query.place != null && f.place != query.place) return false;
+      if (query.camera != null && f.camera != query.camera) return false;
+      final day = _dayOf(f.item);
+      if (query.from != null && day.isBefore(query.from!)) return false;
+      if (query.until != null && !day.isBefore(query.until!)) return false;
+      if (query.types.isNotEmpty && !query.types.any(f.types.contains)) return false;
+      if (terms.isEmpty) return true;
+      final text = [f.name, f.folder, f.camera, f.place, ...f.albums].join(' ').toLowerCase();
+      return terms.every(text.contains);
+    };
+  }
+
+  AppSettings _settings = const AppSettings(
+    dailyBudgetBytes: 10 * AppSettings.gb,
+    mobileData: MobileData.openedOnly,
+    previewsWhileChargingOnly: true,
+    previewScope: PreviewScope.all,
+    pause: Running(),
+    workInForeground: true,
+    originalCacheBytes: AppSettings.gb,
+  );
+  final _settingsChanges = StreamController<AppSettings>.broadcast();
+  LibraryStatus _status = LibraryStatus(
+    state: SyncState.upToDate,
+    lastCheck: DateTime.now().subtract(const Duration(hours: 3)),
+    nextCheck: DateTime.now().add(const Duration(hours: 21)),
+    usedTodayBytes: 2100000000,
+    previewsLeft: 0,
+  );
+  final _statusChanges = StreamController<LibraryStatus>.broadcast();
+
+  void setStatus(LibraryStatus status) => _statusChanges.add(_status = status);
+
+  int _originalCache = 640000000;
+
+  /// What [repair] was last asked to run, for tests.
+  Set<String> repaired = const {};
+
+  @override
+  Stream<LibraryStatus> status() async* {
+    yield _withNeeds(_status);
+    yield* _statusChanges.stream.map(_withNeeds);
+  }
+
+  LibraryStatus _withNeeds(LibraryStatus s) => LibraryStatus(
+    state: s.state,
+    detailsLeft: s.detailsLeft,
+    previewsLeft: s.previewsLeft,
+    lastCheck: s.lastCheck,
+    nextCheck: s.nextCheck,
+    usedTodayBytes: s.usedTodayBytes,
+    waitingFor: s.waitingFor,
+    needsOwner: (_ignoredChecks.contains(CheckKind.batteryExempt) ? 0 : 1) + heldSweeps.length + unlisted.length,
+  );
+
+  @override
+  Stream<AppSettings> settings() async* {
+    yield _settings;
+    yield* _settingsChanges.stream;
+  }
+
+  @override
+  Future<void> updateSettings(SettingChange change) async {
+    final s = _settings;
+    _settings = AppSettings(
+      dailyBudgetBytes: change is SetDailyBudget ? change.bytes : s.dailyBudgetBytes,
+      mobileData: change is SetMobileData ? change.value : s.mobileData,
+      previewsWhileChargingOnly: change is SetPreviewsWhileChargingOnly ? change.on : s.previewsWhileChargingOnly,
+      previewScope: change is SetPreviewScope ? change.scope : s.previewScope,
+      pause: change is SetPause ? change.pause : s.pause,
+      workInForeground: change is SetWorkInForeground ? change.on : s.workInForeground,
+      originalCacheBytes: change is SetOriginalCache ? change.bytes : s.originalCacheBytes,
+    );
+    _settingsChanges.add(_settings);
+  }
+
+  @override
+  Future<Outcome<void>> checkNow() async {
+    setStatus(
+      LibraryStatus(state: SyncState.checking, lastCheck: _status.lastCheck, usedTodayBytes: _status.usedTodayBytes),
+    );
+    return const Done(null);
+  }
+
+  @override
+  Future<List<PreviewEstimate>> previewEstimates() async {
+    final visible = _items.where((f) => !f.hidden).toList();
+    final lastYear = DateTime.utc(visible.first.item.capturedAt.year - 1, visible.first.item.capturedAt.month);
+    final recent = visible.where((f) => !f.item.capturedAt.isBefore(lastYear)).length;
+    return [
+      (
+        scope: PreviewScope.all,
+        toDownload: 312,
+        downloadBytes: 1400000000,
+        days: 1,
+        onPhoneBytes: visible.length * 300000,
+      ),
+      (scope: PreviewScope.lastYear, toDownload: 0, downloadBytes: 0, days: 0, onPhoneBytes: recent * 300000),
+      (scope: PreviewScope.openedOnly, toDownload: 0, downloadBytes: 0, days: 0, onPhoneBytes: 31000000),
+    ];
+  }
+
+  @override
+  Future<Outcome<void>> downloadPreviewsNow() async {
+    setStatus(
+      LibraryStatus(
+        state: SyncState.downloadingPreviews,
+        previewsLeft: 312,
+        lastCheck: _status.lastCheck,
+        usedTodayBytes: _status.usedTodayBytes,
+      ),
+    );
+    return const Done(null);
+  }
+
+  @override
+  Future<StorageUse> storage() async => {
+    StoragePart.previews: 1800000000,
+    StoragePart.thumbnails: 200000000,
+    StoragePart.details: 1100000000,
+    StoragePart.catalog: 42000000,
+    StoragePart.originalCache: _originalCache,
+    StoragePart.other: 3000000,
+  };
+
+  @override
+  Future<int> clearOriginalCache() async {
+    final freed = _originalCache;
+    _originalCache = 0;
+    return freed;
+  }
+
+  @override
+  Future<List<BackgroundRun>> runs() async {
+    final now = DateTime.now();
+    return [
+      (
+        work: RunWork.previews,
+        trigger: 'charger',
+        outcome: RunOutcome.finished,
+        started: now.subtract(const Duration(hours: 2)),
+        took: const Duration(minutes: 7),
+        times: 3,
+      ),
+      (
+        work: RunWork.indexing,
+        trigger: 'daily',
+        outcome: RunOutcome.finished,
+        started: now.subtract(const Duration(hours: 3)),
+        took: const Duration(minutes: 1),
+        times: 1,
+      ),
+      (
+        work: RunWork.previews,
+        trigger: 'daily',
+        outcome: RunOutcome.offline,
+        started: now.subtract(const Duration(days: 1)),
+        took: const Duration(seconds: 20),
+        times: 1,
+      ),
+    ];
+  }
+
+  @override
+  Future<String> appVersion() async => '1.0.0 (1)';
+
+  @override
+  Future<String> diagnostics() async => 'Light View diagnostics\nItems: ${_items.length}\n';
+
+  String? _account;
+  String? _crypt;
+  final List<LibraryFolder> _folders = [];
+
+  /// What signing in and importing a config give, for tests.
+  Outcome<String> signInGives = const Done('user@example.com');
+  CryptImport importGives = const CryptImported('gcrypt:Library');
+
+  static final Map<String, List<PickableFolder>> _drive = {
+    'root': [(id: 'lib', name: 'Library'), (id: 'backups', name: 'Backups'), (id: 'docs', name: 'Documents')],
+    'backups': const [],
+    'docs': const [],
+    'lib': [for (var y = 2026; y >= 2017; y--) (id: 'lib/$y', name: '$y')],
+    for (var y = 2026; y >= 2017; y--) 'lib/$y': [for (final m in _monthNames) (id: 'lib/$y/$m', name: m)],
+  };
+
+  @override
+  Future<String?> account() async => _account;
+
+  @override
+  Future<Outcome<String>> signIn() async {
+    if (signInGives case Done(:final value)) {
+      _account = value;
+      setStatus(LibraryStatus(state: SyncState.upToDate, lastCheck: _status.lastCheck));
+    }
+    return signInGives;
+  }
+
+  @override
+  Future<void> signOut() async {
+    _account = null;
+    setStatus(LibraryStatus(state: SyncState.signedOut, lastCheck: _status.lastCheck));
+  }
+
+  @override
+  Future<String?> cryptRemote() async => _crypt;
+
+  @override
+  Future<CryptImport> importCrypt() async {
+    if (importGives case CryptImported(:final remote)) _crypt = remote;
+    return importGives;
+  }
+
+  @override
+  Future<Browse> browseTop(Encryption encryption) async => switch (encryption) {
+    Encryption.plain => _at('root'),
+    Encryption.crypt when _crypt == null => const BrowseNoConfig(),
+    Encryption.crypt => _at('lib'),
+  };
+
+  @override
+  Future<Browse> browse(String id, Encryption encryption) async => _at(id);
+
+  @override
+  Future<Browse> browseLink(String link, Encryption encryption) async {
+    final id = Uri.tryParse(link)?.pathSegments.lastOrNull;
+    return id != null && _drive.containsKey(id) ? _at(id) : const BrowseNotFound();
+  }
+
+  /// Folder [id] as browsing finds it, named by its last path part; My Drive at the root.
+  static Browse _at(String id) => BrowseAt(id, switch (id) {
+    'root' => 'My Drive',
+    'lib' => 'Library',
+    _ => id.split('/').last,
+  }, _drive[id] ?? const []);
+
+  @override
+  Future<AddFolderResult> addFolder(PickableFolder folder, Encryption encryption) async {
+    final existing = _folders.where((f) => f.name == folder.name).firstOrNull;
+    if (existing != null) return FolderAlreadyAdded(existing.id);
+    final id = _folders.fold(0, (top, f) => max(top, f.id)) + 1;
+    _folders.add((
+      id: id,
+      name: folder.name,
+      encryption: encryption,
+      files: 0,
+      missing: 0,
+      awaitingDetails: 0,
+      scan: const ScanListing(0, waitingForCloud: false),
+    ));
+    return FolderAdded(id);
+  }
+
+  @override
+  Future<List<LibraryFolder>> libraryFolders() async => List.unmodifiable(_folders);
+
+  @override
+  Future<RemoveFolderResult> removeFolder(int id) async {
+    final before = _folders.length;
+    _folders.removeWhere((f) => f.id == id);
+    return _folders.length < before ? RemoveFolderResult.removed : RemoveFolderResult.notFound;
+  }
+
+  /// Library health's state, changed by the user's answers; tests may read it.
+  final Set<CheckKind> _ignoredChecks = {};
+  final Map<int, int> heldSweeps = {1: 3};
+  final Set<String> unlisted = {'2017/Old phone'};
+  final Set<String> _ignoredFiles = {};
+
+  late final Map<ProblemGroup, List<_Fake>> _problems = {
+    for (final (i, group) in ProblemGroup.values.indexed)
+      if (group != ProblemGroup.ignored)
+        group: [
+          for (final (j, f) in _items.indexed)
+            if (j % 97 == i * 7 + 1) f,
+        ].take(6 - i).toList(),
+  };
+
+  List<_Fake> _inGroup(ProblemGroup group) => group == ProblemGroup.ignored
+      ? [for (final list in _problems.values) ...list.where((f) => _ignoredFiles.contains(f.item.id))]
+      : _problems[group]!.where((f) => !_ignoredFiles.contains(f.item.id)).toList();
+
+  @override
+  Future<HealthReport> health() async => HealthReport(
+    checks: [
+      for (final kind in CheckKind.values.where((k) => k != CheckKind.other))
+        (
+          kind: kind,
+          label: kind.name,
+          severity: switch (kind) {
+            CheckKind.batteryExempt => Severity.needsYou,
+            CheckKind.samsungSleeping => Severity.unknown,
+            _ => Severity.fine,
+          },
+          ignored: _ignoredChecks.contains(kind),
+          detail: kind == CheckKind.batteryExempt ? 'On: Android may pause syncing' : null,
+          action: kind == CheckKind.batteryExempt ? CheckAction.allow : null,
+        ),
+    ],
+    heldSweeps: [
+      for (final e in heldSweeps.entries)
+        (folderId: e.key, name: _folders.where((f) => f.id == e.key).firstOrNull?.name ?? '', missing: e.value),
+    ],
+    unlisted: [for (final path in unlisted) (folderId: 1, path: path, cause: Cause.noPermission)],
+    groups: {
+      for (final g in ProblemGroup.values)
+        g: () {
+          final files = _inGroup(g);
+          final hidden = files.where((f) => f.hidden).length;
+          return (files: files.length - hidden, hidden: hidden);
+        }(),
+    },
+  );
+
+  @override
+  Future<List<ProblemFile>> problems(ProblemGroup group) async {
+    final now = DateTime.now();
+    return [
+      for (final f in _inGroup(group).where((f) => !f.hidden))
+        (
+          id: f.item.id,
+          name: f.name,
+          folder: f.folder,
+          bytes: f.bytes,
+          cause: Cause.offline,
+          detail: null,
+          attempts: 2,
+          maxAttempts: 6,
+          lastTry: now.subtract(const Duration(hours: 1)),
+          nextTry: now.add(const Duration(hours: 2)),
+          technical: 'HTTP 403 rateLimitExceeded on range 0-65535',
+        ),
+    ];
+  }
+
+  @override
+  Future<Outcome<int>> retryProblems(ProblemGroup group, {Set<String>? ids}) async {
+    final retried = _inGroup(group).where((f) => ids == null || ids.contains(f.item.id)).toSet();
+    _problems[group]!.removeWhere(retried.contains);
+    return Done(retried.length);
+  }
+
+  @override
+  Future<void> ignoreProblems(ProblemGroup group, {Set<String>? ids, bool ignored = true}) async {
+    for (final f in _inGroup(group).where((f) => ids == null || ids.contains(f.item.id))) {
+      ignored ? _ignoredFiles.add(f.item.id) : _ignoredFiles.remove(f.item.id);
+    }
+  }
+
+  @override
+  Future<int> resolveHeldSweep(int folderId, {required bool hide}) async {
+    final missing = heldSweeps.remove(folderId) ?? 0;
+    _statusChanges.add(_status);
+    return hide ? missing : 0;
+  }
+
+  @override
+  Future<Outcome<void>> indexFolder(int folderId) async {
+    unlisted.clear();
+    _statusChanges.add(_status);
+    return const Done(null);
+  }
+
+  @override
+  Future<Outcome<void>> fixCheck(CheckKind kind) async => const Done(null);
+
+  @override
+  Future<void> ignoreCheck(CheckKind kind, {required bool ignored}) async {
+    ignored ? _ignoredChecks.add(kind) : _ignoredChecks.remove(kind);
+    _statusChanges.add(_status);
+  }
+
+  @override
+  Future<String> healthReport() async => 'Light View health\n';
+
+  @override
+  Stream<ActivitySnapshot> activity() async* {
+    final started = DateTime.now();
+    final recent = <WorkDone>[
+      (name: 'IMG_1199.HEIC', result: WorkResult.done, at: started, detail: null),
+      (name: 'VID_0042.mp4', result: WorkResult.failed, at: started, detail: 'Couldn\'t read from the cloud'),
+    ];
+    for (var tick = 0; ; tick++) {
+      final bytes = (tick * 400000) % 4600000;
+      yield (
+        now: _status.state == SyncState.upToDate
+            ? const <WorkNow>[]
+            : [
+                (
+                  stage: WorkStage.downloadingPreview,
+                  name: 'IMG_${1203 + tick ~/ 12}.HEIC',
+                  bytes: bytes,
+                  total: 4600000,
+                  elapsed: Duration(milliseconds: 500 * (tick % 12)),
+                ),
+              ],
+        recent: recent,
+        slowedUntil: null,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+  }
+
+  /// What the backup and restore calls give, for tests.
+  RestoreFile restoreFile = const ChoicesFile(marks: 120, albums: 4);
+  Outcome<PickedFile> picked = const Done((uri: 'content://fake/backup.zip', name: 'lightview-backup.zip'));
+  bool staged = false;
+
+  @override
+  Future<String> backupFolder() async => 'Downloads/Light View';
+
+  @override
+  Future<Outcome<String>> chooseBackupFolder() async => const Cancelled();
+
+  @override
+  Future<Map<BackupKind, int>> backupSizes() async => {
+    BackupKind.library: 1400000000,
+    BackupKind.libraryAndPreviews: 3200000000,
+    BackupKind.choices: 180000,
+  };
+
+  @override
+  Stream<BackupEvent> backUp(BackupKind kind) async* {
+    final total = (await backupSizes())[kind]!;
+    for (var copied = 0; copied < total; copied += total ~/ 4) {
+      yield BackupCopying(copied, total);
+    }
+    yield backupEnd;
+  }
+
+  /// How the next backup ends, for tests.
+  BackupEvent backupEnd = const BackupSaved('Downloads/Light View/lightview-backup.zip');
+
+  @override
+  Future<Outcome<PickedFile>> pickRestoreFile() async => picked;
+
+  @override
+  Future<RestoreFile> inspect(PickedFile file) async => restoreFile;
+
+  @override
+  Future<Outcome<ChoicesReport>> importChoices(PickedFile file) async =>
+      const Done((marks: 120, albums: 4, inLibrary: 118, waiting: 2, skipped: 0));
+
+  @override
+  Future<Outcome<void>> stageRestore(PickedFile file) async {
+    staged = true;
+    return const Done(null);
+  }
+
+  @override
+  Future<void> restart() async {}
+
+  @override
+  Future<List<RepairOffer>> repairs(RepairTarget target) async => switch (target) {
+    ItemsTarget(:final ids) => [
+      RepairOffer(id: 'rederive', kind: RepairKind.rederive, label: 'Rederive', files: ids.length, recommended: true),
+      RepairOffer(
+        id: 'preview',
+        kind: RepairKind.previewAgain,
+        label: 'Preview again',
+        files: ids.length,
+        recommended: false,
+        downloadBytes: _items.where((f) => ids.contains(f.item.id)).fold(0, (sum, f) => sum + f.bytes ~/ 5),
+      ),
+    ],
+    LibraryTarget() => [
+      const RepairOffer(
+        id: 'gone',
+        kind: RepairKind.goneFiles,
+        label: 'Gone files',
+        files: 41,
+        recommended: true,
+        freedBytes: 96000000,
+        comesBackBytes: 310000000,
+      ),
+      if (_settings.previewScope != PreviewScope.all)
+        const RepairOffer(
+          id: 'extra',
+          kind: RepairKind.extraPreviews,
+          label: 'Extra previews',
+          files: 5200,
+          recommended: false,
+          freedBytes: 1500000000,
+          comesBackBytes: 7000000000,
+        ),
+    ],
+  };
+
+  @override
+  Future<Outcome<void>> repair(RepairTarget target, Set<String> ids) async {
+    repaired = ids;
+    return const Done(null);
+  }
 
   @override
   Future<List<LibraryDay>> days(Scope scope) async => _days.putIfAbsent(scope, () {
     final days = <LibraryDay>[];
-    for (final f in _items.where((f) => _inScope(f, scope))) {
+    for (final f in _items.where(_filter(scope))) {
       final day = _dayOf(f.item);
       if (days.isNotEmpty && days.last.day == day) {
         days[days.length - 1] = (day: day, count: days.last.count + 1);
@@ -75,16 +607,36 @@ class FakeEngine implements EngineClient {
   });
 
   @override
-  Future<List<MediaItem>> itemsBetween(Scope scope, DateTime from, DateTime until) async => [
-    for (final f in _items)
-      if (_inScope(f, scope) && !_dayOf(f.item).isBefore(from) && _dayOf(f.item).isBefore(until)) f.item,
-  ];
+  Future<List<MediaItem>> itemsBetween(Scope scope, DateTime from, DateTime until) async {
+    final inScope = _filter(scope);
+    return [
+      for (final f in _items)
+        if (!_dayOf(f.item).isBefore(from) && _dayOf(f.item).isBefore(until) && inScope(f)) f.item,
+    ];
+  }
+
+  @override
+  Future<List<Facet>> places() async => _facets((f) => f.place).take(200).toList();
+
+  @override
+  Future<List<Facet>> cameras() async => _facets((f) => f.camera);
+
+  @override
+  Future<List<int>> years() async => {for (final f in _items.where((f) => !f.hidden)) f.item.capturedAt.year}.toList();
+
+  List<Facet> _facets(String Function(_Fake) of) {
+    final counts = <String, int>{};
+    for (final f in _items.where((f) => !f.hidden)) {
+      counts[of(f)] = (counts[of(f)] ?? 0) + 1;
+    }
+    return [for (final e in counts.entries) (name: e.key, count: e.value)]..sort((a, b) => b.count.compareTo(a.count));
+  }
 
   @override
   Future<List<AlbumSummary>> albums() async => [
     for (final album in _albums)
       () {
-        final items = _items.where((f) => _inScope(f, albumScope(album.id))).toList();
+        final items = _items.where(_filter(albumScope(album.id))).toList();
         return AlbumSummary(
           id: album.id,
           name: album.name,
@@ -179,6 +731,9 @@ class FakeEngine implements EngineClient {
     '12 December',
   ];
 
+  static const _places = ['Bengaluru', 'Mumbai', 'Panaji', 'Pune', 'Mysuru', 'Delhi', 'Kochi', 'Jaipur', 'Shimla'];
+  static const _cameras = ['Pixel 9a', 'Galaxy Tab A9', 'iPhone 13', 'Canon EOS R6'];
+
   static _Fake _item(DateTime day, int index, int count) {
     final key = day.year * 10000 + day.month * 100 + day.day;
     final seed = key * 131 + index;
@@ -205,6 +760,17 @@ class FakeEngine implements EngineClient {
       },
       folder: '${day.year}/${_monthNames[day.month - 1]}',
       bytes: video ? 20000000 + seed % 180000000 : 2500000 + seed % 4000000,
+      name: video ? 'VID_$seed.mp4' : (seed % 19 == 0 ? 'IMG_$seed.DNG' : 'IMG_$seed.HEIC'),
+      place: _places[(key ~/ 7) % _places.length],
+      camera: _cameras[(seed ~/ 5) % _cameras.length],
+      types: {
+        if (video) SearchType.videos else SearchType.photos,
+        if (!video && seed % 19 == 0) SearchType.raw,
+        if (!video && seed % 17 == 0) SearchType.screenshots,
+        if (!video && seed % 29 == 0) SearchType.panoramas,
+        if (!video && seed % 43 == 0) SearchType.motionPhotos,
+        if (!video && seed % 47 == 0) SearchType.livePhotos,
+      },
     );
   }
 }
@@ -217,6 +783,10 @@ class _Fake {
     required this.albums,
     required this.folder,
     required this.bytes,
+    required this.name,
+    required this.place,
+    required this.camera,
+    required this.types,
   });
 
   final MediaItem item;
@@ -225,4 +795,8 @@ class _Fake {
   final Set<String> albums;
   final String folder;
   final int bytes;
+  final String name;
+  final String place;
+  final String camera;
+  final Set<SearchType> types;
 }

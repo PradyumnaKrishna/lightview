@@ -44,6 +44,16 @@ class Palette extends ThemeExtension<Palette> {
   /// Behind controls over media, such as the viewer's pills and bar gradients.
   final Color scrim;
 
+  /// Okabe and Ito's set, told apart with any colour vision.
+  static const series = [
+    Color(0xFF0072B2),
+    Color(0xFFE69F00),
+    Color(0xFF009E73),
+    Color(0xFFCC79A7),
+    Color(0xFF56B4E9),
+    Color(0xFFD55E00),
+  ];
+
   static const light = Palette(
     background: Color(0xFFFAFAF9),
     surface: Color(0xFFFFFFFF),

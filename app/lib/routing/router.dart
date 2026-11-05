@@ -3,7 +3,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
+import '../domain/models/health.dart';
 import '../domain/models/scope.dart';
+import '../presentation/activity/activity_page.dart';
+import '../presentation/folders/add_folder_page.dart';
+import '../presentation/folders/cloud_folders_page.dart';
+import '../presentation/health/checks_page.dart';
+import '../presentation/health/health_page.dart';
+import '../presentation/health/problem_group_page.dart';
 import '../presentation/library/album_page.dart';
 import '../presentation/library/albums_page.dart';
 import '../presentation/library/folders_page.dart';
@@ -13,6 +20,14 @@ import '../presentation/library/library_strings.dart';
 import '../presentation/pages/kit/kit_page.dart';
 import '../presentation/pages/library_page.dart';
 import '../presentation/pages/photos_page.dart';
+import '../presentation/search/search_page.dart';
+import '../presentation/settings/about_page.dart';
+import '../presentation/settings/background_page.dart';
+import '../presentation/settings/backup_page.dart';
+import '../presentation/settings/previews_page.dart';
+import '../presentation/settings/settings_page.dart';
+import '../presentation/settings/storage_page.dart';
+import '../presentation/settings/sync_page.dart';
 import '../presentation/shell/home_shell.dart';
 import '../presentation/viewer/viewer_page.dart';
 import 'routes.dart';
@@ -50,6 +65,36 @@ GoRouter appRouter() => GoRouter(
         emptyTitle: LibraryStrings.noArchive,
         emptyMessage: LibraryStrings.noArchiveMessage,
       ),
+    ),
+    GoRoute(path: Routes.search, builder: (_, _) => const SearchPage()),
+    GoRoute(path: Routes.activity, builder: (_, _) => const ActivityPage()),
+    GoRoute(
+      path: Routes.cloudFolders,
+      builder: (_, _) => const CloudFoldersPage(),
+      routes: [GoRoute(path: 'add', builder: (_, _) => const AddFolderPage())],
+    ),
+    GoRoute(
+      path: Routes.health,
+      builder: (_, _) => const HealthPage(),
+      routes: [
+        GoRoute(path: 'checks', builder: (_, _) => const ChecksPage()),
+        GoRoute(
+          path: ':group',
+          builder: (_, state) => ProblemGroupPage(group: ProblemGroup.values.byName(state.pathParameters['group']!)),
+        ),
+      ],
+    ),
+    GoRoute(
+      path: Routes.settings,
+      builder: (_, _) => const SettingsPage(),
+      routes: [
+        GoRoute(path: 'sync', builder: (_, _) => const SyncPage()),
+        GoRoute(path: 'previews', builder: (_, _) => const PreviewsPage()),
+        GoRoute(path: 'storage', builder: (_, _) => const StoragePage()),
+        GoRoute(path: 'backup', builder: (_, _) => const BackupPage()),
+        GoRoute(path: 'background', builder: (_, _) => const BackgroundPage()),
+        GoRoute(path: 'about', builder: (_, _) => const AboutPage()),
+      ],
     ),
     GoRoute(path: Routes.hidden, builder: (_, _) => const HiddenPage()),
     GoRoute(path: Routes.albums, builder: (_, _) => const AlbumsPage()),

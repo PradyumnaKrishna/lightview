@@ -5,6 +5,7 @@ abstract final class ViewerStrings {
   static const back = 'Back';
   static const favorite = 'Favorite';
   static const more = 'More';
+  static const repair = 'Repair…';
   static const share = 'Share';
   static const hide = 'Hide';
   static const archive = 'Archive';

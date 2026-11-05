@@ -1,18 +1,79 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../providers/engine_providers.dart';
+import '../../routing/routes.dart';
+import '../../ui/components/state_view.dart';
+import '../../ui/palette.dart';
+import '../common_strings.dart';
+import '../folders/add_folder_page.dart';
+import '../folders/folders_strings.dart';
 import '../timeline/timeline_view.dart';
 
 /// The Photos tab: the timeline, which draws under the status bar and keeps its own
-/// insets. With no app bar to set them, it picks status-bar icons that read on its
-/// background.
-class PhotosPage extends StatelessWidget {
+/// insets. Before there is a library it leads to Sign in, then Add a folder; signed out with a library, the timeline stays, under a banner (timeline.md).
+/// With no app bar, it picks status-bar icons that read on its background.
+class PhotosPage extends ConsumerWidget {
   const PhotosPage({super.key});
 
   @override
-  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
-    value: Theme.of(context).brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-    child: const Scaffold(body: TimelineView()),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(accountProvider);
+    final folders = ref.watch(libraryFoldersProvider);
+    final Widget body;
+    if (account.hasError || folders.hasError) {
+      body = StateView.error(
+        title: CommonStrings.loadFailed,
+        action: FilledButton(
+          onPressed: () => ref
+            ..invalidate(accountProvider)
+            ..invalidate(libraryFoldersProvider),
+          child: const Text(CommonStrings.tryAgain),
+        ),
+      );
+    } else if (!account.hasValue || !folders.hasValue) {
+      body = const StateView.loading();
+    } else {
+      body = switch ((account.requireValue != null, folders.requireValue.isNotEmpty)) {
+        (false, false) => StateView.empty(
+          icon: Icons.cloud_outlined,
+          title: FoldersStrings.signInTitle,
+          message: FoldersStrings.signInMessage,
+          action: FilledButton(onPressed: () => signIn(context), child: const Text(FoldersStrings.signIn)),
+        ),
+        (true, false) => StateView.empty(
+          icon: Icons.photo_library_outlined,
+          title: FoldersStrings.noPhotos,
+          message: FoldersStrings.noPhotosMessage,
+          action: FilledButton(
+            onPressed: () => context.push(Routes.addFolder),
+            child: const Text(FoldersStrings.addFolder),
+          ),
+        ),
+        (false, true) => Column(
+          children: [
+            SafeArea(
+              bottom: false,
+              child: MaterialBanner(
+                content: const Text(FoldersStrings.signedOutBanner),
+                backgroundColor: context.palette.raised,
+                actions: [TextButton(onPressed: () => signIn(context), child: const Text(FoldersStrings.signIn))],
+              ),
+            ),
+            Expanded(
+              child: MediaQuery.removePadding(context: context, removeTop: true, child: const TimelineView()),
+            ),
+          ],
+        ),
+        (true, true) => const TimelineView(),
+      };
+    }
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: Theme.of(context).brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(body: body),
+    );
+  }
 }

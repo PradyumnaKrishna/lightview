@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../domain/models/drive_folders.dart';
+import '../../domain/models/outcome.dart';
+import '../../providers/engine_providers.dart';
+import '../../routing/routes.dart';
+import '../../ui/components/dialogs.dart';
+import '../../ui/components/list_row.dart';
+import '../../ui/components/page_scaffold.dart';
+import '../../ui/components/state_view.dart';
+import '../../ui/components/toast.dart';
+import '../../ui/palette.dart';
+import '../../ui/tokens.dart';
+import 'folders_strings.dart';
+
+class AddFolderPage extends ConsumerStatefulWidget {
+  const AddFolderPage({super.key});
+
+  @override
+  ConsumerState<AddFolderPage> createState() => _AddFolderPageState();
+}
+
+class _AddFolderPageState extends ConsumerState<AddFolderPage> {
+  var _encryption = Encryption.plain;
+
+  final List<PickableFolder> _path = [];
+  late Future<Browse> _browse = _start(ref.read(engineProvider).browseTop(_encryption));
+
+  /// Browses from a new start: its folder, once found, is the first breadcrumb.
+  Future<Browse> _start(Future<Browse> browse) {
+    _path.clear();
+    return browse.then((b) {
+      if (b is BrowseAt && mounted) setState(() => _path.add((id: b.id, name: b.name)));
+      return b;
+    });
+  }
+
+  void _restart() => setState(() {
+    _browse = _start(ref.read(engineProvider).browseTop(_encryption));
+  });
+
+  void _open(PickableFolder folder) => setState(() {
+    _path.add(folder);
+    _browse = ref.read(engineProvider).browse(folder.id, _encryption);
+  });
+
+  void _crumb(int depth) => setState(() {
+    _path.removeRange(depth + 1, _path.length);
+    _browse = ref.read(engineProvider).browse(_path.last.id, _encryption);
+  });
+
+  Future<void> _import() async {
+    final result = await ref.read(engineProvider).importCrypt();
+    if (!mounted) return;
+    switch (result) {
+      case CryptImported():
+        _restart();
+      case CryptUnusable(:final reason):
+        await tell(context, title: FoldersStrings.importConfig, message: reason);
+      case CryptImportCancelled():
+    }
+  }
+
+  Future<void> _pasteLink() async {
+    final link = await askText(
+      context,
+      title: FoldersStrings.pasteLink,
+      action: FoldersStrings.open,
+      label: FoldersStrings.link,
+      keyboardType: TextInputType.url,
+    );
+    if (link == null || !mounted) return;
+    setState(() {
+      _browse = _start(ref.read(engineProvider).browseLink(link, _encryption));
+    });
+  }
+
+  Future<void> _add(PickableFolder folder) async {
+    final container = ProviderScope.containerOf(context);
+    final result = await ref.read(engineProvider).addFolder(folder, _encryption);
+    if (!mounted) return;
+    switch (result) {
+      case FolderAdded():
+        container
+          ..invalidate(libraryFoldersProvider)
+          ..invalidate(daysProvider);
+        showToast(context, FoldersStrings.added);
+        context.go(Routes.photos);
+      case FolderAlreadyAdded():
+        showToast(context, FoldersStrings.alreadyAdded);
+      case FolderUnreadable(:final cause):
+        await tell(context, title: FoldersStrings.cantAdd, message: FoldersStrings.cause(cause));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Browsing signed out failed; signing in starts it again.
+    ref.listen(accountProvider, (before, now) {
+      if (before?.value == null && now.value != null) _restart();
+    });
+    final signedIn = ref.watch(accountProvider).value != null;
+    // My Drive itself is not a library folder; the crypt remote's own folder is "the whole remote".
+    final atStart = _path.length <= 1;
+    return PageScaffold(
+      title: FoldersStrings.addFolder,
+      body: !signedIn
+          ? StateView.empty(
+              icon: Icons.cloud_outlined,
+              title: FoldersStrings.signInTitle,
+              message: FoldersStrings.signInMessage,
+              action: FilledButton(onPressed: () => signIn(context), child: const Text(FoldersStrings.signIn)),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(Space.l),
+                  child: SegmentedButton<Encryption>(
+                    segments: const [
+                      ButtonSegment(value: Encryption.plain, label: Text(FoldersStrings.plain)),
+                      ButtonSegment(value: Encryption.crypt, label: Text(FoldersStrings.crypt)),
+                    ],
+                    selected: {_encryption},
+                    onSelectionChanged: (s) {
+                      _encryption = s.single;
+                      _restart();
+                    },
+                  ),
+                ),
+                Expanded(
+                  child: FutureBuilder(
+                    // A new browse never shows the last one's folders while it waits.
+                    key: ObjectKey(_browse),
+                    future: _browse,
+                    builder: (context, snapshot) => switch (snapshot.data) {
+                      null when snapshot.hasError => StateView.error(
+                        title: FoldersStrings.cause(Cause.unknown),
+                        action: FilledButton(onPressed: _restart, child: const Text(FoldersStrings.open)),
+                      ),
+                      null => const StateView.loading(),
+                      BrowseNoConfig() => StateView.empty(
+                        icon: Icons.key_outlined,
+                        title: FoldersStrings.importConfig,
+                        message: FoldersStrings.importConfigMessage,
+                        action: FilledButton(onPressed: _import, child: const Text(FoldersStrings.importConfig)),
+                      ),
+                      BrowseNotFound() => StateView.empty(
+                        icon: Icons.link,
+                        title: FoldersStrings.pasteLink,
+                        message: FoldersStrings.notFound,
+                        action: FilledButton(onPressed: _pasteLink, child: const Text(FoldersStrings.pasteLink)),
+                      ),
+                      BrowseFailed(:final cause) => StateView.error(
+                        title: FoldersStrings.cause(cause),
+                        action: FilledButton(onPressed: _restart, child: const Text(FoldersStrings.open)),
+                      ),
+                      BrowseAt(:final folders) => _Folders(
+                        crumbs: [for (final f in _path) f.name],
+                        folders: folders,
+                        onCrumb: _crumb,
+                        onOpen: _open,
+                        addLabel: atStart && _encryption == Encryption.crypt
+                            ? FoldersStrings.useWholeRemote
+                            : FoldersStrings.addThis,
+                        note: atStart && _encryption == Encryption.plain ? FoldersStrings.pickInside : null,
+                        onAdd: (atStart && _encryption == Encryption.plain) || _path.isEmpty
+                            ? null
+                            : () => _add(_path.last),
+                      ),
+                    },
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+/// Signs in through the system account picker; a failure says why, a cancel says nothing.
+Future<void> signIn(BuildContext context) async {
+  final container = ProviderScope.containerOf(context);
+  final outcome = await container.read(engineProvider).signIn();
+  container.invalidate(accountProvider);
+  if (outcome case Failed(:final cause) when context.mounted) {
+    showToast(context, FoldersStrings.cause(cause), kind: ToastKind.error);
+  }
+}
+
+class _Folders extends StatelessWidget {
+  const _Folders({
+    required this.crumbs,
+    required this.folders,
+    required this.onCrumb,
+    required this.onOpen,
+    required this.addLabel,
+    required this.note,
+    required this.onAdd,
+  });
+
+  final List<String> crumbs;
+  final List<PickableFolder> folders;
+  final ValueChanged<int> onCrumb;
+  final ValueChanged<PickableFolder> onOpen;
+  final String addLabel;
+
+  /// Why [onAdd] is off here, when it is.
+  final String? note;
+  final VoidCallback? onAdd;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: Space.s),
+        child: Row(
+          children: [
+            for (final (i, name) in crumbs.indexed) ...[
+              if (i > 0) const Icon(Icons.chevron_right, size: IconSizes.small),
+              TextButton(onPressed: i == crumbs.length - 1 ? null : () => onCrumb(i), child: Text(name)),
+            ],
+          ],
+        ),
+      ),
+      Expanded(
+        child: folders.isEmpty
+            ? const StateView.empty(icon: Icons.folder_outlined, title: FoldersStrings.noFolders)
+            : ListView(
+                children: [
+                  for (final f in folders) ListRow(icon: Icons.folder_outlined, title: f.name, onTap: () => onOpen(f)),
+                ],
+              ),
+      ),
+      SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.all(Space.l),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: Space.s,
+            children: [
+              if (note case final note?)
+                Text(
+                  note,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: context.palette.muted),
+                ),
+              FilledButton(onPressed: onAdd, child: Text(addLabel)),
+            ],
+          ),
+        ),
+      ),
+    ],
+  );
+}

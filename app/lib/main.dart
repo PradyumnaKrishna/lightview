@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,7 +7,21 @@ import 'package:go_router/go_router.dart';
 import 'routing/router.dart';
 import 'ui/theme.dart';
 
-void main() => runApp(const ProviderScope(child: LightViewApp()));
+void main() {
+  // Credited in Settings › About › Open-source licences: GeoNames requires attribution,
+  // and ported Immich code keeps its notice.
+  LicenseRegistry.addLicense(
+    () => Stream.fromIterable(const [
+      LicenseEntryWithLineBreaks(['GeoNames'], 'Place names from GeoNames (geonames.org), CC BY 4.0.'),
+      LicenseEntryWithLineBreaks(
+        ['Immich'],
+        'Parts of the timeline, viewer and search are adapted from Immich (github.com/immich-app/immich), '
+        'Copyright Immich contributors, GNU AGPL 3.0.',
+      ),
+    ]),
+  );
+  runApp(const ProviderScope(child: LightViewApp()));
+}
 
 /// Light View: the theme for each brightness, and one router for the app's lifetime.
 class LightViewApp extends StatefulWidget {

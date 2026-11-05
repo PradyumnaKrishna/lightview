@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+/// What mobile data may be used for.
+enum MobileData { never, openedOnly, everything }
+
+/// Which photos get a preview downloaded ahead of being opened.
+enum PreviewScope { all, lastYear, openedOnly }
+
+/// Whether background downloads run. The engine ends a [PausedUntil] by itself.
+sealed class Pause {
+  const Pause();
+}
+
+final class Running extends Pause {
+  const Running();
+}
+
+final class PausedUntil extends Pause {
+  const PausedUntil(this.until);
+  final DateTime until;
+}
+
+final class PausedIndefinitely extends Pause {
+  const PausedIndefinitely();
+}
+
+/// The engine is the one writer of these and owns their defaults.
+class AppSettings {
+  const AppSettings({
+    required this.dailyBudgetBytes,
+    required this.mobileData,
+    required this.previewsWhileChargingOnly,
+    required this.previewScope,
+    required this.pause,
+    required this.workInForeground,
+    required this.originalCacheBytes,
+  });
+
+  static const gb = 1000000000;
+
+  /// At most this much downloaded a day, opened photos aside; never 0.
+  final int dailyBudgetBytes;
+  final MobileData mobileData;
+  final bool previewsWhileChargingOnly;
+  final PreviewScope previewScope;
+  final Pause pause;
+  final bool workInForeground;
+
+  /// 0 keeps only the original being viewed.
+  final int originalCacheBytes;
+}
+
+/// One setting changed: sent alone, so two quick changes never undo each other and the
+/// engine's own changes (a pause ending) are never written back stale.
+sealed class SettingChange {
+  const SettingChange();
+}
+
+final class SetDailyBudget extends SettingChange {
+  const SetDailyBudget(this.bytes);
+  final int bytes;
+}
+
+final class SetMobileData extends SettingChange {
+  const SetMobileData(this.value);
+  final MobileData value;
+}
+
+final class SetPreviewsWhileChargingOnly extends SettingChange {
+  const SetPreviewsWhileChargingOnly(this.on);
+  final bool on;
+}
+
+final class SetPreviewScope extends SettingChange {
+  const SetPreviewScope(this.scope);
+  final PreviewScope scope;
+}
+
+final class SetPause extends SettingChange {
+  const SetPause(this.pause);
+  final Pause pause;
+}
+
+final class SetWorkInForeground extends SettingChange {
+  const SetWorkInForeground(this.on);
+  final bool on;
+}
+
+final class SetOriginalCache extends SettingChange {
+  const SetOriginalCache(this.bytes);
+  final int bytes;
+}

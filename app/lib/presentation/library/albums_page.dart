@@ -6,9 +6,11 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/album.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/dialogs.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../common_strings.dart';
 import 'library_strings.dart';
 
 class AlbumsPage extends ConsumerWidget {
@@ -46,8 +48,11 @@ class AlbumsPage extends ConsumerWidget {
         children: [for (final album in albums) _AlbumCard(album: album)],
       ),
       AsyncError() => StateView.error(
-        title: LibraryStrings.loadFailed,
-        action: FilledButton(onPressed: () => ref.invalidate(albumsProvider), child: const Text(LibraryStrings.retry)),
+        title: CommonStrings.loadFailed,
+        action: FilledButton(
+          onPressed: () => ref.invalidate(albumsProvider),
+          child: const Text(CommonStrings.tryAgain),
+        ),
       ),
       _ => const StateView.loading(),
     },
@@ -92,50 +97,4 @@ Future<String?> askAlbumName(
   required String title,
   required String action,
   String initial = '',
-}) => showDialog<String>(
-  context: context,
-  builder: (_) => _AlbumNameDialog(title: title, action: action, initial: initial),
-);
-
-/// Owns its text controller, which must outlive the dialog's closing animation.
-class _AlbumNameDialog extends StatefulWidget {
-  const _AlbumNameDialog({required this.title, required this.action, required this.initial});
-
-  final String title;
-  final String action;
-  final String initial;
-
-  @override
-  State<_AlbumNameDialog> createState() => _AlbumNameDialogState();
-}
-
-class _AlbumNameDialogState extends State<_AlbumNameDialog> {
-  late final _name = TextEditingController(text: widget.initial);
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: TextField(
-      controller: _name,
-      autofocus: true,
-      maxLength: 100,
-      decoration: const InputDecoration(labelText: LibraryStrings.albumName),
-    ),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text(LibraryStrings.cancel)),
-      ListenableBuilder(
-        listenable: _name,
-        builder: (context, _) => FilledButton(
-          onPressed: _name.text.trim().isEmpty ? null : () => Navigator.pop(context, _name.text.trim()),
-          child: Text(widget.action),
-        ),
-      ),
-    ],
-  );
-}
+}) => askText(context, title: title, action: action, label: LibraryStrings.albumName, initial: initial, maxLength: 100);

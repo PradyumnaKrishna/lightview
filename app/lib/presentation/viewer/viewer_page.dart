@@ -5,12 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/library_index.dart';
 import '../../domain/models/media_item.dart';
+import '../../domain/models/repair.dart';
 import '../../domain/models/scope.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/icon_action.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../repair/repair_sheet.dart';
+import '../repair/repair_strings.dart';
 import '../timeline/timeline_strings.dart';
 import 'viewer_strings.dart';
 
@@ -351,8 +354,20 @@ class _TopBar extends StatelessWidget {
                 child: IconButton(icon: Icon(Icons.favorite_border), tooltip: ViewerStrings.favorite, onPressed: null),
               ),
               const SizedBox(width: Space.s),
-              const _Pill(
-                child: IconButton(icon: Icon(Icons.more_vert), tooltip: ViewerStrings.more, onPressed: null),
+              _Pill(
+                child: PopupMenuButton<void>(
+                  icon: const Icon(Icons.more_vert),
+                  tooltip: ViewerStrings.more,
+                  enabled: item != null,
+                  itemBuilder: (_) => [
+                    // Info, Add to album and Save come with the engine contract.
+                    PopupMenuItem(
+                      child: const Text(ViewerStrings.repair),
+                      onTap: () =>
+                          showRepairSheet(context, target: ItemsTarget({item!.id}), title: RepairStrings.repair),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

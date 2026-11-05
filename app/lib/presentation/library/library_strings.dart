@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import '../../domain/models/settings.dart';
+import '../../ui/format.dart';
 
 /// The Library's wording.
 abstract final class LibraryStrings {
@@ -12,7 +14,15 @@ abstract final class LibraryStrings {
   static const cloudFolders = 'Cloud folders';
   static const health = 'Library health';
   static const settings = 'Settings';
-  static const later = 'Coming soon';
+  static const resume = 'Resume';
+  static const storageLow = 'Downloads wait: the phone has under 500 MB free';
+
+  /// "Background downloads are paused until today 18:00".
+  static String paused(Pause pause) => switch (pause) {
+    PausedUntil(:final until) => 'Background downloads are paused until ${formatWhen(until)}',
+    _ => 'Background downloads are paused until you resume',
+  };
+  static String needYou(int n) => n == 1 ? '1 needs you' : '$n need you';
 
   static const noFavorites = 'No favorites yet';
   static const noFavoritesMessage = 'Tap the heart on a photo to add it here.';
@@ -22,7 +32,6 @@ abstract final class LibraryStrings {
   static const emptyAlbum = 'This album is empty';
   static const emptyFolder = 'No photos here';
   static const loadFailed = 'Couldn\'t load this';
-  static const retry = 'Try again';
 
   static const unlock = 'Unlock';
   static const showHidden = 'Show hidden items';

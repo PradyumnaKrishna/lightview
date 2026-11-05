@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../domain/models/activity.dart';
+import '../../domain/models/library_status.dart';
+import '../../domain/models/settings.dart';
+import '../../providers/engine_providers.dart';
+import '../../ui/components/async_body.dart';
+import '../../ui/components/list_row.dart';
+import '../../ui/components/page_scaffold.dart';
+import '../../ui/components/progress_line.dart';
+import '../../ui/components/section_header.dart';
+import '../../ui/format.dart';
+import '../../ui/palette.dart';
+import '../../ui/tokens.dart';
+import '../common_strings.dart';
+import '../settings/settings_strings.dart';
+import 'activity_strings.dart';
+
+class ActivityPage extends ConsumerWidget {
+  const ActivityPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(statusProvider);
+    final settings = ref.watch(settingsProvider);
+    final activity = ref.watch(activityProvider).value;
+    return PageScaffold(
+      title: ActivityStrings.title,
+      body: AsyncBody(
+        values: [status, settings],
+        errorTitle: CommonStrings.loadFailed,
+        retryLabel: CommonStrings.tryAgain,
+        onRetry: () => ref
+          ..invalidate(statusProvider)
+          ..invalidate(settingsProvider),
+        builder: (context) => _Body(status: status.requireValue, settings: settings.requireValue, activity: activity),
+      ),
+    );
+  }
+}
+
+class _Body extends ConsumerWidget {
+  const _Body({required this.status, required this.settings, required this.activity});
+
+  final LibraryStatus status;
+  final AppSettings settings;
+  final ActivitySnapshot? activity;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = Theme.of(context).textTheme;
+    final paused = settings.pause is! Running;
+    final slowedUntil = activity?.slowedUntil;
+    final left = [
+      if (status.detailsLeft > 0) ActivityStrings.details(status.detailsLeft),
+      if (status.previewsLeft > 0) ActivityStrings.previews(status.previewsLeft),
+    ];
+    final now = activity?.now ?? const [];
+    final recent = activity?.recent ?? const [];
+    return ListView(
+      children: [
+        Card(
+          margin: const EdgeInsets.all(Space.l),
+          color: context.palette.surface,
+          child: Padding(
+            padding: const EdgeInsets.all(Space.l),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: Space.s,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text(SettingsStrings.syncState(status), style: text.titleMedium)),
+                    if (status.state != SyncState.signedOut)
+                      TextButton(
+                        onPressed: () => ref
+                            .read(engineProvider)
+                            .updateSettings(SetPause(paused ? const Running() : const PausedIndefinitely())),
+                        child: Text(paused ? ActivityStrings.resume : ActivityStrings.pause),
+                      ),
+                  ],
+                ),
+                if (slowedUntil != null) Text(ActivityStrings.slowed(slowedUntil.difference(DateTime.now()))),
+                Text(ActivityStrings.today(status.usedTodayBytes, settings.dailyBudgetBytes), style: text.bodySmall),
+                ProgressLine(value: (status.usedTodayBytes / settings.dailyBudgetBytes).clamp(0.0, 1.0)),
+              ],
+            ),
+          ),
+        ),
+        const SectionHeader(ActivityStrings.leftToDo),
+        if (left.isEmpty)
+          ListRow(title: ActivityStrings.nothingLeft, subtitle: SettingsStrings.nextCheck(status.nextCheck))
+        else
+          for (final line in left) ListRow(title: line),
+        if (now.isNotEmpty) ...[const SectionHeader(ActivityStrings.now), for (final w in now) _Working(work: w)],
+        if (recent.isNotEmpty) ...[
+          const SectionHeader(ActivityStrings.recently),
+          for (final d in recent)
+            ListRow(
+              icon: d.result == WorkResult.done ? Icons.check : Icons.close,
+              destructive: d.result == WorkResult.failed,
+              title: d.name,
+              subtitle: '${ActivityStrings.done(d)} · ${formatWhen(d.at)}',
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+class _Working extends StatelessWidget {
+  const _Working({required this.work});
+
+  final WorkNow work;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = work.total;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: Space.xs,
+        children: [
+          Text('${ActivityStrings.stage(work.stage)} · ${work.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(ActivityStrings.progress(work), style: Theme.of(context).textTheme.bodySmall),
+          ProgressLine(value: total == null || total == 0 ? null : work.bytes / total),
+        ],
+      ),
+    );
+  }
+}
