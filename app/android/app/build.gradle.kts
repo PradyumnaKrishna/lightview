@@ -67,4 +67,5 @@ flutter {
 dependencies {
     // Substituted with the engine project from the repository root (see settings.gradle.kts).
     implementation("in.onpy.lightview:engine-android")
+    implementation("androidx.biometric:biometric:1.1.0")
 }

@@ -260,6 +260,14 @@ class UserData(
             LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
         }
 
+    data class FileCounts(val marks: Int, val albums: Int)
+
+    fun describe(ops: List<LoggedOp>): FileCounts =
+        FileCounts(
+            marks = ops.filter { it.field in MARK_FIELDS }.distinctBy { it.subject }.size,
+            albums = ops.filter { it.field == NAME }.distinctBy { it.subject }.size,
+        )
+
     /**
      * Adds a log exported from this or another install: operations already here (by ID)
      * add nothing, and each key keeps its newest operation. Malformed operations are left

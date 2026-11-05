@@ -27,7 +27,7 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
   var _encryption = Encryption.plain;
 
   final List<PickableFolder> _path = [];
-  late Future<Browse> _browse = _start(ref.read(engineProvider).browseTop(_encryption));
+  late Future<Browse> _browse = _start(ref.read(sourcesClientProvider).browseTop(_encryption));
 
   /// Browses from a new start: its folder, once found, is the first breadcrumb.
   Future<Browse> _start(Future<Browse> browse) {
@@ -39,21 +39,21 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
   }
 
   void _restart() => setState(() {
-    _browse = _start(ref.read(engineProvider).browseTop(_encryption));
+    _browse = _start(ref.read(sourcesClientProvider).browseTop(_encryption));
   });
 
   void _open(PickableFolder folder) => setState(() {
     _path.add(folder);
-    _browse = ref.read(engineProvider).browse(folder.id, _encryption);
+    _browse = ref.read(sourcesClientProvider).browse(folder.id, _encryption);
   });
 
   void _crumb(int depth) => setState(() {
     _path.removeRange(depth + 1, _path.length);
-    _browse = ref.read(engineProvider).browse(_path.last.id, _encryption);
+    _browse = ref.read(sourcesClientProvider).browse(_path.last.id, _encryption);
   });
 
   Future<void> _import() async {
-    final result = await ref.read(engineProvider).importCrypt();
+    final result = await ref.read(sourcesClientProvider).importCrypt();
     if (!mounted) return;
     switch (result) {
       case CryptImported():
@@ -74,13 +74,13 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
     );
     if (link == null || !mounted) return;
     setState(() {
-      _browse = _start(ref.read(engineProvider).browseLink(link, _encryption));
+      _browse = _start(ref.read(sourcesClientProvider).browseLink(link, _encryption));
     });
   }
 
   Future<void> _add(PickableFolder folder) async {
     final container = ProviderScope.containerOf(context);
-    final result = await ref.read(engineProvider).addFolder(folder, _encryption);
+    final result = await ref.read(sourcesClientProvider).addFolder(folder, _encryption);
     if (!mounted) return;
     switch (result) {
       case FolderAdded():
@@ -91,6 +91,12 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
         context.go(Routes.photos);
       case FolderAlreadyAdded():
         showToast(context, FoldersStrings.alreadyAdded);
+      case FolderOverlaps(:final inside):
+        await tell(
+          context,
+          title: FoldersStrings.cantAdd,
+          message: FoldersStrings.overlaps(inside: inside),
+        );
       case FolderUnreadable(:final cause):
         await tell(context, title: FoldersStrings.cantAdd, message: FoldersStrings.cause(cause));
     }
@@ -183,10 +189,16 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
 /// Signs in through the system account picker; a failure says why, a cancel says nothing.
 Future<void> signIn(BuildContext context) async {
   final container = ProviderScope.containerOf(context);
-  final outcome = await container.read(engineProvider).signIn();
+  final outcome = await container.read(sourcesClientProvider).signIn();
   container.invalidate(accountProvider);
-  if (outcome case Failed(:final cause) when context.mounted) {
-    showToast(context, FoldersStrings.cause(cause), kind: ToastKind.error);
+  if (!context.mounted) return;
+  switch (outcome) {
+    case SignedIn() || SignInCancelled():
+      break;
+    case SignInOtherAccount(:final expected):
+      await tell(context, title: FoldersStrings.otherAccountTitle, message: FoldersStrings.otherAccount(expected));
+    case SignInFailed(:final cause):
+      showToast(context, FoldersStrings.cause(cause), kind: ToastKind.error);
   }
 }
 

@@ -9,3 +9,5 @@ class AlbumSummary {
   final int count;
   final String? coverId;
 }
+
+enum AlbumChange { done, gone, invalidName, notReady }

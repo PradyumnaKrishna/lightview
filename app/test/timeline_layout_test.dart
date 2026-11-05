@@ -5,9 +5,9 @@ import 'package:light_view/presentation/timeline/timeline_layout.dart';
 
 void main() {
   final days = [
-    (day: DateTime.utc(2026, 10, 31), count: 5),
-    (day: DateTime.utc(2026, 10, 30), count: 2),
-    (day: DateTime.utc(2026, 9, 12), count: 3),
+    (day: DateTime.utc(2026, 10, 31), count: 5, signature: 0),
+    (day: DateTime.utc(2026, 10, 30), count: 2, signature: 0),
+    (day: DateTime.utc(2026, 9, 12), count: 3, signature: 0),
   ];
 
   List<String> shape(TimelineLayout layout) => [

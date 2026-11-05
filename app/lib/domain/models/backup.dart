@@ -49,7 +49,11 @@ final class ChoicesFile extends RestoreFile {
   final int albums;
 }
 
-/// A full backup: [folders] are the library folders it holds; [sameFolders] when they
+/// How a backup's library folders stand to this phone's: the same (or a phone with none
+/// yet), others, or not named in the backup (older ones).
+enum FolderMatch { same, different, unknown }
+
+/// A full backup: [folders] are the library folders it holds; [match] says whether they
 /// are this phone's (otherwise the user is asked first).
 final class FullBackup extends RestoreFile {
   const FullBackup({
@@ -57,15 +61,20 @@ final class FullBackup extends RestoreFile {
     required this.bytes,
     required this.withPreviews,
     required this.folders,
-    required this.sameFolders,
+    required this.match,
     required this.fromPreviousApp,
   });
   final DateTime made;
   final int bytes;
   final bool withPreviews;
   final List<String> folders;
-  final bool sameFolders;
+  final FolderMatch match;
   final bool fromPreviousApp;
+}
+
+final class LockedFile extends RestoreFile {
+  const LockedFile({required this.wrong});
+  final bool wrong;
 }
 
 /// Not a backup or choices file, or one too damaged to read: nothing changes.

@@ -30,6 +30,7 @@ SELECT * FROM library_source ORDER BY id;
 folderStatus:
 SELECT
     s.id,
+    s.kind,
     s.display_name,
     (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NULL) AS present,
     (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NOT NULL) AS missing_now,

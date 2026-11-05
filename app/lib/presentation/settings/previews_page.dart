@@ -19,7 +19,8 @@ class PreviewsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final engine = ref.read(engineProvider);
+    final device = ref.read(deviceClientProvider);
+    final settingsClient = ref.read(settingsClientProvider);
     final settings = ref.watch(settingsProvider);
     final estimates = ref.watch(previewEstimatesProvider);
     return PageScaffold(
@@ -37,7 +38,7 @@ class PreviewsPage extends ConsumerWidget {
               RadioGroup<PreviewScope>(
                 groupValue: scope,
                 onChanged: (s) async {
-                  await engine.updateSettings(SetPreviewScope(s!));
+                  await settingsClient.updateSettings(SetPreviewScope(s!));
                   ref.invalidate(previewEstimatesProvider);
                 },
                 child: Column(
@@ -57,7 +58,7 @@ class PreviewsPage extends ConsumerWidget {
                   title: SettingsStrings.downloadNow(pending),
                   subtitle: SettingsStrings.downloadNowDetail,
                   onTap: () async {
-                    if (await engine.downloadPreviewsNow() is Failed && context.mounted) {
+                    if (await device.downloadPreviewsNow() is Failed && context.mounted) {
                       showToast(context, CommonStrings.notNow, kind: ToastKind.error);
                     }
                   },

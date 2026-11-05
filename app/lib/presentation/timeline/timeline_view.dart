@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -518,6 +519,7 @@ class _TileRow extends ConsumerWidget {
                   // A screen reader's long press starts selecting, as a finger's does.
                   onLongPress: () => ref.read(selectionProvider(scope).notifier).toggle(item.id),
                   child: MediaTile(
+                    image: item.thumbnailPath == null ? null : FileImage(File(item.thumbnailPath!)),
                     label: TimelineStrings.tile(
                       video: item.kind == MediaKind.video,
                       at: item.capturedAt,

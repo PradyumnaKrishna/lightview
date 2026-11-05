@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter_test/flutter_test.dart';
+import 'package:light_view/domain/models/library_day.dart';
 import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/search_query.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/routing/routes.dart';
 
 void main() {
-  int total(List<({DateTime day, int count})> days) => days.fold(0, (sum, d) => sum + d.count);
+  int total(List<LibraryDay> days) => days.fold(0, (sum, d) => sum + d.count);
 
   test('the generated library is the user\'s size, spans about ten years, and is the same every time', () async {
     final days = await FakeEngine().days(timelineScope);

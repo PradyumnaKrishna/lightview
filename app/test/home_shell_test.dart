@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
 import 'package:light_view/presentation/pages/kit/kit_page.dart';
 import 'package:light_view/presentation/pages/library_page.dart';
@@ -13,7 +14,7 @@ void main() {
   }
 
   testWidgets('the nav pill switches tabs, and each tab keeps its state', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: LightViewApp()));
+    await tester.pumpWidget(ProviderScope(overrides: FakeEngine().overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
     expect(find.byType(PhotosPage), findsOneWidget);
 

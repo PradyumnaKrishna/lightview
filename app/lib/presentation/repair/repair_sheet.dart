@@ -13,13 +13,13 @@ import '../common_strings.dart';
 import 'repair_strings.dart';
 
 Future<void> showRepairSheet(BuildContext context, {required RepairTarget target, required String title}) async {
-  final engine = ProviderScope.containerOf(context).read(engineProvider);
+  final healthClient = ProviderScope.containerOf(context).read(healthClientProvider);
   final ids = await showSheet<Set<String>>(
     context,
-    builder: (_) => _RepairSheet(offers: engine.repairs(target), title: title),
+    builder: (_) => _RepairSheet(offers: healthClient.repairs(target), title: title),
   );
   if (ids == null || ids.isEmpty) return;
-  final outcome = await engine.repair(target, ids);
+  final outcome = await healthClient.repair(target, ids);
   if (!context.mounted) return;
   switch (outcome) {
     case Failed():

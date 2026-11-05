@@ -5,16 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
 import 'package:light_view/presentation/viewer/viewer_page.dart';
-import 'package:light_view/providers/engine_providers.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 
 void main() {
   testWidgets('a tile opens the viewer there; it pages sideways and closes on a swipe down', (tester) async {
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [engineProvider.overrideWithValue(FakeEngine(itemCount: 2000))],
-        child: const LightViewApp(),
-      ),
+      ProviderScope(overrides: FakeEngine(itemCount: 2000).overrides, child: const LightViewApp()),
     );
     await tester.pumpAndSettle();
     final tile = tester.widget<MediaTile>(find.byType(MediaTile).at(1));
@@ -37,10 +33,7 @@ void main() {
 
   testWidgets('after a double-tap zoom, a drag pans instead of paging', (tester) async {
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [engineProvider.overrideWithValue(FakeEngine(itemCount: 2000))],
-        child: const LightViewApp(),
-      ),
+      ProviderScope(overrides: FakeEngine(itemCount: 2000).overrides, child: const LightViewApp()),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byType(MediaTile).at(1));
@@ -67,9 +60,7 @@ void main() {
 
   testWidgets('Repair runs the free repair, leaving the download to the user', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
-    await tester.pumpWidget(
-      ProviderScope(overrides: [engineProvider.overrideWithValue(engine)], child: const LightViewApp()),
-    );
+    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(MediaTile).first);
     await tester.pumpAndSettle();

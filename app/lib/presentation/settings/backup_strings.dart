@@ -7,7 +7,6 @@ import '../../ui/format.dart';
 abstract final class BackupStrings {
   static const title = 'Backup and restore';
   static const savedTo = 'Saved to';
-  static const change = 'Change';
   static const backUp = 'Back up now';
   static const restore = 'Restore';
   static const restoreDetail = 'From Light View or the previous app';
@@ -23,11 +22,24 @@ abstract final class BackupStrings {
   static const restart = 'Restart';
   static const restoreTitle = 'Replace this phone\'s library?';
   static const otherFolders = 'This backup is of other library folders:';
+  static const unknownFolders = 'This backup doesn\'t say which library folders it holds; it replaces this phone\'s.';
   static const staged = 'Restart to finish';
-  static const stagedMessage = 'The library is replaced when Light View starts again.';
+  static const stagedMessage = 'Light View restarts to load the restored library.';
   static const unusable = 'This isn\'t a Light View backup or choices file.';
   static const damaged = 'This backup is damaged and can\'t be read; nothing changed.';
   static const imported = 'Choices imported';
+  static const passphrase = 'Passphrase';
+  static const passphraseTitle = 'Your backup passphrase';
+  static const passphraseMessage =
+      'Backups and choices exports are encrypted with this passphrase. Write it down and keep it safe: '
+      'restoring after a reinstall or on another phone needs it, and nobody can recover it for you.';
+  static const notNow = 'Not now';
+  static const wroteItDown = 'I wrote it down';
+  static const typeItBack = 'Type the passphrase';
+  static const enterPassphrase = 'This file was made by another install of Light View. Enter its passphrase.';
+  static const wrongPassphrase = 'That passphrase doesn\'t open this file. Try again.';
+  static const open = 'Open';
+  static const done = 'Done';
 
   static String kind(BackupKind k) => switch (k) {
     BackupKind.library => 'Library',
@@ -47,7 +59,7 @@ abstract final class BackupStrings {
 
   static String failed(Cause cause) => switch (cause) {
     Cause.noSpace => 'The phone is out of space; nothing was saved.',
-    Cause.noPermission => 'Light View can no longer write to the backup folder. Choose it again.',
+    Cause.noPermission => 'Light View can\'t write to Downloads; nothing was saved.',
     Cause.unreadable => 'The file couldn\'t be read; nothing changed.',
     Cause.offline || Cause.signedOut || Cause.unknown => 'Something went wrong; nothing changed.',
   };

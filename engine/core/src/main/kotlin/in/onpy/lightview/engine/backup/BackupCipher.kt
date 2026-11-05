@@ -29,7 +29,8 @@ class BackupKey internal constructor(internal val bytes: ByteArray, val salt: By
          * between the groups of five don't matter. A new user key gets a fresh [salt].
          */
         fun derive(passphrase: String, salt: ByteArray = random(SALT_BYTES), logN: Int = LOG_N): BackupKey {
-            val digits = passphrase.filter(Char::isDigit)
+            // ASCII digits only: a keyboard's other digits (Arabic-Indic) would derive another key.
+            val digits = passphrase.filter { it in '0'..'9' }
             return BackupKey(SCrypt.generate(digits.toByteArray(), salt, 1 shl logN, 8, 1, KEY_BYTES), salt, logN)
         }
 

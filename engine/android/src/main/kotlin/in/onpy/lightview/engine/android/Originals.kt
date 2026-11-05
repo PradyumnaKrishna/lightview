@@ -173,9 +173,12 @@ class Originals internal constructor(
     /** Bytes the cache takes now. */
     fun cachedBytes(): Long = dir.listFiles()?.sumOf { it.length() } ?: 0
 
-    /** Empties the cache; it costs only downloads again. */
+    /**
+     * Empties the cache; it costs only downloads again. A download in progress keeps its
+     * `.tmp` file, so it still lands; a view being opened right now may need reading again.
+     */
     fun clear() {
-        dir.listFiles()?.forEach { it.delete() }
+        dir.listFiles()?.filterNot { it.name.endsWith(".tmp") }?.forEach { it.delete() }
     }
 
     private sealed interface Downloaded {

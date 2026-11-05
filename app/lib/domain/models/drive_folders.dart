@@ -1,6 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'outcome.dart';
 
+sealed class SignIn {
+  const SignIn();
+}
+
+/// [email] is "" when Drive didn't say.
+final class SignedIn extends SignIn {
+  const SignedIn(this.email);
+  final String email;
+}
+
+final class SignInCancelled extends SignIn {
+  const SignInCancelled();
+}
+
+final class SignInOtherAccount extends SignIn {
+  const SignInOtherAccount(this.expected);
+  final String expected;
+}
+
+final class SignInFailed extends SignIn {
+  const SignInFailed(this.cause);
+  final Cause cause;
+}
+
 enum Encryption { plain, crypt }
 
 typedef PickableFolder = ({String id, String name});
@@ -64,6 +88,13 @@ final class FolderAdded extends AddFolderResult {
 final class FolderAlreadyAdded extends AddFolderResult {
   const FolderAlreadyAdded(this.sourceId);
   final int sourceId;
+}
+
+/// Its files would be listed twice, so nothing was added.
+final class FolderOverlaps extends AddFolderResult {
+  const FolderOverlaps(this.sourceId, {required this.inside});
+  final int sourceId;
+  final bool inside;
 }
 
 final class FolderUnreadable extends AddFolderResult {

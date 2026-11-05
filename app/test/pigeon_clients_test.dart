@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'package:flutter_test/flutter_test.dart';
+import 'package:light_view/domain/models/album.dart';
+import 'package:light_view/domain/models/media_item.dart';
+import 'package:light_view/domain/models/opened.dart';
+import 'package:light_view/domain/models/scope.dart';
+import 'package:light_view/domain/models/search_query.dart';
+import 'package:light_view/infrastructure/engine/pigeon/choices.g.dart';
+import 'package:light_view/infrastructure/engine/pigeon/library.g.dart';
+import 'package:light_view/infrastructure/engine/pigeon/viewer.g.dart';
+import 'package:light_view/infrastructure/engine/pigeon_choices.dart';
+import 'package:light_view/infrastructure/engine/pigeon_library.dart';
+import 'package:light_view/infrastructure/engine/pigeon_viewer.dart';
+
+class _Host extends LibraryApi {
+  final asked = <ScopeMessage>[];
+
+  @override
+  Future<List<DayMessage>> days(ScopeMessage scope) async {
+    asked.add(scope);
+    return [DayMessage(epochDay: 20000, count: 2, signature: 7)];
+  }
+
+  @override
+  Future<List<ItemMessage>> between(ScopeMessage scope, int fromDay, int untilDay) async => [
+    ItemMessage(
+      id: 'a',
+      isVideo: true,
+      capturedAt: DateTime.utc(2024, 10, 4, 9, 30).millisecondsSinceEpoch,
+      width: 1920,
+      height: 1080,
+      durationMs: 5000,
+      isFavorite: true,
+      markable: true,
+      thumbnailPath: '/thumbs/a.webp',
+    ),
+  ];
+
+  @override
+  Future<List<AlbumMessage>> albums() async => [];
+
+  @override
+  Future<List<FacetMessage>> places() async => [];
+
+  @override
+  Future<List<FacetMessage>> cameras() async => [];
+
+  @override
+  Future<List<int>> years() async => [];
+
+  @override
+  Future<List<FolderMessage>> folders(FolderKeyMessage? folder) async => [
+    FolderMessage(
+      folder: FolderKeyMessage(sourceId: 1, path: '2024/07 July'),
+      name: '07 July',
+      items: 3,
+    ),
+  ];
+
+  @override
+  Future<SummaryMessage> summary(List<String> ids) async => SummaryMessage(count: 0, videos: 0, bytes: 0);
+}
+
+class _Choices extends ChoicesApi {
+  @override
+  Future<CreatedAlbumMessage> createAlbum(String name) async =>
+      CreatedAlbumMessage(outcome: AlbumOutcome.done, albumId: 'new');
+
+  @override
+  Future<AlbumOutcome> renameAlbum(String albumId, String name) async => AlbumOutcome.notFound;
+}
+
+class _Viewer extends ViewerApi {
+  @override
+  Future<OpenedMessage> open(String itemId) async =>
+      OpenedPhotoMessage(path: '/$itemId.jpg', width: 1080, height: 1440);
+}
+
+void main() {
+  late _Host host;
+  late PigeonLibrary engine;
+
+  setUp(() {
+    host = _Host();
+    engine = PigeonLibrary(host);
+  });
+
+  test('days and tiles keep their wall-clock dates and times across the bridge', () async {
+    final days = await engine.days(timelineScope);
+    expect(days.single.day, DateTime.utc(2024, 10, 4));
+    final item = (await engine.itemsBetween(
+      timelineScope,
+      DateTime.utc(2024, 10, 4),
+      DateTime.utc(2024, 10, 5),
+    )).single;
+    expect(item.capturedAt, DateTime.utc(2024, 10, 4, 9, 30));
+    expect(item.kind, MediaKind.video);
+    expect(item.thumbnailPath, '/thumbs/a.webp');
+  });
+
+  test('a search scope reaches the engine as its words and filters', () async {
+    final query = SearchQuery(
+      words: 'goa beach',
+      place: 'Panaji',
+      from: DateTime.utc(2024, 3, 1),
+      types: const {SearchType.videos},
+    );
+
+    await engine.days(searchScope(query));
+
+    final sent = host.asked.single.search!;
+    expect((sent.words, sent.place), ('goa beach', 'Panaji'));
+    expect(sent.types, [MediaTypeMessage.videos]);
+    expect(sent.fromDay, DateTime.utc(2024, 3, 1).millisecondsSinceEpoch ~/ Duration.millisecondsPerDay);
+  });
+
+  test('a folder is named by the engine, not by its key', () async {
+    final folder = (await engine.folders('')).single;
+
+    expect((folder.path, folder.name), ('1:2024/07 July', '07 July'));
+  });
+
+  test('renaming an album deleted meanwhile says it is gone, not done', () async {
+    expect(await PigeonChoices(_Choices()).renameAlbum('a1', 'Goa'), AlbumChange.gone);
+  });
+
+  test('a new album comes back with the ID the engine gave it', () async {
+    expect(await PigeonChoices(_Choices()).createAlbum('Goa'), 'new');
+  });
+
+  test('a photo opens at its preview\'s size, which the catalog may not know yet', () async {
+    final opened = await PigeonViewer(_Viewer()).open('p1');
+
+    expect(opened, isA<OpenedPhoto>().having((p) => (p.width, p.height), 'size', (1080, 1440)));
+  });
+}

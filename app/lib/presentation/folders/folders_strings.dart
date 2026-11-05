@@ -26,6 +26,14 @@ abstract final class FoldersStrings {
   static const noFolders = 'No folders inside';
   static const added = 'Added. Finding your photos…';
   static const alreadyAdded = 'That folder is already in your library';
+
+  static const otherAccountTitle = 'Another account';
+  static String otherAccount(String expected) =>
+      'Your library\'s folders are in $expected. Sign in with that account, or remove the folders first.';
+
+  static String overlaps({required bool inside}) => inside
+      ? 'This folder is inside a folder already in your library, so its photos are there already.'
+      : 'This folder holds a folder already in your library. Remove that one first, then add this one.';
   static const cantAdd = 'Can\'t add this folder';
   static const myDrive = 'My Drive';
   static const title = 'Cloud folders';

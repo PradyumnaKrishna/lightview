@@ -15,7 +15,7 @@ class ChecksPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final engine = ref.read(engineProvider);
+    final healthClient = ref.read(healthClientProvider);
     final container = ProviderScope.containerOf(context);
     final health = ref.watch(healthProvider);
     return PageScaffold(
@@ -39,7 +39,7 @@ class ChecksPage extends ConsumerWidget {
                 trailing: c.ignored
                     ? TextButton(
                         onPressed: () async {
-                          await engine.ignoreCheck(c.kind, ignored: false);
+                          await healthClient.ignoreCheck(c.kind, ignored: false);
                           container.invalidate(healthProvider);
                         },
                         child: const Text(HealthStrings.alertAgain),

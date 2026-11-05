@@ -79,6 +79,19 @@ internal class StatusFeed(
             )
         }.combine(storagePaused) { status, paused -> status.copy(storagePaused = paused) }
 
+    /** The library folders now, read directly: right after a change, unlike [flow]'s once a second. Call on IO. */
+    fun folders(): List<FolderStatus> {
+        val progress =
+            database.assetMetadataQueries
+                .progress()
+                .executeAsList()
+                .associateBy { it.source_id }
+        return database.librarySourceQueries.folderStatus().executeAsList().map { row ->
+            val p = progress[row.id]
+            row.toFolderStatus(pending = p?.pending ?: 0, unreadable = p?.unreadable ?: 0)
+        }
+    }
+
     private fun indexing(): Flow<EngineStatus> =
         combine(
             database.librarySourceQueries
@@ -128,6 +141,7 @@ internal class StatusFeed(
     private fun FolderStatusRow.toFolderStatus(pending: Long, unreadable: Long) =
         FolderStatus(
             id = id,
+            kind = kind,
             displayName = display_name,
             presentFiles = present,
             missingFiles = missing_now,

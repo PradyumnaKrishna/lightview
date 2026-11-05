@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.host
+
+import android.content.ContentResolver
+import `in`.onpy.lightview.engine.android.AddFolderResult
+import `in`.onpy.lightview.engine.android.Encryption
+import `in`.onpy.lightview.engine.android.FolderStatus
+import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.android.RemoveFolderResult
+import `in`.onpy.lightview.engine.android.SignInResult
+import `in`.onpy.lightview.engine.android.Start
+import `in`.onpy.lightview.engine.crypt.CryptConfig
+import `in`.onpy.lightview.engine.io.readBytesUpTo
+import `in`.onpy.lightview.engine.scan.ScanStatus
+import `in`.onpy.lightview.engine.source.Browse
+import `in`.onpy.lightview.engine.source.Cause
+import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.cause
+import `in`.onpy.lightview.host.sources.AddFolderMessage
+import `in`.onpy.lightview.host.sources.BrowseAtMessage
+import `in`.onpy.lightview.host.sources.BrowseFailedMessage
+import `in`.onpy.lightview.host.sources.BrowseMessage
+import `in`.onpy.lightview.host.sources.BrowseNoConfigMessage
+import `in`.onpy.lightview.host.sources.BrowseNotFoundMessage
+import `in`.onpy.lightview.host.sources.CauseMessage
+import `in`.onpy.lightview.host.sources.CryptImportCancelledMessage
+import `in`.onpy.lightview.host.sources.CryptImportMessage
+import `in`.onpy.lightview.host.sources.CryptImportedMessage
+import `in`.onpy.lightview.host.sources.CryptUnusableMessage
+import `in`.onpy.lightview.host.sources.EncryptionMessage
+import `in`.onpy.lightview.host.sources.FolderAddedMessage
+import `in`.onpy.lightview.host.sources.FolderAlreadyAddedMessage
+import `in`.onpy.lightview.host.sources.FolderOverlapsMessage
+import `in`.onpy.lightview.host.sources.FolderUnreadableMessage
+import `in`.onpy.lightview.host.sources.LibraryFolderMessage
+import `in`.onpy.lightview.host.sources.PickableFolderMessage
+import `in`.onpy.lightview.host.sources.ScanCompleteMessage
+import `in`.onpy.lightview.host.sources.ScanFailedMessage
+import `in`.onpy.lightview.host.sources.ScanIncompleteMessage
+import `in`.onpy.lightview.host.sources.ScanListingMessage
+import `in`.onpy.lightview.host.sources.ScanMessage
+import `in`.onpy.lightview.host.sources.SignInCancelledMessage
+import `in`.onpy.lightview.host.sources.SignInFailedMessage
+import `in`.onpy.lightview.host.sources.SignInMessage
+import `in`.onpy.lightview.host.sources.SignInOtherAccountMessage
+import `in`.onpy.lightview.host.sources.SignedInMessage
+import `in`.onpy.lightview.host.sources.SourcesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
+
+/** Drive sign-in and the library's folders over contract v2. */
+internal class SourcesHost(
+    private val engine: () -> LightViewEngine,
+    private val requests: ActivityRequests,
+    private val resolver: ContentResolver,
+) : SourcesApi {
+    override fun account(): String? = engine().drive.account.value
+
+    override suspend fun signIn(): SignInMessage =
+        when (val result = engine().signIn(requests::consent)) {
+            is SignInResult.SignedIn -> SignedInMessage(result.email)
+            SignInResult.Cancelled -> SignInCancelledMessage()
+            is SignInResult.OtherAccount -> SignInOtherAccountMessage(result.expected)
+            is SignInResult.Failed -> SignInFailedMessage(result.error.cause.toMessage())
+        }
+
+    override suspend fun signOut() = engine().drive.signOut()
+
+    override suspend fun cryptRemote(): String? = io { engine().folders.cryptRemote() }
+
+    override suspend fun importCrypt(): CryptImportMessage {
+        // rclone.conf has no MIME type of its own: pickers show it as text or as bytes.
+        val uri = requests.document("text/*", "application/octet-stream") ?: return CryptImportCancelledMessage()
+        return io {
+            val text =
+                try {
+                    resolver.openInputStream(uri)?.use { it.readBytesUpTo(MAX_CONFIG_BYTES) }?.decodeToString()
+                } catch (_: IOException) {
+                    null
+                } catch (_: SecurityException) {
+                    null
+                } ?: return@io CryptUnusableMessage("This file can't be read.")
+            when (val parsed = engine().folders.importCrypt(text)) {
+                is CryptConfig.Parsed.Valid -> CryptImportedMessage(engine().folders.cryptRemote().orEmpty())
+                is CryptConfig.Parsed.Invalid -> CryptUnusableMessage(parsed.reason)
+            }
+        }
+    }
+
+    override suspend fun browseTop(encryption: EncryptionMessage): BrowseMessage =
+        io { engine().folders.browseTop(encryption.toEngine()).toMessage() }
+
+    override suspend fun browse(id: String, encryption: EncryptionMessage): BrowseMessage =
+        io { engine().folders.browse(id, encryption.toEngine()).toMessage() }
+
+    override suspend fun browseLink(link: String, encryption: EncryptionMessage): BrowseMessage =
+        io { engine().folders.browseLink(link, encryption.toEngine()).toMessage() }
+
+    override suspend fun addFolder(id: String, name: String, encryption: EncryptionMessage): AddFolderMessage =
+        when (val added = engine().addDriveFolder(id, name, encryption.toEngine())) {
+            is AddFolderResult.Added -> FolderAddedMessage(added.sourceId)
+            is AddFolderResult.AlreadyAdded -> FolderAlreadyAddedMessage(added.sourceId)
+            is AddFolderResult.Overlaps -> FolderOverlapsMessage(added.sourceId, added.inside)
+            is AddFolderResult.FolderUnreadable -> FolderUnreadableMessage(added.error.cause.toMessage())
+        }
+
+    override suspend fun libraryFolders(): List<LibraryFolderMessage> = engine().libraryFolders().map { it.toMessage() }
+
+    override suspend fun removeFolder(id: Long): Boolean =
+        io { engine().folders.remove(id) } == RemoveFolderResult.Removed
+
+    override suspend fun indexNow(): CauseMessage? =
+        when (engine().indexNow()) {
+            Start.Started -> null
+            Start.SignedOut -> CauseMessage.SIGNED_OUT
+        }
+
+    override suspend fun resolveHeldSweep(folderId: Long, hide: Boolean): Long =
+        engine().resolveHeldSweep(folderId, hide)
+
+    private suspend fun <T> io(work: suspend () -> T): T = withContext(Dispatchers.IO) { work() }
+
+    private fun EncryptionMessage.toEngine() =
+        when (this) {
+            EncryptionMessage.PLAIN -> Encryption.None
+            EncryptionMessage.CRYPT -> Encryption.RcloneCrypt
+        }
+
+    private fun Browse.toMessage(): BrowseMessage =
+        when (this) {
+            is Browse.At -> BrowseAtMessage(id, folders.map { PickableFolderMessage(it.id, it.name) })
+            Browse.NotFound -> BrowseNotFoundMessage()
+            Browse.NoConfig -> BrowseNoConfigMessage()
+            is Browse.Failed -> BrowseFailedMessage(error.cause.toMessage())
+        }
+
+    private fun FolderStatus.toMessage() =
+        LibraryFolderMessage(
+            id = id,
+            name = displayName,
+            encryption = if (encryption == Encryption.RcloneCrypt) EncryptionMessage.CRYPT else EncryptionMessage.PLAIN,
+            files = presentFiles,
+            missing = missingFiles,
+            awaitingDetails = pendingMetadata,
+            scan = scanMessage(),
+        )
+
+    private fun FolderStatus.scanMessage(): ScanMessage {
+        val scan = lastScan ?: return ScanListingMessage(found = 0, waitingForDrive = false)
+        val at = (scan.finishedAt ?: scan.startedAt).toEpochMilli()
+        return when (scan.status) {
+            ScanStatus.Running -> ScanListingMessage(scan.seen, waitingForDrive = scan.cause != null)
+            ScanStatus.Complete -> ScanCompleteMessage(at, scan.added, scan.changed, scan.missing)
+            ScanStatus.Incomplete, ScanStatus.Interrupted -> ScanIncompleteMessage(at)
+            ScanStatus.Failed -> ScanFailedMessage((scan.cause ?: SourceError.Unknown).cause.toMessage())
+        }
+    }
+
+    private companion object {
+        /** An rclone.conf is a few KB; anything far larger is not one. */
+        const val MAX_CONFIG_BYTES = 1 shl 20
+    }
+}
+
+private fun Cause.toMessage() =
+    when (this) {
+        Cause.Offline -> CauseMessage.OFFLINE
+        Cause.SignedOut -> CauseMessage.SIGNED_OUT
+        Cause.NoPermission -> CauseMessage.NO_PERMISSION
+        Cause.NoSpace -> CauseMessage.NO_SPACE
+        Cause.Unreadable -> CauseMessage.UNREADABLE
+        Cause.Unknown -> CauseMessage.UNKNOWN
+    }

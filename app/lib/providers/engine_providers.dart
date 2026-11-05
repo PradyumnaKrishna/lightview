@@ -8,18 +8,36 @@ import '../domain/models/album.dart';
 import '../domain/models/folder_entry.dart';
 import '../domain/models/health.dart';
 import '../domain/models/library_day.dart';
+import '../domain/models/library_status.dart';
 import '../domain/models/media_item.dart';
+import '../domain/models/opened.dart';
 import '../domain/models/scope.dart';
-import '../infrastructure/engine/engine_client.dart';
-import '../infrastructure/engine/fake_engine.dart';
+import '../infrastructure/engine/clients.dart';
+import '../infrastructure/engine/pigeon_backup.dart';
+import '../infrastructure/engine/pigeon_choices.dart';
+import '../infrastructure/engine/pigeon_device.dart';
+import '../infrastructure/engine/pigeon_health.dart';
+import '../infrastructure/engine/pigeon_library.dart';
+import '../infrastructure/engine/pigeon_settings.dart';
+import '../infrastructure/engine/pigeon_sources.dart';
+import '../infrastructure/engine/pigeon_viewer.dart';
 
-/// The engine the app talks to: the fake until the Pigeon contract lands; tests override it.
-final engineProvider = Provider<EngineClient>((ref) => FakeEngine());
+// One provider per concern, each the engine over contract v2; tests and ENGINE=fake
+// override them all with one FakeEngine (FakeEngine.overrides).
+final libraryClientProvider = Provider<LibraryClient>((ref) => PigeonLibrary());
+final viewerClientProvider = Provider<ViewerClient>((ref) => PigeonViewer());
+final choicesClientProvider = Provider<ChoicesClient>((ref) => PigeonChoices());
+final settingsClientProvider = Provider<SettingsClient>((ref) => PigeonSettings());
+final sourcesClientProvider = Provider<SourcesClient>((ref) => PigeonSources());
+final healthClientProvider = Provider<HealthClient>((ref) => PigeonHealth());
+final deviceClientProvider = Provider<DeviceClient>((ref) => PigeonDevice());
+final backupClientProvider = Provider<BackupClient>((ref) => PigeonBackup());
 
 /// A scope's days with items, newest first: its whole extent, before any item loads.
 final daysProvider = FutureProvider.autoDispose.family<List<LibraryDay>, Scope>((ref, scope) {
   ref.cacheFor(scope);
-  return ref.watch(engineProvider).days(scope);
+  ref.watch(libraryGenerationProvider);
+  return ref.watch(libraryClientProvider).days(scope);
 });
 
 /// A scope's days indexed: where each item is, for its grid and the viewer alike.
@@ -35,7 +53,16 @@ final chunkProvider = FutureProvider.autoDispose.family<Map<DateTime, List<Media
 ) async {
   final (scope, chunk) = key;
   ref.cacheFor(scope);
-  final items = await ref.watch(engineProvider).itemsBetween(scope, chunk.from, chunk.until);
+  // Loaded again only when a day of this month changed: its signatures moved.
+  ref.watch(
+    daysProvider(scope).select(
+      (days) => Object.hashAll([
+        for (final d in days.value ?? const <LibraryDay>[])
+          if (!d.day.isBefore(chunk.from) && d.day.isBefore(chunk.until)) d.signature,
+      ]),
+    ),
+  );
+  final items = await ref.watch(libraryClientProvider).itemsBetween(scope, chunk.from, chunk.until);
   final byDay = <DateTime, List<MediaItem>>{};
   for (final item in items) {
     final at = item.capturedAt;
@@ -61,54 +88,71 @@ extension on Ref {
   }
 }
 
+/// An item opened in the viewer: its preview, while its page is shown.
+final openedProvider = FutureProvider.autoDispose.family<Opened, String>(
+  (ref, id) => ref.watch(viewerClientProvider).open(id),
+);
+
 /// Albums, most recently changed first.
-final albumsProvider = FutureProvider.autoDispose<List<AlbumSummary>>((ref) => ref.watch(engineProvider).albums());
+final albumsProvider = FutureProvider.autoDispose<List<AlbumSummary>>(
+  (ref) => ref.watch(libraryClientProvider).albums(),
+);
 
 /// The folders directly inside a path ("" for the library folder).
 final foldersProvider = FutureProvider.autoDispose.family<List<FolderEntry>, String>(
-  (ref, path) => ref.watch(engineProvider).folders(path),
+  (ref, path) => ref.watch(libraryClientProvider).folders(path),
+);
+
+final libraryGenerationProvider = Provider(
+  (ref) => ref.watch(statusProvider.select((s) => s.value?.libraryGeneration ?? 0)),
 );
 
 /// The library's state, for cards, Settings and Activity.
-final statusProvider = StreamProvider((ref) => ref.watch(engineProvider).status());
+final statusProvider = StreamProvider((ref) => ref.watch(libraryClientProvider).status());
 
 /// The user's settings.
-final settingsProvider = StreamProvider((ref) => ref.watch(engineProvider).settings());
+final settingsProvider = StreamProvider((ref) => ref.watch(settingsClientProvider).settings());
 
-final previewEstimatesProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).previewEstimates());
-final storageProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).storage());
-final runsProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).runs());
+final previewEstimatesProvider = FutureProvider.autoDispose(
+  (ref) => ref.watch(deviceClientProvider).previewEstimates(),
+);
+final storageProvider = FutureProvider.autoDispose((ref) => ref.watch(deviceClientProvider).storage());
+final runsProvider = FutureProvider.autoDispose((ref) => ref.watch(deviceClientProvider).runs());
 
 /// What work is doing now, only while Activity listens.
-final activityProvider = StreamProvider.autoDispose((ref) => ref.watch(engineProvider).activity());
-final backupFolderProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).backupFolder());
-final backupSizesProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).backupSizes());
+final activityProvider = StreamProvider.autoDispose((ref) => ref.watch(deviceClientProvider).activity());
+final backupFolderProvider = FutureProvider.autoDispose((ref) => ref.watch(backupClientProvider).backupFolder());
+final backupSizesProvider = FutureProvider.autoDispose((ref) => ref.watch(backupClientProvider).backupSizes());
 
 /// Library health's top level, and one problem group's files.
-final healthProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).health());
+final healthProvider = FutureProvider.autoDispose((ref) => ref.watch(healthClientProvider).health());
 final problemsProvider = FutureProvider.autoDispose.family<List<ProblemFile>, ProblemGroup>(
-  (ref, group) => ref.watch(engineProvider).problems(group),
+  (ref, group) => ref.watch(healthClientProvider).problems(group),
 );
 
 /// The signed-in account (null when signed out), the library folders and the kept crypt
 /// remote; invalidated after the user changes them.
-final accountProvider = FutureProvider((ref) => ref.watch(engineProvider).account());
+/// The signed-in account; asked again when the engine signs in or out on its own (access withdrawn).
+final accountProvider = FutureProvider((ref) {
+  ref.watch(statusProvider.select((s) => s.value?.state == SyncState.signedOut));
+  return ref.watch(sourcesClientProvider).account();
+});
 final libraryFoldersProvider = FutureProvider((ref) {
   // Counts and listing state move as indexing runs.
-  ref.watch(statusProvider);
-  return ref.watch(engineProvider).libraryFolders();
+  ref.watch(statusProvider.select((s) => (s.value?.libraryGeneration, s.value?.state)));
+  return ref.watch(sourcesClientProvider).libraryFolders();
 });
-final cryptRemoteProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).cryptRemote());
-final appVersionProvider = FutureProvider((ref) => ref.watch(engineProvider).appVersion());
+final cryptRemoteProvider = FutureProvider.autoDispose((ref) => ref.watch(sourcesClientProvider).cryptRemote());
+final appVersionProvider = FutureProvider((ref) => ref.watch(deviceClientProvider).appVersion());
 
 /// Search's filter choices: towns, cameras and years with visible items.
-final placesProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).places());
-final camerasProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).cameras());
-final yearsProvider = FutureProvider.autoDispose((ref) => ref.watch(engineProvider).years());
+final placesProvider = FutureProvider.autoDispose((ref) => ref.watch(libraryClientProvider).places());
+final camerasProvider = FutureProvider.autoDispose((ref) => ref.watch(libraryClientProvider).cameras());
+final yearsProvider = FutureProvider.autoDispose((ref) => ref.watch(libraryClientProvider).years());
 
 /// Blocks screenshots and the recent-apps preview while anything watches it (Hidden).
 final secureScreenProvider = Provider.autoDispose<void>((ref) {
-  final engine = ref.watch(engineProvider);
-  unawaited(engine.setSecureScreen(on: true));
-  ref.onDispose(() => unawaited(engine.setSecureScreen(on: false)));
+  final device = ref.watch(deviceClientProvider);
+  unawaited(device.setSecureScreen(on: true));
+  ref.onDispose(() => unawaited(device.setSecureScreen(on: false)));
 });

@@ -7,11 +7,13 @@ import `in`.onpy.lightview.engine.crypt.CryptKeys
 import `in`.onpy.lightview.engine.crypt.CryptSource
 import `in`.onpy.lightview.engine.crypt.NameCipher
 import `in`.onpy.lightview.engine.source.Browse
+import `in`.onpy.lightview.engine.source.DRIVE_API
 import `in`.onpy.lightview.engine.source.DriveFolders
 import `in`.onpy.lightview.engine.source.DriveLocation
 import `in`.onpy.lightview.engine.source.DriveSource
 import `in`.onpy.lightview.engine.source.Listing
 import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.source.Nesting
 import `in`.onpy.lightview.engine.source.Presence
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceDir
@@ -36,6 +38,7 @@ class Folders internal constructor(
     private val tokens: TokenProvider,
     private val clock: Clock,
     private val sources: (kind: String, root: String) -> MediaSource? = { _, _ -> null },
+    private val driveApi: String = DRIVE_API,
 ) {
     /** Keys for the kept config, derived once: scrypt is deliberately slow. */
     private var crypt: Pair<CryptConfig, CryptKeys>? = null
@@ -63,7 +66,7 @@ class Folders internal constructor(
             ?: Browse.NoConfig
 
     private fun browser(encryption: Encryption): DriveFolders? {
-        val drive = DriveSource("root", tokens)
+        val drive = DriveSource("root", tokens, driveApi)
         return when (encryption) {
             Encryption.None -> {
                 DriveFolders(drive, DriveLocation.PLAIN)
@@ -77,13 +80,46 @@ class Folders internal constructor(
         }
     }
 
+    fun hasDriveFolders(): Boolean =
+        database.librarySourceQueries
+            .all()
+            .executeAsList()
+            .any { it.kind in DRIVE_KINDS }
+
+    fun cryptRemote(): String? =
+        secrets
+            .load()
+            ?.lineSequence()
+            ?.firstOrNull()
+            ?.removeSurrounding("[", "]")
+
     /**
-     * Adds Drive folder [folderId], named [name], read as [encryption] says, after listing
-     * it once, so a wrong folder or crypt config fails here rather than in the background.
+     * Lists the folder once, so a wrong folder or crypt config fails here rather than in the
+     * background. A folder nested with a library folder is refused: its files would be listed twice.
      */
     fun addDrive(folderId: String, name: String, encryption: Encryption): AddFolderResult {
         val kind = if (encryption == Encryption.RcloneCrypt) KIND_CRYPT else KIND_DRIVE
         sourceAt(kind, folderId).check()?.let { return AddFolderResult.FolderUnreadable(it) }
+        val drives =
+            database.librarySourceQueries
+                .all()
+                .executeAsList()
+                .filter { it.kind in DRIVE_KINDS }
+        when (val nesting = Nesting.of(folderId, drives.map { it.root }) { DriveSource(it, tokens, driveApi) }) {
+            is Nesting.Inside -> return AddFolderResult.Overlaps(
+                drives.first { it.root == nesting.root }.id,
+                inside = true,
+            )
+
+            is Nesting.Holds -> return AddFolderResult.Overlaps(
+                drives.first { it.root == nesting.root }.id,
+                inside = false,
+            )
+
+            is Nesting.Unknown -> return AddFolderResult.FolderUnreadable(nesting.error)
+
+            Nesting.Apart -> Unit
+        }
         return add(kind, folderId, name)
     }
 
@@ -134,12 +170,12 @@ class Folders internal constructor(
         sources(kind, root)
             ?: when (kind) {
                 KIND_DRIVE -> {
-                    DriveSource(root, tokens)
+                    DriveSource(root, tokens, driveApi)
                 }
 
                 KIND_CRYPT -> {
                     cryptKeys()?.let { (config, keys) ->
-                        CryptSource(DriveSource(root, tokens), config, keys)
+                        CryptSource(DriveSource(root, tokens, driveApi), config, keys)
                     }
                 }
 
@@ -170,6 +206,7 @@ class Folders internal constructor(
     companion object {
         const val KIND_DRIVE = "drive"
         const val KIND_CRYPT = "drive-crypt"
+        private val DRIVE_KINDS = setOf(KIND_DRIVE, KIND_CRYPT)
     }
 }
 
@@ -178,6 +215,8 @@ sealed interface AddFolderResult {
 
     data class AlreadyAdded(val sourceId: Long) : AddFolderResult
 
+    data class Overlaps(val sourceId: Long, val inside: Boolean) : AddFolderResult
+
     data class FolderUnreadable(val error: SourceError) : AddFolderResult
 }
 
@@ -185,13 +224,6 @@ sealed interface RemoveFolderResult {
     data object Removed : RemoveFolderResult
 
     data object NotFound : RemoveFolderResult
-}
-
-/** No Drive token: until in-app sign-in exists, Drive folders report an expired sign-in. */
-internal object SignedOut : TokenProvider {
-    override fun token(): String? = null
-
-    override fun invalidate(token: String) = Unit
 }
 
 enum class Encryption {

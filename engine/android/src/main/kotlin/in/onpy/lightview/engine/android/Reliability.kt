@@ -94,6 +94,48 @@ class Reliability internal constructor(
     suspend fun recentRuns(limit: Long = 60): List<Run_log> =
         withContext(Dispatchers.IO) { db.runLogQueries.recent(limit).executeAsList() }
 
+    /**
+     * Background runs as Settings › Background lists them, newest first: process exits
+     * left out, and alike runs in a row (same work, trigger and outcome) counted as one.
+     */
+    suspend fun runs(limit: Long = 60): List<RunSummary> =
+        recentRuns(limit).mapNotNull { it.summary() }.fold(mutableListOf()) { runs, run ->
+            val last = runs.lastOrNull()
+            if (last != null && last.work == run.work && last.trigger == run.trigger && last.outcome == run.outcome) {
+                runs[runs.lastIndex] = last.copy(times = last.times + 1, startedAt = run.startedAt)
+            } else {
+                runs += run
+            }
+            runs
+        }
+
+    private fun Run_log.summary(): RunSummary? {
+        val work =
+            when (work) {
+                "index" -> RunWork.Indexing
+                "previews" -> RunWork.Previews
+                else -> return null
+            }
+        val outcome =
+            when (outcome) {
+                "done" -> RunOutcome.Finished
+                "more" -> RunOutcome.TimeUp
+                "waiting" -> RunOutcome.Offline
+                "stopped" -> RunOutcome.Stopped
+                "failed" -> RunOutcome.Failed
+                else -> RunOutcome.Running
+            }
+        val started = Instant.ofEpochMilli(started_at)
+        return RunSummary(
+            work,
+            trigger,
+            outcome,
+            started,
+            Duration.ofMillis((finished_at ?: started_at) - started_at),
+            1,
+        )
+    }
+
     /** What the phone says about background work now, for [Health]. */
     fun deviceFacts(): DeviceFacts {
         val bucket = usageStats.appStandbyBucket
@@ -171,3 +213,18 @@ class Reliability internal constructor(
             }
     }
 }
+
+enum class RunWork { Indexing, Previews }
+
+/** How a run ended; [Running] while it runs, or when the process was killed during it. */
+enum class RunOutcome { Finished, TimeUp, Offline, Stopped, Failed, Running }
+
+/** A background run, or [times] alike ones in a row; [startedAt] the earliest of them. */
+data class RunSummary(
+    val work: RunWork,
+    val trigger: String,
+    val outcome: RunOutcome,
+    val startedAt: Instant,
+    val took: Duration,
+    val times: Int,
+)

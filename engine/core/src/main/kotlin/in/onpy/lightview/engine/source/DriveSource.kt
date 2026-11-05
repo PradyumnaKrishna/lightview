@@ -15,13 +15,26 @@ import java.nio.ByteBuffer
 import java.time.Duration
 import java.time.Instant
 
+/** Drive's REST API root. */
+const val DRIVE_API = "https://www.googleapis.com/drive/v3"
+
 /** Access tokens for Drive, from the user's sign-in (Android) or a fake (tests). */
 interface TokenProvider {
-    /** A current access token, or null when the user must sign in again. */
-    fun token(): String?
+    /** A current access token, or why there is none. Blocks: call off the main thread. */
+    fun token(): Token
 
     /** The next [token] fetches a new one. */
     fun invalidate(token: String)
+}
+
+/** What asking for a Drive token gave. */
+sealed interface Token {
+    data class Granted(val value: String) : Token
+
+    /** Only the user can let Light View read Drive again: they sign in. */
+    data object SignInNeeded : Token
+
+    data class Unavailable(val error: SourceError) : Token
 }
 
 /**
@@ -46,7 +59,7 @@ interface TokenProvider {
 class DriveSource(
     folderId: String,
     private val tokens: TokenProvider,
-    private val api: String = "https://www.googleapis.com/drive/v3",
+    private val api: String = DRIVE_API,
     client: OkHttpClient = SHARED,
     pacer: DrivePacer = DrivePacer.DRIVE,
 ) : MediaSource {
@@ -161,6 +174,17 @@ class DriveSource(
             if (e.error == SourceError.NotFound) Presence.Gone else Presence.Unknown(e.error)
         }
 
+    /**
+     * The email of the account the token reads Drive as, or null when Drive can't say now
+     * (offline, signed out): it only labels the account.
+     */
+    fun accountEmail(): String? =
+        try {
+            json("about?fields=user(emailAddress)").optJSONObject("user")?.optString("emailAddress")?.ifEmpty { null }
+        } catch (_: SourceException) {
+            null
+        }
+
     /** "root" names My Drive by alias, which no parent list shows. */
     private val rootId by lazy {
         if (root.id == "root") json("files/root?fields=id").getString("id") else root.id
@@ -247,7 +271,12 @@ class DriveSource(
      * that file's [SourceError.ReadFailed].
      */
     private fun get(url: String, range: LongRange? = null, timedOut: SourceError = SourceError.Offline): InputStream {
-        val token = tokens.token() ?: throw SourceException(SourceError.AuthExpired, "Sign in to Drive again")
+        val token =
+            when (val t = tokens.token()) {
+                is Token.Granted -> t.value
+                Token.SignInNeeded -> throw SourceException(SourceError.AuthExpired, "Sign in to Drive again")
+                is Token.Unavailable -> throw SourceException(t.error, "No Drive token now")
+            }
         val request =
             Request
                 .Builder()
@@ -287,7 +316,7 @@ class DriveSource(
                 .header("Authorization")
                 ?.removePrefix("Bearer ")
                 ?.let(tokens::invalidate)
-            val fresh = tokens.token() ?: return null
+            val fresh = (tokens.token() as? Token.Granted)?.value ?: return null
             return response.request
                 .newBuilder()
                 .header("Authorization", "Bearer $fresh")

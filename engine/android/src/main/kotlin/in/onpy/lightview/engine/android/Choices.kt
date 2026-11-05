@@ -6,6 +6,7 @@ import android.net.Uri
 import `in`.onpy.lightview.engine.backup.BackupCipher
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.io.readBytesUpTo
+import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.user.AlbumName
 import `in`.onpy.lightview.engine.user.AlbumResult
 import `in`.onpy.lightview.engine.user.ChoiceLogFile
@@ -13,6 +14,7 @@ import `in`.onpy.lightview.engine.user.FileHint
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.engine.user.UserData
+import `in`.onpy.lightview.engine.user.UserState
 import `in`.onpy.lightview.engine.user.UserStateFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -107,7 +109,20 @@ class Choices internal constructor(
                 }
             when (saved) {
                 is DownloadsWrite.Saved -> ExportResult.Saved(saved.path, state.marks.size, state.albums.size)
-                is DownloadsWrite.Failed -> ExportResult.Failed(saved.reason)
+                is DownloadsWrite.Failed -> ExportResult.Failed(saved.reason, saved.cause)
+            }
+        }
+
+    /**
+     * Describes the choices in a file the user picked, read once and read-only, changing
+     * nothing: what [import] would merge.
+     */
+    suspend fun inspect(file: Uri, passphrase: String? = null): RestoreFile =
+        withContext(Dispatchers.IO) {
+            when (val opened = open(file, passphrase)) {
+                is Opened.Refused -> opened.refusal
+                is Opened.Log -> userData.describe(opened.ops).let { RestoreFile.Choices(it.marks, it.albums) }
+                is Opened.State -> RestoreFile.Choices(opened.state.marks.size, opened.state.albums.size)
             }
         }
 
@@ -119,64 +134,74 @@ class Choices internal constructor(
      */
     suspend fun import(file: Uri, passphrase: String? = null): ImportResult =
         withContext(Dispatchers.IO) {
-            val opened =
-                try {
-                    resolver.openInputStream(file)?.use { input ->
-                        when (val plain = keys.open(input, passphrase)) {
-                            is BackupKeys.Plain.Open -> {
-                                val bytes = plain.stream.readBytesUpTo(MAX_IMPORT_BYTES + 1)
-                                if (bytes.size > MAX_IMPORT_BYTES) {
-                                    return@withContext ImportResult.Invalid("The file is too large to be an export")
-                                }
-                                bytes.decodeToString() to plain.adopt
-                            }
-
-                            BackupKeys.Plain.Locked -> {
-                                return@withContext ImportResult.Locked
-                            }
-
-                            BackupKeys.Plain.WrongPassphrase -> {
-                                return@withContext ImportResult.WrongPassphrase
-                            }
-
-                            BackupKeys.Plain.Damaged -> {
-                                return@withContext ImportResult.Invalid("The file is damaged")
-                            }
-                        }
-                    } ?: return@withContext ImportResult.Unreadable("The file could not be opened")
-                } catch (e: IOException) {
-                    return@withContext ImportResult.Unreadable(e.message ?: "The file could not be read")
-                } catch (e: SecurityException) {
-                    return@withContext ImportResult.Unreadable(e.message ?: "No access to the file")
+            when (val opened = open(file, passphrase)) {
+                is Opened.Refused -> {
+                    opened.refusal
                 }
-            val (text, adopt) = opened
-            val result =
-                when (val log = ChoiceLogFile.decode(text)) {
-                    is ChoiceLogFile.Decoded.Valid -> {
-                        ImportResult.Imported(userData.mergeLog(log.ops), log.skipped)
-                    }
 
-                    is ChoiceLogFile.Decoded.Invalid -> {
-                        ImportResult.Invalid(log.reason)
-                    }
+                is Opened.Log -> {
+                    ImportResult
+                        .Imported(
+                            userData.mergeLog(opened.ops),
+                            opened.skipped,
+                        ).also { opened.adopt() }
+                }
 
-                    ChoiceLogFile.Decoded.NotALog -> {
-                        when (val decoded = UserStateFile.decode(text)) {
-                            is UserStateFile.Decoded.Invalid -> {
-                                ImportResult.Invalid(decoded.reason)
-                            }
+                is Opened.State -> {
+                    ImportResult
+                        .Imported(
+                            userData.merge(opened.state),
+                            opened.skipped,
+                        ).also { opened.adopt() }
+                }
+            }
+        }
 
-                            is UserStateFile.Decoded.Valid -> {
-                                ImportResult.Imported(
-                                    userData.merge(decoded.state),
-                                    decoded.skipped,
-                                )
-                            }
-                        }
+    /** A choices file, read and decoded; [adopt] keeps the passphrase that opened it, once used. */
+    private sealed interface Opened {
+        class Log(val ops: List<UserData.LoggedOp>, val skipped: Int, val adopt: () -> Unit) : Opened
+
+        /** An export from before the log. */
+        class State(val state: UserState, val skipped: Int, val adopt: () -> Unit) : Opened
+
+        class Refused(val refusal: Refusal) : Opened
+    }
+
+    /** Reads a picked choices file once, decrypting it when it is encrypted, and decodes it. Call on IO. */
+    private fun open(file: Uri, passphrase: String?): Opened =
+        read(file, resolver, Opened::Refused) { input ->
+            when (val plain = keys.open(input, passphrase)) {
+                is BackupKeys.Plain.Shut -> {
+                    Opened.Refused(plain.refusal)
+                }
+
+                is BackupKeys.Plain.Open -> {
+                    val bytes = plain.stream.readBytesUpTo(MAX_IMPORT_BYTES + 1)
+                    if (bytes.size > MAX_IMPORT_BYTES) {
+                        Opened.Refused(Refusal.Invalid("The file is too large to be an export"))
+                    } else {
+                        decode(bytes.decodeToString(), plain.adopt)
                     }
                 }
-            if (result is ImportResult.Imported) adopt()
-            result
+            }
+        }
+
+    private fun decode(text: String, adopt: () -> Unit): Opened =
+        when (val log = ChoiceLogFile.decode(text)) {
+            is ChoiceLogFile.Decoded.Valid -> {
+                Opened.Log(log.ops, log.skipped, adopt)
+            }
+
+            is ChoiceLogFile.Decoded.Invalid -> {
+                Opened.Refused(Refusal.Invalid(log.reason))
+            }
+
+            ChoiceLogFile.Decoded.NotALog -> {
+                when (val decoded = UserStateFile.decode(text)) {
+                    is UserStateFile.Decoded.Invalid -> Opened.Refused(Refusal.Invalid(decoded.reason))
+                    is UserStateFile.Decoded.Valid -> Opened.State(decoded.state, decoded.skipped, adopt)
+                }
+            }
         }
 
     /** The fingerprints of the items that have one, and the IDs of those that do not. */
@@ -226,20 +251,11 @@ sealed interface ExportResult {
     /** No passphrase is set yet: exports are always encrypted. */
     data object NeedsPassphrase : ExportResult
 
-    data class Failed(val reason: String) : ExportResult
+    data class Failed(val reason: String, val cause: Cause) : ExportResult
 }
 
+/** What [Choices.import] did, or [Refusal]. */
 sealed interface ImportResult {
-    /** Merged; [skipped] malformed entries were left out. */
+    /** Merged: [report] of what was added; [skipped] entries were malformed and left out. */
     data class Imported(val report: UserData.MergeReport, val skipped: Int) : ImportResult
-
-    /** Not an export file this version can read. */
-    data class Invalid(val reason: String) : ImportResult
-
-    data class Unreadable(val reason: String) : ImportResult
-
-    /** Encrypted with a key this phone doesn't keep: ask for the passphrase. */
-    data object Locked : ImportResult
-
-    data object WrongPassphrase : ImportResult
 }

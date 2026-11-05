@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import '../../domain/models/activity.dart';
+import '../../domain/models/album.dart';
+import '../../domain/models/background_run.dart';
+import '../../domain/models/backup.dart';
+import '../../domain/models/drive_folders.dart';
+import '../../domain/models/folder_entry.dart';
+import '../../domain/models/health.dart';
+import '../../domain/models/library_day.dart';
+import '../../domain/models/library_status.dart';
+import '../../domain/models/media_item.dart';
+import '../../domain/models/opened.dart';
+import '../../domain/models/outcome.dart';
+import '../../domain/models/repair.dart';
+import '../../domain/models/scope.dart';
+import '../../domain/models/search_query.dart';
+import '../../domain/models/selection_summary.dart';
+import '../../domain/models/settings.dart';
+import '../../domain/models/storage_use.dart';
+
+// What the UI asks of the engine, one interface per concern, as the Pigeon files split it:
+// queries, commands with typed outcomes and
+// change streams. The Pigeon* classes speak to the engine; [FakeEngine] serves tests.
+
+/// The library as the timeline, grids, albums, folders and search read it, and its state.
+abstract interface class LibraryClient {
+  Stream<LibraryStatus> status();
+
+  Future<List<LibraryDay>> days(Scope scope);
+
+  /// [from] is included and [until] excluded; days are wall-clock dates in UTC fields.
+  Future<List<MediaItem>> itemsBetween(Scope scope, DateTime from, DateTime until);
+
+  Future<List<AlbumSummary>> albums();
+
+  /// At most 200.
+  Future<List<Facet>> places();
+
+  Future<List<Facet>> cameras();
+
+  Future<List<int>> years();
+
+  /// The folders directly inside [path] ("" for the library folder), by name.
+  Future<List<FolderEntry>> folders(String path);
+
+  /// Null for no items.
+  Future<SelectionSummary?> summary(Set<String> ids);
+}
+
+/// Opening items in the viewer.
+abstract interface class ViewerClient {
+  /// Opens [itemId] in the viewer, downloading its preview when none is kept: the user's read.
+  Future<Opened> open(String itemId);
+}
+
+/// The user's albums.
+abstract interface class ChoicesClient {
+  /// Creates an empty album named [name] (1–100 characters once trimmed); its ID, or
+  /// null when the engine refused the name.
+  Future<String?> createAlbum(String name);
+
+  Future<AlbumChange> renameAlbum(String id, String name);
+
+  Future<AlbumChange> deleteAlbum(String id);
+
+  /// A null [itemId] goes back to the newest item.
+  Future<AlbumChange> setAlbumCover(String id, String? itemId);
+}
+
+/// The engine's settings.
+abstract interface class SettingsClient {
+  Stream<AppSettings> settings();
+
+  Future<void> updateSettings(SettingChange change);
+}
+
+/// Drive sign-in and the library's folders.
+abstract interface class SourcesClient {
+  /// Starts checking the folders for new photos now; fails signed out or offline.
+  Future<Outcome<void>> checkNow();
+
+  /// The signed-in Google account, or null when signed out.
+  Future<String?> account();
+
+  Future<SignIn> signIn();
+
+  Future<void> signOut();
+
+  Future<String?> cryptRemote();
+
+  Future<CryptImport> importCrypt();
+
+  Future<Browse> browseTop(Encryption encryption);
+
+  Future<Browse> browse(String id, Encryption encryption);
+
+  /// Browses the folder a pasted Drive link names.
+  Future<Browse> browseLink(String link, Encryption encryption);
+
+  Future<AddFolderResult> addFolder(PickableFolder folder, Encryption encryption);
+
+  /// The library folders, as added.
+  Future<List<LibraryFolder>> libraryFolders();
+
+  /// Removes library folder [id]'s catalog entries from this phone; nothing in Drive
+  /// changes, and favorites and albums come back if it is added again.
+  Future<RemoveFolderResult> removeFolder(int id);
+
+  Future<int> resolveHeldSweep(int folderId, {required bool hide});
+
+  /// Lists library folder [folderId] again, retrying the folders it couldn't list.
+  Future<Outcome<void>> indexFolder(int folderId);
+}
+
+/// Library health and repairs.
+abstract interface class HealthClient {
+  /// Library health's top level: checks, held sweeps, unlisted folders, problem counts.
+  Future<HealthReport> health();
+
+  Future<List<ProblemFile>> problems(ProblemGroup group);
+
+  /// Tries [group]'s files again, or only [ids] among them; gives how many will be
+  /// tried (ignored files are left out).
+  Future<Outcome<int>> retryProblems(ProblemGroup group, {Set<String>? ids});
+
+  Future<void> ignoreProblems(ProblemGroup group, {Set<String>? ids, bool ignored = true});
+
+  /// Starts the engine's fix for [kind] (an Android settings page, a run now).
+  Future<Outcome<void>> fixCheck(CheckKind kind);
+
+  /// Silences a check, or with [ignored] false alerts again.
+  Future<void> ignoreCheck(CheckKind kind, {required bool ignored});
+
+  /// A plain-text report of the problems, hidden files left out.
+  Future<String> healthReport();
+
+  Future<List<RepairOffer>> repairs(RepairTarget target);
+
+  /// Runs the offers [ids] for [target] as one job, shown in Activity.
+  Future<Outcome<void>> repair(RepairTarget target, Set<String> ids);
+}
+
+/// The phone and the app's own state: the screen lock, storage, background runs, activity.
+abstract interface class DeviceClient {
+  /// What each preview setting would cost.
+  Future<List<PreviewEstimate>> previewEstimates();
+
+  /// Downloads the pending previews now, ignoring the charging rule, within the limit.
+  Future<Outcome<void>> downloadPreviewsNow();
+
+  /// Space used on the phone, by part.
+  Future<StorageUse> storage();
+
+  /// Empties the original cache; returns the bytes freed.
+  Future<int> clearOriginalCache();
+
+  /// Recent background runs, newest first.
+  Future<List<BackgroundRun>> runs();
+
+  Future<String> appVersion();
+
+  /// A plain-text report for sharing, naming no file or folder.
+  Future<String> diagnostics();
+
+  /// What work is doing now, while listened to.
+  Stream<ActivitySnapshot> activity();
+
+  /// Restarts the app, finishing a staged restore.
+  Future<void> restart();
+
+  Future<AuthOutcome> authenticate(String reason);
+
+  Future<void> setSecureScreen({required bool on});
+}
+
+/// Backups, choices files and restoring.
+abstract interface class BackupClient {
+  /// Where backups are saved, as the user would recognise it.
+  Future<String> backupFolder();
+
+  /// Whether the backup passphrase is set: backups need it.
+  Future<bool> hasPassphrase();
+
+  /// A new passphrase to show once, in groups of five digits; kept only by [setPassphrase].
+  Future<String> newPassphrase();
+
+  /// Keeps the key for [passphrase], once the user typed it back.
+  Future<void> setPassphrase(String passphrase);
+
+  /// What each kind of backup would take, in bytes.
+  Future<Map<BackupKind, int>> backupSizes();
+
+  /// Saves a backup to the backup folder, never into the cloud; the last event says
+  /// where it was saved or why it failed.
+  Stream<BackupEvent> backUp(BackupKind kind);
+
+  /// Lets the user pick a file to restore.
+  Future<Outcome<PickedFile>> pickRestoreFile();
+
+  /// Reads what [file] is, changing nothing; [passphrase] opens one made on another phone.
+  Future<RestoreFile> inspect(PickedFile file, {String? passphrase});
+
+  /// Merges a choices file into the library.
+  Future<Outcome<ChoicesReport>> importChoices(PickedFile file, {String? passphrase});
+
+  /// Prepares a full backup to replace the library at the next start; on failure
+  /// nothing changed.
+  Future<Outcome<void>> stageRestore(PickedFile file, {String? passphrase});
+}
+
+/// What asking for the device credential gave.
+enum AuthOutcome { passed, failed, unavailable }

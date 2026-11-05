@@ -7,6 +7,8 @@ import `in`.onpy.lightview.engine.source.DriveLocation
 import `in`.onpy.lightview.engine.source.DriveSource
 import `in`.onpy.lightview.engine.source.FakeDrive
 import `in`.onpy.lightview.engine.source.Listing
+import `in`.onpy.lightview.engine.source.Nesting
+import `in`.onpy.lightview.engine.source.Token
 import `in`.onpy.lightview.engine.source.TokenProvider
 import java.io.File
 import java.nio.file.Files
@@ -28,7 +30,7 @@ class DriveFoldersTest {
     private val drive = FakeDrive(myDrive)
     private val tokens =
         object : TokenProvider {
-            override fun token() = drive.token
+            override fun token() = Token.Granted(drive.token)
 
             override fun invalidate(token: String) = Unit
         }
@@ -49,6 +51,17 @@ class DriveFoldersTest {
 
     private fun browse(config: CryptConfig) =
         DriveFolders(source, config.location, NameCipher(CryptKeys.derive(config), config)::decryptFolder)
+
+    @Test
+    fun `a folder inside a library folder, or holding one, overlaps it, and a sibling does not`() {
+        val backups = drive.id("Backups")
+        val photos = drive.id("Backups/photos")
+        val rooted = { root: String -> DriveSource(root, tokens, drive.api) }
+
+        assertEquals(Nesting.Inside(backups), Nesting.of(photos, listOf(backups), rooted))
+        assertEquals(Nesting.Holds(photos), Nesting.of(backups, listOf(photos), rooted))
+        assertEquals(Nesting.Apart, Nesting.of(drive.id("Documents"), listOf(photos), rooted))
+    }
 
     @Test
     fun `browsing starts at the remote's folder, found from its path, with names decrypted`() {

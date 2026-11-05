@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../domain/models/album.dart';
 import '../../domain/models/scope.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/dialogs.dart';
+import '../../ui/components/toast.dart';
 import 'albums_page.dart';
 import 'item_grid_page.dart';
 import 'library_strings.dart';
@@ -18,7 +20,7 @@ class AlbumPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final album = ref.watch(albumsProvider).value?.where((a) => a.id == id).firstOrNull;
-    final engine = ref.read(engineProvider);
+    final choices = ref.read(choicesClientProvider);
 
     return ItemGridPage(
       scope: albumScope(id),
@@ -27,6 +29,7 @@ class AlbumPage extends ConsumerWidget {
       actions: [
         PopupMenuButton<_Action>(
           onSelected: (action) async {
+            AlbumChange? change;
             switch (action) {
               case _Action.rename:
                 final name = await askAlbumName(
@@ -35,9 +38,9 @@ class AlbumPage extends ConsumerWidget {
                   action: LibraryStrings.save,
                   initial: album?.name ?? '',
                 );
-                if (name != null) await engine.renameAlbum(id, name);
+                if (name != null) change = await choices.renameAlbum(id, name);
               case _Action.newestCover:
-                await engine.setAlbumCover(id, null);
+                change = await choices.setAlbumCover(id, null);
               case _Action.delete:
                 final sure = await confirm(
                   context,
@@ -46,11 +49,23 @@ class AlbumPage extends ConsumerWidget {
                   action: LibraryStrings.delete,
                 );
                 if (!sure) return;
-                await engine.deleteAlbum(id);
-                if (context.mounted) context.pop();
+                // Deleted here or meanwhile, the album is gone either way.
+                await choices.deleteAlbum(id);
+                change = AlbumChange.gone;
             }
+            if (change == null) return;
             // Renaming, a new cover or a deletion reorders the albums; the items stay.
             ref.invalidate(albumsProvider);
+            if (!context.mounted) return;
+            switch (change) {
+              case AlbumChange.done:
+                break;
+              case AlbumChange.gone:
+                if (action != _Action.delete) showToast(context, LibraryStrings.albumNotChanged(change));
+                context.pop();
+              case AlbumChange.invalidName || AlbumChange.notReady:
+                showToast(context, LibraryStrings.albumNotChanged(change), kind: ToastKind.error);
+            }
           },
           itemBuilder: (_) => const [
             PopupMenuItem(value: _Action.rename, child: Text(LibraryStrings.rename)),

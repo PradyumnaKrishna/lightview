@@ -4,10 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/backup.dart';
 import 'package:light_view/domain/models/outcome.dart';
-import 'package:light_view/infrastructure/engine/engine_client.dart';
+import 'package:light_view/infrastructure/engine/clients.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
-import 'package:light_view/providers/engine_providers.dart';
 
 void main() {
   late FakeEngine engine;
@@ -21,9 +20,7 @@ void main() {
 
   Future<void> openSettings(WidgetTester tester, String page) async {
     engine = FakeEngine(itemCount: 2000);
-    await tester.pumpWidget(
-      ProviderScope(overrides: [engineProvider.overrideWithValue(engine)], child: const LightViewApp()),
-    );
+    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
     await tap(tester, find.bySemanticsLabel('Library'));
     await tap(tester, find.text('Settings'));
@@ -51,13 +48,29 @@ void main() {
 
   testWidgets('a backup that fails says why and saves nothing', (tester) async {
     await openSettings(tester, 'Backup and restore');
-    engine.backupEnd = const BackupFailed(Cause.noSpace);
+    engine
+      ..passphrase = '1'
+      ..backupEnd = const BackupFailed(Cause.noSpace);
     await tap(tester, find.text('Back up now'));
     await tap(tester, find.text('Choices only'));
     expect(find.text('Backup failed'), findsOneWidget);
 
     await tap(tester, find.text('Close'));
     expect(find.text('Backup and restore'), findsOneWidget, reason: 'back on the page, not popped past it');
+  });
+
+  testWidgets('the first backup keeps the new passphrase only once it is typed back', (tester) async {
+    await openSettings(tester, 'Backup and restore');
+    await tap(tester, find.text('Back up now'));
+    await tap(tester, find.text('I wrote it down'));
+    await tester.enterText(find.byType(TextField), '12345');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Done')).onPressed, isNull);
+
+    await tester.enterText(find.byType(TextField), '123456789012345678901234567890');
+    await tap(tester, find.text('Done'));
+    expect(engine.passphrase, isNotNull);
+    expect(find.text('Choices only'), findsOneWidget, reason: 'then on to the backup itself');
   });
 
   testWidgets('a backup of other folders names them before replacing the library', (tester) async {
@@ -67,8 +80,8 @@ void main() {
       bytes: 1400000000,
       withPreviews: false,
       folders: const ['Old phone'],
-      sameFolders: false,
-      fromPreviousApp: true,
+      match: FolderMatch.different,
+      fromPreviousApp: false,
     );
     await tap(tester, find.text('Restore'));
     expect(find.text('· Old phone'), findsOneWidget);

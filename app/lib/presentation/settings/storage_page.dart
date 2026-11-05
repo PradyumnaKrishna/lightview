@@ -30,7 +30,8 @@ class StoragePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final engine = ref.read(engineProvider);
+    final device = ref.read(deviceClientProvider);
+    final settingsClient = ref.read(settingsClientProvider);
     // Kept for after awaits, when this page may be gone.
     final container = ProviderScope.containerOf(context);
     final settings = ref.watch(settingsProvider);
@@ -71,7 +72,7 @@ class StoragePage extends ConsumerWidget {
               const SectionHeader(SettingsStrings.originalCache),
               RadioGroup<int>(
                 groupValue: settings.requireValue.originalCacheBytes,
-                onChanged: (bytes) => engine.updateSettings(SetOriginalCache(bytes!)),
+                onChanged: (bytes) => settingsClient.updateSettings(SetOriginalCache(bytes!)),
                 child: Column(
                   children: [
                     for (final bytes in cacheSizes)
@@ -87,7 +88,7 @@ class StoragePage extends ConsumerWidget {
                 title: SettingsStrings.clearCache,
                 subtitle: SettingsStrings.originalCacheDetail,
                 onTap: () async {
-                  final freed = await engine.clearOriginalCache();
+                  final freed = await device.clearOriginalCache();
                   container.invalidate(storageProvider);
                   if (context.mounted) showToast(context, SettingsStrings.cleared(freed));
                 },

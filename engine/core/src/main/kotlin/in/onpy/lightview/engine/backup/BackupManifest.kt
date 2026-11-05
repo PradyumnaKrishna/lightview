@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.backup
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.user.db.UserDatabase
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
@@ -16,6 +17,9 @@ enum class BackupDatabase(val fileName: String, val schemaVersion: Long) {
     User("user.db", UserDatabase.Schema.version),
 }
 
+/** A library folder a backup holds: its kind and root, as the catalog names them, and its name. */
+data class BackupFolder(val kind: String, val root: String, val name: String)
+
 /**
  * What a full backup holds, written as its first entry (`manifest.json`) so a restore
  * can describe and check the file before reading the rest.
@@ -23,11 +27,14 @@ enum class BackupDatabase(val fileName: String, val schemaVersion: Long) {
  * ```
  * {"format": "lightview-backup", "version": 1, "createdAt": "2026-10-30T10:00:00Z", "app": "0.3.0",
  *  "schemas": {"catalog.db": 11, "kept.db": 3, "user.db": 1}, "includesPreviews": false,
- *  "databaseBytes": 123, "thumbnails": 15700, "thumbnailBytes": 456, "previews": 0, "previewBytes": 0}
+ *  "databaseBytes": 123, "thumbnails": 15700, "thumbnailBytes": 456, "previews": 0, "previewBytes": 0,
+ *  "folders": [{"kind": "drive-crypt", "root": "<Drive ID>", "name": "Library"}]}
  * ```
  *
  * @property schemas each database's `user_version` as snapshotted.
  * @property databaseBytes the three snapshots together, uncompressed.
+ * @property folders the library folders it holds; null in backups made before they were named.
+ * @property fromPreviousApp made by the app's earlier versions, whose folders were the phone's.
  */
 data class BackupManifest(
     val createdAt: Instant,
@@ -39,7 +46,12 @@ data class BackupManifest(
     val thumbnailBytes: Long,
     val previews: Int,
     val previewBytes: Long,
+    val folders: List<BackupFolder>? = null,
+    val fromPreviousApp: Boolean = false,
 ) {
+    /** Everything the backup holds, uncompressed. */
+    val bytes: Long get() = databaseBytes + thumbnailBytes + previewBytes
+
     fun encode(): String =
         JSONObject()
             .put("format", FORMAT)
@@ -53,7 +65,16 @@ data class BackupManifest(
             .put("thumbnailBytes", thumbnailBytes)
             .put("previews", previews)
             .put("previewBytes", previewBytes)
-            .toString(1)
+            .apply {
+                folders?.let { all ->
+                    put(
+                        "folders",
+                        JSONArray(
+                            all.map { JSONObject().put("kind", it.kind).put("root", it.root).put("name", it.name) },
+                        ),
+                    )
+                }
+            }.toString(1)
 
     /** What [decode] made of a manifest. */
     sealed interface Decoded {
@@ -103,6 +124,14 @@ data class BackupManifest(
                         thumbnailBytes = root.getLong("thumbnailBytes"),
                         previews = root.getInt("previews"),
                         previewBytes = root.getLong("previewBytes"),
+                        folders =
+                            root.optJSONArray("folders")?.let { all ->
+                                (0 until all.length()).map {
+                                    val f = all.getJSONObject(it)
+                                    BackupFolder(f.getString("kind"), f.getString("root"), f.optString("name"))
+                                }
+                            },
+                        fromPreviousApp = root.optString("format") == PREVIOUS_APP_FORMAT,
                     ),
                 )
             } catch (e: JSONException) {

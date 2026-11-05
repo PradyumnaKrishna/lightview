@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import '../../domain/models/album.dart';
 import '../../domain/models/settings.dart';
 import '../../ui/format.dart';
 
@@ -47,6 +48,14 @@ abstract final class LibraryStrings {
   static const useNewestAsCover = 'Use newest as cover';
   static const deleteAlbum = 'Delete album';
   static const deleteAlbumMessage = 'The photos stay in your library.';
+
+  /// Why an album change did nothing.
+  static String albumNotChanged(AlbumChange change) => switch (change) {
+    AlbumChange.gone => 'This album no longer exists',
+    AlbumChange.invalidName => 'Album names are 1 to 100 characters',
+    AlbumChange.notReady => 'This item\'s details aren\'t read yet',
+    AlbumChange.done => '',
+  };
   static const delete = 'Delete';
 
   /// "12 items".

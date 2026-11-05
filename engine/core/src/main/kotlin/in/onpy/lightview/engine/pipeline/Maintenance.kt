@@ -15,18 +15,26 @@ import java.time.Clock
 import java.time.Duration
 
 /** The repairs the engine offers; the app names each and shows any offer. */
-enum class RepairKind {
+enum class RepairKind(
+    /** Names the repair to the app, unchanged across versions: an offer is run by it. */
+    val id: String,
+) {
     /** Details and thumbnail made again from kept data. */
-    Rederive,
+    Rederive("rederive"),
 
     /** The preview downloaded again; the kept one stays until the new one is written. */
-    PreviewAgain,
+    PreviewAgain("preview-again"),
 
     /** Kept data of content removed from Drive, after a complete walk. */
-    GoneFiles,
+    GoneFiles("gone-files"),
 
-    /** Kept previews of photos captured before the preview setting's window. */
-    ExtraPreviews,
+    ExtraPreviews("extra-previews"),
+    ;
+
+    companion object {
+        /** The kinds [ids] name; ids this version doesn't know are left out. */
+        fun named(ids: Set<String>): Set<RepairKind> = entries.filterTo(mutableSetOf()) { it.id in ids }
+    }
 }
 
 /** Where a repair applies. */

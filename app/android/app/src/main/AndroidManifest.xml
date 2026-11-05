@@ -1,5 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- Library health's Allow asks Android directly to let background work run. Light
+         View is not distributed through Play, whose policy limits this prompt. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <!--
       No backups: the app holds decrypted file names and, later, thumbnails of an
       encrypted library. User data gets an explicit export instead.

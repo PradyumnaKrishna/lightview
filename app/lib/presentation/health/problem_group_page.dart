@@ -26,14 +26,14 @@ class ProblemGroupPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final engine = ref.read(engineProvider);
+    final healthClient = ref.read(healthClientProvider);
     final container = ProviderScope.containerOf(context);
     final files = ref.watch(problemsProvider(group));
     final hidden = ref.watch(healthProvider).value?.groups[group]?.hidden ?? 0;
     final ignoredGroup = group == ProblemGroup.ignored;
 
     Future<void> retry({Set<String>? ids}) async {
-      final outcome = await engine.retryProblems(group, ids: ids);
+      final outcome = await healthClient.retryProblems(group, ids: ids);
       container
         ..invalidate(problemsProvider(group))
         ..invalidate(healthProvider);
@@ -45,7 +45,7 @@ class ProblemGroupPage extends ConsumerWidget {
     }
 
     Future<void> ignore({Set<String>? ids}) async {
-      await engine.ignoreProblems(group, ids: ids, ignored: !ignoredGroup);
+      await healthClient.ignoreProblems(group, ids: ids, ignored: !ignoredGroup);
       container
         ..invalidate(problemsProvider(group))
         ..invalidate(healthProvider);

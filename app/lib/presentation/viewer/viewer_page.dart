@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/library_index.dart';
 import '../../domain/models/media_item.dart';
+import '../../domain/models/opened.dart';
 import '../../domain/models/repair.dart';
 import '../../domain/models/scope.dart';
 import '../../providers/engine_providers.dart';
@@ -12,6 +15,7 @@ import '../../ui/components/icon_action.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../common_strings.dart';
 import '../repair/repair_sheet.dart';
 import '../repair/repair_strings.dart';
 import '../timeline/timeline_strings.dart';
@@ -146,6 +150,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
                           scope: widget.scope,
                           index: index,
                           number: n,
+                          settled: n == _current,
                           onZoomed: (zoomed) => setState(() => _zoomed = zoomed),
                         ),
                       ),
@@ -165,14 +170,22 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   }
 }
 
-/// One page: item [number] fitted to the screen, zoomable to 2.5×. Until previews exist
-/// it is the placeholder in the item's shape.
+/// One page: item [number] fitted to the screen, zoomable to 2.5×.
 class _Page extends ConsumerStatefulWidget {
-  const _Page({required this.scope, required this.index, required this.number, required this.onZoomed});
+  const _Page({
+    required this.scope,
+    required this.index,
+    required this.number,
+    required this.settled,
+    required this.onZoomed,
+  });
 
   final Scope scope;
   final LibraryIndex index;
   final int number;
+
+  /// The page the swipe rests on, the only one that opens its item.
+  final bool settled;
   final ValueChanged<bool> onZoomed;
 
   static const double maxZoom = 2.5;
@@ -229,7 +242,6 @@ class _PageState extends ConsumerState<_Page> with SingleTickerProviderStateMixi
   @override
   Widget build(BuildContext context) {
     final item = _itemAt(ref, widget.scope, widget.index, widget.number);
-    final palette = context.palette;
     return GestureDetector(
       onDoubleTapDown: (d) => _tap = d.localPosition,
       onDoubleTap: _toggleZoom,
@@ -253,16 +265,102 @@ class _PageState extends ConsumerState<_Page> with SingleTickerProviderStateMixi
                     thisYear: DateTime.now().year,
                   ),
                   image: true,
-                  child: AspectRatio(
-                    aspectRatio: item.width / item.height,
-                    child: ColoredBox(
-                      color: palette.placeholder,
-                      child: item.kind == MediaKind.video
-                          ? Icon(Icons.play_circle_outline, size: IconSizes.large, color: palette.onMedia)
-                          : null,
-                    ),
-                  ),
+                  child: _Media(item: item, settled: widget.settled),
                 ),
+        ),
+      ),
+    );
+  }
+}
+
+/// [item] as the viewer draws it: the timeline's thumbnail at once, under the preview the
+/// engine opens for it, or under why it can't be shown. Only the [settled] page opens:
+/// a fling builds every page it passes, and each open may download the item's preview.
+class _Media extends ConsumerWidget {
+  const _Media({required this.item, required this.settled});
+
+  final MediaItem item;
+  final bool settled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = context.palette;
+    final opened = settled ? ref.watch(openedProvider(item.id)) : null;
+    // The preview knows its real shape; the catalog's is unknown (0) until details are read.
+    final (width, height) = switch (opened?.value) {
+      OpenedPhoto(:final width, :final height) => (width, height),
+      _ => (item.width, item.height),
+    };
+    final thumbnail = item.thumbnailPath;
+    return AspectRatio(
+      aspectRatio: width > 0 && height > 0 ? width / height : 1,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (thumbnail != null) _file(thumbnail) else ColoredBox(color: palette.placeholder),
+          ...switch (opened) {
+            AsyncData(value: OpenedPhoto(:final path)) => [_file(path)],
+            // Playback comes with a player (plan): the poster, and play to come.
+            AsyncData(value: OpenedVideo(:final posterPath)) => [
+              if (posterPath != null) _file(posterPath),
+              Icon(Icons.play_circle_outline, size: IconSizes.large, color: palette.onMedia),
+            ],
+            AsyncData(value: NotOpened(:final reason)) => [
+              _Notice(
+                ViewerStrings.notOpened(reason),
+                retry: reason == NotOpenedReason.unavailable ? () => ref.invalidate(openedProvider(item.id)) : null,
+              ),
+            ],
+            // The bridge failed: a bug or an engine that didn't start; the user can only retry.
+            AsyncError() => [
+              _Notice(
+                ViewerStrings.notOpened(NotOpenedReason.unavailable),
+                retry: () => ref.invalidate(openedProvider(item.id)),
+              ),
+            ],
+            _ => [
+              if (item.kind == MediaKind.video)
+                Icon(Icons.play_circle_outline, size: IconSizes.large, color: palette.onMedia),
+            ],
+          },
+        ],
+      ),
+    );
+  }
+
+  // Drawn once decoded, so the layer below shows meanwhile; a file gone leaves it too.
+  static Widget _file(String path) => Image.file(
+    File(path),
+    fit: BoxFit.contain,
+    frameBuilder: (_, child, frame, sync) => sync || frame != null ? child : const SizedBox.shrink(),
+    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+  );
+}
+
+/// Why an item isn't shown, on a band over its thumbnail, with Try again when trying can help.
+class _Notice extends StatelessWidget {
+  const _Notice(this.message, {this.retry});
+
+  final String message;
+  final VoidCallback? retry;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: ColoredBox(
+        color: palette.scrim,
+        child: Padding(
+          padding: const EdgeInsets.all(Space.m),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(message, style: TextStyle(color: palette.onMedia)),
+              ),
+              if (retry != null) TextButton(onPressed: retry, child: const Text(CommonStrings.tryAgain)),
+            ],
+          ),
         ),
       ),
     );

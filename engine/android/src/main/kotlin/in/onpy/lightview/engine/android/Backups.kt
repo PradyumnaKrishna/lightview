@@ -8,6 +8,8 @@ import android.database.sqlite.SQLiteException
 import android.net.Uri
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.backup.BackupCipher
+import `in`.onpy.lightview.engine.backup.BackupDatabase
+import `in`.onpy.lightview.engine.backup.BackupFolder
 import `in`.onpy.lightview.engine.backup.BackupManifest
 import `in`.onpy.lightview.engine.backup.FullBackup
 import `in`.onpy.lightview.engine.backup.RestoreStaging
@@ -18,6 +20,7 @@ import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.io.LocalFiles
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
+import `in`.onpy.lightview.engine.source.Cause
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -44,6 +47,8 @@ class Backups internal constructor(
     private val keys: BackupKeys,
     private val resolver: ContentResolver,
     private val clock: Clock,
+    /** The library's folders now, named in each backup and compared on restore. */
+    private val folders: () -> List<BackupFolder>,
 ) {
     private val writing = Mutex()
     private val progress = MutableStateFlow<BackupProgress?>(null)
@@ -58,6 +63,25 @@ class Backups internal constructor(
     /** Keeps the key for [passphrase]; later backups and exports need no prompt. */
     suspend fun setPassphrase(passphrase: String) = keys.setPassphrase(passphrase)
 
+    /** Where backups and exports are saved, as the user finds it in Files. */
+    val folder: String get() = DOWNLOADS_FOLDER
+
+    /**
+     * About what each kind of backup writes, from what the phone holds now: the three
+     * databases and the thumbnails, the previews too, or the choices alone (a choices
+     * export lists the user's choices database in full).
+     */
+    suspend fun sizes(): BackupSizes =
+        withContext(Dispatchers.IO) {
+            fun size(file: File) = file.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+            val library = BackupDatabase.entries.sumOf { files.database(it.fileName).length() } + size(files.thumbnails)
+            BackupSizes(
+                library = library,
+                withPreviews = library + size(files.masters),
+                choices = files.database(BackupDatabase.User.fileName).length(),
+            )
+        }
+
     /** How far the backup being written is; null when none is. */
     fun progress(): BackupProgress? = progress.value
 
@@ -70,7 +94,12 @@ class Backups internal constructor(
     suspend fun export(includePreviews: Boolean): BackupResult =
         withContext(Dispatchers.IO) {
             val key = keys.kept() ?: return@withContext BackupResult.NeedsPassphrase
-            if (!writing.tryLock()) return@withContext BackupResult.Failed("A backup is already being made")
+            if (!writing.tryLock()) {
+                return@withContext BackupResult.Failed(
+                    "A backup is already being made",
+                    Cause.Unknown,
+                )
+            }
             try {
                 progress.value = BackupProgress(0, 0)
                 val backup = FullBackup(files, ::snapshot, ::forgetDeviceStateIn)
@@ -79,13 +108,19 @@ class Backups internal constructor(
                     resolver.saveToDownloads(name, "application/octet-stream") { out ->
                         val sealed = BackupCipher.encrypting(out, key)
                         backup
-                            .write(sealed, includePreviews, clock.instant(), appVersion()) { written, total ->
+                            .write(
+                                sealed,
+                                includePreviews,
+                                clock.instant(),
+                                appVersion(),
+                                folders(),
+                            ) { written, total ->
                                 progress.value = BackupProgress(written, total)
                             }.also { sealed.close() }
                     }
                 when (saved) {
                     is DownloadsWrite.Saved -> BackupResult.Saved(saved.path, saved.value)
-                    is DownloadsWrite.Failed -> BackupResult.Failed(saved.reason)
+                    is DownloadsWrite.Failed -> BackupResult.Failed(saved.reason, saved.cause)
                 }
             } finally {
                 progress.value = null
@@ -94,88 +129,76 @@ class Backups internal constructor(
         }
 
     /**
-     * Looks at a file the user picked to restore from: a choices export is merged
-     * into the choices right away (as [Choices.import]); a full backup is only checked
-     * and described, changing nothing until [stage].
+     * Looks at a file the user picked to restore from, changing nothing: a choices
+     * export is described ([Choices.inspect]; [Choices.import] merges it), a full backup
+     * checked and described ([stage] restores it).
      */
-    suspend fun open(file: Uri, passphrase: String? = null): RestoreFile =
+    suspend fun inspect(file: Uri, passphrase: String? = null): RestoreFile =
         withContext(Dispatchers.IO) {
-            val peeked =
-                read(file) { input ->
-                    when (val plain = keys.open(input, passphrase)) {
-                        is BackupKeys.Plain.Open -> FullBackup.peek(plain.stream)
-                        else -> plain
+            read(file, resolver, { it }) { input ->
+                when (val plain = keys.open(input, passphrase)) {
+                    is BackupKeys.Plain.Shut -> {
+                        plain.refusal
                     }
-                }.let {
-                    when (it) {
-                        is Read.Done -> it.value
-                        is Read.Failed -> return@withContext RestoreFile.Unreadable(it.reason)
+
+                    is BackupKeys.Plain.Open -> {
+                        when (val peeked = FullBackup.peek(plain.stream)) {
+                            FullBackup.Peeked.NotABackup -> {
+                                choices.inspect(file, passphrase)
+                            }
+
+                            is FullBackup.Peeked.Backup -> {
+                                RestoreFile.Backup(
+                                    peeked.manifest,
+                                    matching(peeked.manifest),
+                                )
+                            }
+
+                            is FullBackup.Peeked.Invalid -> {
+                                Refusal.Invalid(peeked.reason)
+                            }
+                        }
                     }
                 }
-            when (peeked) {
-                BackupKeys.Plain.Locked -> RestoreFile.Locked
-                BackupKeys.Plain.WrongPassphrase -> RestoreFile.WrongPassphrase
-                BackupKeys.Plain.Damaged -> RestoreFile.Invalid("The backup is damaged")
-                FullBackup.Peeked.NotABackup -> RestoreFile.Choices(choices.import(file, passphrase))
-                is FullBackup.Peeked.Backup -> RestoreFile.Backup(peeked.manifest)
-                is FullBackup.Peeked.Invalid -> RestoreFile.Invalid(peeked.reason)
-                else -> error("Unexpected $peeked")
             }
         }
+
+    /**
+     * How a backup's folders stand to this phone's: a phone with no library
+     * yet has nothing to lose, so any backup matches it.
+     */
+    private fun matching(manifest: BackupManifest): FolderMatch {
+        val ours = folders().map { it.kind to it.root }.toSet()
+        val theirs = manifest.folders?.map { it.kind to it.root }?.toSet()
+        return when {
+            ours.isEmpty() || theirs == ours -> FolderMatch.Same
+            theirs == null -> FolderMatch.Unknown
+            else -> FolderMatch.Different
+        }
+    }
 
     /**
      * Extracts the full backup in [file] beside the live library, to replace it at the
      * next start of the app; until then nothing changes. A backup without previews is
-     * staged with its records of them cleared, so they are downloaded again.
+     * staged with its records of them cleared, so they are downloaded again. The file is
+     * read again: [inspect] described it, and it may have changed since.
      */
     suspend fun stage(file: Uri, passphrase: String? = null): StageResult =
         withContext(Dispatchers.IO) {
-            val read =
-                read(file) { input ->
-                    when (val plain = keys.open(input, passphrase)) {
-                        is BackupKeys.Plain.Open -> {
-                            staging
-                                .stage(
-                                    plain.stream,
-                                ).also { if (it is RestoreStaging.Staged.Ready) plain.adopt() }
-                        }
-
-                        else -> {
-                            plain
-                        }
+            read(file, resolver, { it }) { input ->
+                when (val plain = keys.open(input, passphrase)) {
+                    is BackupKeys.Plain.Shut -> {
+                        plain.refusal
                     }
-                }
-            when (read) {
-                is Read.Failed -> {
-                    StageResult.Failed(read.reason)
-                }
 
-                is Read.Done -> {
-                    when (val staged = read.value) {
-                        is RestoreStaging.Staged.Ready -> StageResult.Staged
-                        is RestoreStaging.Staged.Invalid -> StageResult.Invalid(staged.reason)
-                        BackupKeys.Plain.Locked -> StageResult.Locked
-                        BackupKeys.Plain.WrongPassphrase -> StageResult.WrongPassphrase
-                        else -> StageResult.Invalid("The backup is damaged")
+                    is BackupKeys.Plain.Open -> {
+                        when (val staged = staging.stage(plain.stream)) {
+                            is RestoreStaging.Staged.Ready -> StageResult.Staged.also { plain.adopt() }
+                            is RestoreStaging.Staged.Invalid -> Refusal.Invalid(staged.reason)
+                        }
                     }
                 }
             }
-        }
-
-    private sealed interface Read<out T> {
-        data class Done<T>(val value: T) : Read<T>
-
-        data class Failed(val reason: String) : Read<Nothing>
-    }
-
-    /** Reads a picked file once; a file that cannot be opened or read becomes [Read.Failed]. */
-    private fun <T> read(file: Uri, use: (InputStream) -> T): Read<T> =
-        try {
-            resolver.openInputStream(file)?.use { Read.Done(use(it)) } ?: Read.Failed("The file could not be opened")
-        } catch (e: IOException) {
-            Read.Failed(e.message ?: "The file could not be read")
-        } catch (e: SecurityException) {
-            Read.Failed(e.message ?: "No access to the file")
         }
 
     /**
@@ -235,6 +258,9 @@ class Backups internal constructor(
     }
 }
 
+/** About what each kind of backup writes; see [Backups.sizes]. */
+data class BackupSizes(val library: Long, val withPreviews: Long, val choices: Long)
+
 /** Input bytes copied of [total]; [total] is 0 while the databases are still being copied. */
 data class BackupProgress(val written: Long, val total: Long)
 
@@ -244,38 +270,62 @@ sealed interface BackupResult {
     /** No passphrase is set yet: backups are always encrypted. */
     data object NeedsPassphrase : BackupResult
 
-    data class Failed(val reason: String) : BackupResult
+    data class Failed(val reason: String, val cause: Cause) : BackupResult
 }
 
-/** What a file picked for [Backups.open] turned out to be. */
+/**
+ * Why a picked file was refused, with nothing changed; the same answer to [Backups.inspect],
+ * [Backups.stage] and [Choices.import].
+ */
+sealed interface Refusal :
+    RestoreFile,
+    StageResult,
+    ImportResult {
+    /** Not a file this app restores, or a damaged one. */
+    data class Invalid(val reason: String) : Refusal
+
+    data class Unreadable(val reason: String, val cause: Cause = Cause.Unreadable) : Refusal
+
+    data object Locked : Refusal
+
+    data object WrongPassphrase : Refusal
+}
+
+/** How a backup's library folders stand to this phone's. */
+enum class FolderMatch {
+    /** The same folders, or a phone with none yet. */
+    Same,
+
+    Different,
+
+    /** The backup doesn't name its folders (older backups). */
+    Unknown,
+}
+
 sealed interface RestoreFile {
-    /** A choices export, already merged. */
-    data class Choices(val result: ImportResult) : RestoreFile
+    /** A choices export marking [marks] items and naming [albums] albums; nothing merged yet. */
+    data class Choices(val marks: Int, val albums: Int) : RestoreFile
 
     /** A full backup this app can restore; nothing changed yet. */
-    data class Backup(val manifest: BackupManifest) : RestoreFile
-
-    /** A zip that is not a backup this app can restore. */
-    data class Invalid(val reason: String) : RestoreFile
-
-    data class Unreadable(val reason: String) : RestoreFile
-
-    /** An encrypted backup this phone has no key for: ask for the passphrase. */
-    data object Locked : RestoreFile
-
-    data object WrongPassphrase : RestoreFile
+    data class Backup(val manifest: BackupManifest, val folders: FolderMatch) : RestoreFile
 }
 
+/** What [Backups.stage] did, or [Refusal]. */
 sealed interface StageResult {
     /** Applied at the next start of the app. */
     data object Staged : StageResult
-
-    data class Invalid(val reason: String) : StageResult
-
-    /** The file could not be read, or the phone has no room to extract it. */
-    data class Failed(val reason: String) : StageResult
-
-    data object Locked : StageResult
-
-    data object WrongPassphrase : StageResult
 }
+
+internal inline fun <R> read(
+    file: Uri,
+    resolver: ContentResolver,
+    refused: (Refusal) -> R,
+    use: (InputStream) -> R,
+): R =
+    try {
+        resolver.openInputStream(file)?.use(use) ?: refused(Refusal.Unreadable("The file could not be opened"))
+    } catch (e: IOException) {
+        refused(Refusal.Unreadable(e.message ?: "The file could not be read", e.ownerCause()))
+    } catch (e: SecurityException) {
+        refused(Refusal.Unreadable(e.message ?: "No access to the file"))
+    }

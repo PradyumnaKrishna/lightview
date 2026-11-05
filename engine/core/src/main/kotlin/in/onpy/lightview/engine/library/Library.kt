@@ -37,18 +37,37 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
     }
 
     /** Days that contain media, newest first, with how many items each holds. */
-    suspend fun days(sourceId: Long? = null): List<DayBucket> =
+    suspend fun days(query: ItemQuery = ItemQuery.Timeline): List<DayBucket> =
         withContext(Dispatchers.IO) {
-            db.browseQueries
-                .days(sourceId)
-                .executeAsList()
-                .map { DayBucket(LocalDate.parse(it.day!!), it.count, it.signature) }
+            when (query) {
+                is ItemQuery.Search -> {
+                    search(query.query, 0, Long.MAX_VALUE)
+                        .groupBy { wallClock(it.local_date_time).toLocalDate() }
+                        .map { (day, rows) ->
+                            // Moves when a tile does (a favourite, a new thumbnail), as the SQL days do.
+                            val signature =
+                                rows.fold(0L) { h, r ->
+                                    h * 31 +
+                                        (r.id + r.favorite + r.thumb_version + r.thumb_tier).hashCode()
+                                }
+                            DayBucket(day, rows.size.toLong(), signature)
+                        }
+                }
+
+                is ItemQuery.Scope -> {
+                    val (mark, folder, album) = scope(query)
+                    db.browseQueries
+                        .days(mark, folder?.first, folder?.second, album)
+                        .executeAsList()
+                        .map { DayBucket(LocalDate.parse(it.day!!), it.count, it.signature) }
+                }
+            }
         }
 
     /** Fetch on each emission: no change can fall between the fetch and the subscription. */
     fun changes(every: Duration = Duration.ofSeconds(1)): Flow<Unit> =
         flow {
-            merge(db.browseQueries.days(null).asFlow(), db.browseQueries.albums().asFlow())
+            merge(db.browseQueries.days("timeline", null, null, null).asFlow(), db.browseQueries.albums().asFlow())
                 .conflate()
                 .collect {
                     emit(Unit)
@@ -56,13 +75,70 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
                 }
         }
 
-    /** Items captured on the days from [from] up to but not including [until], newest first. */
-    suspend fun between(from: LocalDate, until: LocalDate, sourceId: Long? = null): List<TimelineItem> =
+    /** [query]'s items captured on the days from [from] up to but not including [until], newest first. */
+    suspend fun between(from: LocalDate, until: LocalDate, query: ItemQuery = ItemQuery.Timeline): List<TimelineItem> =
+        withContext(Dispatchers.IO) {
+            when (query) {
+                is ItemQuery.Search -> {
+                    search(query.query, 0, Long.MAX_VALUE, window = from to until).map { it.toItem() }
+                }
+
+                is ItemQuery.Scope -> {
+                    val (mark, folder, album) = scope(query)
+                    db.browseQueries
+                        .inRange(mark, folder?.first, folder?.second, album, from.startMillis(), until.startMillis())
+                        .executeAsList()
+                        .map { it.toItem() }
+                }
+            }
+        }
+
+    /** What the items [ids] hold, for the selection sheet. */
+    suspend fun summary(ids: Collection<String>): SelectionSummary =
+        withContext(Dispatchers.IO) {
+            ids.chunked(500).map { db.browseQueries.summaryOf(it).executeAsOne() }.let { parts ->
+                SelectionSummary(
+                    items = parts.sumOf { it.items },
+                    videos = parts.sumOf { it.videos ?: 0L },
+                    bytes = parts.sumOf { it.bytes ?: 0L },
+                    first = parts.mapNotNull { it.first }.minOrNull()?.let { wallClock(it).toLocalDate() },
+                    last = parts.mapNotNull { it.last }.maxOrNull()?.let { wallClock(it).toLocalDate() },
+                )
+            }
+        }
+
+    /** Years with visible items, newest first. */
+    suspend fun years(): List<Int> =
         withContext(Dispatchers.IO) {
             db.browseQueries
-                .inRange(from.startMillis(), until.startMillis(), sourceId)
+                .years()
                 .executeAsList()
-                .map { it.toItem() }
+                .mapNotNull { it?.toInt() }
+        }
+
+    /**
+     * The folders directly inside [path] of library folder [sourceId], each with the items
+     * it holds itself; with no [sourceId], the library folders themselves, by their names.
+     */
+    suspend fun folders(sourceId: Long?, path: String): List<FolderChild> =
+        withContext(Dispatchers.IO) {
+            val all = db.browseQueries.folders().executeAsList()
+            if (sourceId == null) {
+                return@withContext db.librarySourceQueries.all().executeAsList().map { source ->
+                    val own = all.filter { it.source_id == source.id && it.parent_path == "" }.sumOf { it.count }
+                    FolderChild(source.id, "", source.display_name, own)
+                }
+            }
+            val prefix = if (path.isEmpty()) "" else "$path/"
+            val children = linkedMapOf<String, Long>()
+            for (f in all) {
+                if (f.source_id != sourceId || !f.parent_path.startsWith(prefix) || f.parent_path == path) continue
+                val rest = f.parent_path.removePrefix(prefix)
+                children.merge(prefix + rest.substringBefore('/'), if ('/' in rest) 0 else f.count, Long::plus)
+            }
+            children.entries.sortedByDescending { it.key }.map { (child, items) ->
+                FolderChild(sourceId, child, child.substringAfterLast('/'), items)
+            }
         }
 
     /** Folders that contain media, as paths relative to each library folder. */
@@ -117,6 +193,7 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
     /** The scoped query's parameters for [query]: a mark (none is ""), a folder, or an album. */
     private fun scope(query: ItemQuery.Scope): Triple<String, Pair<Long, String>?, String?> =
         when (query) {
+            ItemQuery.Timeline -> Triple("timeline", null, null)
             is ItemQuery.Folder -> Triple("", query.sourceId to query.path, null)
             ItemQuery.Favorites -> Triple("favorite", null, null)
             ItemQuery.Archived -> Triple("archived", null, null)
@@ -141,13 +218,12 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
             }
         }
 
-    /**
-     * [limit] items from [offset] of those matching [query], newest first. Every word must
-     * appear in the item's name, folder, camera, lens, description, place or album names
-     * (case-insensitive, anywhere in a word); every filter given must hold. Hidden items
-     * never match.
-     */
-    private fun search(query: SearchQuery, offset: Long, limit: Long): List<Search_item> {
+    private fun search(
+        query: SearchQuery,
+        offset: Long,
+        limit: Long,
+        window: Pair<LocalDate, LocalDate>? = null,
+    ): List<Search_item> {
         val words = query.words
         val first = words.firstOrNull()?.let { "%${escapeLike(it)}%" } ?: "%"
         // SQL matches the first word, so with one word or none it pages too; later words
@@ -157,8 +233,12 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
             db.browseQueries
                 .search(
                     word = first,
-                    fromMillis = query.from?.startMillis(),
-                    toMillis = query.to?.plusDays(1)?.startMillis(),
+                    fromMillis = listOfNotNull(query.from?.startMillis(), window?.first?.startMillis()).maxOrNull(),
+                    toMillis =
+                        listOfNotNull(
+                            query.to?.plusDays(1)?.startMillis(),
+                            window?.second?.startMillis(),
+                        ).minOrNull(),
                     anyType = query.types.isEmpty(),
                     photos = MediaType.Photo in query.types,
                     videos = MediaType.Video in query.types,
@@ -194,7 +274,15 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
         }
 
     /** Cameras that took visible items, for the search filter. */
-    suspend fun cameras(): List<String> = withContext(Dispatchers.IO) { db.browseQueries.cameras().executeAsList() }
+    suspend fun cameras(): List<CameraCount> =
+        withContext(
+            Dispatchers.IO,
+        ) {
+            db.browseQueries
+                .cameras()
+                .executeAsList()
+                .map { CameraCount(it.camera, it.count) }
+        }
 
     /** Everything known about one item, or null if it is gone. */
     suspend fun details(assetId: String): ItemDetails? =
@@ -332,7 +420,19 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
 /** [signature] moves when anything the day's tiles show changes; a collision is about one in a million. */
 data class DayBucket(val day: LocalDate, val count: Long, val signature: Long)
 
+/** What a selection holds: items, how many are videos, their bytes, and their first and last days. */
+data class SelectionSummary(
+    val items: Long,
+    val videos: Long,
+    val bytes: Long,
+    val first: LocalDate?,
+    val last: LocalDate?,
+)
+
 data class FolderEntry(val sourceId: Long, val path: String, val count: Long)
+
+/** A folder inside another: [items] are its own, not its subfolders'. */
+data class FolderChild(val sourceId: Long, val path: String, val name: String, val items: Long)
 
 /** One tile in the timeline. Metadata fields are null until extraction has run. */
 data class TimelineItem(
@@ -353,12 +453,24 @@ data class TimelineItem(
     val thumbHash: ByteArray?,
     val isFavorite: Boolean,
     val markable: Boolean,
-)
+) {
+    // Orientations 5–8 turn the picture a quarter, so it shows as tall as it is wide.
+    private val turned get() = (orientation ?: 1) in 5..8
+
+    /** Width as shown, after [orientation]; null until extraction has run. */
+    val shownWidth: Long? get() = if (turned) height else width
+
+    /** Height as shown, after [orientation]. */
+    val shownHeight: Long? get() = if (turned) width else height
+}
 
 data class AlbumSummary(val id: String, val name: String, val count: Long, val cover: TimelineItem?)
 
 /** A town and how many visible items were taken there. */
 data class PlaceCount(val city: String, val region: String?, val country: String?, val count: Long)
+
+/** A camera as search names it ("Google Pixel 9a"), with how many visible items it took. */
+data class CameraCount(val name: String, val count: Long)
 
 /** Types overlap (a motion photo is also a photo), and each is decided from the catalog alone, with no download. */
 enum class MediaType { Photo, Video, MotionPhoto, LivePhoto, Raw, Screenshot, Panorama }
@@ -409,10 +521,12 @@ data class ItemDetails(
     val place: String?,
 )
 
-/** What a page of items comes from. The timeline pages by day instead: [Library.days]. */
 sealed interface ItemQuery {
     /** A query answered by one SQL scope rather than a search. */
     sealed interface Scope : ItemQuery
+
+    /** Every visible item, archived and hidden ones left out. */
+    data object Timeline : Scope
 
     data class Folder(val sourceId: Long, val path: String) : Scope
 

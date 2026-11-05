@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
-import 'package:light_view/providers/engine_providers.dart';
 
 void main() {
   late FakeEngine engine;
@@ -18,9 +17,7 @@ void main() {
 
   Future<void> openHealth(WidgetTester tester) async {
     engine = FakeEngine(itemCount: 2000);
-    await tester.pumpWidget(
-      ProviderScope(overrides: [engineProvider.overrideWithValue(engine)], child: const LightViewApp()),
-    );
+    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
     await tap(tester, find.bySemanticsLabel('Library'));
     await tap(tester, find.text('Library health'));

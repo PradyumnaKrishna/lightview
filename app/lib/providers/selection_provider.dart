@@ -29,11 +29,11 @@ class Selection extends Notifier<Set<String>> {
 
 /// Asked once the selection is still for [summaryAfter]: a drag changes it every frame.
 final selectionSummaryProvider = FutureProvider.autoDispose.family<SelectionSummary?, Scope>((ref, scope) async {
-  final engine = ref.watch(engineProvider);
+  final libraryClient = ref.watch(libraryClientProvider);
   final ids = ref.watch(selectionProvider(scope));
   await Future<void>.delayed(summaryAfter);
   if (!ref.mounted) return null;
-  return engine.summary(ids);
+  return libraryClient.summary(ids);
 });
 
 const summaryAfter = Duration(milliseconds: 300);

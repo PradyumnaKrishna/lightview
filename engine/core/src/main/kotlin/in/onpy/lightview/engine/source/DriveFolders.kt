@@ -81,3 +81,29 @@ sealed interface Browse {
 }
 
 data class PickableFolder(val id: String, val name: String)
+
+sealed interface Nesting {
+    data class Inside(val root: String) : Nesting
+
+    data class Holds(val root: String) : Nesting
+
+    data object Apart : Nesting
+
+    data class Unknown(val error: SourceError) : Nesting
+
+    companion object {
+        /** Costs a request per folder level, each way. */
+        fun of(id: String, roots: List<String>, drive: (root: String) -> DriveSource): Nesting {
+            for (root in roots.filter { it != id }) {
+                for ((outer, inner, found) in listOf(Triple(root, id, Inside(root)), Triple(id, root, Holds(root)))) {
+                    when (val presence = drive(outer).probe(inner)) {
+                        Presence.Present -> return found
+                        Presence.Gone -> Unit
+                        is Presence.Unknown -> return Unknown(presence.error)
+                    }
+                }
+            }
+            return Apart
+        }
+    }
+}

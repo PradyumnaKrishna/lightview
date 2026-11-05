@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Contract v2: Drive sign-in and the library's folders. Regenerate: dart run pigeon --input pigeons/sources.dart
+import 'package:pigeon/pigeon.dart';
+
+@ConfigurePigeon(
+  PigeonOptions(
+    dartOut: 'lib/infrastructure/engine/pigeon/sources.g.dart',
+    kotlinOut: 'android/app/src/main/kotlin/in/onpy/lightview/host/sources/Sources.g.kt',
+    kotlinOptions: KotlinOptions(package: '`in`.onpy.lightview.host.sources'),
+    copyrightHeader: 'pigeons/copyright.txt',
+  ),
+)
+enum CauseMessage { offline, signedOut, noPermission, noSpace, unreadable, unknown }
+
+sealed class SignInMessage {}
+
+/// [email] "" when Drive didn't say.
+class SignedInMessage extends SignInMessage {
+  SignedInMessage({required this.email});
+  String email;
+}
+
+class SignInCancelledMessage extends SignInMessage {}
+
+class SignInOtherAccountMessage extends SignInMessage {
+  SignInOtherAccountMessage({required this.expected});
+  String expected;
+}
+
+class SignInFailedMessage extends SignInMessage {
+  SignInFailedMessage({required this.cause});
+  CauseMessage cause;
+}
+
+enum EncryptionMessage { plain, crypt }
+
+class PickableFolderMessage {
+  PickableFolderMessage({required this.id, required this.name});
+  String id;
+  String name;
+}
+
+sealed class BrowseMessage {}
+
+class BrowseAtMessage extends BrowseMessage {
+  BrowseAtMessage({required this.id, required this.folders});
+  String id;
+  List<PickableFolderMessage> folders;
+}
+
+class BrowseNotFoundMessage extends BrowseMessage {}
+
+class BrowseNoConfigMessage extends BrowseMessage {}
+
+class BrowseFailedMessage extends BrowseMessage {
+  BrowseFailedMessage({required this.cause});
+  CauseMessage cause;
+}
+
+sealed class CryptImportMessage {}
+
+class CryptImportedMessage extends CryptImportMessage {
+  CryptImportedMessage({required this.remote});
+  String remote;
+}
+
+/// Not usable: [reason], in the engine's words.
+class CryptUnusableMessage extends CryptImportMessage {
+  CryptUnusableMessage({required this.reason});
+  String reason;
+}
+
+class CryptImportCancelledMessage extends CryptImportMessage {}
+
+sealed class AddFolderMessage {}
+
+class FolderAddedMessage extends AddFolderMessage {
+  FolderAddedMessage({required this.sourceId});
+  int sourceId;
+}
+
+class FolderAlreadyAddedMessage extends AddFolderMessage {
+  FolderAlreadyAddedMessage({required this.sourceId});
+  int sourceId;
+}
+
+/// [inside] library folder [sourceId], or holds it.
+class FolderOverlapsMessage extends AddFolderMessage {
+  FolderOverlapsMessage({required this.sourceId, required this.inside});
+  int sourceId;
+  bool inside;
+}
+
+class FolderUnreadableMessage extends AddFolderMessage {
+  FolderUnreadableMessage({required this.cause});
+  CauseMessage cause;
+}
+
+sealed class ScanMessage {}
+
+/// Walking now (or not yet started): [found] files so far, [waitingForDrive] when Drive failed meanwhile.
+class ScanListingMessage extends ScanMessage {
+  ScanListingMessage({required this.found, required this.waitingForDrive});
+  int found;
+  bool waitingForDrive;
+}
+
+/// [at] in epoch ms.
+class ScanCompleteMessage extends ScanMessage {
+  ScanCompleteMessage({required this.at, required this.added, required this.changed, required this.missing});
+  int at;
+  int added;
+  int changed;
+  int missing;
+}
+
+/// Nothing was marked missing.
+class ScanIncompleteMessage extends ScanMessage {
+  ScanIncompleteMessage({required this.at});
+  int at;
+}
+
+class ScanFailedMessage extends ScanMessage {
+  ScanFailedMessage({required this.cause});
+  CauseMessage cause;
+}
+
+class LibraryFolderMessage {
+  LibraryFolderMessage({
+    required this.id,
+    required this.name,
+    required this.encryption,
+    required this.files,
+    required this.missing,
+    required this.awaitingDetails,
+    required this.scan,
+  });
+
+  int id;
+  String name;
+  EncryptionMessage encryption;
+  int files;
+  int missing;
+  int awaitingDetails;
+  ScanMessage scan;
+}
+
+@HostApi()
+abstract class SourcesApi {
+  /// The signed-in account's email ("" when unknown), or null when signed out.
+  String? account();
+
+  /// Read-only Drive access; shows Google's consent screen when needed.
+  @async
+  SignInMessage signIn();
+
+  @async
+  void signOut();
+
+  @async
+  String? cryptRemote();
+
+  @async
+  CryptImportMessage importCrypt();
+
+  @async
+  BrowseMessage browseTop(EncryptionMessage encryption);
+
+  @async
+  BrowseMessage browse(String id, EncryptionMessage encryption);
+
+  @async
+  BrowseMessage browseLink(String link, EncryptionMessage encryption);
+
+  @async
+  AddFolderMessage addFolder(String id, String name, EncryptionMessage encryption);
+
+  @async
+  List<LibraryFolderMessage> libraryFolders();
+
+  /// False when no such folder was in the library.
+  @async
+  bool removeFolder(int id);
+
+  /// Walks every library folder again now; a failed start says why.
+  @async
+  CauseMessage? indexNow();
+
+  /// [hide] hides the files the walk didn't find.
+  @async
+  int resolveHeldSweep(int folderId, bool hide);
+}

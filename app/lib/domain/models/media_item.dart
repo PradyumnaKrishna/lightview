@@ -13,6 +13,7 @@ class MediaItem {
     required this.height,
     this.duration,
     this.isFavorite = false,
+    this.thumbnailPath,
   });
 
   final String id;
@@ -23,6 +24,8 @@ class MediaItem {
 
   final Duration? duration;
   final bool isFavorite;
+
+  final String? thumbnailPath;
 
   @override
   bool operator ==(Object other) => other is MediaItem && other.id == id;

@@ -28,7 +28,8 @@ class SyncPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final engine = ref.read(engineProvider);
+    final settingsClient = ref.read(settingsClientProvider);
+    final sources = ref.read(sourcesClientProvider);
     final status = ref.watch(statusProvider);
     final settings = ref.watch(settingsProvider);
     return PageScaffold(
@@ -64,7 +65,7 @@ class SyncPage extends ConsumerWidget {
                           onPressed: checking
                               ? null
                               : () async {
-                                  if (await engine.checkNow() is Failed && context.mounted) {
+                                  if (await sources.checkNow() is Failed && context.mounted) {
                                     showToast(context, CommonStrings.notNow, kind: ToastKind.error);
                                   }
                                 },
@@ -84,7 +85,9 @@ class SyncPage extends ConsumerWidget {
                 icon: paused ? Icons.play_arrow : Icons.pause,
                 title: paused ? SettingsStrings.resume : SettingsStrings.pause,
                 subtitle: paused ? SettingsStrings.paused(s.pause) : SettingsStrings.pauseNote,
-                onTap: paused ? () => engine.updateSettings(const SetPause(Running())) : () => _pause(context, ref),
+                onTap: paused
+                    ? () => settingsClient.updateSettings(const SetPause(Running()))
+                    : () => _pause(context, ref),
               ),
               ListRow(
                 icon: Icons.download_outlined,
@@ -97,7 +100,7 @@ class SyncPage extends ConsumerWidget {
               const SectionHeader(SettingsStrings.network),
               RadioGroup<MobileData>(
                 groupValue: s.mobileData,
-                onChanged: (m) => engine.updateSettings(SetMobileData(m!)),
+                onChanged: (m) => settingsClient.updateSettings(SetMobileData(m!)),
                 child: Column(
                   children: [
                     for (final m in MobileData.values)
@@ -117,7 +120,7 @@ class SyncPage extends ConsumerWidget {
   }
 
   Future<void> _pause(BuildContext context, WidgetRef ref) async {
-    final engine = ref.read(engineProvider);
+    final settingsClient = ref.read(settingsClientProvider);
     final now = DateTime.now();
     final pause = await showSheet<Pause>(
       context,
@@ -133,11 +136,11 @@ class SyncPage extends ConsumerWidget {
         ],
       ),
     );
-    if (pause != null) await engine.updateSettings(SetPause(pause));
+    if (pause != null) await settingsClient.updateSettings(SetPause(pause));
   }
 
   Future<void> _limit(BuildContext context, WidgetRef ref, int current) async {
-    final engine = ref.read(engineProvider);
+    final settingsClient = ref.read(settingsClientProvider);
     final bytes = await showSheet<int>(
       context,
       builder: (context) => RadioGroup<int>(
@@ -166,6 +169,6 @@ class SyncPage extends ConsumerWidget {
         ),
       ),
     );
-    if (bytes != null) await engine.updateSettings(SetDailyBudget(bytes));
+    if (bytes != null) await settingsClient.updateSettings(SetDailyBudget(bytes));
   }
 }

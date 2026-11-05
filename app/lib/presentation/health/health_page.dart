@@ -24,7 +24,8 @@ class HealthPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final engine = ref.read(engineProvider);
+    final healthClient = ref.read(healthClientProvider);
+    final sources = ref.read(sourcesClientProvider);
     final container = ProviderScope.containerOf(context);
     final health = ref.watch(healthProvider);
     final needsOwner = ref.watch(statusProvider).value?.needsOwner ?? 0;
@@ -42,7 +43,7 @@ class HealthPage extends ConsumerWidget {
           tooltip: HealthStrings.report,
           // Copied until sharing comes with the engine's share call.
           onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: await engine.healthReport()));
+            await Clipboard.setData(ClipboardData(text: await healthClient.healthReport()));
             if (context.mounted) showToast(context, HealthStrings.copied);
           },
         ),
@@ -87,14 +88,15 @@ class HealthPage extends ConsumerWidget {
                     subtitle: c.detail,
                     trailing: switch (c.action) {
                       final action? => TextButton(
-                        onPressed: () => act(engine.fixCheck(c.kind)),
+                        onPressed: () => act(healthClient.fixCheck(c.kind)),
                         child: Text(HealthStrings.action(action)),
                       ),
                       null => null,
                     },
                     onTap: () => _choose(context, HealthStrings.check(c), {
-                      if (c.action case final action?) HealthStrings.action(action): () => act(engine.fixCheck(c.kind)),
-                      HealthStrings.ignore: () => act(engine.ignoreCheck(c.kind, ignored: true)),
+                      if (c.action case final action?)
+                        HealthStrings.action(action): () => act(healthClient.fixCheck(c.kind)),
+                      HealthStrings.ignore: () => act(healthClient.ignoreCheck(c.kind, ignored: true)),
                     }),
                   ),
                 for (final s in report.heldSweeps)
@@ -104,8 +106,8 @@ class HealthPage extends ConsumerWidget {
                     subtitle: HealthStrings.sweepDetail,
                     trailing: TextButton(
                       onPressed: () => _choose(context, HealthStrings.sweep(s.name, s.missing), {
-                        HealthStrings.hide: () => act(engine.resolveHeldSweep(s.folderId, hide: true)),
-                        HealthStrings.keep: () => act(engine.resolveHeldSweep(s.folderId, hide: false)),
+                        HealthStrings.hide: () => act(sources.resolveHeldSweep(s.folderId, hide: true)),
+                        HealthStrings.keep: () => act(sources.resolveHeldSweep(s.folderId, hide: false)),
                       }),
                       child: const Text(HealthStrings.review),
                     ),
@@ -116,7 +118,7 @@ class HealthPage extends ConsumerWidget {
                     title: u.path,
                     subtitle: HealthStrings.cause(u.cause),
                     trailing: TextButton(
-                      onPressed: () => act(engine.indexFolder(u.folderId)),
+                      onPressed: () => act(sources.indexFolder(u.folderId)),
                       child: const Text(HealthStrings.retry),
                     ),
                   ),

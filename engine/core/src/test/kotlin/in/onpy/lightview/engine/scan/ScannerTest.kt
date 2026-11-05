@@ -7,6 +7,7 @@ import `in`.onpy.lightview.engine.source.DrivePacer
 import `in`.onpy.lightview.engine.source.DriveSource
 import `in`.onpy.lightview.engine.source.FakeDrive
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.Token
 import `in`.onpy.lightview.engine.source.TokenProvider
 import kotlinx.coroutines.test.runTest
 import java.nio.file.Files
@@ -269,7 +270,7 @@ class ScannerTest {
             FakeDrive(folder).use { drive ->
                 val tokens =
                     object : TokenProvider {
-                        override fun token() = drive.token
+                        override fun token() = Token.Granted(drive.token)
 
                         override fun invalidate(token: String) = Unit
                     }

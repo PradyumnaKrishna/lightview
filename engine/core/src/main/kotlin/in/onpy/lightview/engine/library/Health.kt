@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.util.Locale
 
 /**
  * What the phone says about background work, read by the Android adapter at each report.
@@ -202,7 +203,8 @@ class Health(
                         CheckKind.Storage,
                         facts.freeBytes < MIN_FREE_BYTES || paused != null,
                         if (paused == null && facts.freeBytes >= LocalStorage.FLOOR_BYTES) {
-                            "${facts.freeBytes / 1_000_000_000} GB free"
+                            // Tenths: under the 1 GB the check asks for, whole gigabytes would say 0.
+                            "${"%.1f".format(Locale.ROOT, facts.freeBytes / 1e9)} GB free"
                         } else {
                             // Below the floor, the next pass would pause too.
                             "${facts.freeBytes / 1_000_000} MB free. Background work is paused until " +

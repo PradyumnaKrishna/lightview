@@ -3,7 +3,9 @@ package `in`.onpy.lightview.engine.backup
 
 import java.time.Instant
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class BackupManifestTest {
     @Test
@@ -22,6 +24,29 @@ class BackupManifestTest {
             )
         val previousApp = manifest.encode().replace("\"lightview-backup\"", "\"lumavault-backup\"")
 
-        assertIs<BackupManifest.Decoded.Valid>(BackupManifest.decode(previousApp))
+        assertTrue(assertIs<BackupManifest.Decoded.Valid>(BackupManifest.decode(previousApp)).manifest.fromPreviousApp)
+    }
+
+    @Test
+    fun `a backup names its library folders, so a restore can tell another library apart`() {
+        val folders = listOf(BackupFolder("drive-crypt", "1AbC", "Library"))
+        val manifest =
+            BackupManifest(
+                Instant.EPOCH,
+                "1",
+                BackupDatabase.entries.associateWith { 1L },
+                false,
+                1,
+                0,
+                0,
+                0,
+                0,
+                folders,
+            )
+
+        assertEquals(
+            folders,
+            assertIs<BackupManifest.Decoded.Valid>(BackupManifest.decode(manifest.encode())).manifest.folders,
+        )
     }
 }

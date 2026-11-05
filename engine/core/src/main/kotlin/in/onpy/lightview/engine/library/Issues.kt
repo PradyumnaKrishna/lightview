@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.library
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.preview.PreviewFiles
+import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.work.WorkAttempts
@@ -119,6 +120,10 @@ class Issues(
         return retried
     }
 
+    suspend fun list(group: ProblemGroup): List<Issue> = list().filter { it.group == group && !it.hidden }
+
+    suspend fun retry(group: ProblemGroup): Int = retry(list().filter { it.group == group }.map { it.assetId })
+
     suspend fun retryAll() {
         retry(withContext(Dispatchers.IO) { db.workQueries.problemAssets().executeAsList() })
     }
@@ -133,6 +138,11 @@ class Issues(
                 db.workQueries.ignoreUndecodable(assetIds)
             }
         }
+    }
+
+    suspend fun ignore(group: ProblemGroup, ignored: Boolean) {
+        val chosen = list().filter { it.group == group }.map { it.assetId }
+        if (ignored) ignore(chosen) else unignore(chosen)
     }
 
     suspend fun unignore(assetIds: List<String>) {
@@ -161,7 +171,27 @@ data class Issue(
     val ignored: Boolean,
     /** The app shows hidden files only behind the device credential. */
     val hidden: Boolean,
-)
+) {
+    val ownerCause: Cause
+        get() =
+            when (cause) {
+                IssueCause.NotFound, IssueCause.Changed, IssueCause.ReadFailed, null -> Cause.Unreadable
+                IssueCause.Interrupted, IssueCause.Other -> Cause.Unknown
+            }
+
+    val group: ProblemGroup
+        get() =
+            if (ignored) {
+                ProblemGroup.Ignored
+            } else {
+                when (kind) {
+                    IssueKind.Waiting -> ProblemGroup.Waiting
+                    IssueKind.SetAside -> ProblemGroup.SetAside
+                    IssueKind.Unreadable -> ProblemGroup.Unreadable
+                    IssueKind.Undecodable -> ProblemGroup.NoPreview
+                }
+            }
+}
 
 data class UnlistedFolder(
     val folderId: Long,

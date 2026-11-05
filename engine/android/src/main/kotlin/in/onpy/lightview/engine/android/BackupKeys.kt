@@ -33,12 +33,8 @@ internal class BackupKeys(private val store: SecretStore) {
         /** [adopt] keeps the key only when this phone keeps none: a kept key is never swapped silently. */
         class Open(val stream: InputStream, val adopt: () -> Unit = {}) : Plain
 
-        /** Encrypted with a key this phone doesn't keep: the user's passphrase is needed. */
-        data object Locked : Plain
-
-        data object WrongPassphrase : Plain
-
-        data object Damaged : Plain
+        /** Not opened: locked (the user's passphrase is needed), the wrong passphrase, or damaged. */
+        class Shut(val refusal: Refusal) : Plain
     }
 
     fun open(input: InputStream, passphrase: String?): Plain {
@@ -59,9 +55,9 @@ internal class BackupKeys(private val store: SecretStore) {
             }
         return when (opened) {
             is BackupCipher.Opened.Open -> Plain.Open(opened.stream) { if (kept == null) derived?.let(::keep) }
-            BackupCipher.Opened.Locked -> Plain.Locked
-            BackupCipher.Opened.WrongPassphrase -> Plain.WrongPassphrase
-            BackupCipher.Opened.Damaged -> Plain.Damaged
+            BackupCipher.Opened.Locked -> Plain.Shut(Refusal.Locked)
+            BackupCipher.Opened.WrongPassphrase -> Plain.Shut(Refusal.WrongPassphrase)
+            BackupCipher.Opened.Damaged -> Plain.Shut(Refusal.Invalid("The file is damaged"))
         }
     }
 

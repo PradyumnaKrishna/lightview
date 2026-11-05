@@ -76,7 +76,7 @@ class _Body extends ConsumerWidget {
                     if (status.state != SyncState.signedOut)
                       TextButton(
                         onPressed: () => ref
-                            .read(engineProvider)
+                            .read(settingsClientProvider)
                             .updateSettings(SetPause(paused ? const Running() : const PausedIndefinitely())),
                         child: Text(paused ? ActivityStrings.resume : ActivityStrings.pause),
                       ),

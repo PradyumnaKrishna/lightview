@@ -14,6 +14,7 @@ class LibraryStatus {
     this.usedTodayBytes = 0,
     this.waitingFor,
     this.needsOwner = 0,
+    this.libraryGeneration = 0,
   });
 
   final SyncState state;
@@ -29,6 +30,9 @@ class LibraryStatus {
   final WaitReason? waitingFor;
 
   final int needsOwner;
+
+  /// Moves whenever what the library shows may have changed: grids refetch on it.
+  final int libraryGeneration;
 }
 
 enum WaitReason { charging, wifi, dailyLimit }

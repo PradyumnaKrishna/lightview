@@ -26,7 +26,7 @@ class CloudFoldersPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final engine = ref.read(engineProvider);
+    final sources = ref.read(sourcesClientProvider);
     final container = ProviderScope.containerOf(context);
     final folders = ref.watch(libraryFoldersProvider);
     final account = ref.watch(accountProvider);
@@ -38,7 +38,7 @@ class CloudFoldersPage extends ConsumerWidget {
           icon: const Icon(Icons.sync),
           tooltip: FoldersStrings.indexNow,
           onPressed: () async {
-            if (await engine.checkNow() is Failed && context.mounted) {
+            if (await sources.checkNow() is Failed && context.mounted) {
               showToast(context, CommonStrings.notNow, kind: ToastKind.error);
             }
           },
@@ -73,7 +73,7 @@ class CloudFoldersPage extends ConsumerWidget {
                             action: FoldersStrings.remove,
                           );
                           if (!sure) return;
-                          await engine.removeFolder(f.id);
+                          await sources.removeFolder(f.id);
                           container
                             ..invalidate(libraryFoldersProvider)
                             ..invalidate(daysProvider);
@@ -103,7 +103,7 @@ class CloudFoldersPage extends ConsumerWidget {
                       action: FoldersStrings.signOut,
                     );
                     if (!sure) return;
-                    await engine.signOut();
+                    await sources.signOut();
                     container.invalidate(accountProvider);
                   },
                   child: const Text(FoldersStrings.signOut),
@@ -116,7 +116,7 @@ class CloudFoldersPage extends ConsumerWidget {
               subtitle: crypt ?? FoldersStrings.none,
               trailing: TextButton(
                 onPressed: () async {
-                  final result = await engine.importCrypt();
+                  final result = await sources.importCrypt();
                   container.invalidate(cryptRemoteProvider);
                   if (result case CryptUnusable(:final reason) when context.mounted) {
                     showToast(context, reason, kind: ToastKind.error);

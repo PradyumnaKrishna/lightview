@@ -20,7 +20,8 @@ class BackgroundPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final engine = ref.read(engineProvider);
+    final device = ref.read(deviceClientProvider);
+    final settingsClient = ref.read(settingsClientProvider);
     final settings = ref.watch(settingsProvider);
     final runs = ref.watch(runsProvider);
     return PageScaffold(
@@ -31,7 +32,7 @@ class BackgroundPage extends ConsumerWidget {
           tooltip: SettingsStrings.shareDiagnostics,
           // Copied until sharing comes with the engine's share call.
           onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: await engine.diagnostics()));
+            await Clipboard.setData(ClipboardData(text: await device.diagnostics()));
             if (context.mounted) showToast(context, SettingsStrings.copied);
           },
         ),
@@ -48,13 +49,13 @@ class BackgroundPage extends ConsumerWidget {
               const SectionHeader(SettingsStrings.withAppClosed),
               SwitchListTile(
                 value: s.previewsWhileChargingOnly,
-                onChanged: (on) => engine.updateSettings(SetPreviewsWhileChargingOnly(on)),
+                onChanged: (on) => settingsClient.updateSettings(SetPreviewsWhileChargingOnly(on)),
                 title: const Text(SettingsStrings.chargingOnly),
                 subtitle: const Text(SettingsStrings.chargingOnlyDetail),
               ),
               SwitchListTile(
                 value: s.workInForeground,
-                onChanged: (on) => engine.updateSettings(SetWorkInForeground(on)),
+                onChanged: (on) => settingsClient.updateSettings(SetWorkInForeground(on)),
                 title: const Text(SettingsStrings.keepWorking),
                 subtitle: const Text(SettingsStrings.keepWorkingDetail),
               ),

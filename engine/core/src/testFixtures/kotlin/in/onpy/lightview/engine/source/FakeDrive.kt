@@ -17,9 +17,14 @@ import java.time.Instant
  *
  * @property pageSize entries per page, small to exercise paging.
  */
-class FakeDrive(private val folder: File, val token: String = "token", private val pageSize: Int = 3) : AutoCloseable {
+class FakeDrive(
+    private val folder: File,
+    val token: String = "token",
+    private val pageSize: Int = 3,
+    address: InetSocketAddress = InetSocketAddress("127.0.0.1", 0),
+) : AutoCloseable {
     private val ids = mutableMapOf<String, File>("root" to folder)
-    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    private val server = HttpServer.create(address, 0)
 
     val failures = ArrayDeque<Pair<Int, String>>()
 
@@ -39,10 +44,21 @@ class FakeDrive(private val folder: File, val token: String = "token", private v
             .sortedBy { it.path }
             .forEachIndexed { i, file -> ids["id$i"] = file }
         server.createContext("/drive/v3/files") { exchange -> exchange.use { serve(it) } }
+        server.createContext("/drive/v3/about") { exchange ->
+            exchange.use {
+                reply(
+                    it,
+                    200,
+                    JSONObject().put("user", JSONObject().put("emailAddress", EMAIL)).toString(),
+                )
+            }
+        }
         server.start()
     }
 
     private fun idOf(file: File) = ids.entries.first { it.value == file }.key
+
+    fun id(path: String): String = idOf(folder.resolve(path))
 
     /** Keeps the ID, as Drive does. */
     fun move(from: String, to: String) {
@@ -133,4 +149,8 @@ class FakeDrive(private val folder: File, val token: String = "token", private v
     }
 
     override fun close() = server.stop(0)
+
+    companion object {
+        const val EMAIL = "user@example.com"
+    }
 }

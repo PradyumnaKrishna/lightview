@@ -2,6 +2,8 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter_riverpod/misc.dart' show Override;
+
 import '../../domain/models/activity.dart';
 import '../../domain/models/album.dart';
 import '../../domain/models/background_run.dart';
@@ -12,6 +14,7 @@ import '../../domain/models/health.dart';
 import '../../domain/models/library_day.dart';
 import '../../domain/models/library_status.dart';
 import '../../domain/models/media_item.dart';
+import '../../domain/models/opened.dart';
 import '../../domain/models/outcome.dart';
 import '../../domain/models/repair.dart';
 import '../../domain/models/scope.dart';
@@ -19,16 +22,33 @@ import '../../domain/models/search_query.dart';
 import '../../domain/models/selection_summary.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/storage_use.dart';
-import 'engine_client.dart';
+import '../../providers/engine_providers.dart';
+import 'clients.dart';
 
-/// A generated library at the user's scale: [itemCount] items over ten years up to
-/// [newest], on about half of the days, in bursts as real libraries have. The same [seed]
-/// always gives the same library, so tests and screenshots are stable.
-///
-/// Some items are favorites, archived or hidden; some are in a few albums; every item is
-/// in a "year/month" folder. Days and capture times are wall-clock values held in UTC
-/// fields, so no time zone or daylight-saving change can move an item to another day.
-class FakeEngine implements EngineClient {
+/// Days and capture times are wall-clock values held in UTC fields, so no time zone or
+/// daylight-saving change can move an item to another day.
+class FakeEngine
+    implements
+        LibraryClient,
+        ViewerClient,
+        ChoicesClient,
+        SettingsClient,
+        SourcesClient,
+        HealthClient,
+        DeviceClient,
+        BackupClient {
+  /// Puts this fake in place of every client, as tests and ENGINE=fake do.
+  List<Override> get overrides => [
+    libraryClientProvider.overrideWithValue(this),
+    viewerClientProvider.overrideWithValue(this),
+    choicesClientProvider.overrideWithValue(this),
+    settingsClientProvider.overrideWithValue(this),
+    sourcesClientProvider.overrideWithValue(this),
+    healthClientProvider.overrideWithValue(this),
+    deviceClientProvider.overrideWithValue(this),
+    backupClientProvider.overrideWithValue(this),
+  ];
+
   FakeEngine({
     this.itemCount = 15600,
     DateTime? newest,
@@ -273,7 +293,7 @@ class FakeEngine implements EngineClient {
   final List<LibraryFolder> _folders = [];
 
   /// What signing in and importing a config give, for tests.
-  Outcome<String> signInGives = const Done('user@example.com');
+  SignIn signInGives = const SignedIn('user@example.com');
   CryptImport importGives = const CryptImported('gcrypt:Library');
 
   static final Map<String, List<PickableFolder>> _drive = {
@@ -288,9 +308,9 @@ class FakeEngine implements EngineClient {
   Future<String?> account() async => _account;
 
   @override
-  Future<Outcome<String>> signIn() async {
-    if (signInGives case Done(:final value)) {
-      _account = value;
+  Future<SignIn> signIn() async {
+    if (signInGives case SignedIn(:final email)) {
+      _account = email;
       setStatus(LibraryStatus(state: SyncState.upToDate, lastCheck: _status.lastCheck));
     }
     return signInGives;
@@ -509,8 +529,17 @@ class FakeEngine implements EngineClient {
   @override
   Future<String> backupFolder() async => 'Downloads/Light View';
 
+  /// The passphrase kept, for tests; null until set.
+  String? passphrase;
+
   @override
-  Future<Outcome<String>> chooseBackupFolder() async => const Cancelled();
+  Future<bool> hasPassphrase() async => passphrase != null;
+
+  @override
+  Future<String> newPassphrase() async => '123456789012345678901234567890';
+
+  @override
+  Future<void> setPassphrase(String passphrase) async => this.passphrase = passphrase;
 
   @override
   Future<Map<BackupKind, int>> backupSizes() async => {
@@ -535,14 +564,14 @@ class FakeEngine implements EngineClient {
   Future<Outcome<PickedFile>> pickRestoreFile() async => picked;
 
   @override
-  Future<RestoreFile> inspect(PickedFile file) async => restoreFile;
+  Future<RestoreFile> inspect(PickedFile file, {String? passphrase}) async => restoreFile;
 
   @override
-  Future<Outcome<ChoicesReport>> importChoices(PickedFile file) async =>
+  Future<Outcome<ChoicesReport>> importChoices(PickedFile file, {String? passphrase}) async =>
       const Done((marks: 120, albums: 4, inLibrary: 118, waiting: 2, skipped: 0));
 
   @override
-  Future<Outcome<void>> stageRestore(PickedFile file) async {
+  Future<Outcome<void>> stageRestore(PickedFile file, {String? passphrase}) async {
     staged = true;
     return const Done(null);
   }
@@ -598,9 +627,9 @@ class FakeEngine implements EngineClient {
     for (final f in _items.where(_filter(scope))) {
       final day = _dayOf(f.item);
       if (days.isNotEmpty && days.last.day == day) {
-        days[days.length - 1] = (day: day, count: days.last.count + 1);
+        days[days.length - 1] = (day: day, count: days.last.count + 1, signature: 0);
       } else {
-        days.add((day: day, count: 1));
+        days.add((day: day, count: 1, signature: 0));
       }
     }
     return List.unmodifiable(days);
@@ -632,6 +661,10 @@ class FakeEngine implements EngineClient {
     return [for (final e in counts.entries) (name: e.key, count: e.value)]..sort((a, b) => b.count.compareTo(a.count));
   }
 
+  /// The generated library has no previews: pages stay on their placeholder.
+  @override
+  Future<Opened> open(String itemId) => Completer<Opened>().future;
+
   @override
   Future<List<AlbumSummary>> albums() async => [
     for (final album in _albums)
@@ -647,29 +680,35 @@ class FakeEngine implements EngineClient {
   ];
 
   @override
-  Future<String> createAlbum(String name) async {
+  Future<String?> createAlbum(String name) async {
     final id = 'new-${_created++}';
     _albums.insert(0, (id: id, name: name, cover: null));
     return id;
   }
 
   @override
-  Future<void> renameAlbum(String id, String name) async => _update(id, (a) => (id: a.id, name: name, cover: a.cover));
+  Future<AlbumChange> renameAlbum(String id, String name) async =>
+      _update(id, (a) => (id: a.id, name: name, cover: a.cover));
 
   @override
-  Future<void> deleteAlbum(String id) async => _albums.removeWhere((a) => a.id == id);
+  Future<AlbumChange> deleteAlbum(String id) async {
+    final before = _albums.length;
+    _albums.removeWhere((a) => a.id == id);
+    return _albums.length < before ? AlbumChange.done : AlbumChange.gone;
+  }
 
   @override
-  Future<void> setAlbumCover(String id, String? itemId) async =>
+  Future<AlbumChange> setAlbumCover(String id, String? itemId) async =>
       _update(id, (a) => (id: a.id, name: a.name, cover: itemId));
 
-  /// Changes album [id] and moves it first, as the most recently changed.
-  void _update(
+  AlbumChange _update(
     String id,
     ({String id, String name, String? cover}) Function(({String id, String name, String? cover})) change,
   ) {
     final i = _albums.indexWhere((a) => a.id == id);
-    if (i >= 0) _albums.insert(0, change(_albums.removeAt(i)));
+    if (i < 0) return AlbumChange.gone;
+    _albums.insert(0, change(_albums.removeAt(i)));
+    return AlbumChange.done;
   }
 
   @override

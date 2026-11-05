@@ -25,6 +25,7 @@ data class EngineStatus(
 
 data class FolderStatus(
     val id: Long,
+    val kind: String,
     val displayName: String,
     val presentFiles: Long,
     val missingFiles: Long,
@@ -41,6 +42,8 @@ data class FolderStatus(
     val lastScan: ScanSummary?,
 ) {
     val needsRepick: Boolean get() = lastScan?.cause == SourceError.PermissionRevoked
+
+    val encryption: Encryption get() = if (kind == Folders.KIND_CRYPT) Encryption.RcloneCrypt else Encryption.None
 }
 
 data class ScanSummary(

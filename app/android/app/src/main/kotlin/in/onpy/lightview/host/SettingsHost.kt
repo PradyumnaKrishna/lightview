@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.host
+
+import `in`.onpy.lightview.engine.android.EngineSettings
+import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.android.MobileData
+import `in`.onpy.lightview.engine.android.PreviewScope
+import `in`.onpy.lightview.host.settings.MobileDataMessage
+import `in`.onpy.lightview.host.settings.PauseKind
+import `in`.onpy.lightview.host.settings.PigeonEventSink
+import `in`.onpy.lightview.host.settings.PreviewScopeMessage
+import `in`.onpy.lightview.host.settings.SetDailyBudgetMessage
+import `in`.onpy.lightview.host.settings.SetMobileDataMessage
+import `in`.onpy.lightview.host.settings.SetOriginalCacheMessage
+import `in`.onpy.lightview.host.settings.SetPauseMessage
+import `in`.onpy.lightview.host.settings.SetPreviewScopeMessage
+import `in`.onpy.lightview.host.settings.SetPreviewsWhileChargingOnlyMessage
+import `in`.onpy.lightview.host.settings.SetWorkInForegroundMessage
+import `in`.onpy.lightview.host.settings.SettingChangeMessage
+import `in`.onpy.lightview.host.settings.SettingsApi
+import `in`.onpy.lightview.host.settings.SettingsMessage
+import `in`.onpy.lightview.host.settings.SettingsStreamHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.time.Instant
+
+/** Settings over contract v2: maps messages only; the engine owns every rule. */
+internal class SettingsHost(private val scope: CoroutineScope, private val engine: () -> LightViewEngine) :
+    SettingsStreamHandler(),
+    SettingsApi {
+    override suspend fun update(change: SettingChangeMessage) {
+        withContext(Dispatchers.IO) {
+            engine().updateSettings { s ->
+                when (change) {
+                    is SetDailyBudgetMessage -> {
+                        s.copy(dailyBudgetBytes = change.bytes)
+                    }
+
+                    is SetMobileDataMessage -> {
+                        s.copy(mobileData = change.value.toEngine())
+                    }
+
+                    is SetPreviewsWhileChargingOnlyMessage -> {
+                        s.copy(mastersWhileChargingOnly = change.on)
+                    }
+
+                    is SetPreviewScopeMessage -> {
+                        s.copy(previewScope = change.scope.toEngine())
+                    }
+
+                    is SetPauseMessage -> {
+                        s.copy(
+                            downloadsPaused = change.pause != PauseKind.RUNNING,
+                            pausedUntil =
+                                change.until?.takeIf { change.pause == PauseKind.UNTIL }?.let(
+                                    Instant::ofEpochMilli,
+                                ),
+                        )
+                    }
+
+                    is SetWorkInForegroundMessage -> {
+                        s.copy(workInForeground = change.on)
+                    }
+
+                    is SetOriginalCacheMessage -> {
+                        s.copy(originalCacheBytes = change.bytes)
+                    }
+                }
+            }
+        }
+    }
+
+    private val streaming = Streaming(scope)
+
+    override fun onListen(p0: Any?, sink: PigeonEventSink<SettingsMessage>) =
+        streaming.start({
+            engine().settingsChanges().map { it.toMessage() }
+        }, sink::success) { sink.error("engine", it.message, null) }
+
+    override fun onCancel(p0: Any?) = streaming.stop()
+}
+
+internal fun EngineSettings.toMessage() =
+    SettingsMessage(
+        dailyBudgetBytes = dailyBudgetBytes,
+        mobileData =
+            when (mobileData) {
+                MobileData.Never -> MobileDataMessage.NEVER
+                MobileData.OpenedOnly -> MobileDataMessage.OPENED_ONLY
+                MobileData.Everything -> MobileDataMessage.EVERYTHING
+            },
+        previewsWhileChargingOnly = mastersWhileChargingOnly,
+        previewScope =
+            when (previewScope) {
+                PreviewScope.All -> PreviewScopeMessage.ALL
+                PreviewScope.LastYear -> PreviewScopeMessage.LAST_YEAR
+                PreviewScope.Opened -> PreviewScopeMessage.OPENED_ONLY
+            },
+        pause =
+            when {
+                !downloadsPaused -> PauseKind.RUNNING
+                pausedUntil != null -> PauseKind.UNTIL
+                else -> PauseKind.INDEFINITELY
+            },
+        pausedUntil = pausedUntil?.toEpochMilli(),
+        workInForeground = workInForeground,
+        originalCacheBytes = originalCacheBytes,
+    )
+
+private fun MobileDataMessage.toEngine() =
+    when (this) {
+        MobileDataMessage.NEVER -> MobileData.Never
+        MobileDataMessage.OPENED_ONLY -> MobileData.OpenedOnly
+        MobileDataMessage.EVERYTHING -> MobileData.Everything
+    }
+
+private fun PreviewScopeMessage.toEngine() =
+    when (this) {
+        PreviewScopeMessage.ALL -> PreviewScope.All
+        PreviewScopeMessage.LAST_YEAR -> PreviewScope.LastYear
+        PreviewScopeMessage.OPENED_ONLY -> PreviewScope.Opened
+    }

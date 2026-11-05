@@ -53,4 +53,27 @@ class LibraryTest {
             withTimeout(5_000) { changes.receive() }
             changes.cancel()
         }
+
+    @Test
+    fun `a photo turned a quarter by its orientation shows as tall as it is wide`() {
+        val tile =
+            TimelineItem(
+                id = "a",
+                isVideo = false,
+                localDateTime = july14.atStartOfDay(),
+                name = "a.jpg",
+                durationMs = null,
+                width = 4000,
+                height = 3000,
+                orientation = 6,
+                isMotionPhoto = false,
+                isLivePhoto = false,
+                thumbnailPath = null,
+                thumbHash = null,
+                isFavorite = false,
+                markable = true,
+            )
+
+        assertEquals(3000L to 4000L, tile.shownWidth to tile.shownHeight)
+    }
 }

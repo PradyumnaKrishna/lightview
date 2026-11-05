@@ -8,6 +8,7 @@ import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/state_view.dart';
+import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../common_strings.dart';
@@ -23,8 +24,11 @@ class AlbumsPage extends ConsumerWidget {
       onPressed: () async {
         final name = await askAlbumName(context, title: LibraryStrings.newAlbum, action: LibraryStrings.create);
         if (name == null) return;
-        await ref.read(engineProvider).createAlbum(name);
+        final id = await ref.read(choicesClientProvider).createAlbum(name);
         ref.invalidate(albumsProvider);
+        if (id == null && context.mounted) {
+          showToast(context, LibraryStrings.albumNotChanged(AlbumChange.invalidName), kind: ToastKind.error);
+        }
       },
       icon: const Icon(Icons.add),
       label: const Text(LibraryStrings.newAlbum),

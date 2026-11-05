@@ -23,7 +23,7 @@ class DriveSourceTest {
         object : TokenProvider {
             var current = drive.token
 
-            override fun token() = current
+            override fun token() = Token.Granted(current)
 
             override fun invalidate(token: String) {
                 current = drive.token
@@ -158,7 +158,7 @@ class DriveSourceTest {
         FakeDrive(myDrive).use { drive ->
             val tokens =
                 object : TokenProvider {
-                    override fun token() = drive.token
+                    override fun token() = Token.Granted(drive.token)
 
                     override fun invalidate(token: String) = Unit
                 }

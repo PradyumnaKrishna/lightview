@@ -67,15 +67,25 @@ SELECT date(b.local_date_time / 1000.0, 'unixepoch') AS day, count(*) AS count,
          ) % 1000003) AS signature
 FROM browse_item b
 JOIN asset a ON a.id = b.id
-WHERE (:sourceId IS NULL OR b.source_id = :sourceId) AND b.archived = 0 AND b.hidden = 0
+WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'timeline' THEN b.hidden = 0 AND b.archived = 0 ELSE b.hidden = 0 END
+  AND (:mark IS NOT 'favorite' OR b.favorite = 1)
+  AND (:mark IS NOT 'archived' OR b.archived = 1)
+  AND (:sourceId IS NULL OR b.source_id = :sourceId)
+  AND (:path IS NULL OR b.parent_path = :path)
+  AND (:albumId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
 GROUP BY day
 ORDER BY day DESC;
 
 inRange:
-SELECT * FROM browse_item
-WHERE local_date_time >= :fromMillis AND local_date_time < :toMillis
-  AND (:sourceId IS NULL OR source_id = :sourceId) AND archived = 0 AND hidden = 0
-ORDER BY local_date_time DESC, id;
+SELECT b.* FROM browse_item b
+WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'timeline' THEN b.hidden = 0 AND b.archived = 0 ELSE b.hidden = 0 END
+  AND (:mark IS NOT 'favorite' OR b.favorite = 1)
+  AND (:mark IS NOT 'archived' OR b.archived = 1)
+  AND (:sourceId IS NULL OR b.source_id = :sourceId)
+  AND (:path IS NULL OR b.parent_path = :path)
+  AND (:albumId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
+  AND b.local_date_time >= :fromMillis AND b.local_date_time < :toMillis
+ORDER BY b.local_date_time DESC, b.id;
 
 folders:
 SELECT source_id, parent_path, count(*) AS count, max(local_date_time) AS latest
@@ -98,7 +108,7 @@ WHERE t.id = ?;
 -- the scope asks for them.
 scoped:
 SELECT * FROM browse_item
-WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 ELSE hidden = 0 END
+WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'timeline' THEN hidden = 0 AND archived = 0 ELSE hidden = 0 END
   AND (:mark IS NOT 'favorite' OR favorite = 1)
   AND (:mark IS NOT 'archived' OR archived = 1)
   AND (:sourceId IS NULL OR source_id = :sourceId)
@@ -109,7 +119,7 @@ LIMIT :limit OFFSET :offset;
 
 scopedCount:
 SELECT count(*) FROM browse_item
-WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 ELSE hidden = 0 END
+WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'timeline' THEN hidden = 0 AND archived = 0 ELSE hidden = 0 END
   AND (:mark IS NOT 'favorite' OR favorite = 1)
   AND (:mark IS NOT 'archived' OR archived = 1)
   AND (:sourceId IS NULL OR source_id = :sourceId)
@@ -149,7 +159,7 @@ WHERE hidden = 0
     OR (:panoramas AND kind = 'image' AND width > 0 AND height > 0
         AND max(width, height) >= 2.5 * min(width, height)))
   AND (:camera IS NULL OR trim(coalesce(make, '') || ' ' || coalesce(model, '')) = :camera)
-  AND (:city IS NULL OR (city = :city AND region IS :region AND country IS :country))
+  AND (:city IS NULL OR (city = :city AND (:region IS NULL OR region = :region) AND (:country IS NULL OR country = :country)))
 ORDER BY local_date_time DESC, id
 LIMIT :limit OFFSET :offset;
 
@@ -162,7 +172,19 @@ ORDER BY count DESC, city
 LIMIT 200;
 
 cameras:
-SELECT DISTINCT trim(coalesce(make, '') || ' ' || coalesce(model, '')) AS camera
+SELECT trim(coalesce(make, '') || ' ' || coalesce(model, '')) AS camera, count(*) AS count
 FROM timeline_asset
 WHERE hidden = 0 AND (make IS NOT NULL OR model IS NOT NULL)
-ORDER BY camera;
+GROUP BY camera
+ORDER BY count DESC, camera;
+
+summaryOf:
+SELECT count(*) AS items, CAST(coalesce(sum(t.kind = 'video'), 0) AS INTEGER) AS videos,
+       CAST(coalesce(sum(t.size), 0) AS INTEGER) AS bytes,
+       min(t.local_date_time) AS first, max(t.local_date_time) AS last
+FROM timeline_asset t
+WHERE t.id IN ?;
+
+years:
+SELECT DISTINCT CAST(strftime('%Y', local_date_time / 1000, 'unixepoch') AS INTEGER) AS year
+FROM timeline_asset WHERE hidden = 0 ORDER BY year DESC;

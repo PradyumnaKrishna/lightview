@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Contract v2: the user's settings. Regenerate: dart run pigeon --input pigeons/settings.dart
+import 'package:pigeon/pigeon.dart';
+
+@ConfigurePigeon(
+  PigeonOptions(
+    dartOut: 'lib/infrastructure/engine/pigeon/settings.g.dart',
+    kotlinOut: 'android/app/src/main/kotlin/in/onpy/lightview/host/settings/Settings.g.kt',
+    // `in` is a Kotlin keyword; Pigeon writes the package verbatim.
+    kotlinOptions: KotlinOptions(package: '`in`.onpy.lightview.host.settings'),
+    copyrightHeader: 'pigeons/copyright.txt',
+  ),
+)
+enum MobileDataMessage { never, openedOnly, everything }
+
+enum PreviewScopeMessage { all, lastYear, openedOnly }
+
+enum PauseKind { running, until, indefinitely }
+
+/// The user's settings as the engine holds them.
+class SettingsMessage {
+  SettingsMessage({
+    required this.dailyBudgetBytes,
+    required this.mobileData,
+    required this.previewsWhileChargingOnly,
+    required this.previewScope,
+    required this.pause,
+    required this.workInForeground,
+    required this.originalCacheBytes,
+  });
+
+  int dailyBudgetBytes;
+  MobileDataMessage mobileData;
+  bool previewsWhileChargingOnly;
+  PreviewScopeMessage previewScope;
+  PauseKind pause;
+
+  /// Epoch millis, set with [PauseKind.until].
+  int? pausedUntil;
+  bool workInForeground;
+  int originalCacheBytes;
+}
+
+/// One setting changed, with its new value.
+sealed class SettingChangeMessage {}
+
+class SetDailyBudgetMessage extends SettingChangeMessage {
+  SetDailyBudgetMessage({required this.bytes});
+  int bytes;
+}
+
+class SetMobileDataMessage extends SettingChangeMessage {
+  SetMobileDataMessage({required this.value});
+  MobileDataMessage value;
+}
+
+class SetPreviewsWhileChargingOnlyMessage extends SettingChangeMessage {
+  SetPreviewsWhileChargingOnlyMessage({required this.on});
+  bool on;
+}
+
+class SetPreviewScopeMessage extends SettingChangeMessage {
+  SetPreviewScopeMessage({required this.scope});
+  PreviewScopeMessage scope;
+}
+
+/// [until] (epoch ms) only with [PauseKind.until].
+class SetPauseMessage extends SettingChangeMessage {
+  SetPauseMessage({required this.pause});
+  PauseKind pause;
+  int? until;
+}
+
+class SetWorkInForegroundMessage extends SettingChangeMessage {
+  SetWorkInForegroundMessage({required this.on});
+  bool on;
+}
+
+class SetOriginalCacheMessage extends SettingChangeMessage {
+  SetOriginalCacheMessage({required this.bytes});
+  int bytes;
+}
+
+@HostApi()
+abstract class SettingsApi {
+  @async
+  void update(SettingChangeMessage change);
+}
+
+@EventChannelApi()
+abstract class SettingsEvents {
+  SettingsMessage settings();
+}

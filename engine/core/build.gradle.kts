@@ -76,3 +76,9 @@ tasks.test {
     systemProperty("lightview.places", rootProject.file("engine/android/src/main/assets/places.tsv.gzip").absolutePath)
     inputs.file(rootProject.file(".cache/fixtures/ground-truth.json")).optional().withPropertyName("groundTruth")
 }
+
+// The fake Drive for the app on the emulator: ./gradlew :engine:core:runFakeDrive --args="<folder> [port]"
+tasks.register<JavaExec>("runFakeDrive") {
+    classpath = sourceSets["testFixtures"].runtimeClasspath
+    mainClass.set("in.onpy.lightview.engine.source.FakeDriveMainKt")
+}

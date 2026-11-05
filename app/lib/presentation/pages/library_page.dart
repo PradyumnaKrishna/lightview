@@ -116,7 +116,7 @@ class LibraryPage extends ConsumerWidget {
         icon: Icons.pause_circle_outline,
         text: LibraryStrings.paused(settings.pause),
         action: TextButton(
-          onPressed: () => ref.read(engineProvider).updateSettings(const SetPause(Running())),
+          onPressed: () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running())),
           child: const Text(LibraryStrings.resume),
         ),
       );

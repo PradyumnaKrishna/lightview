@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'infrastructure/engine/fake_engine.dart';
 import 'routing/router.dart';
 import 'ui/theme.dart';
 
@@ -20,7 +21,13 @@ void main() {
       ),
     ]),
   );
-  runApp(const ProviderScope(child: LightViewApp()));
+  // The real engine, or with --dart-define=ENGINE=fake the generated library.
+  runApp(
+    ProviderScope(
+      overrides: const String.fromEnvironment('ENGINE') == 'fake' ? FakeEngine().overrides : const [],
+      child: const LightViewApp(),
+    ),
+  );
 }
 
 /// Light View: the theme for each brightness, and one router for the app's lifetime.

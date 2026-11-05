@@ -37,6 +37,7 @@ dependencies {
     implementation(libs.lifecycle.process)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.inspector.frame)
+    implementation(libs.play.services.auth)
 
     androidTestImplementation(testFixtures(project(":engine:core")))
     androidTestImplementation(libs.androidx.test.runner)

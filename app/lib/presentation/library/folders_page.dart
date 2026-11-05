@@ -34,7 +34,13 @@ class FoldersPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         // The path as breadcrumbs: "Folders › 2024 › 07 July".
-        title: Text([LibraryStrings.folders, if (path.isNotEmpty) ...path.split('/')].join(' › ')),
+        // The engine's keys start with the library folder's ID ("1:2024/07 July"), never shown.
+        title: Text(
+          [
+            LibraryStrings.folders,
+            if (path.isNotEmpty) ...path.substring(path.indexOf(':') + 1).split('/'),
+          ].join(' › '),
+        ),
         bottom: withPhotos && subfolders.isNotEmpty
             ? PreferredSize(
                 preferredSize: const Size.fromHeight(_chipsHeight),

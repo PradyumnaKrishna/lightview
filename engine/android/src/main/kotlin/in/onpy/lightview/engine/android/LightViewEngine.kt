@@ -3,6 +3,9 @@ package `in`.onpy.lightview.engine.android
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentSender
+import android.content.pm.ApplicationInfo
 import android.net.ConnectivityManager
 import android.os.StatFs
 import android.os.storage.StorageManager
@@ -27,6 +30,7 @@ import `in`.onpy.lightview.engine.android.work.UserJobs
 import `in`.onpy.lightview.engine.android.work.WorkNotification
 import `in`.onpy.lightview.engine.android.work.indexProgress
 import `in`.onpy.lightview.engine.android.work.previewProgress
+import `in`.onpy.lightview.engine.backup.BackupFolder
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
@@ -34,9 +38,13 @@ import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport
 import `in`.onpy.lightview.engine.io.LocalFiles
 import `in`.onpy.lightview.engine.io.LocalStorage
 import `in`.onpy.lightview.engine.io.StorageFull
+import `in`.onpy.lightview.engine.library.CheckKind
 import `in`.onpy.lightview.engine.library.Health
 import `in`.onpy.lightview.engine.library.Issues
 import `in`.onpy.lightview.engine.library.Library
+import `in`.onpy.lightview.engine.library.LibraryStatus
+import `in`.onpy.lightview.engine.library.Severity
+import `in`.onpy.lightview.engine.library.StatusFacts
 import `in`.onpy.lightview.engine.metadata.GeoPoint
 import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.ProcessReport
@@ -53,10 +61,10 @@ import `in`.onpy.lightview.engine.preview.ThumbnailReport
 import `in`.onpy.lightview.engine.scan.ScanReport
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.scan.Scanner
+import `in`.onpy.lightview.engine.source.DRIVE_API
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.source.TokenProvider
 import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.UserData
@@ -76,10 +84,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -123,11 +133,11 @@ class LightViewEngine internal constructor(
             TransferJobs.schedule(context, kind, settings, bytes)
         },
     private val resolver: ContentResolver = context.contentResolver,
-    /** Drive access; signed out until in-app sign-in exists. */
-    private val tokens: TokenProvider = SignedOut,
-    /** Sources for folders of other kinds than Drive: tests' fakes. */
+    val drive: DriveAccess = SignedOut,
     sources: (kind: String, root: String) -> MediaSource? = { _, _ -> null },
-    /** Timestamps only; calendar days follow the device's zone at the time of use. */
+    /** Drive's API root; tests point it at a fake Drive. */
+    driveApi: String = DRIVE_API,
+    // Timestamps only; calendar days follow the device's zone at the time of use.
     private val clock: Clock = Clock.systemUTC(),
     // Masters are kept, as they cost a download; thumbnails are rebuildable.
     private val files: PreviewFiles =
@@ -309,6 +319,12 @@ class LightViewEngine internal constructor(
         return touched
     }
 
+    suspend fun ignoreCheck(kind: CheckKind, ignored: Boolean) {
+        updateSettings { it.copy(ignoredHealth = if (ignored) it.ignoredHealth + kind else it.ignoredHealth - kind) }
+    }
+
+    suspend fun libraryFolders(): List<FolderStatus> = withContext(Dispatchers.IO) { statusFeed.folders() }
+
     /** Library health: checks, held sweeps, unlisted folders and problem files. */
     val health =
         Health(
@@ -328,11 +344,24 @@ class LightViewEngine internal constructor(
     val choices = Choices(database, userData, backupKeys, resolver, clock)
 
     /** Full backups and restoring them. */
-    val backups = Backups(context, LocalFiles(context.noBackupFilesDir), choices, backupKeys, resolver, clock)
+    val backups =
+        Backups(context, LocalFiles(context.noBackupFilesDir), choices, backupKeys, resolver, clock) {
+            database.librarySourceQueries
+                .all()
+                .executeAsList()
+                .map { BackupFolder(it.kind, it.root, it.display_name) }
+        }
 
     /** The library's folders and the source each reads through. */
     val folders =
-        Folders(database, SecretStore(File(context.noBackupFilesDir, "crypt.conf.enc")), tokens, clock, sources)
+        Folders(
+            database,
+            SecretStore(File(context.noBackupFilesDir, "crypt.conf.enc")),
+            drive,
+            clock,
+            sources,
+            driveApi,
+        )
 
     /** Reads the bundled place table (about 15 MB in memory); each index pass loads it at most once. */
     private fun loadPlaces() = context.bundledPlaces()
@@ -346,14 +375,27 @@ class LightViewEngine internal constructor(
             }
         })
 
+    suspend fun signIn(consent: suspend (IntentSender) -> Intent?): SignInResult {
+        val hasDriveFolders = withContext(Dispatchers.IO) { folders.hasDriveFolders() }
+        val expected = drive.lastAccount?.takeIf { hasDriveFolders }
+        val result = drive.signIn(consent)
+        if (result !is SignInResult.SignedIn) return result
+        // The library's folder IDs are another account's: every file would read as gone.
+        if (expected != null && result.email.isNotEmpty() && result.email != expected) {
+            drive.signOut()
+            return SignInResult.OtherAccount(expected)
+        }
+        if (hasDriveFolders) runIndexJob(TransferJobs.Kind.Index, fresh = true)
+        return result
+    }
+
     suspend fun addDriveFolder(folderId: String, name: String, encryption: Encryption): AddFolderResult =
         withContext(Dispatchers.IO) { folders.addDrive(folderId, name, encryption) }
-            .also { if (it is AddFolderResult.Added) indexNow() }
+            .also { if (it is AddFolderResult.Added) runIndexJob(TransferJobs.Kind.Index, fresh = true) }
 
     internal suspend fun addFolder(kind: String, root: String, name: String): AddFolderResult =
-        withContext(
-            Dispatchers.IO,
-        ) { folders.add(kind, root, name) }.also { if (it is AddFolderResult.Added) indexNow() }
+        withContext(Dispatchers.IO) { folders.add(kind, root, name) }
+            .also { if (it is AddFolderResult.Added) runIndexJob(TransferJobs.Kind.Index, fresh = true) }
 
     /** Hidden files are never deleted and keep their user data. */
     suspend fun resolveHeldSweep(sourceId: Long, hide: Boolean): Long =
@@ -363,14 +405,25 @@ class LightViewEngine internal constructor(
      * Starts indexing now, as a user-initiated job that runs until the library is
      * indexed (Android 14+; an expedited pass before). Call from the visible app.
      */
-    suspend fun indexNow() = runIndexJob(TransferJobs.Kind.Index, fresh = true)
+    suspend fun indexNow(): Start = startIndexJob(TransferJobs.Kind.Index, fresh = true)
 
     /**
      * Reads the details of files already listed, without listing folders again: for
      * files that have waited, when a fresh listing would only delay them. Call from the
      * visible app.
      */
-    suspend fun readDetailsNow() = runIndexJob(TransferJobs.Kind.Details, fresh = false)
+    suspend fun readDetailsNow(): Start = startIndexJob(TransferJobs.Kind.Details, fresh = false)
+
+    /** Signed out, Drive can't be read: the user signs in first. */
+    private suspend fun startIndexJob(kind: TransferJobs.Kind, fresh: Boolean): Start {
+        if (drive.account.value == null &&
+            withContext(Dispatchers.IO) { folders.hasDriveFolders() }
+        ) {
+            return Start.SignedOut
+        }
+        runIndexJob(kind, fresh)
+        return Start.Started
+    }
 
     // Asking for work is asking for downloads, so it also ends a pause.
     private suspend fun resumed() = updateSettings { it.copy(downloadsPaused = false, pausedUntil = null) }
@@ -387,13 +440,19 @@ class LightViewEngine internal constructor(
      * as a user-initiated job (Android 14+; an expedited pass before). The daily limit
      * still applies. Call from the visible app.
      */
-    suspend fun downloadPreviewsNow() {
+    suspend fun downloadPreviewsNow(): Start {
+        if (drive.account.value == null &&
+            withContext(Dispatchers.IO) { folders.hasDriveFolders() }
+        ) {
+            return Start.SignedOut
+        }
         val settings = resumed()
         val estimate = previewEstimates().first { it.scope == settings.previewScope }.downloadBytes
         val room = budget.roomToday()
         if (!userJobs.schedule(TransferJobs.Kind.Previews, settings, minOf(estimate, room))) {
             PreviewWork.runNow(workManager, settings)
         }
+        return Start.Started
     }
 
     /**
@@ -563,11 +622,14 @@ class LightViewEngine internal constructor(
                         .masterEstimate(
                             previewsSince(live.value.copy(previewScope = scope)),
                         ).executeAsOne()
+                val downloadBytes = due.photo_bytes + due.videos * TYPICAL_VIDEO_FRAME_BYTES
+                val budget = live.value.dailyBudgetBytes
                 PreviewEstimate(
                     scope = scope,
                     items = due.items,
-                    downloadBytes = due.photo_bytes + due.videos * TYPICAL_VIDEO_FRAME_BYTES,
+                    downloadBytes = downloadBytes,
                     storageBytes = (due.items * masterBytes).toLong(),
+                    days = if (budget <= 0) 0 else (downloadBytes + budget - 1) / budget,
                 )
             }
         }
@@ -748,6 +810,12 @@ class LightViewEngine internal constructor(
 
     private fun sizeOf(dir: File): Long = dir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
 
+    /** Empties the original cache, which costs only downloads again; the bytes it freed. */
+    suspend fun clearOriginalCache(): Long =
+        withContext(Dispatchers.IO) {
+            originals.cachedBytes().also { originals.clear() }
+        }
+
     /**
      * A plain-text report of the library's and the device's state for the user to
      * share, with no file or folder names (see [DiagnosticsReport]).
@@ -784,6 +852,65 @@ class LightViewEngine internal constructor(
      * the latest; repeats of the same status are not emitted.
      */
     fun status(): Flow<EngineStatus> = sharedStatus
+
+    /** The settings now, then each change, for the app (contract v2). */
+    fun settingsChanges(): Flow<EngineSettings> = settingsStore.settings.distinctUntilChanged()
+
+    /**
+     * The library's state as the app shows it, judged in core ([LibraryStatus.of]) from
+     * the status feed, the device and the budget: at most once a second, like [status].
+     * The checks Library health counts are judged at most once a minute, the device's
+     * conditions read again every [RESAMPLE].
+     */
+    fun libraryStatus(): Flow<LibraryStatus> {
+        var changes = 0L
+        var failingChecks = 0
+        var checkedAt = Instant.MIN
+        // The charger, the network, the budget's day and the checks are read, not watched:
+        // a tick reads them again even when nothing else changes.
+        val ticks =
+            flow {
+                while (true) {
+                    emit(Unit)
+                    delay(RESAMPLE.toMillis())
+                }
+            }
+        return combine(
+            sharedStatus,
+            library.changes().map { ++changes }.onStart { emit(0) },
+            drive.account,
+            ticks,
+        ) { s, generation, account, _ ->
+            if (Duration.between(checkedAt, clock.instant()) >= CHECKS_EVERY) {
+                failingChecks = health.checks().count { it.severity == Severity.NeedsYou && !it.ignored }
+                checkedAt = clock.instant()
+            }
+            withContext(Dispatchers.IO) {
+                LibraryStatus.of(
+                    StatusFacts(
+                        signedIn = account != null,
+                        paused = s.settings.downloadsPaused,
+                        storagePaused = s.storagePaused,
+                        indexing = s.indexing,
+                        detailsLeft = s.folders.sumOf { it.pendingMetadata },
+                        downloadingPreviews = s.downloadingPreviews,
+                        previewsLeft = s.folders.sumOf { it.pendingMasters },
+                        budgetLeftBytes = budget.roomToday(),
+                        onCharger = context.isOnPower(),
+                        chargerRequired = s.settings.mastersWhileChargingOnly,
+                        onWifi = !isMeteredNetwork(),
+                        mobileDataAllowed = s.settings.mobileData == MobileData.Everything,
+                        lastCheck = s.folders.mapNotNull { it.lastScan?.finishedAt }.maxOrNull(),
+                        nextCheck = s.nextDailyRunAt,
+                        usedTodayBytes = s.downloadedTodayBytes,
+                        needsOwner = failingChecks + s.unlistedFolders.toInt() + s.folders.count { it.heldMissing > 0 },
+                        libraryGeneration = generation,
+                        choicesGeneration = s.choicesGeneration,
+                    ),
+                )
+            }
+        }
+    }
 
     private val sharedStatus =
         flow {
@@ -893,6 +1020,11 @@ class LightViewEngine internal constructor(
     /** The folder's display name, or its document ID when the provider cannot say (offline, revoked). */
 
     companion object {
+        /** How often [libraryStatus] judges the background checks again. */
+        private val CHECKS_EVERY: Duration = Duration.ofMinutes(1)
+
+        /** How often [libraryStatus] reads the device's conditions again. */
+        private val RESAMPLE: Duration = Duration.ofSeconds(30)
         private const val VISIBLE_DELAY_MILLIS = 500L
         private const val VISIBLE_LINGER_MILLIS = 3_000L
 
@@ -925,6 +1057,7 @@ class LightViewEngine internal constructor(
         fun create(context: Context): LightViewEngine {
             val app = context.applicationContext
             val databases = EngineDatabases.open(app)
+            val fake = fakeDrive(app)
             return LightViewEngine(
                 context = app,
                 database = databases.catalog,
@@ -932,7 +1065,15 @@ class LightViewEngine internal constructor(
                 user = databases.user,
                 settingsStore = SettingsStore(app),
                 workManager = WorkManager.getInstance(app),
+                drive = if (fake != null) FakeDriveAccess else DriveAuth(app),
+                driveApi = fake ?: DRIVE_API,
             ).apply { followTheApp() }
+        }
+
+        // Never in a release build.
+        private fun fakeDrive(context: Context): String? {
+            if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return null
+            return File(context.noBackupFilesDir, "fake-drive").takeIf { it.isFile }?.readText()?.trim()
         }
     }
 }
@@ -1017,8 +1158,17 @@ data class StorageUse(
     val originalCacheBytes: Long,
 )
 
-/** What fetching master previews for one [scope] would take; see [LightViewEngine.previewEstimates]. */
-data class PreviewEstimate(val scope: PreviewScope, val items: Long, val downloadBytes: Long, val storageBytes: Long)
+/**
+ * What fetching master previews for one [scope] would take; see [LightViewEngine.previewEstimates].
+ * [days] at the daily download limit.
+ */
+data class PreviewEstimate(
+    val scope: PreviewScope,
+    val items: Long,
+    val downloadBytes: Long,
+    val storageBytes: Long,
+    val days: Long,
+)
 
 /** Which folders an index pass walks before reading metadata. */
 sealed interface Walks {
@@ -1033,4 +1183,12 @@ sealed interface Walks {
 
     /** None: only read metadata for files already listed. */
     data object None : Walks
+}
+
+/** What asking for work now did. */
+enum class Start {
+    Started,
+
+    /** Not started: Drive needs the user to sign in first. */
+    SignedOut,
 }

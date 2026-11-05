@@ -4,16 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
-import 'package:light_view/providers/engine_providers.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 
 void main() {
   Future<void> openSearch(WidgetTester tester) async {
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [engineProvider.overrideWithValue(FakeEngine(itemCount: 2000))],
-        child: const LightViewApp(),
-      ),
+      ProviderScope(overrides: FakeEngine(itemCount: 2000).overrides, child: const LightViewApp()),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Search'));

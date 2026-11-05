@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/scope.dart';
-import '../../infrastructure/engine/engine_client.dart';
+import '../../infrastructure/engine/clients.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/state_view.dart';
 import '../timeline/timeline_view.dart';
@@ -12,7 +12,7 @@ import 'library_strings.dart';
 /// The device credential for Hidden: asked when the page opens and again on each return
 /// to it from the background.
 final _unlockProvider = FutureProvider.autoDispose(
-  (ref) => ref.watch(engineProvider).authenticate(LibraryStrings.showHidden),
+  (ref) => ref.watch(deviceClientProvider).authenticate(LibraryStrings.showHidden),
 );
 
 /// Asks for the device credential on every visit, even right after the app was unlocked,

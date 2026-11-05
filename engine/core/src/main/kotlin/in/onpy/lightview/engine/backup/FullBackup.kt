@@ -59,6 +59,7 @@ class FullBackup(
         includePreviews: Boolean,
         createdAt: Instant,
         appVersion: String,
+        folders: List<BackupFolder> = emptyList(),
         progress: (written: Long, total: Long) -> Unit,
     ): BackupManifest {
         val work = File(files.root, WORK_DIR)
@@ -81,6 +82,7 @@ class FullBackup(
                     thumbnailBytes = thumbnails.sumOf { it.length() },
                     previews = previews.size,
                     previewBytes = previews.sumOf { it.length() },
+                    folders = folders,
                 )
             val total = manifest.databaseBytes + manifest.thumbnailBytes + manifest.previewBytes
             var written = 0L

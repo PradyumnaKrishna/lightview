@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
-import 'package:light_view/providers/engine_providers.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 
 void main() {
@@ -12,9 +11,7 @@ void main() {
 
   Future<void> start(WidgetTester tester, FakeEngine fake) async {
     engine = fake;
-    await tester.pumpWidget(
-      ProviderScope(overrides: [engineProvider.overrideWithValue(engine)], child: const LightViewApp()),
-    );
+    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
   }
 

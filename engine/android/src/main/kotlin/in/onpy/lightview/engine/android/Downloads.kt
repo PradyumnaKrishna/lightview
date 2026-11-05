@@ -5,18 +5,30 @@ import android.content.ContentResolver
 import android.content.ContentValues
 import android.os.Environment
 import android.provider.MediaStore
+import android.system.ErrnoException
+import android.system.OsConstants
+import `in`.onpy.lightview.engine.source.Cause
 import java.io.IOException
 import java.io.OutputStream
 import java.time.Clock
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+internal const val DOWNLOADS_FOLDER = "Downloads/Light View"
+
 internal sealed interface DownloadsWrite<out T> {
     /** Saved at [path], e.g. `Downloads/Light View/…`; [value] is what the writer returned. */
     data class Saved<T>(val path: String, val value: T) : DownloadsWrite<T>
 
-    data class Failed(val reason: String) : DownloadsWrite<Nothing>
+    data class Failed(val reason: String, val cause: Cause = Cause.Unknown) : DownloadsWrite<Nothing>
 }
+
+internal fun IOException.ownerCause(): Cause =
+    if (generateSequence<Throwable>(this) { it.cause }.any { (it as? ErrnoException)?.errno == OsConstants.ENOSPC }) {
+        Cause.NoSpace
+    } else {
+        Cause.Unreadable
+    }
 
 /**
  * MediaStore only, never a document picker that could point into the cloud. The file stays
@@ -40,11 +52,11 @@ internal fun <T> ContentResolver.saveToDownloads(
     return try {
         val value = openOutputStream(uri, "w")!!.use(write)
         update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-        DownloadsWrite.Saved("Downloads/Light View/$name", value)
+        DownloadsWrite.Saved("$DOWNLOADS_FOLDER/$name", value)
     } catch (e: Exception) {
         delete(uri, null, null)
         if (e !is IOException) throw e
-        DownloadsWrite.Failed(e.message ?: "Could not write the file")
+        DownloadsWrite.Failed(e.message ?: "Could not write the file", e.ownerCause())
     }
 }
 

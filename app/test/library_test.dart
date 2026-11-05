@@ -3,19 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/scope.dart';
-import 'package:light_view/infrastructure/engine/engine_client.dart';
+import 'package:light_view/infrastructure/engine/clients.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
 import 'package:light_view/presentation/timeline/timeline_view.dart';
-import 'package:light_view/providers/engine_providers.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 
 void main() {
   Future<FakeEngine> open(WidgetTester tester, {AuthOutcome auth = AuthOutcome.passed}) async {
     final engine = FakeEngine(itemCount: 2000, auth: auth);
-    await tester.pumpWidget(
-      ProviderScope(overrides: [engineProvider.overrideWithValue(engine)], child: const LightViewApp()),
-    );
+    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
     return engine;
   }

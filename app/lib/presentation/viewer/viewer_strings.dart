@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import '../../domain/models/opened.dart';
 
 /// The viewer's wording.
 abstract final class ViewerStrings {
@@ -15,6 +16,14 @@ abstract final class ViewerStrings {
   static const size = 'Size';
   static const duration = 'Duration';
   static const loading = 'Loading';
+
+  static String notOpened(NotOpenedReason reason) => switch (reason) {
+    NotOpenedReason.waitingForWifi => 'Waiting for Wi-Fi to download',
+    NotOpenedReason.undecodable => 'This phone can\'t show this file',
+    NotOpenedReason.noAccess => 'Light View can\'t read Drive: sign in again in Settings',
+    NotOpenedReason.unavailable => 'Can\'t reach Drive',
+    NotOpenedReason.gone => 'No longer in Drive',
+  };
 
   /// "4000 × 3000".
   static String dimensions(int width, int height) => '$width × $height';

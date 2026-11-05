@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/presentation/timeline/timeline_view.dart';
-import 'package:light_view/providers/engine_providers.dart';
 import 'package:light_view/providers/selection_provider.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 import 'package:light_view/ui/theme.dart';
@@ -17,7 +16,7 @@ void main() {
 
   Future<void> show(WidgetTester tester, FakeEngine engine) => tester.pumpWidget(
     ProviderScope(
-      overrides: [engineProvider.overrideWithValue(engine)],
+      overrides: engine.overrides,
       child: MaterialApp(
         theme: appTheme(Brightness.light),
         home: const Scaffold(body: TimelineView()),

@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.host
+
+import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.library.LibraryStatus
+import `in`.onpy.lightview.engine.library.SyncState
+import `in`.onpy.lightview.engine.library.WaitReason
+import `in`.onpy.lightview.host.status.PigeonEventSink
+import `in`.onpy.lightview.host.status.StatusMessage
+import `in`.onpy.lightview.host.status.StatusStreamHandler
+import `in`.onpy.lightview.host.status.SyncStateMessage
+import `in`.onpy.lightview.host.status.WaitReasonMessage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.map
+
+/** The library's state over contract v2, as the engine judges it. */
+internal class StatusHost(private val scope: CoroutineScope, private val engine: () -> LightViewEngine) :
+    StatusStreamHandler() {
+    private val streaming = Streaming(scope)
+
+    override fun onListen(p0: Any?, sink: PigeonEventSink<StatusMessage>) =
+        streaming.start({
+            engine().libraryStatus().map { it.toMessage() }
+        }, sink::success) { sink.error("engine", it.message, null) }
+
+    override fun onCancel(p0: Any?) = streaming.stop()
+}
+
+private fun LibraryStatus.toMessage() =
+    StatusMessage(
+        state =
+            when (state) {
+                SyncState.SignedOut -> SyncStateMessage.SIGNED_OUT
+                SyncState.Paused -> SyncStateMessage.PAUSED
+                SyncState.StorageLow -> SyncStateMessage.STORAGE_LOW
+                SyncState.Checking -> SyncStateMessage.CHECKING
+                SyncState.ReadingDetails -> SyncStateMessage.READING_DETAILS
+                SyncState.DownloadingPreviews -> SyncStateMessage.DOWNLOADING_PREVIEWS
+                SyncState.Waiting -> SyncStateMessage.WAITING
+                SyncState.UpToDate -> SyncStateMessage.UP_TO_DATE
+            },
+        waitingFor =
+            when (waitingFor) {
+                WaitReason.Charger -> WaitReasonMessage.CHARGER
+                WaitReason.Wifi -> WaitReasonMessage.WIFI
+                WaitReason.DailyLimit -> WaitReasonMessage.DAILY_LIMIT
+                null -> null
+            },
+        detailsLeft = detailsLeft,
+        previewsLeft = previewsLeft,
+        lastCheck = lastCheck?.toEpochMilli(),
+        nextCheck = nextCheck?.toEpochMilli(),
+        usedTodayBytes = usedTodayBytes,
+        needsOwner = needsOwner.toLong(),
+        libraryGeneration = libraryGeneration,
+        choicesGeneration = choicesGeneration,
+    )
