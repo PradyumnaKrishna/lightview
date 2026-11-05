@@ -8,7 +8,6 @@ import android.database.sqlite.SQLiteException
 import android.net.Uri
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.backup.BackupCipher
-import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.BackupManifest
 import `in`.onpy.lightview.engine.backup.FullBackup
 import `in`.onpy.lightview.engine.backup.RestoreStaging
@@ -18,7 +17,6 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.io.LocalFiles
-import `in`.onpy.lightview.engine.io.readBytesUpTo
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,7 +26,6 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.time.Clock
-import java.util.Base64
 
 /**
  * Full backups of the library on this phone ([FullBackup]) and restoring them
@@ -44,29 +41,22 @@ class Backups internal constructor(
     private val context: Context,
     private val files: LocalFiles,
     private val choices: Choices,
+    private val keys: BackupKeys,
     private val resolver: ContentResolver,
     private val clock: Clock,
 ) {
     private val writing = Mutex()
-
-    /** The user's backup key, kept under the Keystore once the passphrase is set. */
-    private val keyStore = SecretStore(File(context.noBackupFilesDir, "backup.key.enc"))
     private val progress = MutableStateFlow<BackupProgress?>(null)
     private val staging = restoreStaging(context, files)
 
     /** A new passphrase to show the user once, in groups of five digits. */
-    fun newPassphrase(): String = BackupKey.newPassphrase()
+    fun newPassphrase(): String = keys.newPassphrase()
 
-    /** Whether backups can be made: the user set their passphrase. */
-    fun hasPassphrase(): Boolean = keyStore.load() != null
+    /** Whether backups and choices exports can be made: the user set their passphrase. */
+    fun hasPassphrase(): Boolean = keys.hasPassphrase()
 
-    /** Keeps the key for [passphrase]; later backups need no prompt. */
-    suspend fun setPassphrase(passphrase: String) =
-        withContext(Dispatchers.Default) { keep(BackupKey.derive(passphrase)) }
-
-    private fun keep(key: BackupKey) = keyStore.save(Base64.getEncoder().encodeToString(key.encode()))
-
-    private fun keptKey(): BackupKey? = keyStore.load()?.let { BackupKey.decode(Base64.getDecoder().decode(it)) }
+    /** Keeps the key for [passphrase]; later backups and exports need no prompt. */
+    suspend fun setPassphrase(passphrase: String) = keys.setPassphrase(passphrase)
 
     /** How far the backup being written is; null when none is. */
     fun progress(): BackupProgress? = progress.value
@@ -79,7 +69,7 @@ class Backups internal constructor(
      */
     suspend fun export(includePreviews: Boolean): BackupResult =
         withContext(Dispatchers.IO) {
-            val key = keptKey() ?: return@withContext BackupResult.NeedsPassphrase
+            val key = keys.kept() ?: return@withContext BackupResult.NeedsPassphrase
             if (!writing.tryLock()) return@withContext BackupResult.Failed("A backup is already being made")
             try {
                 progress.value = BackupProgress(0, 0)
@@ -112,8 +102,8 @@ class Backups internal constructor(
         withContext(Dispatchers.IO) {
             val peeked =
                 read(file) { input ->
-                    when (val plain = plain(input, passphrase)) {
-                        is Plain.Open -> FullBackup.peek(plain.stream)
+                    when (val plain = keys.open(input, passphrase)) {
+                        is BackupKeys.Plain.Open -> FullBackup.peek(plain.stream)
                         else -> plain
                     }
                 }.let {
@@ -123,10 +113,10 @@ class Backups internal constructor(
                     }
                 }
             when (peeked) {
-                Plain.Locked -> RestoreFile.Locked
-                Plain.WrongPassphrase -> RestoreFile.WrongPassphrase
-                Plain.Damaged -> RestoreFile.Invalid("The backup is damaged")
-                FullBackup.Peeked.NotABackup -> RestoreFile.Choices(choices.import(file))
+                BackupKeys.Plain.Locked -> RestoreFile.Locked
+                BackupKeys.Plain.WrongPassphrase -> RestoreFile.WrongPassphrase
+                BackupKeys.Plain.Damaged -> RestoreFile.Invalid("The backup is damaged")
+                FullBackup.Peeked.NotABackup -> RestoreFile.Choices(choices.import(file, passphrase))
                 is FullBackup.Peeked.Backup -> RestoreFile.Backup(peeked.manifest)
                 is FullBackup.Peeked.Invalid -> RestoreFile.Invalid(peeked.reason)
                 else -> error("Unexpected $peeked")
@@ -142,8 +132,8 @@ class Backups internal constructor(
         withContext(Dispatchers.IO) {
             val read =
                 read(file) { input ->
-                    when (val plain = plain(input, passphrase)) {
-                        is Plain.Open -> {
+                    when (val plain = keys.open(input, passphrase)) {
+                        is BackupKeys.Plain.Open -> {
                             staging
                                 .stage(
                                     plain.stream,
@@ -164,54 +154,13 @@ class Backups internal constructor(
                     when (val staged = read.value) {
                         is RestoreStaging.Staged.Ready -> StageResult.Staged
                         is RestoreStaging.Staged.Invalid -> StageResult.Invalid(staged.reason)
-                        Plain.Locked -> StageResult.Locked
-                        Plain.WrongPassphrase -> StageResult.WrongPassphrase
+                        BackupKeys.Plain.Locked -> StageResult.Locked
+                        BackupKeys.Plain.WrongPassphrase -> StageResult.WrongPassphrase
                         else -> StageResult.Invalid("The backup is damaged")
                     }
                 }
             }
         }
-
-    /** A picked file, decrypted when it is an encrypted backup; a plain one read as it is. */
-    private sealed interface Plain {
-        /** [adopt] keeps the key a passphrase gave, once the restore is staged. */
-        class Open(val stream: InputStream, val adopt: () -> Unit = {}) : Plain
-
-        /** Encrypted with a key this phone doesn't keep: the user's passphrase is needed. */
-        data object Locked : Plain
-
-        data object WrongPassphrase : Plain
-
-        data object Damaged : Plain
-    }
-
-    private fun plain(input: InputStream, passphrase: String?): Plain {
-        val buffered = input.buffered()
-        buffered.mark(MAGIC_BYTES)
-        val head = buffered.readBytesUpTo(MAGIC_BYTES)
-        buffered.reset()
-        if (!BackupCipher.isEncrypted(head)) return Plain.Open(buffered)
-        val kept = keptKey()
-        var derived: BackupKey? = null
-        val opened =
-            BackupCipher.open(buffered) { salt, logN ->
-                if (kept != null && kept.salt.contentEquals(salt) && kept.logN == logN) {
-                    kept
-                } else {
-                    passphrase?.let { BackupKey.derive(it, salt, logN) }.also { derived = it }
-                }
-            }
-        return when (opened) {
-            // A restore's key is kept only when this phone keeps none: never swapped silently.
-            is BackupCipher.Opened.Open -> Plain.Open(opened.stream) { if (kept == null) derived?.let(::keep) }
-
-            BackupCipher.Opened.Locked -> Plain.Locked
-
-            BackupCipher.Opened.WrongPassphrase -> Plain.WrongPassphrase
-
-            BackupCipher.Opened.Damaged -> Plain.Damaged
-        }
-    }
 
     private sealed interface Read<out T> {
         data class Done<T>(val value: T) : Read<T>
@@ -330,5 +279,3 @@ sealed interface StageResult {
 
     data object WrongPassphrase : StageResult
 }
-
-private const val MAGIC_BYTES = 8

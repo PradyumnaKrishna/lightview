@@ -35,6 +35,35 @@ CREATE TABLE generation (
 
 INSERT INTO generation VALUES (0, 0);
 
+-- The user's choices as operations: never deleted, so export, import, sync and
+-- undo all come from one place. For each (subject, field, item) the operation with
+-- the largest (at, n, id) wins; the tables above hold the winners, written in the same
+-- transaction. subject: a fingerprint (marks) or an album ID. field: 'favorite',
+-- 'archived', 'hidden', 'album', 'name', 'cover' or 'item' (validated in UserData, so
+-- later fields need no migration). item: an album item's fingerprint, else ''. value: '1' or
+-- '0', a name, a cover fingerprint, or NULL.
+CREATE TABLE choice_op (
+    id TEXT NOT NULL PRIMARY KEY,
+    at INTEGER NOT NULL,               -- hybrid logical clock: wall millis
+    n INTEGER NOT NULL,                -- and a counter
+    origin TEXT NOT NULL,              -- the install that wrote it; 'baseline' for facts kept before E6
+    subject TEXT NOT NULL,
+    field TEXT NOT NULL,
+    item TEXT NOT NULL DEFAULT '',
+    value TEXT
+);
+
+CREATE INDEX choice_op_key ON choice_op(subject, field, item, at, n, id);
+
+CREATE TABLE choice_clock (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
+    at INTEGER NOT NULL,
+    n INTEGER NOT NULL,
+    origin TEXT NOT NULL
+);
+
+INSERT INTO choice_clock VALUES (0, 0, 0, '');
+
 generation:
 SELECT value FROM generation;
 
@@ -49,9 +78,6 @@ SELECT fingerprint, kind, marked_at FROM mark WHERE fingerprint IN ?;
 
 putMark:
 INSERT OR IGNORE INTO mark(fingerprint, kind, marked_at) VALUES (?, ?, ?);
-
-removeMarks:
-DELETE FROM mark WHERE kind = ? AND fingerprint IN ?;
 
 -- Rows the last insert or update in this connection changed.
 changes:
@@ -69,12 +95,6 @@ INSERT OR REPLACE INTO album VALUES ?;
 renameAlbum:
 UPDATE album SET name = :name, updated_at = :now WHERE id = :id;
 
-setCover:
-UPDATE album SET cover = :cover, updated_at = :now WHERE id = :id;
-
-touchAlbum:
-UPDATE album SET updated_at = :now WHERE id = :id;
-
 deleteAlbum:
 DELETE FROM album WHERE id = ?;
 
@@ -87,32 +107,63 @@ SELECT album_id, fingerprint, added_at FROM album_item WHERE album_id = ?;
 putAlbumItem:
 INSERT OR IGNORE INTO album_item(album_id, fingerprint, added_at) VALUES (?, ?, ?);
 
-removeAlbumItems:
-DELETE FROM album_item WHERE album_id = ? AND fingerprint IN ?;
-
 -- Whether any choice names this fingerprint.
 hasChoices:
 SELECT EXISTS (SELECT 1 FROM mark WHERE fingerprint = :fingerprint)
     OR EXISTS (SELECT 1 FROM album_item WHERE fingerprint = :fingerprint)
     OR EXISTS (SELECT 1 FROM album WHERE cover = :fingerprint);
 
--- Edits in place: the new content inherits the old content's choices.
-carryMarks:
-INSERT OR IGNORE INTO mark(fingerprint, kind, marked_at)
-SELECT :to, kind, marked_at FROM mark WHERE fingerprint = :from;
+-- The log --
 
-carryAlbumItems:
-INSERT OR IGNORE INTO album_item(album_id, fingerprint, added_at)
-SELECT album_id, :to, added_at FROM album_item WHERE fingerprint = :from;
+putOp:
+INSERT OR IGNORE INTO choice_op VALUES ?;
 
-carryCovers:
-UPDATE album SET cover = :to WHERE cover = :from;
+clock:
+SELECT * FROM choice_clock;
 
-forgetMarks:
-DELETE FROM mark WHERE fingerprint IN ?;
+setClock:
+UPDATE choice_clock SET at = :at, n = :n, origin = :origin WHERE id = 0;
 
-forgetAlbumItems:
-DELETE FROM album_item WHERE fingerprint IN ?;
+winner:
+SELECT * FROM choice_op WHERE subject = :subject AND field = :field AND item = :item
+ORDER BY at DESC, n DESC, id DESC LIMIT 1;
 
-forgetCovers:
-UPDATE album SET cover = NULL WHERE cover IN ?;
+-- The winning operation for each item of an album.
+itemWinners:
+SELECT o.* FROM choice_op o
+WHERE o.subject = :album AND o.field = 'item'
+  AND NOT EXISTS (SELECT 1 FROM choice_op p
+                  WHERE p.subject = o.subject AND p.field = 'item' AND p.item = o.item
+                    AND (p.at > o.at OR (p.at = o.at AND (p.n > o.n OR (p.n = o.n AND p.id > o.id)))));
+
+-- When an album was first and last touched.
+albumSpan:
+SELECT min(at) AS first, max(at) AS last FROM choice_op WHERE subject = ?;
+
+-- Every key the log holds, for a full fold.
+keys:
+SELECT DISTINCT subject, field, item FROM choice_op;
+
+opCount:
+SELECT count(*) FROM choice_op;
+
+setMark:
+INSERT OR REPLACE INTO mark(fingerprint, kind, marked_at) VALUES (?, ?, ?);
+
+removeMark:
+DELETE FROM mark WHERE fingerprint = ? AND kind = ?;
+
+setAlbumItem:
+INSERT OR REPLACE INTO album_item(album_id, fingerprint, added_at) VALUES (?, ?, ?);
+
+removeItemsOf:
+DELETE FROM album_item WHERE album_id = ?;
+
+albumsCovering:
+SELECT id FROM album WHERE cover = ?;
+
+allOps:
+SELECT * FROM choice_op ORDER BY at, n, id;
+
+albumsHolding:
+SELECT album_id FROM album_item WHERE fingerprint = ?;

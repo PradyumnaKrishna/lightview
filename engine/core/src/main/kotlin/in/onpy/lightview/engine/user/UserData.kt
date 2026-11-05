@@ -5,6 +5,8 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.User_album
 import `in`.onpy.lightview.engine.catalog.db.User_album_item
 import `in`.onpy.lightview.engine.user.db.Album
+import `in`.onpy.lightview.engine.user.db.Choice_clock
+import `in`.onpy.lightview.engine.user.db.Choice_op
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.time.Clock
 import java.util.UUID
@@ -30,19 +32,38 @@ enum class AlbumResult { Done, NotFound }
 /**
  * The only writer of `user.db` and of its copy in the catalog.
  *
- * Every write commits to `user.db` first (with its generation incremented), then
- * applies the same change to the copy and records the generation copied. A crash in
- * between leaves the generations unequal, and the next [syncMirror] refills the
- * copy; every write is idempotent, so repeating one is safe. Writes are serialised.
+ * Every change is an operation appended to a log that is never deleted, stamped by a hybrid logical
+ * clock; per key the largest (at, n, id) wins and is folded into the state tables in the same
+ * transaction. So merging logs is idempotent, and an unhide or a deletion propagates like any choice.
+ *
+ * Each write commits to `user.db` first, bumping its generation, then copies to the catalog and records
+ * the generation copied; after a crash in between, [syncMirror] refills the copy.
  */
 class UserData(
     private val user: UserDatabase,
     private val catalog: CatalogDatabase,
     private val clock: Clock = Clock.systemUTC(),
+    private val newOrigin: () -> String = { UUID.randomUUID().toString() },
 ) {
     private val choices = user.userQueries
     private val mirror = catalog.userMirrorQueries
     private val lock = Any()
+
+    /**
+     * One operation: [field] of [subject] (and [obj] for an album's item) set to [value].
+     * [id] and [at] are given for operations from elsewhere (an import, a carried choice),
+     * so the same operation always has the same ID; local ones get both here.
+     */
+    private data class Op(
+        val subject: String,
+        val field: String,
+        val obj: String = "",
+        val value: String?,
+        val id: String? = null,
+        val at: Long? = null,
+        val n: Long = 0,
+        val origin: String? = null,
+    )
 
     enum class MirrorSync { Unchanged, Refilled }
 
@@ -59,14 +80,7 @@ class UserData(
         if (fingerprints.isEmpty()) return
         val hexes = fingerprints.map { it.hex }
         write(
-            change = {
-                if (on) {
-                    val now = clock.millis()
-                    hexes.forEach { choices.putMark(it, mark.dbValue, now) }
-                } else {
-                    hexes.chunked(CHUNK).forEach { choices.removeMarks(mark.dbValue, it) }
-                }
-            },
+            hexes.map { Op(it, mark.dbValue, value = if (on) ON else OFF) },
             copy = {
                 hexes.chunked(CHUNK).forEach { chunk ->
                     mirror.removeMarksFor(chunk)
@@ -79,81 +93,85 @@ class UserData(
     /** Creates an empty album and returns its ID. */
     fun createAlbum(name: AlbumName): String {
         val id = UUID.randomUUID().toString()
-        val now = clock.millis()
-        write(change = { choices.putAlbum(Album(id, name.value, null, now, now)) }, copy = { copyAlbum(id) })
+        write(listOf(Op(id, ALBUM, value = ON), Op(id, NAME, value = name.value)), copy = { copyAlbum(id) })
         return id
     }
 
-    fun renameAlbum(id: String, name: AlbumName): AlbumResult =
-        albumWrite(id) { choices.renameAlbum(name.value, clock.millis(), id) }
+    fun renameAlbum(id: String, name: AlbumName): AlbumResult = albumWrite(id, listOf(Op(id, NAME, value = name.value)))
 
-    fun deleteAlbum(id: String): AlbumResult = albumWrite(id) { choices.deleteAlbum(id) }
+    /** Items stay in the log, so undeleting the album brings them back. */
+    fun deleteAlbum(id: String): AlbumResult = albumWrite(id, listOf(Op(id, ALBUM, value = OFF)))
 
     fun addToAlbum(id: String, fingerprints: Set<Fingerprint>): AlbumResult =
-        albumWrite(id) {
-            val now = clock.millis()
-            fingerprints.forEach { choices.putAlbumItem(id, it.hex, now) }
-            choices.touchAlbum(now, id)
-        }
+        albumWrite(id, fingerprints.map { Op(id, ITEM, it.hex, ON) })
 
     fun removeFromAlbum(id: String, fingerprints: Set<Fingerprint>): AlbumResult =
-        albumWrite(id) {
-            fingerprints.map { it.hex }.chunked(CHUNK).forEach { choices.removeAlbumItems(id, it) }
-            choices.touchAlbum(clock.millis(), id)
-        }
+        albumWrite(id, fingerprints.map { Op(id, ITEM, it.hex, OFF) })
 
     /** Null goes back to the newest item. */
     fun setAlbumCover(id: String, cover: Fingerprint?): AlbumResult =
-        albumWrite(id) { choices.setCover(cover?.hex, clock.millis(), id) }
+        albumWrite(id, listOf(Op(id, COVER, value = cover?.hex)))
 
     /**
-     * Gives [to] every choice made for [from]: a file edited in place keeps its marks
-     * and albums. Choices for [from] stay until [releaseUnreferenced]; insert-or-ignore
-     * makes repeating it harmless.
+     * A file edited in place keeps its marks and albums. Operation IDs are fixed by the pair, so repeating
+     * it adds nothing; [from]'s choices stay until [releaseUnreferenced].
      */
-    fun carryOver(from: Fingerprint, to: Fingerprint) {
-        if (from == to || !choices.hasChoices(from.hex).executeAsOne()) return
-        write(
-            change = {
-                choices.carryMarks(to.hex, from.hex)
-                choices.carryAlbumItems(to.hex, from.hex)
-                choices.carryCovers(to.hex, from.hex)
-            },
-            copy = ::copyAll,
-        )
-    }
+    fun carryOver(from: Fingerprint, to: Fingerprint) =
+        synchronized(lock) {
+            if (from == to || !choices.hasChoices(from.hex).executeAsOne()) return@synchronized
+            val (marks, albums) = choicesOf(from.hex)
+            val ops =
+                marks.map { Op(to.hex, it, value = ON, id = carried(from, to, it)) } +
+                    albums.items.map { Op(it, ITEM, to.hex, ON, id = carried(from, to, "item:$it")) } +
+                    albums.covers.map { Op(it, COVER, value = to.hex, id = carried(from, to, "cover:$it")) }
+            write(ops, copy = { copyChoicesOf(listOf(from.hex, to.hex), albums.items + albums.covers) })
+        }
 
     /**
-     * Forgets the choices for those of [fingerprints] no catalog asset still has,
-     * present or missing; an unchanged copy elsewhere keeps them. Returns how many
-     * fingerprints were forgotten.
+     * Clears the choices for those of [fingerprints] no catalog asset still has,
+     * present or missing; an unchanged copy elsewhere keeps them. Clean-up on this
+     * phone, not the user's choice: its operations never leave in an export, so another
+     * phone that still has the file keeps its choices. Returns how many were cleared.
      */
-    fun releaseUnreferenced(fingerprints: Collection<Fingerprint>): Int {
-        val hexes = fingerprints.map { it.hex }.toSet()
-        if (hexes.isEmpty()) return 0
-        val referenced =
-            hexes
-                .chunked(CHUNK)
-                .flatMap { chunk ->
-                    catalog.assetMetadataQueries
-                        .referencedFingerprints(
-                            chunk,
-                        ).executeAsList()
-                        .mapNotNull { it.fingerprint }
-                }.toSet()
-        val released = (hexes - referenced).filter { choices.hasChoices(it).executeAsOne() }
-        if (released.isEmpty()) return 0
-        write(
-            change = {
-                released.chunked(CHUNK).forEach {
-                    choices.forgetMarks(it)
-                    choices.forgetAlbumItems(it)
-                    choices.forgetCovers(it)
+    fun releaseUnreferenced(fingerprints: Collection<Fingerprint>): Int =
+        synchronized(lock) {
+            val hexes = fingerprints.map { it.hex }.toSet()
+            if (hexes.isEmpty()) return@synchronized 0
+            val referenced =
+                hexes
+                    .chunked(CHUNK)
+                    .flatMap {
+                        catalog.assetMetadataQueries.referencedFingerprints(it).executeAsList().mapNotNull { r ->
+                            r.fingerprint
+                        }
+                    }.toSet()
+            val released = (hexes - referenced).filter { choices.hasChoices(it).executeAsOne() }
+            if (released.isEmpty()) return@synchronized 0
+            val touched = mutableSetOf<String>()
+            val ops =
+                released.flatMap { hex ->
+                    val (marks, albums) = choicesOf(hex)
+                    touched += albums.items + albums.covers
+                    marks.map { Op(hex, it, value = OFF, origin = LOCAL) } +
+                        albums.items.map { Op(it, ITEM, hex, OFF, origin = LOCAL) } +
+                        albums.covers.map { Op(it, COVER, value = null, origin = LOCAL) }
                 }
-            },
-            copy = ::copyAll,
-        )
-        return released.size
+            write(ops, copy = { copyChoicesOf(released, touched) })
+            released.size
+        }
+
+    private data class AlbumsOf(val items: List<String>, val covers: List<String>)
+
+    private fun choicesOf(hex: String): Pair<List<String>, AlbumsOf> =
+        choices.marksFor(listOf(hex)).executeAsList().map { it.kind } to
+            AlbumsOf(choices.albumsHolding(hex).executeAsList(), choices.albumsCovering(hex).executeAsList())
+
+    private fun copyChoicesOf(fingerprints: Collection<String>, albums: Collection<String>) {
+        fingerprints.chunked(CHUNK).forEach { chunk ->
+            mirror.removeMarksFor(chunk)
+            choices.marksFor(chunk).executeAsList().forEach { mirror.putMark(it.fingerprint, it.kind) }
+        }
+        albums.toSet().forEach(::copyAlbum)
     }
 
     /** Everything chosen, for export. */
@@ -174,7 +192,7 @@ class UserData(
                         choices.albums().executeAsList().map { a ->
                             AlbumEntry(
                                 id = a.id,
-                                name = AlbumName.parse(a.name)!!,
+                                name = AlbumName.parse(a.name) ?: AlbumName.parse(UNNAMED)!!,
                                 cover = a.cover?.let(::Fingerprint),
                                 createdAt = a.created_at,
                                 updatedAt = a.updated_at,
@@ -198,59 +216,171 @@ class UserData(
         val matched: Int,
         /** No indexed file has these yet; they attach as indexing finds them. */
         val waiting: Int,
+        /** Operations on fields this version doesn't know, left out. */
+        val skipped: Int = 0,
     )
 
     /**
-     * Adds [state] to what is already chosen, never removing anything: marks and album
-     * items are added if missing; an album with a known ID keeps its name and gains
-     * the imported items. Importing the same file twice changes nothing the second time.
+     * Adds [state] (an export from before the log) as the
+     * operations it records, each at its own time and with the ID the log's baseline gives
+     * the same fact: importing the same file twice, or after restoring the backup it came
+     * with, adds nothing. A choice changed since wins over the older imported one.
      */
     fun merge(state: UserState): MergeReport {
-        var marks = 0
-        var albums = 0
-        var items = 0
-        write(
-            change = {
-                for (m in state.marks) {
-                    choices.putMark(m.fingerprint.hex, m.mark.dbValue, m.markedAt)
-                    marks += choices.changes().executeAsOne().toInt()
+        /** The operation the log's baseline gives the same fact. */
+        fun fact(subject: String, field: String, value: String?, at: Long, item: String = "") =
+            Op(subject, field, item, value, id = v1(field, subject, item, at), at = at, origin = IMPORT)
+        val ops =
+            state.marks.map { fact(it.fingerprint.hex, it.mark.dbValue, ON, it.markedAt) } +
+                state.albums.flatMap { a ->
+                    listOfNotNull(
+                        fact(a.id, ALBUM, ON, a.createdAt),
+                        fact(a.id, NAME, a.name.value, a.updatedAt),
+                        a.cover?.let { fact(a.id, COVER, it.hex, a.updatedAt) },
+                    ) + a.items.map { fact(a.id, ITEM, ON, it.addedAt, item = it.fingerprint.hex) }
                 }
-                for (a in state.albums) {
-                    if (choices.album(a.id).executeAsOneOrNull() == null) {
-                        choices.putAlbum(Album(a.id, a.name.value, a.cover?.hex, a.createdAt, a.updatedAt))
-                        albums++
-                    }
-                    for (item in a.items) {
-                        choices.putAlbumItem(a.id, item.fingerprint.hex, item.addedAt)
-                        items += choices.changes().executeAsOne().toInt()
-                    }
-                }
-            },
-            copy = ::copyAll,
-        )
-        val all = state.fingerprints.map { it.hex }
+        return merged(ops, state.fingerprints.map { it.hex })
+    }
+
+    /** One logged operation, as a choices export carries it. */
+    data class LoggedOp(
+        val id: String,
+        val at: Long,
+        val n: Long,
+        val origin: String,
+        val subject: String,
+        val field: String,
+        val item: String,
+        val value: String?,
+    )
+
+    /** The log, oldest first, but this phone's own clean-up: what a choices export carries. */
+    fun log(): List<LoggedOp> =
+        choices.allOps().executeAsList().filter { it.origin != LOCAL }.map {
+            LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
+        }
+
+    /**
+     * Adds a log exported from this or another install: operations already here (by ID)
+     * add nothing, and each key keeps its newest operation. Malformed operations are left
+     * out and counted in [MergeReport.skipped]; ones on fields this version doesn't know
+     * are kept in the log, unfolded, so a newer version's choices survive a round trip.
+     */
+    fun mergeLog(ops: List<LoggedOp>): MergeReport {
+        val (valid, malformed) = ops.partition { it.field !in FIELDS || it.isWellFormed() }
+        val report =
+            merged(
+                valid.map {
+                    Op(
+                        it.subject,
+                        it.field,
+                        it.item,
+                        it.value,
+                        id = it.id,
+                        at = it.at,
+                        n = it.n,
+                        origin = it.origin,
+                    )
+                },
+                valid
+                    .filter { it.field in FIELDS }
+                    .mapNotNull {
+                        if (it.field in
+                            MARK_FIELDS
+                        ) {
+                            it.subject
+                        } else {
+                            it.item.ifEmpty { null }
+                        }
+                    }.distinct(),
+            )
+        return report.copy(skipped = malformed.size)
+    }
+
+    private fun LoggedOp.isWellFormed(): Boolean =
+        when (field) {
+            in MARK_FIELDS -> Fingerprint.isValid(subject) && item.isEmpty() && value in SWITCH
+            ALBUM -> item.isEmpty() && value in SWITCH
+            NAME -> item.isEmpty() && value != null && AlbumName.parse(value) != null
+            COVER -> item.isEmpty() && (value == null || Fingerprint.isValid(value))
+            ITEM -> Fingerprint.isValid(item) && value in SWITCH
+            else -> false
+        }
+
+    /**
+     * Logs [ops] and reports what the user gains, counted on the choices themselves: the
+     * log may grow (the same fact under another operation's ID) while nothing changes.
+     */
+    private fun merged(ops: List<Op>, fingerprints: List<String>): MergeReport {
+        val before = snapshot()
+        write(ops, copy = ::copyAll)
+        val after = snapshot()
+        val added = { of: (UserState) -> Set<Any> -> (of(after) - of(before)).size }
         val matched =
-            all.chunked(CHUNK).sumOf { chunk ->
+            fingerprints.chunked(CHUNK).sumOf {
                 catalog.assetMetadataQueries
-                    .referencedFingerprints(chunk)
+                    .referencedFingerprints(it)
                     .executeAsList()
                     .size
             }
-        return MergeReport(marks, albums, items, matched, all.size - matched)
+        return MergeReport(
+            marksAdded = added { st -> st.marks.map { it.fingerprint to it.mark }.toSet() },
+            albumsAdded = added { st -> st.albums.map { it.id }.toSet() },
+            albumItemsAdded = added { st -> st.albums.flatMap { a -> a.items.map { a.id to it.fingerprint } }.toSet() },
+            matched = matched,
+            waiting = fingerprints.size - matched,
+        )
     }
 
-    private fun albumWrite(id: String, change: () -> Unit): AlbumResult =
-        synchronized(lock) {
-            if (choices.album(id).executeAsOneOrNull() == null) return AlbumResult.NotFound
-            write(change, copy = { copyAlbum(id) })
-            AlbumResult.Done
-        }
-
-    private fun write(change: () -> Unit, copy: () -> Unit) =
+    /** Folds the whole log into the tables of current state again: what each write keeps. */
+    fun refold() =
         synchronized(lock) {
             val generation =
                 user.transactionWithResult {
-                    change()
+                    fold(choices.keys().executeAsList().map { it.subject to it.field_ })
+                    choices.bumpGeneration()
+                    choices.generation().executeAsOne()
+                }
+            catalog.transaction {
+                copyAll()
+                mirror.setGeneration(generation)
+            }
+        }
+
+    private fun albumWrite(id: String, ops: List<Op>): AlbumResult =
+        synchronized(lock) {
+            if (choices.album(id).executeAsOneOrNull() == null) return AlbumResult.NotFound
+            write(ops, copy = { copyAlbum(id) })
+            AlbumResult.Done
+        }
+
+    /** Logs [ops] and folds the keys they touch, in one `user.db` transaction, then copies to the catalog. */
+    private fun write(ops: List<Op>, copy: () -> Unit) =
+        synchronized(lock) {
+            if (ops.isEmpty()) return@synchronized
+            val generation =
+                user.transactionWithResult {
+                    val stamp = Stamp(choices.clock().executeAsOne())
+                    for (op in ops) {
+                        // An imported time ahead of now by more than a day is a wrong clock: held
+                        // to that, so it can't hold this phone's later changes back for long.
+                        val now = clock.millis()
+                        val (at, n) = op.at?.let { stamp.receive(minOf(it, now + MAX_AHEAD), op.n) } ?: stamp.tick(now)
+                        choices.putOp(
+                            Choice_op(
+                                id = op.id ?: UUID.randomUUID().toString(),
+                                at = at,
+                                n = n,
+                                origin = op.origin ?: stamp.origin,
+                                subject = op.subject,
+                                field_ = op.field,
+                                item = op.obj,
+                                value_ = op.value,
+                            ),
+                        )
+                    }
+                    stamp.save()
+                    fold(ops.map { it.subject to it.field })
                     choices.bumpGeneration()
                     choices.generation().executeAsOne()
                 }
@@ -259,6 +389,74 @@ class UserData(
                 mirror.setGeneration(generation)
             }
         }
+
+    /**
+     * The hybrid logical clock: a local operation is stamped after every one seen, even
+     * when the wall clock went back or an import carried a time ahead of it.
+     */
+    private inner class Stamp(row: Choice_clock) {
+        private var at = row.at
+        private var n = row.n
+        val origin: String = row.origin.ifEmpty { newOrigin() }
+
+        fun tick(now: Long): Pair<Long, Long> {
+            if (now > at) {
+                at = now
+                n = 0
+            } else {
+                n++
+            }
+            return at to n
+        }
+
+        fun receive(time: Long, counter: Long): Pair<Long, Long> {
+            if (time > at || (time == at && counter > n)) {
+                at = time
+                n = counter
+            }
+            return time to counter
+        }
+
+        fun save() = choices.setClock(at, n, origin)
+    }
+
+    /** Folds the keys touched, each mark once and each album once; unknown fields stay unfolded. */
+    private fun fold(keys: List<Pair<String, String>>) {
+        keys.filter { it.second in MARK_FIELDS }.toSet().forEach { (subject, field) -> foldMark(subject, field) }
+        keys
+            .filter { it.second in FIELDS && it.second !in MARK_FIELDS }
+            .map { it.first }
+            .toSet()
+            .forEach(::foldAlbum)
+    }
+
+    private fun foldMark(fingerprint: String, kind: String) {
+        val won = choices.winner(fingerprint, kind, "").executeAsOneOrNull()
+        if (won?.value_ == ON) choices.setMark(fingerprint, kind, won.at) else choices.removeMark(fingerprint, kind)
+    }
+
+    private fun foldAlbum(id: String) {
+        choices.removeItemsOf(id)
+        if (choices.winner(id, ALBUM, "").executeAsOneOrNull()?.value_ != ON) {
+            choices.deleteAlbum(id)
+            return
+        }
+        val span = choices.albumSpan(id).executeAsOne()
+        choices.putAlbum(
+            Album(
+                id = id,
+                name = choices.winner(id, NAME, "").executeAsOneOrNull()?.value_ ?: UNNAMED,
+                cover = choices.winner(id, COVER, "").executeAsOneOrNull()?.value_,
+                created_at = span.first ?: 0,
+                updated_at = span.last ?: 0,
+            ),
+        )
+        // The row was replaced, which drops its items: write the winners back.
+        choices.removeItemsOf(id)
+        choices.itemWinners(id).executeAsList().filter { it.value_ == ON }.forEach {
+            choices.setAlbumItem(id, it.item, it.at)
+        }
+    }
 
     private fun refill() {
         val generation = choices.generation().executeAsOne()
@@ -293,5 +491,27 @@ class UserData(
     private companion object {
         /** Stays well under SQLite's bound-parameter limit. */
         const val CHUNK = 500
+        const val ON = "1"
+        const val OFF = "0"
+        const val ALBUM = "album"
+        const val NAME = "name"
+        const val COVER = "cover"
+        const val ITEM = "item"
+        const val IMPORT = "import"
+
+        /** This phone's clean-up; never exported. */
+        const val LOCAL = "local"
+        val SWITCH = setOf(ON, OFF)
+
+        /** How far ahead of now an imported operation's time may be. */
+        const val MAX_AHEAD = 24 * 60 * 60 * 1000L
+        const val UNNAMED = "Album"
+        val MARK_FIELDS = Mark.entries.map { it.dbValue }.toSet()
+        val FIELDS = MARK_FIELDS + setOf(ALBUM, NAME, COVER, ITEM)
+
+        /** The ID the log's baseline (user 1.sqm) gives a fact kept before the log. */
+        fun v1(field: String, subject: String, obj: String, at: Long) = "v1:$field:$subject:$obj:$at"
+
+        fun carried(from: Fingerprint, to: Fingerprint, what: String) = "carry:${from.hex}:${to.hex}:$what"
     }
 }

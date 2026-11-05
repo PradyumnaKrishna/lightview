@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.user
+
+import `in`.onpy.lightview.engine.MutableClock
+import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.testUser
+import java.time.Duration
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class ChoiceLogTest {
+    private val user = testUser()
+    private val catalog = TestCatalog()
+    private val clock = MutableClock()
+    private val choices = UserData(user, catalog.db, clock).also { it.syncMirror() }
+    private val a = Fingerprint("a".repeat(64))
+    private val b = Fingerprint("b".repeat(64))
+
+    private fun favorites() =
+        choices
+            .snapshot()
+            .marks
+            .filter { it.mark == Mark.Favorite }
+            .map { it.fingerprint }
+
+    private fun ops() = user.userQueries.opCount().executeAsOne()
+
+    /** An export from before the log, marking [fingerprint] at [at]. */
+    private fun oldExport(fingerprint: Fingerprint, at: Long) =
+        UserState(listOf(MarkEntry(fingerprint, Mark.Favorite, at)), emptyList())
+
+    @Test
+    fun `an older import never brings back a choice changed since`() {
+        choices.mark(setOf(a), Mark.Favorite, on = true)
+        clock.advance(Duration.ofMinutes(1))
+        choices.mark(setOf(a), Mark.Favorite, on = false)
+
+        choices.merge(oldExport(a, at = clock.millis() - 30_000))
+
+        assertEquals(emptyList(), favorites())
+    }
+
+    @Test
+    fun `a change made after an import dated ahead still wins`() {
+        choices.merge(oldExport(a, at = clock.millis() + Duration.ofDays(365).toMillis()))
+
+        choices.mark(setOf(a), Mark.Favorite, on = false)
+
+        assertEquals(emptyList(), favorites())
+    }
+
+    @Test
+    fun `a deleted album's items stay in the log, and the choices equal a full refold`() {
+        val album = choices.createAlbum(AlbumName.parse("Goa")!!)
+        choices.addToAlbum(album, setOf(a, b))
+        choices.mark(setOf(b), Mark.Hidden, on = true)
+        choices.deleteAlbum(album)
+        val opsBefore = ops()
+        val folded = choices.snapshot()
+
+        choices.refold()
+
+        assertEquals(folded, choices.snapshot())
+        assertEquals(emptyList(), folded.albums)
+        assertEquals(opsBefore, ops(), "nothing in the log is ever deleted")
+    }
+
+    @Test
+    fun `carrying choices to an edited file twice adds nothing the second time`() {
+        choices.mark(setOf(a), Mark.Favorite, on = true)
+
+        choices.carryOver(a, b)
+        val once = ops()
+        choices.carryOver(a, b)
+
+        assertEquals(once, ops())
+        assertTrue(b in favorites())
+    }
+
+    private fun op(id: String, subject: String, field: String, value: String?, item: String = "") =
+        UserData.LoggedOp(
+            id,
+            at = 1,
+            n = 0,
+            origin = "other",
+            subject = subject,
+            field = field,
+            item = item,
+            value = value,
+        )
+
+    @Test
+    fun `a malformed operation in an import is left out, and the choices stay readable`() {
+        val report =
+            choices.mergeLog(
+                listOf(
+                    op("bad-subject", "not-a-fingerprint", "favorite", "1"),
+                    op("bad-value", a.hex, "hidden", "yes"),
+                    op("good", b.hex, "favorite", "1"),
+                ),
+            )
+
+        assertEquals(2, report.skipped)
+        assertEquals(listOf(b), favorites())
+    }
+
+    @Test
+    fun `an operation on a field this version doesn't know is kept for a newer one`() {
+        choices.mergeLog(listOf(op("future", a.hex, "rotation", "90")))
+
+        assertTrue(choices.log().any { it.field == "rotation" })
+        assertEquals(emptyList(), choices.snapshot().marks)
+    }
+
+    @Test
+    fun `clearing choices of a file gone from this phone never leaves in an export`() {
+        choices.mark(setOf(a), Mark.Favorite, on = true)
+
+        choices.releaseUnreferenced(listOf(a))
+
+        assertEquals(emptyList(), favorites())
+        assertTrue(choices.log().none { it.value == "0" }, "another phone that still has the file keeps its choice")
+    }
+}

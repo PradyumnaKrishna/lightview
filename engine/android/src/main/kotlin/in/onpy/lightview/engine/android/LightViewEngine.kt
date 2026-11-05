@@ -321,11 +321,14 @@ class LightViewEngine internal constructor(
             clock = clock,
         )
 
+    /** The user's backup key, for backups and choices exports alike. */
+    private val backupKeys = BackupKeys(SecretStore(File(context.noBackupFilesDir, "backup.key.enc")))
+
     /** The user's marks and albums, and their export and import. */
-    val choices = Choices(database, userData, resolver, clock)
+    val choices = Choices(database, userData, backupKeys, resolver, clock)
 
     /** Full backups and restoring them. */
-    val backups = Backups(context, LocalFiles(context.noBackupFilesDir), choices, resolver, clock)
+    val backups = Backups(context, LocalFiles(context.noBackupFilesDir), choices, backupKeys, resolver, clock)
 
     /** The library's folders and the source each reads through. */
     val folders =

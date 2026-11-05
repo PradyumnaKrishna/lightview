@@ -3,10 +3,12 @@ package `in`.onpy.lightview.engine.android
 
 import android.content.ContentResolver
 import android.net.Uri
+import `in`.onpy.lightview.engine.backup.BackupCipher
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.io.readBytesUpTo
 import `in`.onpy.lightview.engine.user.AlbumName
 import `in`.onpy.lightview.engine.user.AlbumResult
+import `in`.onpy.lightview.engine.user.ChoiceLogFile
 import `in`.onpy.lightview.engine.user.FileHint
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
@@ -30,6 +32,7 @@ import java.time.Clock
 class Choices internal constructor(
     private val db: CatalogDatabase,
     private val userData: UserData,
+    private val keys: BackupKeys,
     private val resolver: ContentResolver,
     private val clock: Clock,
 ) {
@@ -82,51 +85,98 @@ class Choices internal constructor(
         }
 
     /**
-     * Writes everything chosen to `Downloads/Light View/` as an export file, named by
-     * the local date and time so exports never overwrite each other.
+     * Writes the whole log of choices to `Downloads/Light View/`, encrypted with the
+     * user's key (it names hidden items), named by the local date and time so exports
+     * never overwrite each other.
      */
     suspend fun export(): ExportResult =
         withContext(Dispatchers.IO) {
+            val key = keys.kept() ?: return@withContext ExportResult.NeedsPassphrase
             val state = userData.snapshot()
             val hints =
                 state.fingerprints
                     .map { it.hex }
-                    .chunked(
-                        500,
-                    ).flatMap { db.assetMetadataQueries.filesFor(it).executeAsList() }
+                    .chunked(500)
+                    .flatMap { db.assetMetadataQueries.filesFor(it).executeAsList() }
                     .associate { Fingerprint(it.fingerprint!!) to FileHint(it.name, it.parent_path, it.size) }
-            val text = UserStateFile.encode(state, hints, clock.instant())
-            val name = "lightview-choices-${clock.fileStamp()}.json"
-            when (val saved = resolver.saveToDownloads(name, "application/json") { it.write(text.toByteArray()) }) {
+            val text = ChoiceLogFile.encode(userData.log(), hints, clock.instant())
+            val name = "lightview-choices-${clock.fileStamp()}.lvchoices"
+            val saved =
+                resolver.saveToDownloads(name, "application/octet-stream") { out ->
+                    BackupCipher.encrypting(out, key).use { it.write(text.toByteArray()) }
+                }
+            when (saved) {
                 is DownloadsWrite.Saved -> ExportResult.Saved(saved.path, state.marks.size, state.albums.size)
                 is DownloadsWrite.Failed -> ExportResult.Failed(saved.reason)
             }
         }
 
     /**
-     * Adds the choices in an export file the user picked (read once, read-only) to
-     * what is already chosen. Files larger than [MAX_IMPORT_BYTES] are refused.
+     * Adds the choices in a file the user picked (read once, read-only): a choices log,
+     * encrypted (with the kept key, or one [passphrase] gives), or a plain export from
+     * before the log. Files larger than [MAX_IMPORT_BYTES] are
+     * refused.
      */
-    suspend fun import(file: Uri): ImportResult =
+    suspend fun import(file: Uri, passphrase: String? = null): ImportResult =
         withContext(Dispatchers.IO) {
-            val text =
+            val opened =
                 try {
                     resolver.openInputStream(file)?.use { input ->
-                        val bytes = input.readBytesUpTo(MAX_IMPORT_BYTES + 1)
-                        if (bytes.size > MAX_IMPORT_BYTES) {
-                            return@withContext ImportResult.Invalid("The file is too large to be an export")
+                        when (val plain = keys.open(input, passphrase)) {
+                            is BackupKeys.Plain.Open -> {
+                                val bytes = plain.stream.readBytesUpTo(MAX_IMPORT_BYTES + 1)
+                                if (bytes.size > MAX_IMPORT_BYTES) {
+                                    return@withContext ImportResult.Invalid("The file is too large to be an export")
+                                }
+                                bytes.decodeToString() to plain.adopt
+                            }
+
+                            BackupKeys.Plain.Locked -> {
+                                return@withContext ImportResult.Locked
+                            }
+
+                            BackupKeys.Plain.WrongPassphrase -> {
+                                return@withContext ImportResult.WrongPassphrase
+                            }
+
+                            BackupKeys.Plain.Damaged -> {
+                                return@withContext ImportResult.Invalid("The file is damaged")
+                            }
                         }
-                        bytes.decodeToString()
                     } ?: return@withContext ImportResult.Unreadable("The file could not be opened")
                 } catch (e: IOException) {
                     return@withContext ImportResult.Unreadable(e.message ?: "The file could not be read")
                 } catch (e: SecurityException) {
                     return@withContext ImportResult.Unreadable(e.message ?: "No access to the file")
                 }
-            when (val decoded = UserStateFile.decode(text)) {
-                is UserStateFile.Decoded.Invalid -> ImportResult.Invalid(decoded.reason)
-                is UserStateFile.Decoded.Valid -> ImportResult.Imported(userData.merge(decoded.state), decoded.skipped)
-            }
+            val (text, adopt) = opened
+            val result =
+                when (val log = ChoiceLogFile.decode(text)) {
+                    is ChoiceLogFile.Decoded.Valid -> {
+                        ImportResult.Imported(userData.mergeLog(log.ops), log.skipped)
+                    }
+
+                    is ChoiceLogFile.Decoded.Invalid -> {
+                        ImportResult.Invalid(log.reason)
+                    }
+
+                    ChoiceLogFile.Decoded.NotALog -> {
+                        when (val decoded = UserStateFile.decode(text)) {
+                            is UserStateFile.Decoded.Invalid -> {
+                                ImportResult.Invalid(decoded.reason)
+                            }
+
+                            is UserStateFile.Decoded.Valid -> {
+                                ImportResult.Imported(
+                                    userData.merge(decoded.state),
+                                    decoded.skipped,
+                                )
+                            }
+                        }
+                    }
+                }
+            if (result is ImportResult.Imported) adopt()
+            result
         }
 
     /** The fingerprints of the items that have one, and the IDs of those that do not. */
@@ -173,6 +223,9 @@ data class AlbumItemsChange(val result: AlbumChange, val notReady: List<String>)
 sealed interface ExportResult {
     data class Saved(val path: String, val marks: Int, val albums: Int) : ExportResult
 
+    /** No passphrase is set yet: exports are always encrypted. */
+    data object NeedsPassphrase : ExportResult
+
     data class Failed(val reason: String) : ExportResult
 }
 
@@ -184,4 +237,9 @@ sealed interface ImportResult {
     data class Invalid(val reason: String) : ImportResult
 
     data class Unreadable(val reason: String) : ImportResult
+
+    /** Encrypted with a key this phone doesn't keep: ask for the passphrase. */
+    data object Locked : ImportResult
+
+    data object WrongPassphrase : ImportResult
 }

@@ -30,6 +30,6 @@ value class Fingerprint(val hex: String) {
 
         fun parse(hex: String): Fingerprint? = if (isValid(hex)) Fingerprint(hex) else null
 
-        private fun isValid(hex: String) = hex.length == 64 && hex.all { it in '0'..'9' || it in 'a'..'f' }
+        fun isValid(hex: String) = hex.length == 64 && hex.all { it in '0'..'9' || it in 'a'..'f' }
     }
 }
