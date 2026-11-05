@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.library
+
+import `in`.onpy.lightview.engine.PipelineHarness
+import `in`.onpy.lightview.engine.io.StorageFull
+import `in`.onpy.lightview.engine.metadata.testJpeg
+import kotlinx.coroutines.runBlocking
+import java.time.Duration
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class HealthTest {
+    private val pipeline = PipelineHarness()
+    private var facts = DeviceFacts(true, false, "Active", false, false, false, freeBytes = 10_000_000_000)
+    private var spent = false
+    private var paused: StorageFull? = null
+
+    private suspend fun check(kind: CheckKind): Check =
+        Health(pipeline.catalog.db, pipeline.issues(), { facts }, { spent }, { paused }, { emptySet() }, pipeline.clock)
+            .checks()
+            .single { it.kind == kind }
+
+    private suspend fun listedThenLater(later: Duration) {
+        pipeline.source.put("a.jpg", testJpeg("2025:07:14 10:00:00"))
+        pipeline.list()
+        pipeline.clock.advance(later)
+    }
+
+    @Test
+    fun `a folder not listed completely in two days needs the user, who can index now`() =
+        runBlocking {
+            listedThenLater(Duration.ofHours(47))
+            assertEquals(Severity.Fine, check(CheckKind.Listing).severity)
+
+            pipeline.clock.advance(Duration.ofHours(2))
+            val listing = check(CheckKind.Listing)
+            assertEquals(Severity.NeedsYou, listing.severity)
+            assertEquals(CheckAction.IndexNow, listing.action)
+        }
+
+    @Test
+    fun `details waiting a day because today's budget is spent are handled, not the user's to fix`() =
+        runBlocking {
+            listedThenLater(Duration.ofHours(25))
+            spent = true
+
+            assertEquals(Severity.Handled, check(CheckKind.Details).severity)
+            spent = false
+            assertEquals(Severity.NeedsYou, check(CheckKind.Details).severity)
+        }
+
+    @Test
+    fun `a pass paused for storage needs the user even with space back above the floor`() =
+        runBlocking {
+            paused = StorageFull(freeBytes = null, detail = "disk full")
+
+            assertEquals(Severity.NeedsYou, check(CheckKind.Storage).severity)
+        }
+
+    @Test
+    fun `power saving shows, but the app can't fix it`() =
+        runBlocking {
+            facts = facts.copy(powerSave = true)
+
+            assertEquals(Severity.CantFixHere, check(CheckKind.PowerSave).severity)
+        }
+}

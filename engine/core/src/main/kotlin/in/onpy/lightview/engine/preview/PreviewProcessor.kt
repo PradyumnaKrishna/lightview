@@ -11,7 +11,6 @@ import `in`.onpy.lightview.engine.io.counting
 import `in`.onpy.lightview.engine.io.readBlock
 import `in`.onpy.lightview.engine.io.readUpTo
 import `in`.onpy.lightview.engine.io.writing
-import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.kept.db.Master
 import `in`.onpy.lightview.engine.metadata.RawTags
 import `in`.onpy.lightview.engine.metadata.StopReason
@@ -24,6 +23,7 @@ import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.source.check
+import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Derivations
 import `in`.onpy.lightview.engine.work.WorkAttempts
@@ -81,7 +81,7 @@ import java.util.concurrent.Semaphore
  */
 class PreviewProcessor(
     private val catalog: CatalogDatabase,
-    private val kept: KeptDatabase,
+    private val kept: KeptStore,
     private val files: PreviewFiles,
     private val codec: PreviewCodec,
     private val clock: Clock = Clock.systemUTC(),
@@ -136,12 +136,22 @@ class PreviewProcessor(
         }
     }
 
+    /**
+     * Fetches the previews of [contentKeys] again, the user's Repair: kept ones are
+     * replaced once a new one is written (until then they stay), failed ones are tried
+     * again; both within the daily budget.
+     */
+    fun again(contentKeys: Collection<String>) {
+        contentKeys.chunked(CHUNK).forEach { catalog.previewQueries.masterAgain(it) }
+        retryMasters(contentKeys)
+    }
+
     fun retryMasters(contentKeys: Collection<String>) {
         for (chunk in contentKeys.chunked(CHUNK)) {
             // The catalog first: interrupted between the two, the item is as it was, since
             // a fetch mirrors a kept row back to the catalog.
             catalog.previewQueries.forgetMasters(chunk)
-            kept.keptQueries.forgetMasters(chunk)
+            kept.forgetFailures(chunk)
         }
     }
 
@@ -254,7 +264,7 @@ class PreviewProcessor(
 
     /** The kept master's outcome; null when none is kept (or its file is gone). */
     private fun keptMaster(contentKey: String): OpenedMaster? {
-        val row = kept.keptQueries.masterFor(contentKey).executeAsOneOrNull() ?: return null
+        val row = kept.master(contentKey) ?: return null
         row.failure?.let { return OpenedMaster.Undecodable(it) }
         val file = files.master(contentKey)
         return if (file.isFile) OpenedMaster.Ready(file, row.width!!.toInt(), row.height!!.toInt()) else null
@@ -324,7 +334,7 @@ class PreviewProcessor(
     ): MasterReport {
         // Failures an older decoder recorded get one more try with this one, unless the
         // user ignores them.
-        val outdated = kept.keptQueries.outdatedFailures(derivations.decoder).executeAsList()
+        val outdated = kept.outdatedFailures(derivations.decoder)
         val ignored = outdated.chunked(CHUNK).flatMap { catalog.workQueries.ignoredMasters(it).executeAsList() }.toSet()
         retryMasters(outdated - ignored)
         var report = MasterReport()
@@ -362,9 +372,11 @@ class PreviewProcessor(
      * before the catalog knew.
      */
     private fun planOf(item: MasterItem): Stage.Plan<Fetched> {
-        val existing = kept.keptQueries.masterFor(item.contentKey).executeAsOneOrNull()
-        // A kept row whose file is gone (app data partly cleared) is fetched again.
-        if (existing != null && (existing.failure != null || files.master(item.contentKey).isFile)) {
+        val existing = kept.master(item.contentKey)
+        // A kept row whose file is gone (app data partly cleared) is fetched again, and so
+        // is one the user asked for again.
+        val again = catalog.previewQueries.isMasterAgain(item.contentKey).executeAsOne()
+        if (existing != null && !again && (existing.failure != null || files.master(item.contentKey).isFile)) {
             // Kept before the catalog knew (a rebuilt catalog): mirror it once.
             if (catalog.previewQueries
                     .stateOf(item.contentKey)
@@ -377,11 +389,7 @@ class PreviewProcessor(
         }
         // Header blocks metadata processing kept are not downloaded again; for a video
         // they often hold the index its frame is found through.
-        val keptBlocks =
-            kept.keptQueries
-                .blocksFor(item.contentKey)
-                .executeAsList()
-                .associateTo(TreeMap()) { it.block_index to it.data_ }
+        val keptBlocks = TreeMap(kept.blocks(item.contentKey))
         val read = MasterRead(item, MediaKind.fromDb(item.kind), keptBlocks)
         // A photo is read whole; a video as far as its frame needs, usually within the cap,
         // and a read past it grows the reservation while today has room.
@@ -451,7 +459,10 @@ class PreviewProcessor(
 
     /** Keeps and records a download's master; on the caller's coroutine. */
     private fun keptMaster(item: MasterItem, image: EncodedImage, bytesRead: Long): Fetched {
+        // The file first, replacing any old one in one rename; the request is done before
+        // the row, so a crash between them never downloads it twice.
         files.write(files.master(item.contentKey), image.bytes)
+        catalog.previewQueries.masterAgainDone(item.contentKey)
         keep(item.contentKey, image, bytesRead, failure = null)
         attempts.finish(WorkAttempts.Stage.Master, item.contentKey, item.assetId)
         deriveThumbnail(item.contentKey, item.orientation, masterWebp = image.bytes)
@@ -461,13 +472,19 @@ class PreviewProcessor(
     /** Records that no master can be made from this original, with this decoder. */
     private fun undecodable(item: MasterItem, reason: String, bytesRead: Long): Fetched {
         attempts.finish(WorkAttempts.Stage.Master, item.contentKey, item.assetId)
+        // Asked for again, but undecodable now: the master kept before stays (it cost a
+        // download), and the catalog never stopped saying so.
+        if (catalog.previewQueries.isMasterAgain(item.contentKey).executeAsOne()) {
+            catalog.previewQueries.masterAgainDone(item.contentKey)
+            return Fetched.Undecodable
+        }
         keep(item.contentKey, image = null, bytesRead, failure = reason)
         catalog.previewQueries.setMaster(item.contentKey, MASTER_UNDECODABLE)
         return Fetched.Undecodable
     }
 
     private fun keep(contentKey: String, image: EncodedImage?, bytesRead: Long, failure: String?) {
-        kept.keptQueries.putMaster(
+        kept.putMaster(
             Master(
                 content_key = contentKey,
                 master_version = masterVersion,
@@ -514,7 +531,7 @@ class PreviewProcessor(
      * leaves the item not pending once recorded, so a pass cannot loop on it.
      */
     private fun planThumbnail(contentKey: String, orientation: Long?, masterWebp: ByteArray? = null): ThumbnailPlan {
-        val master = kept.keptQueries.masterFor(contentKey).executeAsOneOrNull()
+        val master = kept.master(contentKey)
         var mirrorMaster = false
         var masterState: String? = null
         if (master != null && master.failure != null) {
@@ -599,21 +616,21 @@ class PreviewProcessor(
 
     /** The embedded preview's bytes, from kept header blocks only; null when there are none. */
     private fun embeddedPreview(contentKey: String, orientation: Long?): ThumbnailInput.Embedded? {
-        val dump = kept.keptQueries.dumpFor(contentKey).executeAsOneOrNull() ?: return null
+        val dump = kept.dump(contentKey) ?: return null
         val preview = EmbeddedPreview.locate(RawTags.decode(dump.tags)) ?: return null
         val first = preview.offset / CRYPT_BLOCK_SIZE
         val last = (preview.offset + preview.length - 1) / CRYPT_BLOCK_SIZE
-        val blocks = kept.keptQueries.blocksBetween(contentKey, first, last).executeAsList()
+        val blocks = kept.blocks(contentKey, first, last)
         // Dumps from extractor 2 predate keeping these bytes; the item waits for re-extraction.
         if (blocks.size.toLong() != last - first + 1) return null
         val bytes = ByteArray(preview.length)
         var written = 0
-        for (block in blocks) {
-            val blockStart = block.block_index * CRYPT_BLOCK_SIZE
+        for ((index, data) in blocks) {
+            val blockStart = index * CRYPT_BLOCK_SIZE
             val from = maxOf(preview.offset - blockStart, 0).toInt()
-            val n = minOf(block.data_.size - from, preview.length - written)
+            val n = minOf(data.size - from, preview.length - written)
             if (n <= 0) return null
-            System.arraycopy(block.data_, from, bytes, written, n)
+            System.arraycopy(data, from, bytes, written, n)
             written += n
         }
         return if (written == preview.length) ThumbnailInput.Embedded(preview, bytes, orientation?.toInt()) else null
@@ -628,11 +645,8 @@ class PreviewProcessor(
             ThumbnailFrom.Nothing -> copy(waitingForMaster = waitingForMaster + 1)
         }
 
-    private companion object {
-        /**
-         * What a video's poster frame is expected to read: the 543 MB fixture video's
-         * frame took under 1 MB, and a few times that covers an index at the far end.
-         */
+    companion object {
+        /** A 543 MB test video's frame took under 1 MB; a few times that covers an index at the far end. */
         const val VIDEO_RESERVATION_BYTES = 8L shl 20
 
         /** Keys per `IN` list, well under SQLite's variable limit. */

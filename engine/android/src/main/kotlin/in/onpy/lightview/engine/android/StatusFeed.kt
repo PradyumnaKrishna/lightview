@@ -10,9 +10,9 @@ import app.cash.sqldelight.coroutines.mapToOne
 import `in`.onpy.lightview.engine.android.work.IndexWork
 import `in`.onpy.lightview.engine.android.work.PreviewWork
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.store.KeptStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -23,7 +23,7 @@ import `in`.onpy.lightview.engine.catalog.db.FolderStatus as FolderStatusRow
 
 internal class StatusFeed(
     private val database: CatalogDatabase,
-    private val kept: KeptDatabase,
+    private val kept: KeptStore,
     private val settingsStore: SettingsStore,
     private val workManager: WorkManager,
     /** The earliest capture time within the user's preview scope; see [PreviewScope.since]. */
@@ -39,7 +39,7 @@ internal class StatusFeed(
                     .asFlow()
                     .mapToList(Dispatchers.IO)
             },
-            kept.keptQueries
+            kept
                 .masterBytes()
                 .asFlow()
                 .mapToOne(Dispatchers.IO),

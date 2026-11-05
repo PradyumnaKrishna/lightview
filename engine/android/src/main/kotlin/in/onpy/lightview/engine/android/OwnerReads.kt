@@ -6,13 +6,13 @@ import android.webkit.MimeTypeMap
 import `in`.onpy.lightview.engine.android.preview.MediaContentProvider
 import `in`.onpy.lightview.engine.catalog.db.Asset_content
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.preview.OpenedMaster
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.preview.PreviewProcessor
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.store.KeptStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -33,7 +33,7 @@ import java.time.Duration
 class OwnerReads internal constructor(
     private val context: Context,
     private val database: CatalogDatabase,
-    private val kept: KeptDatabase,
+    private val kept: KeptStore,
     private val files: PreviewFiles,
     private val previews: PreviewProcessor,
     private val originals: Originals,
@@ -82,7 +82,7 @@ class OwnerReads internal constructor(
                 return@withContext OpenResult.WaitingForWifi
             }
             if (video) {
-                val poster = kept.keptQueries.masterFor(content.content_key).executeAsOneOrNull()
+                val poster = kept.master(content.content_key)
                 return@withContext OpenResult.Video(
                     uri = MediaContentProvider.assetUri(context, assetId).toString(),
                     posterPath =

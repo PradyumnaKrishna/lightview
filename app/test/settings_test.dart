@@ -43,7 +43,7 @@ void main() {
   testWidgets('Free space runs what the engine recommends, unless the user unticks it', (tester) async {
     await openSettings(tester, 'Storage');
     await tap(tester, find.text('Free space'));
-    expect(find.text('Files gone from Drive'), findsOneWidget);
+    expect(find.text('Removed from Drive'), findsOneWidget);
 
     await tap(tester, find.text('Run'));
     expect(engine.repaired, {'gone'});

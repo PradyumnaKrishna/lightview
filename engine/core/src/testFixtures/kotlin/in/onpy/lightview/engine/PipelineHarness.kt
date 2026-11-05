@@ -2,11 +2,12 @@
 package `in`.onpy.lightview.engine
 
 import `in`.onpy.lightview.engine.budget.DownloadBudget
-import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.library.Issues
 import `in`.onpy.lightview.engine.metadata.GeoPoint
 import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.StopReason
+import `in`.onpy.lightview.engine.metadata.testJpeg
+import `in`.onpy.lightview.engine.pipeline.Maintenance
 import `in`.onpy.lightview.engine.preview.FakeCodec
 import `in`.onpy.lightview.engine.preview.OpenedMaster
 import `in`.onpy.lightview.engine.preview.PreviewCodec
@@ -15,6 +16,7 @@ import `in`.onpy.lightview.engine.preview.PreviewProcessor
 import `in`.onpy.lightview.engine.scan.ScanReport
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
@@ -41,7 +43,7 @@ import java.time.ZoneOffset
 class PipelineHarness(
     val source: FakeMediaSource = FakeMediaSource(),
     val catalog: TestCatalog = TestCatalog(),
-    val kept: KeptDatabase = testKept(),
+    val kept: KeptStore = testKept(),
     val user: UserDatabase = testUser(),
     val codec: PreviewCodec = FakeCodec(),
     val clock: MutableClock = MutableClock(),
@@ -74,8 +76,7 @@ class PipelineHarness(
     /** A fresh catalog over the same kept store, choices, previews and source. */
     fun rebuilt(): PipelineHarness = PipelineHarness(source, TestCatalog(), kept, user, codec, clock, files)
 
-    /** Lists the library folder: a complete walk. */
-    suspend fun list(from: MediaSource = source): ScanReport = Scanner(catalog.db).scan(catalog.sourceId, from)
+    suspend fun list(from: MediaSource = source): ScanReport = Scanner(catalog.db, clock).scan(catalog.sourceId, from)
 
     /** Reads the details of every file that needs them. */
     suspend fun readDetails(
@@ -110,6 +111,22 @@ class PipelineHarness(
     fun issues(tuning: Tuning = Tuning()) =
         Issues(catalog.db, kept, files, WorkAttempts(catalog.db, clock).maxAttempts, previews(tuning)::retryMasters) {}
 
+    fun maintenance(tuning: Tuning = Tuning(), window: Long? = null) =
+        Maintenance(catalog.db, kept, files, tuning.derivations, previews(tuning)::again, { window }, clock)
+
+    suspend fun indexed(vararg names: String) {
+        for ((i, name) in names.withIndex()) source.put(name, testJpeg("2025:07:${10 + i} 10:00:00"))
+        list()
+        readDetails()
+        fetchPreviews()
+        deriveThumbnails()
+    }
+
+    fun contentKey(locator: String): String =
+        catalog.db.previewQueries
+            .contentKeysOf(listOf(catalog.assetAt(locator)!!.id))
+            .executeAsOne()
+
     /** Opens [locator]'s preview for the viewer: a user's read, never limited by the budget. */
     fun openPreview(locator: String, from: MediaSource = source, tuning: Tuning = Tuning()): OpenedMaster =
         previews(tuning).openMaster(catalog.assetAt(locator)!!.id) { from }
@@ -138,7 +155,7 @@ class PipelineHarness(
 suspend fun readDetails(
     catalog: TestCatalog,
     from: MediaSource,
-    kept: KeptDatabase = testKept(),
+    kept: KeptStore = testKept(),
     user: UserData = catalog.userData(),
     zoneAt: (GeoPoint) -> ZoneId? = noZones,
     sourceId: Long = catalog.sourceId,

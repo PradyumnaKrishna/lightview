@@ -26,6 +26,11 @@ CREATE TABLE preview_state (
     master TEXT
 );
 
+-- Fetched even with a master kept, which stays until the new one is written.
+CREATE TABLE master_again (
+    content_key TEXT NOT NULL PRIMARY KEY
+);
+
 pendingThumbnails:
 SELECT asset_id, kind, content_key, orientation
 FROM thumbnail_due
@@ -43,7 +48,8 @@ FROM master_due d
 JOIN asset a ON a.id = d.asset_id
 JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN work_attempt w ON w.stage = 'master' AND w.content_key = d.content_key
-WHERE d.source_id = :sourceId AND d.local_date_time >= :since
+WHERE d.source_id = :sourceId
+  AND (d.local_date_time >= :since OR d.content_key IN (SELECT content_key FROM master_again))
   AND (w.content_key IS NULL OR (w.parked = 0 AND w.next_attempt_at <= :now))
 ORDER BY d.local_date_time DESC
 LIMIT :limit;
@@ -55,7 +61,8 @@ SELECT ac.asset_id, ac.kind, ac.source_id, ac.locator, ac.name, ac.content_key, 
 FROM asset_content ac
 LEFT JOIN preview_state p ON p.content_key = ac.content_key
 LEFT JOIN work_attempt w ON w.stage = 'master' AND w.content_key = ac.content_key
-WHERE ac.asset_id IN :assetIds AND p.master IS NULL AND ac.local_date_time >= :since
+WHERE ac.asset_id IN :assetIds
+  AND (p.master IS NULL AND ac.local_date_time >= :since OR ac.content_key IN (SELECT content_key FROM master_again))
   AND (w.content_key IS NULL OR (w.parked = 0 AND w.next_attempt_at <= :now))
   AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'master' AND i.content_key = ac.content_key);
 
@@ -88,7 +95,7 @@ FROM library_source s;
 
 -- Whether a background preview pass has work within the preview scope, in any folder.
 anyPendingMaster:
-SELECT EXISTS (SELECT 1 FROM master_due WHERE local_date_time >= :since);
+SELECT EXISTS (SELECT 1 FROM master_due WHERE local_date_time >= :since OR content_key IN (SELECT content_key FROM master_again));
 
 -- A photo is read whole; a video only for one frame.
 masterEstimate:
@@ -109,3 +116,71 @@ UPDATE preview_state SET master = NULL WHERE content_key IN ? AND master = 'unde
 
 contentKeysOf:
 SELECT content_key FROM asset_content WHERE asset_id IN ?;
+
+repairTargets:
+SELECT DISTINCT ac.content_key, ac.kind, ac.size FROM asset_content ac WHERE ac.asset_id IN ?;
+
+-- The kept dump of the current extractor is reused, so nothing is read unless an older one kept it.
+rederiveDetails:
+UPDATE processing_state SET extractor_version = 0 WHERE asset_id IN ?;
+
+-- Version 0: due again, and the new thumbnail gets a new file name, so no cache shows the old.
+rederiveThumbnails:
+UPDATE preview_state SET thumb_version = 0 WHERE content_key IN ? AND thumb_version IS NOT NULL;
+
+-- The kept row and file stay until a new one replaces them.
+masterAgain:
+INSERT OR IGNORE INTO master_again(content_key)
+SELECT content_key FROM preview_state WHERE content_key IN ? AND master = 'kept';
+
+isMasterAgain:
+SELECT EXISTS (SELECT 1 FROM master_again WHERE content_key = ?);
+
+masterAgainDone:
+DELETE FROM master_again WHERE content_key = ?;
+
+-- Free space: content no present file holds, gone from Drive at least since :before
+-- (a complete walk no longer found it; Drive's trash keeps files 30 days, and
+-- most that return do so within them). Never while a walk runs or a sweep is held, nor
+-- while a present file of the same fingerprint, or one of the same size whose header
+-- isn't read yet, may be the same content moved. A rebuilt catalog that hasn't listed
+-- yet offers nothing.
+goneContent:
+SELECT DISTINCT g.content_key FROM (
+    SELECT coalesce(CASE WHEN ps.content_size = so.size AND ps.content_modified_at = so.modified_at THEN ps.content_key END,
+                    so.locator || '|' || so.size || '|' || so.modified_at) AS content_key,
+           so.size, ps.fingerprint
+    FROM source_object so
+    JOIN asset a ON a.source_object_id = so.id
+    LEFT JOIN processing_state ps ON ps.asset_id = a.id
+    WHERE so.missing_since IS NOT NULL AND so.missing_since <= :before
+) g
+WHERE NOT EXISTS (SELECT 1 FROM scan_run r WHERE r.status = 'running' OR r.held_missing IS NOT NULL)
+  AND g.content_key NOT IN (SELECT content_key FROM asset_content)
+  AND NOT EXISTS (SELECT 1 FROM asset_content ac JOIN processing_state p ON p.asset_id = ac.asset_id
+                  WHERE p.fingerprint = g.fingerprint)
+  AND NOT EXISTS (SELECT 1 FROM metadata_due d WHERE d.size = g.size);
+
+-- Never favorites or album photos, nor ones asked for again.
+mastersBefore:
+SELECT ac.content_key FROM asset_content ac
+JOIN preview_state p ON p.content_key = ac.content_key
+LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
+WHERE p.master = 'kept'
+  AND ac.content_key NOT IN (SELECT content_key FROM master_again)
+  AND NOT EXISTS (SELECT 1 FROM user_mark m WHERE m.fingerprint = ps.fingerprint AND m.kind = 'favorite')
+  AND NOT EXISTS (SELECT 1 FROM user_album_item i WHERE i.fingerprint = ps.fingerprint)
+GROUP BY ac.content_key
+HAVING max(ac.local_date_time) < :since;
+
+thumbnailsOf:
+SELECT content_key, thumb_tier, thumb_version FROM preview_state
+WHERE content_key IN ? AND thumb_tier IS NOT NULL AND thumb_version IS NOT NULL;
+
+forgetPreviewState {
+    DELETE FROM master_again WHERE content_key IN :keys;
+    DELETE FROM preview_state WHERE content_key IN :keys;
+}
+
+forgetKeptMastersOf:
+UPDATE preview_state SET master = NULL WHERE content_key IN ? AND master = 'kept';

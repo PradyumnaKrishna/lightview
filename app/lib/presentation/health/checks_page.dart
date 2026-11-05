@@ -30,7 +30,7 @@ class ChecksPage extends ConsumerWidget {
             for (final c in health.requireValue.checks)
               ListRow(
                 icon: switch (c.severity) {
-                  Severity.fine => Icons.check,
+                  Severity.fine || Severity.handled => Icons.check,
                   Severity.unknown => Icons.help_outline,
                   _ => Icons.warning_amber,
                 },

@@ -12,6 +12,7 @@ import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.catalog.openUser
 import `in`.onpy.lightview.engine.io.LocalFiles
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
+import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 
 /**
@@ -29,7 +30,7 @@ import `in`.onpy.lightview.engine.user.db.UserDatabase
  * schemas; call it off the main thread.
  */
 internal object EngineDatabases {
-    class Opened(val catalog: CatalogDatabase, val kept: KeptDatabase, val user: UserDatabase)
+    class Opened(val catalog: CatalogDatabase, val kept: KeptStore, val user: UserDatabase)
 
     fun open(context: Context): Opened {
         Backups.restoreStaging(context, LocalFiles(context.noBackupFilesDir)).applyIfReady()

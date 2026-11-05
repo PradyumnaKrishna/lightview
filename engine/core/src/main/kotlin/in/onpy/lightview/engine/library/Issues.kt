@@ -2,9 +2,9 @@
 package `in`.onpy.lightview.engine.library
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,13 +24,19 @@ import java.time.Instant
  */
 class Issues(
     private val db: CatalogDatabase,
-    private val kept: KeptDatabase,
+    private val kept: KeptStore,
     private val files: PreviewFiles,
     private val maxAttempts: Int,
     private val retryMasters: (contentKeys: List<String>) -> Unit,
     private val afterRetry: suspend () -> Unit,
 ) {
-    /** Every problem, ignored ones included (flagged), newest attempt first. */
+    suspend fun counts(): Map<ProblemGroup, GroupCount> =
+        withContext(Dispatchers.IO) {
+            db.workQueries.problemCounts().executeAsList().associate {
+                ProblemGroup.fromDb(it.grp) to GroupCount(files = it.shown.toInt(), hidden = it.hidden_files.toInt())
+            }
+        }
+
     suspend fun list(): List<Issue> =
         withContext(Dispatchers.IO) {
             db.workQueries
@@ -63,10 +69,7 @@ class Issues(
                         detail =
                             when (kind) {
                                 IssueKind.Undecodable -> {
-                                    kept.keptQueries
-                                        .masterFor(row.content_key)
-                                        .executeAsOneOrNull()
-                                        ?.failure
+                                    kept.master(row.content_key)?.failure
                                 }
 
                                 else -> {
@@ -182,6 +185,23 @@ enum class IssueKind(val dbValue: String) {
         fun fromDb(value: String): IssueKind = entries.first { it.dbValue == value }
     }
 }
+
+enum class ProblemGroup(val dbValue: String) {
+    Waiting("waiting"),
+    SetAside("setAside"),
+    Unreadable("unreadable"),
+
+    NoPreview("undecodable"),
+    Ignored("ignored"),
+    ;
+
+    companion object {
+        fun fromDb(value: String): ProblemGroup = entries.first { it.dbValue == value }
+    }
+}
+
+/** [hidden] files are counted apart, so they are never named. */
+data class GroupCount(val files: Int, val hidden: Int)
 
 enum class IssueCause {
     NotFound,

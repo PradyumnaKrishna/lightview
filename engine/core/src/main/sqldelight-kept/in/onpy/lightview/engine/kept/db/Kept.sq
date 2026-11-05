@@ -89,3 +89,26 @@ SELECT content_key FROM master WHERE failure IS NOT NULL AND decoder_version < :
 -- A kept master is never dropped here: it cost a download and nothing replaces it.
 forgetMasters:
 DELETE FROM master WHERE content_key IN ? AND failure IS NOT NULL;
+
+-- Only ever on the user's confirmation; never automatic.
+keptBytes:
+SELECT
+    CAST((SELECT coalesce(sum(length(data)), 0) FROM block WHERE content_key IN :keys) +
+         (SELECT coalesce(sum(length(tags)), 0) FROM tag_dump WHERE content_key IN :keys) +
+         (SELECT coalesce(sum(bytes), 0) FROM master WHERE content_key IN :keys AND failure IS NULL) AS INTEGER) AS bytes,
+    CAST((SELECT coalesce(sum(bytes_read), 0) FROM tag_dump WHERE content_key IN :keys) +
+         (SELECT coalesce(sum(source_bytes_read), 0) FROM master WHERE content_key IN :keys AND failure IS NULL) AS INTEGER) AS cost;
+
+masterBytesOf:
+SELECT CAST(coalesce(sum(bytes), 0) AS INTEGER) AS bytes, CAST(coalesce(sum(source_bytes_read), 0) AS INTEGER) AS cost
+FROM master WHERE content_key IN :keys AND failure IS NULL;
+
+forgetContent {
+    DELETE FROM block WHERE content_key IN :keys;
+    DELETE FROM tag_dump WHERE content_key IN :keys;
+    DELETE FROM master WHERE content_key IN :keys;
+    DELETE FROM content WHERE content_id IN :keys;
+}
+
+forgetMastersOf:
+DELETE FROM master WHERE content_key IN ? AND failure IS NULL;

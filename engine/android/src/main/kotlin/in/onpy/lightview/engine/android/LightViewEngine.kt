@@ -34,14 +34,16 @@ import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport
 import `in`.onpy.lightview.engine.io.LocalFiles
 import `in`.onpy.lightview.engine.io.LocalStorage
 import `in`.onpy.lightview.engine.io.StorageFull
-import `in`.onpy.lightview.engine.kept.KeptContent
-import `in`.onpy.lightview.engine.kept.db.KeptDatabase
+import `in`.onpy.lightview.engine.library.Health
 import `in`.onpy.lightview.engine.library.Issues
 import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.metadata.GeoPoint
 import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.ProcessReport
 import `in`.onpy.lightview.engine.metadata.StopReason
+import `in`.onpy.lightview.engine.pipeline.Maintenance
+import `in`.onpy.lightview.engine.pipeline.RepairKind
+import `in`.onpy.lightview.engine.pipeline.RepairTarget
 import `in`.onpy.lightview.engine.places.PlaceProcessor
 import `in`.onpy.lightview.engine.preview.MasterReport
 import `in`.onpy.lightview.engine.preview.PreviewFiles
@@ -56,6 +58,7 @@ import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.TokenProvider
 import `in`.onpy.lightview.engine.source.check
+import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
@@ -106,7 +109,7 @@ import java.time.ZoneId
 class LightViewEngine internal constructor(
     private val context: Context,
     private val database: CatalogDatabase,
-    private val kept: KeptDatabase,
+    private val kept: KeptStore,
     user: UserDatabase,
     private val settingsStore: SettingsStore,
     private val workManager: WorkManager,
@@ -154,15 +157,8 @@ class LightViewEngine internal constructor(
     /** The volume the kept stores, previews and catalog live on; background work pauses when it runs low. */
     private val storage = LocalStorage({ StatFs(context.noBackupFilesDir.path).availableBytes })
 
-    /** Background runs, how the process ended, and health checks, for the Reliability page. */
-    val reliability =
-        Reliability(
-            context,
-            database,
-            clock,
-            budgetSpent = { budget.roomToday() == 0L },
-            storagePaused = { storagePause.value },
-        )
+    /** Background runs and how the process ended, and the device's facts. */
+    val reliability = Reliability(context, database, clock)
 
     /** What the pipeline is doing now, file by file, for the app's Activity page. */
     val activity = Activity(clock) { Log.i(AndroidPreviewCodec.PERF_TAG, it) }
@@ -238,7 +234,7 @@ class LightViewEngine internal constructor(
         Derivations().record(database)
         // Kept data from before content IDs, mapped by fingerprint: local and idempotent,
         // slow only once (about a second per thousand files).
-        onDemand.launch { KeptContent(kept).backfill() }
+        onDemand.launch { kept.backfill() }
         onDemand.launch { reliability.recordExits() }
         // The schedule follows the settings even if a process died between a change and
         // its effects: periodic passes with the current rules, and a timed pause's resume.
@@ -272,6 +268,9 @@ class LightViewEngine internal constructor(
      */
     private fun sameScope(started: EngineSettings) = live.value.previewScope == started.previewScope
 
+    private fun previewWindow(settings: EngineSettings): Long? =
+        previewsSince(settings).takeIf { it != Long.MIN_VALUE && it != Long.MAX_VALUE }
+
     private fun previewsSince(settings: EngineSettings) =
         settings.previewScope.since(LocalDateTime.now(clock.withZone(ZoneId.systemDefault())))
 
@@ -284,6 +283,43 @@ class LightViewEngine internal constructor(
             // Details and previews only: syncing files again lists no folder.
             if (!settings.downloadsPaused) withContext(Dispatchers.IO) { queueWorkAgain(settings) }
         }
+
+    /** Repairs the user starts: what each would cost, and running it. */
+    val maintenance =
+        Maintenance(
+            database,
+            kept,
+            files,
+            Derivations(),
+            previews::again,
+            { previewWindow(settingsStore.current()) },
+            clock,
+        )
+
+    /**
+     * Runs the repairs [kinds] for [target], then starts work, which downloads only
+     * within today's budget.
+     *
+     * @return files the repair touched.
+     */
+    suspend fun repair(target: RepairTarget, kinds: Set<RepairKind>): Int {
+        val touched = maintenance.run(target, kinds)
+        val settings = settingsStore.current()
+        if (touched > 0 && !settings.downloadsPaused) withContext(Dispatchers.IO) { queueWorkAgain(settings) }
+        return touched
+    }
+
+    /** Library health: checks, held sweeps, unlisted folders and problem files. */
+    val health =
+        Health(
+            database,
+            issues,
+            device = reliability::deviceFacts,
+            budgetSpent = { budget.roomToday() == 0L },
+            storagePaused = { storagePause.value },
+            ignored = { settingsStore.current().ignoredHealth },
+            clock = clock,
+        )
 
     /** The user's marks and albums, and their export and import. */
     val choices = Choices(database, userData, resolver, clock)
@@ -517,11 +553,7 @@ class LightViewEngine internal constructor(
     /** Photos are read whole, videos only for one frame. */
     suspend fun previewEstimates(): List<PreviewEstimate> =
         withContext(Dispatchers.IO) {
-            val masterBytes =
-                kept.keptQueries
-                    .masterAverage()
-                    .executeAsOne()
-                    .avg ?: TYPICAL_MASTER_BYTES
+            val masterBytes = kept.masterAverage() ?: TYPICAL_MASTER_BYTES
             PreviewScope.entries.map { scope ->
                 val due =
                     database.previewQueries
@@ -723,6 +755,7 @@ class LightViewEngine internal constructor(
             context,
             database,
             reliability,
+            health,
             settings,
             storage(),
             previewsSince(settings),

@@ -8,6 +8,8 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport.Companion.bytes
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport.Companion.time
+import `in`.onpy.lightview.engine.library.CheckKind
+import `in`.onpy.lightview.engine.library.Health
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Duration
@@ -19,20 +21,21 @@ import java.time.Instant
  * checks and recent background runs.
  *
  * Like the rest of the report, nothing here names a file or folder. Free text is
- * left out wherever it could hold a name: the listing check's folder names, the
- * shared-client check's remote names, a failed run's exception and an exit's
+ * left out wherever it could hold a name: the listing check's folder names, a failed
+ * run's exception and an exit's
  * description. A stopped run keeps its stop reason, which is the engine's own words.
  */
 internal suspend fun diagnosticsReport(
     context: Context,
     db: CatalogDatabase,
     reliability: Reliability,
+    health: Health,
     settings: EngineSettings,
     storage: StorageUse,
     previewsSince: Long,
     now: Instant,
 ): String {
-    val checks = reliability.checks()
+    val checks = health.checks()
     val runs = reliability.recentRuns(RUNS)
     return withContext(Dispatchers.IO) {
         DiagnosticsReport("Light View diagnostics", now)
@@ -69,13 +72,8 @@ internal suspend fun diagnosticsReport(
             ).section(
                 "Health checks",
                 checks.map { check ->
-                    val state =
-                        when (check.ok) {
-                            true -> "ok"
-                            false -> "needs attention"
-                            null -> "can't tell"
-                        }
-                    val detail = check.detail.takeIf { check.kind in DETAILS_WITHOUT_NAMES && it.isNotEmpty() }
+                    val state = check.severity.name + if (check.ignored) ", ignored" else ""
+                    val detail = check.detail?.takeIf { check.kind in DETAILS_WITHOUT_NAMES }
                     "${check.kind}: $state" + (detail?.let { " ($it)" } ?: "")
                 },
             ).section(
@@ -118,8 +116,8 @@ private fun appVersion(context: Context): String {
     return "${info.versionName} (${info.longVersionCode})"
 }
 
-/** Checks whose detail holds no names: the listing check names folders, the Drive client check remotes. */
+/** Checks whose detail holds no names: the listing check names folders. */
 private val DETAILS_WITHOUT_NAMES =
-    setOf(HealthKind.Details, HealthKind.LastRun, HealthKind.StandbyBucket, HealthKind.Storage)
+    setOf(CheckKind.Details, CheckKind.LastRun, CheckKind.StandbyBucket, CheckKind.Storage)
 
 private const val RUNS = 40L

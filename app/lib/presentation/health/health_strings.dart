@@ -63,12 +63,12 @@ abstract final class HealthStrings {
     CheckKind.backgroundRestricted => 'Background use',
     CheckKind.samsungSleeping => 'Samsung sleeping apps',
     CheckKind.storage => 'Free space',
-    CheckKind.driveClient => 'Drive client ID',
     CheckKind.other => c.label,
   };
 
   static String severity(Severity s) => switch (s) {
     Severity.fine => 'Fine',
+    Severity.handled => 'Handled; nothing to do',
     Severity.needsYou => 'Needs you',
     Severity.cantFixHere => 'Can\'t be fixed from the app',
     Severity.unknown => 'Can\'t tell; check it yourself',

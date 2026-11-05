@@ -15,7 +15,7 @@ abstract final class RepairStrings {
   static String name(RepairOffer offer) => switch (offer.kind) {
     RepairKind.rederive => 'Read details and remake thumbnail',
     RepairKind.previewAgain => 'Download the preview again',
-    RepairKind.goneFiles => 'Files gone from Drive',
+    RepairKind.goneFiles => 'Removed from Drive',
     RepairKind.extraPreviews => 'Previews outside your setting',
     RepairKind.other => offer.label,
   };

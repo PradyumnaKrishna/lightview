@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import `in`.onpy.lightview.engine.library.CheckKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -55,7 +56,7 @@ data class EngineSettings(
     val originalCacheBytes: Long = 1_000_000_000,
     val groupByDate: Boolean = true,
     val timelineColumns: Int? = null,
-    val ignoredHealth: Set<HealthKind> = emptySet(),
+    val ignoredHealth: Set<CheckKind> = emptySet(),
 ) {
     init {
         require(dailyBudgetBytes > 0) { "Daily budget must be positive" }
@@ -148,7 +149,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
                 prefs[IGNORED_HEALTH]
                     .orEmpty()
                     .mapNotNull { name ->
-                        HealthKind.entries.firstOrNull { it.name == name }
+                        CheckKind.entries.firstOrNull { it.name == name }
                     }.toSet(),
         )
     }

@@ -6,8 +6,8 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.catalog.openUser
-import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.metadata.GeoPoint
+import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.time.Clock
@@ -16,8 +16,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-/** A fresh in-memory kept store, kept separately so tests can rebuild the catalog around it. */
-fun testKept(): KeptDatabase = openKept(JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY))
+fun testKept(): KeptStore = openKept(JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY))
 
 val noZones: (GeoPoint) -> ZoneId? = { null }
 

@@ -3,7 +3,7 @@ package `in`.onpy.lightview.engine.backup
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.io.LocalFiles
-import `in`.onpy.lightview.engine.kept.db.KeptDatabase
+import `in`.onpy.lightview.engine.store.KeptStore
 import java.io.File
 import java.io.InputStream
 import java.nio.file.Files
@@ -66,7 +66,12 @@ class RestoreStaging(
         try {
             val result =
                 try {
-                    extract(ZipInputStream(input.buffered()))
+                    val buffered = input.buffered()
+                    extract(ZipInputStream(buffered)).also {
+                        // Read to the end: an encrypted backup proves whole only at its last segment.
+                        val sink = ByteArray(BUFFER_BYTES)
+                        while (buffered.read(sink) >= 0) Unit
+                    }
                 } catch (e: ZipException) {
                     Staged.Invalid("The file is damaged: ${e.message}")
                 }
@@ -189,9 +194,9 @@ class RestoreStaging(
  * is not on the phone are downloaded again. Failures stay recorded, so an original
  * known to be undecodable is not downloaded just to fail again.
  */
-fun forgetMasterFiles(catalog: CatalogDatabase, kept: KeptDatabase) {
+fun forgetMasterFiles(catalog: CatalogDatabase, kept: KeptStore) {
     catalog.previewQueries.forgetKeptMasters()
-    kept.keptQueries.forgetMasterFiles()
+    kept.forgetMasterFiles()
 }
 
 /**
@@ -208,3 +213,5 @@ fun forgetDeviceState(catalog: CatalogDatabase) =
         catalog.runLogQueries.forgetAll()
         catalog.workQueries.forgetAttempts()
     }
+
+private const val BUFFER_BYTES = 64 * 1024

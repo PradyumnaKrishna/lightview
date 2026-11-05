@@ -39,7 +39,8 @@ class LocalStorage(private val freeBytes: () -> Long, val floorBytes: Long = FLO
             generateSequence(e) { it.cause }
                 .take(MAX_CAUSES)
                 .firstOrNull { it.isDiskFull() }
-                ?.let { StorageFull(freeBytes = null, detail = it.toString().take(300)) }
+                // The class only: a message may hold a path, and paths name files.
+                ?.let { StorageFull(freeBytes = null, detail = it.javaClass.simpleName) }
 
         private fun Throwable.isDiskFull(): Boolean =
             (this is SQLException && errorCode == SQLITE_FULL) ||

@@ -1,0 +1,14 @@
+-- The user asked for these previews again (Repair): fetched even with a master kept,
+-- which stays until the new one is written.
+CREATE TABLE master_again (
+    content_key TEXT NOT NULL PRIMARY KEY
+);
+
+-- The master stage takes those too.
+DROP VIEW master_due;
+CREATE VIEW master_due AS
+SELECT d.asset_id, d.kind, d.source_id, d.locator, d.content_key, d.orientation, d.local_date_time
+FROM metadata_done d
+LEFT JOIN preview_state p ON p.content_key = d.content_key
+WHERE (p.master IS NULL OR d.content_key IN (SELECT content_key FROM master_again))
+  AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'master' AND i.content_key = d.content_key);

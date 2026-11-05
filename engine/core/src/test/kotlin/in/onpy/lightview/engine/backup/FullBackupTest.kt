@@ -10,9 +10,9 @@ import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.catalog.openUser
 import `in`.onpy.lightview.engine.io.LocalFiles
-import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.kept.db.Master
 import `in`.onpy.lightview.engine.scan.Scanner
+import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.engine.user.UserData
@@ -54,7 +54,7 @@ class FullBackupTest {
             }
 
         val catalog: CatalogDatabase by lazy { openCatalog(driver("catalog.db")) }
-        val kept: KeptDatabase by lazy { openKept(driver("kept.db")) }
+        val kept: KeptStore by lazy { openKept(driver("kept.db")) }
         val user: UserDatabase by lazy { openUser(driver("user.db")) }
         val userData by lazy { UserData(user, catalog) }
 
@@ -179,7 +179,7 @@ class FullBackupTest {
     fun `a backup without previews restores with them to be downloaded again`() {
         val old = Phone(File(dir, "old"))
         old.catalog.previewQueries.setMaster("key", "kept")
-        old.kept.keptQueries.putMaster(Master("key", 1, 10, 10, 3, 3, 0, null, 1))
+        old.kept.putMaster(Master("key", 1, 10, 10, 3, 3, 0, null, 1))
         old.files.masters.mkdirs()
         File(old.files.masters, "m.webp").writeBytes(byteArrayOf(1, 2, 3))
         old.files.thumbnails.mkdirs()
@@ -198,9 +198,7 @@ class FullBackupTest {
                 .master,
         )
         assertNull(
-            new.kept.keptQueries
-                .masterFor("key")
-                .executeAsOneOrNull(),
+            new.kept.master("key"),
         )
         assertEquals(
             emptyList(),

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.kept
+package `in`.onpy.lightview.engine.store
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import `in`.onpy.lightview.engine.FakeMediaSource
@@ -13,7 +13,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class KeptContentTest {
+class KeptStoreTest {
     @Test
     fun `dumps kept before the content mapping are mapped from their kept first block`() =
         runTest {
@@ -31,9 +31,9 @@ class KeptContentTest {
             // As kept by a version before the mapping existed.
             driver.execute(null, "DELETE FROM content", 0)
 
-            val mapped = KeptContent(kept).backfill()
+            val mapped = kept.backfill()
 
             assertEquals(1, mapped)
-            assertEquals("a.jpg|200000|1704067200000", KeptContent(kept).idFor(Fingerprint(fingerprint)))
+            assertEquals("a.jpg|200000|1704067200000", kept.idFor(Fingerprint(fingerprint)))
         }
 }

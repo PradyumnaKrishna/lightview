@@ -10,14 +10,13 @@ import `in`.onpy.lightview.engine.io.BlockFile
 import `in`.onpy.lightview.engine.io.LocalStorage
 import `in`.onpy.lightview.engine.io.StorageFull
 import `in`.onpy.lightview.engine.io.writing
-import `in`.onpy.lightview.engine.kept.KeptContent
-import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.pipeline.Stage
 import `in`.onpy.lightview.engine.pipeline.StageRunner
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.check
+import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.work.Activity
@@ -66,7 +65,7 @@ import java.time.ZoneOffset
  *   refunded, so the pause costs no item anything.
  *
  * Kept data is written before catalog data, so a crash between them costs no
- * re-download. Content already kept under another key (see [KeptContent]) is found by
+ * re-download. Content already kept under another key (see [KeptStore]) is found by
  * its fingerprint after the header read, and the asset takes that key, so its master
  * is reused.
  *
@@ -90,7 +89,7 @@ import java.time.ZoneOffset
  */
 class MetadataProcessor(
     private val catalog: CatalogDatabase,
-    private val kept: KeptDatabase,
+    private val kept: KeptStore,
     private val user: UserData,
     /** The time zone at a position; see [MediaRules]. */
     private val zoneAt: (GeoPoint) -> ZoneId?,
@@ -105,8 +104,6 @@ class MetadataProcessor(
     private val readDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val storage: LocalStorage = LocalStorage.Unchecked,
 ) {
-    private val content = KeptContent(kept)
-
     private val runner = StageRunner(attempts, activity, storage, parallelReads, readDispatcher)
 
     /**
@@ -173,13 +170,13 @@ class MetadataProcessor(
         // Kept stores are keyed by the file, never by the asset, so a rebuilt catalog
         // finds them again; the `asset_content` view owns the key rule.
         val contentKey = item.content_key
-        val dump = kept.keptQueries.dumpFor(contentKey).executeAsOneOrNull()
+        val dump = kept.dump(contentKey)
         // A current dump is reused only with its first block kept, for the fingerprint.
         val keptFirst =
             if (dump?.extractor_version ==
                 derivations.extractor
             ) {
-                keptFirstBlock(contentKey, item.size)
+                kept.firstBlock(contentKey, item.size)
             } else {
                 null
             }
@@ -189,11 +186,7 @@ class MetadataProcessor(
                 derived(item, contentKey, RawTags.decode(dump.tags), dump.error, fingerprint, readFromSource = false),
             )
         }
-        val cached =
-            kept.keptQueries
-                .blocksFor(contentKey)
-                .executeAsList()
-                .associate { it.block_index to it.data_ }
+        val cached = kept.blocks(contentKey)
         // Even with kept blocks, a newer extractor may need more of the file. Most
         // headers sit in the first block; a read that needs more grows the reservation.
         val unkept = item.size - cached.values.sumOf { it.size.toLong() }
@@ -220,12 +213,15 @@ class MetadataProcessor(
     private fun keep(item: Pending, file: BlockFile, work: Activity.Work, read: TagRead): Result {
         work.mark("read")
         val fingerprint = Fingerprint.of(item.size, read.firstBlock)
-        // The same content may be kept under another key (moved while the catalog
-        // was rebuilt, or listed through another backend): keep this read with it,
-        // so its master is found and not downloaded again.
-        val id = content.idFor(fingerprint) ?: item.content_key
-        keep(id, file, read.tags, read.error)
-        content.register(id, fingerprint)
+        val id =
+            kept.putRead(
+                item.content_key,
+                fingerprint,
+                file.fetched,
+                derivations.extractor,
+                read.tags.encode(),
+                read.error,
+            )
         return derived(item, id, read.tags, read.error, fingerprint, readFromSource = file.fetched.isNotEmpty())
     }
 
@@ -240,25 +236,6 @@ class MetadataProcessor(
         val kind = MediaKind.fromDb(item.kind)
         val metadata = MediaRules.derive(tags, kind, Instant.ofEpochMilli(item.modified_at), deviceZone, zoneAt)
         return Result(item, contentKey, fingerprint, metadata, error, readFromSource)
-    }
-
-    /** Kept block 0 for content of [size], or null when it is not kept. */
-    private fun keptFirstBlock(contentKey: String, size: Long): ByteArray? =
-        if (size == 0L) {
-            ByteArray(0)
-        } else {
-            kept.keptQueries
-                .blocksBetween(contentKey, 0, 0)
-                .executeAsOneOrNull()
-                ?.data_
-        }
-
-    private fun keep(contentKey: String, file: BlockFile, tags: RawTags, error: String?) {
-        val bytesRead = file.fetched.values.sumOf { it.size.toLong() }
-        kept.writing {
-            file.fetched.forEach { (index, data) -> kept.keptQueries.putBlock(contentKey, index, data) }
-            kept.keptQueries.putDump(contentKey, derivations.extractor, tags.encode(), bytesRead, error)
-        }
     }
 
     private fun record(results: List<Result>) {

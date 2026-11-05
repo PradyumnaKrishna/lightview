@@ -13,13 +13,10 @@ enum CheckKind {
   backgroundRestricted,
   samsungSleeping,
   storage,
-  driveClient,
   other,
 }
 
-/// How a check stands: fine, the user can act, nothing the app can do (power saving),
-/// or not known (Samsung's sleeping apps can't be read).
-enum Severity { fine, needsYou, cantFixHere, unknown }
+enum Severity { fine, handled, needsYou, cantFixHere, unknown }
 
 /// What fixing a check starts.
 enum CheckAction { allow, openSettings, indexNow, readNow }
