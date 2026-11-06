@@ -14,6 +14,7 @@ abstract final class LibraryStrings {
   static const foldersDetail = 'As in the cloud';
   static const cloudFolders = 'Cloud folders';
   static const health = 'Library health';
+  static const allGood = 'Nothing needs you';
   static const settings = 'Settings';
   static const resume = 'Resume';
   static const storageLow = 'Downloads wait: the phone has under 500 MB free';
@@ -57,6 +58,10 @@ abstract final class LibraryStrings {
     AlbumChange.done => '',
   };
   static const delete = 'Delete';
+
+  /// "3 folders · 120 items", leaving out what there is none of.
+  static String folderCounts({required int folders, required int itemCount}) =>
+      [if (folders > 0) '$folders folder${folders == 1 ? '' : 's'}', if (itemCount > 0) items(itemCount)].join(' · ');
 
   /// "12 items".
   static String items(int n) => '$n item${n == 1 ? '' : 's'}';

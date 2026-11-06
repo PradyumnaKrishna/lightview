@@ -986,6 +986,26 @@ class BackupApi {
     return pigeonVar_replyValue as BackupProgressMessage?;
   }
 
+  /// How far the restore being staged is ([written] bytes of the file read); null when none is.
+  Future<BackupProgressMessage?> restoreProgress() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.BackupApi.restoreProgress$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as BackupProgressMessage?;
+  }
+
   /// Null when nothing was picked.
   Future<PickedFileMessage?> pickRestoreFile() async {
     final pigeonVar_channelName =

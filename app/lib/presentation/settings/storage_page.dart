@@ -10,9 +10,9 @@ import '../../domain/models/settings.dart';
 import '../../domain/models/storage_use.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/async_body.dart';
+import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
-import '../../ui/components/section_header.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/palette.dart';
@@ -45,48 +45,55 @@ class StoragePage extends ConsumerWidget {
         onRetry: () => ref.invalidate(storageProvider),
         builder: (context) {
           final use = storage.requireValue;
+          final cacheBytes = settings.requireValue.originalCacheBytes;
           return ListView(
+            padding: const EdgeInsets.only(bottom: Space.xxl),
             children: [
               Padding(
-                padding: const EdgeInsets.all(Space.xl),
+                padding: const EdgeInsets.fromLTRB(Space.l, Space.xl, Space.l, Space.m),
                 child: Center(child: _Ring(use: use)),
               ),
-              ListRow(
-                icon: Icons.cleaning_services_outlined,
-                title: SettingsStrings.freeSpace,
-                subtitle: SettingsStrings.freeSpaceDetail,
-                onTap: () async {
-                  await showRepairSheet(context, target: const LibraryTarget(), title: SettingsStrings.freeSpace);
-                  container.invalidate(storageProvider);
-                },
-              ),
-              const Divider(),
-              for (final (i, part) in StoragePart.values.indexed)
-                ListRow(
-                  icon: Icons.circle,
-                  iconColor: Palette.series[i],
-                  title: SettingsStrings.part(part),
-                  subtitle: SettingsStrings.partDetail(part),
-                  trailing: Text(formatBytes(use[part] ?? 0)),
+              Center(
+                child: FilledButton.tonalIcon(
+                  icon: const Icon(Icons.cleaning_services_outlined),
+                  label: const Text(SettingsStrings.freeSpace),
+                  onPressed: () async {
+                    await showRepairSheet(context, target: const LibraryTarget(), title: SettingsStrings.freeSpace);
+                    container.invalidate(storageProvider);
+                  },
                 ),
-              const SectionHeader(SettingsStrings.originalCache),
-              RadioGroup<int>(
-                groupValue: settings.requireValue.originalCacheBytes,
-                onChanged: (bytes) => settingsClient.updateSettings(SetOriginalCache(bytes!)),
-                child: Column(
-                  children: [
-                    for (final bytes in cacheSizes)
-                      RadioListTile(
+              ),
+              const SizedBox(height: Space.s),
+              // The ring's key: each part with its colour, what it holds and its size.
+              for (final (i, part) in StoragePart.values.indexed)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: Space.l),
+                  leading: _Dot(color: _color(context, i)),
+                  minLeadingWidth: Space.m,
+                  title: Text(SettingsStrings.part(part)),
+                  subtitle: Text(SettingsStrings.partDetail(part), style: TextStyle(color: context.palette.muted)),
+                  trailing: Text(formatBytes(use[part] ?? 0), style: Theme.of(context).textTheme.bodyLarge),
+                ),
+              const GroupTitle(SettingsStrings.originalCache, subtitle: SettingsStrings.originalCacheDetail),
+              ListRow(
+                title: SettingsStrings.cacheSize,
+                subtitle: SettingsStrings.cacheSizeDetail,
+                trailing: DropdownButton<int>(
+                  value: cacheBytes,
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    for (final bytes in {...cacheSizes, cacheBytes}.toList()..sort())
+                      DropdownMenuItem(
                         value: bytes,
-                        title: Text(bytes == 0 ? SettingsStrings.off : SettingsStrings.gb(bytes)),
+                        child: Text(bytes == 0 ? SettingsStrings.off : SettingsStrings.gb(bytes)),
                       ),
                   ],
+                  onChanged: (bytes) => settingsClient.updateSettings(SetOriginalCache(bytes!)),
                 ),
               ),
               ListRow(
-                icon: Icons.delete_outline,
                 title: SettingsStrings.clearCache,
-                subtitle: SettingsStrings.originalCacheDetail,
+                subtitle: SettingsStrings.clearCacheDetail,
                 onTap: () async {
                   final freed = await device.clearOriginalCache();
                   container.invalidate(storageProvider);
@@ -101,34 +108,62 @@ class StoragePage extends ConsumerWidget {
   }
 }
 
-/// The parts as arcs of one ring, in [Palette.series] order, the total inside.
+Color _color(BuildContext context, int i) =>
+    i == StoragePart.values.length - 1 ? context.palette.muted : Palette.series[i];
+
+class _Dot extends StatelessWidget {
+  const _Dot({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: Space.m,
+    height: Space.m,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  );
+}
+
+/// The parts as arcs of one ring, drawn in clockwise from the top when the page
+/// opens, with the total inside, as phones' and messengers' storage screens show it.
 class _Ring extends StatelessWidget {
   const _Ring({required this.use});
 
   final StorageUse use;
 
-  static const size = 180.0;
+  static const size = 176.0;
 
   @override
   Widget build(BuildContext context) {
     final total = use.values.fold(0, (a, b) => a + b);
+    final text = Theme.of(context).textTheme;
     return Semantics(
       label: SettingsStrings.usedBy(total),
       excludeSemantics: true,
       child: SizedBox.square(
         dimension: size,
-        child: CustomPaint(
-          painter: _RingPainter([
-            for (final part in StoragePart.values) (use[part] ?? 0) / max(total, 1),
-          ], track: context.palette.divider),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: Motion.slow * 2,
+          curve: Curves.easeOutCubic,
+          builder: (context, sweep, child) => CustomPaint(
+            painter: _RingPainter(
+              [
+                for (final (i, part) in StoragePart.values.indexed)
+                  (fraction: (use[part] ?? 0) / max(total, 1), color: _color(context, i)),
+              ],
+              track: context.palette.divider,
+              sweep: sweep,
+            ),
+            child: child,
+          ),
           child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(Space.xxl),
-              child: Text(
-                SettingsStrings.usedBy(total),
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(formatBytes(total), style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
+                Text(SettingsStrings.usedByLabel, style: text.labelMedium?.copyWith(color: context.palette.muted)),
+              ],
             ),
           ),
         ),
@@ -138,28 +173,31 @@ class _Ring extends StatelessWidget {
 }
 
 class _RingPainter extends CustomPainter {
-  _RingPainter(this.fractions, {required this.track});
+  _RingPainter(this.parts, {required this.track, required this.sweep});
 
-  final List<double> fractions;
+  final List<({double fraction, Color color})> parts;
   final Color track;
+  final double sweep;
 
-  static const width = 16.0;
+  static const width = 18.0;
 
+  /// Segments touch with flat ends: round caps overlap their neighbours and leave uneven gaps.
   @override
   void paint(Canvas canvas, Size size) {
     final rect = (Offset.zero & size).deflate(width / 2);
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = width;
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.butt;
     canvas.drawArc(rect, 0, 2 * pi, false, paint..color = track);
     var start = -pi / 2;
-    for (final (i, f) in fractions.indexed) {
-      final sweep = f * 2 * pi;
-      canvas.drawArc(rect, start, sweep, false, paint..color = Palette.series[i]);
-      start += sweep;
+    for (final part in parts) {
+      final length = part.fraction * 2 * pi * sweep;
+      if (length > 0) canvas.drawArc(rect, start, length, false, paint..color = part.color);
+      start += length;
     }
   }
 
   @override
-  bool shouldRepaint(_RingPainter old) => !listEquals(old.fractions, fractions) || old.track != track;
+  bool shouldRepaint(_RingPainter old) => old.sweep != sweep || !listEquals(old.parts, parts) || old.track != track;
 }

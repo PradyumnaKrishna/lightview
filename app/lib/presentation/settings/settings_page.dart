@@ -1,63 +1,76 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
-import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
-import '../../ui/format.dart';
+import '../../ui/palette.dart';
+import '../../ui/tokens.dart';
 import 'settings_strings.dart';
 
-/// Settings: one row per page, each with its current value.
-class SettingsPage extends ConsumerWidget {
+/// Settings, laid out as Signal's: one row per page, an icon and
+/// a title alone, grouped by what they are about: what the library fetches and keeps,
+/// the user's data and background work, then About.
+class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final status = ref.watch(statusProvider).value;
-    final settings = ref.watch(settingsProvider).value;
-    final storage = ref.watch(storageProvider).value;
+  Widget build(BuildContext context) {
+    void open(String route) => context.push(route);
     return PageScaffold(
       title: SettingsStrings.title,
       body: ListView(
+        padding: const EdgeInsets.symmetric(vertical: Space.s),
         children: [
-          ListRow(
-            icon: Icons.sync,
-            title: SettingsStrings.sync,
-            subtitle: SettingsStrings.syncState(status),
-            onTap: () => context.push(Routes.settingsSync),
-          ),
-          ListRow(
+          SettingsLink(icon: Icons.sync, title: SettingsStrings.sync, onTap: () => open(Routes.settingsSync)),
+          SettingsLink(
             icon: Icons.image_outlined,
             title: SettingsStrings.previews,
-            subtitle: settings == null ? null : SettingsStrings.scope(settings.previewScope),
-            onTap: () => context.push(Routes.settingsPreviews),
+            onTap: () => open(Routes.settingsPreviews),
           ),
-          ListRow(
+          SettingsLink(
             icon: Icons.pie_chart_outline,
             title: SettingsStrings.storage,
-            subtitle: storage == null ? null : formatBytes(storage.values.fold(0, (a, b) => a + b)),
-            onTap: () => context.push(Routes.settingsStorage),
+            onTap: () => open(Routes.settingsStorage),
           ),
-          ListRow(
+          const Divider(height: Space.l),
+          SettingsLink(
             icon: Icons.settings_backup_restore,
             title: SettingsStrings.backup,
-            onTap: () => context.push(Routes.settingsBackup),
+            onTap: () => open(Routes.settingsBackup),
           ),
-          ListRow(
-            icon: Icons.nightlight_outlined,
+          SettingsLink(
+            icon: Icons.battery_charging_full_outlined,
             title: SettingsStrings.background,
-            onTap: () => context.push(Routes.settingsBackground),
+            onTap: () => open(Routes.settingsBackground),
           ),
-          ListRow(
-            icon: Icons.info_outline,
-            title: SettingsStrings.about,
-            onTap: () => context.push(Routes.settingsAbout),
-          ),
+          const Divider(height: Space.l),
+          SettingsLink(icon: Icons.help_outline, title: SettingsStrings.about, onTap: () => open(Routes.settingsAbout)),
         ],
       ),
+    );
+  }
+}
+
+/// A row linking to a settings page, as Signal draws them: an icon and a title in the
+/// text colour, roomy, with no card, boxed icon or subtitle.
+class SettingsLink extends StatelessWidget {
+  const SettingsLink({super.key, required this.icon, required this.title, required this.onTap});
+
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl, vertical: Space.xs),
+      leading: Icon(icon, color: palette.text),
+      minLeadingWidth: IconSizes.regular,
+      horizontalTitleGap: Space.xl,
+      title: Text(title, style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: palette.text)),
+      onTap: onTap,
     );
   }
 }

@@ -58,8 +58,7 @@ void main() {
     await start(tester, FakeEngine(itemCount: 2000));
     await tap(tester, find.bySemanticsLabel('Library'));
     await tap(tester, find.text('Cloud folders'));
-    await tap(tester, find.byIcon(Icons.more_vert));
-    await tap(tester, find.text('Remove'));
+    await tap(tester, find.byTooltip('Remove folder'));
     expect(await engine.libraryFolders(), isNotEmpty, reason: 'nothing changes before the user agrees');
 
     await tap(tester, find.widgetWithText(FilledButton, 'Remove'));

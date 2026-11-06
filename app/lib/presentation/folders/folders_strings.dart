@@ -39,6 +39,7 @@ abstract final class FoldersStrings {
   static const title = 'Cloud folders';
   static const indexNow = 'Index now';
   static const remove = 'Remove';
+  static const removeFolder = 'Remove folder';
   static const removeTitle = 'Remove this folder?';
   static const removeMessage =
       'Its photos leave this phone\'s library. Nothing in your Drive changes. '

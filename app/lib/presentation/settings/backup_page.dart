@@ -94,7 +94,16 @@ class BackupPage extends ConsumerWidget {
     if (saved != null && context.mounted) showToast(context, BackupStrings.saved(saved));
   }
 
+  /// Restores, and says what went wrong when something unexpected did, rather than nothing.
   Future<void> _restore(BuildContext context, DeviceClient device, BackupClient backup) async {
+    try {
+      await _restoreFile(context, device, backup);
+    } on Exception catch (e) {
+      if (context.mounted) await tell(context, title: BackupStrings.restore, message: BackupStrings.unexpected('$e'));
+    }
+  }
+
+  Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClient backup) async {
     if (!await _unlocked(device, BackupStrings.authRestore)) return;
     final picked = await backup.pickRestoreFile();
     if (picked is! Done<PickedFile>) {
@@ -132,8 +141,18 @@ class BackupPage extends ConsumerWidget {
         };
         if (message != null && context.mounted) await tell(context, title: BackupStrings.imported, message: message);
       case final FullBackup full:
-        if (!await _confirmReplace(context, full)) return;
-        final staged = await backup.stageRestore(file, passphrase: passphrase);
+        if (!await _confirmReplace(context, full) || !context.mounted) return;
+        final staging = backup.stageRestore(file, passphrase: passphrase);
+        // The file is read and unpacked meanwhile: minutes for a large backup, so show it.
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => PopScope(
+            canPop: false,
+            child: _RestoreDialog(staging: staging, progress: backup.restoreProgress),
+          ),
+        );
+        final staged = await staging;
         if (!context.mounted) return;
         if (staged case Failed(:final cause)) {
           return tell(context, title: BackupStrings.restore, message: BackupStrings.failed(cause));
@@ -322,4 +341,59 @@ class _BackupDialogState extends State<_BackupDialog> {
       ),
     ),
   };
+}
+
+/// Shows a restore being staged: bytes of the file read, polled twice a second, and
+/// closes itself once staging ends, whatever its outcome (the page then says it).
+class _RestoreDialog extends StatefulWidget {
+  const _RestoreDialog({required this.staging, required this.progress});
+
+  final Future<Outcome<void>> staging;
+  final Future<({int read, int total})?> Function() progress;
+
+  @override
+  State<_RestoreDialog> createState() => _RestoreDialogState();
+}
+
+class _RestoreDialogState extends State<_RestoreDialog> {
+  ({int read, int total})? _last;
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _poll = Timer.periodic(const Duration(milliseconds: 500), (_) async {
+      final now = await widget.progress();
+      if (mounted && now != null) setState(() => _last = now);
+    });
+    unawaited(
+      widget.staging.whenComplete(() {
+        if (mounted) Navigator.pop(context);
+      }),
+    );
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final last = _last;
+    final fraction = last != null && last.total > 0 ? last.read / last.total : null;
+    return AlertDialog(
+      title: const Text(BackupStrings.restoring),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: Space.s,
+        children: [
+          ProgressLine(value: fraction),
+          Text(last == null ? BackupStrings.restoringStart : BackupStrings.restoringProgress(last.read, last.total)),
+        ],
+      ),
+    );
+  }
 }

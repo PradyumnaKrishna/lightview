@@ -16,6 +16,11 @@ abstract final class BackupStrings {
   static const authBackUp = 'Back up your library';
   static const authRestore = 'Restore a backup';
   static const backingUp = 'Backing up…';
+  static const restoring = 'Restoring…';
+  static const restoringStart = 'Reading the backup';
+
+  static String restoringProgress(int read, int total) =>
+      total > 0 ? '${formatBytes(read)} of ${formatBytes(total)} read' : '${formatBytes(read)} read';
   static const cancel = 'Cancel';
   static const ok = 'OK';
   static const replace = 'Replace';
@@ -28,6 +33,8 @@ abstract final class BackupStrings {
   static const unusable = 'This isn\'t a Light View backup or choices file.';
   static const damaged = 'This backup is damaged and can\'t be read; nothing changed.';
   static const imported = 'Choices imported';
+
+  static String unexpected(String detail) => 'Something went wrong; nothing changed.\n\n$detail';
   static const passphrase = 'Passphrase';
   static const passphraseTitle = 'Your backup passphrase';
   static const passphraseMessage =

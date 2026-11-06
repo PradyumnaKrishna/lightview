@@ -83,6 +83,12 @@ class PigeonBackup implements BackupClient {
       };
 
   @override
+  Future<({int read, int total})?> restoreProgress() async {
+    final p = await _api.restoreProgress();
+    return p == null ? null : (read: p.written, total: p.total);
+  }
+
+  @override
   Future<Outcome<void>> stageRestore(PickedFile file, {String? passphrase}) async =>
       switch (await _api.stageRestore(file.uri, passphrase)) {
         pigeon.StagedMessage() => const Done(null),

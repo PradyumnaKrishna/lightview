@@ -80,6 +80,9 @@ internal class BackupHost(
             }
         }
 
+    override fun restoreProgress(): BackupProgressMessage? =
+        engine().backups.restoreProgress()?.let { BackupProgressMessage(it.written, it.total) }
+
     override fun backupProgress(): BackupProgressMessage? =
         engine().backups.progress()?.let { BackupProgressMessage(it.written, it.total) }
 

@@ -45,4 +45,13 @@ abstract final class TimelineStrings {
     final time = '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
     return '${video ? 'Video' : 'Photo'}, ${day(at, thisYear: thisYear)}, $time';
   }
+
+  /// A video's length on its tile: "0:42", "12:05", "1:02:03".
+  static String duration(Duration d) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    final h = d.inHours;
+    final m = d.inMinutes % 60;
+    final s = d.inSeconds % 60;
+    return h > 0 ? '$h:${two(m)}:${two(s)}' : '$m:${two(s)}';
+  }
 }

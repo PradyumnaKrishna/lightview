@@ -9,9 +9,9 @@ import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
+import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
-import '../../ui/components/section_header.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
@@ -54,37 +54,24 @@ class CloudFoldersPage extends ConsumerWidget {
         builder: (context) => ListView(
           children: [
             for (final f in folders.requireValue)
-              Card(
-                margin: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
-                color: context.palette.surface,
-                child: ListTile(
-                  title: Text(f.name),
-                  subtitle: Text('${FoldersStrings.counts(f)}\n${FoldersStrings.scan(f.scan)}'),
-                  isThreeLine: true,
-                  trailing: PopupMenuButton<void>(
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        child: const Text(FoldersStrings.remove),
-                        onTap: () async {
-                          final sure = await confirm(
-                            context,
-                            title: FoldersStrings.removeTitle,
-                            message: FoldersStrings.removeMessage,
-                            action: FoldersStrings.remove,
-                          );
-                          if (!sure) return;
-                          await sources.removeFolder(f.id);
-                          container
-                            ..invalidate(libraryFoldersProvider)
-                            ..invalidate(daysProvider);
-                        },
-                      ),
-                    ],
-                  ),
-                ),
+              _FolderCard(
+                folder: f,
+                onRemove: () async {
+                  final sure = await confirm(
+                    context,
+                    title: FoldersStrings.removeTitle,
+                    message: FoldersStrings.removeMessage,
+                    action: FoldersStrings.remove,
+                  );
+                  if (!sure) return;
+                  await sources.removeFolder(f.id);
+                  container
+                    ..invalidate(libraryFoldersProvider)
+                    ..invalidate(daysProvider);
+                },
               ),
             ListRow(icon: Icons.add, title: FoldersStrings.addFolder, onTap: () => context.push(Routes.addFolder)),
-            const SectionHeader(FoldersStrings.account),
+            const GroupTitle(FoldersStrings.account),
             switch (account.requireValue) {
               null => ListRow(
                 icon: Icons.account_circle_outlined,
@@ -127,6 +114,61 @@ class CloudFoldersPage extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// A library folder: a card with the folder's name and counts, a
+/// way to remove it, and how its last listing went on a line of its own, its icon
+/// coloured by how it went.
+class _FolderCard extends StatelessWidget {
+  const _FolderCard({required this.folder, required this.onRemove});
+
+  final LibraryFolder folder;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final (IconData icon, Color color) = switch (folder.scan) {
+      ScanListing(waitingForCloud: true) => (Icons.cloud_off_outlined, palette.muted),
+      ScanListing() => (Icons.sync, palette.accent),
+      ScanComplete() => (Icons.check_circle_outline, palette.accent),
+      ScanIncomplete() => (Icons.warning_amber, palette.muted),
+      ScanFailed() => (Icons.error_outline, palette.danger),
+    };
+    return Card(
+      margin: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.xs),
+      color: palette.surface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            leading: Icon(
+              folder.encryption == Encryption.crypt ? Icons.folder_special : Icons.folder,
+              color: palette.accent,
+            ),
+            title: Text(folder.name),
+            subtitle: Text(FoldersStrings.counts(folder), style: TextStyle(color: palette.muted)),
+            trailing: IconButton(
+              tooltip: FoldersStrings.removeFolder,
+              icon: const Icon(Icons.delete_outline),
+              onPressed: onRemove,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.l),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: Space.s,
+              children: [
+                Icon(icon, size: IconSizes.small, color: color),
+                Expanded(child: Text(FoldersStrings.scan(folder.scan))),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

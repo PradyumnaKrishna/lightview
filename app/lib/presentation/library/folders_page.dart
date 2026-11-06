@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../domain/models/folder_entry.dart';
 import '../../domain/models/scope.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
@@ -81,18 +82,33 @@ class FoldersPage extends ConsumerWidget {
           title: LibraryStrings.emptyFolder,
         ),
         (AsyncData(), AsyncData()) => ListView(
-          children: [
-            for (final f in subfolders)
-              ListRow(
-                title: f.name,
-                subtitle: f.items > 0 ? LibraryStrings.items(f.items) : null,
-                icon: Icons.folder_outlined,
-                onTap: () => open(f.path),
-              ),
-          ],
+          children: [for (final f in subfolders) _FolderRow(folder: f, onTap: () => open(f.path))],
         ),
         _ => const StateView.loading(),
       },
+    );
+  }
+}
+
+/// A folder in the list, with how many folders and items it holds. Its subfolders are
+/// asked for as the row is built, so only rows on screen ask, and opening the folder
+/// reuses the answer while the row is still shown.
+class _FolderRow extends ConsumerWidget {
+  const _FolderRow({required this.folder, required this.onTap});
+
+  final FolderEntry folder;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final inside = ref.watch(foldersProvider(folder.path)).value?.length ?? 0;
+    final counts = LibraryStrings.folderCounts(folders: inside, itemCount: folder.items);
+    return ListRow(
+      title: folder.name,
+      subtitle: counts.isEmpty ? null : counts,
+      icon: Icons.folder_outlined,
+      trailing: const Icon(Icons.chevron_right),
+      onTap: onTap,
     );
   }
 }

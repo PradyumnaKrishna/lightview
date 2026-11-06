@@ -231,6 +231,10 @@ abstract interface class BackupClient {
   /// Prepares a full backup to replace the library at the next start; on failure
   /// nothing changed.
   Future<Outcome<void>> stageRestore(PickedFile file, {String? passphrase});
+
+  /// How far the restore being staged is: bytes of the file read of its size (0 when the
+  /// size isn't known); null when none is.
+  Future<({int read, int total})?> restoreProgress();
 }
 
 /// Where the app is asked to go.

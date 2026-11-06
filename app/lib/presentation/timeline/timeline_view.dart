@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -26,6 +27,7 @@ import '../../ui/tokens.dart';
 import '../choices/choice_actions.dart';
 import '../repair/repair_sheet.dart';
 import '../repair/repair_strings.dart';
+import '../viewer/viewer_page.dart';
 import 'selection_strings.dart';
 import 'sliver_timeline.dart';
 import 'timeline_drag_select.dart';
@@ -241,10 +243,26 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                   ),
                 ),
               ),
-              if (selecting) ...[
-                Positioned(top: 0, left: 0, right: 0, child: _SelectionCount(scope: scope)),
-                Positioned(left: 0, right: 0, bottom: 0, child: _SelectionSheet(scope: scope)),
-              ],
+              // The count and the sheet slide in as selecting starts, and out after (the
+              // sliding selection bar).
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: _SlideIn(
+                  from: const Offset(0, -1),
+                  child: selecting ? _SelectionCount(scope: scope) : null,
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: _SlideIn(
+                  from: const Offset(0, 1),
+                  child: selecting ? _SelectionSheet(scope: scope) : null,
+                ),
+              ),
             ],
           ),
         );
@@ -277,6 +295,10 @@ class _Timeline extends StatelessWidget {
       children: [
         CustomScrollView(
           controller: controller,
+          // Flings add up, and two screens either side
+          // are built ahead, so tiles are there before they scroll in.
+          physics: const _MomentumScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.viewport(2),
           slivers: [
             SliverPadding(
               padding: EdgeInsets.only(top: padding.top, bottom: padding.bottom),
@@ -355,8 +377,9 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// Shows [child] once scrolling is slow enough to load and the scrubber's thumb is still;
-/// placeholders until then, so a fast fling or a scrubber drag loads only where it stops.
+/// Shows [child] unless the scrubber's thumb is being dragged: a drag across years loads
+/// only where it stops. A fling shows tiles all the way; their
+/// thumbnails are small files on the phone, decoded at tile size.
 class _DeferredWhileFlinging extends StatefulWidget {
   const _DeferredWhileFlinging({required this.height, required this.child});
 
@@ -376,16 +399,9 @@ class _DeferredWhileFlingingState extends State<_DeferredWhileFlinging> {
   Widget build(BuildContext context) {
     // Depending on the scrubbing flag rebuilds this row when the thumb stops.
     final scrubbing = TimelineScrubbing.of(context);
-    if (_ready || !(scrubbing || Scrollable.recommendDeferredLoadingForContext(context))) {
+    if (_ready || !scrubbing) {
       _ready = true;
       return widget.child;
-    }
-    // A fling slows frame by frame, and frames run while it lasts: look again next frame,
-    // as Flutter's scroll-aware images do.
-    if (!scrubbing) {
-      SchedulerBinding.instance.scheduleFrameCallback((_) {
-        if (mounted) setState(() {});
-      });
     }
     return SizedBox(height: widget.height);
   }
@@ -561,17 +577,24 @@ class _TileRow extends ConsumerWidget {
                   // A screen reader's long press starts selecting, as a finger's does.
                   onLongPress: () => ref.read(selectionProvider(scope).notifier).toggle(item.id),
                   child: MediaTile(
-                    image: item.thumbnailPath == null ? null : FileImage(File(item.thumbnailPath!)),
+                    image: item.thumbnailPath == null
+                        ? null
+                        : _thumbnail(item.thumbnailPath!, layout.tileExtent, context),
                     label: TimelineStrings.tile(
                       video: item.kind == MediaKind.video,
                       at: item.capturedAt,
                       thisYear: thisYear,
                     ),
-                    badge: item.kind == MediaKind.video
-                        ? Icons.play_circle_outline
-                        : (item.isFavorite ? Icons.favorite : null),
+                    badge: item.kind == MediaKind.video ? Icons.play_circle_outline : null,
+                    // A length not read yet (0) shows nothing rather than "0:00".
+                    duration: switch (item.duration) {
+                      final d? when d > Duration.zero => TimelineStrings.duration(d),
+                      _ => null,
+                    },
+                    favorite: item.isFavorite,
                     selecting: selecting,
                     selected: selection.contains(item.id),
+                    heroTag: ViewerPage.heroTag(item.id),
                     // While selecting, a tap toggles; otherwise it opens the viewer there.
                     onTap: selecting
                         ? () => ref.read(selectionProvider(scope).notifier).toggle(item.id)
@@ -586,4 +609,48 @@ class _TileRow extends ConsumerWidget {
       child: Row(children: tiles),
     );
   }
+}
+
+/// A tile's thumbnail decoded at the tile's size, rounded up to 64 px so pinching between
+/// column counts reuses decodes: a full-size decode per tile costs memory and frames.
+ImageProvider _thumbnail(String path, double extent, BuildContext context) {
+  final pixels = (extent * MediaQuery.devicePixelRatioOf(context) / 64).ceil() * 64;
+  return ResizeImage(FileImage(File(path)), width: pixels, height: pixels, policy: ResizeImagePolicy.fit);
+}
+
+/// A fling during a fling adds up, so long
+/// libraries cross quickly; small drags start sooner.
+class _MomentumScrollPhysics extends ClampingScrollPhysics {
+  const _MomentumScrollPhysics({super.parent});
+
+  @override
+  _MomentumScrollPhysics applyTo(ScrollPhysics? ancestor) => _MomentumScrollPhysics(parent: buildParent(ancestor));
+
+  @override
+  double carriedMomentum(double existingVelocity) =>
+      existingVelocity.sign * math.min(0.000816 * math.pow(existingVelocity.abs(), 1.967).toDouble(), 40000.0);
+
+  @override
+  double get dragStartDistanceMotionThreshold => 3.5;
+}
+
+/// Slides [child] in from [from] (a fraction of its size) when it appears, and out when
+/// it goes; nothing when there is none.
+class _SlideIn extends StatelessWidget {
+  const _SlideIn({required this.from, required this.child});
+
+  final Offset from;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    duration: Motion.normal,
+    switchInCurve: Curves.easeOutCubic,
+    switchOutCurve: Curves.easeInCubic,
+    transitionBuilder: (child, animation) => SlideTransition(
+      position: Tween(begin: from, end: Offset.zero).animate(animation),
+      child: child,
+    ),
+    child: child ?? const SizedBox.shrink(),
+  );
 }

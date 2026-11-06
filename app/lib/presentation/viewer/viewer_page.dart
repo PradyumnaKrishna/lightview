@@ -52,6 +52,9 @@ class ViewerPage extends ConsumerStatefulWidget {
   /// How far a vertical swipe goes before it closes the viewer or opens the details.
   static const double swipe = 75;
 
+  /// The [Hero] tag that flies item [id] between its grid tile and the viewer.
+  static Object heroTag(String id) => 'item:$id';
+
   @override
   ConsumerState<ViewerPage> createState() => _ViewerPageState();
 }
@@ -104,6 +107,9 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   bool _bars = true;
   bool _zoomed = false;
 
+  /// A vertical swipe in progress: the page follows the finger, and springs back otherwise.
+  bool _dragging = false;
+
   /// Fingers down: paging and the vertical swipe stop while two pinch.
   int _fingers = 0;
 
@@ -121,7 +127,14 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
       unawaited(_choices.setMark(ids, mark, on: on));
     }
     _pages.dispose();
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     super.dispose();
+  }
+
+  /// A tap shows or hides the bars, and the system's with them (immersive while hidden).
+  void _toggleBars() {
+    setState(() => _bars = !_bars);
+    unawaited(SystemChrome.setEnabledSystemUIMode(_bars ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky));
   }
 
   void _finger(int change) {
@@ -140,10 +153,14 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
 
   void _dragEnd(LibraryIndex index) {
     final drag = _drag;
-    setState(() => _drag = 0);
+    _dragging = false;
     if (drag > ViewerPage.swipe) {
+      // Left where the finger let go, so the hero flies back to the grid from there.
       Navigator.of(context).pop();
-    } else if (drag < -ViewerPage.swipe) {
+      return;
+    }
+    setState(() => _drag = 0);
+    if (drag < -ViewerPage.swipe) {
       final item = _itemAt(ref, widget.scope, index, _current);
       if (item == null) return;
       showModalBottomSheet<void>(
@@ -169,71 +186,105 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     final item = _itemAt(ref, widget.scope, index, _current);
     final pull = (_drag / MediaQuery.sizeOf(context).height).clamp(0.0, 1.0);
     final swiping = !_zoomed && _fingers <= 1;
+    // Released short, the page and the black behind it spring back; following the finger, they don't lag.
+    final settle = _dragging ? Duration.zero : const Duration(milliseconds: 200);
+    final bars = _bars && _drag == 0;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
-        backgroundColor: Colors.black.withValues(alpha: 1 - pull),
+        backgroundColor: Colors.transparent,
         body: Stack(
           children: [
+            // The grid shows through as the page is pulled: clear by a quarter of the screen.
+            Positioned.fill(
+              child: AnimatedContainer(
+                duration: settle,
+                curve: Curves.easeOut,
+                color: Colors.black.withValues(alpha: 1 - (pull * 4).clamp(0.0, 1.0)),
+              ),
+            ),
             Listener(
               onPointerDown: (_) => _finger(1),
               onPointerUp: (_) => _finger(-1),
               onPointerCancel: (_) => _finger(-1),
               child: GestureDetector(
-                onTap: () => setState(() => _bars = !_bars),
+                onTap: _toggleBars,
                 // Vertical swipes close or open the details; paging is sideways, and the
                 // first movement decides which a swipe is. A pinch never swipes.
                 onVerticalDragUpdate: (d) {
-                  if (swiping && _fingers <= 1) setState(() => _drag += d.delta.dy);
+                  if (swiping && _fingers <= 1) {
+                    setState(() {
+                      _dragging = true;
+                      _drag += d.delta.dy;
+                    });
+                  }
                 },
                 onVerticalDragEnd: (_) => _dragEnd(index),
-                child: Transform.translate(
-                  offset: Offset(0, _drag > 0 ? _drag : 0),
-                  child: Transform.scale(
-                    // Pulled down, the page shrinks by up to a fifth.
-                    scale: 1 - 0.2 * pull,
-                    child: NotificationListener<ScrollEndNotification>(
-                      onNotification: (_) {
-                        final page = _pages.page?.round();
-                        if (page != null && page != _current) setState(() => _current = page);
-                        return false;
-                      },
-                      child: PageView.builder(
-                        controller: _pages,
-                        itemCount: index.itemCount,
-                        physics: swiping ? null : const NeverScrollableScrollPhysics(),
-                        itemBuilder: (context, n) => _Page(
-                          scope: widget.scope,
-                          index: index,
-                          number: n,
-                          settled: n == _current,
-                          onZoomed: (zoomed) => setState(() => _zoomed = zoomed),
-                        ),
+                child: AnimatedContainer(
+                  duration: settle,
+                  curve: Curves.easeOut,
+                  transformAlignment: Alignment.center,
+                  // Pulled down, the page follows the finger and shrinks by up to a fifth.
+                  transform: Matrix4.translationValues(0, _drag > 0 ? _drag : 0, 0)
+                    ..scaleByDouble(1 - 0.2 * pull, 1 - 0.2 * pull, 1, 1),
+                  child: NotificationListener<ScrollEndNotification>(
+                    onNotification: (_) {
+                      final page = _pages.page?.round();
+                      if (page != null && page != _current) setState(() => _current = page);
+                      return false;
+                    },
+                    child: PageView.builder(
+                      controller: _pages,
+                      itemCount: index.itemCount,
+                      physics: swiping ? null : const NeverScrollableScrollPhysics(),
+                      itemBuilder: (context, n) => _Page(
+                        scope: widget.scope,
+                        index: index,
+                        number: n,
+                        settled: n == _current,
+                        onZoomed: (zoomed) => setState(() => _zoomed = zoomed),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-            if (_bars && _drag == 0) ...[
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: _Fade(
+                visible: bars,
                 child: _TopBar(item: item, scope: widget.scope, marked: _marked, onMark: _mark),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _Fade(
+                visible: bars,
                 child: _BottomBar(item: item, scope: widget.scope, marked: _marked, onMark: _mark),
               ),
-            ],
+            ),
           ],
         ),
       ),
     );
   }
+}
+
+class _Fade extends StatelessWidget {
+  const _Fade({required this.visible, required this.child});
+
+  final bool visible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: !visible,
+    child: AnimatedOpacity(opacity: visible ? 1 : 0, duration: Motion.fast, child: child),
+  );
 }
 
 /// Items whose original the user asked to see (HD) while the viewer is open.
@@ -260,7 +311,7 @@ class _Page extends ConsumerStatefulWidget {
   final LibraryIndex index;
   final int number;
 
-  /// The page the swipe rests on, the only one that opens its item.
+  /// The page the swipe rests on, the only one that opens its item and flies back to the grid.
   final bool settled;
   final ValueChanged<bool> onZoomed;
 
@@ -341,7 +392,21 @@ class _PageState extends ConsumerState<_Page> with SingleTickerProviderStateMixi
                     thisYear: DateTime.now().year,
                   ),
                   image: true,
-                  child: _Media(item: item, settled: widget.settled),
+                  // Only the page the viewer rests on flies back to the grid; HeroMode keeps
+                  // the others' state, where leaving the hero out would rebuild them.
+                  child: HeroMode(
+                    enabled: widget.settled,
+                    child: Hero(
+                      tag: ViewerPage.heroTag(item.id),
+                      // The thumbnail flies, cropped to its box: square at the tile, the
+                      // photo's own shape here, so the crop melts away on the way.
+                      flightShuttleBuilder: (_, _, _, _, _) => switch (item.thumbnailPath) {
+                        final path? => Image.file(File(path), fit: BoxFit.cover, gaplessPlayback: true),
+                        null => ColoredBox(color: context.palette.placeholder),
+                      },
+                      child: _Media(item: item, settled: widget.settled),
+                    ),
+                  ),
                 ),
         ),
       ),
@@ -375,7 +440,7 @@ class _Media extends ConsumerWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (thumbnail != null) _file(thumbnail) else ColoredBox(color: palette.placeholder),
+          if (thumbnail != null) _file(thumbnail, fade: false) else ColoredBox(color: palette.placeholder),
           ...switch (opened) {
             AsyncData(value: OpenedPhoto(:final path)) => [
               _file(path),
@@ -413,10 +478,20 @@ class _Media extends ConsumerWidget {
   }
 
   // Drawn once decoded, so the layer below shows meanwhile; a file gone leaves it too.
-  static Widget _file(String path) => Image.file(
+  // A sharper layer fades in over it, unless it was decoded already (and so is no news).
+  static Widget _file(String path, {bool fade = true}) => Image.file(
     File(path),
     fit: BoxFit.contain,
-    frameBuilder: (_, child, frame, sync) => sync || frame != null ? child : const SizedBox.shrink(),
+    frameBuilder: (_, child, frame, sync) => sync
+        ? child
+        : !fade
+        ? (frame != null ? child : const SizedBox.shrink())
+        : AnimatedOpacity(
+            opacity: frame == null ? 0 : 1,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+            child: child,
+          ),
     errorBuilder: (_, _, _) => const SizedBox.shrink(),
   );
 }
@@ -495,32 +570,57 @@ class _VideoState extends State<_Video> {
                 ),
               Align(
                 alignment: Alignment.bottomCenter,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        const SizedBox(width: Space.m),
-                        Text(
-                          '${ViewerStrings.length(value.position)} / ${ViewerStrings.length(value.duration)}',
-                          style: TextStyle(color: palette.onMedia),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          icon: Icon(value.volume == 0 ? Icons.volume_off : Icons.volume_up, color: palette.onMedia),
-                          tooltip: ViewerStrings.mute,
-                          onPressed: () => controller.setVolume(value.volume == 0 ? 1 : 0),
-                        ),
-                      ],
-                    ),
-                    VideoProgressIndicator(controller, allowScrubbing: true),
-                  ],
-                ),
+                child: _VideoControls(controller: controller, value: value),
               ),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+/// Play or pause, where the video is with a slider to seek, how long it is, and mute.
+class _VideoControls extends StatelessWidget {
+  const _VideoControls({required this.controller, required this.value});
+
+  final VideoPlayerController controller;
+  final VideoPlayerValue value;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final style = TextStyle(color: palette.onMedia);
+    final length = value.duration.inMilliseconds;
+    return ColoredBox(
+      color: palette.scrim,
+      child: Row(
+        children: [
+          IconButton(
+            icon: Icon(value.isPlaying ? Icons.pause : Icons.play_arrow, color: palette.onMedia),
+            tooltip: value.isPlaying ? ViewerStrings.pause : ViewerStrings.play,
+            onPressed: value.isPlaying ? controller.pause : controller.play,
+          ),
+          Text(ViewerStrings.length(value.position), style: style),
+          Expanded(
+            child: Semantics(
+              label: ViewerStrings.seek,
+              child: Slider(
+                value: value.position.inMilliseconds.clamp(0, length).toDouble(),
+                max: length > 0 ? length.toDouble() : 1,
+                semanticFormatterCallback: (_) => ViewerStrings.length(value.position),
+                onChanged: length > 0 ? (ms) => controller.seekTo(Duration(milliseconds: ms.round())) : null,
+              ),
+            ),
+          ),
+          Text(ViewerStrings.length(value.duration), style: style),
+          IconButton(
+            icon: Icon(value.volume == 0 ? Icons.volume_off : Icons.volume_up, color: palette.onMedia),
+            tooltip: ViewerStrings.mute,
+            onPressed: () => controller.setVolume(value.volume == 0 ? 1 : 0),
+          ),
+        ],
+      ),
     );
   }
 }

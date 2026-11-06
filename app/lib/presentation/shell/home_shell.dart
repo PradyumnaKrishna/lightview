@@ -26,6 +26,16 @@ class HomeShell extends ConsumerWidget {
     final media = MediaQuery.of(context);
     final selecting = ref.watch(selectionProvider(timelineScope)).isNotEmpty;
     final pillTop = selecting ? 0.0 : Space.l + NavPill.height;
+    return PopScope(
+      canPop: shell.currentIndex == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) shell.goBranch(0);
+      },
+      child: _body(context, media, selecting, pillTop),
+    );
+  }
+
+  Widget _body(BuildContext context, MediaQueryData media, bool selecting, double pillTop) {
     return Stack(
       children: [
         // The tabs see the pill as part of the bottom inset, so their safe areas and
@@ -34,36 +44,42 @@ class HomeShell extends ConsumerWidget {
           data: media.copyWith(padding: media.padding.copyWith(bottom: media.padding.bottom + pillTop)),
           child: shell,
         ),
-        if (!selecting)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: Space.l + media.padding.bottom,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              spacing: Space.s,
-              children: [
-                NavPill(
-                  destinations: destinations,
-                  selected: shell.currentIndex,
-                  // Tapping the open tab again returns it to its first page.
-                  onSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
-                ),
-                // Search beside the pill, a page of its own.
-                IconButton.filled(
-                  icon: const Icon(Icons.search),
-                  tooltip: SearchStrings.open,
-                  style: IconButton.styleFrom(
-                    backgroundColor: context.palette.raised,
-                    foregroundColor: context.palette.text,
-                    elevation: 3,
-                    fixedSize: const Size.square(NavPill.height),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: Space.l + media.padding.bottom,
+          child: IgnorePointer(
+            ignoring: selecting,
+            child: AnimatedSlide(
+              offset: selecting ? const Offset(0, 2) : Offset.zero,
+              duration: Motion.normal,
+              curve: Curves.easeOutCubic,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: Space.s,
+                children: [
+                  NavPill(
+                    destinations: destinations,
+                    selected: shell.currentIndex,
+                    onSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
                   ),
-                  onPressed: () => context.push(Routes.search),
-                ),
-              ],
+                  // Search beside the pill, a page of its own.
+                  IconButton.filled(
+                    icon: const Icon(Icons.search),
+                    tooltip: SearchStrings.open,
+                    style: IconButton.styleFrom(
+                      backgroundColor: context.palette.raised,
+                      foregroundColor: context.palette.text,
+                      elevation: 3,
+                      fixedSize: const Size.square(NavPill.height),
+                    ),
+                    onPressed: () => context.push(Routes.search),
+                  ),
+                ],
+              ),
             ),
           ),
+        ),
       ],
     );
   }

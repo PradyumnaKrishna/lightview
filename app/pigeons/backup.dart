@@ -154,6 +154,9 @@ abstract class BackupApi {
   /// How far the backup being written is; null when none is.
   BackupProgressMessage? backupProgress();
 
+  /// How far the restore being staged is ([written] bytes of the file read); null when none is.
+  BackupProgressMessage? restoreProgress();
+
   /// Null when nothing was picked.
   @async
   PickedFileMessage? pickRestoreFile();

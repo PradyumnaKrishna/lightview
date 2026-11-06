@@ -14,6 +14,8 @@ abstract final class ViewerStrings {
   static const addToAlbum = 'Add to album';
   static const save = 'Save';
   static const play = 'Play';
+  static const pause = 'Pause';
+  static const seek = 'Seek';
   static const mute = 'Mute';
   static const cantPlay = 'Can\'t play this video here';
   static const unarchive = 'Unarchive';

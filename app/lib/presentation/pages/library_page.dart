@@ -8,68 +8,65 @@ import '../../domain/models/library_status.dart';
 import '../../domain/models/settings.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
-import '../../ui/components/library_tile.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/status_card.dart';
+import '../../ui/components/tile_grid.dart';
 import '../../ui/tokens.dart';
 import '../folders/folders_strings.dart';
 import '../library/library_strings.dart';
 import '../settings/settings_strings.dart';
 
-/// The Library tab: cards while something needs the user
-/// (paused, storage low, syncing), then the collections as tiles.
+/// The Library tab: a card while something needs
+/// the user (paused, storage low, syncing), then the collections as one
+/// block of tiles.
 class LibraryPage extends ConsumerWidget {
   const LibraryPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final folders = ref.watch(libraryFoldersProvider).value;
+    final needsOwner = ref.watch(statusProvider).value?.needsOwner ?? 0;
     final tiles = [
-      LibraryTile(
+      GridTileItem(
         icon: Icons.favorite_border,
         label: LibraryStrings.favorites,
         onTap: () => context.push(Routes.favorites),
       ),
-      LibraryTile(
+      GridTileItem(
         icon: Icons.archive_outlined,
         label: LibraryStrings.archive,
         onTap: () => context.push(Routes.archive),
       ),
-      LibraryTile(
-        icon: Icons.visibility_off_outlined,
-        label: LibraryStrings.hidden,
-        onTap: () => context.push(Routes.hidden),
-      ),
-      LibraryTile(
+      GridTileItem(icon: Icons.lock_outline, label: LibraryStrings.hidden, onTap: () => context.push(Routes.hidden)),
+      GridTileItem(
         icon: Icons.photo_album_outlined,
         label: LibraryStrings.albums,
         onTap: () => context.push(Routes.albums),
       ),
-      LibraryTile(
+      GridTileItem(
         icon: Icons.folder_outlined,
         label: LibraryStrings.folders,
         detail: LibraryStrings.foldersDetail,
         onTap: () => context.push(Routes.folder('')),
       ),
-      LibraryTile(
+      GridTileItem(
         icon: Icons.cloud_outlined,
         label: LibraryStrings.cloudFolders,
-        detail: switch (ref.watch(libraryFoldersProvider).value) {
+        detail: switch (folders) {
           null || [] => null,
           final folders => FoldersStrings.tile(folders.length, folders.fold(0, (sum, f) => sum + f.files)),
         },
         onTap: () => context.push(Routes.cloudFolders),
       ),
-      LibraryTile(
+      GridTileItem(
         icon: Icons.health_and_safety_outlined,
         label: LibraryStrings.health,
-        detail: switch (ref.watch(statusProvider).value?.needsOwner ?? 0) {
-          0 => null,
-          final n => LibraryStrings.needYou(n),
-        },
+        detail: needsOwner == 0 ? LibraryStrings.allGood : LibraryStrings.needYou(needsOwner),
+        badge: needsOwner,
         onTap: () => context.push(Routes.health),
       ),
-      LibraryTile(
+      GridTileItem(
         icon: Icons.settings_outlined,
         label: LibraryStrings.settings,
         onTap: () => context.push(Routes.settings),
@@ -77,30 +74,14 @@ class LibraryPage extends ConsumerWidget {
     ];
     return PageScaffold(
       title: LibraryStrings.title,
-      body: CustomScrollView(
-        slivers: [
+      body: ListView(
+        padding: const EdgeInsets.symmetric(vertical: Space.s),
+        children: [
           if (_card(context, ref) case final card?)
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(Space.l, Space.l, Space.l, 0),
-              sliver: SliverToBoxAdapter(child: card),
-            ),
-          SliverPadding(
-            padding: const EdgeInsets.all(Space.l),
-            sliver: SliverGrid(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: Space.m,
-                crossAxisSpacing: Space.m,
-                // Tall enough for the icon and two lines at the user's text size, at any width.
-                mainAxisExtent: 2 * Space.l + IconSizes.regular + Space.s + MediaQuery.textScalerOf(context).scale(40),
-              ),
-              delegate: SliverChildListDelegate(tiles),
-            ),
-          ),
+            Padding(padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.l), child: card),
+          TileGrid(items: tiles),
           if (kDebugMode)
-            SliverToBoxAdapter(
-              child: ListRow(title: 'Components', icon: Icons.widgets_outlined, onTap: () => context.push(Routes.kit)),
-            ),
+            ListRow(title: 'Components', icon: Icons.widgets_outlined, onTap: () => context.push(Routes.kit)),
         ],
       ),
     );

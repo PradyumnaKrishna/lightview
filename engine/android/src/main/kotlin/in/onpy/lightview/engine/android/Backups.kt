@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.time.Clock
@@ -52,6 +53,7 @@ class Backups internal constructor(
 ) {
     private val writing = Mutex()
     private val progress = MutableStateFlow<BackupProgress?>(null)
+    private val restoring = MutableStateFlow<BackupProgress?>(null)
     private val staging = restoreStaging(context, files)
 
     /** A new passphrase to show the user once, in groups of five digits. */
@@ -84,6 +86,9 @@ class Backups internal constructor(
 
     /** How far the backup being written is; null when none is. */
     fun progress(): BackupProgress? = progress.value
+
+    /** How far the restore being staged is: bytes of the picked file read; null when none is. */
+    fun restoreProgress(): BackupProgress? = restoring.value
 
     /**
      * Writes a full backup, encrypted with the user's key, to
@@ -185,21 +190,69 @@ class Backups internal constructor(
      */
     suspend fun stage(file: Uri, passphrase: String? = null): StageResult =
         withContext(Dispatchers.IO) {
-            read(file, resolver, { it }) { input ->
-                when (val plain = keys.open(input, passphrase)) {
-                    is BackupKeys.Plain.Shut -> {
-                        plain.refusal
-                    }
+            val total = sizeOf(file)
+            restoring.value = BackupProgress(0, total)
+            try {
+                read(file, resolver, { it }) { raw ->
+                    // Counted as the file is read, so the user sees the restore move.
+                    val input = Counting(raw) { read -> restoring.value = BackupProgress(read, total) }
+                    stageFrom(input, passphrase)
+                }
+            } finally {
+                restoring.value = null
+            }
+        }
 
-                    is BackupKeys.Plain.Open -> {
-                        when (val staged = staging.stage(plain.stream)) {
-                            is RestoreStaging.Staged.Ready -> StageResult.Staged.also { plain.adopt() }
-                            is RestoreStaging.Staged.Invalid -> Refusal.Invalid(staged.reason)
-                        }
-                    }
+    private fun stageFrom(input: InputStream, passphrase: String?): StageResult =
+        when (val plain = keys.open(input, passphrase)) {
+            is BackupKeys.Plain.Shut -> {
+                plain.refusal
+            }
+
+            is BackupKeys.Plain.Open -> {
+                when (val staged = staging.stage(plain.stream)) {
+                    is RestoreStaging.Staged.Ready -> StageResult.Staged.also { plain.adopt() }
+                    is RestoreStaging.Staged.Invalid -> Refusal.Invalid(staged.reason)
                 }
             }
         }
+
+    private fun sizeOf(file: Uri): Long =
+        try {
+            resolver.openAssetFileDescriptor(file, "r")?.use { it.length.coerceAtLeast(0) } ?: 0
+        } catch (_: IOException) {
+            0
+        } catch (_: SecurityException) {
+            0
+        }
+
+    private class Counting(input: InputStream, private val report: (Long) -> Unit) : FilterInputStream(input) {
+        private var read = 0L
+        private var reported = 0L
+
+        override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int =
+            super.read(b, off, len).also {
+                if (it >
+                    0
+                ) {
+                    count(it.toLong())
+                }
+            }
+
+        private fun count(n: Long) {
+            read += n
+            if (read - reported >= REPORT_EVERY) {
+                reported = read
+                report(read)
+            }
+        }
+
+        private companion object {
+            const val REPORT_EVERY = 1L shl 20
+        }
+    }
 
     /**
      * Copies a live database with `VACUUM INTO` over a connection of its own: it reads

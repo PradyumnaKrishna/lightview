@@ -11,10 +11,11 @@ import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
+import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
-import '../../ui/components/section_header.dart';
 import '../../ui/components/sheet.dart';
+import '../../ui/components/status_header.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/tokens.dart';
 import '../common_strings.dart';
@@ -45,42 +46,50 @@ class SyncPage extends ConsumerWidget {
           final st = status.requireValue;
           final s = settings.requireValue;
           final checking = st.state == SyncState.checking;
+          final busy = checking || st.state == SyncState.readingDetails || st.state == SyncState.downloadingPreviews;
           final paused = s.pause is! Running;
           return ListView(
             children: [
-              Padding(
-                padding: const EdgeInsets.all(Space.l),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: Space.xs,
-                  children: [
-                    Text(SettingsStrings.syncState(st), style: Theme.of(context).textTheme.titleLarge),
-                    Text(SettingsStrings.lastCheck(st.lastCheck)),
-                    if (st.nextCheck != null) Text(SettingsStrings.nextCheck(st.nextCheck)),
-                    const SizedBox(height: Space.s),
-                    Wrap(
-                      spacing: Space.s,
-                      children: [
-                        FilledButton(
-                          onPressed: checking
-                              ? null
-                              : () async {
-                                  if (await sources.checkNow() is Failed && context.mounted) {
-                                    showToast(context, CommonStrings.notNow, kind: ToastKind.error);
-                                  }
-                                },
-                          child: Text(checking ? SettingsStrings.checking : SettingsStrings.checkNow),
-                        ),
-                        OutlinedButton(
-                          onPressed: () => context.push(Routes.activity),
-                          child: const Text(SettingsStrings.activity),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+              StatusHeader(
+                ok: true,
+                icon: switch (st.state) {
+                  SyncState.upToDate => Icons.cloud_done_outlined,
+                  SyncState.paused || SyncState.waiting => Icons.pause_circle_outline,
+                  SyncState.signedOut => Icons.cloud_off_outlined,
+                  SyncState.storageLow => Icons.sd_card_alert_outlined,
+                  SyncState.checking => Icons.sync,
+                  SyncState.readingDetails || SyncState.downloadingPreviews => Icons.downloading,
+                },
+                title: SettingsStrings.syncState(st),
+                lines: [
+                  SettingsStrings.lastCheck(st.lastCheck),
+                  if (st.nextCheck != null) SettingsStrings.nextCheck(st.nextCheck),
+                ],
+                actions: [
+                  FilledButton.tonal(
+                    onPressed: checking
+                        ? null
+                        : () async {
+                            if (await sources.checkNow() is Failed && context.mounted) {
+                              showToast(context, CommonStrings.notNow, kind: ToastKind.error);
+                            }
+                          },
+                    child: Text(checking ? SettingsStrings.checking : SettingsStrings.checkNow),
+                  ),
+                  // What work is doing, file by file: spinning while it works.
+                  TextButton.icon(
+                    onPressed: () => context.push(Routes.activity),
+                    icon: busy
+                        ? const SizedBox.square(
+                            dimension: IconSizes.small,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.timeline),
+                    label: const Text(SettingsStrings.activity),
+                  ),
+                ],
               ),
-              const SectionHeader(SettingsStrings.limits),
+              const GroupTitle(SettingsStrings.limits),
               ListRow(
                 icon: paused ? Icons.play_arrow : Icons.pause,
                 title: paused ? SettingsStrings.resume : SettingsStrings.pause,
@@ -97,7 +106,7 @@ class SyncPage extends ConsumerWidget {
                     '${SettingsStrings.today(st.usedTodayBytes, s.dailyBudgetBytes)}',
                 onTap: () => _limit(context, ref, s.dailyBudgetBytes),
               ),
-              const SectionHeader(SettingsStrings.network),
+              const GroupTitle(SettingsStrings.network),
               RadioGroup<MobileData>(
                 groupValue: s.mobileData,
                 onChanged: (m) => settingsClient.updateSettings(SetMobileData(m!)),

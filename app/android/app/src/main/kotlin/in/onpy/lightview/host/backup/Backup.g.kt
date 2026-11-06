@@ -1040,6 +1040,8 @@ interface BackupApi {
   suspend fun backUp(kind: BackupKindMessage): BackupEndMessage
   /** How far the backup being written is; null when none is. */
   fun backupProgress(): BackupProgressMessage?
+  /** How far the restore being staged is ([written] bytes of the file read); null when none is. */
+  fun restoreProgress(): BackupProgressMessage?
   /** The system file picker; null when nothing was picked. */
   suspend fun pickRestoreFile(): PickedFileMessage?
   /** [passphrase] for a file this phone has no key for. */
@@ -1166,6 +1168,21 @@ interface BackupApi {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
               listOf(api.backupProgress())
+            } catch (exception: Throwable) {
+              BackupPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.BackupApi.restoreProgress$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.restoreProgress())
             } catch (exception: Throwable) {
               BackupPigeonUtils.wrapError(exception)
             }

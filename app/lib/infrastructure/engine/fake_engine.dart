@@ -572,6 +572,9 @@ class FakeEngine
       const Done((marks: 120, albums: 4, inLibrary: 118, waiting: 2, skipped: 0));
 
   @override
+  Future<({int read, int total})?> restoreProgress() async => null;
+
+  @override
   Future<Outcome<void>> stageRestore(PickedFile file, {String? passphrase}) async {
     staged = true;
     return const Done(null);
