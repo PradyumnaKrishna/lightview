@@ -61,14 +61,14 @@ Future<DateFilter?> pickDate(BuildContext context, {required List<int> years}) {
       shrinkWrap: true,
       children: [
         for (final c in [
-          monthsBack(1, SearchStrings.lastMonth),
-          monthsBack(3, SearchStrings.last3Months),
-          monthsBack(9, SearchStrings.last9Months),
+          monthsBack(1, 'Last month'),
+          monthsBack(3, 'Last 3 months'),
+          monthsBack(9, 'Last 9 months'),
           for (final y in years) (from: DateTime.utc(y), until: DateTime.utc(y + 1), label: SearchStrings.inYear(y)),
         ])
           ListRow(title: c.label, onTap: () => Navigator.pop(context, c)),
         ListRow(
-          title: SearchStrings.pickRange,
+          title: 'Pick a range',
           icon: Icons.date_range,
           onTap: () async {
             final range = await showDateRangePicker(
@@ -112,7 +112,7 @@ Future<Set<SearchType>?> pickTypes(BuildContext context, Set<SearchType> current
                   ),
               ],
             ),
-            FilledButton(onPressed: () => Navigator.pop(context, chosen), child: const Text(SearchStrings.apply)),
+            FilledButton(onPressed: () => Navigator.pop(context, chosen), child: const Text('Apply')),
           ],
         ),
       ),

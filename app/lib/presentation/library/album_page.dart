@@ -25,7 +25,7 @@ class AlbumPage extends ConsumerWidget {
     return ItemGridPage(
       scope: albumScope(id),
       title: album?.name ?? '',
-      emptyTitle: LibraryStrings.emptyAlbum,
+      emptyTitle: 'This album is empty',
       actions: [
         PopupMenuButton<_Action>(
           onSelected: (action) async {
@@ -35,7 +35,7 @@ class AlbumPage extends ConsumerWidget {
                 final name = await askAlbumName(
                   context,
                   title: LibraryStrings.rename,
-                  action: LibraryStrings.save,
+                  action: 'Save',
                   initial: album?.name ?? '',
                 );
                 if (name != null) change = await choices.renameAlbum(id, name);
@@ -45,8 +45,8 @@ class AlbumPage extends ConsumerWidget {
                 final sure = await confirm(
                   context,
                   title: LibraryStrings.deleteAlbum,
-                  message: LibraryStrings.deleteAlbumMessage,
-                  action: LibraryStrings.delete,
+                  message: 'The photos stay in your library.',
+                  action: 'Delete',
                 );
                 if (!sure) return;
                 // Deleted here or meanwhile, the album is gone either way.
@@ -69,7 +69,7 @@ class AlbumPage extends ConsumerWidget {
           },
           itemBuilder: (_) => const [
             PopupMenuItem(value: _Action.rename, child: Text(LibraryStrings.rename)),
-            PopupMenuItem(value: _Action.newestCover, child: Text(LibraryStrings.useNewestAsCover)),
+            PopupMenuItem(value: _Action.newestCover, child: Text('Use newest as cover')),
             PopupMenuItem(value: _Action.delete, child: Text(LibraryStrings.deleteAlbum)),
           ],
         ),

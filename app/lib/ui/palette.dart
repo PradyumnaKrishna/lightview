@@ -14,10 +14,12 @@ class Palette extends ThemeExtension<Palette> {
     required this.accent,
     required this.onAccent,
     required this.danger,
+    required this.success,
     required this.divider,
     required this.placeholder,
     required this.onMedia,
     required this.scrim,
+    required this.matte,
   });
 
   /// Behind everything.
@@ -34,6 +36,9 @@ class Palette extends ThemeExtension<Palette> {
   final Color accent;
   final Color onAccent;
   final Color danger;
+
+  /// Something done, such as a success toast's check.
+  final Color success;
   final Color divider;
 
   /// A tile with no image yet.
@@ -41,8 +46,11 @@ class Palette extends ThemeExtension<Palette> {
 
   final Color onMedia;
 
-  /// Behind controls over media, such as the viewer's pills and bar gradients.
   final Color scrim;
+
+  /// The viewer's round buttons over a photo: a solid charcoal, readable over a bright
+  /// photo and still visible over black.
+  final Color matte;
 
   /// Okabe and Ito's set, told apart with any colour vision.
   static const series = [
@@ -54,35 +62,54 @@ class Palette extends ThemeExtension<Palette> {
     Color(0xFFD55E00),
   ];
 
-  static const light = Palette(
-    background: Color(0xFFFAFAF9),
-    surface: Color(0xFFFFFFFF),
-    raised: Color(0xFFF1F1EF),
-    text: Color(0xFF1C1C1A),
-    muted: Color(0xFF6B6B66),
-    accent: Color(0xFF2F5BD3),
-    onAccent: Color(0xFFFFFFFF),
-    danger: Color(0xFFC0392B),
-    divider: Color(0xFFE6E6E3),
-    placeholder: Color(0xFFE9E9E6),
-    onMedia: Color(0xFFFFFFFF),
-    scrim: Color(0x8A000000),
-  );
+  /// Material 3's tonal palette seeded with indigo, its
+  /// surfaces tinted with it.
+  static const seed = Colors.indigo;
 
-  static const dark = Palette(
-    background: Color(0xFF111110),
-    surface: Color(0xFF1B1B1A),
-    raised: Color(0xFF262624),
-    text: Color(0xFFEDEDEA),
-    muted: Color(0xFF9B9B95),
-    accent: Color(0xFF8AA8FF),
-    onAccent: Color(0xFF0D1B40),
-    danger: Color(0xFFFF8A7A),
-    divider: Color(0xFF2C2C2A),
-    placeholder: Color(0xFF242422),
-    onMedia: Color(0xFFFFFFFF),
-    scrim: Color(0x8A000000),
-  );
+  /// The app's colour scheme for [brightness]: [seed]'s accents on a plain page, black in
+  /// dark mode (OLED friendly) and white in light, with white or black text (the user's
+  /// choice). What sits on the page (cards, library tiles, the nav pill, sheets, bubbles)
+  /// is one step of grey, #1C1C1E or #F2F2F7, as iOS and Signal do, so it keeps an edge
+  /// where shadows don't show.
+  static ColorScheme scheme(Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    final step = dark ? const Color(0xFF1C1C1E) : const Color(0xFFF2F2F7);
+    return ColorScheme.fromSeed(seedColor: seed, brightness: brightness).copyWith(
+      surface: dark ? Colors.black : Colors.white,
+      surfaceContainerLowest: step,
+      surfaceContainerLow: step,
+      surfaceContainer: step,
+      surfaceContainerHigh: step,
+      surfaceContainerHighest: step,
+      onSurface: dark ? Colors.white : Colors.black,
+    );
+  }
+
+  /// The palette for [brightness], from [scheme].
+  factory Palette.of(Brightness brightness) {
+    final scheme = Palette.scheme(brightness);
+    return Palette(
+      background: scheme.surface,
+      surface: scheme.surfaceContainerLow,
+      raised: scheme.surfaceContainerHigh,
+      text: scheme.onSurface,
+      muted: scheme.onSurfaceVariant,
+      accent: scheme.primary,
+      onAccent: scheme.onPrimary,
+      danger: scheme.error,
+      // A teal check, readable on either page.
+      success: const Color(0xFF4E8C7C),
+      divider: scheme.outlineVariant,
+      // Tiles still loading keep a soft tone, so the grid shows its shape on any surface.
+      placeholder: ColorScheme.fromSeed(seedColor: seed, brightness: brightness).surfaceContainerHighest,
+      onMedia: Colors.white,
+      scrim: const Color(0x8A000000),
+      matte: const Color(0xFF333333),
+    );
+  }
+
+  static final light = Palette.of(Brightness.light);
+  static final dark = Palette.of(Brightness.dark);
 
   List<Color> get _all => [
     background,
@@ -97,6 +124,8 @@ class Palette extends ThemeExtension<Palette> {
     placeholder,
     onMedia,
     scrim,
+    success,
+    matte,
   ];
 
   static Palette _from(List<Color> c) => Palette(
@@ -112,6 +141,8 @@ class Palette extends ThemeExtension<Palette> {
     placeholder: c[9],
     onMedia: c[10],
     scrim: c[11],
+    success: c[12],
+    matte: c[13],
   );
 
   @override

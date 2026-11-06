@@ -36,7 +36,7 @@ class AlbumsPage extends ConsumerWidget {
     body: switch (ref.watch(albumsProvider)) {
       AsyncData(value: final albums) when albums.isEmpty => const StateView.empty(
         icon: Icons.photo_album_outlined,
-        title: LibraryStrings.noAlbums,
+        title: 'No albums yet',
       ),
       AsyncData(value: final albums) => GridView.extent(
         maxCrossAxisExtent: 200,
@@ -101,4 +101,4 @@ Future<String?> askAlbumName(
   required String title,
   required String action,
   String initial = '',
-}) => askText(context, title: title, action: action, label: LibraryStrings.albumName, initial: initial, maxLength: 100);
+}) => askText(context, title: title, action: action, label: 'Album name', initial: initial, maxLength: 100);

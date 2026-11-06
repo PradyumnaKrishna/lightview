@@ -53,8 +53,8 @@ GoRouter appRouter() => GoRouter(
       builder: (_, _) => const ItemGridPage(
         scope: favoritesScope,
         title: LibraryStrings.favorites,
-        emptyTitle: LibraryStrings.noFavorites,
-        emptyMessage: LibraryStrings.noFavoritesMessage,
+        emptyTitle: 'No favorites yet',
+        emptyMessage: 'Tap the heart on a photo to add it here.',
       ),
     ),
     GoRoute(
@@ -62,8 +62,8 @@ GoRouter appRouter() => GoRouter(
       builder: (_, _) => const ItemGridPage(
         scope: archivedScope,
         title: LibraryStrings.archive,
-        emptyTitle: LibraryStrings.noArchive,
-        emptyMessage: LibraryStrings.noArchiveMessage,
+        emptyTitle: 'Nothing archived',
+        emptyMessage: 'Archived photos leave the timeline but stay in folders, albums and search.',
       ),
     ),
     GoRoute(path: Routes.search, builder: (_, _) => const SearchPage()),
@@ -71,7 +71,15 @@ GoRouter appRouter() => GoRouter(
     GoRoute(
       path: Routes.cloudFolders,
       builder: (_, _) => const CloudFoldersPage(),
-      routes: [GoRoute(path: 'add', builder: (_, _) => const AddFolderPage())],
+      routes: [
+        GoRoute(path: 'add', builder: (_, _) => const AddFolderPage()),
+        GoRoute(
+          path: 'reconnect/:id',
+          builder: (_, state) => AddFolderPage(
+            reconnect: (id: int.parse(state.pathParameters['id']!), name: state.uri.queryParameters['name'] ?? ''),
+          ),
+        ),
+      ],
     ),
     GoRoute(
       path: Routes.health,

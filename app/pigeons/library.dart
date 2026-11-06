@@ -66,6 +66,8 @@ class ItemMessage {
     required this.height,
     required this.isFavorite,
     required this.markable,
+    required this.isMotionPhoto,
+    required this.isLivePhoto,
   });
 
   String id;
@@ -74,10 +76,13 @@ class ItemMessage {
   int width;
   int height;
   int? durationMs;
+
+  /// A motion photo, or a Live Photo's still whose video is in the library.
+  bool isMotionPhoto;
+  bool isLivePhoto;
   bool isFavorite;
   bool markable;
   String? thumbnailPath;
-  Uint8List? thumbHash;
 }
 
 class AlbumMessage {

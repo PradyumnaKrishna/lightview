@@ -105,6 +105,8 @@ class SettingsMessage {
     this.pausedUntil,
     required this.workInForeground,
     required this.originalCacheBytes,
+    required this.groupByDate,
+    this.timelineColumns,
   });
 
   int dailyBudgetBytes;
@@ -124,6 +126,12 @@ class SettingsMessage {
 
   int originalCacheBytes;
 
+  /// The timeline groups under day and month headings.
+  bool groupByDate;
+
+  /// Null for the default at the screen's width.
+  int? timelineColumns;
+
   List<Object?> _toList() {
     return <Object?>[
       dailyBudgetBytes,
@@ -134,6 +142,8 @@ class SettingsMessage {
       pausedUntil,
       workInForeground,
       originalCacheBytes,
+      groupByDate,
+      timelineColumns,
     ];
   }
 
@@ -152,6 +162,8 @@ class SettingsMessage {
       pausedUntil: result[5] as int?,
       workInForeground: result[6]! as bool,
       originalCacheBytes: result[7]! as int,
+      groupByDate: result[8]! as bool,
+      timelineColumns: result[9] as int?,
     );
   }
 
@@ -171,7 +183,9 @@ class SettingsMessage {
         _deepEquals(pause, other.pause) &&
         _deepEquals(pausedUntil, other.pausedUntil) &&
         _deepEquals(workInForeground, other.workInForeground) &&
-        _deepEquals(originalCacheBytes, other.originalCacheBytes);
+        _deepEquals(originalCacheBytes, other.originalCacheBytes) &&
+        _deepEquals(groupByDate, other.groupByDate) &&
+        _deepEquals(timelineColumns, other.timelineColumns);
   }
 
   @override
@@ -180,7 +194,7 @@ class SettingsMessage {
 
   @override
   String toString() {
-    return 'SettingsMessage(dailyBudgetBytes: $dailyBudgetBytes, mobileData: $mobileData, previewsWhileChargingOnly: $previewsWhileChargingOnly, previewScope: $previewScope, pause: $pause, pausedUntil: $pausedUntil, workInForeground: $workInForeground, originalCacheBytes: $originalCacheBytes)';
+    return 'SettingsMessage(dailyBudgetBytes: $dailyBudgetBytes, mobileData: $mobileData, previewsWhileChargingOnly: $previewsWhileChargingOnly, previewScope: $previewScope, pause: $pause, pausedUntil: $pausedUntil, workInForeground: $workInForeground, originalCacheBytes: $originalCacheBytes, groupByDate: $groupByDate, timelineColumns: $timelineColumns)';
   }
 }
 
@@ -470,6 +484,86 @@ class SetOriginalCacheMessage extends SettingChangeMessage {
   }
 }
 
+class SetGroupByDateMessage extends SettingChangeMessage {
+  SetGroupByDateMessage({required this.on});
+
+  bool on;
+
+  List<Object?> _toList() {
+    return <Object?>[on];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static SetGroupByDateMessage decode(Object result) {
+    result as List<Object?>;
+    return SetGroupByDateMessage(on: result[0]! as bool);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SetGroupByDateMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(on, other.on);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SetGroupByDateMessage(on: $on)';
+  }
+}
+
+class SetTimelineColumnsMessage extends SettingChangeMessage {
+  SetTimelineColumnsMessage({required this.columns});
+
+  int columns;
+
+  List<Object?> _toList() {
+    return <Object?>[columns];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static SetTimelineColumnsMessage decode(Object result) {
+    result as List<Object?>;
+    return SetTimelineColumnsMessage(columns: result[0]! as int);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SetTimelineColumnsMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(columns, other.columns);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SetTimelineColumnsMessage(columns: $columns)';
+  }
+}
+
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -510,6 +604,12 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is SetOriginalCacheMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
+    } else if (value is SetGroupByDateMessage) {
+      buffer.putUint8(140);
+      writeValue(buffer, value.encode());
+    } else if (value is SetTimelineColumnsMessage) {
+      buffer.putUint8(141);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -543,6 +643,10 @@ class _PigeonCodec extends StandardMessageCodec {
         return SetWorkInForegroundMessage.decode(readValue(buffer)!);
       case 139:
         return SetOriginalCacheMessage.decode(readValue(buffer)!);
+      case 140:
+        return SetGroupByDateMessage.decode(readValue(buffer)!);
+      case 141:
+        return SetTimelineColumnsMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }

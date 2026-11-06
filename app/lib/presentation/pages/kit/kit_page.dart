@@ -55,7 +55,8 @@ class _KitPageState extends State<KitPage> {
             for (var i = 0; i < 8; i++)
               MediaTile(
                 label: 'Sample photo ${i + 1}',
-                badge: i == 2 ? Icons.play_circle_outline : null,
+                video: i == 2,
+                duration: i == 2 ? '0:42' : null,
                 selecting: _selected.isNotEmpty,
                 selected: _selected.contains(i),
                 onTap: () => setState(() => _selected.contains(i) ? _selected.remove(i) : _selected.add(i)),

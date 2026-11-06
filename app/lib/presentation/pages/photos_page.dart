@@ -46,8 +46,8 @@ class PhotosPage extends ConsumerWidget {
         ),
         (true, false) => StateView.empty(
           icon: Icons.photo_library_outlined,
-          title: FoldersStrings.noPhotos,
-          message: FoldersStrings.noPhotosMessage,
+          title: 'No photos yet',
+          message: 'Choose the Drive folder that holds your photos.',
           action: FilledButton(
             onPressed: () => context.push(Routes.addFolder),
             child: const Text(FoldersStrings.addFolder),
@@ -58,7 +58,7 @@ class PhotosPage extends ConsumerWidget {
             SafeArea(
               bottom: false,
               child: MaterialBanner(
-                content: const Text(FoldersStrings.signedOutBanner),
+                content: const Text('Signed out of Drive: new photos and originals wait'),
                 backgroundColor: context.palette.raised,
                 actions: [TextButton(onPressed: () => signIn(context), child: const Text(FoldersStrings.signIn))],
               ),

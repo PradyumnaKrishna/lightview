@@ -13,6 +13,9 @@ class MediaItem {
     required this.height,
     this.duration,
     this.isFavorite = false,
+    this.isMotionPhoto = false,
+    this.isLivePhoto = false,
+    this.isMarkable = true,
     this.thumbnailPath,
   });
 
@@ -25,7 +28,31 @@ class MediaItem {
   final Duration? duration;
   final bool isFavorite;
 
+  /// A Google motion photo: its clip is inside the file.
+  final bool isMotionPhoto;
+
+  /// A Live Photo's still whose video is in the library, so the pair can play.
+  final bool isLivePhoto;
+
+  /// Its details are read, so it can be marked or added to albums; until then the
+  /// engine has nothing to key the choice by.
+  final bool isMarkable;
+
   final String? thumbnailPath;
+
+  MediaItem copyWith({bool? isFavorite, bool? isMarkable}) => MediaItem(
+    id: id,
+    kind: kind,
+    capturedAt: capturedAt,
+    width: width,
+    height: height,
+    duration: duration,
+    isFavorite: isFavorite ?? this.isFavorite,
+    isMotionPhoto: isMotionPhoto,
+    isLivePhoto: isLivePhoto,
+    isMarkable: isMarkable ?? this.isMarkable,
+    thumbnailPath: thumbnailPath,
+  );
 
   @override
   bool operator ==(Object other) => other is MediaItem && other.id == id;

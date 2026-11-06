@@ -39,20 +39,10 @@ class LibraryPage extends ConsumerWidget {
         onTap: () => context.push(Routes.archive),
       ),
       GridTileItem(icon: Icons.lock_outline, label: LibraryStrings.hidden, onTap: () => context.push(Routes.hidden)),
-      GridTileItem(
-        icon: Icons.photo_album_outlined,
-        label: LibraryStrings.albums,
-        onTap: () => context.push(Routes.albums),
-      ),
-      GridTileItem(
-        icon: Icons.folder_outlined,
-        label: LibraryStrings.folders,
-        detail: LibraryStrings.foldersDetail,
-        onTap: () => context.push(Routes.folder('')),
-      ),
+      // A folder's photos open from its card in Cloud.
       GridTileItem(
         icon: Icons.cloud_outlined,
-        label: LibraryStrings.cloudFolders,
+        label: 'Cloud',
         detail: switch (folders) {
           null || [] => null,
           final folders => FoldersStrings.tile(folders.length, folders.fold(0, (sum, f) => sum + f.files)),
@@ -61,8 +51,8 @@ class LibraryPage extends ConsumerWidget {
       ),
       GridTileItem(
         icon: Icons.health_and_safety_outlined,
-        label: LibraryStrings.health,
-        detail: needsOwner == 0 ? LibraryStrings.allGood : LibraryStrings.needYou(needsOwner),
+        label: 'Library health',
+        detail: needsOwner == 0 ? 'Nothing needs you' : LibraryStrings.needYou(needsOwner),
         badge: needsOwner,
         onTap: () => context.push(Routes.health),
       ),
@@ -73,7 +63,6 @@ class LibraryPage extends ConsumerWidget {
       ),
     ];
     return PageScaffold(
-      title: LibraryStrings.title,
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: Space.s),
         children: [
@@ -103,7 +92,10 @@ class LibraryPage extends ConsumerWidget {
       );
     }
     return switch (status.state) {
-      SyncState.storageLow => const StatusCard(icon: Icons.sd_card_alert_outlined, text: LibraryStrings.storageLow),
+      SyncState.storageLow => const StatusCard(
+        icon: Icons.sd_card_alert_outlined,
+        text: 'Downloads wait: the phone has under 500 MB free',
+      ),
       SyncState.checking || SyncState.readingDetails || SyncState.downloadingPreviews => StatusCard(
         icon: Icons.sync,
         text: SettingsStrings.syncState(status),

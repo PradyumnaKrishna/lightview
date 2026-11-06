@@ -3,7 +3,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:light_view/domain/models/settings.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
+import 'package:light_view/presentation/timeline/timeline_scrubber.dart';
 import 'package:light_view/presentation/timeline/timeline_view.dart';
 import 'package:light_view/providers/selection_provider.dart';
 import 'package:light_view/ui/components/media_tile.dart';
@@ -35,6 +37,24 @@ void main() {
 
     expect(find.text('October 2026'), findsNothing, reason: 'scrolled well past the newest month');
     expect(find.byType(MediaTile), findsWidgets, reason: 'items there have loaded too');
+  });
+
+  testWidgets('with grouping off, the date pill follows the scroll', (tester) async {
+    final engine = FakeEngine(itemCount: 2000);
+    await engine.updateSettings(const SetGroupByDate(false));
+    await show(tester, engine);
+    await tester.pumpAndSettle();
+    // The pill is the scrubber's last text: the grid holds only tiles.
+    String pill() =>
+        tester.widget<Text>(find.descendant(of: find.byType(TimelineScrubber), matching: find.byType(Text)).last).data!;
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    await tester.pump();
+    final newest = pill();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -20000));
+    await tester.pump();
+
+    expect(pill(), isNot(newest));
   });
 
   testWidgets('spreading two fingers makes tiles larger and keeps the row under them in place', (tester) async {

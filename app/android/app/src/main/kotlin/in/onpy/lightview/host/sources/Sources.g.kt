@@ -1309,6 +1309,8 @@ interface SourcesApi {
   suspend fun browse(id: String, encryption: EncryptionMessage): BrowseMessage
   suspend fun browseLink(link: String, encryption: EncryptionMessage): BrowseMessage
   suspend fun addFolder(id: String, name: String, encryption: EncryptionMessage): AddFolderMessage
+  /** Its photos stay, matched by the walk. */
+  suspend fun reconnectFolder(sourceId: Long, id: String, encryption: EncryptionMessage): AddFolderMessage
   suspend fun libraryFolders(): List<LibraryFolderMessage>
   /** False when no such folder was in the library. */
   suspend fun removeFolder(id: Long): Boolean
@@ -1480,6 +1482,27 @@ interface SourcesApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.addFolder(idArg, nameArg, encryptionArg))
+              } catch (exception: Throwable) {
+                SourcesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.reconnectFolder$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sourceIdArg = args[0] as Long
+            val idArg = args[1] as String
+            val encryptionArg = args[2] as EncryptionMessage
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.reconnectFolder(sourceIdArg, idArg, encryptionArg))
               } catch (exception: Throwable) {
                 SourcesPigeonUtils.wrapError(exception)
               }

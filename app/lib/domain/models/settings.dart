@@ -34,6 +34,8 @@ class AppSettings {
     required this.pause,
     required this.workInForeground,
     required this.originalCacheBytes,
+    required this.groupByDate,
+    this.timelineColumns,
   });
 
   static const gb = 1000000000;
@@ -48,6 +50,11 @@ class AppSettings {
 
   /// 0 keeps only the original being viewed.
   final int originalCacheBytes;
+
+  final bool groupByDate;
+
+  /// null for the default at the screen's width.
+  final int? timelineColumns;
 }
 
 /// One setting changed: sent alone, so two quick changes never undo each other and the
@@ -89,4 +96,15 @@ final class SetWorkInForeground extends SettingChange {
 final class SetOriginalCache extends SettingChange {
   const SetOriginalCache(this.bytes);
   final int bytes;
+}
+
+final class SetGroupByDate extends SettingChange {
+  const SetGroupByDate(this.on);
+  final bool on;
+}
+
+/// [columns] is positive.
+final class SetTimelineColumns extends SettingChange {
+  const SetTimelineColumns(this.columns);
+  final int columns;
 }

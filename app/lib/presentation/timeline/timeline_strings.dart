@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-/// The timeline's wording.
+/// The timeline's wording shared by several places, and text computed from values.
 abstract final class TimelineStrings {
-  static const empty = 'No photos yet';
-  static const emptyMessage = 'Add a folder on the Library tab to see your photos here.';
-  static const loadFailed = 'Photos could not be loaded';
-  static const retry = 'Try again';
-  static const loading = 'Loading';
   static const scrubber = 'Drag to move through the timeline';
 
   static const _months = [

@@ -12,7 +12,7 @@ import 'library_strings.dart';
 /// The device credential for Hidden: asked when the page opens and again on each return
 /// to it from the background.
 final _unlockProvider = FutureProvider.autoDispose(
-  (ref) => ref.watch(deviceClientProvider).authenticate(LibraryStrings.showHidden),
+  (ref) => ref.watch(deviceClientProvider).authenticate('Show hidden items'),
 );
 
 /// Asks for the device credential on every visit, even right after the app was unlocked,
@@ -55,16 +55,13 @@ class _HiddenPageState extends ConsumerState<HiddenPage> {
         AsyncValue(isLoading: true) => const StateView.loading(),
         AsyncData(value: AuthOutcome.passed || AuthOutcome.unavailable) => const TimelineView(
           scope: hiddenScope,
-          emptyTitle: LibraryStrings.noHidden,
+          emptyTitle: 'Nothing hidden',
           emptyMessage: null,
         ),
         _ => StateView.empty(
           icon: Icons.lock_outline,
-          title: LibraryStrings.hiddenLocked,
-          action: FilledButton(
-            onPressed: () => ref.invalidate(_unlockProvider),
-            child: const Text(LibraryStrings.unlock),
-          ),
+          title: 'Hidden items are locked',
+          action: FilledButton(onPressed: () => ref.invalidate(_unlockProvider), child: const Text('Unlock')),
         ),
       },
     );

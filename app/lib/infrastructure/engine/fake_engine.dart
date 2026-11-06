@@ -9,8 +9,10 @@ import '../../domain/models/album.dart';
 import '../../domain/models/background_run.dart';
 import '../../domain/models/backup.dart';
 import '../../domain/models/drive_folders.dart';
+import '../../domain/models/export.dart';
 import '../../domain/models/folder_entry.dart';
 import '../../domain/models/health.dart';
+import '../../domain/models/item_details.dart';
 import '../../domain/models/library_day.dart';
 import '../../domain/models/library_status.dart';
 import '../../domain/models/mark.dart';
@@ -140,6 +142,7 @@ class FakeEngine
     pause: Running(),
     workInForeground: true,
     originalCacheBytes: AppSettings.gb,
+    groupByDate: true,
   );
   final _settingsChanges = StreamController<AppSettings>.broadcast();
   LibraryStatus _status = LibraryStatus(
@@ -192,6 +195,8 @@ class FakeEngine
       pause: change is SetPause ? change.pause : s.pause,
       workInForeground: change is SetWorkInForeground ? change.on : s.workInForeground,
       originalCacheBytes: change is SetOriginalCache ? change.bytes : s.originalCacheBytes,
+      groupByDate: change is SetGroupByDate ? change.on : s.groupByDate,
+      timelineColumns: change is SetTimelineColumns ? change.columns : s.timelineColumns,
     );
     _settingsChanges.add(_settings);
   }
@@ -371,6 +376,10 @@ class FakeEngine
     ));
     return FolderAdded(id);
   }
+
+  @override
+  Future<AddFolderResult> reconnectFolder(int sourceId, PickableFolder folder, Encryption encryption) async =>
+      FolderAdded(sourceId);
 
   @override
   Future<List<LibraryFolder>> libraryFolders() async => List.unmodifiable(_folders);
@@ -631,7 +640,7 @@ class FakeEngine
     for (final f in _items.where(_filter(scope))) {
       final day = _dayOf(f.item);
       // Signed by its items and their marks, as the engine's days are.
-      final mark = Object.hash(f.item.id, f.item.isFavorite);
+      final mark = Object.hash(f.item.id, f.item.isFavorite, f.item.isMarkable);
       if (days.isNotEmpty && days.last.day == day) {
         final last = days.last;
         days[days.length - 1] = (day: day, count: last.count + 1, signature: Object.hash(last.signature, mark));
@@ -668,9 +677,18 @@ class FakeEngine
     return [for (final e in counts.entries) (name: e.key, count: e.value)]..sort((a, b) => b.count.compareTo(a.count));
   }
 
-  /// The generated library has no previews: pages stay on their placeholder.
+  void unread(String id) {
+    final f = _items.firstWhere((f) => f.item.id == id);
+    f.item = f.item.copyWith(isMarkable: false);
+    _libraryChanged();
+  }
+
+  /// What opening an item gives, for tests; any other item stays on its placeholder
+  /// (the generated library has no previews).
+  final Map<String, Opened> opened = {};
+
   @override
-  Future<Opened> open(String itemId) => Completer<Opened>().future;
+  Future<Opened> open(String itemId) async => opened[itemId] ?? await Completer<Opened>().future;
 
   @override
   Stream<Destination> navigation() => const Stream.empty();
@@ -682,17 +700,63 @@ class FakeEngine
   Set<String> saved = {};
   ({Set<String> ids, bool originals})? sharedLast;
 
+  /// While set, saves and shares wait for it, as a download does, for tests.
+  Completer<void>? holdExports;
+
   @override
-  Future<({int done, int notDone})> save(Set<String> ids) async {
+  Future<ExportOutcome> save(Set<String> ids) async {
     saved = ids;
-    return (done: ids.length, notDone: 0);
+    await holdExports?.future;
+    return _exported(ids);
   }
 
   @override
-  Future<({int done, int notDone})> share(Set<String> ids, {required bool originals}) async {
+  Future<ExportOutcome> share(Set<String> ids, {required bool originals}) async {
     sharedLast = (ids: ids, originals: originals);
-    return (done: ids.length, notDone: 0);
+    await holdExports?.future;
+    return _exported(ids);
   }
+
+  ExportOutcome _exported(Set<String> ids) {
+    final hidden = _items.where((f) => f.hidden && ids.contains(f.item.id)).length;
+    return ExportOutcome(done: ids.length - hidden, notDone: List.filled(hidden, NotExported.hidden));
+  }
+
+  @override
+  Future<void> cancelShare() async {}
+
+  @override
+  Future<ItemDetails?> details(String itemId) async {
+    final f = _items.where((f) => f.item.id == itemId).firstOrNull;
+    if (f == null) return null;
+    final item = f.item;
+    return ItemDetails(
+      name: f.name,
+      folderPath: f.folder,
+      sizeBytes: f.bytes,
+      isVideo: item.kind == MediaKind.video,
+      takenAt: item.capturedAt,
+      utcOffset: const Duration(hours: 5, minutes: 30),
+      dateFromFile: false,
+      width: item.width,
+      height: item.height,
+      rotated: false,
+      duration: item.duration,
+      camera: f.camera,
+      place: (city: f.place, region: null, country: 'India'),
+      isMotionPhoto: item.isMotionPhoto,
+      isLivePhoto: item.isLivePhoto,
+      isFavorite: item.isFavorite,
+      isArchived: f.archived,
+      isHidden: f.hidden,
+    );
+  }
+
+  /// Downloads under way by item, for tests.
+  final Map<String, ReadProgress> reading = {};
+
+  @override
+  Future<ReadProgress?> progress(String itemId) async => reading[itemId];
 
   @override
   Future<List<AlbumSummary>> albums() async => [
@@ -711,7 +775,11 @@ class FakeEngine
   @override
   Future<({Set<String> changed, Set<String> notReady})> setMark(Set<String> ids, Mark mark, {required bool on}) async {
     final changed = <String>{};
-    for (final f in _items.where((f) => ids.contains(f.item.id))) {
+    final notReady = {
+      for (final f in _items)
+        if (ids.contains(f.item.id) && !f.item.isMarkable) f.item.id,
+    };
+    for (final f in _items.where((f) => ids.contains(f.item.id) && f.item.isMarkable)) {
       final was = switch (mark) {
         Mark.favorite => f.item.isFavorite,
         Mark.archived => f.archived,
@@ -720,15 +788,7 @@ class FakeEngine
       if (was != on) changed.add(f.item.id);
       switch (mark) {
         case Mark.favorite:
-          f.item = MediaItem(
-            id: f.item.id,
-            kind: f.item.kind,
-            capturedAt: f.item.capturedAt,
-            width: f.item.width,
-            height: f.item.height,
-            duration: f.item.duration,
-            isFavorite: on,
-          );
+          f.item = f.item.copyWith(isFavorite: on);
         case Mark.archived:
           f.archived = on;
         case Mark.hidden:
@@ -736,7 +796,7 @@ class FakeEngine
       }
     }
     _libraryChanged();
-    return (changed: changed, notReady: const <String>{});
+    return (changed: changed, notReady: notReady);
   }
 
   @override
@@ -824,7 +884,9 @@ class FakeEngine
   Future<void> copySecret(String text) async => copied = text;
 
   @override
-  Future<List<FolderEntry>> folders(String path) async {
+  Future<List<FolderEntry>> folders(String key) async {
+    // A source's folders come keyed "id:path", as the engine's; the fake has one tree.
+    final path = key.substring(key.indexOf(':') + 1);
     final prefix = path.isEmpty ? '' : '$path/';
     final children = <String, int>{};
     for (final f in _items.where((f) => !f.hidden && f.folder.startsWith(prefix))) {
@@ -893,6 +955,8 @@ class FakeEngine
       height: portrait ? 4000 : 3000,
       duration: video ? Duration(seconds: 5 + seed % 120) : null,
       isFavorite: seed % 37 == 0,
+      isMotionPhoto: !video && seed % 43 == 0,
+      isLivePhoto: !video && seed % 47 == 0,
     );
     return _Fake(
       item,

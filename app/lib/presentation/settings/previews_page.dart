@@ -56,7 +56,7 @@ class PreviewsPage extends ConsumerWidget {
                 ListRow(
                   icon: Icons.download_outlined,
                   title: SettingsStrings.downloadNow(pending),
-                  subtitle: SettingsStrings.downloadNowDetail,
+                  subtitle: 'Ignores the charging rule; keeps the daily limit.',
                   onTap: () async {
                     if (await device.downloadPreviewsNow() is Failed && context.mounted) {
                       showToast(context, CommonStrings.notNow, kind: ToastKind.error);

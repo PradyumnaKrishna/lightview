@@ -4,8 +4,10 @@ import '../../domain/models/album.dart';
 import '../../domain/models/background_run.dart';
 import '../../domain/models/backup.dart';
 import '../../domain/models/drive_folders.dart';
+import '../../domain/models/export.dart';
 import '../../domain/models/folder_entry.dart';
 import '../../domain/models/health.dart';
+import '../../domain/models/item_details.dart';
 import '../../domain/models/library_day.dart';
 import '../../domain/models/library_status.dart';
 import '../../domain/models/mark.dart';
@@ -53,15 +55,25 @@ abstract interface class ViewerClient {
   /// Downloads the original when it isn't cached.
   Future<Opened> viewOriginal(String itemId);
 
-  /// Saves the originals of [ids] to Downloads/Light View; how many were, and weren't.
-  Future<({int done, int notDone})> save(Set<String> ids);
+  /// Saves the originals of [ids] to Downloads/Light View; how many were, and why the others weren't.
+  Future<ExportOutcome> save(Set<String> ids);
 
   /// Opens the share sheet with the previews of [ids] already on the phone, or with
-  /// [originals] their originals, downloaded first; how many went, and didn't.
-  Future<({int done, int notDone})> share(Set<String> ids, {required bool originals});
+  /// [originals] their originals, downloaded first; how many went, and why the others
+  /// didn't. [cancelShare] stops the download, and then no sheet opens.
+  Future<ExportOutcome> share(Set<String> ids, {required bool originals});
+
+  /// Stops the share under way, if any.
+  Future<void> cancelShare();
 
   /// Opens [itemId] in the viewer, downloading its preview when none is kept: the user's read.
   Future<Opened> open(String itemId);
+
+  /// What is known about [itemId], from the phone alone; null once it is gone.
+  Future<ItemDetails?> details(String itemId);
+
+  /// The download under way for [itemId] (its preview, original or share), or null.
+  Future<ReadProgress?> progress(String itemId);
 }
 
 /// The user's marks and albums.
@@ -119,6 +131,10 @@ abstract interface class SourcesClient {
   Future<AddFolderResult> addFolder(PickableFolder folder, Encryption encryption);
 
   /// The library folders, as added.
+  /// Points library folder [sourceId] at Drive [folder]: for a folder that moved, or one
+  /// restored from LumaVault. Its photos stay; the next walk matches them at the new place.
+  Future<AddFolderResult> reconnectFolder(int sourceId, PickableFolder folder, Encryption encryption);
+
   Future<List<LibraryFolder>> libraryFolders();
 
   /// Removes library folder [id]'s catalog entries from this phone; nothing in Drive

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/engine_providers.dart';
-import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/palette.dart';
@@ -34,39 +33,23 @@ class AboutPage extends ConsumerWidget {
             child: Column(
               children: [
                 Text(name, style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
-                const SizedBox(height: Space.xs),
-                // Its height kept while the version loads, so nothing below jumps.
-                Text(
-                  version == null ? ' ' : SettingsStrings.version(version),
-                  style: text.bodyMedium?.copyWith(color: palette.muted),
-                ),
                 const SizedBox(height: Space.m),
                 Text(
-                  SettingsStrings.tagline,
+                  'A gallery built on your phone, for memories kept in the cloud.',
                   textAlign: TextAlign.center,
                   style: text.bodyMedium?.copyWith(color: palette.muted),
                 ),
               ],
             ),
           ),
-          const ListRow(icon: Icons.lock_outline, title: SettingsStrings.yours, subtitle: SettingsStrings.yoursDetail),
-          const ListRow(
-            icon: Icons.person_outline,
-            title: SettingsStrings.developedBy,
-            subtitle: SettingsStrings.developer,
-          ),
-          const ListRow(
-            icon: Icons.gavel_outlined,
-            title: SettingsStrings.licenceTitle,
-            subtitle: SettingsStrings.licence,
-          ),
-          const GroupTitle(SettingsStrings.builtWith),
-          for (final (title, detail) in SettingsStrings.credits) ListRow(title: title, subtitle: detail),
-          const Divider(height: Space.xxl),
+          // Its row kept while the version loads, so nothing below jumps.
+          ListRow(icon: Icons.info_outline, title: 'Version', subtitle: version ?? ' '),
+          const ListRow(icon: Icons.person_outline, title: 'Developed by', subtitle: 'Pradyumna Krishna'),
+          // Opens the licences of what Light View builds on: GeoNames and Immich ask to be credited.
           ListRow(
-            title: SettingsStrings.licences,
-            icon: Icons.description_outlined,
-            trailing: const Icon(Icons.chevron_right),
+            icon: Icons.gavel_outlined,
+            title: 'Licence',
+            subtitle: SettingsStrings.licence,
             onTap: () => showLicensePage(context: context, applicationName: name, applicationVersion: version),
           ),
         ],

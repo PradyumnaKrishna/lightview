@@ -17,7 +17,9 @@ import '../../ui/tokens.dart';
 import 'folders_strings.dart';
 
 class AddFolderPage extends ConsumerStatefulWidget {
-  const AddFolderPage({super.key});
+  const AddFolderPage({super.key, this.reconnect});
+
+  final ({int id, String name})? reconnect;
 
   @override
   ConsumerState<AddFolderPage> createState() => _AddFolderPageState();
@@ -80,9 +82,19 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
 
   Future<void> _add(PickableFolder folder) async {
     final container = ProviderScope.containerOf(context);
-    final result = await ref.read(sourcesClientProvider).addFolder(folder, _encryption);
+    final sources = ref.read(sourcesClientProvider);
+    final reconnect = widget.reconnect;
+    final result = reconnect == null
+        ? await sources.addFolder(folder, _encryption)
+        : await sources.reconnectFolder(reconnect.id, folder, _encryption);
     if (!mounted) return;
     switch (result) {
+      case FolderAdded() when reconnect != null:
+        container
+          ..invalidate(libraryFoldersProvider)
+          ..invalidate(daysProvider);
+        showToast(context, FoldersStrings.reconnected);
+        context.pop();
       case FolderAdded():
         container
           ..invalidate(libraryFoldersProvider)
@@ -90,7 +102,7 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
         showToast(context, FoldersStrings.added);
         context.go(Routes.photos);
       case FolderAlreadyAdded():
-        showToast(context, FoldersStrings.alreadyAdded);
+        showToast(context, 'That folder is already in your library');
       case FolderOverlaps(:final inside):
         await tell(
           context,
@@ -112,7 +124,9 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
     // My Drive itself is not a library folder; the crypt remote's own folder is "the whole remote".
     final atStart = _path.length <= 1;
     return PageScaffold(
-      title: FoldersStrings.addFolder,
+      title: widget.reconnect == null
+          ? FoldersStrings.addFolder
+          : FoldersStrings.reconnectTitle(widget.reconnect!.name),
       body: !signedIn
           ? StateView.empty(
               icon: Icons.cloud_outlined,
@@ -127,7 +141,7 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
                   padding: const EdgeInsets.all(Space.l),
                   child: SegmentedButton<Encryption>(
                     segments: const [
-                      ButtonSegment(value: Encryption.plain, label: Text(FoldersStrings.plain)),
+                      ButtonSegment(value: Encryption.plain, label: Text('A Drive folder')),
                       ButtonSegment(value: Encryption.crypt, label: Text(FoldersStrings.crypt)),
                     ],
                     selected: {_encryption},
@@ -151,13 +165,13 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
                       BrowseNoConfig() => StateView.empty(
                         icon: Icons.key_outlined,
                         title: FoldersStrings.importConfig,
-                        message: FoldersStrings.importConfigMessage,
+                        message: 'Light View keeps only its crypt section, to read your encrypted folder.',
                         action: FilledButton(onPressed: _import, child: const Text(FoldersStrings.importConfig)),
                       ),
                       BrowseNotFound() => StateView.empty(
                         icon: Icons.link,
                         title: FoldersStrings.pasteLink,
-                        message: FoldersStrings.notFound,
+                        message: 'The encrypted folder isn\'t where the config says. Paste its Drive link instead.',
                         action: FilledButton(onPressed: _pasteLink, child: const Text(FoldersStrings.pasteLink)),
                       ),
                       BrowseFailed(:final cause) => StateView.error(
@@ -169,10 +183,12 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
                         folders: folders,
                         onCrumb: _crumb,
                         onOpen: _open,
-                        addLabel: atStart && _encryption == Encryption.crypt
-                            ? FoldersStrings.useWholeRemote
-                            : FoldersStrings.addThis,
-                        note: atStart && _encryption == Encryption.plain ? FoldersStrings.pickInside : null,
+                        addLabel: widget.reconnect != null
+                            ? FoldersStrings.useThisFolder
+                            : (atStart && _encryption == Encryption.crypt ? 'Use whole remote' : 'Add this folder'),
+                        note: atStart && _encryption == Encryption.plain
+                            ? 'Open the folder that holds your photos, then add it.'
+                            : null,
                         onAdd: (atStart && _encryption == Encryption.plain) || _path.isEmpty
                             ? null
                             : () => _add(_path.last),
@@ -196,7 +212,7 @@ Future<void> signIn(BuildContext context) async {
     case SignedIn() || SignInCancelled():
       break;
     case SignInOtherAccount(:final expected):
-      await tell(context, title: FoldersStrings.otherAccountTitle, message: FoldersStrings.otherAccount(expected));
+      await tell(context, title: 'Another account', message: FoldersStrings.otherAccount(expected));
     case SignInFailed(:final cause):
       showToast(context, FoldersStrings.cause(cause), kind: ToastKind.error);
   }
@@ -241,7 +257,7 @@ class _Folders extends StatelessWidget {
       ),
       Expanded(
         child: folders.isEmpty
-            ? const StateView.empty(icon: Icons.folder_outlined, title: FoldersStrings.noFolders)
+            ? const StateView.empty(icon: Icons.folder_outlined, title: 'No folders inside')
             : ListView(
                 children: [
                   for (final f in folders) ListRow(icon: Icons.folder_outlined, title: f.name, onTap: () => onOpen(f)),

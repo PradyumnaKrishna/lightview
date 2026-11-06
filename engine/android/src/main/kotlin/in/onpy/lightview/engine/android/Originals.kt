@@ -6,18 +6,22 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import `in`.onpy.lightview.engine.android.preview.AndroidPreviewCodec
+import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.source.cause
 import `in`.onpy.lightview.engine.work.Activity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.ByteBuffer
-import java.nio.file.Files
 import java.security.MessageDigest
 import kotlin.math.max
 import kotlin.math.min
@@ -32,7 +36,7 @@ import kotlin.math.min
  * decoded by Android, whatever its format (HEIC, RAW), to at most [VIEW_LONG_EDGE]
  * pixels on its long edge: about three times the master's detail in bounded memory.
  *
- * @param shareDir where [share] puts the files it hands to another app.
+ * @param shareDir where shares put the files they hand to another app ([ShareFolder]).
  * @param limitBytes the cache's size, from the user's setting; read on every use.
  */
 class Originals internal constructor(
@@ -42,11 +46,14 @@ class Originals internal constructor(
     private val activity: Activity,
     private val limitBytes: suspend () -> Long,
 ) {
+    private val shares = ShareFolder(shareDir)
+
     /**
      * The view image of [file], downloading the original first unless cached. For a
-     * motion photo only the still's bytes ([stillBytes]) are read.
+     * motion photo only the still's bytes ([OriginalFile.stillBytes]) are read, unless
+     * its whole file is already here.
      */
-    suspend fun view(file: OriginalFile, stillBytes: Long?): ViewResult =
+    suspend fun view(file: OriginalFile): ViewResult =
         withContext(Dispatchers.IO) {
             val name = keyName(file.contentKey)
             val view = File(dir, "$name.view.jpg")
@@ -54,24 +61,10 @@ class Originals internal constructor(
                 view.setLastModified(System.currentTimeMillis())
                 return@withContext ViewResult.Ready(view, sizeOf(view))
             }
+            val whole = File(dir, "$name.orig")
+            val target = if (file.stillBytes == null || whole.isFile) whole else File(dir, "$name.still")
             val original =
-                when (
-                    val got =
-                        download(
-                            file,
-                            File(
-                                dir,
-                                if (stillBytes !=
-                                    null
-                                ) {
-                                    "$name.still"
-                                } else {
-                                    "$name.orig"
-                                },
-                            ),
-                            stillBytes,
-                        )
-                ) {
+                when (val got = download(file, target, until = if (target == whole) null else file.stillBytes)) {
                     is Downloaded.Failed -> return@withContext ViewResult.Unavailable(got.error)
                     is Downloaded.Ready -> got.file
                 }
@@ -100,97 +93,57 @@ class Originals internal constructor(
         }
 
     /** Saves the whole original to the phone's `Downloads/Light View`, as [displayName]. */
-    suspend fun save(file: OriginalFile, displayName: String, mimeType: String?): SaveResult =
+    suspend fun save(file: OriginalFile, displayName: String, mimeType: String?): ItemExport =
         withContext(Dispatchers.IO) {
-            val cached = File(dir, "${keyName(file.contentKey)}.orig")
             try {
-                val saved =
-                    resolver.saveToDownloads(displayName, mimeType) { out ->
-                        if (cached.isFile) {
-                            cached.inputStream().use {
-                                it.copyTo(
-                                    out,
-                                )
-                            }
-                        } else {
-                            copyOriginal(file, out, length = null)
-                        }
-                    }
+                val saved = resolver.saveToDownloads(displayName, mimeType) { out -> writeOriginal(file, out) }
                 when (saved) {
-                    is DownloadsWrite.Saved -> SaveResult.Saved(saved.path)
-                    is DownloadsWrite.Failed -> SaveResult.Failed(saved.reason)
+                    is DownloadsWrite.Saved -> ItemExport.Done(saved.path)
+                    is DownloadsWrite.Failed -> ItemExport.Failed(saved.cause)
                 }
             } catch (e: SourceException) {
-                SaveResult.Unavailable(e.error)
+                e.error.refusal()
             }
         }
 
     /**
-     * The whole originals of [files], each as a file under its own name, for another
-     * app to receive through the share sheet. Each is downloaded into the cache unless
-     * already there and linked under its name in a folder of its own ([shareFolder]);
-     * two files of one name get "name (2).jpg" and so on.
+     * The whole originals of [files], each copied into a new share under its name, for
+     * another app to receive through the share sheet. A cached original is copied; any
+     * other is downloaded straight into the share, so a large video never takes twice
+     * its size ([writeOriginal]). Cancelling stops the download within a megabyte, and
+     * its partial file goes.
      *
-     * @return one result per file, in order: [SaveResult.Saved] holds its path.
+     * @return one result per file, in order: [ItemExport.Done] holds the shared file's path.
      */
-    suspend fun share(files: List<Pair<OriginalFile, String>>): List<SaveResult> =
+    suspend fun share(files: List<Pair<OriginalFile, String>>): List<ItemExport> =
         withContext(Dispatchers.IO) {
-            val folder = shareFolder()
-            val kept = mutableSetOf<File>()
-            val results =
-                files.map { (file, displayName) ->
-                    val original =
-                        when (val got = download(file, File(dir, "${keyName(file.contentKey)}.orig"), length = null)) {
-                            is Downloaded.Failed -> return@map SaveResult.Unavailable(got.error)
-                            is Downloaded.Ready -> got.file
-                        }
-                    kept += original
-                    val shared = freeName(folder, displayName)
-                    try {
-                        // A hard link: the share needs no second copy, and survives the cache evicting the original.
-                        Files.createLink(shared.toPath(), original.toPath())
-                        SaveResult.Saved(shared.path)
-                    } catch (e: IOException) {
-                        SaveResult.Failed(e.message ?: "Could not prepare the file")
-                    }
+            val job = coroutineContext.job
+            val share = shares.start()
+            files.map { (file, displayName) ->
+                try {
+                    ItemExport.Done(share.write(displayName) { writeOriginal(file, it) { job.ensureActive() } }.path)
+                } catch (e: SourceException) {
+                    e.error.refusal()
+                } catch (e: IOException) {
+                    ItemExport.Failed(e.ownerCause())
                 }
-            evict(keep = kept)
-            results
+            }
         }
 
-    /**
-     * A new folder in [shareDir] for one share. Shares older than a day are removed first:
-     * a receiver that reads late (a mail draft, a queued upload) still finds its files,
-     * and old shares don't pile up. Call on IO.
-     */
-    fun shareFolder(): File {
-        val dayAgo = System.currentTimeMillis() - SHARE_KEPT_MS
-        shareDir.listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.deleteRecursively() }
-        return generateSequence(System.currentTimeMillis()) { it + 1 }
-            .map { File(shareDir, it.toString()) }
-            .first { it.mkdirs() }
-    }
-
-    /** [displayName] in [folder], numbered when a file of that name is already there. */
-    private fun freeName(folder: File, displayName: String): File {
-        val stem = displayName.substringBeforeLast('.')
-        val extension = displayName.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
-        return generateSequence(1) { it + 1 }
-            .map { n -> File(folder, if (n == 1) displayName else "$stem ($n)$extension") }
-            .first { !it.exists() }
-    }
+    fun startShare(): ShareFolder.Share = shares.start()
 
     fun hasView(contentKey: String): Boolean = File(dir, "${keyName(contentKey)}.view.jpg").isFile
 
-    /** Bytes the cache takes now. */
-    fun cachedBytes(): Long = dir.listFiles()?.sumOf { it.length() } ?: 0
+    /** Bytes the cache takes now, shares included. */
+    fun cachedBytes(): Long = (dir.listFiles()?.sumOf { it.length() } ?: 0) + shares.bytes()
 
     /**
-     * Empties the cache; it costs only downloads again. A download in progress keeps its
+     * Empties the cache and every share; it costs only downloads again. A download in progress keeps its
      * `.tmp` file, so it still lands; a view being opened right now may need reading again.
      */
     fun clear() {
         dir.listFiles()?.filterNot { it.name.endsWith(".tmp") }?.forEach { it.delete() }
+        shares.clear()
     }
 
     private sealed interface Downloaded {
@@ -199,13 +152,44 @@ class Originals internal constructor(
         class Failed(val error: SourceError) : Downloaded
     }
 
-    private fun download(file: OriginalFile, target: File, length: Long?): Downloaded {
+    /**
+     * Writes [file]'s whole original to [out], reading from the cloud only what isn't
+     * here: the cached original is copied; a motion photo whose still was viewed starts
+     * from that still and downloads only its clip; anything else is downloaded whole.
+     * [stillWanted] is asked before each downloaded buffer and throws to stop.
+     *
+     * @throws SourceException when the source fails; [out] then holds a partial copy.
+     */
+    private fun writeOriginal(file: OriginalFile, out: OutputStream, stillWanted: () -> Unit = {}) {
+        val name = keyName(file.contentKey)
+        val whole = File(dir, "$name.orig")
+        val still = File(dir, "$name.still")
+        val stillBytes = file.stillBytes
+        when {
+            whole.isFile -> {
+                whole.setLastModified(System.currentTimeMillis())
+                whole.inputStream().use { it.copyTo(out) }
+            }
+
+            stillBytes != null && still.isFile -> {
+                still.setLastModified(System.currentTimeMillis())
+                still.inputStream().use { it.copyTo(out) }
+                copyOriginal(file, out, from = stillBytes, stillWanted = stillWanted)
+            }
+
+            else -> {
+                copyOriginal(file, out, stillWanted = stillWanted)
+            }
+        }
+    }
+
+    private fun download(file: OriginalFile, target: File, until: Long?): Downloaded {
         if (target.isFile) {
             target.setLastModified(System.currentTimeMillis())
             return Downloaded.Ready(target)
         }
         return try {
-            writeAtomically(target) { copyOriginal(file, it, length) }
+            writeAtomically(target) { copyOriginal(file, it, until = until) }
             Downloaded.Ready(target)
         } catch (e: SourceException) {
             Downloaded.Failed(e.error)
@@ -213,20 +197,28 @@ class Originals internal constructor(
     }
 
     /**
-     * Copies the original, or its first [length] bytes, to [out], reporting the bytes
-     * to the Activity page.
+     * Copies the original's bytes [from] up to [until] (its end when null) to [out],
+     * reporting them to the Activity page. [stillWanted] is asked before each buffer and
+     * throws to stop.
      *
      * @throws SourceException when the source fails; [out] then holds a partial copy.
      */
-    private fun copyOriginal(file: OriginalFile, out: OutputStream, length: Long?) {
+    private fun copyOriginal(
+        file: OriginalFile,
+        out: OutputStream,
+        from: Long = 0,
+        until: Long? = null,
+        stillWanted: () -> Unit = {},
+    ) {
         val work = activity.start(Activity.Stage.Opening, file.assetId, file.name)
         try {
             file.source.open(file.locator, ReadPattern.Sequential).use { original ->
-                val total = length ?: original.size
-                work.expect(total)
+                val total = until ?: original.size
+                work.expect(total - from)
                 val buffer = ByteBuffer.allocate(COPY_BUFFER)
-                var position = 0L
+                var position = from
                 while (position < total) {
+                    stillWanted()
                     buffer.clear()
                     buffer.limit(min(COPY_BUFFER.toLong(), total - position).toInt())
                     val n = original.read(position, buffer)
@@ -239,6 +231,9 @@ class Originals internal constructor(
             work.finish(Activity.Outcome.Done)
         } catch (e: SourceException) {
             work.finish(Activity.Outcome.Failed, e.message)
+            throw e
+        } catch (e: CancellationException) {
+            work.finish(Activity.Outcome.Stopped)
             throw e
         }
     }
@@ -275,10 +270,7 @@ class Originals internal constructor(
         MessageDigest.getInstance("SHA-256").digest(contentKey.toByteArray()).joinToString("") { "%02x".format(it) }
 
     companion object {
-        /** How long a share's files stay for its receiver. */
-        const val SHARE_KEPT_MS = 24 * 60 * 60 * 1000L
-
-        /** Long edge of a view image: about 12 MP at 4:3, three times the master's detail. */
+        /** About 12 MP at 4:3, three times the master's detail. */
         const val VIEW_LONG_EDGE = 4096
         private const val VIEW_QUALITY = 92
         private const val COPY_BUFFER = 1 shl 20
@@ -291,6 +283,8 @@ class OriginalFile(
     val contentKey: String,
     val locator: String,
     val source: MediaSource,
+    /** Null for anything but a motion photo. */
+    val stillBytes: Long? = null,
 )
 
 sealed interface ViewResult {
@@ -301,11 +295,19 @@ sealed interface ViewResult {
     data class Undecodable(val reason: String) : ViewResult
 }
 
-/** Outcome of saving or sharing an original; [Saved.where] is the Downloads path, or for sharing the file's path. */
-sealed interface SaveResult {
-    data class Saved(val where: String) : SaveResult
+sealed interface ItemExport {
+    data class Done(val path: String) : ItemExport
 
-    data class Unavailable(val error: SourceError) : SaveResult
+    data object Hidden : ItemExport
 
-    data class Failed(val reason: String) : SaveResult
+    data object Gone : ItemExport
+
+    data object WaitingForWifi : ItemExport
+
+    data object NoPreview : ItemExport
+
+    data class Failed(val cause: Cause) : ItemExport
 }
+
+internal fun SourceError.refusal(): ItemExport =
+    if (this == SourceError.NotFound) ItemExport.Gone else ItemExport.Failed(cause)

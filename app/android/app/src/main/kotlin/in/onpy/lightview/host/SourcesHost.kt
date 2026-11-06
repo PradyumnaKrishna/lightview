@@ -98,12 +98,18 @@ internal class SourcesHost(
         io { engine().folders.browseLink(link, encryption.toEngine()).toMessage() }
 
     override suspend fun addFolder(id: String, name: String, encryption: EncryptionMessage): AddFolderMessage =
-        when (val added = engine().addDriveFolder(id, name, encryption.toEngine())) {
-            is AddFolderResult.Added -> FolderAddedMessage(added.sourceId)
-            is AddFolderResult.AlreadyAdded -> FolderAlreadyAddedMessage(added.sourceId)
-            is AddFolderResult.Overlaps -> FolderOverlapsMessage(added.sourceId, added.inside)
-            is AddFolderResult.FolderUnreadable -> FolderUnreadableMessage(added.error.cause.toMessage())
+        engine().addDriveFolder(id, name, encryption.toEngine()).toMessage()
+
+    private fun AddFolderResult.toMessage(): AddFolderMessage =
+        when (this) {
+            is AddFolderResult.Added -> FolderAddedMessage(sourceId)
+            is AddFolderResult.AlreadyAdded -> FolderAlreadyAddedMessage(sourceId)
+            is AddFolderResult.Overlaps -> FolderOverlapsMessage(sourceId, inside)
+            is AddFolderResult.FolderUnreadable -> FolderUnreadableMessage(error.cause.toMessage())
         }
+
+    override suspend fun reconnectFolder(sourceId: Long, id: String, encryption: EncryptionMessage): AddFolderMessage =
+        engine().reconnectFolder(sourceId, id, encryption.toEngine()).toMessage()
 
     override suspend fun libraryFolders(): List<LibraryFolderMessage> = engine().libraryFolders().map { it.toMessage() }
 

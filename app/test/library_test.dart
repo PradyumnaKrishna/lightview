@@ -81,7 +81,8 @@ void main() {
   testWidgets('folders open down to the photos they hold', (tester) async {
     await open(tester);
     await tap(tester, find.bySemanticsLabel('Library'));
-    await tap(tester, find.text('Folders'));
+    await tap(tester, find.text('Cloud'));
+    await tap(tester, find.text('Library').last);
     expect(find.byType(MediaTile), findsNothing, reason: 'the library folder holds only years');
 
     await tap(tester, find.byIcon(Icons.folder_outlined).first);

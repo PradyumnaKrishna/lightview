@@ -5,35 +5,18 @@ import '../../domain/models/settings.dart';
 import '../../domain/models/storage_use.dart';
 import '../../ui/format.dart';
 
-/// Settings' wording.
+/// Settings' wording shared by several places, and text computed from values.
 abstract final class SettingsStrings {
-  static const title = 'Settings';
   static const sync = 'Sync';
   static const previews = 'Previews';
   static const storage = 'Storage';
-  static const backup = 'Backup and restore';
   static const background = 'Background';
   static const about = 'About';
 
   // Sync
-  static const checkNow = 'Check now';
-  static const checking = 'Checking…';
   static const activity = 'Activity';
-  static const limits = 'Limits';
   static const pause = 'Pause syncing';
   static const resume = 'Resume';
-  static const pauseHour = 'For 1 hour';
-  static const pauseTomorrow = 'Until tomorrow';
-  static const pauseResumed = 'Until I resume';
-  static const pauseNote = 'Opening a photo still downloads it.';
-  static const dailyLimit = 'Daily download limit';
-  static const custom = 'Custom…';
-  static const customTitle = 'Daily limit in GB';
-  static const save = 'Save';
-  static const loadFailed = 'Couldn\'t load this';
-  static const notNow = 'Can\'t right now: signed out or offline';
-  static const cancel = 'Cancel';
-  static const network = 'Network';
 
   static String syncState(LibraryStatus? s) => switch (s?.state) {
     null => '',
@@ -77,7 +60,6 @@ abstract final class SettingsStrings {
 
   // Previews
   static String downloadNow(int n) => 'Download ${formatCount(n)} previews now';
-  static const downloadNowDetail = 'Ignores the charging rule; keeps the daily limit.';
 
   static String scope(PreviewScope s) => switch (s) {
     PreviewScope.all => 'All photos',
@@ -92,14 +74,6 @@ abstract final class SettingsStrings {
   }
 
   // Storage
-  static const originalCache = 'Original cache';
-  static const originalCacheDetail = 'Originals you viewed or zoomed into, kept for viewing again.';
-  static const off = 'Off';
-  static const clearCache = 'Clear original cache';
-  static const clearCacheDetail = 'Viewing an original again downloads it again';
-  static const cacheSize = 'Cache size';
-  static const cacheSizeDetail = 'The oldest originals go first';
-  static const usedByLabel = 'used by Light View';
   static const freeSpace = 'Free space';
   static String usedBy(int bytes) => '${formatBytes(bytes)} used by Light View';
   static String cleared(int bytes) => 'Cleared ${formatBytes(bytes)}';
@@ -123,16 +97,7 @@ abstract final class SettingsStrings {
   };
 
   // Background
-  static const withAppClosed = 'With the app closed';
-  static const chargingOnly = 'Download previews only while charging';
-  static const chargingOnlyDetail = 'A full battery on its charger counts.';
-  static const keepWorking = 'Keep working with the app closed';
-  static const keepWorkingDetail = 'Shows a notification while it works.';
   static const recentRuns = 'Recent runs';
-  static const noRuns = 'None yet';
-  static const activityDetail = 'What is being listed, read and downloaded now';
-  static const checks = 'Checks';
-  static const checksDetail = 'What may hold background work back';
 
   static String backgroundState(BackgroundRun? latest) => switch (latest?.outcome) {
     null => 'No background run yet',
@@ -141,8 +106,6 @@ abstract final class SettingsStrings {
   };
 
   static String latestRun(BackgroundRun? r) => r == null ? 'None yet' : 'Latest: ${run(r)} · ${formatWhen(r.started)}';
-  static const shareDiagnostics = 'Share diagnostics';
-  static const copied = 'Diagnostics copied';
 
   static String run(BackgroundRun r) {
     final work = r.work == RunWork.indexing ? 'Index' : 'Previews';
@@ -165,15 +128,7 @@ abstract final class SettingsStrings {
   static String _took(Duration d) => d.inMinutes > 0 ? '${d.inMinutes} min' : '${d.inSeconds} s';
 
   // About
-  static const tagline = 'A gallery built on your phone, for memories kept in the cloud.';
-  static const yours = 'Your photos stay yours';
-  static const yoursDetail =
-      'The cloud is only ever read. The catalog, previews, albums and search stay on this phone.';
-  static const developedBy = 'Developed by';
-  static const developer = 'Pradyumna Krishna';
-  static const licenceTitle = 'Licence';
   static const licence = 'GNU GPL v3.0 or later';
-  static const builtWith = 'Built with';
 
   /// The work Light View builds on, with what it gives and its licence.
   static const credits = [
@@ -182,6 +137,5 @@ abstract final class SettingsStrings {
     ('GeoNames', 'Place names, from geonames.org (CC BY 4.0)'),
     ('Flutter', 'The app\'s interface (BSD)'),
   ];
-  static const licences = 'Open-source licences';
   static String version(String v) => 'Version $v';
 }

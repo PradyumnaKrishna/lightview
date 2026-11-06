@@ -25,7 +25,7 @@ Future<void> showRepairSheet(BuildContext context, {required RepairTarget target
     case Failed():
       showToast(context, CommonStrings.notNow, kind: ToastKind.error);
     case _:
-      showToast(context, RepairStrings.started);
+      showToast(context, 'Started; see Activity');
   }
 }
 
@@ -47,7 +47,7 @@ class _RepairSheetState extends State<_RepairSheet> {
     future: widget.offers,
     builder: (context, snapshot) {
       final offers = snapshot.data;
-      if (snapshot.hasError) return const StateView.error(title: RepairStrings.failed);
+      if (snapshot.hasError) return const StateView.error(title: 'Couldn\'t check what to repair');
       if (offers == null) return const SizedBox(height: 160, child: StateView.loading());
       if (offers.isEmpty) return const StateView.empty(icon: Icons.check_circle_outline, title: RepairStrings.nothing);
       final chosen = _chosen ??= {
@@ -73,7 +73,7 @@ class _RepairSheetState extends State<_RepairSheet> {
             padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, 0),
             child: FilledButton(
               onPressed: chosen.isEmpty ? null : () => Navigator.pop(context, chosen),
-              child: const Text(RepairStrings.run),
+              child: const Text('Run'),
             ),
           ),
         ],

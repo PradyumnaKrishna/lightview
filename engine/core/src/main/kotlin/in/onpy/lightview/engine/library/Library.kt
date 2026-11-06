@@ -309,7 +309,9 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
                         ),
                     isArchived = row.archived,
                     isHidden = row.hidden,
-                    place = listOfNotNull(row.city, row.region, row.country).joinToString(", ").ifEmpty { null },
+                    city = row.city,
+                    region = row.region,
+                    country = row.country,
                     folderPath = row.parent_path,
                     sizeBytes = row.size,
                     fileModifiedAt = Instant.ofEpochMilli(row.modified_at),
@@ -457,8 +459,8 @@ data class TimelineItem(
     val isFavorite: Boolean,
     val markable: Boolean,
 ) {
-    // Orientations 5–8 turn the picture a quarter, so it shows as tall as it is wide.
-    private val turned get() = (orientation ?: 1) in 5..8
+    /** Orientations 5–8 turn the picture a quarter, so it shows as tall as it is wide. */
+    val turned: Boolean get() = (orientation ?: 1) in 5..8
 
     /** Width as shown, after [orientation]; null until extraction has run. */
     val shownWidth: Long? get() = if (turned) height else width
@@ -494,6 +496,7 @@ data class SearchQuery(
     val words: List<String> get() = text.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
 }
 
+/** Everything known about one item, for the viewer's details; read from the catalog, no download. */
 data class ItemDetails(
     val item: TimelineItem,
     val folderPath: String,
@@ -520,9 +523,16 @@ data class ItemDetails(
     val unreadableReason: String?,
     val isArchived: Boolean,
     val isHidden: Boolean,
-    /** Where it was taken, named offline from its position: "Panaji, Goa, India". */
-    val place: String?,
-)
+    val city: String?,
+    val region: String?,
+    val country: String?,
+) {
+    /** The camera as search names it ([Library.cameras]): "Google Pixel 9a"; null when neither is known. */
+    val camera: String? get() = listOfNotNull(make, model).joinToString(" ").trim().ifEmpty { null }
+
+    /** No date was found in the file, so its modification time stands in. */
+    val dateFromFile: Boolean get() = dateSource == "FileModified"
+}
 
 sealed interface ItemQuery {
     /** A query answered by one SQL scope rather than a search. */

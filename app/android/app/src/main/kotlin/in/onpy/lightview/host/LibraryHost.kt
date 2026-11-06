@@ -130,7 +130,8 @@ internal class LibraryHost(private val engine: () -> LightViewEngine) : LibraryA
             durationMs = durationMs,
             isFavorite = isFavorite,
             markable = markable,
+            isMotionPhoto = isMotionPhoto,
+            isLivePhoto = isLivePhoto,
             thumbnailPath = thumbnailPath,
-            thumbHash = thumbHash,
         )
 }

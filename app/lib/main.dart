@@ -14,7 +14,13 @@ import 'routing/routes.dart';
 import 'ui/theme.dart';
 
 void main() {
-  // Credited in Settings › About › Open-source licences: GeoNames requires attribution,
+  WidgetsFlutterBinding.ensureInitialized();
+  // Room for several screens of decoded grid thumbnails, so scrolling back shows them at
+  // once instead of decoding them again; Flutter's 100 MB held two or three screens.
+  PaintingBinding.instance.imageCache
+    ..maximumSizeBytes = 256 << 20
+    ..maximumSize = 3000;
+  // Credited in Settings › About › Licence (the licences page): GeoNames requires attribution,
   // and ported Immich code keeps its notice.
   LicenseRegistry.addLicense(
     () => Stream.fromIterable(const [

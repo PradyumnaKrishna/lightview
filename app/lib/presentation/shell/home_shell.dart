@@ -9,7 +9,6 @@ import '../../routing/routes.dart';
 import '../../ui/components/nav_pill.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../search/search_strings.dart';
 
 class HomeShell extends ConsumerWidget {
   const HomeShell({super.key, required this.shell});
@@ -66,7 +65,7 @@ class HomeShell extends ConsumerWidget {
                   // Search beside the pill, a page of its own.
                   IconButton.filled(
                     icon: const Icon(Icons.search),
-                    tooltip: SearchStrings.open,
+                    tooltip: 'Search',
                     style: IconButton.styleFrom(
                       backgroundColor: context.palette.raised,
                       foregroundColor: context.palette.text,

@@ -10,7 +10,6 @@ import '../../domain/models/settings.dart';
 import '../../domain/models/storage_use.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/async_body.dart';
-import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/toast.dart';
@@ -74,26 +73,22 @@ class StoragePage extends ConsumerWidget {
                   subtitle: Text(SettingsStrings.partDetail(part), style: TextStyle(color: context.palette.muted)),
                   trailing: Text(formatBytes(use[part] ?? 0), style: Theme.of(context).textTheme.bodyLarge),
                 ),
-              const GroupTitle(SettingsStrings.originalCache, subtitle: SettingsStrings.originalCacheDetail),
               ListRow(
-                title: SettingsStrings.cacheSize,
-                subtitle: SettingsStrings.cacheSizeDetail,
+                title: 'Cache size',
+                subtitle: 'The oldest originals go first',
                 trailing: DropdownButton<int>(
                   value: cacheBytes,
                   underline: const SizedBox.shrink(),
                   items: [
                     for (final bytes in {...cacheSizes, cacheBytes}.toList()..sort())
-                      DropdownMenuItem(
-                        value: bytes,
-                        child: Text(bytes == 0 ? SettingsStrings.off : SettingsStrings.gb(bytes)),
-                      ),
+                      DropdownMenuItem(value: bytes, child: Text(bytes == 0 ? 'Off' : SettingsStrings.gb(bytes))),
                   ],
                   onChanged: (bytes) => settingsClient.updateSettings(SetOriginalCache(bytes!)),
                 ),
               ),
               ListRow(
-                title: SettingsStrings.clearCache,
-                subtitle: SettingsStrings.clearCacheDetail,
+                title: 'Clear original cache',
+                subtitle: 'Viewing an original again downloads it again',
                 onTap: () async {
                   final freed = await device.clearOriginalCache();
                   container.invalidate(storageProvider);
@@ -162,7 +157,7 @@ class _Ring extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(formatBytes(total), style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
-                Text(SettingsStrings.usedByLabel, style: text.labelMedium?.copyWith(color: context.palette.muted)),
+                Text('used by Light View', style: text.labelMedium?.copyWith(color: context.palette.muted)),
               ],
             ),
           ),

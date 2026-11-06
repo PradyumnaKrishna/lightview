@@ -12,6 +12,10 @@ abstract final class Routes {
   static const activity = '/activity';
   static const cloudFolders = '/cloud-folders';
   static const addFolder = '/cloud-folders/add';
+
+  /// Reconnecting library folder [id], named [name], to its place in Drive.
+  static String reconnectFolder(int id, String name) =>
+      Uri(path: '/cloud-folders/reconnect/$id', queryParameters: {'name': name}).toString();
   static const health = '/health';
   static const healthChecks = '/health/checks';
   static String healthGroup(ProblemGroup group) => '/health/${group.name}';

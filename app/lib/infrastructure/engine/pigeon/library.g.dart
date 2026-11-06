@@ -309,10 +309,11 @@ class ItemMessage {
     required this.width,
     required this.height,
     this.durationMs,
+    required this.isMotionPhoto,
+    required this.isLivePhoto,
     required this.isFavorite,
     required this.markable,
     this.thumbnailPath,
-    this.thumbHash,
   });
 
   String id;
@@ -327,13 +328,16 @@ class ItemMessage {
 
   int? durationMs;
 
+  /// A motion photo, or a Live Photo's still whose video is in the library.
+  bool isMotionPhoto;
+
+  bool isLivePhoto;
+
   bool isFavorite;
 
   bool markable;
 
   String? thumbnailPath;
-
-  Uint8List? thumbHash;
 
   List<Object?> _toList() {
     return <Object?>[
@@ -343,10 +347,11 @@ class ItemMessage {
       width,
       height,
       durationMs,
+      isMotionPhoto,
+      isLivePhoto,
       isFavorite,
       markable,
       thumbnailPath,
-      thumbHash,
     ];
   }
 
@@ -363,10 +368,11 @@ class ItemMessage {
       width: result[3]! as int,
       height: result[4]! as int,
       durationMs: result[5] as int?,
-      isFavorite: result[6]! as bool,
-      markable: result[7]! as bool,
-      thumbnailPath: result[8] as String?,
-      thumbHash: result[9] as Uint8List?,
+      isMotionPhoto: result[6]! as bool,
+      isLivePhoto: result[7]! as bool,
+      isFavorite: result[8]! as bool,
+      markable: result[9]! as bool,
+      thumbnailPath: result[10] as String?,
     );
   }
 
@@ -385,10 +391,11 @@ class ItemMessage {
         _deepEquals(width, other.width) &&
         _deepEquals(height, other.height) &&
         _deepEquals(durationMs, other.durationMs) &&
+        _deepEquals(isMotionPhoto, other.isMotionPhoto) &&
+        _deepEquals(isLivePhoto, other.isLivePhoto) &&
         _deepEquals(isFavorite, other.isFavorite) &&
         _deepEquals(markable, other.markable) &&
-        _deepEquals(thumbnailPath, other.thumbnailPath) &&
-        _deepEquals(thumbHash, other.thumbHash);
+        _deepEquals(thumbnailPath, other.thumbnailPath);
   }
 
   @override
@@ -397,7 +404,7 @@ class ItemMessage {
 
   @override
   String toString() {
-    return 'ItemMessage(id: $id, isVideo: $isVideo, capturedAt: $capturedAt, width: $width, height: $height, durationMs: $durationMs, isFavorite: $isFavorite, markable: $markable, thumbnailPath: $thumbnailPath, thumbHash: $thumbHash)';
+    return 'ItemMessage(id: $id, isVideo: $isVideo, capturedAt: $capturedAt, width: $width, height: $height, durationMs: $durationMs, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, isFavorite: $isFavorite, markable: $markable, thumbnailPath: $thumbnailPath)';
   }
 }
 

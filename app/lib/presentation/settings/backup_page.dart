@@ -32,25 +32,29 @@ class BackupPage extends ConsumerWidget {
     // Watched so the sheet has them at once.
     final sizes = ref.watch(backupSizesProvider).value;
     return PageScaffold(
-      title: BackupStrings.title,
+      title: 'Backup and restore',
       body: ListView(
         children: [
-          ListRow(icon: Icons.folder_outlined, title: BackupStrings.savedTo, subtitle: folder),
+          ListRow(icon: Icons.folder_outlined, title: 'Saved to', subtitle: folder),
           const Divider(),
           ListRow(
             icon: Icons.backup_outlined,
-            title: BackupStrings.backUp,
+            title: 'Back up now',
             onTap: sizes == null ? null : () => _backUp(context, device, backup, sizes),
           ),
           ListRow(
             icon: Icons.restore,
             title: BackupStrings.restore,
-            subtitle: BackupStrings.restoreDetail,
+            subtitle: 'From Light View or the previous app',
             onTap: () => _restore(context, device, backup),
           ),
           Padding(
             padding: const EdgeInsets.all(Space.l),
-            child: Text(BackupStrings.note, style: TextStyle(color: context.palette.muted)),
+            child: Text(
+              'Photos are never copied, and backups stay on this phone until you move them. '
+              'The files list hidden items. Sign-in and the crypt config aren\'t included.',
+              style: TextStyle(color: context.palette.muted),
+            ),
           ),
         ],
       ),
@@ -67,7 +71,7 @@ class BackupPage extends ConsumerWidget {
     BackupClient backup,
     Map<BackupKind, int> sizes,
   ) async {
-    if (!await _unlocked(device, BackupStrings.authBackUp) || !context.mounted) return;
+    if (!await _unlocked(device, 'Back up your library') || !context.mounted) return;
     if (!await backup.hasPassphrase() && !(context.mounted && await _setPassphrase(context, device, backup))) return;
     if (!context.mounted) return;
     final kind = await showSheet<BackupKind>(
@@ -104,7 +108,7 @@ class BackupPage extends ConsumerWidget {
   }
 
   Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClient backup) async {
-    if (!await _unlocked(device, BackupStrings.authRestore)) return;
+    if (!await _unlocked(device, 'Restore a backup')) return;
     final picked = await backup.pickRestoreFile();
     if (picked is! Done<PickedFile>) {
       if (picked case Failed(:final cause) when context.mounted) {
@@ -120,8 +124,10 @@ class BackupPage extends ConsumerWidget {
       if (!context.mounted) return;
       passphrase = await askText(
         context,
-        title: restoreFile.wrong ? BackupStrings.wrongPassphrase : BackupStrings.enterPassphrase,
-        action: BackupStrings.open,
+        title: restoreFile.wrong
+            ? 'That passphrase doesn\'t open this file. Try again.'
+            : 'This file was made by another install of Light View. Enter its passphrase.',
+        action: 'Open',
         label: BackupStrings.passphrase,
         keyboardType: TextInputType.number,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -139,7 +145,7 @@ class BackupPage extends ConsumerWidget {
           Failed(:final cause) => BackupStrings.failed(cause),
           Cancelled() => null,
         };
-        if (message != null && context.mounted) await tell(context, title: BackupStrings.imported, message: message);
+        if (message != null && context.mounted) await tell(context, title: 'Choices imported', message: message);
       case final FullBackup full:
         if (!await _confirmReplace(context, full) || !context.mounted) return;
         final staging = backup.stageRestore(file, passphrase: passphrase);
@@ -165,11 +171,9 @@ class BackupPage extends ConsumerWidget {
           builder: (context) => PopScope(
             canPop: false,
             child: AlertDialog(
-              title: const Text(BackupStrings.staged),
-              content: const Text(BackupStrings.stagedMessage),
-              actions: [
-                FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text(BackupStrings.restart)),
-              ],
+              title: const Text('Restart to finish'),
+              content: const Text('Light View restarts to load the restored library.'),
+              actions: [FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Restart'))],
             ),
           ),
         );
@@ -178,7 +182,7 @@ class BackupPage extends ConsumerWidget {
         await tell(
           context,
           title: BackupStrings.restore,
-          message: damaged ? BackupStrings.damaged : BackupStrings.unusable,
+          message: damaged ? BackupStrings.damaged : 'This isn\'t a Light View backup or choices file.',
         );
     }
   }
@@ -206,13 +210,16 @@ class BackupPage extends ConsumerWidget {
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: const Text(BackupStrings.passphraseTitle),
+        title: const Text('Your backup passphrase'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: Space.m,
           children: [
-            const Text(BackupStrings.passphraseMessage),
+            const Text(
+              'Backups and choices exports are encrypted with this passphrase. Write it down and keep it safe: '
+              'restoring after a reinstall or on another phone needs it, and nobody can recover it for you.',
+            ),
             // In groups of five digits, as written down; not selectable,
             // so it never reaches the clipboard.
             Text(
@@ -225,20 +232,20 @@ class BackupPage extends ConsumerWidget {
           TextButton(
             onPressed: () async {
               await device.copySecret(passphrase);
-              if (context.mounted) showToast(context, BackupStrings.copied);
+              if (context.mounted) showToast(context, 'Copied; cleared from the clipboard in a minute');
             },
-            child: const Text(BackupStrings.copy),
+            child: const Text('Copy'),
           ),
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text(BackupStrings.notNow)),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text(BackupStrings.wroteItDown)),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not now')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('I wrote it down')),
         ],
       ),
     );
     if (!(noted ?? false) || !context.mounted) return false;
     final typed = await askText(
       context,
-      title: BackupStrings.typeItBack,
-      action: BackupStrings.done,
+      title: 'Type the passphrase',
+      action: 'Done',
       label: BackupStrings.passphrase,
       keyboardType: TextInputType.number,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -254,7 +261,7 @@ class BackupPage extends ConsumerWidget {
       await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text(BackupStrings.restoreTitle),
+          title: const Text('Replace this phone\'s library?'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -264,16 +271,18 @@ class BackupPage extends ConsumerWidget {
               ...switch (backup.match) {
                 FolderMatch.same => const [],
                 FolderMatch.different => [
-                  const Text(BackupStrings.otherFolders),
+                  const Text('This backup is of other library folders:'),
                   for (final f in backup.folders) Text('· $f'),
                 ],
-                FolderMatch.unknown => const [Text(BackupStrings.unknownFolders)],
+                FolderMatch.unknown => const [
+                  Text('This backup doesn\'t say which library folders it holds; it replaces this phone\'s.'),
+                ],
               },
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text(BackupStrings.cancel)),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text(BackupStrings.replace)),
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Replace')),
           ],
         ),
       ) ??
@@ -324,12 +333,12 @@ class _BackupDialogState extends State<_BackupDialog> {
   @override
   Widget build(BuildContext context) => switch (_last) {
     BackupFailed(:final cause) => AlertDialog(
-      title: const Text(BackupStrings.backupFailed),
+      title: const Text('Backup failed'),
       content: Text(BackupStrings.failed(cause)),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text(BackupStrings.close))],
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
     ),
     final last => AlertDialog(
-      title: const Text(BackupStrings.backingUp),
+      title: const Text('Backing up…'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -391,7 +400,7 @@ class _RestoreDialogState extends State<_RestoreDialog> {
         spacing: Space.s,
         children: [
           ProgressLine(value: fraction),
-          Text(last == null ? BackupStrings.restoringStart : BackupStrings.restoringProgress(last.read, last.total)),
+          Text(last == null ? 'Reading the backup' : BackupStrings.restoringProgress(last.read, last.total)),
         ],
       ),
     );

@@ -2,25 +2,10 @@
 import '../../domain/models/search_query.dart';
 import '../../ui/format.dart';
 
-/// Search's wording.
+/// Search's wording shared by several places, and text computed from values.
 abstract final class SearchStrings {
-  static const open = 'Search';
-  static const hint = 'Places, cameras, albums, file names';
-  static const clearWords = 'Clear';
-  static const place = 'Place';
-  static const camera = 'Camera';
   static const date = 'Date';
   static const type = 'Type';
-  static const apply = 'Apply';
-  static const recent = 'Recently taken';
-  static const videos = 'Videos';
-  static const favorites = 'Favorites';
-  static const lastMonth = 'Last month';
-  static const last3Months = 'Last 3 months';
-  static const last9Months = 'Last 9 months';
-  static const pickRange = 'Pick a range';
-  static const nothing = 'Nothing matches';
-  static const nothingMessage = 'Words match file names, folders, cameras, places and album names.';
   static const noOptions = 'Nothing to choose yet';
 
   static String inYear(int year) => 'In $year';

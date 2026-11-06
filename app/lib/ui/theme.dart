@@ -5,15 +5,8 @@ import 'palette.dart';
 
 ThemeData appTheme(Brightness brightness) {
   final palette = brightness == Brightness.dark ? Palette.dark : Palette.light;
-  final scheme = ColorScheme.fromSeed(seedColor: palette.accent, brightness: brightness).copyWith(
-    primary: palette.accent,
-    onPrimary: palette.onAccent,
-    surface: palette.surface,
-    onSurface: palette.text,
-    onSurfaceVariant: palette.muted,
-    error: palette.danger,
-    outlineVariant: palette.divider,
-  );
+  // The palette comes from this same scheme, so Material widgets and the app's own agree.
+  final scheme = Palette.scheme(brightness);
   return ThemeData(
     colorScheme: scheme,
     scaffoldBackgroundColor: palette.background,

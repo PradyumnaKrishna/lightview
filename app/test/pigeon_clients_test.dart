@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/album.dart';
+import 'package:light_view/domain/models/export.dart';
 import 'package:light_view/domain/models/media_item.dart';
 import 'package:light_view/domain/models/opened.dart';
 import 'package:light_view/domain/models/scope.dart';
@@ -32,6 +33,8 @@ class _Host extends LibraryApi {
       durationMs: 5000,
       isFavorite: true,
       markable: true,
+      isMotionPhoto: false,
+      isLivePhoto: false,
       thumbnailPath: '/thumbs/a.webp',
     ),
   ];
@@ -73,7 +76,11 @@ class _Choices extends ChoicesApi {
 class _Viewer extends ViewerApi {
   @override
   Future<OpenedMessage> open(String itemId) async =>
-      OpenedPhotoMessage(path: '/$itemId.jpg', width: 1080, height: 1440);
+      OpenedPhotoMessage(path: '/$itemId.jpg', width: 1080, height: 1440, originalBytes: 6200000);
+
+  @override
+  Future<ExportMessage> share(List<String> itemIds, bool originals) async =>
+      ExportMessage(done: 1, notDone: [NotExportedMessage.offline], cancelled: false);
 }
 
 void main() {
@@ -132,5 +139,11 @@ void main() {
     final opened = await PigeonViewer(_Viewer()).open('p1');
 
     expect(opened, isA<OpenedPhoto>().having((p) => (p.width, p.height), 'size', (1080, 1440)));
+  });
+
+  test('a share says why each item that didn\'t go was left out', () async {
+    final outcome = await PigeonViewer(_Viewer()).share({'a', 'b'}, originals: true);
+
+    expect(outcome.notDone, [NotExported.offline]);
   });
 }

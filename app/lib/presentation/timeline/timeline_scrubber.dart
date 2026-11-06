@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../domain/library_index.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import 'timeline_layout.dart';
@@ -23,23 +24,30 @@ class TimelineScrubbing extends InheritedNotifier<ValueNotifier<bool>> {
       context.dependOnInheritedWidgetOfExactType<TimelineScrubbing>()?.notifier?.value ?? false;
 }
 
-/// A thumb on the right edge of [child] to drag anywhere in the timeline, and a pill
-/// naming the day on screen; both show while scrolling and fade [fadeAfter] after it stops.
 class TimelineScrubber extends StatefulWidget {
   const TimelineScrubber({
     super.key,
     required this.layout,
     required this.controller,
     required this.scrubbing,
+    this.trailing,
+    this.pinned = false,
     required this.child,
   });
 
   final TimelineLayout layout;
   final ScrollController controller;
   final ValueNotifier<bool> scrubbing;
+  final Widget? trailing;
+
+  final bool pinned;
   final Widget child;
 
   static const fadeAfter = Duration(milliseconds: 2500);
+
+  /// The date pill's row, with [trailing] at its end; the thumb's track starts below it,
+  /// so the thumb never covers what is there.
+  static const double topRow = Space.s + 36 + Space.s;
   static const thumbHeight = 48.0;
 
   /// A thumb resting this long counts as stopped: rows there load.
@@ -93,11 +101,11 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
 
   /// The height the thumb travels: the view, less the insets and the thumb itself.
   double _track(BoxConstraints constraints, EdgeInsets padding) =>
-      constraints.maxHeight - padding.top - padding.bottom - TimelineScrubber.thumbHeight;
+      constraints.maxHeight - padding.top - TimelineScrubber.topRow - padding.bottom - TimelineScrubber.thumbHeight;
 
   void _drag(double dy, double track, EdgeInsets padding) {
     final position = widget.controller.position;
-    final fraction = ((dy - padding.top - _grab) / track).clamp(0.0, 1.0);
+    final fraction = ((dy - padding.top - TimelineScrubber.topRow - _grab) / track).clamp(0.0, 1.0);
     widget.controller.jumpTo(fraction * position.maxScrollExtent);
     final day = _dayAt(widget.controller.offset);
     final month = DateTime.utc(day.year, day.month);
@@ -113,27 +121,41 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
     _rest = Timer(TimelineScrubber.restAfter, () => widget.scrubbing.value = false);
   }
 
-  /// The segment starting the next ([step] 1) or previous (-1) month from here: where the
-  /// screen reader's steps move the thumb.
-  Segment _monthFrom(int step) {
-    final layout = widget.layout;
-    final day = _dayAt(widget.controller.offset);
-    final start = DateTime.utc(day.year, day.month);
+  /// By day, not by segment: with grouping off the whole timeline is one segment.
+  int _monthFrom(int step) {
+    final days = widget.layout.days;
+    final here = _dayIndexAt(widget.controller.offset);
+    final day = days[here].day;
+    if (step > 0) {
+      final start = DateTime.utc(day.year, day.month);
+      for (var i = here + 1; i < days.length; i++) {
+        if (days[i].day.isBefore(start)) return i;
+      }
+      return days.length - 1;
+    }
     final end = DateTime.utc(day.year, day.month + 1);
-    final next = layout.segments.where((s) {
-      final d = layout.days[s.firstDay].day;
-      return step > 0 ? d.isBefore(start) : !d.isBefore(end);
-    });
-    return step > 0 ? (next.firstOrNull ?? layout.segments.last) : (next.lastOrNull ?? layout.segments.first);
+    var i = here - 1;
+    while (i >= 0 && days[i].day.isBefore(end)) {
+      i--;
+    }
+    if (i < 0) return 0;
+    // Days run newest first: the newer month starts at its first day in the list.
+    while (i > 0 && LibraryIndex.sameMonth(days[i - 1].day, days[i].day)) {
+      i--;
+    }
+    return i;
   }
 
-  void _jumpTo(Segment segment) =>
-      widget.controller.jumpTo(segment.startOffset.clamp(0.0, widget.controller.position.maxScrollExtent));
+  void _jumpTo(int day) {
+    final (offset, _) = widget.layout.rowOfItem(widget.layout.index.startOf(day));
+    widget.controller.jumpTo(offset.clamp(0.0, widget.controller.position.maxScrollExtent));
+  }
 
-  String _label(Segment segment) =>
-      TimelineStrings.pill(widget.layout.days[segment.firstDay].day, thisYear: DateTime.now().year);
+  String _label(int day) => TimelineStrings.pill(widget.layout.days[day].day, thisYear: DateTime.now().year);
 
-  DateTime _dayAt(double offset) => widget.layout.days[widget.layout.segmentAtOffset(offset).firstDay].day;
+  int _dayIndexAt(double offset) => widget.layout.locate(widget.layout.itemAt(0, offset).$1).$1;
+
+  DateTime _dayAt(double offset) => widget.layout.days[_dayIndexAt(offset)].day;
 
   @override
   Widget build(BuildContext context) {
@@ -156,14 +178,20 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
             return Stack(
               children: [
                 widget.child,
-                if (ready) ...[
+                if (widget.trailing case final trailing?)
+                  Positioned(
+                    top: padding.top + Space.s,
+                    right: Space.m,
+                    child: widget.pinned ? trailing : _Fading(shown: _shown, child: trailing),
+                  ),
+                if (ready || (widget.pinned && controller.hasClients && widget.layout.itemCount > 0))
                   Positioned(
                     top: padding.top + Space.s,
                     left: 0,
                     right: 0,
                     child: IgnorePointer(
                       child: FadeTransition(
-                        opacity: _shown,
+                        opacity: widget.pinned ? kAlwaysCompleteAnimation : _shown,
                         child: Center(
                           child: DecoratedBox(
                             decoration: BoxDecoration(
@@ -182,8 +210,9 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
                       ),
                     ),
                   ),
+                if (ready) ...[
                   Positioned(
-                    top: padding.top + fraction * track,
+                    top: padding.top + TimelineScrubber.topRow + fraction * track,
                     right: 0,
                     child: FadeTransition(
                       opacity: _shown,
@@ -248,4 +277,21 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
       ),
     );
   }
+}
+
+class _Fading extends StatelessWidget {
+  const _Fading({required this.shown, required this.child});
+
+  final AnimationController shown;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: shown,
+    child: ListenableBuilder(
+      listenable: shown,
+      builder: (context, child) => IgnorePointer(ignoring: shown.isDismissed, child: child),
+      child: child,
+    ),
+  );
 }

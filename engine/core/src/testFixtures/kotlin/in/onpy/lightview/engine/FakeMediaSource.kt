@@ -13,6 +13,7 @@ import `in`.onpy.lightview.engine.source.SourceFile
 import java.nio.ByteBuffer
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * In-memory [MediaSource] whose files and failures tests change between scans.
@@ -31,6 +32,10 @@ class FakeMediaSource : MediaSource {
     private val openCount = AtomicInteger()
 
     val opens: Int get() = openCount.get()
+
+    private val readCount = AtomicLong()
+
+    val bytesRead: Long get() = readCount.get()
 
     val failingReads = mutableMapOf<String, SourceError>()
 
@@ -115,6 +120,7 @@ class FakeMediaSource : MediaSource {
                 if (position >= size) return -1
                 val n = minOf(dst.remaining().toLong(), size - position).toInt()
                 dst.put(file.bytes, position.toInt(), n)
+                readCount.addAndGet(n.toLong())
                 return n
             }
 

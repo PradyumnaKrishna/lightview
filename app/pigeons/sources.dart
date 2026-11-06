@@ -176,6 +176,10 @@ abstract class SourcesApi {
   @async
   AddFolderMessage addFolder(String id, String name, EncryptionMessage encryption);
 
+  /// Its photos stay, matched by the walk.
+  @async
+  AddFolderMessage reconnectFolder(int sourceId, String id, EncryptionMessage encryption);
+
   @async
   List<LibraryFolderMessage> libraryFolders();
 

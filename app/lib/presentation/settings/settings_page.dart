@@ -18,7 +18,7 @@ class SettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     void open(String route) => context.push(route);
     return PageScaffold(
-      title: SettingsStrings.title,
+      title: 'Settings',
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: Space.s),
         children: [
@@ -33,10 +33,9 @@ class SettingsPage extends StatelessWidget {
             title: SettingsStrings.storage,
             onTap: () => open(Routes.settingsStorage),
           ),
-          const Divider(height: Space.l),
           SettingsLink(
             icon: Icons.settings_backup_restore,
-            title: SettingsStrings.backup,
+            title: 'Backup and restore',
             onTap: () => open(Routes.settingsBackup),
           ),
           SettingsLink(
@@ -44,7 +43,6 @@ class SettingsPage extends StatelessWidget {
             title: SettingsStrings.background,
             onTap: () => open(Routes.settingsBackground),
           ),
-          const Divider(height: Space.l),
           SettingsLink(icon: Icons.help_outline, title: SettingsStrings.about, onTap: () => open(Routes.settingsAbout)),
         ],
       ),

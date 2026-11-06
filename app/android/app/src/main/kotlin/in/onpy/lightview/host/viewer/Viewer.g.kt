@@ -215,6 +215,25 @@ enum class NotOpenedReason(val raw: Int) {
   }
 }
 
+enum class NotExportedMessage(val raw: Int) {
+  HIDDEN(0),
+  GONE(1),
+  WAITING_FOR_WIFI(2),
+  NO_PREVIEW(3),
+  OFFLINE(4),
+  SIGNED_OUT(5),
+  NO_PERMISSION(6),
+  NO_SPACE(7),
+  UNREADABLE(8),
+  UNKNOWN(9);
+
+  companion object {
+    fun ofRaw(raw: Int): NotExportedMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 /**
  * What opening an item gave.
  *
@@ -223,14 +242,16 @@ enum class NotOpenedReason(val raw: Int) {
  */
 sealed class OpenedMessage 
 /**
- * A photo's preview file, at its displayed size.
+ * [originalBytes]: what viewing the original downloads (for a motion photo, only the still's).
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class OpenedPhotoMessage (
   val path: String,
   val width: Long,
-  val height: Long
+  val height: Long,
+  val motionUri: String? = null,
+  val originalBytes: Long
 ) : OpenedMessage()
  {
   companion object {
@@ -238,7 +259,9 @@ data class OpenedPhotoMessage (
       val path = pigeonVar_list[0] as String
       val width = pigeonVar_list[1] as Long
       val height = pigeonVar_list[2] as Long
-      return OpenedPhotoMessage(path, width, height)
+      val motionUri = pigeonVar_list[3] as String?
+      val originalBytes = pigeonVar_list[4] as Long
+      return OpenedPhotoMessage(path, width, height, motionUri, originalBytes)
     }
   }
   fun toList(): List<Any?> {
@@ -246,6 +269,8 @@ data class OpenedPhotoMessage (
       path,
       width,
       height,
+      motionUri,
+      originalBytes,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -256,7 +281,7 @@ data class OpenedPhotoMessage (
       return true
     }
     val other = other as OpenedPhotoMessage
-    return ViewerPigeonUtils.deepEquals(this.path, other.path) && ViewerPigeonUtils.deepEquals(this.width, other.width) && ViewerPigeonUtils.deepEquals(this.height, other.height)
+    return ViewerPigeonUtils.deepEquals(this.path, other.path) && ViewerPigeonUtils.deepEquals(this.width, other.width) && ViewerPigeonUtils.deepEquals(this.height, other.height) && ViewerPigeonUtils.deepEquals(this.motionUri, other.motionUri) && ViewerPigeonUtils.deepEquals(this.originalBytes, other.originalBytes)
   }
 
   override fun hashCode(): Int {
@@ -264,10 +289,12 @@ data class OpenedPhotoMessage (
     result = 31 * result + ViewerPigeonUtils.deepHash(this.path)
     result = 31 * result + ViewerPigeonUtils.deepHash(this.width)
     result = 31 * result + ViewerPigeonUtils.deepHash(this.height)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.motionUri)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.originalBytes)
     return result
   }
   override fun toString(): String {
-    return "OpenedPhotoMessage(path=$path, width=$width, height=$height)"
+    return "OpenedPhotoMessage(path=$path, width=$width, height=$height, motionUri=$motionUri, originalBytes=$originalBytes)"
   }
 }
 
@@ -354,27 +381,30 @@ data class NotOpenedMessage (
 }
 
 /**
- * What saving or sharing did: [done] items, [notDone] that couldn't be read now (offline,
- * waiting for Wi-Fi, gone, or, for previews, none kept yet).
+ * What saving or sharing did: [done] items, and why each other one wasn't. A share
+ * [cancelled] by the user opened no sheet.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
-data class CountMessage (
+data class ExportMessage (
   val done: Long,
-  val notDone: Long
+  val notDone: List<NotExportedMessage>,
+  val cancelled: Boolean
 )
  {
   companion object {
-    fun fromList(pigeonVar_list: List<Any?>): CountMessage {
+    fun fromList(pigeonVar_list: List<Any?>): ExportMessage {
       val done = pigeonVar_list[0] as Long
-      val notDone = pigeonVar_list[1] as Long
-      return CountMessage(done, notDone)
+      val notDone = pigeonVar_list[1] as List<NotExportedMessage>
+      val cancelled = pigeonVar_list[2] as Boolean
+      return ExportMessage(done, notDone, cancelled)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       done,
       notDone,
+      cancelled,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -384,18 +414,230 @@ data class CountMessage (
     if (this === other) {
       return true
     }
-    val other = other as CountMessage
-    return ViewerPigeonUtils.deepEquals(this.done, other.done) && ViewerPigeonUtils.deepEquals(this.notDone, other.notDone)
+    val other = other as ExportMessage
+    return ViewerPigeonUtils.deepEquals(this.done, other.done) && ViewerPigeonUtils.deepEquals(this.notDone, other.notDone) && ViewerPigeonUtils.deepEquals(this.cancelled, other.cancelled)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + ViewerPigeonUtils.deepHash(this.done)
     result = 31 * result + ViewerPigeonUtils.deepHash(this.notDone)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.cancelled)
     return result
   }
   override fun toString(): String {
-    return "CountMessage(done=$done, notDone=$notDone)"
+    return "ExportMessage(done=$done, notDone=$notDone, cancelled=$cancelled)"
+  }
+}
+
+/**
+ * A download the user is waiting for: [bytes] read so far of [total], when known.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ProgressMessage (
+  val bytes: Long,
+  val total: Long? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ProgressMessage {
+      val bytes = pigeonVar_list[0] as Long
+      val total = pigeonVar_list[1] as Long?
+      return ProgressMessage(bytes, total)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      bytes,
+      total,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as ProgressMessage
+    return ViewerPigeonUtils.deepEquals(this.bytes, other.bytes) && ViewerPigeonUtils.deepEquals(this.total, other.total)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.bytes)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.total)
+    return result
+  }
+  override fun toString(): String {
+    return "ProgressMessage(bytes=$bytes, total=$total)"
+  }
+}
+
+/**
+ * [takenAt] is wall-clock time as epoch millis of its UTC fields; [width] and [height] as shown,
+ * [rotated] when the orientation swapped them.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ItemDetailsMessage (
+  val name: String,
+  val folderPath: String,
+  val sizeBytes: Long,
+  val mimeType: String? = null,
+  val isVideo: Boolean,
+  val takenAt: Long,
+  val utcOffsetMinutes: Long? = null,
+  val dateFromFile: Boolean,
+  val width: Long? = null,
+  val height: Long? = null,
+  val rotated: Boolean,
+  val durationMs: Long? = null,
+  val camera: String? = null,
+  val lens: String? = null,
+  val fNumber: Double? = null,
+  val exposureTime: String? = null,
+  val iso: Long? = null,
+  val focalLength: Double? = null,
+  val city: String? = null,
+  val region: String? = null,
+  val country: String? = null,
+  val latitude: Double? = null,
+  val longitude: Double? = null,
+  val description: String? = null,
+  val rating: Long? = null,
+  val isMotionPhoto: Boolean,
+  val isLivePhoto: Boolean,
+  val burstId: String? = null,
+  val unreadableReason: String? = null,
+  val isFavorite: Boolean,
+  val isArchived: Boolean,
+  val isHidden: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ItemDetailsMessage {
+      val name = pigeonVar_list[0] as String
+      val folderPath = pigeonVar_list[1] as String
+      val sizeBytes = pigeonVar_list[2] as Long
+      val mimeType = pigeonVar_list[3] as String?
+      val isVideo = pigeonVar_list[4] as Boolean
+      val takenAt = pigeonVar_list[5] as Long
+      val utcOffsetMinutes = pigeonVar_list[6] as Long?
+      val dateFromFile = pigeonVar_list[7] as Boolean
+      val width = pigeonVar_list[8] as Long?
+      val height = pigeonVar_list[9] as Long?
+      val rotated = pigeonVar_list[10] as Boolean
+      val durationMs = pigeonVar_list[11] as Long?
+      val camera = pigeonVar_list[12] as String?
+      val lens = pigeonVar_list[13] as String?
+      val fNumber = pigeonVar_list[14] as Double?
+      val exposureTime = pigeonVar_list[15] as String?
+      val iso = pigeonVar_list[16] as Long?
+      val focalLength = pigeonVar_list[17] as Double?
+      val city = pigeonVar_list[18] as String?
+      val region = pigeonVar_list[19] as String?
+      val country = pigeonVar_list[20] as String?
+      val latitude = pigeonVar_list[21] as Double?
+      val longitude = pigeonVar_list[22] as Double?
+      val description = pigeonVar_list[23] as String?
+      val rating = pigeonVar_list[24] as Long?
+      val isMotionPhoto = pigeonVar_list[25] as Boolean
+      val isLivePhoto = pigeonVar_list[26] as Boolean
+      val burstId = pigeonVar_list[27] as String?
+      val unreadableReason = pigeonVar_list[28] as String?
+      val isFavorite = pigeonVar_list[29] as Boolean
+      val isArchived = pigeonVar_list[30] as Boolean
+      val isHidden = pigeonVar_list[31] as Boolean
+      return ItemDetailsMessage(name, folderPath, sizeBytes, mimeType, isVideo, takenAt, utcOffsetMinutes, dateFromFile, width, height, rotated, durationMs, camera, lens, fNumber, exposureTime, iso, focalLength, city, region, country, latitude, longitude, description, rating, isMotionPhoto, isLivePhoto, burstId, unreadableReason, isFavorite, isArchived, isHidden)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      name,
+      folderPath,
+      sizeBytes,
+      mimeType,
+      isVideo,
+      takenAt,
+      utcOffsetMinutes,
+      dateFromFile,
+      width,
+      height,
+      rotated,
+      durationMs,
+      camera,
+      lens,
+      fNumber,
+      exposureTime,
+      iso,
+      focalLength,
+      city,
+      region,
+      country,
+      latitude,
+      longitude,
+      description,
+      rating,
+      isMotionPhoto,
+      isLivePhoto,
+      burstId,
+      unreadableReason,
+      isFavorite,
+      isArchived,
+      isHidden,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as ItemDetailsMessage
+    return ViewerPigeonUtils.deepEquals(this.name, other.name) && ViewerPigeonUtils.deepEquals(this.folderPath, other.folderPath) && ViewerPigeonUtils.deepEquals(this.sizeBytes, other.sizeBytes) && ViewerPigeonUtils.deepEquals(this.mimeType, other.mimeType) && ViewerPigeonUtils.deepEquals(this.isVideo, other.isVideo) && ViewerPigeonUtils.deepEquals(this.takenAt, other.takenAt) && ViewerPigeonUtils.deepEquals(this.utcOffsetMinutes, other.utcOffsetMinutes) && ViewerPigeonUtils.deepEquals(this.dateFromFile, other.dateFromFile) && ViewerPigeonUtils.deepEquals(this.width, other.width) && ViewerPigeonUtils.deepEquals(this.height, other.height) && ViewerPigeonUtils.deepEquals(this.rotated, other.rotated) && ViewerPigeonUtils.deepEquals(this.durationMs, other.durationMs) && ViewerPigeonUtils.deepEquals(this.camera, other.camera) && ViewerPigeonUtils.deepEquals(this.lens, other.lens) && ViewerPigeonUtils.deepEquals(this.fNumber, other.fNumber) && ViewerPigeonUtils.deepEquals(this.exposureTime, other.exposureTime) && ViewerPigeonUtils.deepEquals(this.iso, other.iso) && ViewerPigeonUtils.deepEquals(this.focalLength, other.focalLength) && ViewerPigeonUtils.deepEquals(this.city, other.city) && ViewerPigeonUtils.deepEquals(this.region, other.region) && ViewerPigeonUtils.deepEquals(this.country, other.country) && ViewerPigeonUtils.deepEquals(this.latitude, other.latitude) && ViewerPigeonUtils.deepEquals(this.longitude, other.longitude) && ViewerPigeonUtils.deepEquals(this.description, other.description) && ViewerPigeonUtils.deepEquals(this.rating, other.rating) && ViewerPigeonUtils.deepEquals(this.isMotionPhoto, other.isMotionPhoto) && ViewerPigeonUtils.deepEquals(this.isLivePhoto, other.isLivePhoto) && ViewerPigeonUtils.deepEquals(this.burstId, other.burstId) && ViewerPigeonUtils.deepEquals(this.unreadableReason, other.unreadableReason) && ViewerPigeonUtils.deepEquals(this.isFavorite, other.isFavorite) && ViewerPigeonUtils.deepEquals(this.isArchived, other.isArchived) && ViewerPigeonUtils.deepEquals(this.isHidden, other.isHidden)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.name)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.folderPath)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.sizeBytes)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.mimeType)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.isVideo)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.takenAt)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.utcOffsetMinutes)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.dateFromFile)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.width)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.height)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.rotated)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.durationMs)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.camera)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.lens)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.fNumber)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.exposureTime)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.iso)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.focalLength)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.city)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.region)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.country)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.latitude)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.longitude)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.description)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.rating)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.isMotionPhoto)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.isLivePhoto)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.burstId)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.unreadableReason)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.isFavorite)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.isArchived)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.isHidden)
+    return result
+  }
+  override fun toString(): String {
+    return "ItemDetailsMessage(name=$name, folderPath=$folderPath, sizeBytes=$sizeBytes, mimeType=$mimeType, isVideo=$isVideo, takenAt=$takenAt, utcOffsetMinutes=$utcOffsetMinutes, dateFromFile=$dateFromFile, width=$width, height=$height, rotated=$rotated, durationMs=$durationMs, camera=$camera, lens=$lens, fNumber=$fNumber, exposureTime=$exposureTime, iso=$iso, focalLength=$focalLength, city=$city, region=$region, country=$country, latitude=$latitude, longitude=$longitude, description=$description, rating=$rating, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto, burstId=$burstId, unreadableReason=$unreadableReason, isFavorite=$isFavorite, isArchived=$isArchived, isHidden=$isHidden)"
   }
 }
 private open class ViewerPigeonCodec : StandardMessageCodec() {
@@ -407,23 +649,38 @@ private open class ViewerPigeonCodec : StandardMessageCodec() {
         }
       }
       130.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          OpenedPhotoMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          NotExportedMessage.ofRaw(it.toInt())
         }
       }
       131.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          OpenedVideoMessage.fromList(it)
+          OpenedPhotoMessage.fromList(it)
         }
       }
       132.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          NotOpenedMessage.fromList(it)
+          OpenedVideoMessage.fromList(it)
         }
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CountMessage.fromList(it)
+          NotOpenedMessage.fromList(it)
+        }
+      }
+      134.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          ExportMessage.fromList(it)
+        }
+      }
+      135.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          ProgressMessage.fromList(it)
+        }
+      }
+      136.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          ItemDetailsMessage.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -435,20 +692,32 @@ private open class ViewerPigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is OpenedPhotoMessage -> {
+      is NotExportedMessage -> {
         stream.write(130)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is OpenedVideoMessage -> {
+      is OpenedPhotoMessage -> {
         stream.write(131)
         writeValue(stream, value.toList())
       }
-      is NotOpenedMessage -> {
+      is OpenedVideoMessage -> {
         stream.write(132)
         writeValue(stream, value.toList())
       }
-      is CountMessage -> {
+      is NotOpenedMessage -> {
         stream.write(133)
+        writeValue(stream, value.toList())
+      }
+      is ExportMessage -> {
+        stream.write(134)
+        writeValue(stream, value.toList())
+      }
+      is ProgressMessage -> {
+        stream.write(135)
+        writeValue(stream, value.toList())
+      }
+      is ItemDetailsMessage -> {
+        stream.write(136)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -459,17 +728,23 @@ private open class ViewerPigeonCodec : StandardMessageCodec() {
 
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface ViewerApi {
-  /** The photo's original at screen size (HD), downloading it as the user's read. */
+  /** Counts as the user's read. */
   suspend fun viewOriginal(itemId: String): OpenedMessage
   /** Saves the originals to Downloads/Light View, as the user's reads. */
-  suspend fun save(itemIds: List<String>): CountMessage
+  suspend fun save(itemIds: List<String>): ExportMessage
   /**
    * Opens the share sheet with the items' previews already on the phone, or with
-   * [originals] their originals, downloaded first.
+   * [originals] their originals, downloaded first; [cancelShare] stops that download.
    */
-  suspend fun share(itemIds: List<String>, originals: Boolean): CountMessage
+  suspend fun share(itemIds: List<String>, originals: Boolean): ExportMessage
+  /** Stops the share under way, if any: its download ends and no sheet opens. */
+  fun cancelShare()
   /** Opens [itemId]: downloads its preview when none is kept, as the user's read. */
   suspend fun open(itemId: String): OpenedMessage
+  /** What is known about [itemId], from the phone alone; null when it is gone. */
+  suspend fun details(itemId: String): ItemDetailsMessage?
+  /** The download under way for [itemId] (its preview, original or share), or null. */
+  fun progress(itemId: String): ProgressMessage?
 
   companion object {
     /** The codec used by ViewerApi. */
@@ -539,6 +814,22 @@ interface ViewerApi {
         }
       }
       run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ViewerApi.cancelShare$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.cancelShare()
+              listOf(null)
+            } catch (exception: Throwable) {
+              ViewerPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ViewerApi.open$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
@@ -552,6 +843,42 @@ interface ViewerApi {
               }
               reply.reply(wrapped)
             }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ViewerApi.details$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val itemIdArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.details(itemIdArg))
+              } catch (exception: Throwable) {
+                ViewerPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ViewerApi.progress$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val itemIdArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              listOf(api.progress(itemIdArg))
+            } catch (exception: Throwable) {
+              ViewerPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

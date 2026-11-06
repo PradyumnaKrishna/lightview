@@ -10,11 +10,13 @@ import `in`.onpy.lightview.host.settings.PauseKind
 import `in`.onpy.lightview.host.settings.PigeonEventSink
 import `in`.onpy.lightview.host.settings.PreviewScopeMessage
 import `in`.onpy.lightview.host.settings.SetDailyBudgetMessage
+import `in`.onpy.lightview.host.settings.SetGroupByDateMessage
 import `in`.onpy.lightview.host.settings.SetMobileDataMessage
 import `in`.onpy.lightview.host.settings.SetOriginalCacheMessage
 import `in`.onpy.lightview.host.settings.SetPauseMessage
 import `in`.onpy.lightview.host.settings.SetPreviewScopeMessage
 import `in`.onpy.lightview.host.settings.SetPreviewsWhileChargingOnlyMessage
+import `in`.onpy.lightview.host.settings.SetTimelineColumnsMessage
 import `in`.onpy.lightview.host.settings.SetWorkInForegroundMessage
 import `in`.onpy.lightview.host.settings.SettingChangeMessage
 import `in`.onpy.lightview.host.settings.SettingsApi
@@ -67,6 +69,14 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
                     is SetOriginalCacheMessage -> {
                         s.copy(originalCacheBytes = change.bytes)
                     }
+
+                    is SetGroupByDateMessage -> {
+                        s.copy(groupByDate = change.on)
+                    }
+
+                    is SetTimelineColumnsMessage -> {
+                        s.copy(timelineColumns = change.columns.toInt())
+                    }
                 }
             }
         }
@@ -107,6 +117,8 @@ internal fun EngineSettings.toMessage() =
         pausedUntil = pausedUntil?.toEpochMilli(),
         workInForeground = workInForeground,
         originalCacheBytes = originalCacheBytes,
+        groupByDate = groupByDate,
+        timelineColumns = timelineColumns?.toLong(),
     )
 
 private fun MobileDataMessage.toEngine() =

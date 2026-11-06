@@ -99,7 +99,7 @@ class TimelineLayout {
   List<int> get chunkOfDay => index.chunkOfDay;
 
   static const double monthHeaderHeight = 56;
-  static const double dayHeaderHeight = 40;
+  static const double dayHeaderHeight = 36;
 
   static Grouping groupingFor(double tileExtent, {required bool groupByDate}) => switch (tileExtent) {
     _ when !groupByDate => Grouping.none,

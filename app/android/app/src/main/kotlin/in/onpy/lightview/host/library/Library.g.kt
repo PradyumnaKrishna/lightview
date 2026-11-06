@@ -452,10 +452,12 @@ data class ItemMessage (
   val width: Long,
   val height: Long,
   val durationMs: Long? = null,
+  /** A motion photo, or a Live Photo's still whose video is in the library. */
+  val isMotionPhoto: Boolean,
+  val isLivePhoto: Boolean,
   val isFavorite: Boolean,
   val markable: Boolean,
-  val thumbnailPath: String? = null,
-  val thumbHash: ByteArray? = null
+  val thumbnailPath: String? = null
 )
  {
   companion object {
@@ -466,11 +468,12 @@ data class ItemMessage (
       val width = pigeonVar_list[3] as Long
       val height = pigeonVar_list[4] as Long
       val durationMs = pigeonVar_list[5] as Long?
-      val isFavorite = pigeonVar_list[6] as Boolean
-      val markable = pigeonVar_list[7] as Boolean
-      val thumbnailPath = pigeonVar_list[8] as String?
-      val thumbHash = pigeonVar_list[9] as ByteArray?
-      return ItemMessage(id, isVideo, capturedAt, width, height, durationMs, isFavorite, markable, thumbnailPath, thumbHash)
+      val isMotionPhoto = pigeonVar_list[6] as Boolean
+      val isLivePhoto = pigeonVar_list[7] as Boolean
+      val isFavorite = pigeonVar_list[8] as Boolean
+      val markable = pigeonVar_list[9] as Boolean
+      val thumbnailPath = pigeonVar_list[10] as String?
+      return ItemMessage(id, isVideo, capturedAt, width, height, durationMs, isMotionPhoto, isLivePhoto, isFavorite, markable, thumbnailPath)
     }
   }
   fun toList(): List<Any?> {
@@ -481,10 +484,11 @@ data class ItemMessage (
       width,
       height,
       durationMs,
+      isMotionPhoto,
+      isLivePhoto,
       isFavorite,
       markable,
       thumbnailPath,
-      thumbHash,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -495,7 +499,7 @@ data class ItemMessage (
       return true
     }
     val other = other as ItemMessage
-    return LibraryPigeonUtils.deepEquals(this.id, other.id) && LibraryPigeonUtils.deepEquals(this.isVideo, other.isVideo) && LibraryPigeonUtils.deepEquals(this.capturedAt, other.capturedAt) && LibraryPigeonUtils.deepEquals(this.width, other.width) && LibraryPigeonUtils.deepEquals(this.height, other.height) && LibraryPigeonUtils.deepEquals(this.durationMs, other.durationMs) && LibraryPigeonUtils.deepEquals(this.isFavorite, other.isFavorite) && LibraryPigeonUtils.deepEquals(this.markable, other.markable) && LibraryPigeonUtils.deepEquals(this.thumbnailPath, other.thumbnailPath) && LibraryPigeonUtils.deepEquals(this.thumbHash, other.thumbHash)
+    return LibraryPigeonUtils.deepEquals(this.id, other.id) && LibraryPigeonUtils.deepEquals(this.isVideo, other.isVideo) && LibraryPigeonUtils.deepEquals(this.capturedAt, other.capturedAt) && LibraryPigeonUtils.deepEquals(this.width, other.width) && LibraryPigeonUtils.deepEquals(this.height, other.height) && LibraryPigeonUtils.deepEquals(this.durationMs, other.durationMs) && LibraryPigeonUtils.deepEquals(this.isMotionPhoto, other.isMotionPhoto) && LibraryPigeonUtils.deepEquals(this.isLivePhoto, other.isLivePhoto) && LibraryPigeonUtils.deepEquals(this.isFavorite, other.isFavorite) && LibraryPigeonUtils.deepEquals(this.markable, other.markable) && LibraryPigeonUtils.deepEquals(this.thumbnailPath, other.thumbnailPath)
   }
 
   override fun hashCode(): Int {
@@ -506,14 +510,15 @@ data class ItemMessage (
     result = 31 * result + LibraryPigeonUtils.deepHash(this.width)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.height)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.durationMs)
+    result = 31 * result + LibraryPigeonUtils.deepHash(this.isMotionPhoto)
+    result = 31 * result + LibraryPigeonUtils.deepHash(this.isLivePhoto)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.isFavorite)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.markable)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.thumbnailPath)
-    result = 31 * result + LibraryPigeonUtils.deepHash(this.thumbHash)
     return result
   }
   override fun toString(): String {
-    return "ItemMessage(id=$id, isVideo=$isVideo, capturedAt=$capturedAt, width=$width, height=$height, durationMs=$durationMs, isFavorite=$isFavorite, markable=$markable, thumbnailPath=$thumbnailPath, thumbHash=${thumbHash?.contentToString()})"
+    return "ItemMessage(id=$id, isVideo=$isVideo, capturedAt=$capturedAt, width=$width, height=$height, durationMs=$durationMs, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto, isFavorite=$isFavorite, markable=$markable, thumbnailPath=$thumbnailPath)"
   }
 }
 

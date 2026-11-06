@@ -55,12 +55,18 @@ class PigeonSources implements SourcesClient {
 
   @override
   Future<AddFolderResult> addFolder(PickableFolder folder, Encryption encryption) async =>
-      switch (await _api.addFolder(folder.id, folder.name, _encryption(encryption))) {
-        pigeon.FolderAddedMessage(:final sourceId) => FolderAdded(sourceId),
-        pigeon.FolderAlreadyAddedMessage(:final sourceId) => FolderAlreadyAdded(sourceId),
-        pigeon.FolderOverlapsMessage(:final sourceId, :final inside) => FolderOverlaps(sourceId, inside: inside),
-        pigeon.FolderUnreadableMessage(:final cause) => FolderUnreadable(_cause(cause)),
-      };
+      _addResult(await _api.addFolder(folder.id, folder.name, _encryption(encryption)));
+
+  static AddFolderResult _addResult(pigeon.AddFolderMessage m) => switch (m) {
+    pigeon.FolderAddedMessage(:final sourceId) => FolderAdded(sourceId),
+    pigeon.FolderAlreadyAddedMessage(:final sourceId) => FolderAlreadyAdded(sourceId),
+    pigeon.FolderOverlapsMessage(:final sourceId, :final inside) => FolderOverlaps(sourceId, inside: inside),
+    pigeon.FolderUnreadableMessage(:final cause) => FolderUnreadable(_cause(cause)),
+  };
+
+  @override
+  Future<AddFolderResult> reconnectFolder(int sourceId, PickableFolder folder, Encryption encryption) async =>
+      _addResult(await _api.reconnectFolder(sourceId, folder.id, _encryption(encryption)));
 
   @override
   Future<List<LibraryFolder>> libraryFolders() async => [

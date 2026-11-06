@@ -32,6 +32,8 @@ class PigeonSettings implements SettingsClient {
       },
       workInForeground: m.workInForeground,
       originalCacheBytes: m.originalCacheBytes,
+      groupByDate: m.groupByDate,
+      timelineColumns: m.timelineColumns,
     ),
   );
 
@@ -61,6 +63,8 @@ class PigeonSettings implements SettingsClient {
     SetPause(pause: PausedIndefinitely()) => pigeon.SetPauseMessage(pause: pigeon.PauseKind.indefinitely),
     SetWorkInForeground(:final on) => pigeon.SetWorkInForegroundMessage(on: on),
     SetOriginalCache(:final bytes) => pigeon.SetOriginalCacheMessage(bytes: bytes),
+    SetGroupByDate(:final on) => pigeon.SetGroupByDateMessage(on: on),
+    SetTimelineColumns(:final columns) => pigeon.SetTimelineColumnsMessage(columns: columns),
   });
 
   static DateTime? _time(int? millis) => millis == null ? null : DateTime.fromMillisecondsSinceEpoch(millis);

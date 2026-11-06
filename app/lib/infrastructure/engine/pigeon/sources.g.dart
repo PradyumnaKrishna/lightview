@@ -1297,6 +1297,26 @@ class SourcesApi {
     return pigeonVar_replyValue! as AddFolderMessage;
   }
 
+  /// Its photos stay, matched by the walk.
+  Future<AddFolderMessage> reconnectFolder(int sourceId, String id, EncryptionMessage encryption) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.SourcesApi.reconnectFolder$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[sourceId, id, encryption]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as AddFolderMessage;
+  }
+
   Future<List<LibraryFolderMessage>> libraryFolders() async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.light_view.SourcesApi.libraryFolders$pigeonVar_messageChannelSuffix';

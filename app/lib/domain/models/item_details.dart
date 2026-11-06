@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+/// Read from the phone alone (no download). Optional fields are null until known.
+final class ItemDetails {
+  const ItemDetails({
+    required this.name,
+    required this.folderPath,
+    required this.sizeBytes,
+    required this.isVideo,
+    required this.takenAt,
+    required this.dateFromFile,
+    required this.rotated,
+    required this.isMotionPhoto,
+    required this.isLivePhoto,
+    required this.isFavorite,
+    required this.isArchived,
+    required this.isHidden,
+    this.mimeType,
+    this.utcOffset,
+    this.width,
+    this.height,
+    this.duration,
+    this.camera,
+    this.lens,
+    this.fNumber,
+    this.exposureTime,
+    this.iso,
+    this.focalLength,
+    this.place,
+    this.latitude,
+    this.longitude,
+    this.description,
+    this.rating,
+    this.burstId,
+    this.unreadableReason,
+  });
+
+  final String name;
+
+  /// Its folder inside the library folder, "" at the top.
+  final String folderPath;
+  final int sizeBytes;
+  final String? mimeType;
+  final bool isVideo;
+
+  /// Wall-clock time where it was taken, in UTC fields (as on tiles).
+  final DateTime takenAt;
+
+  /// null when the time zone is unknown.
+  final Duration? utcOffset;
+
+  /// The file had no date, so its modification time stands in.
+  final bool dateFromFile;
+
+  /// Width and height as shown; [rotated] when its orientation turned them a quarter.
+  final int? width;
+  final int? height;
+  final bool rotated;
+  final Duration? duration;
+
+  final String? camera;
+  final String? lens;
+  final double? fNumber;
+
+  final String? exposureTime;
+  final int? iso;
+
+  /// In millimetres.
+  final double? focalLength;
+  final Place? place;
+  final double? latitude;
+  final double? longitude;
+  final String? description;
+
+  final int? rating;
+  final bool isMotionPhoto;
+  final bool isLivePhoto;
+  final String? burstId;
+
+  /// Why its details couldn't be read, when they couldn't.
+  final String? unreadableReason;
+  final bool isFavorite;
+  final bool isArchived;
+  final bool isHidden;
+}
+
+typedef Place = ({String city, String? region, String? country});

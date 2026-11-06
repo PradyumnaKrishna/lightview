@@ -91,12 +91,31 @@ int _deepHash(Object? value) {
 /// Why an item can't be shown now.
 enum NotOpenedReason { waitingForWifi, undecodable, noAccess, unavailable, gone }
 
+enum NotExportedMessage {
+  hidden,
+  gone,
+  waitingForWifi,
+  noPreview,
+  offline,
+  signedOut,
+  noPermission,
+  noSpace,
+  unreadable,
+  unknown,
+}
+
 /// What opening an item gave.
 sealed class OpenedMessage {}
 
-/// A photo's preview file, at its displayed size.
+/// [originalBytes]: what viewing the original downloads (for a motion photo, only the still's).
 class OpenedPhotoMessage extends OpenedMessage {
-  OpenedPhotoMessage({required this.path, required this.width, required this.height});
+  OpenedPhotoMessage({
+    required this.path,
+    required this.width,
+    required this.height,
+    this.motionUri,
+    required this.originalBytes,
+  });
 
   String path;
 
@@ -104,8 +123,12 @@ class OpenedPhotoMessage extends OpenedMessage {
 
   int height;
 
+  String? motionUri;
+
+  int originalBytes;
+
   List<Object?> _toList() {
-    return <Object?>[path, width, height];
+    return <Object?>[path, width, height, motionUri, originalBytes];
   }
 
   Object encode() {
@@ -114,7 +137,13 @@ class OpenedPhotoMessage extends OpenedMessage {
 
   static OpenedPhotoMessage decode(Object result) {
     result as List<Object?>;
-    return OpenedPhotoMessage(path: result[0]! as String, width: result[1]! as int, height: result[2]! as int);
+    return OpenedPhotoMessage(
+      path: result[0]! as String,
+      width: result[1]! as int,
+      height: result[2]! as int,
+      motionUri: result[3] as String?,
+      originalBytes: result[4]! as int,
+    );
   }
 
   @override
@@ -126,7 +155,11 @@ class OpenedPhotoMessage extends OpenedMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(path, other.path) && _deepEquals(width, other.width) && _deepEquals(height, other.height);
+    return _deepEquals(path, other.path) &&
+        _deepEquals(width, other.width) &&
+        _deepEquals(height, other.height) &&
+        _deepEquals(motionUri, other.motionUri) &&
+        _deepEquals(originalBytes, other.originalBytes);
   }
 
   @override
@@ -135,7 +168,7 @@ class OpenedPhotoMessage extends OpenedMessage {
 
   @override
   String toString() {
-    return 'OpenedPhotoMessage(path: $path, width: $width, height: $height)';
+    return 'OpenedPhotoMessage(path: $path, width: $width, height: $height, motionUri: $motionUri, originalBytes: $originalBytes)';
   }
 }
 
@@ -222,38 +255,46 @@ class NotOpenedMessage extends OpenedMessage {
   }
 }
 
-/// What saving or sharing did: [done] items, [notDone] that couldn't be read now (offline,
-/// waiting for Wi-Fi, gone, or, for previews, none kept yet).
-class CountMessage {
-  CountMessage({required this.done, required this.notDone});
+/// What saving or sharing did: [done] items, and why each other one wasn't. A share
+/// [cancelled] by the user opened no sheet.
+class ExportMessage {
+  ExportMessage({required this.done, required this.notDone, required this.cancelled});
 
   int done;
 
-  int notDone;
+  List<NotExportedMessage> notDone;
+
+  bool cancelled;
 
   List<Object?> _toList() {
-    return <Object?>[done, notDone];
+    return <Object?>[done, notDone, cancelled];
   }
 
   Object encode() {
     return _toList();
   }
 
-  static CountMessage decode(Object result) {
+  static ExportMessage decode(Object result) {
     result as List<Object?>;
-    return CountMessage(done: result[0]! as int, notDone: result[1]! as int);
+    return ExportMessage(
+      done: result[0]! as int,
+      notDone: (result[1]! as List<Object?>).cast<NotExportedMessage>(),
+      cancelled: result[2]! as bool,
+    );
   }
 
   @override
   // ignore: avoid_equals_and_hash_code_on_mutable_classes
   bool operator ==(Object other) {
-    if (other is! CountMessage || other.runtimeType != runtimeType) {
+    if (other is! ExportMessage || other.runtimeType != runtimeType) {
       return false;
     }
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(done, other.done) && _deepEquals(notDone, other.notDone);
+    return _deepEquals(done, other.done) &&
+        _deepEquals(notDone, other.notDone) &&
+        _deepEquals(cancelled, other.cancelled);
   }
 
   @override
@@ -262,7 +303,284 @@ class CountMessage {
 
   @override
   String toString() {
-    return 'CountMessage(done: $done, notDone: $notDone)';
+    return 'ExportMessage(done: $done, notDone: $notDone, cancelled: $cancelled)';
+  }
+}
+
+/// A download the user is waiting for: [bytes] read so far of [total], when known.
+class ProgressMessage {
+  ProgressMessage({required this.bytes, this.total});
+
+  int bytes;
+
+  int? total;
+
+  List<Object?> _toList() {
+    return <Object?>[bytes, total];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ProgressMessage decode(Object result) {
+    result as List<Object?>;
+    return ProgressMessage(bytes: result[0]! as int, total: result[1] as int?);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ProgressMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(bytes, other.bytes) && _deepEquals(total, other.total);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ProgressMessage(bytes: $bytes, total: $total)';
+  }
+}
+
+/// [takenAt] is wall-clock time as epoch millis of its UTC fields; [width] and [height] as shown,
+/// [rotated] when the orientation swapped them.
+class ItemDetailsMessage {
+  ItemDetailsMessage({
+    required this.name,
+    required this.folderPath,
+    required this.sizeBytes,
+    this.mimeType,
+    required this.isVideo,
+    required this.takenAt,
+    this.utcOffsetMinutes,
+    required this.dateFromFile,
+    this.width,
+    this.height,
+    required this.rotated,
+    this.durationMs,
+    this.camera,
+    this.lens,
+    this.fNumber,
+    this.exposureTime,
+    this.iso,
+    this.focalLength,
+    this.city,
+    this.region,
+    this.country,
+    this.latitude,
+    this.longitude,
+    this.description,
+    this.rating,
+    required this.isMotionPhoto,
+    required this.isLivePhoto,
+    this.burstId,
+    this.unreadableReason,
+    required this.isFavorite,
+    required this.isArchived,
+    required this.isHidden,
+  });
+
+  String name;
+
+  String folderPath;
+
+  int sizeBytes;
+
+  String? mimeType;
+
+  bool isVideo;
+
+  int takenAt;
+
+  int? utcOffsetMinutes;
+
+  bool dateFromFile;
+
+  int? width;
+
+  int? height;
+
+  bool rotated;
+
+  int? durationMs;
+
+  String? camera;
+
+  String? lens;
+
+  double? fNumber;
+
+  String? exposureTime;
+
+  int? iso;
+
+  double? focalLength;
+
+  String? city;
+
+  String? region;
+
+  String? country;
+
+  double? latitude;
+
+  double? longitude;
+
+  String? description;
+
+  int? rating;
+
+  bool isMotionPhoto;
+
+  bool isLivePhoto;
+
+  String? burstId;
+
+  String? unreadableReason;
+
+  bool isFavorite;
+
+  bool isArchived;
+
+  bool isHidden;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      name,
+      folderPath,
+      sizeBytes,
+      mimeType,
+      isVideo,
+      takenAt,
+      utcOffsetMinutes,
+      dateFromFile,
+      width,
+      height,
+      rotated,
+      durationMs,
+      camera,
+      lens,
+      fNumber,
+      exposureTime,
+      iso,
+      focalLength,
+      city,
+      region,
+      country,
+      latitude,
+      longitude,
+      description,
+      rating,
+      isMotionPhoto,
+      isLivePhoto,
+      burstId,
+      unreadableReason,
+      isFavorite,
+      isArchived,
+      isHidden,
+    ];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ItemDetailsMessage decode(Object result) {
+    result as List<Object?>;
+    return ItemDetailsMessage(
+      name: result[0]! as String,
+      folderPath: result[1]! as String,
+      sizeBytes: result[2]! as int,
+      mimeType: result[3] as String?,
+      isVideo: result[4]! as bool,
+      takenAt: result[5]! as int,
+      utcOffsetMinutes: result[6] as int?,
+      dateFromFile: result[7]! as bool,
+      width: result[8] as int?,
+      height: result[9] as int?,
+      rotated: result[10]! as bool,
+      durationMs: result[11] as int?,
+      camera: result[12] as String?,
+      lens: result[13] as String?,
+      fNumber: result[14] as double?,
+      exposureTime: result[15] as String?,
+      iso: result[16] as int?,
+      focalLength: result[17] as double?,
+      city: result[18] as String?,
+      region: result[19] as String?,
+      country: result[20] as String?,
+      latitude: result[21] as double?,
+      longitude: result[22] as double?,
+      description: result[23] as String?,
+      rating: result[24] as int?,
+      isMotionPhoto: result[25]! as bool,
+      isLivePhoto: result[26]! as bool,
+      burstId: result[27] as String?,
+      unreadableReason: result[28] as String?,
+      isFavorite: result[29]! as bool,
+      isArchived: result[30]! as bool,
+      isHidden: result[31]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ItemDetailsMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(name, other.name) &&
+        _deepEquals(folderPath, other.folderPath) &&
+        _deepEquals(sizeBytes, other.sizeBytes) &&
+        _deepEquals(mimeType, other.mimeType) &&
+        _deepEquals(isVideo, other.isVideo) &&
+        _deepEquals(takenAt, other.takenAt) &&
+        _deepEquals(utcOffsetMinutes, other.utcOffsetMinutes) &&
+        _deepEquals(dateFromFile, other.dateFromFile) &&
+        _deepEquals(width, other.width) &&
+        _deepEquals(height, other.height) &&
+        _deepEquals(rotated, other.rotated) &&
+        _deepEquals(durationMs, other.durationMs) &&
+        _deepEquals(camera, other.camera) &&
+        _deepEquals(lens, other.lens) &&
+        _deepEquals(fNumber, other.fNumber) &&
+        _deepEquals(exposureTime, other.exposureTime) &&
+        _deepEquals(iso, other.iso) &&
+        _deepEquals(focalLength, other.focalLength) &&
+        _deepEquals(city, other.city) &&
+        _deepEquals(region, other.region) &&
+        _deepEquals(country, other.country) &&
+        _deepEquals(latitude, other.latitude) &&
+        _deepEquals(longitude, other.longitude) &&
+        _deepEquals(description, other.description) &&
+        _deepEquals(rating, other.rating) &&
+        _deepEquals(isMotionPhoto, other.isMotionPhoto) &&
+        _deepEquals(isLivePhoto, other.isLivePhoto) &&
+        _deepEquals(burstId, other.burstId) &&
+        _deepEquals(unreadableReason, other.unreadableReason) &&
+        _deepEquals(isFavorite, other.isFavorite) &&
+        _deepEquals(isArchived, other.isArchived) &&
+        _deepEquals(isHidden, other.isHidden);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ItemDetailsMessage(name: $name, folderPath: $folderPath, sizeBytes: $sizeBytes, mimeType: $mimeType, isVideo: $isVideo, takenAt: $takenAt, utcOffsetMinutes: $utcOffsetMinutes, dateFromFile: $dateFromFile, width: $width, height: $height, rotated: $rotated, durationMs: $durationMs, camera: $camera, lens: $lens, fNumber: $fNumber, exposureTime: $exposureTime, iso: $iso, focalLength: $focalLength, city: $city, region: $region, country: $country, latitude: $latitude, longitude: $longitude, description: $description, rating: $rating, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, burstId: $burstId, unreadableReason: $unreadableReason, isFavorite: $isFavorite, isArchived: $isArchived, isHidden: $isHidden)';
   }
 }
 
@@ -276,17 +594,26 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is NotOpenedReason) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    } else if (value is OpenedPhotoMessage) {
+    } else if (value is NotExportedMessage) {
       buffer.putUint8(130);
-      writeValue(buffer, value.encode());
-    } else if (value is OpenedVideoMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is OpenedPhotoMessage) {
       buffer.putUint8(131);
       writeValue(buffer, value.encode());
-    } else if (value is NotOpenedMessage) {
+    } else if (value is OpenedVideoMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is CountMessage) {
+    } else if (value is NotOpenedMessage) {
       buffer.putUint8(133);
+      writeValue(buffer, value.encode());
+    } else if (value is ExportMessage) {
+      buffer.putUint8(134);
+      writeValue(buffer, value.encode());
+    } else if (value is ProgressMessage) {
+      buffer.putUint8(135);
+      writeValue(buffer, value.encode());
+    } else if (value is ItemDetailsMessage) {
+      buffer.putUint8(136);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -300,13 +627,20 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : NotOpenedReason.values[value];
       case 130:
-        return OpenedPhotoMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : NotExportedMessage.values[value];
       case 131:
-        return OpenedVideoMessage.decode(readValue(buffer)!);
+        return OpenedPhotoMessage.decode(readValue(buffer)!);
       case 132:
-        return NotOpenedMessage.decode(readValue(buffer)!);
+        return OpenedVideoMessage.decode(readValue(buffer)!);
       case 133:
-        return CountMessage.decode(readValue(buffer)!);
+        return NotOpenedMessage.decode(readValue(buffer)!);
+      case 134:
+        return ExportMessage.decode(readValue(buffer)!);
+      case 135:
+        return ProgressMessage.decode(readValue(buffer)!);
+      case 136:
+        return ItemDetailsMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -326,7 +660,7 @@ class ViewerApi {
 
   final String pigeonVar_messageChannelSuffix;
 
-  /// The photo's original at screen size (HD), downloading it as the user's read.
+  /// Counts as the user's read.
   Future<OpenedMessage> viewOriginal(String itemId) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.viewOriginal$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -346,7 +680,7 @@ class ViewerApi {
   }
 
   /// Saves the originals to Downloads/Light View, as the user's reads.
-  Future<CountMessage> save(List<String> itemIds) async {
+  Future<ExportMessage> save(List<String> itemIds) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.save$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -361,12 +695,12 @@ class ViewerApi {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as CountMessage;
+    return pigeonVar_replyValue! as ExportMessage;
   }
 
   /// Opens the share sheet with the items' previews already on the phone, or with
-  /// [originals] their originals, downloaded first.
-  Future<CountMessage> share(List<String> itemIds, bool originals) async {
+  /// [originals] their originals, downloaded first; [cancelShare] stops that download.
+  Future<ExportMessage> share(List<String> itemIds, bool originals) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.share$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -381,7 +715,21 @@ class ViewerApi {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as CountMessage;
+    return pigeonVar_replyValue! as ExportMessage;
+  }
+
+  /// Stops the share under way, if any: its download ends and no sheet opens.
+  Future<void> cancelShare() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.cancelShare$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
   /// Opens [itemId]: downloads its preview when none is kept, as the user's read.
@@ -401,5 +749,43 @@ class ViewerApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as OpenedMessage;
+  }
+
+  /// What is known about [itemId], from the phone alone; null when it is gone.
+  Future<ItemDetailsMessage?> details(String itemId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.details$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[itemId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as ItemDetailsMessage?;
+  }
+
+  /// The download under way for [itemId] (its preview, original or share), or null.
+  Future<ProgressMessage?> progress(String itemId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.progress$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[itemId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as ProgressMessage?;
   }
 }

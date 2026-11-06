@@ -250,7 +250,11 @@ data class SettingsMessage (
   /** Epoch millis, set with [PauseKind.until]. */
   val pausedUntil: Long? = null,
   val workInForeground: Boolean,
-  val originalCacheBytes: Long
+  val originalCacheBytes: Long,
+  /** The timeline groups under day and month headings. */
+  val groupByDate: Boolean,
+  /** The timeline's columns as last pinched; null for the default at the screen's width. */
+  val timelineColumns: Long? = null
 )
  {
   companion object {
@@ -263,7 +267,9 @@ data class SettingsMessage (
       val pausedUntil = pigeonVar_list[5] as Long?
       val workInForeground = pigeonVar_list[6] as Boolean
       val originalCacheBytes = pigeonVar_list[7] as Long
-      return SettingsMessage(dailyBudgetBytes, mobileData, previewsWhileChargingOnly, previewScope, pause, pausedUntil, workInForeground, originalCacheBytes)
+      val groupByDate = pigeonVar_list[8] as Boolean
+      val timelineColumns = pigeonVar_list[9] as Long?
+      return SettingsMessage(dailyBudgetBytes, mobileData, previewsWhileChargingOnly, previewScope, pause, pausedUntil, workInForeground, originalCacheBytes, groupByDate, timelineColumns)
     }
   }
   fun toList(): List<Any?> {
@@ -276,6 +282,8 @@ data class SettingsMessage (
       pausedUntil,
       workInForeground,
       originalCacheBytes,
+      groupByDate,
+      timelineColumns,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -286,7 +294,7 @@ data class SettingsMessage (
       return true
     }
     val other = other as SettingsMessage
-    return SettingsPigeonUtils.deepEquals(this.dailyBudgetBytes, other.dailyBudgetBytes) && SettingsPigeonUtils.deepEquals(this.mobileData, other.mobileData) && SettingsPigeonUtils.deepEquals(this.previewsWhileChargingOnly, other.previewsWhileChargingOnly) && SettingsPigeonUtils.deepEquals(this.previewScope, other.previewScope) && SettingsPigeonUtils.deepEquals(this.pause, other.pause) && SettingsPigeonUtils.deepEquals(this.pausedUntil, other.pausedUntil) && SettingsPigeonUtils.deepEquals(this.workInForeground, other.workInForeground) && SettingsPigeonUtils.deepEquals(this.originalCacheBytes, other.originalCacheBytes)
+    return SettingsPigeonUtils.deepEquals(this.dailyBudgetBytes, other.dailyBudgetBytes) && SettingsPigeonUtils.deepEquals(this.mobileData, other.mobileData) && SettingsPigeonUtils.deepEquals(this.previewsWhileChargingOnly, other.previewsWhileChargingOnly) && SettingsPigeonUtils.deepEquals(this.previewScope, other.previewScope) && SettingsPigeonUtils.deepEquals(this.pause, other.pause) && SettingsPigeonUtils.deepEquals(this.pausedUntil, other.pausedUntil) && SettingsPigeonUtils.deepEquals(this.workInForeground, other.workInForeground) && SettingsPigeonUtils.deepEquals(this.originalCacheBytes, other.originalCacheBytes) && SettingsPigeonUtils.deepEquals(this.groupByDate, other.groupByDate) && SettingsPigeonUtils.deepEquals(this.timelineColumns, other.timelineColumns)
   }
 
   override fun hashCode(): Int {
@@ -299,10 +307,12 @@ data class SettingsMessage (
     result = 31 * result + SettingsPigeonUtils.deepHash(this.pausedUntil)
     result = 31 * result + SettingsPigeonUtils.deepHash(this.workInForeground)
     result = 31 * result + SettingsPigeonUtils.deepHash(this.originalCacheBytes)
+    result = 31 * result + SettingsPigeonUtils.deepHash(this.groupByDate)
+    result = 31 * result + SettingsPigeonUtils.deepHash(this.timelineColumns)
     return result
   }
   override fun toString(): String {
-    return "SettingsMessage(dailyBudgetBytes=$dailyBudgetBytes, mobileData=$mobileData, previewsWhileChargingOnly=$previewsWhileChargingOnly, previewScope=$previewScope, pause=$pause, pausedUntil=$pausedUntil, workInForeground=$workInForeground, originalCacheBytes=$originalCacheBytes)"
+    return "SettingsMessage(dailyBudgetBytes=$dailyBudgetBytes, mobileData=$mobileData, previewsWhileChargingOnly=$previewsWhileChargingOnly, previewScope=$previewScope, pause=$pause, pausedUntil=$pausedUntil, workInForeground=$workInForeground, originalCacheBytes=$originalCacheBytes, groupByDate=$groupByDate, timelineColumns=$timelineColumns)"
   }
 }
 
@@ -579,6 +589,80 @@ data class SetOriginalCacheMessage (
     return "SetOriginalCacheMessage(bytes=$bytes)"
   }
 }
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class SetGroupByDateMessage (
+  val on: Boolean
+) : SettingChangeMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): SetGroupByDateMessage {
+      val on = pigeonVar_list[0] as Boolean
+      return SetGroupByDateMessage(on)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      on,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as SetGroupByDateMessage
+    return SettingsPigeonUtils.deepEquals(this.on, other.on)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SettingsPigeonUtils.deepHash(this.on)
+    return result
+  }
+  override fun toString(): String {
+    return "SetGroupByDateMessage(on=$on)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class SetTimelineColumnsMessage (
+  val columns: Long
+) : SettingChangeMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): SetTimelineColumnsMessage {
+      val columns = pigeonVar_list[0] as Long
+      return SetTimelineColumnsMessage(columns)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      columns,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as SetTimelineColumnsMessage
+    return SettingsPigeonUtils.deepEquals(this.columns, other.columns)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SettingsPigeonUtils.deepHash(this.columns)
+    return result
+  }
+  override fun toString(): String {
+    return "SetTimelineColumnsMessage(columns=$columns)"
+  }
+}
 private open class SettingsPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -637,6 +721,16 @@ private open class SettingsPigeonCodec : StandardMessageCodec() {
           SetOriginalCacheMessage.fromList(it)
         }
       }
+      140.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          SetGroupByDateMessage.fromList(it)
+        }
+      }
+      141.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          SetTimelineColumnsMessage.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -684,6 +778,14 @@ private open class SettingsPigeonCodec : StandardMessageCodec() {
       }
       is SetOriginalCacheMessage -> {
         stream.write(139)
+        writeValue(stream, value.toList())
+      }
+      is SetGroupByDateMessage -> {
+        stream.write(140)
+        writeValue(stream, value.toList())
+      }
+      is SetTimelineColumnsMessage -> {
+        stream.write(141)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)

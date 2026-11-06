@@ -2,16 +2,8 @@
 import '../../domain/models/activity.dart';
 import '../../ui/format.dart';
 
-/// Activity's wording.
+/// Activity's wording shared by several places, and text computed from values.
 abstract final class ActivityStrings {
-  static const title = 'Activity';
-  static const leftToDo = 'Left to do';
-  static const now = 'Now';
-  static const recently = 'Recently';
-  static const nothingLeft = 'Nothing left to do.';
-  static const pause = 'Pause';
-  static const resume = 'Resume';
-
   static String details(int n) => '${formatCount(n)} details to read';
   static String previews(int n) => '${formatCount(n)} previews to download';
   static String today(int used, int limit) => 'Downloaded today: ${formatBytes(used)} of ${formatBytes(limit)}';

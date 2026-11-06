@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'package:flutter/material.dart';
+
+import '../../../ui/palette.dart';
+import '../../../ui/tokens.dart';
+import '../../common_strings.dart';
+
+class ViewerNotice extends StatelessWidget {
+  const ViewerNotice(this.message, {super.key, this.retry, this.info});
+
+  final String message;
+  final VoidCallback? retry;
+  final VoidCallback? info;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final retry = this.retry;
+    final info = this.info;
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.all(Space.xl),
+        padding: const EdgeInsets.all(Space.l),
+        decoration: BoxDecoration(color: palette.scrim, borderRadius: BorderRadius.circular(Radii.s)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: palette.onMedia),
+            ),
+            if (retry != null || info != null) ...[
+              const SizedBox(height: Space.m),
+              Wrap(
+                spacing: Space.s,
+                children: [
+                  if (info != null) TextButton(onPressed: info, child: const Text('Info')),
+                  if (retry != null) FilledButton.tonal(onPressed: retry, child: const Text(CommonStrings.tryAgain)),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

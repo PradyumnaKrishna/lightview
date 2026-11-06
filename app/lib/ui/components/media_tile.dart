@@ -4,20 +4,19 @@ import 'package:flutter/material.dart';
 import '../palette.dart';
 import '../tokens.dart';
 
-/// One square tile in a grid: the [image] (or a placeholder until it exists), an optional
-/// corner [badge] (video, motion photo), and selection. While [selecting], every tile shows
-/// a tick; a [selected] tile draws inwards.
-///
 /// A grid holds thousands of these, so a tile that is not selecting is just its image and
-/// badge; padding, clipping and the tint exist only while selecting.
+/// badges; padding and clipping exist only while selecting.
 class MediaTile extends StatelessWidget {
   const MediaTile({
     super.key,
     required this.label,
     this.image,
+    this.waiting = false,
+    this.video = false,
+    this.duration,
     this.badge,
     this.favorite = false,
-    this.duration,
+    this.badges = true,
     this.selecting = false,
     this.selected = false,
     this.heroTag,
@@ -28,13 +27,17 @@ class MediaTile extends StatelessWidget {
   /// What a screen reader says, such as "Photo, 31 October 2026, 09:14".
   final String label;
   final ImageProvider? image;
-  final IconData? badge;
 
-  /// A small heart in the bottom corner, beside any [badge].
+  final bool waiting;
+
+  final bool video;
+  final String? duration;
+
+  final IconData? badge;
   final bool favorite;
 
-  /// A video's length, such as "0:42", shown with its badge.
-  final String? duration;
+  /// Off while the grid flings: tiles show just their images.
+  final bool badges;
   final bool selecting;
   final bool selected;
 
@@ -47,28 +50,46 @@ class MediaTile extends StatelessWidget {
     final palette = context.palette;
     final image = this.image;
     Widget picture = image == null
-        ? ColoredBox(color: palette.placeholder)
+        ? ColoredBox(
+            color: palette.placeholder,
+            child: waiting ? null : Icon(video ? Icons.movie_outlined : Icons.image_outlined, color: palette.muted),
+          )
         : Image(
             image: image,
             fit: BoxFit.cover,
             gaplessPlayback: true,
-            // Fades in once decoded, over the placeholder; at once when already cached.
+            // Decoded at about the tile's size, so mipmaps would cost the GPU for nothing.
+            filterQuality: FilterQuality.low,
             frameBuilder: (context, child, frame, synchronous) => synchronous
                 ? child
-                : AnimatedOpacity(
-                    opacity: frame == null ? 0 : 1,
-                    duration: Motion.fast,
-                    child: ColoredBox(color: palette.placeholder, child: child),
+                : ColoredBox(
+                    color: palette.placeholder,
+                    child: AnimatedOpacity(
+                      opacity: frame == null ? 0 : 1,
+                      duration: Motion.fast,
+                      curve: Curves.easeOut,
+                      child: child,
+                    ),
                   ),
           );
     if (heroTag case final tag?) picture = Hero(tag: tag, child: picture);
     if (selecting) {
+      // Captured before [picture] is reassigned: the builder runs later, during layout,
+      // and reading the variable then would nest the tile inside itself without end.
+      final content = picture;
       picture = ColoredBox(
-        color: selected ? palette.accent.withValues(alpha: 0.16) : Colors.transparent,
-        child: AnimatedPadding(
-          duration: Motion.fast,
-          padding: EdgeInsets.all(selected ? Space.m : 0),
-          child: ClipRRect(borderRadius: BorderRadius.circular(selected ? Radii.s : 0), child: picture),
+        color: selected ? palette.raised : Colors.transparent,
+        child: LayoutBuilder(
+          builder: (context, constraints) => AnimatedPadding(
+            duration: Motion.fast,
+            curve: Curves.easeOut,
+            padding: EdgeInsets.all(selected ? constraints.maxWidth * 0.08 : 0),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(selected ? 14 : 0),
+              clipBehavior: selected ? Clip.antiAlias : Clip.none,
+              child: content,
+            ),
+          ),
         ),
       );
     }
@@ -77,62 +98,79 @@ class MediaTile extends StatelessWidget {
       button: onTap != null,
       selected: selecting ? selected : null,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: onTap,
         onLongPress: onLongPress,
         child: Stack(
           fit: StackFit.expand,
           children: [
             picture,
-            if (badge != null || duration != null)
-              Positioned(
-                top: Space.xs,
-                right: Space.xs,
-                child: Row(
-                  spacing: Space.xs,
-                  children: [
-                    if (duration != null)
-                      Text(
-                        duration!,
-                        style: TextStyle(
-                          color: palette.onMedia,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          shadows: const [Shadow(blurRadius: 3)],
-                        ),
-                      ),
-                    if (badge != null)
-                      Icon(
-                        badge,
-                        size: IconSizes.small,
-                        color: palette.onMedia,
-                        shadows: const [Shadow(blurRadius: 3)],
-                      ),
-                  ],
+            if (badges) ...[
+              if (badge case final badge?)
+                Positioned(
+                  top: Space.xs,
+                  right: Space.xs,
+                  child: _Chip(icon: badge),
                 ),
-              ),
-            if (favorite)
-              Positioned(
-                bottom: Space.xs,
-                left: Space.xs,
-                child: Icon(
-                  Icons.favorite,
-                  size: IconSizes.small,
-                  color: palette.onMedia,
-                  shadows: const [Shadow(blurRadius: 3)],
+              if (video)
+                Positioned(
+                  bottom: Space.xs,
+                  right: Space.xs,
+                  child: duration == null ? const _Chip(icon: Icons.play_arrow_rounded) : _Chip(text: duration),
                 ),
-              ),
-            if (selecting)
-              Positioned(
-                top: Space.xs,
-                left: Space.xs,
-                child: Icon(
-                  selected ? Icons.check_circle : Icons.radio_button_unchecked,
-                  size: IconSizes.regular,
-                  color: selected ? palette.accent : palette.onMedia,
+              if (favorite)
+                Positioned(
+                  bottom: Space.xs,
+                  left: Space.xs,
+                  child: Icon(Icons.favorite, size: 16, color: palette.onMedia),
                 ),
-              ),
+            ],
+            if (selecting) Positioned(left: 6, top: 6, child: _Tick(selected: selected)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _Tick extends StatelessWidget {
+  const _Tick({required this.selected});
+
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: selected ? palette.accent : Colors.black12,
+        border: Border.all(color: selected ? palette.surface : palette.onMedia, width: 1.5),
+        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 3)],
+      ),
+      child: selected ? Icon(Icons.check_rounded, size: 15, color: palette.onAccent) : null,
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({this.icon, this.text});
+
+  final IconData? icon;
+  final String? text;
+
+  @override
+  Widget build(BuildContext context) {
+    final onMedia = context.palette.onMedia;
+    return DecoratedBox(
+      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(Space.xs)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: 1),
+        child: icon != null
+            ? Icon(icon, size: 14, color: onMedia)
+            : Text(text!, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: onMedia)),
       ),
     );
   }

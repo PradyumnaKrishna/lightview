@@ -8,9 +8,10 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-/// Long-press, then drag, over [child]: [onStart] at the press, [onMove] as the finger
-/// moves (and as the view auto-scrolls under it), [onEnd] when it lifts. Near the top or
-/// bottom edge the [controller]'s view scrolls by itself.
+/// One finger only: a second one makes it a pinch. Down before the press, it stops the
+/// press starting until every finger lifts; down after, [onCancel] undoes the drag. The
+/// press's timer runs from the first finger, so a pinch that spreads slowly would
+/// otherwise select the photo under it.
 class TimelineDragSelect extends StatefulWidget {
   const TimelineDragSelect({
     super.key,
@@ -19,6 +20,7 @@ class TimelineDragSelect extends StatefulWidget {
     required this.onStart,
     required this.onMove,
     required this.onEnd,
+    required this.onCancel,
     required this.child,
   });
 
@@ -31,6 +33,8 @@ class TimelineDragSelect extends StatefulWidget {
   final bool Function(Offset point) onStart;
   final void Function(Offset point) onMove;
   final VoidCallback onEnd;
+
+  final VoidCallback onCancel;
   final Widget child;
 
   static const double band = 96;
@@ -45,14 +49,30 @@ class _TimelineDragSelectState extends State<TimelineDragSelect> with SingleTick
   late final Ticker _ticker = createTicker((_) => _autoScroll());
   Offset? _point;
 
+  int _fingers = 0;
+  bool _pinch = false;
+
   @override
   void dispose() {
     _ticker.dispose();
     super.dispose();
   }
 
+  void _down(PointerDownEvent _) {
+    if (++_fingers < 2) return;
+    _pinch = true;
+    if (_point == null) return;
+    _point = null;
+    _ticker.stop();
+    widget.onCancel();
+  }
+
+  void _up(PointerEvent _) {
+    if (--_fingers == 0) _pinch = false;
+  }
+
   void _start(LongPressStartDetails details) {
-    if (!widget.onStart(details.localPosition)) return;
+    if (_pinch || !widget.onStart(details.localPosition)) return;
     _point = details.localPosition;
     if (!_ticker.isActive) _ticker.start();
   }
@@ -95,20 +115,25 @@ class _TimelineDragSelectState extends State<TimelineDragSelect> with SingleTick
   }
 
   @override
-  Widget build(BuildContext context) => RawGestureDetector(
-    gestures: {
-      _EagerLongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<_EagerLongPressGestureRecognizer>(
-        _EagerLongPressGestureRecognizer.new,
-        (recognizer) {
-          recognizer
-            ..onLongPressStart = _start
-            ..onLongPressMoveUpdate = _move
-            ..onLongPressUp = _end
-            ..onLongPressCancel = _end;
-        },
-      ),
-    },
-    child: widget.child,
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: _down,
+    onPointerUp: _up,
+    onPointerCancel: _up,
+    child: RawGestureDetector(
+      gestures: {
+        _EagerLongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<_EagerLongPressGestureRecognizer>(
+          _EagerLongPressGestureRecognizer.new,
+          (recognizer) {
+            recognizer
+              ..onLongPressStart = _start
+              ..onLongPressMoveUpdate = _move
+              ..onLongPressUp = _end
+              ..onLongPressCancel = _end;
+          },
+        ),
+      },
+      child: widget.child,
+    ),
   );
 }
 

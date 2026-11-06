@@ -74,7 +74,7 @@ class SyncPage extends ConsumerWidget {
                               showToast(context, CommonStrings.notNow, kind: ToastKind.error);
                             }
                           },
-                    child: Text(checking ? SettingsStrings.checking : SettingsStrings.checkNow),
+                    child: Text(checking ? 'Checking…' : 'Check now'),
                   ),
                   // What work is doing, file by file: spinning while it works.
                   TextButton.icon(
@@ -89,24 +89,24 @@ class SyncPage extends ConsumerWidget {
                   ),
                 ],
               ),
-              const GroupTitle(SettingsStrings.limits),
+              const GroupTitle('Limits'),
               ListRow(
                 icon: paused ? Icons.play_arrow : Icons.pause,
                 title: paused ? SettingsStrings.resume : SettingsStrings.pause,
-                subtitle: paused ? SettingsStrings.paused(s.pause) : SettingsStrings.pauseNote,
+                subtitle: paused ? SettingsStrings.paused(s.pause) : 'Opening a photo still downloads it.',
                 onTap: paused
                     ? () => settingsClient.updateSettings(const SetPause(Running()))
                     : () => _pause(context, ref),
               ),
               ListRow(
                 icon: Icons.download_outlined,
-                title: SettingsStrings.dailyLimit,
+                title: 'Daily download limit',
                 subtitle:
                     '${SettingsStrings.gb(s.dailyBudgetBytes)} · '
                     '${SettingsStrings.today(st.usedTodayBytes, s.dailyBudgetBytes)}',
                 onTap: () => _limit(context, ref, s.dailyBudgetBytes),
               ),
-              const GroupTitle(SettingsStrings.network),
+              const GroupTitle('Network'),
               RadioGroup<MobileData>(
                 groupValue: s.mobileData,
                 onChanged: (m) => settingsClient.updateSettings(SetMobileData(m!)),
@@ -137,9 +137,9 @@ class SyncPage extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           for (final (label, pause) in [
-            (SettingsStrings.pauseHour, PausedUntil(now.add(const Duration(hours: 1)))),
-            (SettingsStrings.pauseTomorrow, PausedUntil(DateTime(now.year, now.month, now.day + 1))),
-            (SettingsStrings.pauseResumed, const PausedIndefinitely()),
+            ('For 1 hour', PausedUntil(now.add(const Duration(hours: 1)))),
+            ('Until tomorrow', PausedUntil(DateTime(now.year, now.month, now.day + 1))),
+            ('Until I resume', const PausedIndefinitely()),
           ])
             ListRow(title: label, onTap: () => Navigator.pop(context, pause)),
         ],
@@ -160,12 +160,12 @@ class SyncPage extends ConsumerWidget {
           children: [
             for (final bytes in limits) RadioListTile(value: bytes, title: Text(SettingsStrings.gb(bytes))),
             ListRow(
-              title: SettingsStrings.custom,
+              title: 'Custom…',
               onTap: () async {
                 final gb = await askText(
                   context,
-                  title: SettingsStrings.customTitle,
-                  action: SettingsStrings.save,
+                  title: 'Daily limit in GB',
+                  action: 'Save',
                   initial: '${current ~/ AppSettings.gb}',
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],

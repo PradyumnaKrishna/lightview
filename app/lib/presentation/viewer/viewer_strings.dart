@@ -1,37 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import '../../domain/models/export.dart';
+import '../../domain/models/item_details.dart';
 import '../../domain/models/opened.dart';
+import '../../ui/format.dart';
 
-/// The viewer's wording.
+/// The viewer's wording shared by several places, and text computed from values.
 abstract final class ViewerStrings {
-  static const back = 'Back';
-  static const favorite = 'Favorite';
-  static const more = 'More';
-  static const repair = 'Repair…';
-  static const share = 'Share';
-  static const hide = 'Hide';
-  static const archive = 'Archive';
-  static const unhide = 'Unhide';
-  static const addToAlbum = 'Add to album';
-  static const save = 'Save';
   static const play = 'Play';
-  static const pause = 'Pause';
-  static const seek = 'Seek';
-  static const mute = 'Mute';
-  static const cantPlay = 'Can\'t play this video here';
-  static const unarchive = 'Unarchive';
-  static const hd = 'HD';
-  static const details = 'Details';
-  static const taken = 'Taken';
-  static const size = 'Size';
-  static const duration = 'Duration';
-  static const loading = 'Loading';
+  static const cantPlay = 'This video can\'t be played right now. Check the connection and try again.';
 
+  /// Why an item or its original isn't shown.
   static String notOpened(NotOpenedReason reason) => switch (reason) {
-    NotOpenedReason.waitingForWifi => 'Waiting for Wi-Fi to download',
-    NotOpenedReason.undecodable => 'This phone can\'t show this file',
-    NotOpenedReason.noAccess => 'Light View can\'t read Drive: sign in again in Settings',
-    NotOpenedReason.unavailable => 'Can\'t reach Drive',
-    NotOpenedReason.gone => 'No longer in Drive',
+    NotOpenedReason.waitingForWifi =>
+      'Mobile data is set to download nothing. Connect to Wi-Fi, or change it in Settings › Sync.',
+    NotOpenedReason.undecodable => 'This phone can\'t display this file.',
+    NotOpenedReason.noAccess => 'Light View can\'t read Drive. Sign in again in Settings.',
+    NotOpenedReason.unavailable => 'Can\'t reach Drive right now.',
+    NotOpenedReason.gone => 'This file is no longer in the library.',
+  };
+
+  /// The original pill while it downloads: "Original · 1.2 MB of 6.2 MB".
+  static String originalProgress(ReadProgress? progress) => switch (progress) {
+    null => 'Preparing original…',
+    (:final bytes, total: final total?) => 'Original · ${formatBytes(bytes)} of ${formatBytes(total)}',
+    (:final bytes, total: null) => 'Original · ${formatBytes(bytes)}',
   };
 
   /// "4000 × 3000".
@@ -42,4 +34,22 @@ abstract final class ViewerStrings {
 
   /// "09:14".
   static String time(DateTime at) => '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+
+  /// "UTC+05:30".
+  static String utcOffset(Duration offset) {
+    final minutes = offset.inMinutes.abs();
+    final sign = offset.isNegative ? '-' : '+';
+    return 'UTC$sign${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}';
+  }
+
+  /// "f/1.8 · 1/120 s · ISO 50 · 26 mm", from what is known; empty when nothing is.
+  static String exposure(ItemDetails d) => [
+    if (d.fNumber case final f?) 'f/${f.toStringAsFixed(1)}',
+    if (d.exposureTime case final t?) '$t s',
+    if (d.iso case final iso?) 'ISO $iso',
+    if (d.focalLength case final mm?) '${mm.toStringAsFixed(mm % 1 == 0 ? 0 : 1)} mm',
+  ].join(' · ');
+
+  /// "Panaji, Goa, India".
+  static String place(Place p) => [p.city, p.region, p.country].whereType<String>().join(', ');
 }

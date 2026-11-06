@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/album.dart';
+import '../../domain/models/export.dart';
 import '../../domain/models/mark.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/format.dart';
 import '../common_strings.dart';
 import '../library/albums_page.dart';
 import '../library/library_strings.dart';
@@ -18,12 +20,11 @@ Future<void> markWithUndo(BuildContext context, WidgetRef ref, Set<String> ids, 
   final choices = ref.read(choicesClientProvider);
   final (:changed, :notReady) = await choices.setMark(ids, mark, on: on);
   if (!context.mounted) return;
-  if (changed.isEmpty && notReady.isNotEmpty) {
-    return showToast(context, ChoiceStrings.notReady(notReady.length), kind: ToastKind.error);
-  }
+  if (notReady.length == ids.length) return showToast(context, ChoiceStrings.notReady(notReady.length));
   showToast(
     context,
     ChoiceStrings.marked(mark, on: on, count: ids.length - notReady.length, notReady: notReady.length),
+    kind: ToastKind.success,
     action: changed.isEmpty ? null : (CommonStrings.undo, () => choices.setMark(changed, mark, on: !on)),
   );
 }
@@ -66,20 +67,30 @@ Future<bool> addToAlbum(BuildContext context, WidgetRef ref, Set<String> ids) as
   final (:change, :notReady) = await choices.addToAlbum(album.id, ids);
   ref.invalidate(albumsProvider);
   if (!context.mounted) return true;
-  showToast(
-    context,
-    change == AlbumChange.done
-        ? ChoiceStrings.added(album.name, count: ids.length - notReady.length, notReady: notReady.length)
-        : LibraryStrings.albumNotChanged(change),
-    kind: change == AlbumChange.done ? ToastKind.info : ToastKind.error,
-  );
+  if (change != AlbumChange.done) {
+    showToast(context, LibraryStrings.albumNotChanged(change), kind: ToastKind.error);
+  } else if (notReady.length == ids.length) {
+    showToast(context, ChoiceStrings.notReady(notReady.length));
+  } else {
+    showToast(
+      context,
+      ChoiceStrings.added(album.name, count: ids.length - notReady.length, notReady: notReady.length),
+      kind: ToastKind.success,
+    );
+  }
   return true;
 }
 
-/// Asks whether to share the previews already on the phone (at once) or the originals
-/// (downloaded first), unless [originals] says, then opens the share sheet; says what
-/// couldn't go.
-Future<void> shareItems(BuildContext context, WidgetRef ref, Set<String> ids, {bool? originals}) async {
+/// The viewer gets no toast as originals start downloading: its pill ([showsProgress])
+/// already shows that download.
+Future<void> shareItems(
+  BuildContext context,
+  WidgetRef ref,
+  Set<String> ids, {
+  bool? originals,
+  int? originalBytes,
+  bool showsProgress = false,
+}) async {
   originals ??= await showSheet<bool>(
     context,
     builder: (context) => Column(
@@ -87,31 +98,79 @@ Future<void> shareItems(BuildContext context, WidgetRef ref, Set<String> ids, {b
       children: [
         ListRow(
           icon: Icons.image_outlined,
-          title: ChoiceStrings.sharePreview,
-          subtitle: ChoiceStrings.sharePreviewDetail,
+          title: ids.length == 1 ? 'Share preview' : 'Share previews',
+          subtitle: 'The copy on this phone, at once',
           onTap: () => Navigator.pop(context, false),
         ),
         ListRow(
           icon: Icons.cloud_download_outlined,
-          title: ChoiceStrings.shareOriginal,
-          subtitle: ChoiceStrings.shareOriginalDetail,
+          title: ids.length == 1 ? 'Share original' : 'Share originals',
+          subtitle: originalBytes == null
+              ? 'Full quality, downloaded first'
+              : 'Full quality, ${formatBytes(originalBytes)} downloaded first',
           onTap: () => Navigator.pop(context, true),
         ),
       ],
     ),
   );
   if (originals == null || !context.mounted) return;
-  final (:done, :notDone) = await ref.read(viewerClientProvider).share(ids, originals: originals);
-  if (notDone > 0 && context.mounted) {
-    showToast(context, ChoiceStrings.notShared(notDone, previews: !originals), kind: ToastKind.error);
+  final viewer = ref.read(viewerClientProvider);
+  final exporting = ref.read(exportingProvider.notifier);
+  final sharing = viewer.share(ids, originals: originals);
+  if (originals) {
+    // Stays while the originals download: the share sheet can take a while to come.
+    if (!showsProgress) showToast(context, ChoiceStrings.preparing(ids.length, save: false), until: sharing);
+    exporting.start(ids, Export.share);
   }
+  final ExportOutcome outcome;
+  try {
+    outcome = await sharing;
+  } finally {
+    if (originals) exporting.end(ids);
+  }
+  // Done shows as the share sheet; only what didn't go needs saying.
+  if (outcome.cancelled || outcome.notDone.isEmpty || !context.mounted) return;
+  showToast(context, ChoiceStrings.notShared(outcome), kind: outcome.done == 0 ? ToastKind.error : ToastKind.info);
 }
 
-/// Saves the originals to Downloads/Light View and says how many went.
-Future<void> saveItems(BuildContext context, WidgetRef ref, Set<String> ids) async {
-  final (:done, :notDone) = await ref.read(viewerClientProvider).save(ids);
+Future<void> saveItems(BuildContext context, WidgetRef ref, Set<String> ids, {bool showsProgress = false}) async {
+  final viewer = ref.read(viewerClientProvider);
+  final exporting = ref.read(exportingProvider.notifier);
+  final saving = viewer.save(ids);
+  if (!showsProgress) showToast(context, ChoiceStrings.preparing(ids.length, save: true), until: saving);
+  exporting.start(ids, Export.save);
+  final ExportOutcome outcome;
+  try {
+    outcome = await saving;
+  } finally {
+    exporting.end(ids);
+  }
   if (!context.mounted) return;
-  showToast(context, ChoiceStrings.saved(done, notDone), kind: done == 0 ? ToastKind.error : ToastKind.info);
+  showToast(
+    context,
+    ChoiceStrings.saved(outcome),
+    kind: switch (outcome) {
+      ExportOutcome(notDone: []) => ToastKind.success,
+      ExportOutcome(done: 0) => ToastKind.error,
+      _ => ToastKind.info,
+    },
+  );
+}
+
+enum Export { share, save }
+
+final exportingProvider = NotifierProvider<Exporting, Map<String, Export>>(Exporting.new);
+
+class Exporting extends Notifier<Map<String, Export>> {
+  @override
+  Map<String, Export> build() => const {};
+
+  void start(Set<String> ids, Export export) => state = {...state, for (final id in ids) id: export};
+
+  void end(Set<String> ids) => state = {
+    for (final MapEntry(:key, :value) in state.entries)
+      if (!ids.contains(key)) key: value,
+  };
 }
 
 Future<void> removeFromAlbum(BuildContext context, WidgetRef ref, String albumId, Set<String> ids) async {

@@ -17,13 +17,15 @@ enum NotOpenedReason { waitingForWifi, undecodable, noAccess, unavailable, gone 
 /// What opening an item gave.
 sealed class OpenedMessage {}
 
-/// A photo's preview file, at its displayed size.
+/// [originalBytes]: what viewing the original downloads (for a motion photo, only the still's).
 class OpenedPhotoMessage extends OpenedMessage {
-  OpenedPhotoMessage({required this.path, required this.width, required this.height});
+  OpenedPhotoMessage({required this.path, required this.width, required this.height, required this.originalBytes});
 
   String path;
   int width;
   int height;
+  String? motionUri;
+  int originalBytes;
 }
 
 /// [posterPath] once its frame is kept.
@@ -40,30 +42,115 @@ class NotOpenedMessage extends OpenedMessage {
   NotOpenedReason reason;
 }
 
-/// What saving or sharing did: [done] items, [notDone] that couldn't be read now (offline,
-/// waiting for Wi-Fi, gone, or, for previews, none kept yet).
-class CountMessage {
-  CountMessage({required this.done, required this.notDone});
+enum NotExportedMessage {
+  hidden,
+  gone,
+  waitingForWifi,
+  noPreview,
+  offline,
+  signedOut,
+  noPermission,
+  noSpace,
+  unreadable,
+  unknown,
+}
+
+/// What saving or sharing did: [done] items, and why each other one wasn't. A share
+/// [cancelled] by the user opened no sheet.
+class ExportMessage {
+  ExportMessage({required this.done, required this.notDone, required this.cancelled});
+
   int done;
-  int notDone;
+  List<NotExportedMessage> notDone;
+  bool cancelled;
+}
+
+/// A download the user is waiting for: [bytes] read so far of [total], when known.
+class ProgressMessage {
+  ProgressMessage({required this.bytes});
+
+  int bytes;
+  int? total;
+}
+
+/// [takenAt] is wall-clock time as epoch millis of its UTC fields; [width] and [height] as shown,
+/// [rotated] when the orientation swapped them.
+class ItemDetailsMessage {
+  ItemDetailsMessage({
+    required this.name,
+    required this.folderPath,
+    required this.sizeBytes,
+    required this.isVideo,
+    required this.takenAt,
+    required this.dateFromFile,
+    required this.rotated,
+    required this.isMotionPhoto,
+    required this.isLivePhoto,
+    required this.isFavorite,
+    required this.isArchived,
+    required this.isHidden,
+  });
+
+  String name;
+  String folderPath;
+  int sizeBytes;
+  String? mimeType;
+  bool isVideo;
+  int takenAt;
+  int? utcOffsetMinutes;
+  bool dateFromFile;
+  int? width;
+  int? height;
+  bool rotated;
+  int? durationMs;
+  String? camera;
+  String? lens;
+  double? fNumber;
+  String? exposureTime;
+  int? iso;
+  double? focalLength;
+  String? city;
+  String? region;
+  String? country;
+  double? latitude;
+  double? longitude;
+  String? description;
+  int? rating;
+  bool isMotionPhoto;
+  bool isLivePhoto;
+  String? burstId;
+  String? unreadableReason;
+  bool isFavorite;
+  bool isArchived;
+  bool isHidden;
 }
 
 @HostApi()
 abstract class ViewerApi {
-  /// The photo's original at screen size (HD), downloading it as the user's read.
+  /// Counts as the user's read.
   @async
   OpenedMessage viewOriginal(String itemId);
 
   /// Saves the originals to Downloads/Light View, as the user's reads.
   @async
-  CountMessage save(List<String> itemIds);
+  ExportMessage save(List<String> itemIds);
 
   /// Opens the share sheet with the items' previews already on the phone, or with
-  /// [originals] their originals, downloaded first.
+  /// [originals] their originals, downloaded first; [cancelShare] stops that download.
   @async
-  CountMessage share(List<String> itemIds, bool originals);
+  ExportMessage share(List<String> itemIds, bool originals);
+
+  /// Stops the share under way, if any: its download ends and no sheet opens.
+  void cancelShare();
 
   /// Opens [itemId]: downloads its preview when none is kept, as the user's read.
   @async
   OpenedMessage open(String itemId);
+
+  /// What is known about [itemId], from the phone alone; null when it is gone.
+  @async
+  ItemDetailsMessage? details(String itemId);
+
+  /// The download under way for [itemId] (its preview, original or share), or null.
+  ProgressMessage? progress(String itemId);
 }

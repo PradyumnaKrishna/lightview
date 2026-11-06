@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import '../../domain/models/export.dart';
+import '../../domain/models/item_details.dart';
 import '../../domain/models/opened.dart';
 import 'clients.dart';
 import 'pigeon/viewer.g.dart' as pigeon;
@@ -14,26 +16,85 @@ class PigeonViewer implements ViewerClient {
   Future<Opened> viewOriginal(String itemId) async => _opened(await _viewer.viewOriginal(itemId));
 
   @override
-  Future<({int done, int notDone})> save(Set<String> ids) async {
-    final m = await _viewer.save(ids.toList());
-    return (done: m.done, notDone: m.notDone);
-  }
+  Future<ExportOutcome> save(Set<String> ids) async => _export(await _viewer.save(ids.toList()));
 
   @override
-  Future<({int done, int notDone})> share(Set<String> ids, {required bool originals}) async {
-    final m = await _viewer.share(ids.toList(), originals);
-    return (done: m.done, notDone: m.notDone);
-  }
+  Future<ExportOutcome> share(Set<String> ids, {required bool originals}) async =>
+      _export(await _viewer.share(ids.toList(), originals));
+
+  @override
+  Future<void> cancelShare() => _viewer.cancelShare();
 
   @override
   Future<Opened> open(String itemId) async => _opened(await _viewer.open(itemId));
 
+  @override
+  Future<ItemDetails?> details(String itemId) async {
+    final m = await _viewer.details(itemId);
+    if (m == null) return null;
+    return ItemDetails(
+      name: m.name,
+      folderPath: m.folderPath,
+      sizeBytes: m.sizeBytes,
+      mimeType: m.mimeType,
+      isVideo: m.isVideo,
+      takenAt: DateTime.fromMillisecondsSinceEpoch(m.takenAt, isUtc: true),
+      utcOffset: m.utcOffsetMinutes == null ? null : Duration(minutes: m.utcOffsetMinutes!),
+      dateFromFile: m.dateFromFile,
+      width: m.width,
+      height: m.height,
+      rotated: m.rotated,
+      duration: m.durationMs == null ? null : Duration(milliseconds: m.durationMs!),
+      camera: m.camera,
+      lens: m.lens,
+      fNumber: m.fNumber,
+      exposureTime: m.exposureTime,
+      iso: m.iso,
+      focalLength: m.focalLength,
+      place: m.city == null ? null : (city: m.city!, region: m.region, country: m.country),
+      latitude: m.latitude,
+      longitude: m.longitude,
+      description: m.description,
+      rating: m.rating,
+      isMotionPhoto: m.isMotionPhoto,
+      isLivePhoto: m.isLivePhoto,
+      burstId: m.burstId,
+      unreadableReason: m.unreadableReason,
+      isFavorite: m.isFavorite,
+      isArchived: m.isArchived,
+      isHidden: m.isHidden,
+    );
+  }
+
+  @override
+  Future<ReadProgress?> progress(String itemId) async {
+    final m = await _viewer.progress(itemId);
+    return m == null ? null : (bytes: m.bytes, total: m.total);
+  }
+
+  static ExportOutcome _export(pigeon.ExportMessage m) => ExportOutcome(
+    done: m.done,
+    cancelled: m.cancelled,
+    notDone: [
+      for (final reason in m.notDone)
+        switch (reason) {
+          pigeon.NotExportedMessage.hidden => NotExported.hidden,
+          pigeon.NotExportedMessage.gone => NotExported.gone,
+          pigeon.NotExportedMessage.waitingForWifi => NotExported.waitingForWifi,
+          pigeon.NotExportedMessage.noPreview => NotExported.noPreview,
+          pigeon.NotExportedMessage.offline => NotExported.offline,
+          pigeon.NotExportedMessage.signedOut => NotExported.signedOut,
+          pigeon.NotExportedMessage.noPermission => NotExported.noPermission,
+          pigeon.NotExportedMessage.noSpace => NotExported.noSpace,
+          pigeon.NotExportedMessage.unreadable => NotExported.unreadable,
+          pigeon.NotExportedMessage.unknown => NotExported.unknown,
+        },
+    ],
+  );
+
   static Opened _opened(pigeon.OpenedMessage m) => switch (m) {
-    pigeon.OpenedPhotoMessage(:final path, :final width, :final height) => OpenedPhoto(
-      path: path,
-      width: width,
-      height: height,
-    ),
+    pigeon.OpenedPhotoMessage(:final path, :final width, :final height, :final motionUri, :final originalBytes) =>
+      OpenedPhoto(path: path, width: width, height: height, motionUri: motionUri, originalBytes: originalBytes),
     pigeon.OpenedVideoMessage(:final uri, :final posterPath) => OpenedVideo(uri: uri, posterPath: posterPath),
     pigeon.NotOpenedMessage(:final reason) => NotOpened(switch (reason) {
       pigeon.NotOpenedReason.waitingForWifi => NotOpenedReason.waitingForWifi,

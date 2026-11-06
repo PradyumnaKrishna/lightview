@@ -28,6 +28,7 @@ class SettingsMessage {
     required this.pause,
     required this.workInForeground,
     required this.originalCacheBytes,
+    required this.groupByDate,
   });
 
   int dailyBudgetBytes;
@@ -40,6 +41,12 @@ class SettingsMessage {
   int? pausedUntil;
   bool workInForeground;
   int originalCacheBytes;
+
+  /// The timeline groups under day and month headings.
+  bool groupByDate;
+
+  /// Null for the default at the screen's width.
+  int? timelineColumns;
 }
 
 /// One setting changed, with its new value.
@@ -80,6 +87,16 @@ class SetWorkInForegroundMessage extends SettingChangeMessage {
 class SetOriginalCacheMessage extends SettingChangeMessage {
   SetOriginalCacheMessage({required this.bytes});
   int bytes;
+}
+
+class SetGroupByDateMessage extends SettingChangeMessage {
+  SetGroupByDateMessage({required this.on});
+  bool on;
+}
+
+class SetTimelineColumnsMessage extends SettingChangeMessage {
+  SetTimelineColumnsMessage({required this.columns});
+  int columns;
 }
 
 @HostApi()

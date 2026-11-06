@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.IOException
 import java.time.Duration
 
 /**
@@ -141,8 +142,7 @@ class OwnerReads internal constructor(
             ) {
                 return@withContext OriginalResult.WaitingForWifi
             }
-            val stillBytes = content.motion_video_length?.let { content.size - it }
-            when (val view = originals.view(originalFile(content), stillBytes)) {
+            when (val view = originals.view(originalFile(content))) {
                 is ViewResult.Ready -> OriginalResult.Ready(view.file.path, view.size.first, view.size.second)
                 is ViewResult.Unavailable -> OriginalResult.Unavailable(view.error)
                 is ViewResult.Undecodable -> OriginalResult.Undecodable(view.reason)
@@ -150,98 +150,96 @@ class OwnerReads internal constructor(
         }
 
     /** Saves the whole original of [assetId] to the phone's `Downloads/Light View`; a user read. */
-    suspend fun saveOriginal(assetId: String): SaveResult = ownerRead { saveOriginalNow(assetId) }
+    suspend fun saveOriginal(assetId: String): ItemExport = ownerRead { saveOriginalNow(assetId) }
 
-    private suspend fun saveOriginalNow(assetId: String): SaveResult =
+    private suspend fun saveOriginalNow(assetId: String): ItemExport =
         withContext(Dispatchers.IO) {
-            if (assetId in hiddenAmong(listOf(assetId))) return@withContext SaveResult.Failed(HIDDEN)
             val content =
-                database.previewQueries.contentOf(assetId).executeAsOneOrNull()
-                    ?: return@withContext SaveResult.Failed("This file is no longer in the library")
-            if (noMobileData()) {
-                return@withContext SaveResult.Failed("Mobile data is set to download nothing; connect to Wi-Fi")
-            }
+                when (val found = exportable(listOf(assetId)).single()) {
+                    is Exportable.Found -> found.content
+                    is Exportable.Refused -> return@withContext found.why
+                }
+            if (noMobileData()) return@withContext ItemExport.WaitingForWifi
             val name = content.name
             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
             originals.save(originalFile(content), name, mime)
         }
 
-    /**
-     * The kept master of each photo in [assetIds], in order: its file's path, or null
-     * for a photo with no master on the phone yet, a video, or an item gone from the
-     * library. Reads nothing from the source, so sharing previews never downloads.
-     */
-    suspend fun keptPreviews(assetIds: List<String>): List<String?> =
+    // Reads nothing from the source, so sharing previews never downloads.
+    suspend fun sharePreviews(assetIds: List<String>): List<ItemExport> =
         withContext(Dispatchers.IO) {
-            val hidden = hiddenAmong(assetIds)
-            assetIds.map { id ->
-                if (id in hidden) return@map null
-                database.previewQueries
-                    .contentOf(id)
-                    .executeAsOneOrNull()
-                    ?.takeIf { MediaKind.fromDb(it.kind) == MediaKind.Image }
-                    ?.let { files.master(it.content_key) }
-                    ?.takeIf { it.isFile }
-                    ?.path
+            val share = originals.startShare()
+            exportable(assetIds).map { found ->
+                val content =
+                    when (found) {
+                        is Exportable.Found -> found.content
+                        is Exportable.Refused -> return@map found.why
+                    }
+                val preview =
+                    files
+                        .master(content.content_key)
+                        .takeIf { MediaKind.fromDb(content.kind) == MediaKind.Image && it.isFile }
+                        ?: return@map ItemExport.NoPreview
+                try {
+                    ItemExport.Done(
+                        share.copy(preview, "${content.name.substringBeforeLast('.')}.${preview.extension}").path,
+                    )
+                } catch (e: IOException) {
+                    ItemExport.Failed(e.ownerCause())
+                }
             }
         }
-
-    /**
-     * The kept previews of [assetIds], copied into a share folder of their own under each
-     * file's name (`IMG_1.webp`), in order; null for an item with none kept yet, a video, a
-     * hidden item, or one gone. Reads nothing from the source.
-     */
-    suspend fun sharePreviews(assetIds: List<String>): List<String?> {
-        val kept = keptPreviews(assetIds)
-        return withContext(Dispatchers.IO) {
-            val folder = originals.shareFolder()
-            assetIds.zip(kept).map { (id, path) ->
-                val preview = path?.let(::File) ?: return@map null
-                val name =
-                    database.previewQueries
-                        .contentOf(id)
-                        .executeAsOneOrNull()
-                        ?.name
-                        ?.substringBeforeLast('.') ?: id
-                preview.copyTo(File(folder, "$name.${preview.extension}"), overwrite = true).path
-            }
-        }
-    }
 
     /**
      * The whole originals of [assetIds] as files under their own names, for the share
-     * sheet; user reads, one result per item in order ([SaveResult.Saved] holds the
-     * file's path).
+     * sheet; user reads, one result per item in order. Cancelling stops the download
+     * under way.
      */
-    suspend fun shareOriginals(assetIds: List<String>): List<SaveResult> =
+    suspend fun shareOriginals(assetIds: List<String>): List<ItemExport> =
         ownerRead {
             withContext(Dispatchers.IO) {
-                if (noMobileData()) {
-                    return@withContext assetIds.map {
-                        SaveResult.Failed("Mobile data is set to download nothing; connect to Wi-Fi")
+                if (noMobileData()) return@withContext assetIds.map { ItemExport.WaitingForWifi }
+                val items = exportable(assetIds)
+                val found =
+                    items.filterIsInstance<Exportable.Found>().map {
+                        originalFile(
+                            it.content,
+                        ) to it.content.name
                     }
-                }
-                val hidden = hiddenAmong(assetIds)
-                val contents =
-                    assetIds.map { id ->
-                        database.previewQueries
-                            .contentOf(id)
-                            .executeAsOneOrNull()
-                            ?.takeUnless { id in hidden }
-                    }
-                val found = contents.filterNotNull().map { originalFile(it) to it.name }
                 val shared = originals.share(found).iterator()
-                contents.map {
-                    if (it ==
-                        null
-                    ) {
-                        SaveResult.Failed("This file is no longer in the library")
-                    } else {
-                        shared.next()
+                items.map {
+                    when (it) {
+                        is Exportable.Found -> shared.next()
+                        is Exportable.Refused -> it.why
                     }
                 }
             }
         }
+
+    private sealed interface Exportable {
+        class Found(val content: Asset_content) : Exportable
+
+        class Refused(val why: ItemExport) : Exportable
+    }
+
+    private fun exportable(assetIds: List<String>): List<Exportable> {
+        val hidden = hiddenAmong(assetIds)
+        return assetIds.map { id ->
+            when {
+                id in hidden -> {
+                    Exportable.Refused(ItemExport.Hidden)
+                }
+
+                else -> {
+                    database.previewQueries
+                        .contentOf(id)
+                        .executeAsOneOrNull()
+                        ?.let { Exportable.Found(it) }
+                        ?: Exportable.Refused(ItemExport.Gone)
+                }
+            }
+        }
+    }
 
     /** The user's hidden items among [assetIds]: never shared or saved (features 4.8). Call on IO. */
     private fun hiddenAmong(assetIds: List<String>): Set<String> =
@@ -262,6 +260,7 @@ class OwnerReads internal constructor(
             contentKey = content.content_key,
             locator = content.locator,
             source = source(content.source_id),
+            stillBytes = content.motion_video_length?.let { content.size - it },
         )
 
     /** Mobile data is set to download nothing, and the phone is on it. */
@@ -272,8 +271,6 @@ class OwnerReads internal constructor(
 
         /** Stays well under SQLite's bound-parameter limit. */
         const val CHUNK = 500
-
-        const val HIDDEN = "Hidden items are never saved or shared"
     }
 }
 

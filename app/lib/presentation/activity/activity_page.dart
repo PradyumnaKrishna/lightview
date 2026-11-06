@@ -27,7 +27,7 @@ class ActivityPage extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final activity = ref.watch(activityProvider).value;
     return PageScaffold(
-      title: ActivityStrings.title,
+      title: 'Activity',
       body: AsyncBody(
         values: [status, settings],
         errorTitle: CommonStrings.loadFailed,
@@ -78,7 +78,7 @@ class _Body extends ConsumerWidget {
                         onPressed: () => ref
                             .read(settingsClientProvider)
                             .updateSettings(SetPause(paused ? const Running() : const PausedIndefinitely())),
-                        child: Text(paused ? ActivityStrings.resume : ActivityStrings.pause),
+                        child: Text(paused ? 'Resume' : 'Pause'),
                       ),
                   ],
                 ),
@@ -89,14 +89,14 @@ class _Body extends ConsumerWidget {
             ),
           ),
         ),
-        const SectionHeader(ActivityStrings.leftToDo),
+        const SectionHeader('Left to do'),
         if (left.isEmpty)
-          ListRow(title: ActivityStrings.nothingLeft, subtitle: SettingsStrings.nextCheck(status.nextCheck))
+          ListRow(title: 'Nothing left to do.', subtitle: SettingsStrings.nextCheck(status.nextCheck))
         else
           for (final line in left) ListRow(title: line),
-        if (now.isNotEmpty) ...[const SectionHeader(ActivityStrings.now), for (final w in now) _Working(work: w)],
+        if (now.isNotEmpty) ...[const SectionHeader('Now'), for (final w in now) _Working(work: w)],
         if (recent.isNotEmpty) ...[
-          const SectionHeader(ActivityStrings.recently),
+          const SectionHeader('Recently'),
           for (final d in recent)
             ListRow(
               icon: d.result == WorkResult.done ? Icons.check : Icons.close,

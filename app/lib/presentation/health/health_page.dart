@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -36,18 +35,7 @@ class HealthPage extends ConsumerWidget {
     }
 
     return PageScaffold(
-      title: HealthStrings.title,
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.copy_all_outlined),
-          tooltip: HealthStrings.report,
-          // Copied until sharing comes with the engine's share call.
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: await healthClient.healthReport()));
-            if (context.mounted) showToast(context, HealthStrings.copied);
-          },
-        ),
-      ],
+      title: 'Library health',
       body: AsyncBody(
         values: [health],
         errorTitle: CommonStrings.loadFailed,
@@ -72,7 +60,7 @@ class HealthPage extends ConsumerWidget {
                     ),
                     Expanded(
                       child: Text(
-                        needsYou ? HealthStrings.needCount(needsOwner) : HealthStrings.healthy,
+                        needsYou ? HealthStrings.needCount(needsOwner) : 'Your library is healthy',
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                     ),
@@ -80,7 +68,7 @@ class HealthPage extends ConsumerWidget {
                 ),
               ),
               if (needsYou) ...[
-                const SectionHeader(HealthStrings.needsYou),
+                const SectionHeader('Needs you'),
                 for (final c in failing)
                   ListRow(
                     icon: Icons.warning_amber,
@@ -103,13 +91,13 @@ class HealthPage extends ConsumerWidget {
                   ListRow(
                     icon: Icons.search_off,
                     title: HealthStrings.sweep(s.name, s.missing),
-                    subtitle: HealthStrings.sweepDetail,
+                    subtitle: 'Hide them? They come back if they turn up again.',
                     trailing: TextButton(
                       onPressed: () => _choose(context, HealthStrings.sweep(s.name, s.missing), {
-                        HealthStrings.hide: () => act(sources.resolveHeldSweep(s.folderId, hide: true)),
-                        HealthStrings.keep: () => act(sources.resolveHeldSweep(s.folderId, hide: false)),
+                        'Hide': () => act(sources.resolveHeldSweep(s.folderId, hide: true)),
+                        'Keep': () => act(sources.resolveHeldSweep(s.folderId, hide: false)),
                       }),
-                      child: const Text(HealthStrings.review),
+                      child: const Text('Review'),
                     ),
                   ),
                 for (final u in report.unlisted)
@@ -124,7 +112,7 @@ class HealthPage extends ConsumerWidget {
                   ),
               ],
               if (groups.isNotEmpty) ...[
-                const SectionHeader(HealthStrings.files),
+                const SectionHeader('Files'),
                 for (final e in groups)
                   ListRow(
                     icon: _icon(e.key),

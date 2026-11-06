@@ -5,19 +5,31 @@ import android.content.Context
 import android.content.Intent
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import `in`.onpy.lightview.engine.android.ItemExport
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.OpenResult
 import `in`.onpy.lightview.engine.android.OriginalResult
-import `in`.onpy.lightview.engine.android.SaveResult
+import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.host.viewer.CountMessage
+import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.host.viewer.ExportMessage
+import `in`.onpy.lightview.host.viewer.ItemDetailsMessage
+import `in`.onpy.lightview.host.viewer.NotExportedMessage
 import `in`.onpy.lightview.host.viewer.NotOpenedMessage
 import `in`.onpy.lightview.host.viewer.NotOpenedReason
 import `in`.onpy.lightview.host.viewer.OpenedMessage
 import `in`.onpy.lightview.host.viewer.OpenedPhotoMessage
 import `in`.onpy.lightview.host.viewer.OpenedVideoMessage
+import `in`.onpy.lightview.host.viewer.ProgressMessage
 import `in`.onpy.lightview.host.viewer.ViewerApi
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import java.io.File
+import java.time.ZoneOffset
 
 /**
  * The viewer over contract v2: opening items, their originals, saving and sharing, all
@@ -33,24 +45,46 @@ internal class ViewerHost(
     private val context: Context,
     private val show: (Intent) -> Boolean,
 ) : ViewerApi {
+    /** Shares run here, apart from the Pigeon call awaiting them, so they can be cancelled alone. */
+    private val exports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override suspend fun open(itemId: String): OpenedMessage =
         when (val opened = engine().reads.open(itemId)) {
-            is OpenResult.Photo -> OpenedPhotoMessage(opened.masterPath, opened.width.toLong(), opened.height.toLong())
-            is OpenResult.Video -> OpenedVideoMessage(opened.uri, opened.posterPath)
-            OpenResult.WaitingForWifi -> NotOpenedMessage(NotOpenedReason.WAITING_FOR_WIFI)
-            is OpenResult.Undecodable -> NotOpenedMessage(NotOpenedReason.UNDECODABLE)
-            is OpenResult.Unavailable -> NotOpenedMessage(opened.error.toReason())
-            OpenResult.Gone -> NotOpenedMessage(NotOpenedReason.GONE)
+            is OpenResult.Photo -> {
+                OpenedPhotoMessage(
+                    path = opened.masterPath,
+                    width = opened.width.toLong(),
+                    height = opened.height.toLong(),
+                    motionUri = opened.motionClipUri,
+                    originalBytes = opened.originalBytes,
+                )
+            }
+
+            is OpenResult.Video -> {
+                OpenedVideoMessage(opened.uri, opened.posterPath)
+            }
+
+            OpenResult.WaitingForWifi -> {
+                NotOpenedMessage(NotOpenedReason.WAITING_FOR_WIFI)
+            }
+
+            is OpenResult.Undecodable -> {
+                NotOpenedMessage(NotOpenedReason.UNDECODABLE)
+            }
+
+            is OpenResult.Unavailable -> {
+                NotOpenedMessage(opened.error.toReason())
+            }
+
+            OpenResult.Gone -> {
+                NotOpenedMessage(NotOpenedReason.GONE)
+            }
         }
 
     override suspend fun viewOriginal(itemId: String): OpenedMessage =
         when (val original = engine().reads.viewOriginal(itemId)) {
             is OriginalResult.Ready -> {
-                OpenedPhotoMessage(
-                    original.path,
-                    original.width.toLong(),
-                    original.height.toLong(),
-                )
+                OpenedPhotoMessage(original.path, original.width.toLong(), original.height.toLong(), originalBytes = 0)
             }
 
             OriginalResult.WaitingForWifi -> {
@@ -70,21 +104,126 @@ internal class ViewerHost(
             }
         }
 
-    override suspend fun save(itemIds: List<String>): CountMessage {
-        val saved = itemIds.count { engine().reads.saveOriginal(it) is SaveResult.Saved }
-        return CountMessage(saved.toLong(), (itemIds.size - saved).toLong())
+    override suspend fun save(itemIds: List<String>): ExportMessage =
+        itemIds.map { engine().reads.saveOriginal(it) }.toMessage(cancelled = false)
+
+    /** The share under way: [cancelShare] cancels it, and the caller's sheet then never opens. */
+    @Volatile private var sharing: Deferred<List<ItemExport>>? = null
+
+    override suspend fun share(itemIds: List<String>, originals: Boolean): ExportMessage {
+        sharing?.cancel()
+        val work =
+            exports.async {
+                if (originals) engine().reads.shareOriginals(itemIds) else engine().reads.sharePreviews(itemIds)
+            }
+        sharing = work
+        val results =
+            try {
+                work.await()
+            } catch (_: CancellationException) {
+                // Only the share was cancelled, not this call: say so instead of failing.
+                return ExportMessage(done = 0, notDone = emptyList(), cancelled = true)
+            } finally {
+                if (sharing === work) sharing = null
+            }
+        val files = results.mapNotNull { (it as? ItemExport.Done)?.path?.let(::File) }
+        if (files.isNotEmpty()) show(shareIntent(files))
+        return results.toMessage(cancelled = false)
     }
 
-    override suspend fun share(itemIds: List<String>, originals: Boolean): CountMessage {
-        val files =
-            if (originals) {
-                engine().reads.shareOriginals(itemIds).mapNotNull { (it as? SaveResult.Saved)?.where?.let(::File) }
-            } else {
-                engine().reads.sharePreviews(itemIds).mapNotNull { it?.let(::File) }
-            }
-        if (files.isNotEmpty()) show(shareIntent(files))
-        return CountMessage(files.size.toLong(), (itemIds.size - files.size).toLong())
+    override fun cancelShare() {
+        sharing?.cancel()
     }
+
+    override suspend fun details(itemId: String): ItemDetailsMessage? =
+        engine().library.details(itemId)?.let { d ->
+            ItemDetailsMessage(
+                name = d.item.name,
+                folderPath = d.folderPath,
+                sizeBytes = d.sizeBytes,
+                mimeType = d.mimeType,
+                isVideo = d.item.isVideo,
+                takenAt =
+                    d.item.localDateTime
+                        .toInstant(ZoneOffset.UTC)
+                        .toEpochMilli(),
+                utcOffsetMinutes = d.utcOffsetMinutes,
+                dateFromFile = d.dateFromFile,
+                width = d.item.shownWidth,
+                height = d.item.shownHeight,
+                rotated = d.item.turned,
+                durationMs = d.item.durationMs,
+                camera = d.camera,
+                lens = d.lens,
+                fNumber = d.fNumber,
+                exposureTime = d.exposureTime,
+                iso = d.iso,
+                focalLength = d.focalLength,
+                city = d.city,
+                region = d.region,
+                country = d.country,
+                latitude = d.latitude,
+                longitude = d.longitude,
+                description = d.description,
+                rating = d.rating,
+                isMotionPhoto = d.item.isMotionPhoto,
+                isLivePhoto = d.item.isLivePhoto,
+                burstId = d.burstId,
+                unreadableReason = d.unreadableReason,
+                isFavorite = d.item.isFavorite,
+                isArchived = d.isArchived,
+                isHidden = d.isHidden,
+            )
+        }
+
+    override fun progress(itemId: String): ProgressMessage? =
+        engine()
+            .activity
+            .snapshot()
+            .inFlight
+            .firstOrNull { it.assetId == itemId && it.stage == Activity.Stage.Opening }
+            ?.let { ProgressMessage(bytes = it.bytesRead, total = it.totalBytes) }
+
+    private fun List<ItemExport>.toMessage(cancelled: Boolean) =
+        ExportMessage(
+            done = count { it is ItemExport.Done }.toLong(),
+            notDone = mapNotNull { it.notExported() },
+            cancelled = cancelled,
+        )
+
+    private fun ItemExport.notExported(): NotExportedMessage? =
+        when (this) {
+            is ItemExport.Done -> {
+                null
+            }
+
+            ItemExport.Hidden -> {
+                NotExportedMessage.HIDDEN
+            }
+
+            ItemExport.Gone -> {
+                NotExportedMessage.GONE
+            }
+
+            ItemExport.WaitingForWifi -> {
+                NotExportedMessage.WAITING_FOR_WIFI
+            }
+
+            ItemExport.NoPreview -> {
+                NotExportedMessage.NO_PREVIEW
+            }
+
+            is ItemExport.Failed -> {
+                when (cause) {
+                    Cause.Offline -> NotExportedMessage.OFFLINE
+                    Cause.SignedOut -> NotExportedMessage.SIGNED_OUT
+                    Cause.NoPermission -> NotExportedMessage.NO_PERMISSION
+                    Cause.NoSpace -> NotExportedMessage.NO_SPACE
+                    Cause.Unreadable -> NotExportedMessage.UNREADABLE
+                    Cause.Unknown -> NotExportedMessage.UNKNOWN
+                }
+            }
+        }
 
     private fun shareIntent(files: List<File>): Intent {
         val uris = files.map { FileProvider.getUriForFile(context, "${context.packageName}.files", it) }

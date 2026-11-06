@@ -35,14 +35,14 @@ class ChecksPage extends ConsumerWidget {
                   _ => Icons.warning_amber,
                 },
                 title: HealthStrings.check(c),
-                subtitle: c.ignored ? HealthStrings.ignored : (c.detail ?? HealthStrings.severity(c.severity)),
+                subtitle: c.ignored ? 'Ignored' : (c.detail ?? HealthStrings.severity(c.severity)),
                 trailing: c.ignored
                     ? TextButton(
                         onPressed: () async {
                           await healthClient.ignoreCheck(c.kind, ignored: false);
                           container.invalidate(healthProvider);
                         },
-                        child: const Text(HealthStrings.alertAgain),
+                        child: const Text('Alert again'),
                       )
                     : null,
               ),

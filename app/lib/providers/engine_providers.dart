@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/library_index.dart';
 import '../domain/models/album.dart';
+import '../domain/models/export.dart';
 import '../domain/models/folder_entry.dart';
 import '../domain/models/health.dart';
+import '../domain/models/item_details.dart';
 import '../domain/models/library_day.dart';
 import '../domain/models/library_status.dart';
 import '../domain/models/media_item.dart';
@@ -100,6 +102,35 @@ final originalProvider = FutureProvider.autoDispose.family<Opened, String>(
 final openedProvider = FutureProvider.autoDispose.family<Opened, String>(
   (ref, id) => ref.watch(viewerClientProvider).open(id),
 );
+
+/// What is known about an item, from the phone alone: the viewer's details, title and marks.
+final itemDetailsProvider = FutureProvider.autoDispose.family<ItemDetails?, String>(
+  (ref, id) => ref.watch(viewerClientProvider).details(id),
+);
+
+/// The download under way for an item (its preview, original or share), asked three
+/// times a second while watched; null when nothing downloads.
+/// Says only what changed, so a quiet poll rebuilds nothing.
+final readProgressProvider = StreamProvider.autoDispose.family<ReadProgress?, String>((ref, id) {
+  final viewer = ref.watch(viewerClientProvider);
+  final progress = StreamController<ReadProgress?>();
+  var told = false;
+  ReadProgress? last;
+  Future<void> ask() async {
+    final now = await viewer.progress(id);
+    if (progress.isClosed || (told && now == last)) return;
+    (told, last) = (true, now);
+    progress.add(now);
+  }
+
+  unawaited(ask());
+  final timer = Timer.periodic(const Duration(milliseconds: 300), (_) => ask());
+  ref.onDispose(() {
+    timer.cancel();
+    unawaited(progress.close());
+  });
+  return progress.stream;
+});
 
 /// Albums, most recently changed first.
 final albumsProvider = FutureProvider.autoDispose<List<AlbumSummary>>(

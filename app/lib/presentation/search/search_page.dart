@@ -59,7 +59,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           controller: _words,
           autofocus: true,
           textInputAction: TextInputAction.search,
-          decoration: const InputDecoration(hintText: SearchStrings.hint, border: InputBorder.none),
+          decoration: const InputDecoration(hintText: 'Places, cameras, albums, file names', border: InputBorder.none),
           onSubmitted: (_) => _set(_current),
         ),
         actions: [
@@ -67,7 +67,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             listenable: _words,
             builder: (context, _) => _words.text.isEmpty
                 ? const SizedBox.shrink()
-                : IconButton(icon: const Icon(Icons.close), tooltip: SearchStrings.clearWords, onPressed: _clearWords),
+                : IconButton(icon: const Icon(Icons.close), tooltip: 'Clear', onPressed: _clearWords),
           ),
         ],
         bottom: PreferredSize(
@@ -80,7 +80,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               children: [
                 FilterPill(
                   icon: Icons.place_outlined,
-                  label: current.place ?? SearchStrings.place,
+                  label: current.place ?? 'Place',
                   selected: current.place != null,
                   onSelected: (_) async {
                     final place = await pickFacet(context, facets: placesProvider, current: current.place);
@@ -90,7 +90,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 ),
                 FilterPill(
                   icon: Icons.photo_camera_outlined,
-                  label: current.camera ?? SearchStrings.camera,
+                  label: current.camera ?? 'Camera',
                   selected: current.camera != null,
                   onSelected: (_) async {
                     final camera = await pickFacet(context, facets: camerasProvider, current: current.camera);
@@ -129,20 +129,16 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           ? ListView(
               children: [
                 ListRow(
-                  title: SearchStrings.recent,
+                  title: 'Recently taken',
                   icon: Icons.schedule,
                   onTap: () => setState(() => _query = const SearchQuery()),
                 ),
                 ListRow(
-                  title: SearchStrings.videos,
+                  title: 'Videos',
                   icon: Icons.videocam_outlined,
                   onTap: () => _set(const SearchQuery(types: {SearchType.videos})),
                 ),
-                ListRow(
-                  title: SearchStrings.favorites,
-                  icon: Icons.favorite_border,
-                  onTap: () => context.push(Routes.favorites),
-                ),
+                ListRow(title: 'Favorites', icon: Icons.favorite_border, onTap: () => context.push(Routes.favorites)),
               ],
             )
           : _Results(scope: searchScope(query)),
@@ -179,8 +175,8 @@ class _Results extends ConsumerWidget {
             // A new search starts at its top, at the default size.
             key: ValueKey(scope),
             scope: scope,
-            emptyTitle: SearchStrings.nothing,
-            emptyMessage: SearchStrings.nothingMessage,
+            emptyTitle: 'Nothing matches',
+            emptyMessage: 'Words match file names, folders, cameras, places and album names.',
           ),
         ),
       ],

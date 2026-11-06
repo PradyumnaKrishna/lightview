@@ -40,7 +40,7 @@ class ProblemGroupPage extends ConsumerWidget {
       if (context.mounted) {
         outcome is Failed
             ? showToast(context, CommonStrings.notNow, kind: ToastKind.error)
-            : showToast(context, HealthStrings.retrying);
+            : showToast(context, 'Trying again');
       }
     }
 
@@ -54,8 +54,8 @@ class ProblemGroupPage extends ConsumerWidget {
     return PageScaffold(
       title: HealthStrings.group(group),
       actions: [
-        if (!ignoredGroup) TextButton(onPressed: retry, child: const Text(HealthStrings.retryAll)),
-        TextButton(onPressed: ignore, child: Text(ignoredGroup ? HealthStrings.stopIgnoring : HealthStrings.ignoreAll)),
+        if (!ignoredGroup) TextButton(onPressed: retry, child: const Text('Retry all')),
+        TextButton(onPressed: ignore, child: Text(ignoredGroup ? HealthStrings.stopIgnoring : 'Ignore all')),
       ],
       body: AsyncBody(
         values: [files],
@@ -104,7 +104,7 @@ class ProblemGroupPage extends ConsumerWidget {
           Text(f.detail ?? HealthStrings.cause(f.cause)),
           Text(HealthStrings.tries(f), style: Theme.of(sheet).textTheme.bodySmall),
           ExpansionTile(
-            title: const Text(HealthStrings.technical),
+            title: const Text('Technical details'),
             tilePadding: EdgeInsets.zero,
             children: [SelectableText(f.technical)],
           ),
@@ -116,7 +116,7 @@ class ProblemGroupPage extends ConsumerWidget {
                   Navigator.pop(sheet);
                   context.push(Routes.viewerOf(f.id, -1, timelineScope));
                 },
-                child: const Text(HealthStrings.open),
+                child: const Text('Open'),
               ),
               if (!ignoredGroup)
                 FilledButton(

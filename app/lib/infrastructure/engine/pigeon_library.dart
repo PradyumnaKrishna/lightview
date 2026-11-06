@@ -67,6 +67,9 @@ class PigeonLibrary implements LibraryClient {
         height: m.height,
         duration: m.durationMs == null ? null : Duration(milliseconds: m.durationMs!),
         isFavorite: m.isFavorite,
+        isMotionPhoto: m.isMotionPhoto,
+        isLivePhoto: m.isLivePhoto,
+        isMarkable: m.markable,
         thumbnailPath: m.thumbnailPath,
       ),
   ];

@@ -57,7 +57,7 @@ void main() {
   testWidgets('removing a folder asks first, then takes it off the phone', (tester) async {
     await start(tester, FakeEngine(itemCount: 2000));
     await tap(tester, find.bySemanticsLabel('Library'));
-    await tap(tester, find.text('Cloud folders'));
+    await tap(tester, find.text('Cloud'));
     await tap(tester, find.byTooltip('Remove folder'));
     expect(await engine.libraryFolders(), isNotEmpty, reason: 'nothing changes before the user agrees');
 

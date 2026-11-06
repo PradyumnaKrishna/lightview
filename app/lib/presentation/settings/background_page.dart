@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -13,7 +12,6 @@ import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/status_header.dart';
-import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../common_strings.dart';
@@ -27,23 +25,11 @@ class BackgroundPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final device = ref.read(deviceClientProvider);
     final settingsClient = ref.read(settingsClientProvider);
     final settings = ref.watch(settingsProvider);
     final runs = ref.watch(runsProvider);
     return PageScaffold(
       title: SettingsStrings.background,
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.copy_all_outlined),
-          tooltip: SettingsStrings.shareDiagnostics,
-          // Copied until sharing comes with the engine's share call.
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: await device.diagnostics()));
-            if (context.mounted) showToast(context, SettingsStrings.copied);
-          },
-        ),
-      ],
       body: AsyncBody(
         values: [settings, runs],
         errorTitle: CommonStrings.loadFailed,
@@ -61,29 +47,29 @@ class BackgroundPage extends ConsumerWidget {
                 title: SettingsStrings.backgroundState(latest),
                 lines: [SettingsStrings.latestRun(latest)],
               ),
-              const GroupTitle(SettingsStrings.withAppClosed),
+              const GroupTitle('With the app closed'),
               SwitchListTile(
                 value: s.previewsWhileChargingOnly,
                 onChanged: (on) => settingsClient.updateSettings(SetPreviewsWhileChargingOnly(on)),
-                title: const Text(SettingsStrings.chargingOnly),
-                subtitle: const Text(SettingsStrings.chargingOnlyDetail),
+                title: const Text('Download previews only while charging'),
+                subtitle: const Text('A full battery on its charger counts.'),
               ),
               SwitchListTile(
                 value: s.workInForeground,
                 onChanged: (on) => settingsClient.updateSettings(SetWorkInForeground(on)),
-                title: const Text(SettingsStrings.keepWorking),
-                subtitle: const Text(SettingsStrings.keepWorkingDetail),
+                title: const Text('Keep working with the app closed'),
+                subtitle: const Text('Shows a notification while it works.'),
               ),
               const Divider(height: Space.xxl),
               ListRow(
                 title: SettingsStrings.activity,
-                subtitle: SettingsStrings.activityDetail,
+                subtitle: 'What is being listed, read and downloaded now',
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push(Routes.activity),
               ),
               ListRow(
-                title: SettingsStrings.checks,
-                subtitle: SettingsStrings.checksDetail,
+                title: 'Checks',
+                subtitle: 'What may hold background work back',
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push(Routes.healthChecks),
               ),
@@ -114,7 +100,7 @@ class _RunsPage extends StatelessWidget {
       title: SettingsStrings.recentRuns,
       body: ListView(
         children: [
-          if (runs.isEmpty) const ListRow(title: SettingsStrings.noRuns),
+          if (runs.isEmpty) const ListRow(title: 'None yet'),
           for (final r in runs)
             ListRow(
               icon: switch (r.outcome) {

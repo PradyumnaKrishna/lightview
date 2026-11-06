@@ -32,11 +32,11 @@ class CloudFoldersPage extends ConsumerWidget {
     final account = ref.watch(accountProvider);
     final crypt = ref.watch(cryptRemoteProvider).value;
     return PageScaffold(
-      title: FoldersStrings.title,
+      title: 'Cloud',
       actions: [
         IconButton(
           icon: const Icon(Icons.sync),
-          tooltip: FoldersStrings.indexNow,
+          tooltip: 'Index now',
           onPressed: () async {
             if (await sources.checkNow() is Failed && context.mounted) {
               showToast(context, CommonStrings.notNow, kind: ToastKind.error);
@@ -56,11 +56,15 @@ class CloudFoldersPage extends ConsumerWidget {
             for (final f in folders.requireValue)
               _FolderCard(
                 folder: f,
+                onOpen: () => context.push(Routes.folder('${f.id}:')),
+                onReconnect: () => context.push(Routes.reconnectFolder(f.id, f.name)),
                 onRemove: () async {
                   final sure = await confirm(
                     context,
-                    title: FoldersStrings.removeTitle,
-                    message: FoldersStrings.removeMessage,
+                    title: 'Remove this folder?',
+                    message:
+                        'Its photos leave this phone\'s library. Nothing in your Drive changes. '
+                        'Favorites and albums come back if you add it again.',
                     action: FoldersStrings.remove,
                   );
                   if (!sure) return;
@@ -85,8 +89,8 @@ class CloudFoldersPage extends ConsumerWidget {
                   onPressed: () async {
                     final sure = await confirm(
                       context,
-                      title: FoldersStrings.signOutTitle,
-                      message: FoldersStrings.signOutMessage,
+                      title: 'Sign out of Drive?',
+                      message: 'Your library stays on this phone. New photos and originals wait until you sign in.',
                       action: FoldersStrings.signOut,
                     );
                     if (!sure) return;
@@ -99,8 +103,8 @@ class CloudFoldersPage extends ConsumerWidget {
             },
             ListRow(
               icon: Icons.key_outlined,
-              title: FoldersStrings.cryptConfig,
-              subtitle: crypt ?? FoldersStrings.none,
+              title: 'Encryption keys',
+              subtitle: crypt ?? 'None',
               trailing: TextButton(
                 onPressed: () async {
                   final result = await sources.importCrypt();
@@ -109,7 +113,7 @@ class CloudFoldersPage extends ConsumerWidget {
                     showToast(context, reason, kind: ToastKind.error);
                   }
                 },
-                child: Text(crypt == null ? FoldersStrings.importConfig : FoldersStrings.update),
+                child: Text(crypt == null ? FoldersStrings.importConfig : 'Update'),
               ),
             ),
           ],
@@ -123,9 +127,15 @@ class CloudFoldersPage extends ConsumerWidget {
 /// way to remove it, and how its last listing went on a line of its own, its icon
 /// coloured by how it went.
 class _FolderCard extends StatelessWidget {
-  const _FolderCard({required this.folder, required this.onRemove});
+  const _FolderCard({required this.folder, required this.onOpen, required this.onReconnect, required this.onRemove});
 
   final LibraryFolder folder;
+
+  /// Opens the folder's photos, by their folders in Drive.
+  final VoidCallback onOpen;
+
+  /// Picks the folder's new place in Drive, keeping its photos.
+  final VoidCallback onReconnect;
   final VoidCallback onRemove;
 
   @override
@@ -145,16 +155,19 @@ class _FolderCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ListTile(
+            onTap: onOpen,
             leading: Icon(
               folder.encryption == Encryption.crypt ? Icons.folder_special : Icons.folder,
               color: palette.accent,
             ),
             title: Text(folder.name),
             subtitle: Text(FoldersStrings.counts(folder), style: TextStyle(color: palette.muted)),
-            trailing: IconButton(
-              tooltip: FoldersStrings.removeFolder,
-              icon: const Icon(Icons.delete_outline),
-              onPressed: onRemove,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(tooltip: FoldersStrings.reconnect, icon: const Icon(Icons.link), onPressed: onReconnect),
+                IconButton(tooltip: 'Remove folder', icon: const Icon(Icons.delete_outline), onPressed: onRemove),
+              ],
             ),
           ),
           Padding(

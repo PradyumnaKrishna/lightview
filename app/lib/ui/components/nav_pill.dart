@@ -6,8 +6,6 @@ import '../tokens.dart';
 
 typedef NavDestination = ({IconData icon, String label});
 
-/// The floating navigation pill, after Google Photos: one icon per destination, with the
-/// selected one labelled and tinted.
 class NavPill extends StatelessWidget {
   const NavPill({super.key, required this.destinations, required this.selected, required this.onSelected});
 
@@ -47,38 +45,37 @@ class _Item extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
-    final color = selected ? palette.accent : palette.muted;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final color = selected ? colors.onSecondaryContainer : colors.onSurfaceVariant;
     return Semantics(
       selected: selected,
       button: true,
       label: destination.label,
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const StadiumBorder(),
-        child: AnimatedContainer(
-          duration: Motion.normal,
-          constraints: const BoxConstraints(minHeight: minTouchTarget),
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: Space.l),
-          decoration: ShapeDecoration(
-            shape: const StadiumBorder(),
-            color: selected ? palette.accent.withValues(alpha: 0.14) : Colors.transparent,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(destination.icon, color: color),
-              if (selected) ...[
-                const SizedBox(width: Space.s),
-                ExcludeSemantics(
-                  child: Text(
-                    destination.label,
-                    style: TextStyle(color: color, fontWeight: FontWeight.w600),
-                  ),
+      child: Material(
+        color: selected ? colors.secondaryContainer : Colors.transparent,
+        shape: const StadiumBorder(),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const StadiumBorder(),
+          child: AnimatedSize(
+            duration: Motion.normal,
+            curve: Curves.easeOut,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: minTouchTarget),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.l),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (selected) ...[Icon(destination.icon, size: 22, color: color), const SizedBox(width: Space.s)],
+                    ExcludeSemantics(
+                      child: Text(destination.label, style: theme.textTheme.titleSmall?.copyWith(color: color)),
+                    ),
+                  ],
                 ),
-              ],
-            ],
+              ),
+            ),
           ),
         ),
       ),
