@@ -52,6 +52,18 @@ SELECT id, kind, size, modified_at FROM source_object WHERE source_id = ? AND fi
 unseenInScan:
 SELECT id, kind, size, modified_at, revision FROM source_object WHERE source_id = ? AND last_seen_scan < ?;
 
+-- Two candidates mean it's ambiguous.
+relocationCandidates:
+SELECT id FROM source_object
+WHERE source_id = :sourceId AND kind = :kind AND size = :size AND modified_at = :modifiedAt AND last_seen_scan < :scan
+LIMIT 2;
+
+-- The file at its new place: same object, so its asset, choices and processing stay.
+relocate:
+UPDATE source_object SET locator = :locator, remote_id = :remoteId, name = :name, parent_path = :parentPath,
+    last_seen_scan = :scan, missing_since = NULL
+WHERE id = :id;
+
 setRevision:
 UPDATE source_object SET revision = ? WHERE id = ?;
 

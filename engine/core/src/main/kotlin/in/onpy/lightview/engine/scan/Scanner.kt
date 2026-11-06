@@ -205,12 +205,25 @@ class Scanner(
         recorded: MutableSet<String>,
     ) {
         val tally = Tally()
+        val relocating =
+            db.librarySourceQueries
+                .byId(sourceId)
+                .executeAsOneOrNull()
+                ?.relocating == 1L
         db.transaction {
             for (entry in listing.files) {
                 val kind = MediaKind.fromName(entry.name)
                 when {
-                    kind == null -> tally.ignored++
-                    recorded.add(entry.locator) -> record(sourceId, runId, entry, kind, known[entry.locator], tally)
+                    kind == null -> {
+                        tally.ignored++
+                    }
+
+                    recorded.add(entry.locator) -> {
+                        val existing = known[entry.locator]
+                        if (existing != null || !relocating || !relocate(sourceId, runId, entry, kind, tally)) {
+                            record(sourceId, runId, entry, kind, existing, tally)
+                        }
+                    }
                 }
             }
             listing.dirs.forEach { db.walkQueries.addDir(runId, it.id, it.path) }
@@ -262,7 +275,10 @@ class Scanner(
         }
 
         // Committed before probing, so probes ask only about files no move explains.
-        db.transaction { db.scanRunQueries.addMoved(relinkMoves(sourceId, runId), runId) }
+        db.transaction {
+            db.scanRunQueries.addMoved(relinkMoves(sourceId, runId), runId)
+            db.librarySourceQueries.relocated(sourceId)
+        }
         val candidates = db.sourceObjectQueries.sweepCandidates(sourceId, runId).executeAsList()
         val held = sweepGuard.holds(candidates.size, db.sourceObjectQueries.presentCount(sourceId).executeAsOne())
         // A held sweep is not probed: hundreds of probes would only precede the user's
@@ -355,6 +371,25 @@ class Scanner(
             cause = run.cause?.let(SourceError::valueOf),
             error = run.error,
         )
+    }
+
+    /**
+     * In a reconnected folder, makes [entry] the old file it stands for, when exactly one
+     * unseen file has its kind, size and modified time: the object moves to its new
+     * locator, so its asset, choices and processing (keyed by size and time) stay, and
+     * nothing is read again. False when none or several match: then it is a new file.
+     */
+    private fun relocate(sourceId: Long, runId: Long, entry: SourceEntry, kind: MediaKind, tally: Tally): Boolean {
+        val modifiedAt = entry.modifiedAt.toEpochMilli()
+        val candidates =
+            db.sourceObjectQueries
+                .relocationCandidates(sourceId, kind.dbValue, entry.size, modifiedAt, runId)
+                .executeAsList()
+        val old = candidates.singleOrNull() ?: return false
+        db.sourceObjectQueries.relocate(entry.locator, entry.remoteId, entry.name, entry.parentPath, runId, old)
+        tally.seen++
+        tally.moved++
+        return true
     }
 
     private fun record(

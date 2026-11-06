@@ -1,0 +1,4 @@
+-- A library folder reconnected to its new place (Cloud folders › Reconnect): until its
+-- next complete walk, each file listed there takes over the old file of the same kind,
+-- size and modified time, so its photo, choices and processing carry over (no downloads).
+ALTER TABLE library_source ADD COLUMN relocating INTEGER NOT NULL DEFAULT 0;

@@ -393,6 +393,10 @@ class LightViewEngine internal constructor(
         withContext(Dispatchers.IO) { folders.addDrive(folderId, name, encryption) }
             .also { if (it is AddFolderResult.Added) runIndexJob(TransferJobs.Kind.Index, fresh = true) }
 
+    suspend fun reconnectFolder(sourceId: Long, folderId: String, encryption: Encryption): AddFolderResult =
+        withContext(Dispatchers.IO) { folders.reconnect(sourceId, folderId, encryption) }
+            .also { if (it is AddFolderResult.Added) runIndexJob(TransferJobs.Kind.Index, fresh = true) }
+
     internal suspend fun addFolder(kind: String, root: String, name: String): AddFolderResult =
         withContext(Dispatchers.IO) { folders.add(kind, root, name) }
             .also { if (it is AddFolderResult.Added) runIndexJob(TransferJobs.Kind.Index, fresh = true) }

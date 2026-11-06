@@ -41,6 +41,26 @@ class ScannerTest {
         }
 
     @Test
+    fun `a reconnected folder keeps its photos, each file listed at the new place taking over the old one`() =
+        runTest {
+            source.put("Photos/2024/a.jpg", size = 1_000)
+            source.put("Photos/2024/b.jpg", size = 2_000)
+            scan()
+            val before = catalog.assetAt("Photos/2024/a.jpg")!!.id
+
+            val moved =
+                FakeMediaSource().apply {
+                    put("Library/a.jpg", size = 1_000)
+                    put("Library/b.jpg", size = 2_000)
+                }
+            catalog.db.librarySourceQueries.reconnect("drive", "new-root", catalog.sourceId)
+            scanner.scan(catalog.sourceId, moved)
+
+            assertEquals(before, catalog.assetAt("Library/a.jpg")?.id)
+            assertEquals(2, catalog.visibleAssets())
+        }
+
+    @Test
     fun `catalogs media files and ignores everything else`() =
         runTest {
             source.put("2024/a.jpg")

@@ -123,6 +123,46 @@ class Folders internal constructor(
         return add(kind, folderId, name)
     }
 
+    /**
+     * Points library folder [sourceId] at Drive folder [folderId], read as [encryption]
+     * says: for a folder whose place changed, or one restored from LumaVault (RSAF or the
+     * rclone bridge). Its photos stay: the next walk matches each file listed there to the
+     * old one of the same kind, size and modified time, keeping its choices and processing.
+     * Refused like [addDrive] when the new place can't be read or overlaps another folder.
+     */
+    fun reconnect(sourceId: Long, folderId: String, encryption: Encryption): AddFolderResult {
+        val kind = if (encryption == Encryption.RcloneCrypt) KIND_CRYPT else KIND_DRIVE
+        sourceAt(kind, folderId).check()?.let { return AddFolderResult.FolderUnreadable(it) }
+        val others =
+            database.librarySourceQueries
+                .all()
+                .executeAsList()
+                .filter { it.id != sourceId }
+        others.firstOrNull { it.kind == kind && it.root == folderId }?.let {
+            return AddFolderResult.AlreadyAdded(
+                it.id,
+            )
+        }
+        val drives = others.filter { it.kind in DRIVE_KINDS }
+        when (val nesting = Nesting.of(folderId, drives.map { it.root }) { DriveSource(it, tokens, driveApi) }) {
+            is Nesting.Inside -> return AddFolderResult.Overlaps(
+                drives.first { it.root == nesting.root }.id,
+                inside = true,
+            )
+
+            is Nesting.Holds -> return AddFolderResult.Overlaps(
+                drives.first { it.root == nesting.root }.id,
+                inside = false,
+            )
+
+            is Nesting.Unknown -> return AddFolderResult.FolderUnreadable(nesting.error)
+
+            Nesting.Apart -> Unit
+        }
+        database.librarySourceQueries.reconnect(kind, folderId, sourceId)
+        return AddFolderResult.Added(sourceId)
+    }
+
     /** Adds a folder of [kind] at [root]; tests add their own kinds this way. */
     internal fun add(kind: String, root: String, name: String): AddFolderResult =
         database.transactionWithResult {
