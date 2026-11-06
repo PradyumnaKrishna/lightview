@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Immich v3.3.5 (8303cb1), AGPL-3.0:
-// mobile/lib/presentation/widgets/timeline/timeline_pinch_zoom.dart. Changed: the column
-// count follows the scale from the gesture's start, within a range the caller gives, and
-// the caller learns the focal point, so it can keep the item under the fingers in place.
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 

@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Immich v3.3.5 (8303cb1), AGPL-3.0: mobile/lib/presentation/widgets/timeline/
-// segment.model.dart and fixed/segment.model.dart, fixed/segment_builder.dart. Changed:
-// segments come from day counts with this app's grouping rules, lookups are binary
-// searches, and items load in calendar-month chunks.
 import 'dart:math';
 
 import '../../domain/library_index.dart';

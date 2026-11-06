@@ -9,10 +9,6 @@ import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import 'settings_strings.dart';
 
-/// Settings › About, as gallery and messenger apps open theirs: the app's mark, name,
-/// version and what it is for, centred; then the promise about the user's photos,
-/// who made it and its licence, the work it builds on, and the open-source licences
-/// page (GeoNames and the ported Immich code are registered there in main).
 class AboutPage extends ConsumerWidget {
   const AboutPage({super.key});
 
@@ -45,7 +41,7 @@ class AboutPage extends ConsumerWidget {
           // Its row kept while the version loads, so nothing below jumps.
           ListRow(icon: Icons.info_outline, title: 'Version', subtitle: version ?? ' '),
           const ListRow(icon: Icons.person_outline, title: 'Developed by', subtitle: 'Pradyumna Krishna'),
-          // Opens the licences of what Light View builds on: GeoNames and Immich ask to be credited.
+          // Opens the licences of what Light View builds on: GeoNames asks to be credited.
           ListRow(
             icon: Icons.gavel_outlined,
             title: 'Licence',

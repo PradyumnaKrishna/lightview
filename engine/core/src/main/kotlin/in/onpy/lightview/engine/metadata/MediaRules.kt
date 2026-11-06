@@ -41,9 +41,8 @@ data class MediaMetadata(
 )
 
 /**
- * Immich's metadata rules (server `metadata.service.ts`, v3.3.5), ported to work on
- * typed [MediaTags] instead of ExifTool output. Pure decisions with no parsing:
- * the same tags, kind, file time and zone always give the same result.
+ * Gives the same dates, sizes and places as Immich's server `metadata.service.ts` (v3.3.5).
+ * Bump [RULES_VERSION] after any change to the output; catalogs re-derive from kept dumps.
  *
  * Offsets are decided in exiftool-vendored's order, which Immich uses: the date's own or an EXIF
  * offset tag; the zone at the GPS position (right on that date, daylight saving included); the

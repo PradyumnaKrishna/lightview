@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Immich v3.3.5 (8303cb1), AGPL-3.0:
-// mobile/lib/presentation/widgets/timeline/scrubber.widget.dart. Changed: dragging is
-// continuous, never snapped to months; one date pill at the top centre names the day;
-// a haptic tick marks each new month; and rows wait while the thumb moves, so only where
-// it stops loads ([TimelineScrubbing]).
 import 'dart:async';
 
 import 'package:flutter/material.dart';

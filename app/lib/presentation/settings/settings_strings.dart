@@ -130,12 +130,5 @@ abstract final class SettingsStrings {
   // About
   static const licence = 'GNU GPL v3.0 or later';
 
-  /// The work Light View builds on, with what it gives and its licence.
-  static const credits = [
-    ('Immich', 'Metadata rules, the timeline and viewer designs (AGPL 3.0)'),
-    ('rclone', 'Reading the encrypted cloud library (MIT)'),
-    ('GeoNames', 'Place names, from geonames.org (CC BY 4.0)'),
-    ('Flutter', 'The app\'s interface (BSD)'),
-  ];
   static String version(String v) => 'Version $v';
 }

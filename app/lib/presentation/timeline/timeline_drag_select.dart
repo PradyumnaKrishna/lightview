@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Immich v3.3.5 (8303cb1), AGPL-3.0:
-// mobile/lib/presentation/widgets/timeline/timeline_drag_region.dart. Changed: it reports
-// points, which the timeline's layout turns into items (no hit-test proxies), and it
-// auto-scrolls every frame at a speed that grows with the finger's depth into the edge
-// band, as the spec asks, instead of on a 50 ms timer.
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';

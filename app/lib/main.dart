@@ -20,16 +20,10 @@ void main() {
   PaintingBinding.instance.imageCache
     ..maximumSizeBytes = 256 << 20
     ..maximumSize = 3000;
-  // Credited in Settings › About › Licence (the licences page): GeoNames requires attribution,
-  // and ported Immich code keeps its notice.
+  // Credited in Settings › About › Licence (the licences page): GeoNames requires attribution.
   LicenseRegistry.addLicense(
     () => Stream.fromIterable(const [
       LicenseEntryWithLineBreaks(['GeoNames'], 'Place names from GeoNames (geonames.org), CC BY 4.0.'),
-      LicenseEntryWithLineBreaks(
-        ['Immich'],
-        'Parts of the timeline, viewer and search are adapted from Immich (github.com/immich-app/immich), '
-        'Copyright Immich contributors, GNU AGPL 3.0.',
-      ),
     ]),
   );
   // The real engine, or with --dart-define=ENGINE=fake the generated library.
