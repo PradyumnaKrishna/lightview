@@ -255,7 +255,6 @@ class MetadataProcessor(
                 catalog.assetMetadataQueries.upsertMetadata(
                     Asset_metadata(
                         asset_id = r.item.id,
-                        date_time_original = m.dateTimeOriginal.toEpochMilli(),
                         utc_offset_minutes = m.utcOffsetMinutes?.toLong(),
                         date_source = m.dateSource,
                         width = m.width?.toLong(),

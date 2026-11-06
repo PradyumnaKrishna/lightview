@@ -2,7 +2,6 @@
 -- only by metadata processing, never holds user data.
 CREATE TABLE asset_metadata (
     asset_id TEXT NOT NULL PRIMARY KEY REFERENCES asset(id) ON DELETE CASCADE,
-    date_time_original INTEGER NOT NULL,   -- capture instant, epoch millis
     utc_offset_minutes INTEGER,
     date_source TEXT NOT NULL,             -- rule that produced the date
     width INTEGER,

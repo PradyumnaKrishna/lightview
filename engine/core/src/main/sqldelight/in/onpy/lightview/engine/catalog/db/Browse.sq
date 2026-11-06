@@ -34,7 +34,7 @@ WHERE so.missing_since IS NULL
   ));
 
 CREATE VIEW browse_item AS
-SELECT t.*, ac.content_key, p.thumb_tier, p.thumb_version, p.thumbhash
+SELECT t.*, ac.content_key, p.thumb_tier, p.thumb_version
 FROM timeline_asset t
 JOIN asset_content ac ON ac.asset_id = t.id
 LEFT JOIN preview_state p ON p.content_key = ac.content_key;

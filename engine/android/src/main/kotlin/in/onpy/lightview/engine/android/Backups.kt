@@ -15,7 +15,7 @@ import `in`.onpy.lightview.engine.backup.FullBackup
 import `in`.onpy.lightview.engine.backup.RestoreStaging
 import `in`.onpy.lightview.engine.backup.forgetDeviceState
 import `in`.onpy.lightview.engine.backup.forgetMasterFiles
-import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.catalog.CatalogSchema
 import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.io.LocalFiles
@@ -277,7 +277,7 @@ class Backups internal constructor(
      * rows are not left in free pages of the file.
      */
     private fun forgetDeviceStateIn(catalog: File) {
-        val driver = AndroidSqliteDriver(CatalogDatabase.Schema, context, catalog.path)
+        val driver = AndroidSqliteDriver(CatalogSchema, context, catalog.path)
         try {
             forgetDeviceState(openCatalog(driver))
             driver.execute(null, "VACUUM", 0)
@@ -297,7 +297,7 @@ class Backups internal constructor(
         fun restoreStaging(context: Context, files: LocalFiles) =
             RestoreStaging(files) { catalog, kept, keepMasters ->
                 // Opening migrates a backup made by an older version first.
-                val catalogDriver = AndroidSqliteDriver(CatalogDatabase.Schema, context, catalog.path)
+                val catalogDriver = AndroidSqliteDriver(CatalogSchema, context, catalog.path)
                 val keptDriver = AndroidSqliteDriver(KeptDatabase.Schema, context, kept.path)
                 try {
                     val catalogDb = openCatalog(catalogDriver)
@@ -351,7 +351,11 @@ enum class FolderMatch {
 
     Different,
 
-    /** The backup doesn't name its folders (older backups). */
+    /**
+     * The backup doesn't name its folders (older backups).
+     *
+     * Deprecated: only backups made before folders were named.
+     */
     Unknown,
 }
 

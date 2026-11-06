@@ -12,7 +12,8 @@ import java.util.Base64
 /**
  * The user's backup key, kept under the Keystore once the passphrase is
  * set, and the opening of files it encrypted: full backups and choices exports alike.
- * Files without the envelope (older ones) are read as they are.
+ * Files without the envelope (plain ones, by the user's choice, and older ones)
+ * are read as they are.
  */
 internal class BackupKeys(private val store: SecretStore) {
     /** A new passphrase to show the user once, in groups of five digits. */

@@ -20,9 +20,6 @@ CREATE TABLE preview_state (
     content_key TEXT NOT NULL PRIMARY KEY,
     thumb_version INTEGER,
     thumb_tier TEXT,
-    thumb_width INTEGER,
-    thumb_height INTEGER,
-    thumbhash BLOB,
     master TEXT
 );
 
@@ -73,10 +70,9 @@ stateOf:
 SELECT * FROM preview_state WHERE content_key = ?;
 
 setThumbnail:
-INSERT INTO preview_state(content_key, thumb_version, thumb_tier, thumb_width, thumb_height, thumbhash)
-VALUES (:contentKey, :thumbVersion, :tier, :width, :height, :thumbhash)
-ON CONFLICT(content_key) DO UPDATE SET thumb_version = excluded.thumb_version, thumb_tier = excluded.thumb_tier,
-    thumb_width = excluded.thumb_width, thumb_height = excluded.thumb_height, thumbhash = excluded.thumbhash;
+INSERT INTO preview_state(content_key, thumb_version, thumb_tier)
+VALUES (:contentKey, :thumbVersion, :tier)
+ON CONFLICT(content_key) DO UPDATE SET thumb_version = excluded.thumb_version, thumb_tier = excluded.thumb_tier;
 
 setMaster:
 INSERT INTO preview_state(content_key, master) VALUES (:contentKey, :master)

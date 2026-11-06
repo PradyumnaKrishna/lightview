@@ -15,7 +15,7 @@ import `in`.onpy.lightview.engine.user.db.UserDatabase
  * The engine is the catalog's only writer.
  */
 fun openCatalog(driver: SqlDriver): CatalogDatabase =
-    CatalogDatabase(driver).also { ensureSchema(driver, CatalogDatabase.Schema) }
+    CatalogDatabase(driver).also { ensureSchema(driver, CatalogSchema) }
 
 /** Opens the kept stores (header blocks and tag dumps); see `Kept.sq`. */
 fun openKept(driver: SqlDriver): KeptStore =

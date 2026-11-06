@@ -131,7 +131,7 @@ abstract interface class SourcesClient {
 
   /// The library folders, as added.
   /// Points library folder [sourceId] at Drive [folder]: for a folder that moved, or one
-  /// restored from LumaVault. Its photos stay; the next walk matches them at the new place.
+  /// restored from the app's earlier versions. Its photos stay; the next walk matches them at the new place.
   Future<AddFolderResult> reconnectFolder(int sourceId, PickableFolder folder, Encryption encryption);
 
   Future<List<LibraryFolder>> libraryFolders();

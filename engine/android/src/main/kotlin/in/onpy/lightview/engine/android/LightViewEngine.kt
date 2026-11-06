@@ -248,6 +248,7 @@ class LightViewEngine internal constructor(
         Derivations().record(database)
         // Kept data from before content IDs, mapped by fingerprint: local and idempotent,
         // slow only once (about a second per thousand files).
+        // Deprecated: goes with KeptStore.backfill.
         onDemand.launch { kept.backfill() }
         onDemand.launch { reliability.recordExits() }
         // The schedule follows the settings even if a process died between a change and
@@ -362,7 +363,6 @@ class LightViewEngine internal constructor(
             database,
             SecretStore(File(context.noBackupFilesDir, "crypt.conf.enc")),
             drive,
-            clock,
             sources,
             driveApi,
         )

@@ -112,7 +112,7 @@ class ScannerTest {
         }
 
     @Test
-    fun `rescan bumps the revision of changed files only`() =
+    fun `rescan counts the changed file only`() =
         runTest {
             source.put("a.jpg")
             source.put("b.jpg")
@@ -122,8 +122,6 @@ class ScannerTest {
             val report = scan()
 
             assertEquals(1, report.changed)
-            assertEquals(1, catalog.assetAt("a.jpg")!!.revision)
-            assertEquals(2, catalog.assetAt("b.jpg")!!.revision)
         }
 
     @Test

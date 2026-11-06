@@ -12,7 +12,7 @@ import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.android.work.IndexWork
 import `in`.onpy.lightview.engine.android.work.IndexWorker
-import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.catalog.CatalogSchema
 import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.catalog.openUser
@@ -46,7 +46,7 @@ class IndexWorkTest {
         engine =
             LightViewEngine(
                 context = context,
-                database = openCatalog(AndroidSqliteDriver(CatalogDatabase.Schema, context, name = null)),
+                database = openCatalog(AndroidSqliteDriver(CatalogSchema, context, name = null)),
                 kept = openKept(AndroidSqliteDriver(KeptDatabase.Schema, context, name = null)),
                 user = openUser(AndroidSqliteDriver(UserDatabase.Schema, context, name = null)),
                 settingsStore =

@@ -172,7 +172,12 @@ class Choices internal constructor(
     private sealed interface Opened {
         class Log(val ops: List<UserData.LoggedOp>, val skipped: Int, val adopt: () -> Unit) : Opened
 
-        /** An export from before the log. */
+        /**
+         * An export from before the log.
+         *
+         * Deprecated: the format from before the log (this app's older exports and the
+         * earliest ones). Plain choice logs stay.
+         */
         class State(val state: UserState, val skipped: Int, val adopt: () -> Unit) : Opened
 
         class Refused(val refusal: Refusal) : Opened

@@ -1,12 +1,10 @@
 -- A folder the user selected as a library root.
 CREATE TABLE library_source (
     id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL,          -- today 'drive' | 'drive-crypt'; more sources later (0.3.5 backups: 'local' | 'saf' | 'rclone')
+    kind TEXT NOT NULL,          -- today 'drive' | 'drive-crypt'; more sources later (0.3.5 backups: 'local' | 'saf' | 'rclone', deprecated, removed in 0.5.0)
     root TEXT NOT NULL,          -- path, tree URI, or remote:path, depending on kind
     display_name TEXT NOT NULL,
-    created_at INTEGER NOT NULL, -- epoch millis
-    -- Reconnected to a new place: files listed there take over the old ones until the
-    -- next complete walk (Scanner).
+    -- Reconnected: files listed there take over the old ones until the next complete walk.
     relocating INTEGER NOT NULL DEFAULT 0
 );
 
@@ -26,7 +24,7 @@ relocated:
 UPDATE library_source SET relocating = 0 WHERE id = ?;
 
 insert:
-INSERT INTO library_source(kind, root, display_name, created_at) VALUES (?, ?, ?, ?);
+INSERT INTO library_source(kind, root, display_name) VALUES (?, ?, ?);
 
 lastInsertedId:
 SELECT last_insert_rowid();

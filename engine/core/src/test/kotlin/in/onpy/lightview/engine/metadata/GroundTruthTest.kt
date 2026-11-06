@@ -206,7 +206,7 @@ class GroundTruthTest {
             for ((root, folder) in listOf("public" to source, "generated" to generated)) {
                 val id =
                     catalog.db.transactionWithResult {
-                        catalog.db.librarySourceQueries.insert("local", root, root, 0)
+                        catalog.db.librarySourceQueries.insert("local", root, root)
                         catalog.db.librarySourceQueries
                             .lastInsertedId()
                             .executeAsOne()

@@ -1,6 +1,0 @@
--- Schema 12 → 13: a running attempt is marked by running instead of by a cleared
--- error, so a file tried again keeps its last failure on the problem list. Attempts
--- open now (error still NULL) are running ones, closed as interrupted at the next start.
-ALTER TABLE work_attempt ADD COLUMN running INTEGER NOT NULL DEFAULT 0;
-
-UPDATE work_attempt SET running = 1 WHERE error IS NULL;

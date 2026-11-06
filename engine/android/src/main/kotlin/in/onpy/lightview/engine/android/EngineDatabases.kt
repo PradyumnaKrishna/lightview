@@ -6,6 +6,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlSchema
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
+import `in`.onpy.lightview.engine.catalog.CatalogSchema
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
@@ -34,7 +35,7 @@ internal object EngineDatabases {
 
     fun open(context: Context): Opened {
         Backups.restoreStaging(context, LocalFiles(context.noBackupFilesDir)).applyIfReady()
-        val catalog = driver(context, CatalogDatabase.Schema, "catalog.db", foreignKeys = true)
+        val catalog = driver(context, CatalogSchema, "catalog.db", foreignKeys = true)
         val kept = driver(context, KeptDatabase.Schema, "kept.db", foreignKeys = false)
         // Album items cascade with their album.
         val user = driver(context, UserDatabase.Schema, "user.db", foreignKeys = true)

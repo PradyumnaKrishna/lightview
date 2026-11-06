@@ -18,7 +18,8 @@ import java.time.Instant
  *  "files": {"<fingerprint>": {"name": "IMG_1.jpg", "folder": "2025/goa", "size": 123}}}
  * ```
  *
- * The exports written before the log are [UserStateFile]s.
+ * The exports written before the log are [UserStateFile]s,
+ * read only for moving across, and deprecated.
  */
 object ChoiceLogFile {
     const val FORMAT = "lightview-choice-log"

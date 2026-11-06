@@ -13,14 +13,12 @@ CREATE TABLE user_album (
     id TEXT NOT NULL PRIMARY KEY,
     name TEXT NOT NULL,
     cover TEXT,
-    created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
 
 CREATE TABLE user_album_item (
     album_id TEXT NOT NULL,
     fingerprint TEXT NOT NULL,
-    added_at INTEGER NOT NULL,
     PRIMARY KEY (album_id, fingerprint)
 );
 

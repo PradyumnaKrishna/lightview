@@ -386,7 +386,7 @@ class Scanner(
                 .relocationCandidates(sourceId, kind.dbValue, entry.size, modifiedAt, runId)
                 .executeAsList()
         val old = candidates.singleOrNull() ?: return false
-        db.sourceObjectQueries.relocate(entry.locator, entry.remoteId, entry.name, entry.parentPath, runId, old)
+        db.sourceObjectQueries.relocate(entry.locator, entry.name, entry.parentPath, runId, old)
         tally.seen++
         tally.moved++
         return true
@@ -407,13 +407,11 @@ class Scanner(
                 db.sourceObjectQueries.insert(
                     source_id = sourceId,
                     locator = entry.locator,
-                    remote_id = entry.remoteId,
                     name = entry.name,
                     parent_path = entry.parentPath,
                     kind = kind.dbValue,
                     size = entry.size,
                     modified_at = modifiedAt,
-                    mime_type = entry.mimeType,
                     scan = runId,
                 )
                 tally.added++
@@ -425,8 +423,6 @@ class Scanner(
                     parentPath = entry.parentPath,
                     size = entry.size,
                     modifiedAt = modifiedAt,
-                    mimeType = entry.mimeType,
-                    remoteId = entry.remoteId,
                     scan = runId,
                     id = existing.id,
                 )
@@ -466,8 +462,6 @@ class Scanner(
             val old = oldObjects.single()
             val new = newObjects.single()
             db.assetQueries.relink(newObjectId = new.id, oldObjectId = old.id)
-            // Same content, so processing done for the old revision still applies.
-            db.sourceObjectQueries.setRevision(old.revision, new.id)
             db.sourceObjectQueries.delete(old.id)
             moved++
         }
@@ -475,9 +469,8 @@ class Scanner(
     }
 
     private fun createAssets(sourceId: Long) {
-        val now = clock.millis()
         for (obj in db.sourceObjectQueries.withoutAsset(sourceId).executeAsList()) {
-            db.assetQueries.insert(newAssetId(), obj.id, obj.kind, obj.modified_at, now)
+            db.assetQueries.insert(newAssetId(), obj.id, obj.kind, obj.modified_at)
         }
     }
 

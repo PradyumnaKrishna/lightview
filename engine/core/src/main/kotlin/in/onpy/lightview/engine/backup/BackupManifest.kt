@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup
 
-import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.catalog.CatalogSchema
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import org.json.JSONArray
@@ -12,7 +12,7 @@ import java.time.format.DateTimeParseException
 
 /** The databases a full backup carries, by file name, with the schema version this app reads. */
 enum class BackupDatabase(val fileName: String, val schemaVersion: Long) {
-    Catalog("catalog.db", CatalogDatabase.Schema.version),
+    Catalog("catalog.db", CatalogSchema.version),
     Kept("kept.db", KeptDatabase.Schema.version),
     User("user.db", UserDatabase.Schema.version),
 }
@@ -35,6 +35,7 @@ data class BackupFolder(val kind: String, val root: String, val name: String)
  * @property databaseBytes the three snapshots together, uncompressed.
  * @property folders the library folders it holds; null in backups made before they were named.
  * @property fromPreviousApp made by the app's earlier versions, whose folders were the phone's.
+ *   Deprecated: goes with [PREVIOUS_APP_FORMAT].
  */
 data class BackupManifest(
     val createdAt: Instant,
@@ -92,6 +93,9 @@ data class BackupManifest(
          * The format name the app's earlier versions (before the rename to Light View)
          * wrote. Its backups are the same format, so the user's library moves across
          * with zero downloads; only reading accepts it.
+         *
+         * Deprecated: reading the earlier versions' backups, for moving from the
+         * earlier versions and pre-squash installs.
          */
         private const val PREVIOUS_APP_FORMAT = "lumavault-backup"
 

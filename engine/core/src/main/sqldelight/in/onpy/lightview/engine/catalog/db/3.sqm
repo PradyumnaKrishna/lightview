@@ -1,3 +1,0 @@
--- Schema 3 → 4: record why a scan was incomplete as a SourceError name, so the app
--- can react to it (for example, ask to pick a folder again after access was revoked).
-ALTER TABLE scan_run ADD COLUMN cause TEXT;

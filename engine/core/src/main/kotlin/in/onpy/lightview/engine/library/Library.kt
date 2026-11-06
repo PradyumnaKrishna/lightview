@@ -314,7 +314,6 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
                     folderPath = row.parent_path,
                     sizeBytes = row.size,
                     fileModifiedAt = Instant.ofEpochMilli(row.modified_at),
-                    capturedAt = row.date_time_original?.let(Instant::ofEpochMilli),
                     utcOffsetMinutes = row.utc_offset_minutes,
                     dateSource = row.date_source,
                     make = row.make,
@@ -495,7 +494,6 @@ data class ItemDetails(
     val folderPath: String,
     val sizeBytes: Long,
     val fileModifiedAt: Instant,
-    val capturedAt: Instant?,
     val utcOffsetMinutes: Long?,
     /** Which rule set the date, e.g. `SubSecDateTimeOriginal`; `FileModified` when no date was found. */
     val dateSource: String?,

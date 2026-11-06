@@ -4,16 +4,11 @@ CREATE TABLE source_object (
     id INTEGER PRIMARY KEY,
     source_id INTEGER NOT NULL REFERENCES library_source(id) ON DELETE CASCADE,
     locator TEXT NOT NULL,
-    remote_id TEXT,
     name TEXT NOT NULL,
     parent_path TEXT NOT NULL,
     kind TEXT NOT NULL,              -- 'image' | 'video'
     size INTEGER NOT NULL,
     modified_at INTEGER NOT NULL,    -- epoch millis
-    mime_type TEXT,
-    -- Bumped whenever size or modified time changes; a count of content changes, for
-    -- diagnosis. Processing compares size and modified time itself (asset_content).
-    revision INTEGER NOT NULL DEFAULT 1,
     first_seen_scan INTEGER NOT NULL,
     last_seen_scan INTEGER NOT NULL,
     -- Set when a complete scan no longer finds the file; cleared if it returns.
@@ -28,9 +23,8 @@ SELECT id, locator, name, parent_path, size, modified_at, missing_since FROM sou
 
 insert:
 INSERT INTO source_object(
-    source_id, locator, remote_id, name, parent_path, kind, size, modified_at, mime_type,
-    first_seen_scan, last_seen_scan
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, :scan, :scan);
+    source_id, locator, name, parent_path, kind, size, modified_at, first_seen_scan, last_seen_scan
+) VALUES (?, ?, ?, ?, ?, ?, ?, :scan, :scan);
 
 -- With stable file IDs as locators (Drive), a move or rename keeps the locator.
 markSeen:
@@ -42,15 +36,15 @@ UPDATE source_object SET last_seen_scan = :scan, missing_since = NULL WHERE id =
 
 markChanged:
 UPDATE source_object
-SET name = :name, parent_path = :parentPath, size = :size, modified_at = :modifiedAt, mime_type = :mimeType,
-    remote_id = :remoteId, revision = revision + 1, last_seen_scan = :scan, missing_since = NULL
+SET name = :name, parent_path = :parentPath, size = :size, modified_at = :modifiedAt,
+    last_seen_scan = :scan, missing_since = NULL
 WHERE id = :id;
 
 addedInScan:
 SELECT id, kind, size, modified_at FROM source_object WHERE source_id = ? AND first_seen_scan = ?;
 
 unseenInScan:
-SELECT id, kind, size, modified_at, revision FROM source_object WHERE source_id = ? AND last_seen_scan < ?;
+SELECT id, kind, size, modified_at FROM source_object WHERE source_id = ? AND last_seen_scan < ?;
 
 -- Two candidates mean it's ambiguous.
 relocationCandidates:
@@ -60,12 +54,9 @@ LIMIT 2;
 
 -- The file at its new place: same object, so its asset, choices and processing stay.
 relocate:
-UPDATE source_object SET locator = :locator, remote_id = :remoteId, name = :name, parent_path = :parentPath,
+UPDATE source_object SET locator = :locator, name = :name, parent_path = :parentPath,
     last_seen_scan = :scan, missing_since = NULL
 WHERE id = :id;
-
-setRevision:
-UPDATE source_object SET revision = ? WHERE id = ?;
 
 delete:
 DELETE FROM source_object WHERE id = ?;

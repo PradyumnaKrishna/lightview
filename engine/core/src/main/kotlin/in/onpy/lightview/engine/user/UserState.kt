@@ -53,6 +53,9 @@ object UserStateFile {
     /**
      * The format name the app's earlier versions (before the rename to Light View) wrote.
      * Its exports are the same format; only reading accepts it.
+     *
+     * Deprecated: reading the earlier versions' choices exports, for moving from the
+     * earlier versions and pre-squash installs.
      */
     private const val PREVIOUS_APP_FORMAT = "lumavault-user-state"
 

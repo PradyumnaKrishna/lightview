@@ -65,8 +65,8 @@ class BackupKey internal constructor(internal val bytes: ByteArray, val salt: By
  *   prefix ‖ segment number ‖ last-segment flag. A last segment is always written, even
  *   empty, so a truncated, reordered or altered file fails as [Opened.Damaged].
  *
- * Inside is the backup as before; a file without the magic is an older (or a
- * plain) backup and is read as it is.
+ * Inside is the backup as before; a file without the magic is a plain backup (the
+ * user's choice, or an older one) and is read as it is.
  */
 object BackupCipher {
     fun isEncrypted(head: ByteArray): Boolean = head.size >= MAGIC.size && head.copyOf(MAGIC.size).contentEquals(MAGIC)

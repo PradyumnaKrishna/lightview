@@ -10,8 +10,7 @@ import kotlin.test.fail
 
 /** Wherever the kills land, the catalog must end as an unkilled walk leaves it. */
 class WalkKillTest {
-    /** Each file's asset after the walks: its first walk's id (or "new"), revision and whether it is missing. */
-    private data class Entry(val asset: String, val revision: Long, val missing: Boolean)
+    private data class Entry(val asset: String, val missing: Boolean)
 
     private val folders = listOf("2023", "2024/a", "2024/b", "2025", "videos")
 
@@ -67,7 +66,7 @@ class WalkKillTest {
         val entries =
             locators.associateWith { locator ->
                 catalog.assetAt(locator)?.let {
-                    Entry(if (it.id in firstIds) it.id else "new", it.revision, it.missing_since != null)
+                    Entry(if (it.id in firstIds) it.id else "new", it.missing_since != null)
                 }
             }
         return entries to source.steps - before

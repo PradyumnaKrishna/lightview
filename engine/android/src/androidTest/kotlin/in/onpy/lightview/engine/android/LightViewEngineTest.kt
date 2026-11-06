@@ -8,7 +8,7 @@ import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.FakeMediaSource
-import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.catalog.CatalogSchema
 import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.catalog.openUser
@@ -42,7 +42,7 @@ class LightViewEngineTest {
         val settingsFile = File(context.cacheDir, "settings-${System.nanoTime()}.preferences_pb")
         engine =
             LightViewEngine(
-                database = openCatalog(AndroidSqliteDriver(CatalogDatabase.Schema, context, name = null)),
+                database = openCatalog(AndroidSqliteDriver(CatalogSchema, context, name = null)),
                 kept = openKept(AndroidSqliteDriver(KeptDatabase.Schema, context, name = null)),
                 user = openUser(AndroidSqliteDriver(UserDatabase.Schema, context, name = null)),
                 context = context,

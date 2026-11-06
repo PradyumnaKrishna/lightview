@@ -113,13 +113,13 @@ class FullBackupTest {
     @Test
     fun `a backup made while the engine writes restores the state committed when it began`() {
         val old = Phone(File(dir, "old"))
-        old.catalog.librarySourceQueries.insert("local", "/a", "Indexed", 0)
+        old.catalog.librarySourceQueries.insert("local", "/a", "Indexed")
         old.userData.mark(setOf(photo), Mark.Favorite, on = true)
 
         // A write in flight while the databases are snapshotted: neither blocks the other.
         val zip =
             old.catalog.transactionWithResult {
-                old.catalog.librarySourceQueries.insert("local", "/b", "Being added", 0)
+                old.catalog.librarySourceQueries.insert("local", "/b", "Being added")
                 backup(old, includePreviews = false)
             }
 
@@ -133,7 +133,7 @@ class FullBackupTest {
     fun `a backup leaves out this phone's download usage and sync attempts`() =
         runTest {
             val old = Phone(File(dir, "old"))
-            old.catalog.librarySourceQueries.insert("local", "/a", "Indexed", 0)
+            old.catalog.librarySourceQueries.insert("local", "/a", "Indexed")
             val sourceId =
                 old.catalog.librarySourceQueries
                     .lastInsertedId()
@@ -164,7 +164,7 @@ class FullBackupTest {
     @Test
     fun `a staging that was never marked ready is not applied`() {
         val old = Phone(File(dir, "old"))
-        old.catalog.librarySourceQueries.insert("local", "/a", "From the backup", 0)
+        old.catalog.librarySourceQueries.insert("local", "/a", "From the backup")
         val zip = backup(old, includePreviews = false)
         val new = Phone(File(dir, "new"))
         assertIs<RestoreStaging.Staged.Ready>(new.restore.stage(ByteArrayInputStream(zip)))

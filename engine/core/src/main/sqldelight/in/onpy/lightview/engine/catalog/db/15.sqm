@@ -1,2 +1,0 @@
--- Reservations moved to memory (DownloadBudget); a dead process's rows meant nothing more.
-DROP TABLE download_reservation;

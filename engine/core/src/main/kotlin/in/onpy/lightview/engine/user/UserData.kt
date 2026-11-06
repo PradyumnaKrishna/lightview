@@ -234,6 +234,9 @@ class UserData(
      * operations it records, each at its own time and with the ID the log's baseline gives
      * the same fact: importing the same file twice, or after restoring the backup it came
      * with, adds nothing. A choice changed since wins over the older imported one.
+     *
+     * Deprecated: imports of exports from before the log, for moving from the
+     * earlier versions and pre-squash installs.
      */
     fun merge(state: UserState): MergeReport {
         /** The operation the log's baseline gives the same fact. */
@@ -490,7 +493,7 @@ class UserData(
         choices.marks().executeAsList().forEach { mirror.putMark(it.fingerprint, it.kind) }
         choices.albums().executeAsList().forEach { mirror.putAlbum(it.toMirror()) }
         choices.albumItems().executeAsList().forEach {
-            mirror.putAlbumItem(User_album_item(it.album_id, it.fingerprint, it.added_at))
+            mirror.putAlbumItem(User_album_item(it.album_id, it.fingerprint))
         }
     }
 
@@ -499,11 +502,11 @@ class UserData(
         mirror.removeItemsOfAlbum(id)
         choices.album(id).executeAsOneOrNull()?.let { mirror.putAlbum(it.toMirror()) } ?: return
         choices.itemsOfAlbum(id).executeAsList().forEach {
-            mirror.putAlbumItem(User_album_item(it.album_id, it.fingerprint, it.added_at))
+            mirror.putAlbumItem(User_album_item(it.album_id, it.fingerprint))
         }
     }
 
-    private fun Album.toMirror() = User_album(id, name, cover, created_at, updated_at)
+    private fun Album.toMirror() = User_album(id, name, cover, updated_at)
 
     private companion object {
         /** Stays well under SQLite's bound-parameter limit. */

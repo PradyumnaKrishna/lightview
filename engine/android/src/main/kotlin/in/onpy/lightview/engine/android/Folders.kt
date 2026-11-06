@@ -22,7 +22,6 @@ import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.source.TokenProvider
 import `in`.onpy.lightview.engine.source.check
-import java.time.Clock
 
 /**
  * The library's folders and what each reads through: a plain Drive folder
@@ -36,7 +35,6 @@ class Folders internal constructor(
     private val database: CatalogDatabase,
     private val secrets: SecretStore,
     private val tokens: TokenProvider,
-    private val clock: Clock,
     private val sources: (kind: String, root: String) -> MediaSource? = { _, _ -> null },
     private val driveApi: String = DRIVE_API,
 ) {
@@ -125,7 +123,7 @@ class Folders internal constructor(
 
     /**
      * Points library folder [sourceId] at Drive folder [folderId], read as [encryption]
-     * says: for a folder whose place changed, or one restored from LumaVault (RSAF or the
+     * says: for a folder whose place changed, or one restored from the app's earlier versions (RSAF or the
      * rclone bridge). Its photos stay: the next walk matches each file listed there to the
      * old one of the same kind, size and modified time, keeping its choices and processing.
      * Refused like [addDrive] when the new place can't be read or overlaps another folder.
@@ -169,7 +167,7 @@ class Folders internal constructor(
             database.librarySourceQueries.byRoot(kind, root).executeAsOneOrNull()?.let {
                 return@transactionWithResult AddFolderResult.AlreadyAdded(it)
             }
-            database.librarySourceQueries.insert(kind, root, name, clock.millis())
+            database.librarySourceQueries.insert(kind, root, name)
             AddFolderResult.Added(database.librarySourceQueries.lastInsertedId().executeAsOne())
         }
 

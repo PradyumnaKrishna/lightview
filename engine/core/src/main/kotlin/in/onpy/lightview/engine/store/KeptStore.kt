@@ -93,6 +93,9 @@ class KeptStore(private val database: KeptDatabase) {
      * still found under its own key.
      *
      * @return dumps mapped.
+     *
+     * Deprecated: maps kept.db from before content IDs, for moving from
+     * the app's earlier versions and pre-squash installs.
      */
     fun backfill(): Int {
         var mapped = 0

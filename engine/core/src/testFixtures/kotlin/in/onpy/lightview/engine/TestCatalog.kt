@@ -28,7 +28,7 @@ class TestCatalog {
     val db: CatalogDatabase = openCatalog(driver)
     val sourceId: Long =
         db.transactionWithResult {
-            db.librarySourceQueries.insert("local", "/fixtures", "Fixtures", 0)
+            db.librarySourceQueries.insert("local", "/fixtures", "Fixtures")
             db.librarySourceQueries.lastInsertedId().executeAsOne()
         }
 
