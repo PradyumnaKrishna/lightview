@@ -391,8 +391,9 @@ class _Timeline extends StatelessWidget {
                   final segment = layout.segmentOfIndex(index);
                   if (index == segment.firstIndex) return _Header(layout: layout, segment: segment, thisYear: thisYear);
                   final (first, count) = segment.rowItems(index);
-                  return _DeferredWhileFlinging(
-                    height: segment.rowExtent,
+                  return _PlaceholdersWhileScrubbing(
+                    tileExtent: layout.tileExtent,
+                    count: count,
                     child: _TileRow(
                       scope: scope,
                       layout: layout,
@@ -468,21 +469,22 @@ class _Header extends StatelessWidget {
 }
 
 /// Shows [child] unless the scrubber's thumb is being dragged: a drag across years loads
-/// only where it stops. A fling shows tiles all the way; their
-/// thumbnails are small files on the phone, decoded at tile size.
-class _DeferredWhileFlinging extends StatefulWidget {
-  const _DeferredWhileFlinging({required this.height, required this.child});
+/// and decodes only where it stops. Meanwhile the row draws [count] plain placeholder
+/// tiles, so the grid never empties and the images fade in over
+/// tiles already there. A fling shows real tiles all the way;
+/// their thumbnails are small files on the phone, decoded at tile size.
+class _PlaceholdersWhileScrubbing extends StatefulWidget {
+  const _PlaceholdersWhileScrubbing({required this.tileExtent, required this.count, required this.child});
 
-  /// The row's height: the sliver lets children size themselves, so a placeholder must
-  /// take exactly the height the layout gave the row.
-  final double height;
+  final double tileExtent;
+  final int count;
   final Widget child;
 
   @override
-  State<_DeferredWhileFlinging> createState() => _DeferredWhileFlingingState();
+  State<_PlaceholdersWhileScrubbing> createState() => _PlaceholdersWhileScrubbingState();
 }
 
-class _DeferredWhileFlingingState extends State<_DeferredWhileFlinging> {
+class _PlaceholdersWhileScrubbingState extends State<_PlaceholdersWhileScrubbing> {
   bool _ready = false;
 
   @override
@@ -493,7 +495,16 @@ class _DeferredWhileFlingingState extends State<_DeferredWhileFlinging> {
       _ready = true;
       return widget.child;
     }
-    return SizedBox(height: widget.height);
+    final tile = SizedBox.square(
+      dimension: widget.tileExtent,
+      child: ColoredBox(color: context.palette.placeholder),
+    );
+    // The sliver gives the row its height; tiles sit at its top, the gap below them.
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: Space.gap,
+      children: List.filled(widget.count, tile),
+    );
   }
 }
 

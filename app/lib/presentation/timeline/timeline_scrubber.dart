@@ -50,8 +50,10 @@ class TimelineScrubber extends StatefulWidget {
   static const double topRow = Space.s + 36 + Space.s;
   static const thumbHeight = 48.0;
 
-  /// A thumb resting this long counts as stopped: rows there load.
-  static const restAfter = Duration(milliseconds: 100);
+  /// A thumb resting this long counts as stopped: rows there load. Long enough that a
+  /// brief pause mid-drag starts no decodes thrown away a moment later; the rows show
+  /// placeholder tiles meanwhile, so the wait never looks empty.
+  static const restAfter = Duration(milliseconds: 200);
 
   static const tickEvery = Duration(milliseconds: 60);
 

@@ -46,6 +46,8 @@ class Segment {
   double get gridOffset => startOffset + headerExtent;
   double get endOffset => gridOffset + rows * rowExtent;
 
+  double extentOf(int index) => index == firstIndex ? headerExtent : rowExtent;
+
   double indexToLayoutOffset(int index) =>
       index <= firstIndex ? startOffset : gridOffset + (index - firstIndex - 1) * rowExtent;
 
