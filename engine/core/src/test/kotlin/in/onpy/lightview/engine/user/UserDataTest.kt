@@ -127,7 +127,7 @@ class UserDataTest {
             scanAndProcess()
             // A crash after user.db committed, before the copy was updated.
             user.transaction {
-                user.userQueries.putMark(fingerprintOf("a.jpg").hex, Mark.Favorite.dbValue, 0)
+                user.userQueries.setMark(fingerprintOf("a.jpg").hex, Mark.Favorite.dbValue, 0)
                 user.userQueries.bumpGeneration()
             }
 

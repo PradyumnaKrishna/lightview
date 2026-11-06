@@ -415,6 +415,6 @@ class PreviewProcessorTest {
         }
 
         override fun thumbnail(input: ThumbnailInput): ThumbnailResult =
-            ThumbnailResult.Encoded(EncodedImage(ByteArray(10), 320, 240), ByteArray(25))
+            ThumbnailResult.Encoded(EncodedImage(ByteArray(10), 320, 240))
     }
 }

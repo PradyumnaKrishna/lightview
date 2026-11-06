@@ -15,7 +15,6 @@ import `in`.onpy.lightview.engine.preview.MasterInput
 import `in`.onpy.lightview.engine.preview.MasterResult
 import `in`.onpy.lightview.engine.preview.PreviewCodec
 import `in`.onpy.lightview.engine.preview.Previews
-import `in`.onpy.lightview.engine.preview.ThumbHash
 import `in`.onpy.lightview.engine.preview.ThumbnailInput
 import `in`.onpy.lightview.engine.preview.ThumbnailResult
 import `in`.onpy.lightview.engine.source.MediaKind
@@ -136,10 +135,9 @@ internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors, p
                 } catch (e: Exception) {
                     return ThumbnailResult.Undecodable("${e.javaClass.simpleName}: ${e.message}".take(500))
                 }
-            val hash = thumbHash(bitmap)
             val image =
                 encode(bitmap, Previews.THUMB_QUALITY) ?: return ThumbnailResult.Undecodable("WebP encoding failed")
-            return ThumbnailResult.Encoded(image, hash)
+            return ThumbnailResult.Encoded(image)
         } finally {
             decodeSlot.release()
         }
@@ -218,24 +216,6 @@ internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors, p
     private fun masterOf(bitmap: Bitmap): MasterResult =
         encode(bitmap, Previews.MASTER_QUALITY)?.let(MasterResult::Encoded)
             ?: MasterResult.Undecodable("The ${bitmap.width}×${bitmap.height} image could not be encoded as WebP")
-
-    private fun thumbHash(bitmap: Bitmap): ByteArray {
-        val scale = min(1f, ThumbHash.MAX_SIDE.toFloat() / max(bitmap.width, bitmap.height))
-        val w = max(1, (bitmap.width * scale).roundToInt())
-        val h = max(1, (bitmap.height * scale).roundToInt())
-        val small = Bitmap.createScaledBitmap(bitmap, w, h, true)
-        val pixels = IntArray(w * h)
-        small.getPixels(pixels, 0, w, 0, 0, w, h)
-        if (small !== bitmap) small.recycle()
-        val rgba = ByteArray(w * h * 4)
-        for ((i, argb) in pixels.withIndex()) {
-            rgba[i * 4] = (argb shr 16).toByte()
-            rgba[i * 4 + 1] = (argb shr 8).toByte()
-            rgba[i * 4 + 2] = argb.toByte()
-            rgba[i * 4 + 3] = (argb ushr 24).toByte()
-        }
-        return ThumbHash.encode(w, h, rgba)
-    }
 
     internal companion object {
         /** Logcat tag of timing lines, for measuring where download time goes. */

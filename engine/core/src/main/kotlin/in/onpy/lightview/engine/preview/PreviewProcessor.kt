@@ -593,7 +593,8 @@ class PreviewProcessor(
                     plan.tier,
                     rendered?.image?.width?.toLong(),
                     rendered?.image?.height?.toLong(),
-                    rendered?.thumbHash,
+                    // ThumbHash is no longer made; the column goes with the next catalog squash.
+                    null,
                 )
             }
         }

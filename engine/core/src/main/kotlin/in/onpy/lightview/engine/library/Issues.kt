@@ -63,7 +63,6 @@ class Issues(
                                         preview.thumb_version!!,
                                     ).path
                             },
-                        thumbHash = preview?.thumbhash,
                         attempts = row.attempts,
                         maxAttempts = maxAttempts,
                         cause = row.error?.let(IssueCause::fromDb),
@@ -160,8 +159,7 @@ data class Issue(
     val size: Long,
     val isVideo: Boolean,
     val thumbnailPath: String?,
-    val thumbHash: ByteArray?,
-    /** Attempts so far; null for final problems, which are not retried. */
+    /** Null for final problems, which are not retried. */
     val attempts: Long?,
     val maxAttempts: Int,
     val cause: IssueCause?,

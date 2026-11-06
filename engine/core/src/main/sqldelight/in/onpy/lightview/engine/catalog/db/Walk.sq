@@ -6,7 +6,7 @@
 -- listed (Issues), until the source's next walk ends.
 CREATE TABLE walk_dir (
     scan_run_id INTEGER NOT NULL REFERENCES scan_run(id) ON DELETE CASCADE,
-    dir_id TEXT NOT NULL,                    -- the source's handle: a path, or a document ID over SAF
+    dir_id TEXT NOT NULL,                    -- the source's folder handle (a Drive folder ID today)
     path TEXT NOT NULL,                      -- below the root; '' for the root
     state TEXT NOT NULL DEFAULT 'pending',   -- 'pending' | 'done' | 'failed'
     attempts INTEGER NOT NULL DEFAULT 0,

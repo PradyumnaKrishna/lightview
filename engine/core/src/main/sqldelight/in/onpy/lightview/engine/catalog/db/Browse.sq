@@ -63,7 +63,7 @@ SELECT date(b.local_date_time / 1000.0, 'unixepoch') AS day, count(*) AS count,
          + 11 * (coalesce(b.duration_ms, 0) % 1000003) + 13 * (b.motion_video_length IS NOT NULL)
          + 17 * b.live_video + 19 * b.favorite + 23 * (b.fingerprint IS NOT NULL)
          + 29 * coalesce(b.thumb_version, 0) + 31 * coalesce(unicode(b.thumb_tier) + 7 * length(b.thumb_tier), 0)
-         + 37 * coalesce(length(b.thumbhash), 0) + 41 * length(b.name) + 43 * unicode(substr(b.name, -5))
+         + 41 * length(b.name) + 43 * unicode(substr(b.name, -5))
          ) % 1000003) AS signature
 FROM browse_item b
 JOIN asset a ON a.id = b.id

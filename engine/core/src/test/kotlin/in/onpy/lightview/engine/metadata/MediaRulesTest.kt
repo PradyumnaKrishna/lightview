@@ -132,4 +132,13 @@ class MediaRulesTest {
         assertEquals(LocalDateTime.parse("2020-01-01T05:30:00"), m.localDateTime)
         assertNull(m.utcOffsetMinutes)
     }
+
+    @Test
+    fun `exposure times read as a camera shows them`() {
+        assertEquals("1/300", MediaRules.exposureText(Rational(10, 3000)))
+        assertEquals("1/8000", MediaRules.exposureText(Rational(1, 8000)))
+        assertEquals("0.5", MediaRules.exposureText(Rational(1, 2)))
+        assertEquals("2", MediaRules.exposureText(Rational(20, 10)))
+        assertNull(MediaRules.exposureText(Rational(0, 1)))
+    }
 }

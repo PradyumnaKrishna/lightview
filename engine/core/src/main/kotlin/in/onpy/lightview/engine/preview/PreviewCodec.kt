@@ -49,7 +49,7 @@ sealed interface ThumbnailInput {
 }
 
 sealed interface ThumbnailResult {
-    class Encoded(val image: EncodedImage, val thumbHash: ByteArray) : ThumbnailResult
+    class Encoded(val image: EncodedImage) : ThumbnailResult
 
     data class Undecodable(val reason: String) : ThumbnailResult
 }
@@ -61,6 +61,5 @@ sealed interface ThumbnailResult {
 interface PreviewCodec {
     fun master(input: MasterInput): MasterResult
 
-    /** Renders a grid thumbnail per [Previews], with its ThumbHash. */
     fun thumbnail(input: ThumbnailInput): ThumbnailResult
 }

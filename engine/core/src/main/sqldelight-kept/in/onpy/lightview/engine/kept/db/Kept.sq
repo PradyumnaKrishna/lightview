@@ -40,9 +40,6 @@ CREATE TABLE content (
     fingerprint TEXT NOT NULL UNIQUE
 );
 
-blocksFor:
-SELECT block_index, data FROM block WHERE content_key = ?;
-
 blocksBetween:
 SELECT block_index, data FROM block WHERE content_key = ? AND block_index BETWEEN ? AND ? ORDER BY block_index;
 

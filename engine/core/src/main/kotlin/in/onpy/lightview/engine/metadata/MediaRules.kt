@@ -8,6 +8,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -52,8 +53,8 @@ data class MediaMetadata(
  * not UTC; the zone at a position is the nearest town's, not from boundary polygons.
  */
 object MediaRules {
-    /** 2: time zones from GPS position. Also bump it when the place table is rebuilt. */
-    const val RULES_VERSION = 2L
+    /** Bump it also when the place table is rebuilt: its zones decide offsets. */
+    const val RULES_VERSION = 3L
 
     /** @param zoneAt the time zone at a position, or null when it is unknown. */
     fun derive(
@@ -99,7 +100,7 @@ object MediaRules {
             lens = tags.lens,
             iso = tags.iso?.takeIf { it > 0 },
             fNumber = tags.fNumber?.toDouble()?.takeIf { it > 0 },
-            exposureTime = tags.exposureTime?.toString(),
+            exposureTime = tags.exposureTime?.let(::exposureText),
             focalLength = tags.focalLength?.toDouble()?.takeIf { it > 0 },
             latitude = position?.latitude,
             longitude = position?.longitude,
@@ -172,6 +173,14 @@ object MediaRules {
     private fun imageSize(tags: MediaTags) =
         tags.jpegSize ?: tags.heifPrimarySize ?: tags.exifSize ?: tags.heifFirstItemSize ?: tags.pngSize ?: tags.gifSize
             ?: tags.webpSize
+
+    /** As cameras and ExifTool print it: "1/300" rather than the raw "10/3000", seconds above a quarter. */
+    internal fun exposureText(time: Rational): String? {
+        val seconds = time.toDouble()
+        if (!(seconds > 0)) return null
+        if (seconds <= 0.25) return "1/${(1 / seconds).roundToInt()}"
+        return "%.1f".format(Locale.ROOT, seconds).removeSuffix(".0")
+    }
 
     private fun orientation(tags: MediaTags, kind: MediaKind): Int? =
         when {

@@ -28,6 +28,6 @@ class FakeCodec : PreviewCodec {
 
     override fun thumbnail(input: ThumbnailInput): ThumbnailResult {
         if (input is ThumbnailInput.Embedded) embeddedInputs += input.bytes
-        return ThumbnailResult.Encoded(EncodedImage(ByteArray(10), 320, 240), ByteArray(25))
+        return ThumbnailResult.Encoded(EncodedImage(ByteArray(10), 320, 240))
     }
 }

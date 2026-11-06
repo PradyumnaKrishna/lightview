@@ -69,7 +69,6 @@ class LibraryTest {
                 isMotionPhoto = false,
                 isLivePhoto = false,
                 thumbnailPath = null,
-                thumbHash = null,
                 isFavorite = false,
                 markable = true,
             )

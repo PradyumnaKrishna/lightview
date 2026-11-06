@@ -303,7 +303,6 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
                             isMotionPhoto = row.motion_video_length != null,
                             isLivePhoto = row.live_video,
                             thumbnailPath = null,
-                            thumbHash = null,
                             isFavorite = row.favorite,
                             markable = row.fingerprint != null,
                         ),
@@ -351,7 +350,6 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
             content_key,
             thumb_tier,
             thumb_version,
-            thumbhash,
             favorite,
             fingerprint,
         )
@@ -371,7 +369,6 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
             content_key,
             thumb_tier,
             thumb_version,
-            thumbhash,
             favorite,
             fingerprint,
         )
@@ -391,7 +388,6 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
         contentKey: String,
         thumbTier: String?,
         thumbVersion: Long?,
-        thumbHash: ByteArray?,
         favorite: Boolean,
         fingerprint: String?,
     ) = TimelineItem(
@@ -406,7 +402,6 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
         isMotionPhoto = motionVideoLength != null,
         isLivePhoto = liveVideo,
         thumbnailPath = thumbTier?.let { files.thumbnail(contentKey, it, thumbVersion!!).path },
-        thumbHash = thumbHash,
         isFavorite = favorite,
         markable = fingerprint != null,
     )
@@ -454,8 +449,6 @@ data class TimelineItem(
     val isLivePhoto: Boolean,
     /** The grid thumbnail file, once one exists. */
     val thumbnailPath: String?,
-    /** ~25-byte placeholder to paint before [thumbnailPath] loads. */
-    val thumbHash: ByteArray?,
     val isFavorite: Boolean,
     val markable: Boolean,
 ) {

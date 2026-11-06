@@ -76,13 +76,6 @@ SELECT fingerprint, kind, marked_at FROM mark;
 marksFor:
 SELECT fingerprint, kind, marked_at FROM mark WHERE fingerprint IN ?;
 
-putMark:
-INSERT OR IGNORE INTO mark(fingerprint, kind, marked_at) VALUES (?, ?, ?);
-
--- Rows the last insert or update in this connection changed.
-changes:
-SELECT changes();
-
 albums:
 SELECT * FROM album;
 
@@ -92,9 +85,6 @@ SELECT * FROM album WHERE id = ?;
 putAlbum:
 INSERT OR REPLACE INTO album VALUES ?;
 
-renameAlbum:
-UPDATE album SET name = :name, updated_at = :now WHERE id = :id;
-
 deleteAlbum:
 DELETE FROM album WHERE id = ?;
 
@@ -103,9 +93,6 @@ SELECT album_id, fingerprint, added_at FROM album_item;
 
 itemsOfAlbum:
 SELECT album_id, fingerprint, added_at FROM album_item WHERE album_id = ?;
-
-putAlbumItem:
-INSERT OR IGNORE INTO album_item(album_id, fingerprint, added_at) VALUES (?, ?, ?);
 
 -- Whether any choice names this fingerprint.
 hasChoices:

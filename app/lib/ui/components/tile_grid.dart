@@ -106,7 +106,8 @@ class _Tile extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(item.label, style: text.bodyLarge, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    // Two lines, so a long label beside a badge ("Library health") wraps, not cuts.
+                    Text(item.label, style: text.bodyLarge, maxLines: 2, overflow: TextOverflow.ellipsis),
                     if (detail != null)
                       Text(
                         detail,
