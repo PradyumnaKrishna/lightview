@@ -181,6 +181,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Tap to stop'), findsNothing);
   });
+
+  testWidgets('sharing a selection\'s originals shows the download, and Stop ends it', (tester) async {
+    final engine = FakeEngine(itemCount: 2000)
+      ..holdExports = Completer()
+      ..exporting = (saving: false, file: 1, files: 1, bytes: 1 << 20, totalBytes: 4 << 20);
+    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.byType(MediaTile).first);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Share'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share original'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(find.textContaining('Sharing ·'), findsOneWidget, reason: 'the engine\'s progress, not a fixed line');
+    await tester.tap(find.text('Stop'));
+    await tester.pumpAndSettle();
+    expect(engine.exportCancelled, isTrue);
+    expect(find.textContaining('Sharing'), findsNothing);
+  });
 }
 
 /// The first tile's item, from the tag it flies into the viewer with.

@@ -30,6 +30,10 @@
             android:name="in.onpy.lightview.engine.android.work.PauseDownloadsReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name="in.onpy.lightview.engine.android.StopDownloadReceiver"
+            android:exported="false" />
+
         <!-- WorkManager's foreground service, declared with the type our passes use. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

@@ -23,7 +23,15 @@ class PigeonViewer implements ViewerClient {
       _export(await _viewer.share(ids.toList(), originals));
 
   @override
-  Future<void> cancelShare() => _viewer.cancelShare();
+  Future<void> cancelExport() => _viewer.cancelExport();
+
+  @override
+  Future<ExportProgress?> exportProgress() async {
+    final m = await _viewer.exportProgress();
+    return m == null
+        ? null
+        : (saving: m.saving, file: m.file, files: m.files, bytes: m.bytes, totalBytes: m.totalBytes);
+  }
 
   @override
   Future<Opened> open(String itemId) async => _opened(await _viewer.open(itemId));
@@ -102,6 +110,7 @@ class PigeonViewer implements ViewerClient {
       pigeon.NotOpenedReason.noAccess => NotOpenedReason.noAccess,
       pigeon.NotOpenedReason.unavailable => NotOpenedReason.unavailable,
       pigeon.NotOpenedReason.gone => NotOpenedReason.gone,
+      pigeon.NotOpenedReason.stopped => NotOpenedReason.stopped,
     }),
   };
 }

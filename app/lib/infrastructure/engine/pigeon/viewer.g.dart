@@ -89,7 +89,8 @@ int _deepHash(Object? value) {
 }
 
 /// Why an item can't be shown now.
-enum NotOpenedReason { waitingForWifi, undecodable, noAccess, unavailable, gone }
+/// [stopped]: the user stopped the download from its notification.
+enum NotOpenedReason { waitingForWifi, undecodable, noAccess, unavailable, gone, stopped }
 
 enum NotExportedMessage {
   hidden,
@@ -255,8 +256,6 @@ class NotOpenedMessage extends OpenedMessage {
   }
 }
 
-/// What saving or sharing did: [done] items, and why each other one wasn't. A share
-/// [cancelled] by the user opened no sheet.
 class ExportMessage {
   ExportMessage({required this.done, required this.notDone, required this.cancelled});
 
@@ -304,6 +303,71 @@ class ExportMessage {
   @override
   String toString() {
     return 'ExportMessage(done: $done, notDone: $notDone, cancelled: $cancelled)';
+  }
+}
+
+/// [file] counts from 1.
+class ExportProgressMessage {
+  ExportProgressMessage({
+    required this.saving,
+    required this.file,
+    required this.files,
+    required this.bytes,
+    required this.totalBytes,
+  });
+
+  bool saving;
+
+  int file;
+
+  int files;
+
+  int bytes;
+
+  int totalBytes;
+
+  List<Object?> _toList() {
+    return <Object?>[saving, file, files, bytes, totalBytes];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ExportProgressMessage decode(Object result) {
+    result as List<Object?>;
+    return ExportProgressMessage(
+      saving: result[0]! as bool,
+      file: result[1]! as int,
+      files: result[2]! as int,
+      bytes: result[3]! as int,
+      totalBytes: result[4]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ExportProgressMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(saving, other.saving) &&
+        _deepEquals(file, other.file) &&
+        _deepEquals(files, other.files) &&
+        _deepEquals(bytes, other.bytes) &&
+        _deepEquals(totalBytes, other.totalBytes);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ExportProgressMessage(saving: $saving, file: $file, files: $files, bytes: $bytes, totalBytes: $totalBytes)';
   }
 }
 
@@ -609,11 +673,14 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ExportMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is ProgressMessage) {
+    } else if (value is ExportProgressMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is ItemDetailsMessage) {
+    } else if (value is ProgressMessage) {
       buffer.putUint8(136);
+      writeValue(buffer, value.encode());
+    } else if (value is ItemDetailsMessage) {
+      buffer.putUint8(137);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -638,8 +705,10 @@ class _PigeonCodec extends StandardMessageCodec {
       case 134:
         return ExportMessage.decode(readValue(buffer)!);
       case 135:
-        return ProgressMessage.decode(readValue(buffer)!);
+        return ExportProgressMessage.decode(readValue(buffer)!);
       case 136:
+        return ProgressMessage.decode(readValue(buffer)!);
+      case 137:
         return ItemDetailsMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -679,7 +748,7 @@ class ViewerApi {
     return pigeonVar_replyValue! as OpenedMessage;
   }
 
-  /// Saves the originals to Downloads/Light View, as the user's reads.
+  /// Counts as the user's reads; [cancelExport] stops it.
   Future<ExportMessage> save(List<String> itemIds) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.save$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -698,8 +767,7 @@ class ViewerApi {
     return pigeonVar_replyValue! as ExportMessage;
   }
 
-  /// Opens the share sheet with the items' previews already on the phone, or with
-  /// [originals] their originals, downloaded first; [cancelShare] stops that download.
+  /// Shares previews already on the phone, or with [originals] the originals, downloaded first.
   Future<ExportMessage> share(List<String> itemIds, bool originals) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.share$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -718,9 +786,8 @@ class ViewerApi {
     return pigeonVar_replyValue! as ExportMessage;
   }
 
-  /// Stops the share under way, if any: its download ends and no sheet opens.
-  Future<void> cancelShare() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.cancelShare$pigeonVar_messageChannelSuffix';
+  Future<void> cancelExport() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.cancelExport$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -730,6 +797,26 @@ class ViewerApi {
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// The share or save of originals under way, or null.
+  Future<ExportProgressMessage?> exportProgress() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.ViewerApi.exportProgress$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as ExportProgressMessage?;
   }
 
   /// Opens [itemId]: downloads its preview when none is kept, as the user's read.

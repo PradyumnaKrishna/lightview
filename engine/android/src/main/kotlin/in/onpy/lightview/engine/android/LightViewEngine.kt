@@ -193,6 +193,9 @@ class LightViewEngine internal constructor(
         )
     private val onDemand = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** Downloads the user started, each followed in a notification with Stop. */
+    val downloads = OwnerDownloads(context)
+
     val reads =
         OwnerReads(
             context,
@@ -201,6 +204,7 @@ class LightViewEngine internal constructor(
             files,
             previews,
             originals,
+            downloads,
             ::ownerSource,
             mobileData = { live.value.mobileData },
             isMetered = ::isMeteredNetwork,

@@ -10,18 +10,13 @@ import '../tokens.dart';
 
 enum ToastKind { info, success, error }
 
-/// Shows [message] for three seconds as Immich's toast does (`ImmichToast`): a
-/// [ToastBox] centred above the bottom of the screen. A new toast replaces the one
-/// showing. Without an [action] it never takes a tap; with one (such as Undo) only its box does.
-///
-/// With [until], it is work under way: a turning ring instead of the icon, and it stays
-/// until [until] completes (or a newer toast, such as the work's result, replaces it).
 void showToast(
   BuildContext context,
   String message, {
   ToastKind kind = ToastKind.info,
   (String label, VoidCallback onPressed)? action,
   Future<void>? until,
+  ValueListenable<String>? live,
 }) {
   final overlay = Overlay.of(context, rootOverlay: true);
   _remove();
@@ -32,6 +27,7 @@ void showToast(
       kind: kind,
       action: action,
       until: until,
+      live: live,
       onDone: () {
         if (_showing == entry) _remove();
       },
@@ -145,10 +141,12 @@ class _Toast extends StatefulWidget {
     required this.kind,
     required this.action,
     required this.until,
+    required this.live,
     required this.onDone,
   });
 
   final String message;
+  final ValueListenable<String>? live;
   final ToastKind kind;
   final (String, VoidCallback)? action;
   final Future<void>? until;
@@ -236,7 +234,10 @@ class _ToastState extends State<_Toast> {
                       },
                       child: Text(action.$1),
                     ),
-              child: Text(widget.message),
+              child: switch (widget.live) {
+                null => Text(widget.message),
+                final live => ValueListenableBuilder(valueListenable: live, builder: (_, line, _) => Text(line)),
+              },
             ),
           ),
         ),

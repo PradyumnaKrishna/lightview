@@ -17,6 +17,7 @@ abstract final class ViewerStrings {
     NotOpenedReason.noAccess => 'Light View can\'t read Drive. Sign in again in Settings.',
     NotOpenedReason.unavailable => 'Can\'t reach Drive right now.',
     NotOpenedReason.gone => 'This file is no longer in the library.',
+    NotOpenedReason.stopped => 'Download stopped.',
   };
 
   /// The original pill while it downloads: "Original · 1.2 MB of 6.2 MB".

@@ -48,6 +48,21 @@ class OriginalsShareTest {
         }
 
     @Test
+    fun anOriginalSharedAgainIsNotDownloadedAgain() =
+        runTest {
+            val bytes = ByteArray(8_000) { (it % 5).toByte() }
+            source.put("IMG_2.jpg", bytes)
+            val file = OriginalFile("a", "IMG_2.jpg", contentKey = "a", locator = "IMG_2.jpg", source = source)
+
+            originals.share(listOf(file to "IMG_2.jpg"))
+            val again = File((originals.share(listOf(file to "IMG_2.jpg")).single() as ItemExport.Done).path)
+
+            assertContentEquals(bytes, again.readBytes())
+            assertEquals(bytes.size.toLong(), source.bytesRead, "downloaded once, into the cache")
+            root.deleteRecursively()
+        }
+
+    @Test
     fun aMotionPhotoViewedAsAnOriginalSharesWithoutReadingItsStillAgain() =
         runTest {
             val still =

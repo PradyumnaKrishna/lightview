@@ -55,16 +55,15 @@ abstract interface class ViewerClient {
   /// Downloads the original when it isn't cached.
   Future<Opened> viewOriginal(String itemId);
 
-  /// Saves the originals of [ids] to Downloads/Light View; how many were, and why the others weren't.
   Future<ExportOutcome> save(Set<String> ids);
 
-  /// Opens the share sheet with the previews of [ids] already on the phone, or with
-  /// [originals] their originals, downloaded first; how many went, and why the others
-  /// didn't. [cancelShare] stops the download, and then no sheet opens.
   Future<ExportOutcome> share(Set<String> ids, {required bool originals});
 
-  /// Stops the share under way, if any.
-  Future<void> cancelShare();
+  /// Stops the share or save under way, if any.
+  Future<void> cancelExport();
+
+  /// The share or save of originals under way, or null.
+  Future<ExportProgress?> exportProgress();
 
   /// Opens [itemId] in the viewer, downloading its preview when none is kept: the user's read.
   Future<Opened> open(String itemId);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import '../../domain/models/export.dart';
 import '../../domain/models/mark.dart';
+import '../../ui/format.dart';
 
 /// Marks', albums' and exports' wording, shared by the viewer and the selection; worded
 /// as Immich's toasts.
@@ -37,6 +38,13 @@ abstract final class ChoiceStrings {
     (false, 1) => 'Sharing the original…',
     (false, _) => 'Sharing $count files…',
   };
+
+  /// A share or save under way: "Sharing 2 of 3 · 12 MB of 40 MB".
+  static String exporting(ExportProgress p) {
+    final verb = p.saving ? 'Saving' : 'Sharing';
+    final which = p.files > 1 ? ' ${p.file} of ${p.files}' : '';
+    return '$verb$which · ${formatBytes(p.bytes)} of ${formatBytes(p.totalBytes)}';
+  }
 
   static String saved(ExportOutcome outcome) {
     final saved = outcome.done == 1 ? 'Saved to Downloads/Light View' : 'Saved ${outcome.done} to Downloads/Light View';

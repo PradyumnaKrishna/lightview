@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -119,7 +121,7 @@ Future<void> shareItems(
   final sharing = viewer.share(ids, originals: originals);
   if (originals) {
     // Stays while the originals download: the share sheet can take a while to come.
-    if (!showsProgress) showToast(context, ChoiceStrings.preparing(ids.length, save: false), until: sharing);
+    if (!showsProgress) _showExporting(context, ref, ChoiceStrings.preparing(ids.length, save: false), sharing);
     exporting.start(ids, Export.share);
   }
   final ExportOutcome outcome;
@@ -137,7 +139,7 @@ Future<void> saveItems(BuildContext context, WidgetRef ref, Set<String> ids, {bo
   final viewer = ref.read(viewerClientProvider);
   final exporting = ref.read(exportingProvider.notifier);
   final saving = viewer.save(ids);
-  if (!showsProgress) showToast(context, ChoiceStrings.preparing(ids.length, save: true), until: saving);
+  if (!showsProgress) _showExporting(context, ref, ChoiceStrings.preparing(ids.length, save: true), saving);
   exporting.start(ids, Export.save);
   final ExportOutcome outcome;
   try {
@@ -145,7 +147,8 @@ Future<void> saveItems(BuildContext context, WidgetRef ref, Set<String> ids, {bo
   } finally {
     exporting.end(ids);
   }
-  if (!context.mounted) return;
+  // Stopped by the user: the toast already went with the tap.
+  if (outcome.cancelled || !context.mounted) return;
   showToast(
     context,
     ChoiceStrings.saved(outcome),
@@ -155,6 +158,19 @@ Future<void> saveItems(BuildContext context, WidgetRef ref, Set<String> ids, {bo
       _ => ToastKind.info,
     },
   );
+}
+
+/// Shows [message] until [work] ends, its line following the download as the engine
+/// reports it ("Sharing 2 of 3 · 12 MB of 40 MB"), with Stop.
+void _showExporting(BuildContext context, WidgetRef ref, String message, Future<void> work) {
+  final viewer = ref.read(viewerClientProvider);
+  final line = ValueNotifier(message);
+  // Polled while the work runs: the engine has the counts, and they change many times a second.
+  final poll = Timer.periodic(const Duration(milliseconds: 500), (_) async {
+    if (await viewer.exportProgress() case final p?) line.value = ChoiceStrings.exporting(p);
+  });
+  work.whenComplete(poll.cancel).ignore();
+  showToast(context, message, until: work, live: line, action: ('Stop', () => unawaited(viewer.cancelExport())));
 }
 
 enum Export { share, save }

@@ -12,7 +12,8 @@ import 'package:pigeon/pigeon.dart';
   ),
 )
 /// Why an item can't be shown now.
-enum NotOpenedReason { waitingForWifi, undecodable, noAccess, unavailable, gone }
+/// [stopped]: the user stopped the download from its notification.
+enum NotOpenedReason { waitingForWifi, undecodable, noAccess, unavailable, gone, stopped }
 
 /// What opening an item gave.
 sealed class OpenedMessage {}
@@ -55,14 +56,29 @@ enum NotExportedMessage {
   unknown,
 }
 
-/// What saving or sharing did: [done] items, and why each other one wasn't. A share
-/// [cancelled] by the user opened no sheet.
 class ExportMessage {
   ExportMessage({required this.done, required this.notDone, required this.cancelled});
 
   int done;
   List<NotExportedMessage> notDone;
   bool cancelled;
+}
+
+/// [file] counts from 1.
+class ExportProgressMessage {
+  ExportProgressMessage({
+    required this.saving,
+    required this.file,
+    required this.files,
+    required this.bytes,
+    required this.totalBytes,
+  });
+
+  bool saving;
+  int file;
+  int files;
+  int bytes;
+  int totalBytes;
 }
 
 /// A download the user is waiting for: [bytes] read so far of [total], when known.
@@ -131,17 +147,18 @@ abstract class ViewerApi {
   @async
   OpenedMessage viewOriginal(String itemId);
 
-  /// Saves the originals to Downloads/Light View, as the user's reads.
+  /// Counts as the user's reads; [cancelExport] stops it.
   @async
   ExportMessage save(List<String> itemIds);
 
-  /// Opens the share sheet with the items' previews already on the phone, or with
-  /// [originals] their originals, downloaded first; [cancelShare] stops that download.
+  /// Shares previews already on the phone, or with [originals] the originals, downloaded first.
   @async
   ExportMessage share(List<String> itemIds, bool originals);
 
-  /// Stops the share under way, if any: its download ends and no sheet opens.
-  void cancelShare();
+  void cancelExport();
+
+  /// The share or save of originals under way, or null.
+  ExportProgressMessage? exportProgress();
 
   /// Opens [itemId]: downloads its preview when none is kept, as the user's read.
   @async

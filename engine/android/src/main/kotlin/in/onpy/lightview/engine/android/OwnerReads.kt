@@ -39,6 +39,7 @@ class OwnerReads internal constructor(
     private val files: PreviewFiles,
     private val previews: PreviewProcessor,
     private val originals: Originals,
+    private val downloads: OwnerDownloads,
     private val source: (sourceId: Long) -> MediaSource,
     private val mobileData: () -> MobileData,
     private val isMetered: () -> Boolean,
@@ -137,32 +138,61 @@ class OwnerReads internal constructor(
             val content =
                 database.previewQueries.contentOf(assetId).executeAsOneOrNull()
                     ?: return@withContext OriginalResult.Gone
-            if (noMobileData() &&
-                !originals.hasView(content.content_key)
-            ) {
-                return@withContext OriginalResult.WaitingForWifi
-            }
-            when (val view = originals.view(originalFile(content))) {
-                is ViewResult.Ready -> OriginalResult.Ready(view.file.path, view.size.first, view.size.second)
-                is ViewResult.Unavailable -> OriginalResult.Unavailable(view.error)
-                is ViewResult.Undecodable -> OriginalResult.Undecodable(view.reason)
-            }
+
+            fun result(view: ViewResult) =
+                when (view) {
+                    is ViewResult.Ready -> OriginalResult.Ready(view.file.path, view.size.first, view.size.second)
+                    is ViewResult.Unavailable -> OriginalResult.Unavailable(view.error)
+                    is ViewResult.Undecodable -> OriginalResult.Undecodable(view.reason)
+                }
+            val file = originalFile(content)
+            if (originals.hasView(content.content_key)) return@withContext result(originals.view(file))
+            if (noMobileData()) return@withContext OriginalResult.WaitingForWifi
+            val hidden = assetId in hiddenAmong(listOf(assetId))
+            downloads.run(
+                OwnerDownloads.Kind.View,
+                files = 1,
+                totalBytes = file.stillBytes ?: file.size,
+                name = content.name.takeUnless { hidden },
+                stopped = { OriginalResult.Stopped },
+                ending = {
+                    when (it) {
+                        is OriginalResult.Ready -> OwnerDownloads.Ending("Original downloaded", failed = false)
+                        else -> OwnerDownloads.Ending("Couldn't download the original", failed = true)
+                    }
+                },
+            ) { tracker -> result(originals.view(file, tracker)) }
         }
 
-    /** Saves the whole original of [assetId] to the phone's `Downloads/Light View`; a user read. */
-    suspend fun saveOriginal(assetId: String): ItemExport = ownerRead { saveOriginalNow(assetId) }
-
-    private suspend fun saveOriginalNow(assetId: String): ItemExport =
-        withContext(Dispatchers.IO) {
-            val content =
-                when (val found = exportable(listOf(assetId)).single()) {
-                    is Exportable.Found -> found.content
-                    is Exportable.Refused -> return@withContext found.why
+    suspend fun saveOriginals(assetIds: List<String>): ExportRun =
+        ownerRead {
+            withContext(Dispatchers.IO) {
+                if (noMobileData()) return@withContext ExportRun(assetIds.map { ItemExport.WaitingForWifi })
+                val items = exportable(assetIds)
+                val found = items.filterIsInstance<Exportable.Found>().map { it.content }
+                downloads.run(
+                    OwnerDownloads.Kind.Save,
+                    files = found.size,
+                    totalBytes = found.sumOf { it.size },
+                    name = found.singleOrNull()?.name,
+                    stopped = { ExportRun(emptyList(), stopped = true) },
+                    ending = { run -> run.ending(found.size, saved = true) },
+                ) { tracker ->
+                    val saved =
+                        found
+                            .map { content ->
+                                val name = content.name
+                                val mime =
+                                    MimeTypeMap
+                                        .getSingleton()
+                                        .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+                                originals.save(originalFile(content), name, mime, tracker)
+                            }.iterator()
+                    ExportRun(
+                        items.map { if (it is Exportable.Found) saved.next() else (it as Exportable.Refused).why },
+                    )
                 }
-            if (noMobileData()) return@withContext ItemExport.WaitingForWifi
-            val name = content.name
-            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
-            originals.save(originalFile(content), name, mime)
+            }
         }
 
     // Reads nothing from the source, so sharing previews never downloads.
@@ -190,31 +220,57 @@ class OwnerReads internal constructor(
             }
         }
 
-    /**
-     * The whole originals of [assetIds] as files under their own names, for the share
-     * sheet; user reads, one result per item in order. Cancelling stops the download
-     * under way.
-     */
-    suspend fun shareOriginals(assetIds: List<String>): List<ItemExport> =
+    suspend fun shareOriginals(assetIds: List<String>): ExportRun =
         ownerRead {
             withContext(Dispatchers.IO) {
-                if (noMobileData()) return@withContext assetIds.map { ItemExport.WaitingForWifi }
+                if (noMobileData()) return@withContext ExportRun(assetIds.map { ItemExport.WaitingForWifi })
                 val items = exportable(assetIds)
-                val found =
-                    items.filterIsInstance<Exportable.Found>().map {
-                        originalFile(
-                            it.content,
-                        ) to it.content.name
-                    }
-                val shared = originals.share(found).iterator()
-                items.map {
-                    when (it) {
-                        is Exportable.Found -> shared.next()
-                        is Exportable.Refused -> it.why
-                    }
+                val found = items.filterIsInstance<Exportable.Found>().map { it.content }
+                downloads.run(
+                    OwnerDownloads.Kind.Share,
+                    files = found.size,
+                    totalBytes = found.sumOf { it.size },
+                    name = found.singleOrNull()?.name,
+                    stopped = { ExportRun(emptyList(), stopped = true) },
+                    ending = { run -> run.ending(found.size, saved = false) },
+                ) { tracker ->
+                    val shared = originals.share(found.map { originalFile(it) to it.name }, tracker).iterator()
+                    ExportRun(
+                        items.map { if (it is Exportable.Found) shared.next() else (it as Exportable.Refused).why },
+                    )
                 }
             }
         }
+
+    private fun ExportRun.ending(files: Int, saved: Boolean): OwnerDownloads.Ending? {
+        val done = results.count { it is ItemExport.Done }
+        val verb = if (saved) "saved" else "shared"
+        return when {
+            files == 0 -> {
+                null
+            }
+
+            done == files -> {
+                if (saved) OwnerDownloads.Ending(savedTitle(done), failed = false) else null
+            }
+
+            done == 0 -> {
+                OwnerDownloads.Ending(
+                    "Couldn't ${if (saved) "save" else "share"} ${plural(files)}",
+                    failed = true,
+                )
+            }
+
+            else -> {
+                OwnerDownloads.Ending("$done of $files files $verb", failed = true)
+            }
+        }
+    }
+
+    private fun savedTitle(done: Int) =
+        if (done == 1) "Saved to Downloads/Light View" else "Saved $done files to Downloads/Light View"
+
+    private fun plural(files: Int) = if (files == 1) "the original" else "$files files"
 
     private sealed interface Exportable {
         class Found(val content: Asset_content) : Exportable
@@ -261,6 +317,7 @@ class OwnerReads internal constructor(
             locator = content.locator,
             source = source(content.source_id),
             stillBytes = content.motion_video_length?.let { content.size - it },
+            size = content.size,
         )
 
     /** Mobile data is set to download nothing, and the phone is on it. */
@@ -285,7 +342,11 @@ sealed interface OriginalResult {
     data object Gone : OriginalResult
 
     data object WaitingForWifi : OriginalResult
+
+    data object Stopped : OriginalResult
 }
+
+data class ExportRun(val results: List<ItemExport>, val stopped: Boolean = false)
 
 /** Outcome of [LightViewEngine.open]. */
 sealed interface OpenResult {

@@ -9,10 +9,12 @@ import `in`.onpy.lightview.engine.android.ItemExport
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.OpenResult
 import `in`.onpy.lightview.engine.android.OriginalResult
+import `in`.onpy.lightview.engine.android.OwnerDownloads
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.host.viewer.ExportMessage
+import `in`.onpy.lightview.host.viewer.ExportProgressMessage
 import `in`.onpy.lightview.host.viewer.ItemDetailsMessage
 import `in`.onpy.lightview.host.viewer.NotExportedMessage
 import `in`.onpy.lightview.host.viewer.NotOpenedMessage
@@ -22,12 +24,6 @@ import `in`.onpy.lightview.host.viewer.OpenedPhotoMessage
 import `in`.onpy.lightview.host.viewer.OpenedVideoMessage
 import `in`.onpy.lightview.host.viewer.ProgressMessage
 import `in`.onpy.lightview.host.viewer.ViewerApi
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import java.io.File
 import java.time.ZoneOffset
 
@@ -45,9 +41,6 @@ internal class ViewerHost(
     private val context: Context,
     private val show: (Intent) -> Boolean,
 ) : ViewerApi {
-    /** Shares run here, apart from the Pigeon call awaiting them, so they can be cancelled alone. */
-    private val exports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     override suspend fun open(itemId: String): OpenedMessage =
         when (val opened = engine().reads.open(itemId)) {
             is OpenResult.Photo -> {
@@ -102,38 +95,41 @@ internal class ViewerHost(
             OriginalResult.Gone -> {
                 NotOpenedMessage(NotOpenedReason.GONE)
             }
+
+            OriginalResult.Stopped -> {
+                NotOpenedMessage(NotOpenedReason.STOPPED)
+            }
         }
 
     override suspend fun save(itemIds: List<String>): ExportMessage =
-        itemIds.map { engine().reads.saveOriginal(it) }.toMessage(cancelled = false)
-
-    /** The share under way: [cancelShare] cancels it, and the caller's sheet then never opens. */
-    @Volatile private var sharing: Deferred<List<ItemExport>>? = null
+        engine().reads.saveOriginals(itemIds).let { it.results.toMessage(cancelled = it.stopped) }
 
     override suspend fun share(itemIds: List<String>, originals: Boolean): ExportMessage {
-        sharing?.cancel()
-        val work =
-            exports.async {
-                if (originals) engine().reads.shareOriginals(itemIds) else engine().reads.sharePreviews(itemIds)
-            }
-        sharing = work
         val results =
-            try {
-                work.await()
-            } catch (_: CancellationException) {
-                // Only the share was cancelled, not this call: say so instead of failing.
-                return ExportMessage(done = 0, notDone = emptyList(), cancelled = true)
-            } finally {
-                if (sharing === work) sharing = null
+            if (originals) {
+                val run = engine().reads.shareOriginals(itemIds)
+                if (run.stopped) return ExportMessage(done = 0, notDone = emptyList(), cancelled = true)
+                run.results
+            } else {
+                engine().reads.sharePreviews(itemIds)
             }
         val files = results.mapNotNull { (it as? ItemExport.Done)?.path?.let(::File) }
         if (files.isNotEmpty()) show(shareIntent(files))
         return results.toMessage(cancelled = false)
     }
 
-    override fun cancelShare() {
-        sharing?.cancel()
-    }
+    override fun cancelExport() = engine().downloads.stopExport()
+
+    override fun exportProgress(): ExportProgressMessage? =
+        engine().downloads.exporting()?.let {
+            ExportProgressMessage(
+                saving = it.kind == OwnerDownloads.Kind.Save,
+                file = it.file.toLong(),
+                files = it.files.toLong(),
+                bytes = it.bytes,
+                totalBytes = it.totalBytes,
+            )
+        }
 
     override suspend fun details(itemId: String): ItemDetailsMessage? =
         engine().library.details(itemId)?.let { d ->

@@ -722,8 +722,20 @@ class FakeEngine
     return ExportOutcome(done: ids.length - hidden, notDone: List.filled(hidden, NotExported.hidden));
   }
 
+  /// What [exportProgress] answers, for tests.
+  ExportProgress? exporting;
+
+  /// Whether [cancelExport] was called, for tests.
+  bool exportCancelled = false;
+
   @override
-  Future<void> cancelShare() async {}
+  Future<void> cancelExport() async {
+    exportCancelled = true;
+    holdExports?.complete();
+  }
+
+  @override
+  Future<ExportProgress?> exportProgress() async => exporting;
 
   @override
   Future<ItemDetails?> details(String itemId) async {

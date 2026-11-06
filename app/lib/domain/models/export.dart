@@ -14,8 +14,7 @@ enum NotExported {
   unknown,
 }
 
-/// What saving or sharing did: [done] items, and why each other one wasn't. A share the
-/// user [cancelled] opened no sheet.
+/// A [cancelled] share or save did nothing more.
 final class ExportOutcome {
   const ExportOutcome({required this.done, this.notDone = const [], this.cancelled = false});
 
@@ -25,3 +24,6 @@ final class ExportOutcome {
 }
 
 typedef ReadProgress = ({int bytes, int? total});
+
+/// [file] counts from 1.
+typedef ExportProgress = ({bool saving, int file, int files, int bytes, int totalBytes});

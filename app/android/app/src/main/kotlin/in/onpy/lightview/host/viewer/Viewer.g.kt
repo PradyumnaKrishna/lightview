@@ -200,13 +200,17 @@ class FlutterError (
   val details: Any? = null
 ) : RuntimeException()
 
-/** Why an item can't be shown now. */
+/**
+ * Why an item can't be shown now.
+ * [stopped]: the user stopped the download from its notification.
+ */
 enum class NotOpenedReason(val raw: Int) {
   WAITING_FOR_WIFI(0),
   UNDECODABLE(1),
   NO_ACCESS(2),
   UNAVAILABLE(3),
-  GONE(4);
+  GONE(4),
+  STOPPED(5);
 
   companion object {
     fun ofRaw(raw: Int): NotOpenedReason? {
@@ -380,12 +384,7 @@ data class NotOpenedMessage (
   }
 }
 
-/**
- * What saving or sharing did: [done] items, and why each other one wasn't. A share
- * [cancelled] by the user opened no sheet.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
+/** Generated class from Pigeon that represents data sent in messages. */
 data class ExportMessage (
   val done: Long,
   val notDone: List<NotExportedMessage>,
@@ -427,6 +426,63 @@ data class ExportMessage (
   }
   override fun toString(): String {
     return "ExportMessage(done=$done, notDone=$notDone, cancelled=$cancelled)"
+  }
+}
+
+/**
+ * [file] counts from 1.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ExportProgressMessage (
+  val saving: Boolean,
+  val file: Long,
+  val files: Long,
+  val bytes: Long,
+  val totalBytes: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ExportProgressMessage {
+      val saving = pigeonVar_list[0] as Boolean
+      val file = pigeonVar_list[1] as Long
+      val files = pigeonVar_list[2] as Long
+      val bytes = pigeonVar_list[3] as Long
+      val totalBytes = pigeonVar_list[4] as Long
+      return ExportProgressMessage(saving, file, files, bytes, totalBytes)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      saving,
+      file,
+      files,
+      bytes,
+      totalBytes,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as ExportProgressMessage
+    return ViewerPigeonUtils.deepEquals(this.saving, other.saving) && ViewerPigeonUtils.deepEquals(this.file, other.file) && ViewerPigeonUtils.deepEquals(this.files, other.files) && ViewerPigeonUtils.deepEquals(this.bytes, other.bytes) && ViewerPigeonUtils.deepEquals(this.totalBytes, other.totalBytes)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.saving)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.file)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.files)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.bytes)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.totalBytes)
+    return result
+  }
+  override fun toString(): String {
+    return "ExportProgressMessage(saving=$saving, file=$file, files=$files, bytes=$bytes, totalBytes=$totalBytes)"
   }
 }
 
@@ -675,10 +731,15 @@ private open class ViewerPigeonCodec : StandardMessageCodec() {
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ProgressMessage.fromList(it)
+          ExportProgressMessage.fromList(it)
         }
       }
       136.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          ProgressMessage.fromList(it)
+        }
+      }
+      137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           ItemDetailsMessage.fromList(it)
         }
@@ -712,12 +773,16 @@ private open class ViewerPigeonCodec : StandardMessageCodec() {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is ProgressMessage -> {
+      is ExportProgressMessage -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is ItemDetailsMessage -> {
+      is ProgressMessage -> {
         stream.write(136)
+        writeValue(stream, value.toList())
+      }
+      is ItemDetailsMessage -> {
+        stream.write(137)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -730,15 +795,13 @@ private open class ViewerPigeonCodec : StandardMessageCodec() {
 interface ViewerApi {
   /** Counts as the user's read. */
   suspend fun viewOriginal(itemId: String): OpenedMessage
-  /** Saves the originals to Downloads/Light View, as the user's reads. */
+  /** Counts as the user's reads; [cancelExport] stops it. */
   suspend fun save(itemIds: List<String>): ExportMessage
-  /**
-   * Opens the share sheet with the items' previews already on the phone, or with
-   * [originals] their originals, downloaded first; [cancelShare] stops that download.
-   */
+  /** Shares previews already on the phone, or with [originals] the originals, downloaded first. */
   suspend fun share(itemIds: List<String>, originals: Boolean): ExportMessage
-  /** Stops the share under way, if any: its download ends and no sheet opens. */
-  fun cancelShare()
+  fun cancelExport()
+  /** The share or save of originals under way, or null. */
+  fun exportProgress(): ExportProgressMessage?
   /** Opens [itemId]: downloads its preview when none is kept, as the user's read. */
   suspend fun open(itemId: String): OpenedMessage
   /** What is known about [itemId], from the phone alone; null when it is gone. */
@@ -814,12 +877,27 @@ interface ViewerApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ViewerApi.cancelShare$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ViewerApi.cancelExport$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
-              api.cancelShare()
+              api.cancelExport()
               listOf(null)
+            } catch (exception: Throwable) {
+              ViewerPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ViewerApi.exportProgress$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.exportProgress())
             } catch (exception: Throwable) {
               ViewerPigeonUtils.wrapError(exception)
             }

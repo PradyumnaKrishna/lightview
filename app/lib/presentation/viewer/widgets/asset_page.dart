@@ -113,11 +113,12 @@ class _AssetPageState extends ConsumerState<AssetPage> {
       _ when export == Export.share => DownloadPill(
         itemId: item.id,
         label: (p) => p == null ? 'Preparing to share · Tap to stop' : 'Sharing · ${_of(p)} · Tap to stop',
-        onTap: () => ref.read(viewerClientProvider).cancelShare(),
+        onTap: () => ref.read(viewerClientProvider).cancelExport(),
       ),
       _ when export == Export.save => DownloadPill(
         itemId: item.id,
-        label: (p) => p == null ? 'Saving the original…' : 'Saving · ${_of(p)}',
+        label: (p) => p == null ? 'Saving the original · Tap to stop' : 'Saving · ${_of(p)} · Tap to stop',
+        onTap: () => ref.read(viewerClientProvider).cancelExport(),
       ),
       AsyncLoading() => DownloadPill(itemId: item.id, label: ViewerStrings.originalProgress),
       AsyncData(value: NotOpened(:final reason)) => ViewerPill(
@@ -201,7 +202,9 @@ class _AssetPageState extends ConsumerState<AssetPage> {
   }
 
   static bool _canRetry(NotOpenedReason reason) =>
-      reason == NotOpenedReason.unavailable || reason == NotOpenedReason.waitingForWifi;
+      reason == NotOpenedReason.unavailable ||
+      reason == NotOpenedReason.waitingForWifi ||
+      reason == NotOpenedReason.stopped;
 
   static String _of(({int bytes, int? total}) p) =>
       p.total == null ? formatBytes(p.bytes) : '${formatBytes(p.bytes)} of ${formatBytes(p.total!)}';

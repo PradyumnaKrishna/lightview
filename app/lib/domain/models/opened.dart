@@ -29,9 +29,7 @@ final class OpenedVideo extends Opened {
   final String? posterPath;
 }
 
-/// Why an item can't be shown now: [noAccess] until the user signs in again, [gone]
-/// once its file left Drive.
-enum NotOpenedReason { waitingForWifi, undecodable, noAccess, unavailable, gone }
+enum NotOpenedReason { waitingForWifi, undecodable, noAccess, unavailable, gone, stopped }
 
 final class NotOpened extends Opened {
   const NotOpened(this.reason);
