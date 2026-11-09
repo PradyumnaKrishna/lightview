@@ -20,6 +20,7 @@ import '../../domain/models/search_query.dart';
 import '../../domain/models/selection_summary.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/storage_use.dart';
+import '../../domain/models/sync.dart';
 
 // What the UI asks of the engine, one interface per concern, as the Pigeon files split it:
 // queries, commands with typed outcomes and
@@ -245,6 +246,26 @@ abstract interface class BackupClient {
   /// How far the restore being merged is: bytes of the file read of its size (0 when the
   /// size isn't known); null when none is.
   Future<({int read, int total})?> restoreProgress();
+}
+
+/// Keeping the user's choices (favorites, archive, hidden, albums) in step across the
+/// library's devices through Light View's hidden folder in Drive.
+abstract interface class SyncClient {
+  /// Whether sync is on, when it last finished, and its problem.
+  Future<SyncStatus> syncStatus();
+
+  /// Asks for Google's leave to use the hidden folder (once), then joins or starts the
+  /// library's data with this phone's passphrase key, or with [passphrase] (the library's,
+  /// once [TurnOnNeedsPassphrase] asked for it), then syncs.
+  Future<TurnOn> turnOn({String? passphrase});
+
+  Future<void> turnOff();
+
+  /// Syncs now; the status it ended in.
+  Future<SyncStatus> syncNow();
+
+  /// Every device of the library; empty when Drive can't be reached.
+  Future<List<SyncDevice>> devices();
 }
 
 /// Where the app is asked to go.

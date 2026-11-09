@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.host
+
+import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.android.SignInResult
+import `in`.onpy.lightview.engine.android.SyncProblem
+import `in`.onpy.lightview.engine.android.SyncStatus
+import `in`.onpy.lightview.engine.android.TurnOn
+import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.host.sync.SyncApi
+import `in`.onpy.lightview.host.sync.SyncDeviceMessage
+import `in`.onpy.lightview.host.sync.SyncProblemMessage
+import `in`.onpy.lightview.host.sync.SyncStatusMessage
+import `in`.onpy.lightview.host.sync.TurnOnCancelledMessage
+import `in`.onpy.lightview.host.sync.TurnOnFailedMessage
+import `in`.onpy.lightview.host.sync.TurnOnMessage
+import `in`.onpy.lightview.host.sync.TurnOnNeedsPassphraseMessage
+import `in`.onpy.lightview.host.sync.TurnOnWrongPassphraseMessage
+import `in`.onpy.lightview.host.sync.TurnedOnMessage
+
+/** Drive sync of choices over contract v2. */
+internal class SyncHost(private val engine: () -> LightViewEngine, private val requests: ActivityRequests) : SyncApi {
+    override suspend fun status(): SyncStatusMessage =
+        engine()
+            .sync.status.value
+            .toMessage()
+
+    override suspend fun turnOn(passphrase: String?): TurnOnMessage {
+        when (val allowed = engine().drive.allowAppData(requests::consent)) {
+            is SignInResult.SignedIn -> Unit
+            SignInResult.Cancelled -> return TurnOnCancelledMessage()
+            is SignInResult.Failed -> return TurnOnFailedMessage(null, allowed.error.toMessage())
+            is SignInResult.OtherAccount -> return TurnOnFailedMessage(null, SyncProblemMessage.SIGNED_OUT)
+        }
+        return when (val on = engine().sync.turnOn(passphrase)) {
+            is TurnOn.Done -> TurnedOnMessage(on.created)
+            is TurnOn.NeedsPassphrase -> TurnOnNeedsPassphraseMessage(on.libraryExists)
+            TurnOn.WrongPassphrase -> TurnOnWrongPassphraseMessage()
+            is TurnOn.Refused -> TurnOnFailedMessage(on.reason, SyncProblemMessage.UNKNOWN)
+            is TurnOn.Failed -> TurnOnFailedMessage(null, on.error.toMessage())
+        }
+    }
+
+    override fun turnOff() = engine().sync.turnOff()
+
+    override suspend fun syncNow(): SyncStatusMessage = engine().sync.syncNow().toMessage()
+
+    override suspend fun devices(): List<SyncDeviceMessage> =
+        engine().sync.devices().map { SyncDeviceMessage(it.name, it.lastSeen.toEpochMilli(), it.thisDevice) }
+
+    private fun SyncStatus.toMessage() =
+        SyncStatusMessage(
+            on = on,
+            lastSynced = lastSynced?.toEpochMilli(),
+            problem =
+                when (val p = problem) {
+                    null -> null
+                    is SyncProblem.Unreachable -> p.error.toMessage()
+                    SyncProblem.KeyChanged -> SyncProblemMessage.KEY_CHANGED
+                    is SyncProblem.Damaged -> SyncProblemMessage.DAMAGED
+                },
+        )
+
+    // A translation only: core judges the errors, and Pigeon files can't share enums.
+    private fun SourceError.toMessage() =
+        when (this) {
+            SourceError.AuthExpired, SourceError.PermissionRevoked -> SyncProblemMessage.SIGNED_OUT
+            SourceError.Offline, SourceError.RateLimited -> SyncProblemMessage.OFFLINE
+            else -> SyncProblemMessage.UNKNOWN
+        }
+}

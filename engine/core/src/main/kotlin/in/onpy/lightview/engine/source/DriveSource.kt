@@ -308,8 +308,8 @@ class DriveSource(
         }
     }
 
-    /** Replaces a token Drive refused, once: a fresh one refused too means signing in again. */
-    private class TokenRefresh(private val tokens: TokenProvider) : Authenticator {
+    /** Once only: a fresh token refused too means signing in again. */
+    internal class TokenRefresh(private val tokens: TokenProvider) : Authenticator {
         override fun authenticate(route: okhttp3.Route?, response: Response): Request? {
             if (response.priorResponse != null) return null
             response.request
@@ -323,33 +323,6 @@ class DriveSource(
                 .build()
         }
     }
-
-    private fun classify(status: Int, body: String): SourceError =
-        when (status) {
-            401 -> {
-                SourceError.AuthExpired
-            }
-
-            403 -> {
-                when {
-                    FILE_REASONS.any { it in body } -> SourceError.ReadFailed
-                    RATE_REASONS.any { it in body } -> SourceError.RateLimited
-                    else -> SourceError.PermissionRevoked
-                }
-            }
-
-            404 -> {
-                SourceError.NotFound
-            }
-
-            429 -> {
-                SourceError.RateLimited
-            }
-
-            else -> {
-                SourceError.Unknown
-            }
-        }
 
     private fun encode(text: String) = URLEncoder.encode(text, Charsets.UTF_8)
 
@@ -381,6 +354,34 @@ class DriveSource(
         val RATE_REASONS = listOf("rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "quotaExceeded")
 
         val FILE_REASONS = listOf("downloadQuotaExceeded", "cannotDownloadAbusiveFile")
+
+        /** Drive's error answer [status] with [body], as a [SourceError]: the one classification every Drive client shares. */
+        internal fun classify(status: Int, body: String): SourceError =
+            when (status) {
+                401 -> {
+                    SourceError.AuthExpired
+                }
+
+                403 -> {
+                    when {
+                        FILE_REASONS.any { it in body } -> SourceError.ReadFailed
+                        RATE_REASONS.any { it in body } -> SourceError.RateLimited
+                        else -> SourceError.PermissionRevoked
+                    }
+                }
+
+                404 -> {
+                    SourceError.NotFound
+                }
+
+                429 -> {
+                    SourceError.RateLimited
+                }
+
+                else -> {
+                    SourceError.Unknown
+                }
+            }
     }
 }
 

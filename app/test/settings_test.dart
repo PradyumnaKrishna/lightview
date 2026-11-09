@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/backup.dart';
 import 'package:light_view/domain/models/outcome.dart';
+import 'package:light_view/domain/models/sync.dart';
 import 'package:light_view/infrastructure/engine/clients.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
@@ -18,8 +19,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> openSettings(WidgetTester tester, String page) async {
-    engine = FakeEngine(itemCount: 2000);
+  Future<void> openSettings(WidgetTester tester, String page, {SyncStatus sync = SyncStatus.off}) async {
+    engine = FakeEngine(itemCount: 2000)..choiceSync = sync;
     await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
     await tap(tester, find.bySemanticsLabel('Library'));
@@ -107,5 +108,37 @@ void main() {
     engine.auth = AuthOutcome.failed;
     await tap(tester, find.text('Restore'));
     expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('the first device to keep choices on Drive sets a new passphrase, then is on', (tester) async {
+    await openSettings(tester, 'Backup and restore');
+    await tap(tester, find.text('Keep this phone in step'));
+    await tap(tester, find.text('I wrote it down'));
+    await tester.enterText(find.byType(TextField), '123456789012345678901234567890');
+    await tap(tester, find.text('Done'));
+    expect(engine.choiceSync.on, isTrue);
+    expect(find.text('Sync now'), findsOneWidget);
+  });
+
+  testWidgets('joining asks for the library\'s passphrase, again after a wrong one', (tester) async {
+    await openSettings(tester, 'Backup and restore');
+    engine.libraryPassphrase = '111112222233333444445555566666';
+    await tap(tester, find.text('Keep this phone in step'));
+    await tester.enterText(find.byType(TextField), '99999');
+    await tap(tester, find.text('Join'));
+    expect(engine.choiceSync.on, isFalse);
+
+    await tester.enterText(find.byType(TextField), '111112222233333444445555566666');
+    await tap(tester, find.text('Join'));
+    expect(engine.choiceSync.on, isTrue);
+  });
+
+  testWidgets('turning sync off asks first', (tester) async {
+    await openSettings(tester, 'Backup and restore', sync: const SyncStatus(on: true));
+    await tap(tester, find.text('Keep this phone in step'));
+    expect(engine.choiceSync.on, isTrue, reason: 'nothing changes before the user agrees');
+
+    await tap(tester, find.text('Turn off'));
+    expect(engine.choiceSync.on, isFalse);
   });
 }

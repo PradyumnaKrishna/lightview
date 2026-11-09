@@ -50,6 +50,15 @@ class ChoiceLogTest {
     }
 
     @Test
+    fun `a merged operation keeps its own time, so every phone ranks it alike`() {
+        val ahead = clock.millis() + Duration.ofDays(365).toMillis()
+
+        choices.mergeLog(otherLog(a, at = ahead))
+
+        assertEquals(ahead, choices.log().single().at)
+    }
+
+    @Test
     fun `a deleted album's items stay in the log, and the choices equal a full refold`() {
         val album = choices.createAlbum(AlbumName.parse("Goa")!!)
         choices.addToAlbum(album, setOf(a, b))

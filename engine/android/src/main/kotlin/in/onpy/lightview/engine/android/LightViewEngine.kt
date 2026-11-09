@@ -24,6 +24,7 @@ import `in`.onpy.lightview.engine.android.preview.VideoFrames
 import `in`.onpy.lightview.engine.android.work.IndexWork
 import `in`.onpy.lightview.engine.android.work.PreviewWork
 import `in`.onpy.lightview.engine.android.work.ResumeWork
+import `in`.onpy.lightview.engine.android.work.SyncWork
 import `in`.onpy.lightview.engine.android.work.TRANSFER_JOB_PASS
 import `in`.onpy.lightview.engine.android.work.TransferJobs
 import `in`.onpy.lightview.engine.android.work.UserJobs
@@ -67,6 +68,7 @@ import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.store.KeptStore
+import `in`.onpy.lightview.engine.sync.DriveAppData
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
@@ -223,6 +225,29 @@ class LightViewEngine internal constructor(
     /** Notifications about what only the user can fix. */
     private val alerts = AccessAlerts(context, database, drive, clock)
 
+    /** The user's backup key. */
+    private val backupKeys = BackupKeys(SecretStore(File(context.noBackupFilesDir, "backup.key.enc")))
+
+    /** The user's choices kept in step with the library's other devices, through Drive's hidden folder. */
+    val sync =
+        LibrarySync(
+            context,
+            DriveAppData(drive.appData, driveApi),
+            userData,
+            backupKeys,
+            SecretStore(File(context.noBackupFilesDir, "sync.key.enc")),
+            workManager,
+            clock,
+        )
+
+    /** The user's marks and albums; each change is synced soon. */
+    val choices = Choices(database, userData, sync::requestSoon)
+
+    private val libraryBackup = LibraryBackup(database, kept, userData, files, clock)
+
+    /** Backups to a file, and restoring them by merging. */
+    val backups = Backups(libraryBackup, backupKeys, resolver, clock, appVersion(context))
+
     init {
         recover()
     }
@@ -245,6 +270,7 @@ class LightViewEngine internal constructor(
         onDemand.launch {
             val settings = settingsStore.current()
             IndexWork.schedulePeriodic(workManager, settings, ExistingPeriodicWorkPolicy.UPDATE)
+            if (sync.status.value.on) SyncWork.schedule(workManager)
             val until = settings.pausedUntil ?: return@launch
             // A timed pause whose resume job did not run (the app was closed, Doze) ends now.
             if (until.isAfter(clock.instant())) {
@@ -330,17 +356,6 @@ class LightViewEngine internal constructor(
             ignored = { settingsStore.current().ignoredHealth },
             clock = clock,
         )
-
-    /** The user's backup key. */
-    private val backupKeys = BackupKeys(SecretStore(File(context.noBackupFilesDir, "backup.key.enc")))
-
-    /** The user's marks and albums. */
-    val choices = Choices(database, userData)
-
-    private val libraryBackup = LibraryBackup(database, kept, userData, files, clock)
-
-    /** Backups to a file, and restoring them by merging. */
-    val backups = Backups(libraryBackup, backupKeys, resolver, clock, appVersion(context))
 
     /** The library's folders and the source each reads through. */
     val folders =

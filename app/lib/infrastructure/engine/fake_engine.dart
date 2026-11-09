@@ -25,6 +25,7 @@ import '../../domain/models/search_query.dart';
 import '../../domain/models/selection_summary.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/storage_use.dart';
+import '../../domain/models/sync.dart';
 import '../../providers/engine_providers.dart';
 import 'clients.dart';
 
@@ -39,7 +40,8 @@ class FakeEngine
         SourcesClient,
         HealthClient,
         DeviceClient,
-        BackupClient {
+        BackupClient,
+        SyncClient {
   /// Puts this fake in place of every client, as tests and ENGINE=fake do.
   List<Override> get overrides => [
     libraryClientProvider.overrideWithValue(this),
@@ -50,6 +52,7 @@ class FakeEngine
     healthClientProvider.overrideWithValue(this),
     deviceClientProvider.overrideWithValue(this),
     backupClientProvider.overrideWithValue(this),
+    syncClientProvider.overrideWithValue(this),
   ];
 
   FakeEngine({
@@ -599,6 +602,47 @@ class FakeEngine
 
   @override
   Future<({int read, int total})?> restoreProgress() async => null;
+
+  /// Choice sync, for tests: its status, and the passphrase of the library's data on
+  /// Drive (null while no device has started it).
+  SyncStatus choiceSync = SyncStatus.off;
+  String? libraryPassphrase;
+
+  /// When a sync here finishes: fixed, so screenshots are stable.
+  static final syncedAt = DateTime(2026, 11, 11, 18, 40);
+
+  /// Joins the library's data with this phone's passphrase or [passphrase], or starts it
+  /// with this phone's, as the engine does; Google's consent always passes.
+  @override
+  Future<TurnOn> turnOn({String? passphrase}) async {
+    final library = libraryPassphrase;
+    if (library == null) {
+      if (this.passphrase == null) return const TurnOnNeedsPassphrase(libraryExists: false);
+      libraryPassphrase = this.passphrase;
+    } else if (passphrase != null) {
+      if (passphrase != library) return const TurnOnWrongPassphrase();
+      this.passphrase = passphrase;
+    } else if (this.passphrase != library) {
+      return const TurnOnNeedsPassphrase(libraryExists: true);
+    }
+    choiceSync = SyncStatus(on: true, lastSynced: syncedAt);
+    return TurnedOn(created: library == null);
+  }
+
+  @override
+  Future<SyncStatus> syncStatus() async => choiceSync;
+
+  @override
+  Future<void> turnOff() async => choiceSync = SyncStatus.off;
+
+  @override
+  Future<SyncStatus> syncNow() async => choiceSync = SyncStatus(on: choiceSync.on, lastSynced: syncedAt);
+
+  @override
+  Future<List<SyncDevice>> devices() async => [
+    (name: 'Pixel 9a', lastSynced: syncedAt, thisDevice: true),
+    (name: 'Galaxy Tab S9', lastSynced: DateTime(2026, 11, 9, 21, 5), thisDevice: false),
+  ];
 
   @override
   Future<List<RepairOffer>> repairs(RepairTarget target) async => switch (target) {

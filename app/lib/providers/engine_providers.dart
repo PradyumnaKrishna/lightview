@@ -22,6 +22,7 @@ import '../infrastructure/engine/pigeon_health.dart';
 import '../infrastructure/engine/pigeon_library.dart';
 import '../infrastructure/engine/pigeon_settings.dart';
 import '../infrastructure/engine/pigeon_sources.dart';
+import '../infrastructure/engine/pigeon_sync.dart';
 import '../infrastructure/engine/pigeon_viewer.dart';
 
 // One provider per concern, each the engine over contract v2; tests and ENGINE=fake
@@ -34,6 +35,7 @@ final sourcesClientProvider = Provider<SourcesClient>((ref) => PigeonSources());
 final healthClientProvider = Provider<HealthClient>((ref) => PigeonHealth());
 final deviceClientProvider = Provider<DeviceClient>((ref) => PigeonDevice());
 final backupClientProvider = Provider<BackupClient>((ref) => PigeonBackup());
+final syncClientProvider = Provider<SyncClient>((ref) => PigeonSync());
 
 /// A scope's days with items, newest first: its whole extent, before any item loads.
 final daysProvider = FutureProvider.autoDispose.family<List<LibraryDay>, Scope>((ref, scope) {
@@ -162,6 +164,12 @@ final runsProvider = FutureProvider.autoDispose((ref) => ref.watch(deviceClientP
 final activityProvider = StreamProvider.autoDispose((ref) => ref.watch(deviceClientProvider).activity());
 final backupFolderProvider = FutureProvider.autoDispose((ref) => ref.watch(backupClientProvider).backupFolder());
 final backupSizesProvider = FutureProvider.autoDispose((ref) => ref.watch(backupClientProvider).backupSizes());
+
+/// Whether this phone keeps its choices in step through Drive; invalidated after the user changes it.
+final syncStatusProvider = FutureProvider.autoDispose((ref) => ref.watch(syncClientProvider).syncStatus());
+
+/// The library's devices, for Settings › Backup's Devices.
+final syncDevicesProvider = FutureProvider.autoDispose((ref) => ref.watch(syncClientProvider).devices());
 
 /// Library health's top level, and one problem group's files.
 final healthProvider = FutureProvider.autoDispose((ref) => ref.watch(healthClientProvider).health());

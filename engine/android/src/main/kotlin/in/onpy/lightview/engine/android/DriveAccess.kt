@@ -41,6 +41,11 @@ interface DriveAccess : TokenProvider {
     suspend fun signIn(consent: suspend (IntentSender) -> Intent?): SignInResult
 
     suspend fun signOut()
+
+    /** A grant of its own, so the media tokens stay read-only. */
+    val appData: TokenProvider
+
+    suspend fun allowAppData(consent: suspend (IntentSender) -> Intent?): SignInResult
 }
 
 sealed interface SignInResult {
@@ -66,6 +71,11 @@ internal object SignedOut : DriveAccess {
         SignInResult.Failed(SourceError.AuthExpired)
 
     override suspend fun signOut() = Unit
+
+    override val appData: TokenProvider = this
+
+    override suspend fun allowAppData(consent: suspend (IntentSender) -> Intent?) =
+        SignInResult.Failed(SourceError.AuthExpired)
 }
 
 internal object FakeDriveAccess : DriveAccess {
@@ -79,16 +89,14 @@ internal object FakeDriveAccess : DriveAccess {
     override suspend fun signIn(consent: suspend (IntentSender) -> Intent?) = SignInResult.SignedIn("user@example.com")
 
     override suspend fun signOut() = Unit
+
+    override val appData: TokenProvider = this
+
+    override suspend fun allowAppData(consent: suspend (IntentSender) -> Intent?) =
+        SignInResult.SignedIn("user@example.com")
 }
 
-/**
- * The user's Google sign-in through Identity's [AuthorizationClient], with the
- * `drive.readonly` scope only. After the one consent, tokens come without the user,
- * in the background too: [token] asks the client again, which refreshes them.
- *
- * Only the account's email is kept (in private preferences, as a label, as "signed in"
- * and to name the account in later requests); tokens live in memory and Play services.
- */
+// Only the account's email is kept; tokens live in memory and Play services.
 class DriveAuth internal constructor(
     context: Context,
     private val client: AuthorizationClient = Identity.getAuthorizationClient(context),
@@ -112,7 +120,7 @@ class DriveAuth internal constructor(
                 return Token.Granted(token)
             }
         }
-        return when (val authorized = authorize(email)) {
+        return when (val authorized = authorize(email, DRIVE_READONLY)) {
             is Authorized.Granted -> {
                 cached = authorized.token to clock.instant()
                 Token.Granted(authorized.token)
@@ -130,8 +138,79 @@ class DriveAuth internal constructor(
         }
     }
 
+    /** Tokens for the hidden folder, cached apart from the media's; never signs the user out. */
+    override val appData: TokenProvider =
+        object : TokenProvider {
+            @Volatile private var cached: Pair<String, Instant>? = null
+
+            override fun token(): Token {
+                val email = signedIn.value ?: return Token.SignInNeeded
+                cached?.let { (token, at) ->
+                    if (Duration.between(at, clock.instant()) <
+                        TOKEN_LIFE
+                    ) {
+                        return Token.Granted(token)
+                    }
+                }
+                return when (val authorized = authorize(email, DRIVE_APPDATA)) {
+                    is Authorized.Granted -> {
+                        Token.Granted(authorized.token).also {
+                            cached =
+                                authorized.token to clock.instant()
+                        }
+                    }
+
+                    is Authorized.NeedsConsent -> {
+                        Token.SignInNeeded
+                    }
+
+                    is Authorized.Failed -> {
+                        Token.Unavailable(authorized.error)
+                    }
+                }
+            }
+
+            override fun invalidate(token: String) {
+                if (cached?.first == token) cached = null
+                clear(token)
+            }
+        }
+
+    override suspend fun allowAppData(consent: suspend (IntentSender) -> Intent?): SignInResult {
+        val email = signedIn.value ?: return SignInResult.Failed(SourceError.AuthExpired)
+        when (val authorized = withContext(Dispatchers.IO) { authorize(email, DRIVE_APPDATA) }) {
+            is Authorized.Granted -> {
+                return SignInResult.SignedIn(email)
+            }
+
+            is Authorized.Failed -> {
+                return SignInResult.Failed(authorized.error)
+            }
+
+            is Authorized.NeedsConsent -> {
+                val answer = consent(authorized.intent) ?: return SignInResult.Cancelled
+                return try {
+                    client.getAuthorizationResultFromIntent(answer).accessToken?.let { SignInResult.SignedIn(email) }
+                        ?: SignInResult.Failed(SourceError.Unknown)
+                } catch (e: ApiException) {
+                    if (e.statusCode ==
+                        CommonStatusCodes.CANCELED
+                    ) {
+                        SignInResult.Cancelled
+                    } else {
+                        SignInResult.Failed(e.toSourceError())
+                    }
+                }
+            }
+        }
+    }
+
     override fun invalidate(token: String) {
         if (cached?.first == token) cached = null
+        clear(token)
+    }
+
+    private fun clear(token: String) {
         // Play services caches it too; a refused token cleared there is fetched afresh.
         // Not clearing it (Play services stuck or failing) costs one more refusal.
         try {
@@ -143,7 +222,7 @@ class DriveAuth internal constructor(
 
     override suspend fun signIn(consent: suspend (IntentSender) -> Intent?): SignInResult {
         val token =
-            when (val authorized = withContext(Dispatchers.IO) { authorize(email = null) }) {
+            when (val authorized = withContext(Dispatchers.IO) { authorize(email = null, DRIVE_READONLY) }) {
                 is Authorized.Granted -> {
                     authorized.token
                 }
@@ -187,16 +266,13 @@ class DriveAuth internal constructor(
         signedIn.value = null
     }
 
-    /**
-     * One authorization request, classified: a token, the consent screen, or why
-     * neither. Naming the [email] signed in keeps a phone with several accounts on it.
-     */
-    private fun authorize(email: String?): Authorized =
+    // Naming the account keeps a phone with several accounts on it.
+    private fun authorize(email: String?, scope: Scope): Authorized =
         try {
             val request =
                 AuthorizationRequest
                     .builder()
-                    .setRequestedScopes(listOf(DRIVE_READONLY))
+                    .setRequestedScopes(listOf(scope))
                     .apply { if (!email.isNullOrEmpty()) setAccount(Account(email, GOOGLE_ACCOUNT)) }
                     .build()
             val result: AuthorizationResult = Tasks.await(client.authorize(request), WAIT, TimeUnit.SECONDS)
@@ -245,5 +321,7 @@ class DriveAuth internal constructor(
         val TOKEN_LIFE: Duration = Duration.ofMinutes(45)
 
         val DRIVE_READONLY = Scope("https://www.googleapis.com/auth/drive.readonly")
+
+        val DRIVE_APPDATA = Scope("https://www.googleapis.com/auth/drive.appdata")
     }
 }

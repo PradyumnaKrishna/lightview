@@ -7,6 +7,7 @@ import `in`.onpy.lightview.engine.catalog.db.User_album_item
 import `in`.onpy.lightview.engine.user.db.Album
 import `in`.onpy.lightview.engine.user.db.Choice_clock
 import `in`.onpy.lightview.engine.user.db.Choice_op
+import `in`.onpy.lightview.engine.user.db.Sync_state
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.time.Clock
 import java.util.UUID
@@ -259,8 +260,11 @@ class UserData(
      * add nothing, and each key keeps its newest operation. Malformed operations are left
      * out and counted in [MergeReport.skipped]; ones on fields this version doesn't know
      * are kept in the log, unfolded, so a newer version's choices survive a round trip.
+     *
+     * @param synced the operations came from another device through Drive sync: this one
+     *   never publishes them again.
      */
-    fun mergeLog(ops: List<LoggedOp>): MergeReport {
+    fun mergeLog(ops: List<LoggedOp>, synced: Boolean = false): MergeReport {
         val (valid, malformed) = ops.partition { it.field !in FIELDS || it.isWellFormed() }
         val report =
             merged(
@@ -287,6 +291,7 @@ class UserData(
                             it.item.ifEmpty { null }
                         }
                     }.distinct(),
+                synced,
             )
         return report.copy(skipped = malformed.size)
     }
@@ -305,9 +310,9 @@ class UserData(
      * Logs [ops] and reports what the user gains, counted on the choices themselves: the
      * log may grow (the same fact under another operation's ID) while nothing changes.
      */
-    private fun merged(ops: List<Op>, fingerprints: List<String>): MergeReport {
+    private fun merged(ops: List<Op>, fingerprints: List<String>, synced: Boolean): MergeReport {
         val before = snapshot()
-        write(ops, copy = ::copyAll)
+        write(ops, copy = ::copyAll, synced = synced)
         val after = snapshot()
         val added = { of: (UserState) -> Set<Any> -> (of(after) - of(before)).size }
         val matched =
@@ -325,6 +330,36 @@ class UserData(
             waiting = fingerprints.size - matched,
         )
     }
+
+    // Drive sync's view of the log (ChoiceSync); its state lives in user.db beside the log.
+
+    /** Where Drive sync is up to. */
+    fun syncState(): Sync_state = choices.syncState().executeAsOne()
+
+    /** Starts this device's stream of batches as [stream]: nothing published, everything read again. */
+    fun startSyncStream(stream: String) = choices.startStream(stream)
+
+    /** This device's operations not published yet, with the log position each is at, oldest first. */
+    fun unpublished(): List<Pair<Long, LoggedOp>> =
+        choices.unpublished(syncState().published).executeAsList().map {
+            it.row to LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
+        }
+
+    /** Batches up to [nextSeq] are published, covering the log up to position [upTo]. */
+    fun published(nextSeq: Long, upTo: Long) = choices.published(nextSeq, upTo)
+
+    fun setSyncPageToken(token: String) = choices.setPageToken(token)
+
+    /** Snapshot [gen] covers this device's batches before [seq]. */
+    fun snapshotted(gen: Long, seq: Long) = choices.snapshotted(gen, seq)
+
+    fun setSyncDeviceFile(id: String?) = choices.setDeviceFile(id)
+
+    /** Every key's winning operation, tombstones included, and each album's first. */
+    fun snapshotOps(): List<LoggedOp> =
+        choices.snapshotOps().executeAsList().map {
+            LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
+        }
 
     /** Folds the whole log into the tables of current state again: what each write keeps. */
     fun refold() =
@@ -348,18 +383,21 @@ class UserData(
             AlbumResult.Done
         }
 
-    /** Logs [ops] and folds the keys they touch, in one `user.db` transaction, then copies to the catalog. */
-    private fun write(ops: List<Op>, copy: () -> Unit) =
+    /**
+     * Logs [ops] and folds the keys they touch, in one `user.db` transaction, then copies to
+     * the catalog. [synced] ops are marked received in the same transaction.
+     */
+    private fun write(ops: List<Op>, copy: () -> Unit, synced: Boolean = false) =
         synchronized(lock) {
             if (ops.isEmpty()) return@synchronized
             val generation =
                 user.transactionWithResult {
                     val stamp = Stamp(choices.clock().executeAsOne())
                     for (op in ops) {
-                        // An imported time ahead of now by more than a day is a wrong clock: held
-                        // to that, so it can't hold this phone's later changes back for long.
-                        val now = clock.millis()
-                        val (at, n) = op.at?.let { stamp.receive(minOf(it, now + MAX_AHEAD), op.n) } ?: stamp.tick(now)
+                        // An operation from elsewhere keeps its own time under its ID, so every
+                        // replica ranks it alike; this phone's clock moves past it, so a change
+                        // made here afterwards still wins, even over one stamped by a clock ahead.
+                        val (at, n) = op.at?.let { stamp.receive(it, op.n) } ?: stamp.tick(clock.millis())
                         choices.putOp(
                             Choice_op(
                                 id = op.id ?: UUID.randomUUID().toString(),
@@ -374,6 +412,7 @@ class UserData(
                         )
                     }
                     stamp.save()
+                    if (synced) ops.forEach { op -> op.id?.let(choices::markReceived) }
                     fold(ops.map { it.subject to it.field })
                     choices.bumpGeneration()
                     choices.generation().executeAsOne()
@@ -496,8 +535,6 @@ class UserData(
         const val LOCAL = "local"
         val SWITCH = setOf(ON, OFF)
 
-        /** How far ahead of now an imported operation's time may be. */
-        const val MAX_AHEAD = 24 * 60 * 60 * 1000L
         const val UNNAMED = "Album"
         val MARK_FIELDS = Mark.entries.map { it.dbValue }.toSet()
         val FIELDS = MARK_FIELDS + setOf(ALBUM, NAME, COVER, ITEM)

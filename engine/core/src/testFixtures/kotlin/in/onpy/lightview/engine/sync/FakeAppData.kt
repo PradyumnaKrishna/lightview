@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.sync
+
+import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceException
+
+/**
+ * Drive's app data in memory, shared by the devices of one test as one Google account's
+ * would be: names need not be unique, and every write is a change [changes] reports.
+ */
+class FakeAppData : AppData {
+    private val files = linkedMapOf<String, Pair<String, ByteArray>>()
+
+    /** Every change in order: a file ID written, or removed (true). */
+    private val log = mutableListOf<Pair<String, Boolean>>()
+    private var nextId = 0
+
+    val names: List<String> get() = synchronized(this) { files.values.map { it.first } }
+
+    @Synchronized
+    override fun list() = files.map { (id, f) -> AppDataFile(id, f.first, f.second.size.toLong()) }
+
+    @Synchronized
+    override fun startToken() = log.size.toString()
+
+    @Synchronized
+    override fun changes(token: String): AppDataChanges {
+        val since = log.drop(token.toInt())
+        val removed = since.filter { it.second }.map { it.first }.toSet()
+        val changed =
+            since
+                .filter { !it.second && it.first !in removed }
+                .map { it.first }
+                .distinct()
+                .mapNotNull { id -> files[id]?.let { AppDataFile(id, it.first, it.second.size.toLong()) } }
+        return AppDataChanges(changed, removed.toList(), log.size.toString())
+    }
+
+    @Synchronized
+    override fun read(id: String) = files[id]?.second ?: throw SourceException(SourceError.NotFound, "No file $id")
+
+    @Synchronized
+    override fun create(name: String, bytes: ByteArray): String {
+        val id = "f${nextId++}"
+        files[id] = name to bytes
+        log += id to false
+        return id
+    }
+
+    @Synchronized
+    override fun update(id: String, bytes: ByteArray) {
+        val file = files[id] ?: throw SourceException(SourceError.NotFound, "No file $id")
+        files[id] = file.first to bytes
+        log += id to false
+    }
+
+    @Synchronized
+    override fun delete(id: String) {
+        files.remove(id) ?: throw SourceException(SourceError.NotFound, "No file $id")
+        log += id to true
+    }
+
+    /** Swaps two files' contents behind the devices' backs, as an attacker with the account could. */
+    @Synchronized
+    fun swap(a: String, b: String) {
+        val first = files.getValue(a)
+        val second = files.getValue(b)
+        files[a] = first.first to second.second
+        files[b] = second.first to first.second
+        log += a to false
+        log += b to false
+    }
+}

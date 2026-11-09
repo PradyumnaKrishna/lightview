@@ -64,6 +64,28 @@ CREATE TABLE choice_clock (
 
 INSERT INTO choice_clock VALUES (0, 0, 0, '');
 
+-- Drive sync (ChoiceSync): this device's stream of batches (also its device ID), how far
+-- its own operations are published (choice_op rowid), where reading app data's changes
+-- is up to (null: list everything), its latest snapshot (generation, and the first batch
+-- it does not cover), and its device entry's Drive file.
+CREATE TABLE sync_state (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
+    stream TEXT NOT NULL,
+    next_seq INTEGER NOT NULL,
+    published INTEGER NOT NULL,
+    page_token TEXT,
+    snapshot_gen INTEGER NOT NULL,
+    snapshot_seq INTEGER NOT NULL,
+    device_file TEXT
+);
+
+INSERT INTO sync_state VALUES (0, '', 0, 0, NULL, 0, 0, NULL);
+
+-- Operations merged from other devices through sync: never published again from here.
+CREATE TABLE sync_received (
+    op_id TEXT NOT NULL PRIMARY KEY
+);
+
 generation:
 SELECT value FROM generation;
 
@@ -123,9 +145,10 @@ WHERE o.subject = :album AND o.field = 'item'
                   WHERE p.subject = o.subject AND p.field = 'item' AND p.item = o.item
                     AND (p.at > o.at OR (p.at = o.at AND (p.n > o.n OR (p.n = o.n AND p.id > o.id)))));
 
--- When an album was first and last touched.
+-- Compaction always keeps an album's first 'album' operation, so its creation time never moves.
 albumSpan:
-SELECT min(at) AS first, max(at) AS last FROM choice_op WHERE subject = ?;
+SELECT (SELECT min(at) FROM choice_op WHERE subject = :id AND field = 'album') AS first,
+       (SELECT max(at) FROM choice_op WHERE subject = :id) AS last;
 
 -- Every key the log holds, for a full fold.
 keys:
@@ -154,3 +177,42 @@ SELECT * FROM choice_op ORDER BY at, n, id;
 
 albumsHolding:
 SELECT album_id FROM album_item WHERE fingerprint = ?;
+
+syncState:
+SELECT * FROM sync_state;
+
+-- A new stream starts from nothing published: every operation goes out again.
+startStream:
+UPDATE sync_state SET stream = :stream, next_seq = 0, published = 0, page_token = NULL, snapshot_gen = 0,
+    snapshot_seq = 0, device_file = NULL WHERE id = 0;
+
+published:
+UPDATE sync_state SET next_seq = :nextSeq, published = :published WHERE id = 0;
+
+setPageToken:
+UPDATE sync_state SET page_token = :token WHERE id = 0;
+
+snapshotted:
+UPDATE sync_state SET snapshot_gen = :gen, snapshot_seq = :seq WHERE id = 0;
+
+setDeviceFile:
+UPDATE sync_state SET device_file = :file WHERE id = 0;
+
+unpublished:
+SELECT rowid AS row, * FROM choice_op
+WHERE rowid > :after AND origin != 'local' AND id NOT IN (SELECT op_id FROM sync_received)
+ORDER BY rowid;
+
+markReceived:
+INSERT OR IGNORE INTO sync_received(op_id) VALUES (?);
+
+-- Tombstones included, and each album's first 'album' operation for its creation time.
+snapshotOps:
+SELECT * FROM choice_op o
+WHERE o.origin != 'local'
+  AND (NOT EXISTS (SELECT 1 FROM choice_op p
+                   WHERE p.subject = o.subject AND p.field = o.field AND p.item = o.item
+                     AND (p.at > o.at OR (p.at = o.at AND (p.n > o.n OR (p.n = o.n AND p.id > o.id)))))
+       OR (o.field = 'album' AND NOT EXISTS (SELECT 1 FROM choice_op p
+                   WHERE p.subject = o.subject AND p.field = 'album'
+                     AND (p.at < o.at OR (p.at = o.at AND (p.n < o.n OR (p.n = o.n AND p.id < o.id)))))));

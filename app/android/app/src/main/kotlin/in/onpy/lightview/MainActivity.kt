@@ -19,6 +19,7 @@ import `in`.onpy.lightview.host.NavigationHost
 import `in`.onpy.lightview.host.SettingsHost
 import `in`.onpy.lightview.host.SourcesHost
 import `in`.onpy.lightview.host.StatusHost
+import `in`.onpy.lightview.host.SyncHost
 import `in`.onpy.lightview.host.ViewerHost
 import `in`.onpy.lightview.host.backup.BackupApi
 import `in`.onpy.lightview.host.choices.ChoicesApi
@@ -30,6 +31,7 @@ import `in`.onpy.lightview.host.settings.SettingsApi
 import `in`.onpy.lightview.host.settings.SettingsStreamHandler
 import `in`.onpy.lightview.host.sources.SourcesApi
 import `in`.onpy.lightview.host.status.StatusStreamHandler
+import `in`.onpy.lightview.host.sync.SyncApi
 import `in`.onpy.lightview.host.viewer.ViewerApi
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -91,6 +93,7 @@ class MainActivity : FlutterFragmentActivity() {
         DeviceApi.setUp(messenger, DeviceHost(this, engine))
         NavigationStreamHandler.register(messenger, navigation)
         BackupApi.setUp(messenger, BackupHost(engine, requests, contentResolver))
+        SyncApi.setUp(messenger, SyncHost(engine, requests))
     }
 
     private fun show(intent: Intent): Boolean =

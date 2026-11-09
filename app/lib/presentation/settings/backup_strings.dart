@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import '../../domain/models/backup.dart';
 import '../../domain/models/outcome.dart';
+import '../../domain/models/sync.dart';
 import '../../ui/format.dart';
 
 /// Backup and restore's wording shared by several places, and text computed from values.
@@ -52,4 +53,31 @@ abstract final class BackupStrings {
       '${r.waiting} will attach as indexing finds them.'
       '${r.contents > 0 ? ' Photo details came back for ${formatCount(r.contents)} files.' : ''}'
       '${r.skipped > 0 ? ' ${r.skipped} damaged entries skipped.' : ''}';
+
+  static const keepInStep = 'Keep this phone in step';
+  static const keepInStepDetail =
+      'Favorites, archive, hidden and albums are the same on every device signed in to this Google account. '
+      'They are kept encrypted with your backup passphrase in Light View\'s hidden folder in your Drive. '
+      'Photos are never copied.';
+
+  /// Under the switch while sync is on: its problem, or when it last finished.
+  static String syncState(SyncStatus s) => switch ((s.problem, s.lastSynced)) {
+    (final problem?, _) => syncProblem(problem),
+    (null, final at?) => 'Synced ${formatWhen(at)}',
+    (null, null) => 'Not synced yet',
+  };
+
+  static String syncProblem(SyncProblem p) => switch (p) {
+    SyncProblem.signedOut => 'Sign in to Drive again',
+    SyncProblem.offline => 'Waiting for a connection',
+    SyncProblem.noSpace => 'Your Drive is full',
+    SyncProblem.keyChanged => 'The passphrase or key changed on another device; turn sync off and on to enter it',
+    SyncProblem.damaged => 'Some files on Drive were damaged and left out',
+    SyncProblem.unknown => 'Couldn\'t sync',
+  };
+
+  static String turnedOn({required bool created}) =>
+      created ? 'Your choices are now kept on Drive' : 'This phone is in step';
+
+  static String lastSynced(DateTime at) => 'Last synced ${formatWhen(at)}';
 }

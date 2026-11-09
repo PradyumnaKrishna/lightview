@@ -8,6 +8,7 @@ import androidx.work.WorkerParameters
 import `in`.onpy.lightview.engine.android.work.IndexWorker
 import `in`.onpy.lightview.engine.android.work.PreviewWorker
 import `in`.onpy.lightview.engine.android.work.ResumeWorker
+import `in`.onpy.lightview.engine.android.work.SyncWorker
 
 /**
  * Components Android instantiates itself reach the process's one engine through here.
@@ -37,6 +38,7 @@ class EngineWorkerFactory(private val engine: () -> LightViewEngine) : WorkerFac
             IndexWorker::class.java.name -> IndexWorker(appContext, workerParameters, engine)
             PreviewWorker::class.java.name -> PreviewWorker(appContext, workerParameters, engine)
             ResumeWorker::class.java.name -> ResumeWorker(appContext, workerParameters, engine)
+            SyncWorker::class.java.name -> SyncWorker(appContext, workerParameters, engine)
             else -> null
         }
 }
