@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.android
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.crypt.ConfigCheck
 import `in`.onpy.lightview.engine.crypt.CryptConfig
 import `in`.onpy.lightview.engine.crypt.CryptKeys
 import `in`.onpy.lightview.engine.crypt.CryptSource
@@ -43,16 +44,46 @@ class Folders internal constructor(
 
     /**
      * Keeps the crypt section of an `rclone.conf` the user imported, encrypted, when
-     * Light View can read it. Only that section is kept: Drive access comes from sign-in.
+     * Light View can read it and it opens the library's encrypted folders: a config with
+     * other passwords would make every file in them read as unreadable, so it is refused
+     * with the reason and the kept one stays. Only that section is kept: Drive access
+     * comes from sign-in. Blocks on the network when encrypted folders exist.
      */
     @Synchronized
-    fun importCrypt(text: String): CryptConfig.Parsed =
-        CryptConfig.parse(text).also {
-            if (it is CryptConfig.Parsed.Valid) {
-                secrets.save(it.section)
-                crypt = null
+    fun importCrypt(text: String): CryptConfig.Parsed {
+        val parsed = CryptConfig.parse(text)
+        if (parsed !is CryptConfig.Parsed.Valid) return parsed
+        refusal(parsed.config)?.let { return CryptConfig.Parsed.Invalid(it) }
+        secrets.save(parsed.section)
+        crypt = null
+        return parsed
+    }
+
+    /** Why [config] can't be the library's, or null when it opens each encrypted folder ([ConfigCheck]). */
+    private fun refusal(config: CryptConfig): String? {
+        val keys = CryptKeys.derive(config)
+        for (folder in database.librarySourceQueries
+            .all()
+            .executeAsList()
+            .filter { it.kind == KIND_CRYPT }) {
+            when (val check = ConfigCheck.of(config, DriveSource(folder.root, tokens, driveApi), keys)) {
+                ConfigCheck.Opens -> {
+                    Unit
+                }
+
+                ConfigCheck.DoesNotOpen -> {
+                    return "This config doesn't open the files in ${folder.display_name}: " +
+                        "its passwords or name settings are not the ones they were encrypted with."
+                }
+
+                is ConfigCheck.CantCheck -> {
+                    return "Couldn't check this config against ${folder.display_name} (${check.error.name}). " +
+                        "Try again when online."
+                }
             }
         }
+        return null
+    }
 
     /** Blocks on the network, as do the other browse calls. */
     fun browseTop(encryption: Encryption): Browse = browser(encryption)?.top() ?: Browse.NoConfig
