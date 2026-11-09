@@ -12,6 +12,8 @@ import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.user.UserData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.io.FilterInputStream
@@ -38,7 +40,7 @@ class Backups internal constructor(
     private val appVersion: String,
 ) {
     private val writing = Mutex()
-    private val progress = MutableStateFlow<BackupProgress?>(null)
+    private val writingProgress = MutableStateFlow<BackupProgress?>(null)
     private val restoring = MutableStateFlow<BackupProgress?>(null)
 
     /** A new passphrase to show the user once, in groups of five digits. */
@@ -54,11 +56,9 @@ class Backups internal constructor(
 
     suspend fun sizes(): Map<BackupLevel, Long> = withContext(Dispatchers.IO) { backup.sizes() }
 
-    /** How far the backup being written is, in contents; null when none is. */
-    fun progress(): BackupProgress? = progress.value
+    val progress: StateFlow<BackupProgress?> = writingProgress.asStateFlow()
 
-    /** How far the restore being merged is: bytes of the picked file read; null when none is. */
-    fun restoreProgress(): BackupProgress? = restoring.value
+    val restoreProgress: StateFlow<BackupProgress?> = restoring.asStateFlow()
 
     suspend fun export(level: BackupLevel, encrypt: Boolean): BackupResult =
         withContext(Dispatchers.IO) {
@@ -70,14 +70,14 @@ class Backups internal constructor(
                 )
             }
             try {
-                progress.value = BackupProgress(0, 0)
+                writingProgress.value = BackupProgress(0, 0)
                 val name = "lightview-backup-${clock.fileStamp()}.lvbackup"
                 val saved =
                     resolver.saveToDownloads(name, "application/octet-stream") { out ->
                         val sink = key?.let { BackupCipher.encrypting(out, it) } ?: out
                         backup
                             .write(sink, level, appVersion, Build.MODEL.orEmpty()) { done, total ->
-                                progress.value = BackupProgress(done.toLong(), total.toLong())
+                                writingProgress.value = BackupProgress(done.toLong(), total.toLong())
                             }.also { if (key != null) sink.close() }
                     }
                 when (saved) {
@@ -85,7 +85,7 @@ class Backups internal constructor(
                     is DownloadsWrite.Failed -> BackupResult.Failed(saved.reason, saved.cause)
                 }
             } finally {
-                progress.value = null
+                writingProgress.value = null
                 writing.unlock()
             }
         }

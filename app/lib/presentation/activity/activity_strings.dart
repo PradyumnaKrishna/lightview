@@ -16,9 +16,10 @@ abstract final class ActivityStrings {
     WorkStage.opening => 'Opening',
   };
 
-  static String progress(WorkNow w) {
+  /// "1.2 MB of 4.6 MB · 7 s": bytes read, and the time since [w] started until [now].
+  static String progress(WorkNow w, DateTime now) {
     final bytes = w.total == null ? formatBytes(w.bytes) : '${formatBytes(w.bytes)} of ${formatBytes(w.total!)}';
-    return '$bytes · ${w.elapsed.inSeconds} s';
+    return '$bytes · ${now.difference(w.started).inSeconds} s';
   }
 
   static String done(WorkDone d) => switch (d.result) {

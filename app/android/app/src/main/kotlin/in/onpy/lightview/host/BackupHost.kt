@@ -4,6 +4,7 @@ package `in`.onpy.lightview.host
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
+import `in`.onpy.lightview.engine.android.BackupProgress
 import `in`.onpy.lightview.engine.android.BackupResult
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.Refusal
@@ -18,17 +19,24 @@ import `in`.onpy.lightview.host.backup.BackupFileMessage
 import `in`.onpy.lightview.host.backup.BackupLevelMessage
 import `in`.onpy.lightview.host.backup.BackupNeedsPassphraseMessage
 import `in`.onpy.lightview.host.backup.BackupProgressMessage
+import `in`.onpy.lightview.host.backup.BackupProgressStreamHandler
 import `in`.onpy.lightview.host.backup.BackupSavedMessage
 import `in`.onpy.lightview.host.backup.BackupSizesMessage
 import `in`.onpy.lightview.host.backup.CauseMessage
 import `in`.onpy.lightview.host.backup.LockedFileMessage
 import `in`.onpy.lightview.host.backup.PickedFileMessage
+import `in`.onpy.lightview.host.backup.PigeonEventSink
 import `in`.onpy.lightview.host.backup.RestoreFileMessage
 import `in`.onpy.lightview.host.backup.RestoreMessage
+import `in`.onpy.lightview.host.backup.RestoreProgressStreamHandler
 import `in`.onpy.lightview.host.backup.RestoreRefusedMessage
 import `in`.onpy.lightview.host.backup.RestoredMessage
 import `in`.onpy.lightview.host.backup.UnusableFileMessage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /** Backups and restoring them over contract v2. */
@@ -60,12 +68,6 @@ internal class BackupHost(
             BackupResult.NeedsPassphrase -> BackupNeedsPassphraseMessage()
             is BackupResult.Failed -> BackupFailedMessage(saved.cause.toMessage())
         }
-
-    override fun restoreProgress(): BackupProgressMessage? =
-        engine().backups.restoreProgress()?.let { BackupProgressMessage(it.done, it.total) }
-
-    override fun backupProgress(): BackupProgressMessage? =
-        engine().backups.progress()?.let { BackupProgressMessage(it.done, it.total) }
 
     override suspend fun pickRestoreFile(): PickedFileMessage? {
         val uri = requests.document("*/*") ?: return null
@@ -148,3 +150,33 @@ internal class BackupHost(
             Cause.Unknown -> CauseMessage.UNKNOWN
         }
 }
+
+/** The backup being written, pushed as it moves; nothing while none is. */
+internal class BackupProgressHost(scope: CoroutineScope, private val engine: () -> LightViewEngine) :
+    BackupProgressStreamHandler() {
+    private val streaming = Streaming(scope)
+
+    override fun onListen(p0: Any?, sink: PigeonEventSink<BackupProgressMessage>) =
+        streaming.start({ engine().backups.progress.toMessages() }, sink::success) {
+            sink.error("engine", it.message, null)
+        }
+
+    override fun onCancel(p0: Any?) = streaming.stop()
+}
+
+/** The restore being staged, pushed as the file is read; nothing while none is. */
+internal class RestoreProgressHost(scope: CoroutineScope, private val engine: () -> LightViewEngine) :
+    RestoreProgressStreamHandler() {
+    private val streaming = Streaming(scope)
+
+    override fun onListen(p0: Any?, sink: PigeonEventSink<BackupProgressMessage>) =
+        streaming.start({ engine().backups.restoreProgress.toMessages() }, sink::success) {
+            sink.error("engine", it.message, null)
+        }
+
+    override fun onCancel(p0: Any?) = streaming.stop()
+}
+
+// A backup reports each thumbnail it copies: paced, so the bridge carries what a screen shows.
+private fun Flow<BackupProgress?>.toMessages() =
+    filterNotNull().paced().map { BackupProgressMessage(it.done, it.total) }

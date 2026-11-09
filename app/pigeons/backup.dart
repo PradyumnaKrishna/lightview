@@ -132,15 +132,8 @@ abstract class BackupApi {
   @async
   BackupSizesMessage backupSizes();
 
-  /// Writes a backup at [level], encrypted when [encrypt]; progress meanwhile through [backupProgress].
   @async
   BackupEndMessage backUp(BackupLevelMessage level, bool encrypt);
-
-  /// How far the backup being written is; null when none is.
-  BackupProgressMessage? backupProgress();
-
-  /// How far the restore being merged is ([done] bytes of the file read); null when none is.
-  BackupProgressMessage? restoreProgress();
 
   /// Null when nothing was picked.
   @async
@@ -153,4 +146,14 @@ abstract class BackupApi {
   /// Nothing is replaced, and no restart is needed.
   @async
   RestoreMessage restore(String uri, String? passphrase);
+}
+
+/// At most four times a second. One listener per stream.
+@EventChannelApi()
+abstract class BackupEvents {
+  /// How far the backup being written is.
+  BackupProgressMessage backupProgress();
+
+  /// How far the restore being staged is: [BackupProgressMessage.written] bytes of the file read.
+  BackupProgressMessage restoreProgress();
 }

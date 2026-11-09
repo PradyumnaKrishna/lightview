@@ -462,13 +462,13 @@ class _BackupDialogState extends State<_BackupDialog> {
   };
 }
 
-/// Shows a restore being merged: bytes of the file read, polled twice a second, and
+/// Shows a restore being merged: bytes of the file read, as the engine pushes them, and
 /// closes itself once merging ends, whatever its outcome (the page then says it).
 class _RestoreDialog extends StatefulWidget {
   const _RestoreDialog({required this.merging, required this.progress});
 
   final Future<Outcome<RestoreReport>> merging;
-  final Future<({int read, int total})?> Function() progress;
+  final Stream<({int read, int total})> Function() progress;
 
   @override
   State<_RestoreDialog> createState() => _RestoreDialogState();
@@ -476,15 +476,12 @@ class _RestoreDialog extends StatefulWidget {
 
 class _RestoreDialogState extends State<_RestoreDialog> {
   ({int read, int total})? _last;
-  Timer? _poll;
+  late final StreamSubscription<({int read, int total})> _progress;
 
   @override
   void initState() {
     super.initState();
-    _poll = Timer.periodic(const Duration(milliseconds: 500), (_) async {
-      final now = await widget.progress();
-      if (mounted && now != null) setState(() => _last = now);
-    });
+    _progress = widget.progress().listen((now) => setState(() => _last = now));
     unawaited(
       widget.merging.whenComplete(() {
         if (mounted) Navigator.pop(context);
@@ -494,7 +491,7 @@ class _RestoreDialogState extends State<_RestoreDialog> {
 
   @override
   void dispose() {
-    _poll?.cancel();
+    unawaited(_progress.cancel());
     super.dispose();
   }
 

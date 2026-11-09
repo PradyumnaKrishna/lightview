@@ -21,8 +21,6 @@ import `in`.onpy.lightview.engine.android.PreviewScope
 import `in`.onpy.lightview.engine.android.RunOutcome
 import `in`.onpy.lightview.engine.android.RunWork
 import `in`.onpy.lightview.engine.android.Start
-import `in`.onpy.lightview.engine.work.Activity
-import `in`.onpy.lightview.host.device.ActivityMessage
 import `in`.onpy.lightview.host.device.AuthMessage
 import `in`.onpy.lightview.host.device.CauseMessage
 import `in`.onpy.lightview.host.device.DeviceApi
@@ -32,13 +30,7 @@ import `in`.onpy.lightview.host.device.RunMessage
 import `in`.onpy.lightview.host.device.RunOutcomeMessage
 import `in`.onpy.lightview.host.device.RunWorkMessage
 import `in`.onpy.lightview.host.device.StorageMessage
-import `in`.onpy.lightview.host.device.WorkDoneMessage
-import `in`.onpy.lightview.host.device.WorkNowMessage
-import `in`.onpy.lightview.host.device.WorkResultMessage
-import `in`.onpy.lightview.host.device.WorkStageMessage
 import kotlinx.coroutines.suspendCancellableCoroutine
-import java.time.Duration
-import java.time.Instant
 import kotlin.coroutines.resume
 
 /** The phone and the app's own state over contract v2. */
@@ -171,45 +163,6 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
                 tookMs = it.took.toMillis(),
                 times = it.times.toLong(),
             )
-        }
-
-    override fun activity(): ActivityMessage {
-        val now = Instant.now()
-        val snapshot = engine().activity.snapshot()
-        return ActivityMessage(
-            now =
-                snapshot.inFlight.map {
-                    WorkNowMessage(
-                        stage = it.stage.toMessage(),
-                        name = it.name,
-                        bytes = it.bytesRead,
-                        total = it.totalBytes,
-                        elapsedMs = Duration.between(it.startedAt, now).toMillis(),
-                    )
-                },
-            recent =
-                snapshot.recent.map {
-                    WorkDoneMessage(
-                        name = it.work.name,
-                        result =
-                            when (it.outcome) {
-                                Activity.Outcome.Done -> WorkResultMessage.DONE
-                                Activity.Outcome.Failed -> WorkResultMessage.FAILED
-                                Activity.Outcome.Stopped -> WorkResultMessage.STOPPED
-                            },
-                        at = it.finishedAt.toEpochMilli(),
-                        detail = it.detail,
-                    )
-                },
-        )
-    }
-
-    private fun Activity.Stage.toMessage() =
-        when (this) {
-            Activity.Stage.Listing -> WorkStageMessage.LISTING
-            Activity.Stage.Details -> WorkStageMessage.READING_DETAILS
-            Activity.Stage.Preview -> WorkStageMessage.DOWNLOADING_PREVIEW
-            Activity.Stage.Opening -> WorkStageMessage.OPENING
         }
 
     private companion object {

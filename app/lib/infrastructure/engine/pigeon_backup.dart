@@ -32,28 +32,53 @@ class PigeonBackup implements BackupClient {
     return {BackupLevel.data: m.data, BackupLevel.details: m.details, BackupLevel.complete: m.complete};
   }
 
-  /// Starts the backup, then reports its progress twice a second until it ends.
+  /// Listens to the engine's pushed progress, starts the backup, and ends with its outcome.
   @override
-  Stream<BackupEvent> backUp(BackupLevel level, {required bool encrypt}) async* {
-    var ended = false;
-    final end = _api
-        .backUp(switch (level) {
-          BackupLevel.data => pigeon.BackupLevelMessage.data,
-          BackupLevel.details => pigeon.BackupLevelMessage.details,
-          BackupLevel.complete => pigeon.BackupLevelMessage.complete,
-        }, encrypt)
-        .whenComplete(() => ended = true);
-    while (!ended) {
-      if (await _api.backupProgress() case final p?) yield BackupWriting(p.done, p.total);
-      await Future.any([end, Future<void>.delayed(const Duration(milliseconds: 500))]);
-    }
-    yield switch (await end) {
-      pigeon.BackupSavedMessage(:final path) => BackupSaved(path),
-      // The page sets the passphrase before backing up, so this is not expected.
-      pigeon.BackupNeedsPassphraseMessage() => const BackupFailed(Cause.unknown),
-      pigeon.BackupFailedMessage(:final cause) => BackupFailed(_cause(cause)),
-    };
+  Stream<BackupEvent> backUp(BackupLevel level, {required bool encrypt}) {
+    final events = StreamController<BackupEvent>();
+    StreamSubscription<pigeon.BackupProgressMessage>? progress;
+    events
+      ..onListen = () {
+        // Listened to first: the engine sends the progress it holds now, so none is missed.
+        progress = pigeon.backupProgress().listen((p) => events.add(BackupWriting(p.done, p.total)));
+        unawaited(_end(level, encrypt, events, () async => progress?.cancel()));
+      }
+      ..onCancel = () => progress?.cancel();
+    return events.stream;
   }
+
+  /// Runs the backup and adds its outcome to [events] as the last event, once
+  /// [stopProgress] stopped the progress before it, then closes them.
+  Future<void> _end(
+    BackupLevel level,
+    bool encrypt,
+    StreamController<BackupEvent> events,
+    Future<void> Function() stopProgress,
+  ) async {
+    try {
+      final end = await _api.backUp(switch (level) {
+        BackupLevel.data => pigeon.BackupLevelMessage.data,
+        BackupLevel.details => pigeon.BackupLevelMessage.details,
+        BackupLevel.complete => pigeon.BackupLevelMessage.complete,
+      }, encrypt);
+      await stopProgress();
+      events.add(switch (end) {
+        pigeon.BackupSavedMessage(:final path) => BackupSaved(path),
+        // The page sets the passphrase before an encrypted backup, so this is not expected.
+        pigeon.BackupNeedsPassphraseMessage() => const BackupFailed(Cause.unknown),
+        pigeon.BackupFailedMessage(:final cause) => BackupFailed(_cause(cause)),
+      });
+    } on Object catch (e, s) {
+      await stopProgress();
+      events.addError(e, s);
+    } finally {
+      await events.close();
+    }
+  }
+
+  @override
+  Stream<({int read, int total})> restoreProgress() =>
+      pigeon.restoreProgress().map((p) => (read: p.done, total: p.total));
 
   @override
   Future<Outcome<PickedFile>> pickRestoreFile() async => switch (await _api.pickRestoreFile()) {
@@ -78,12 +103,6 @@ class PigeonBackup implements BackupClient {
         )),
         pigeon.RestoreRefusedMessage(:final file) => Failed(_refusal(file)),
       };
-
-  @override
-  Future<({int read, int total})?> restoreProgress() async {
-    final p = await _api.restoreProgress();
-    return p == null ? null : (read: p.done, total: p.total);
-  }
 
   static RestoreFile _file(pigeon.RestoreFileMessage m) => switch (m) {
     pigeon.BackupFileMessage() => BackupFile(

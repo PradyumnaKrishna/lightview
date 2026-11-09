@@ -708,6 +708,8 @@ class _PigeonCodec extends StandardMessageCodec {
   }
 }
 
+const StandardMethodCodec pigeonMethodCodec = StandardMethodCodec(_PigeonCodec());
+
 class BackupApi {
   /// Constructor for [BackupApi]. The [binaryMessenger] named argument is
   /// available for dependency injection. If it is left null, the default
@@ -812,7 +814,6 @@ class BackupApi {
     return pigeonVar_replyValue! as BackupSizesMessage;
   }
 
-  /// Writes a backup at [level], encrypted when [encrypt]; progress meanwhile through [backupProgress].
   Future<BackupEndMessage> backUp(BackupLevelMessage level, bool encrypt) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.BackupApi.backUp$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -829,46 +830,6 @@ class BackupApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as BackupEndMessage;
-  }
-
-  /// How far the backup being written is; null when none is.
-  Future<BackupProgressMessage?> backupProgress() async {
-    final pigeonVar_channelName =
-        'dev.flutter.pigeon.light_view.BackupApi.backupProgress$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: true,
-    );
-    return pigeonVar_replyValue as BackupProgressMessage?;
-  }
-
-  /// How far the restore being merged is ([done] bytes of the file read); null when none is.
-  Future<BackupProgressMessage?> restoreProgress() async {
-    final pigeonVar_channelName =
-        'dev.flutter.pigeon.light_view.BackupApi.restoreProgress$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: true,
-    );
-    return pigeonVar_replyValue as BackupProgressMessage?;
   }
 
   /// Null when nothing was picked.
@@ -928,4 +889,48 @@ class BackupApi {
     );
     return pigeonVar_replyValue! as RestoreMessage;
   }
+}
+
+/// Progress pushed as it moves, at most four times a second; nothing while nothing is
+/// under way. One listener per stream.
+/// How far the backup being written is.
+///
+/// Returns a broadcast [Stream] of events from the `backupProgress` event channel.
+///
+/// Each call to this method creates a new [EventChannel], so it should
+/// not be called multiple times for the same `instanceName`. To deliver
+/// events to multiple listeners, call this method once and listen to the
+/// returned broadcast stream multiple times instead.
+Stream<BackupProgressMessage> backupProgress({String instanceName = ''}) {
+  if (instanceName.isNotEmpty) {
+    instanceName = '.$instanceName';
+  }
+  final EventChannel backupProgressChannel = EventChannel(
+    'dev.flutter.pigeon.light_view.BackupEvents.backupProgress$instanceName',
+    pigeonMethodCodec,
+  );
+  return backupProgressChannel.receiveBroadcastStream().map((dynamic event) {
+    return event as BackupProgressMessage;
+  });
+}
+
+/// How far the restore being staged is: [BackupProgressMessage.written] bytes of the file read.
+///
+/// Returns a broadcast [Stream] of events from the `restoreProgress` event channel.
+///
+/// Each call to this method creates a new [EventChannel], so it should
+/// not be called multiple times for the same `instanceName`. To deliver
+/// events to multiple listeners, call this method once and listen to the
+/// returned broadcast stream multiple times instead.
+Stream<BackupProgressMessage> restoreProgress({String instanceName = ''}) {
+  if (instanceName.isNotEmpty) {
+    instanceName = '.$instanceName';
+  }
+  final EventChannel restoreProgressChannel = EventChannel(
+    'dev.flutter.pigeon.light_view.BackupEvents.restoreProgress$instanceName',
+    pigeonMethodCodec,
+  );
+  return restoreProgressChannel.receiveBroadcastStream().map((dynamic event) {
+    return event as BackupProgressMessage;
+  });
 }

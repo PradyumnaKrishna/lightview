@@ -12,9 +12,9 @@ import `in`.onpy.lightview.engine.android.OriginalResult
 import `in`.onpy.lightview.engine.android.OwnerDownloads
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.host.viewer.ExportMessage
 import `in`.onpy.lightview.host.viewer.ExportProgressMessage
+import `in`.onpy.lightview.host.viewer.ExportProgressStreamHandler
 import `in`.onpy.lightview.host.viewer.ItemDetailsMessage
 import `in`.onpy.lightview.host.viewer.NotExportedMessage
 import `in`.onpy.lightview.host.viewer.NotOpenedMessage
@@ -22,8 +22,11 @@ import `in`.onpy.lightview.host.viewer.NotOpenedReason
 import `in`.onpy.lightview.host.viewer.OpenedMessage
 import `in`.onpy.lightview.host.viewer.OpenedPhotoMessage
 import `in`.onpy.lightview.host.viewer.OpenedVideoMessage
-import `in`.onpy.lightview.host.viewer.ProgressMessage
+import `in`.onpy.lightview.host.viewer.PigeonEventSink
 import `in`.onpy.lightview.host.viewer.ViewerApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import java.io.File
 import java.time.ZoneOffset
 
@@ -120,17 +123,6 @@ internal class ViewerHost(
 
     override fun cancelExport() = engine().downloads.stopExport()
 
-    override fun exportProgress(): ExportProgressMessage? =
-        engine().downloads.exporting()?.let {
-            ExportProgressMessage(
-                saving = it.kind == OwnerDownloads.Kind.Save,
-                file = it.file.toLong(),
-                files = it.files.toLong(),
-                bytes = it.bytes,
-                totalBytes = it.totalBytes,
-            )
-        }
-
     override suspend fun details(itemId: String): ItemDetailsMessage? =
         engine().library.details(itemId)?.let { d ->
             ItemDetailsMessage(
@@ -172,14 +164,6 @@ internal class ViewerHost(
                 markable = d.item.markable,
             )
         }
-
-    override fun progress(itemId: String): ProgressMessage? =
-        engine()
-            .activity
-            .snapshot()
-            .inFlight
-            .firstOrNull { it.assetId == itemId && it.stage == Activity.Stage.Opening }
-            ?.let { ProgressMessage(bytes = it.bytesRead, total = it.totalBytes) }
 
     private fun List<ItemExport>.toMessage(cancelled: Boolean) =
         ExportMessage(
@@ -254,4 +238,25 @@ internal class ViewerHost(
             SourceError.NotFound -> NotOpenedReason.GONE
             else -> NotOpenedReason.UNAVAILABLE
         }
+}
+
+/** The share or save of originals under way, pushed as it moves, over contract v2. */
+internal class ExportProgressHost(scope: CoroutineScope, private val engine: () -> LightViewEngine) :
+    ExportProgressStreamHandler() {
+    private val streaming = Streaming(scope)
+
+    override fun onListen(p0: Any?, sink: PigeonEventSink<ExportProgressMessage>) =
+        streaming.start({
+            engine().downloads.exports.filterNotNull().map {
+                ExportProgressMessage(
+                    saving = it.kind == OwnerDownloads.Kind.Save,
+                    file = it.file.toLong(),
+                    files = it.files.toLong(),
+                    bytes = it.bytes,
+                    totalBytes = it.totalBytes,
+                )
+            }
+        }, sink::success) { sink.error("engine", it.message, null) }
+
+    override fun onCancel(p0: Any?) = streaming.stop()
 }

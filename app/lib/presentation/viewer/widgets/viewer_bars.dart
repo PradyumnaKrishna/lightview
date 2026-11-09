@@ -108,8 +108,8 @@ class ViewerTopBar extends ConsumerWidget {
 }
 
 /// The download bar while the item's preview downloads as it opens; built only then, so
-/// nothing polls the rest of the time. An original's download, for itself, a share or a
-/// save, shows in the pill instead: one place per download.
+/// the engine pushes no activity the rest of the time. An original's download, for
+/// itself, a share or a save, shows in the pill instead: one place per download.
 class _Downloading extends ConsumerWidget {
   const _Downloading({required this.item});
 

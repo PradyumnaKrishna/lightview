@@ -4,13 +4,16 @@ package `in`.onpy.lightview.host
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.transform
 
 /**
  * One stream to the app: a flow collected on IO while the app listens, its items sent on
@@ -36,3 +39,10 @@ internal class Streaming(private val scope: CoroutineScope) {
         job = null
     }
 }
+
+/** The latest value at most once per [gapMs]: progress moves file by file, faster than a screen needs. */
+internal fun <T> Flow<T>.paced(gapMs: Long = 250): Flow<T> =
+    conflate().transform {
+        emit(it)
+        delay(gapMs)
+    }

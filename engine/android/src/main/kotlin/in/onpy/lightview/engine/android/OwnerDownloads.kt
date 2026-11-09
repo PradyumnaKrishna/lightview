@@ -14,6 +14,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -80,6 +83,7 @@ class OwnerDownloads internal constructor(private val context: Context) {
             if (!force && now - shownAt < UPDATE_MS) return
             shownAt = now
             notify(id, running(this))
+            if (kind != Kind.View) exportState.value = exporting()
         }
 
         internal fun title(): String =
@@ -102,6 +106,9 @@ class OwnerDownloads internal constructor(private val context: Context) {
     }
 
     private val running = ConcurrentHashMap<Int, Pair<Tracker, Job>>()
+    private val exportState = MutableStateFlow<Progress?>(null)
+
+    val exports: StateFlow<Progress?> = exportState.asStateFlow()
     private val ids = AtomicInteger(FIRST_ID)
 
     /**
@@ -140,6 +147,7 @@ class OwnerDownloads internal constructor(private val context: Context) {
                 stopped()
             } finally {
                 running.remove(tracker.id)
+                exportState.value = exporting()
             }
         }
 
@@ -150,8 +158,7 @@ class OwnerDownloads internal constructor(private val context: Context) {
         }
     }
 
-    /** The share or save under way, if any, for the app to show. */
-    fun exporting(): Progress? =
+    private fun exporting(): Progress? =
         running.values
             .map { it.first }
             .filter { it.kind != Kind.View }

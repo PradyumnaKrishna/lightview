@@ -9,20 +9,27 @@ import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import `in`.onpy.lightview.engine.android.EngineHost
+import `in`.onpy.lightview.host.ActivityHost
 import `in`.onpy.lightview.host.ActivityRequests
 import `in`.onpy.lightview.host.BackupHost
+import `in`.onpy.lightview.host.BackupProgressHost
 import `in`.onpy.lightview.host.ChoicesHost
 import `in`.onpy.lightview.host.DeviceHost
+import `in`.onpy.lightview.host.ExportProgressHost
 import `in`.onpy.lightview.host.HealthHost
 import `in`.onpy.lightview.host.LibraryHost
 import `in`.onpy.lightview.host.NavigationHost
+import `in`.onpy.lightview.host.RestoreProgressHost
 import `in`.onpy.lightview.host.SettingsHost
 import `in`.onpy.lightview.host.SourcesHost
 import `in`.onpy.lightview.host.StatusHost
 import `in`.onpy.lightview.host.SyncHost
 import `in`.onpy.lightview.host.ViewerHost
 import `in`.onpy.lightview.host.backup.BackupApi
+import `in`.onpy.lightview.host.backup.BackupProgressStreamHandler
+import `in`.onpy.lightview.host.backup.RestoreProgressStreamHandler
 import `in`.onpy.lightview.host.choices.ChoicesApi
+import `in`.onpy.lightview.host.device.ActivityStreamHandler
 import `in`.onpy.lightview.host.device.DeviceApi
 import `in`.onpy.lightview.host.device.NavigationStreamHandler
 import `in`.onpy.lightview.host.health.HealthApi
@@ -32,6 +39,7 @@ import `in`.onpy.lightview.host.settings.SettingsStreamHandler
 import `in`.onpy.lightview.host.sources.SourcesApi
 import `in`.onpy.lightview.host.status.StatusStreamHandler
 import `in`.onpy.lightview.host.sync.SyncApi
+import `in`.onpy.lightview.host.viewer.ExportProgressStreamHandler
 import `in`.onpy.lightview.host.viewer.ViewerApi
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -92,8 +100,12 @@ class MainActivity : FlutterFragmentActivity() {
         HealthApi.setUp(messenger, HealthHost(engine, packageName, ::show))
         DeviceApi.setUp(messenger, DeviceHost(this, engine))
         NavigationStreamHandler.register(messenger, navigation)
+        ActivityStreamHandler.register(messenger, ActivityHost(lifecycleScope, engine))
         BackupApi.setUp(messenger, BackupHost(engine, requests, contentResolver))
         SyncApi.setUp(messenger, SyncHost(engine, requests))
+        ExportProgressStreamHandler.register(messenger, ExportProgressHost(lifecycleScope, engine))
+        BackupProgressStreamHandler.register(messenger, BackupProgressHost(lifecycleScope, engine))
+        RestoreProgressStreamHandler.register(messenger, RestoreProgressHost(lifecycleScope, engine))
     }
 
     private fun show(intent: Intent): Boolean =

@@ -310,10 +310,20 @@ class RunMessage {
   }
 }
 
+/// [startedMs] in epoch ms, so the app counts its time without asking again.
 class WorkNowMessage {
-  WorkNowMessage({required this.stage, required this.name, required this.bytes, this.total, required this.elapsedMs});
+  WorkNowMessage({
+    required this.stage,
+    this.itemId,
+    required this.name,
+    required this.bytes,
+    this.total,
+    required this.startedMs,
+  });
 
   WorkStageMessage stage;
+
+  String? itemId;
 
   String name;
 
@@ -321,10 +331,10 @@ class WorkNowMessage {
 
   int? total;
 
-  int elapsedMs;
+  int startedMs;
 
   List<Object?> _toList() {
-    return <Object?>[stage, name, bytes, total, elapsedMs];
+    return <Object?>[stage, itemId, name, bytes, total, startedMs];
   }
 
   Object encode() {
@@ -335,10 +345,11 @@ class WorkNowMessage {
     result as List<Object?>;
     return WorkNowMessage(
       stage: result[0]! as WorkStageMessage,
-      name: result[1]! as String,
-      bytes: result[2]! as int,
-      total: result[3] as int?,
-      elapsedMs: result[4]! as int,
+      itemId: result[1] as String?,
+      name: result[2]! as String,
+      bytes: result[3]! as int,
+      total: result[4] as int?,
+      startedMs: result[5]! as int,
     );
   }
 
@@ -352,10 +363,11 @@ class WorkNowMessage {
       return true;
     }
     return _deepEquals(stage, other.stage) &&
+        _deepEquals(itemId, other.itemId) &&
         _deepEquals(name, other.name) &&
         _deepEquals(bytes, other.bytes) &&
         _deepEquals(total, other.total) &&
-        _deepEquals(elapsedMs, other.elapsedMs);
+        _deepEquals(startedMs, other.startedMs);
   }
 
   @override
@@ -364,7 +376,7 @@ class WorkNowMessage {
 
   @override
   String toString() {
-    return 'WorkNowMessage(stage: $stage, name: $name, bytes: $bytes, total: $total, elapsedMs: $elapsedMs)';
+    return 'WorkNowMessage(stage: $stage, itemId: $itemId, name: $name, bytes: $bytes, total: $total, startedMs: $startedMs)';
   }
 }
 
@@ -568,7 +580,8 @@ class _PigeonCodec extends StandardMessageCodec {
 
 const StandardMethodCodec pigeonMethodCodec = StandardMethodCodec(_PigeonCodec());
 
-/// Places the app is asked to open, from notification taps: one listener, the router.
+/// One listener only: a tap that started the app is delivered once.
+///
 /// Returns a broadcast [Stream] of events from the `navigation` event channel.
 ///
 /// Each call to this method creates a new [EventChannel], so it should
@@ -585,6 +598,27 @@ Stream<DestinationMessage> navigation({String instanceName = ''}) {
   );
   return navigationChannel.receiveBroadcastStream().map((dynamic event) {
     return event as DestinationMessage;
+  });
+}
+
+/// At most four times a second. One listener only.
+///
+/// Returns a broadcast [Stream] of events from the `activity` event channel.
+///
+/// Each call to this method creates a new [EventChannel], so it should
+/// not be called multiple times for the same `instanceName`. To deliver
+/// events to multiple listeners, call this method once and listen to the
+/// returned broadcast stream multiple times instead.
+Stream<ActivityMessage> activity({String instanceName = ''}) {
+  if (instanceName.isNotEmpty) {
+    instanceName = '.$instanceName';
+  }
+  final EventChannel activityChannel = EventChannel(
+    'dev.flutter.pigeon.light_view.DeviceEvents.activity$instanceName',
+    pigeonMethodCodec,
+  );
+  return activityChannel.receiveBroadcastStream().map((dynamic event) {
+    return event as ActivityMessage;
   });
 }
 
@@ -789,24 +823,5 @@ class DeviceApi {
       isNullValid: false,
     );
     return (pigeonVar_replyValue! as List<Object?>).cast<RunMessage>();
-  }
-
-  /// What the engine is doing now and finished lately, newest first.
-  Future<ActivityMessage> activity() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.DeviceApi.activity$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as ActivityMessage;
   }
 }

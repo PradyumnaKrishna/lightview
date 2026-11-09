@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -110,13 +112,36 @@ class _Body extends ConsumerWidget {
   }
 }
 
-class _Working extends StatelessWidget {
+/// The elapsed time counts up on a one-second clock of its
+/// own: the engine pushes only when the work moves, and a folder being listed reads
+/// nothing for a while.
+class _Working extends StatefulWidget {
   const _Working({required this.work});
 
   final WorkNow work;
 
   @override
+  State<_Working> createState() => _WorkingState();
+}
+
+class _WorkingState extends State<_Working> {
+  late final Timer _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _clock.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final work = widget.work;
     final total = work.total;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
@@ -125,7 +150,7 @@ class _Working extends StatelessWidget {
         spacing: Space.xs,
         children: [
           Text('${ActivityStrings.stage(work.stage)} · ${work.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text(ActivityStrings.progress(work), style: Theme.of(context).textTheme.bodySmall),
+          Text(ActivityStrings.progress(work, DateTime.now()), style: Theme.of(context).textTheme.bodySmall),
           ProgressLine(value: total == null || total == 0 ? null : work.bytes / total),
         ],
       ),

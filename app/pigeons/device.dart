@@ -77,13 +77,15 @@ enum WorkStageMessage { listing, readingDetails, downloadingPreview, opening }
 
 enum WorkResultMessage { done, failed, stopped }
 
+/// [startedMs] in epoch ms, so the app counts its time without asking again.
 class WorkNowMessage {
-  WorkNowMessage({required this.stage, required this.name, required this.bytes, required this.elapsedMs});
+  WorkNowMessage({required this.stage, required this.name, required this.bytes, required this.startedMs});
   WorkStageMessage stage;
+  String? itemId;
   String name;
   int bytes;
   int? total;
-  int elapsedMs;
+  int startedMs;
 }
 
 class WorkDoneMessage {
@@ -103,10 +105,13 @@ class ActivityMessage {
 /// Where a notification's tap asks the app to go.
 enum DestinationMessage { activity, health }
 
-/// Places the app is asked to open, from notification taps: one listener, the router.
 @EventChannelApi()
 abstract class DeviceEvents {
+  /// One listener only: a tap that started the app is delivered once.
   DestinationMessage navigation();
+
+  /// At most four times a second. One listener only.
+  ActivityMessage activity();
 }
 
 @HostApi()
@@ -142,7 +147,4 @@ abstract class DeviceApi {
 
   @async
   List<RunMessage> runs();
-
-  /// What the engine is doing now and finished lately, newest first.
-  ActivityMessage activity();
 }

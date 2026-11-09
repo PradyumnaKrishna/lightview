@@ -10,7 +10,8 @@ import '../../../ui/tokens.dart';
 
 /// A thin bar under the top bar while the engine downloads something the user opened
 /// for [itemId] (its preview, its original, or a share); nothing otherwise. Only built
-/// while one of those is under way, so nothing polls the rest of the time.
+/// while one of those is under way, so the engine pushes no activity the rest of the
+/// time.
 class DownloadBar extends ConsumerWidget {
   const DownloadBar({super.key, required this.itemId});
 
@@ -18,7 +19,7 @@ class DownloadBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final progress = ref.watch(readProgressProvider(itemId)).value;
+    final progress = ref.watch(readProgressProvider(itemId));
     if (progress == null) return const SizedBox(height: 3);
     return Semantics(
       label: 'Downloading ${_bytes(progress)}',
@@ -51,7 +52,7 @@ class DownloadPill extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final progress = ref.watch(readProgressProvider(itemId)).value;
+    final progress = ref.watch(readProgressProvider(itemId));
     return ViewerPill(
       icon: SizedBox.square(
         dimension: IconSizes.small - 2,

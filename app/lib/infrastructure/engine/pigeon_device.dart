@@ -110,44 +110,40 @@ class PigeonDevice implements DeviceClient {
       ),
   ];
 
-  /// Asks the engine once a second while listened to: the activity is held in memory
-  /// and changes file by file, so a poll that stops with the page costs nothing after.
+  /// Pushed by the engine as work starts, reads and finishes; one listener at a time.
   @override
-  Stream<ActivitySnapshot> activity() async* {
-    while (true) {
-      final m = await _api.activity();
-      yield (
-        now: [
-          for (final w in m.now)
-            (
-              stage: switch (w.stage) {
-                pigeon.WorkStageMessage.listing => WorkStage.listing,
-                pigeon.WorkStageMessage.readingDetails => WorkStage.readingDetails,
-                pigeon.WorkStageMessage.downloadingPreview => WorkStage.downloadingPreview,
-                pigeon.WorkStageMessage.opening => WorkStage.opening,
-              },
-              name: w.name,
-              bytes: w.bytes,
-              total: w.total,
-              elapsed: Duration(milliseconds: w.elapsedMs),
-            ),
-        ],
-        recent: [
-          for (final d in m.recent)
-            (
-              name: d.name,
-              result: switch (d.result) {
-                pigeon.WorkResultMessage.done => WorkResult.done,
-                pigeon.WorkResultMessage.failed => WorkResult.failed,
-                pigeon.WorkResultMessage.stopped => WorkResult.stopped,
-              },
-              at: DateTime.fromMillisecondsSinceEpoch(d.at),
-              detail: d.detail,
-            ),
-        ],
-        slowedUntil: null,
-      );
-      await Future<void>.delayed(const Duration(seconds: 1));
-    }
-  }
+  Stream<ActivitySnapshot> activity() => pigeon.activity().map(
+    (m) => (
+      now: [
+        for (final w in m.now)
+          (
+            stage: switch (w.stage) {
+              pigeon.WorkStageMessage.listing => WorkStage.listing,
+              pigeon.WorkStageMessage.readingDetails => WorkStage.readingDetails,
+              pigeon.WorkStageMessage.downloadingPreview => WorkStage.downloadingPreview,
+              pigeon.WorkStageMessage.opening => WorkStage.opening,
+            },
+            itemId: w.itemId,
+            name: w.name,
+            bytes: w.bytes,
+            total: w.total,
+            started: DateTime.fromMillisecondsSinceEpoch(w.startedMs),
+          ),
+      ],
+      recent: [
+        for (final d in m.recent)
+          (
+            name: d.name,
+            result: switch (d.result) {
+              pigeon.WorkResultMessage.done => WorkResult.done,
+              pigeon.WorkResultMessage.failed => WorkResult.failed,
+              pigeon.WorkResultMessage.stopped => WorkResult.stopped,
+            },
+            at: DateTime.fromMillisecondsSinceEpoch(d.at),
+            detail: d.detail,
+          ),
+      ],
+      slowedUntil: null,
+    ),
+  );
 }

@@ -514,31 +514,45 @@ class FakeEngine
   Future<String> healthReport() async => 'Light View health\n';
 
   @override
-  Stream<ActivitySnapshot> activity() async* {
+  Stream<ActivitySnapshot> activity() {
     final started = DateTime.now();
     final recent = <WorkDone>[
       (name: 'IMG_1199.HEIC', result: WorkResult.done, at: started, detail: null),
       (name: 'VID_0042.mp4', result: WorkResult.failed, at: started, detail: 'Couldn\'t read from the cloud'),
     ];
-    for (var tick = 0; ; tick++) {
-      final bytes = (tick * 400000) % 4600000;
-      yield (
+    var tick = 0;
+    ActivitySnapshot next() {
+      final file = tick ~/ 12;
+      final snapshot = (
         now: _status.state == SyncState.upToDate
             ? const <WorkNow>[]
-            : [
+            : <WorkNow>[
                 (
                   stage: WorkStage.downloadingPreview,
-                  name: 'IMG_${1203 + tick ~/ 12}.HEIC',
-                  bytes: bytes,
+                  itemId: null,
+                  name: 'IMG_${1203 + file}.HEIC',
+                  bytes: (tick % 12) * 400000,
                   total: 4600000,
-                  elapsed: Duration(milliseconds: 500 * (tick % 12)),
+                  started: started.add(Duration(seconds: 6 * file)),
                 ),
               ],
         recent: recent,
         slowedUntil: null,
       );
-      await Future<void>.delayed(const Duration(milliseconds: 500));
+      tick++;
+      return snapshot;
     }
+
+    Timer? clock;
+    late final StreamController<ActivitySnapshot> pushes;
+    pushes = StreamController(
+      onListen: () {
+        pushes.add(next());
+        clock = Timer.periodic(const Duration(milliseconds: 500), (_) => pushes.add(next()));
+      },
+      onCancel: () => clock?.cancel(),
+    );
+    return pushes.stream;
   }
 
   /// What the backup and restore calls give, for tests.
@@ -608,7 +622,7 @@ class FakeEngine
   }
 
   @override
-  Future<({int read, int total})?> restoreProgress() async => null;
+  Stream<({int read, int total})> restoreProgress() => const Stream.empty();
 
   /// Choice sync, for tests: its status, and the passphrase of the library's data on
   /// Drive (null while no device has started it).
@@ -781,7 +795,7 @@ class FakeEngine
     return ExportOutcome(done: ids.length - hidden, notDone: List.filled(hidden, NotExported.hidden));
   }
 
-  /// What [exportProgress] answers, for tests.
+  /// What [exportProgress] pushes, for tests.
   ExportProgress? exporting;
 
   /// Whether [cancelExport] was called, for tests.
@@ -794,7 +808,7 @@ class FakeEngine
   }
 
   @override
-  Future<ExportProgress?> exportProgress() async => exporting;
+  Stream<ExportProgress> exportProgress() => Stream.fromIterable([?exporting]);
 
   @override
   Future<ItemDetails?> details(String itemId) async {
@@ -823,12 +837,6 @@ class FakeEngine
       isMarkable: item.isMarkable,
     );
   }
-
-  /// Downloads under way by item, for tests.
-  final Map<String, ReadProgress> reading = {};
-
-  @override
-  Future<ReadProgress?> progress(String itemId) async => reading[itemId];
 
   @override
   Future<List<AlbumSummary>> albums() async => [

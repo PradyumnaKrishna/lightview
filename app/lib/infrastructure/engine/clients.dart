@@ -63,17 +63,13 @@ abstract interface class ViewerClient {
   /// Stops the share or save under way, if any.
   Future<void> cancelExport();
 
-  /// The share or save of originals under way, or null.
-  Future<ExportProgress?> exportProgress();
+  Stream<ExportProgress> exportProgress();
 
   /// Opens [itemId] in the viewer, downloading its preview when none is kept: the user's read.
   Future<Opened> open(String itemId);
 
   /// What is known about [itemId], from the phone alone; null once it is gone.
   Future<ItemDetails?> details(String itemId);
-
-  /// The download under way for [itemId] (its preview, original or share), or null.
-  Future<ReadProgress?> progress(String itemId);
 }
 
 /// The user's marks and albums.
@@ -203,7 +199,8 @@ abstract interface class DeviceClient {
   /// Opens Android's share sheet with [text] as plain text.
   Future<void> shareText(String text);
 
-  /// What work is doing now, while listened to.
+  /// What work is doing now, then each change, pushed while listened to. One listener at
+  /// a time (the engine's channel has one): `activityProvider` shares it.
   Stream<ActivitySnapshot> activity();
 
   Future<AuthOutcome> authenticate(String reason);
@@ -231,9 +228,8 @@ abstract interface class BackupClient {
   /// Uncompressed.
   Future<Map<BackupLevel, int>> backupSizes();
 
-  /// Saves a backup at [level] to the backup folder, never into the cloud, encrypted with
-  /// the passphrase when [encrypt] (which must be set first); the last event says where it
-  /// was saved or why it failed.
+  /// [encrypt] needs a passphrase set first. The last event says where it was saved or why it
+  /// failed.
   Stream<BackupEvent> backUp(BackupLevel level, {required bool encrypt});
 
   /// Lets the user pick a file to restore.
@@ -246,9 +242,8 @@ abstract interface class BackupClient {
   /// is needed. Fails, changing nothing, when the file changed since it was inspected.
   Future<Outcome<RestoreReport>> restore(PickedFile file, {String? passphrase});
 
-  /// How far the restore being merged is: bytes of the file read of its size (0 when the
-  /// size isn't known); null when none is.
-  Future<({int read, int total})?> restoreProgress();
+  /// `total` is 0 when the size isn't known.
+  Stream<({int read, int total})> restoreProgress();
 }
 
 /// Keeping the user's choices (favorites, archive, hidden, albums) in step across the

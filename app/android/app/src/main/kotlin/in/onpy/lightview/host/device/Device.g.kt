@@ -477,32 +477,39 @@ data class RunMessage (
   }
 }
 
-/** Generated class from Pigeon that represents data sent in messages. */
+/**
+ * [startedMs] in epoch ms, so the app counts its time without asking again.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
 data class WorkNowMessage (
   val stage: WorkStageMessage,
+  val itemId: String? = null,
   val name: String,
   val bytes: Long,
   val total: Long? = null,
-  val elapsedMs: Long
+  val startedMs: Long
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): WorkNowMessage {
       val stage = pigeonVar_list[0] as WorkStageMessage
-      val name = pigeonVar_list[1] as String
-      val bytes = pigeonVar_list[2] as Long
-      val total = pigeonVar_list[3] as Long?
-      val elapsedMs = pigeonVar_list[4] as Long
-      return WorkNowMessage(stage, name, bytes, total, elapsedMs)
+      val itemId = pigeonVar_list[1] as String?
+      val name = pigeonVar_list[2] as String
+      val bytes = pigeonVar_list[3] as Long
+      val total = pigeonVar_list[4] as Long?
+      val startedMs = pigeonVar_list[5] as Long
+      return WorkNowMessage(stage, itemId, name, bytes, total, startedMs)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       stage,
+      itemId,
       name,
       bytes,
       total,
-      elapsedMs,
+      startedMs,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -513,20 +520,21 @@ data class WorkNowMessage (
       return true
     }
     val other = other as WorkNowMessage
-    return DevicePigeonUtils.deepEquals(this.stage, other.stage) && DevicePigeonUtils.deepEquals(this.name, other.name) && DevicePigeonUtils.deepEquals(this.bytes, other.bytes) && DevicePigeonUtils.deepEquals(this.total, other.total) && DevicePigeonUtils.deepEquals(this.elapsedMs, other.elapsedMs)
+    return DevicePigeonUtils.deepEquals(this.stage, other.stage) && DevicePigeonUtils.deepEquals(this.itemId, other.itemId) && DevicePigeonUtils.deepEquals(this.name, other.name) && DevicePigeonUtils.deepEquals(this.bytes, other.bytes) && DevicePigeonUtils.deepEquals(this.total, other.total) && DevicePigeonUtils.deepEquals(this.startedMs, other.startedMs)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + DevicePigeonUtils.deepHash(this.stage)
+    result = 31 * result + DevicePigeonUtils.deepHash(this.itemId)
     result = 31 * result + DevicePigeonUtils.deepHash(this.name)
     result = 31 * result + DevicePigeonUtils.deepHash(this.bytes)
     result = 31 * result + DevicePigeonUtils.deepHash(this.total)
-    result = 31 * result + DevicePigeonUtils.deepHash(this.elapsedMs)
+    result = 31 * result + DevicePigeonUtils.deepHash(this.startedMs)
     return result
   }
   override fun toString(): String {
-    return "WorkNowMessage(stage=$stage, name=$name, bytes=$bytes, total=$total, elapsedMs=$elapsedMs)"
+    return "WorkNowMessage(stage=$stage, itemId=$itemId, name=$name, bytes=$bytes, total=$total, startedMs=$startedMs)"
   }
 }
 
@@ -798,7 +806,6 @@ class PigeonEventSink<T>(private val sink: EventChannel.EventSink) {
   }
 }
       
-/** Places the app is asked to open, from notification taps: one listener, the router. */
 /** A typed channel for communicating with the Flutter application using asynchronous event streams. */
 class NavigationEventChannel(messenger: BinaryMessenger, instanceName: String = "") {
   private val channel: EventChannel
@@ -844,6 +851,51 @@ abstract class NavigationStreamHandler : DevicePigeonEventChannelWrapper<Destina
   override fun onCancel(p0: Any?) {}
 }
       
+/** A typed channel for communicating with the Flutter application using asynchronous event streams. */
+class ActivityEventChannel(messenger: BinaryMessenger, instanceName: String = "") {
+  private val channel: EventChannel
+
+  init {
+    var channelName = "dev.flutter.pigeon.light_view.DeviceEvents.activity"
+    if (instanceName.isNotEmpty()) {
+      channelName += ".$instanceName"
+    }
+    channel = EventChannel(messenger, channelName, DevicePigeonMethodCodec)
+  }
+
+  /**
+   * Sets the stream handler for this channel, replacing any previous handler.
+   *
+   * Pass `null` to remove the event channel registration.
+   */
+  fun setStreamHandler(streamHandler: ActivityStreamHandler?) {
+    val internalHandler = streamHandler?.let { DevicePigeonStreamHandler<ActivityMessage>(it) }
+    channel.setStreamHandler(internalHandler)
+  }
+}
+
+abstract class ActivityStreamHandler : DevicePigeonEventChannelWrapper<ActivityMessage> {
+  companion object {
+    /**
+     * Creates and returns a new event channel that calls the provided stream handler.
+     *
+     * The returned channel can be stored to allow changing or removing the stream handler.
+     * If the handler will not be changed for the lifetime of the engine associated with the messenger,
+     * the return value can be ignored.
+     */
+    fun register(messenger: BinaryMessenger, streamHandler: ActivityStreamHandler, instanceName: String = ""): ActivityEventChannel {
+      val channel = ActivityEventChannel(messenger, instanceName)
+      channel.setStreamHandler(streamHandler)
+      return channel
+    }
+  }
+
+  // Implement methods from DevicePigeonEventChannelWrapper
+  override fun onListen(p0: Any?, sink: PigeonEventSink<ActivityMessage>) {}
+
+  override fun onCancel(p0: Any?) {}
+}
+      
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface DeviceApi {
   suspend fun authenticate(reason: String): AuthMessage
@@ -860,8 +912,6 @@ interface DeviceApi {
   /** Downloads every preview in the user's scope now; why not, when it can't start. */
   suspend fun downloadPreviewsNow(): CauseMessage?
   suspend fun runs(): List<RunMessage>
-  /** What the engine is doing now and finished lately, newest first. */
-  fun activity(): ActivityMessage
 
   companion object {
     /** The codec used by DeviceApi. */
@@ -1057,21 +1107,6 @@ interface DeviceApi {
               }
               reply.reply(wrapped)
             }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.DeviceApi.activity$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              listOf(api.activity())
-            } catch (exception: Throwable) {
-              DevicePigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

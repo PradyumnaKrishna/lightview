@@ -81,14 +81,6 @@ class ExportProgressMessage {
   int totalBytes;
 }
 
-/// A download the user is waiting for: [bytes] read so far of [total], when known.
-class ProgressMessage {
-  ProgressMessage({required this.bytes});
-
-  int bytes;
-  int? total;
-}
-
 /// [takenAt] is wall-clock time as epoch millis of its UTC fields; [width] and [height] as shown,
 /// [rotated] when the orientation swapped them.
 class ItemDetailsMessage {
@@ -159,9 +151,6 @@ abstract class ViewerApi {
 
   void cancelExport();
 
-  /// The share or save of originals under way, or null.
-  ExportProgressMessage? exportProgress();
-
   /// Opens [itemId]: downloads its preview when none is kept, as the user's read.
   @async
   OpenedMessage open(String itemId);
@@ -169,7 +158,10 @@ abstract class ViewerApi {
   /// What is known about [itemId], from the phone alone; null when it is gone.
   @async
   ItemDetailsMessage? details(String itemId);
+}
 
-  /// The download under way for [itemId] (its preview, original or share), or null.
-  ProgressMessage? progress(String itemId);
+@EventChannelApi()
+abstract class ViewerEvents {
+  /// A few times a second while bytes arrive.
+  ExportProgressMessage exportProgress();
 }

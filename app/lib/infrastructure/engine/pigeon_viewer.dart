@@ -26,12 +26,9 @@ class PigeonViewer implements ViewerClient {
   Future<void> cancelExport() => _viewer.cancelExport();
 
   @override
-  Future<ExportProgress?> exportProgress() async {
-    final m = await _viewer.exportProgress();
-    return m == null
-        ? null
-        : (saving: m.saving, file: m.file, files: m.files, bytes: m.bytes, totalBytes: m.totalBytes);
-  }
+  Stream<ExportProgress> exportProgress() => pigeon.exportProgress().map(
+    (m) => (saving: m.saving, file: m.file, files: m.files, bytes: m.bytes, totalBytes: m.totalBytes),
+  );
 
   @override
   Future<Opened> open(String itemId) async => _opened(await _viewer.open(itemId));
@@ -73,12 +70,6 @@ class PigeonViewer implements ViewerClient {
       isHidden: m.isHidden,
       isMarkable: m.markable,
     );
-  }
-
-  @override
-  Future<ReadProgress?> progress(String itemId) async {
-    final m = await _viewer.progress(itemId);
-    return m == null ? null : (bytes: m.bytes, total: m.total);
   }
 
   static ExportOutcome _export(pigeon.ExportMessage m) => ExportOutcome(

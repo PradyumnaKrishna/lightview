@@ -165,11 +165,9 @@ Future<void> saveItems(BuildContext context, WidgetRef ref, Set<String> ids, {bo
 void _showExporting(BuildContext context, WidgetRef ref, String message, Future<void> work) {
   final viewer = ref.read(viewerClientProvider);
   final line = ValueNotifier(message);
-  // Polled while the work runs: the engine has the counts, and they change many times a second.
-  final poll = Timer.periodic(const Duration(milliseconds: 500), (_) async {
-    if (await viewer.exportProgress() case final p?) line.value = ChoiceStrings.exporting(p);
-  });
-  work.whenComplete(poll.cancel).ignore();
+  // The engine pushes its counts while the work runs, a few times a second.
+  final progress = viewer.exportProgress().listen((p) => line.value = ChoiceStrings.exporting(p));
+  work.whenComplete(progress.cancel).ignore();
   showToast(context, message, until: work, live: line, action: ('Stop', () => unawaited(viewer.cancelExport())));
 }
 

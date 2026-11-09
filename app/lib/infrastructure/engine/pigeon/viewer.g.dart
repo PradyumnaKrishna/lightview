@@ -371,49 +371,6 @@ class ExportProgressMessage {
   }
 }
 
-/// A download the user is waiting for: [bytes] read so far of [total], when known.
-class ProgressMessage {
-  ProgressMessage({required this.bytes, this.total});
-
-  int bytes;
-
-  int? total;
-
-  List<Object?> _toList() {
-    return <Object?>[bytes, total];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static ProgressMessage decode(Object result) {
-    result as List<Object?>;
-    return ProgressMessage(bytes: result[0]! as int, total: result[1] as int?);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! ProgressMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(bytes, other.bytes) && _deepEquals(total, other.total);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'ProgressMessage(bytes: $bytes, total: $total)';
-  }
-}
-
 /// [takenAt] is wall-clock time as epoch millis of its UTC fields; [width] and [height] as shown,
 /// [rotated] when the orientation swapped them.
 class ItemDetailsMessage {
@@ -682,11 +639,8 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ExportProgressMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is ProgressMessage) {
-      buffer.putUint8(136);
-      writeValue(buffer, value.encode());
     } else if (value is ItemDetailsMessage) {
-      buffer.putUint8(137);
+      buffer.putUint8(136);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -713,14 +667,14 @@ class _PigeonCodec extends StandardMessageCodec {
       case 135:
         return ExportProgressMessage.decode(readValue(buffer)!);
       case 136:
-        return ProgressMessage.decode(readValue(buffer)!);
-      case 137:
         return ItemDetailsMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
   }
 }
+
+const StandardMethodCodec pigeonMethodCodec = StandardMethodCodec(_PigeonCodec());
 
 class ViewerApi {
   /// Constructor for [ViewerApi]. The [binaryMessenger] named argument is
@@ -805,26 +759,6 @@ class ViewerApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  /// The share or save of originals under way, or null.
-  Future<ExportProgressMessage?> exportProgress() async {
-    final pigeonVar_channelName =
-        'dev.flutter.pigeon.light_view.ViewerApi.exportProgress$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: true,
-    );
-    return pigeonVar_replyValue as ExportProgressMessage?;
-  }
-
   /// Opens [itemId]: downloads its preview when none is kept, as the user's read.
   Future<OpenedMessage> open(String itemId) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.open$pigeonVar_messageChannelSuffix';
@@ -862,23 +796,25 @@ class ViewerApi {
     );
     return pigeonVar_replyValue as ItemDetailsMessage?;
   }
+}
 
-  /// The download under way for [itemId] (its preview, original or share), or null.
-  Future<ProgressMessage?> progress(String itemId) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.progress$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[itemId]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: true,
-    );
-    return pigeonVar_replyValue as ProgressMessage?;
+/// A few times a second while bytes arrive.
+///
+/// Returns a broadcast [Stream] of events from the `exportProgress` event channel.
+///
+/// Each call to this method creates a new [EventChannel], so it should
+/// not be called multiple times for the same `instanceName`. To deliver
+/// events to multiple listeners, call this method once and listen to the
+/// returned broadcast stream multiple times instead.
+Stream<ExportProgressMessage> exportProgress({String instanceName = ''}) {
+  if (instanceName.isNotEmpty) {
+    instanceName = '.$instanceName';
   }
+  final EventChannel exportProgressChannel = EventChannel(
+    'dev.flutter.pigeon.light_view.ViewerEvents.exportProgress$instanceName',
+    pigeonMethodCodec,
+  );
+  return exportProgressChannel.receiveBroadcastStream().map((dynamic event) {
+    return event as ExportProgressMessage;
+  });
 }

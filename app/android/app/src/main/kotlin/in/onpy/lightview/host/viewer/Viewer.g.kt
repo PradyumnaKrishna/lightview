@@ -487,51 +487,6 @@ data class ExportProgressMessage (
 }
 
 /**
- * A download the user is waiting for: [bytes] read so far of [total], when known.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
-data class ProgressMessage (
-  val bytes: Long,
-  val total: Long? = null
-)
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): ProgressMessage {
-      val bytes = pigeonVar_list[0] as Long
-      val total = pigeonVar_list[1] as Long?
-      return ProgressMessage(bytes, total)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      bytes,
-      total,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as ProgressMessage
-    return ViewerPigeonUtils.deepEquals(this.bytes, other.bytes) && ViewerPigeonUtils.deepEquals(this.total, other.total)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + ViewerPigeonUtils.deepHash(this.bytes)
-    result = 31 * result + ViewerPigeonUtils.deepHash(this.total)
-    return result
-  }
-  override fun toString(): String {
-    return "ProgressMessage(bytes=$bytes, total=$total)"
-  }
-}
-
-/**
  * [takenAt] is wall-clock time as epoch millis of its UTC fields; [width] and [height] as shown,
  * [rotated] when the orientation swapped them.
  *
@@ -740,11 +695,6 @@ private open class ViewerPigeonCodec : StandardMessageCodec() {
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ProgressMessage.fromList(it)
-        }
-      }
-      137.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
           ItemDetailsMessage.fromList(it)
         }
       }
@@ -781,18 +731,16 @@ private open class ViewerPigeonCodec : StandardMessageCodec() {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is ProgressMessage -> {
-        stream.write(136)
-        writeValue(stream, value.toList())
-      }
       is ItemDetailsMessage -> {
-        stream.write(137)
+        stream.write(136)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
     }
   }
 }
+
+val ViewerPigeonMethodCodec = StandardMethodCodec(ViewerPigeonCodec())
 
 
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
@@ -804,14 +752,10 @@ interface ViewerApi {
   /** Shares previews already on the phone, or with [originals] the originals, downloaded first. */
   suspend fun share(itemIds: List<String>, originals: Boolean): ExportMessage
   fun cancelExport()
-  /** The share or save of originals under way, or null. */
-  fun exportProgress(): ExportProgressMessage?
   /** Opens [itemId]: downloads its preview when none is kept, as the user's read. */
   suspend fun open(itemId: String): OpenedMessage
   /** What is known about [itemId], from the phone alone; null when it is gone. */
   suspend fun details(itemId: String): ItemDetailsMessage?
-  /** The download under way for [itemId] (its preview, original or share), or null. */
-  fun progress(itemId: String): ProgressMessage?
 
   companion object {
     /** The codec used by ViewerApi. */
@@ -897,21 +841,6 @@ interface ViewerApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ViewerApi.exportProgress$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              listOf(api.exportProgress())
-            } catch (exception: Throwable) {
-              ViewerPigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ViewerApi.open$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
@@ -949,23 +878,88 @@ interface ViewerApi {
           channel.setMessageHandler(null)
         }
       }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ViewerApi.progress$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val itemIdArg = args[0] as String
-            val wrapped: List<Any?> = try {
-              listOf(api.progress(itemIdArg))
-            } catch (exception: Throwable) {
-              ViewerPigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
     }
   }
 }
+
+private class ViewerPigeonStreamHandler<T>(
+    val wrapper: ViewerPigeonEventChannelWrapper<T>
+) : EventChannel.StreamHandler {
+  var pigeonSink: PigeonEventSink<T>? = null
+
+  override fun onListen(p0: Any?, sink: EventChannel.EventSink) {
+    pigeonSink = PigeonEventSink<T>(sink)
+    wrapper.onListen(p0, pigeonSink!!)
+  }
+
+  override fun onCancel(p0: Any?) {
+    pigeonSink = null
+    wrapper.onCancel(p0)
+  }
+}
+
+interface ViewerPigeonEventChannelWrapper<T> {
+  fun onListen(p0: Any?, sink: PigeonEventSink<T>) {}
+
+  fun onCancel(p0: Any?) {}
+}
+
+class PigeonEventSink<T>(private val sink: EventChannel.EventSink) {
+  fun success(value: T) {
+    sink.success(value)
+  }
+
+  fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
+    sink.error(errorCode, errorMessage, errorDetails)
+  }
+
+  fun endOfStream() {
+    sink.endOfStream()
+  }
+}
+      
+/** A typed channel for communicating with the Flutter application using asynchronous event streams. */
+class ExportProgressEventChannel(messenger: BinaryMessenger, instanceName: String = "") {
+  private val channel: EventChannel
+
+  init {
+    var channelName = "dev.flutter.pigeon.light_view.ViewerEvents.exportProgress"
+    if (instanceName.isNotEmpty()) {
+      channelName += ".$instanceName"
+    }
+    channel = EventChannel(messenger, channelName, ViewerPigeonMethodCodec)
+  }
+
+  /**
+   * Sets the stream handler for this channel, replacing any previous handler.
+   *
+   * Pass `null` to remove the event channel registration.
+   */
+  fun setStreamHandler(streamHandler: ExportProgressStreamHandler?) {
+    val internalHandler = streamHandler?.let { ViewerPigeonStreamHandler<ExportProgressMessage>(it) }
+    channel.setStreamHandler(internalHandler)
+  }
+}
+
+abstract class ExportProgressStreamHandler : ViewerPigeonEventChannelWrapper<ExportProgressMessage> {
+  companion object {
+    /**
+     * Creates and returns a new event channel that calls the provided stream handler.
+     *
+     * The returned channel can be stored to allow changing or removing the stream handler.
+     * If the handler will not be changed for the lifetime of the engine associated with the messenger,
+     * the return value can be ignored.
+     */
+    fun register(messenger: BinaryMessenger, streamHandler: ExportProgressStreamHandler, instanceName: String = ""): ExportProgressEventChannel {
+      val channel = ExportProgressEventChannel(messenger, instanceName)
+      channel.setStreamHandler(streamHandler)
+      return channel
+    }
+  }
+
+  // Implement methods from ViewerPigeonEventChannelWrapper
+  override fun onListen(p0: Any?, sink: PigeonEventSink<ExportProgressMessage>) {}
+
+  override fun onCancel(p0: Any?) {}
+}
+      

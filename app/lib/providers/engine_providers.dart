@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/library_index.dart';
+import '../domain/models/activity.dart';
 import '../domain/models/album.dart';
 import '../domain/models/export.dart';
 import '../domain/models/folder_entry.dart';
@@ -110,29 +111,19 @@ final itemDetailsProvider = FutureProvider.autoDispose.family<ItemDetails?, Stri
   (ref, id) => ref.watch(viewerClientProvider).details(id),
 );
 
-/// The download under way for an item (its preview, original or share), asked three
-/// times a second while watched; null when nothing downloads.
-/// Says only what changed, so a quiet poll rebuilds nothing.
-final readProgressProvider = StreamProvider.autoDispose.family<ReadProgress?, String>((ref, id) {
-  final viewer = ref.watch(viewerClientProvider);
-  final progress = StreamController<ReadProgress?>();
-  var told = false;
-  ReadProgress? last;
-  Future<void> ask() async {
-    final now = await viewer.progress(id);
-    if (progress.isClosed || (told && now == last)) return;
-    (told, last) = (true, now);
-    progress.add(now);
-  }
-
-  unawaited(ask());
-  final timer = Timer.periodic(const Duration(milliseconds: 300), (_) => ask());
-  ref.onDispose(() {
-    timer.cancel();
-    unawaited(progress.close());
-  });
-  return progress.stream;
-});
+/// The download under way for an item as it opens (its preview, original or share), from
+/// the activity the engine pushes; null when nothing downloads. Rebuilds its watchers
+/// only when the bytes move.
+final readProgressProvider = Provider.autoDispose.family<ReadProgress?, String>(
+  (ref, id) => ref.watch(
+    activityProvider.select((activity) {
+      for (final w in activity.value?.now ?? const <WorkNow>[]) {
+        if (w.itemId == id && w.stage == WorkStage.opening) return (bytes: w.bytes, total: w.total);
+      }
+      return null;
+    }),
+  ),
+);
 
 /// Albums, most recently changed first.
 final albumsProvider = FutureProvider.autoDispose<List<AlbumSummary>>(
@@ -160,7 +151,7 @@ final previewEstimatesProvider = FutureProvider.autoDispose(
 final storageProvider = FutureProvider.autoDispose((ref) => ref.watch(deviceClientProvider).storage());
 final runsProvider = FutureProvider.autoDispose((ref) => ref.watch(deviceClientProvider).runs());
 
-/// What work is doing now, only while Activity listens.
+/// Pushed only while watched; the one listener of the engine's activity channel.
 final activityProvider = StreamProvider.autoDispose((ref) => ref.watch(deviceClientProvider).activity());
 final backupFolderProvider = FutureProvider.autoDispose((ref) => ref.watch(backupClientProvider).backupFolder());
 final backupSizesProvider = FutureProvider.autoDispose((ref) => ref.watch(backupClientProvider).backupSizes());

@@ -861,6 +861,8 @@ private open class BackupPigeonCodec : StandardMessageCodec() {
   }
 }
 
+val BackupPigeonMethodCodec = StandardMethodCodec(BackupPigeonCodec())
+
 
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface BackupApi {
@@ -872,13 +874,8 @@ interface BackupApi {
   /** Keeps the key for [passphrase]: later backups need no prompt. */
   suspend fun setPassphrase(passphrase: String)
   suspend fun backupSizes(): BackupSizesMessage
-  /** Writes a backup at [level], encrypted when [encrypt]; progress meanwhile through [backupProgress]. */
   suspend fun backUp(level: BackupLevelMessage, encrypt: Boolean): BackupEndMessage
-  /** How far the backup being written is; null when none is. */
-  fun backupProgress(): BackupProgressMessage?
-  /** How far the restore being merged is ([done] bytes of the file read); null when none is. */
-  fun restoreProgress(): BackupProgressMessage?
-  /** The system file picker; null when nothing was picked. */
+  /** Null when nothing was picked. */
   suspend fun pickRestoreFile(): PickedFileMessage?
   /** [passphrase] for a file this phone has no key for. */
   suspend fun inspect(uri: String, passphrase: String?): RestoreFileMessage
@@ -999,36 +996,6 @@ interface BackupApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.BackupApi.backupProgress$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              listOf(api.backupProgress())
-            } catch (exception: Throwable) {
-              BackupPigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.BackupApi.restoreProgress$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              listOf(api.restoreProgress())
-            } catch (exception: Throwable) {
-              BackupPigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.BackupApi.pickRestoreFile$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
@@ -1088,3 +1055,131 @@ interface BackupApi {
     }
   }
 }
+
+private class BackupPigeonStreamHandler<T>(
+    val wrapper: BackupPigeonEventChannelWrapper<T>
+) : EventChannel.StreamHandler {
+  var pigeonSink: PigeonEventSink<T>? = null
+
+  override fun onListen(p0: Any?, sink: EventChannel.EventSink) {
+    pigeonSink = PigeonEventSink<T>(sink)
+    wrapper.onListen(p0, pigeonSink!!)
+  }
+
+  override fun onCancel(p0: Any?) {
+    pigeonSink = null
+    wrapper.onCancel(p0)
+  }
+}
+
+interface BackupPigeonEventChannelWrapper<T> {
+  fun onListen(p0: Any?, sink: PigeonEventSink<T>) {}
+
+  fun onCancel(p0: Any?) {}
+}
+
+class PigeonEventSink<T>(private val sink: EventChannel.EventSink) {
+  fun success(value: T) {
+    sink.success(value)
+  }
+
+  fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
+    sink.error(errorCode, errorMessage, errorDetails)
+  }
+
+  fun endOfStream() {
+    sink.endOfStream()
+  }
+}
+      
+/** At most four times a second. One listener per stream. */
+/** A typed channel for communicating with the Flutter application using asynchronous event streams. */
+class BackupProgressEventChannel(messenger: BinaryMessenger, instanceName: String = "") {
+  private val channel: EventChannel
+
+  init {
+    var channelName = "dev.flutter.pigeon.light_view.BackupEvents.backupProgress"
+    if (instanceName.isNotEmpty()) {
+      channelName += ".$instanceName"
+    }
+    channel = EventChannel(messenger, channelName, BackupPigeonMethodCodec)
+  }
+
+  /**
+   * Sets the stream handler for this channel, replacing any previous handler.
+   *
+   * Pass `null` to remove the event channel registration.
+   */
+  fun setStreamHandler(streamHandler: BackupProgressStreamHandler?) {
+    val internalHandler = streamHandler?.let { BackupPigeonStreamHandler<BackupProgressMessage>(it) }
+    channel.setStreamHandler(internalHandler)
+  }
+}
+
+abstract class BackupProgressStreamHandler : BackupPigeonEventChannelWrapper<BackupProgressMessage> {
+  companion object {
+    /**
+     * Creates and returns a new event channel that calls the provided stream handler.
+     *
+     * The returned channel can be stored to allow changing or removing the stream handler.
+     * If the handler will not be changed for the lifetime of the engine associated with the messenger,
+     * the return value can be ignored.
+     */
+    fun register(messenger: BinaryMessenger, streamHandler: BackupProgressStreamHandler, instanceName: String = ""): BackupProgressEventChannel {
+      val channel = BackupProgressEventChannel(messenger, instanceName)
+      channel.setStreamHandler(streamHandler)
+      return channel
+    }
+  }
+
+  // Implement methods from BackupPigeonEventChannelWrapper
+  override fun onListen(p0: Any?, sink: PigeonEventSink<BackupProgressMessage>) {}
+
+  override fun onCancel(p0: Any?) {}
+}
+      
+/** A typed channel for communicating with the Flutter application using asynchronous event streams. */
+class RestoreProgressEventChannel(messenger: BinaryMessenger, instanceName: String = "") {
+  private val channel: EventChannel
+
+  init {
+    var channelName = "dev.flutter.pigeon.light_view.BackupEvents.restoreProgress"
+    if (instanceName.isNotEmpty()) {
+      channelName += ".$instanceName"
+    }
+    channel = EventChannel(messenger, channelName, BackupPigeonMethodCodec)
+  }
+
+  /**
+   * Sets the stream handler for this channel, replacing any previous handler.
+   *
+   * Pass `null` to remove the event channel registration.
+   */
+  fun setStreamHandler(streamHandler: RestoreProgressStreamHandler?) {
+    val internalHandler = streamHandler?.let { BackupPigeonStreamHandler<BackupProgressMessage>(it) }
+    channel.setStreamHandler(internalHandler)
+  }
+}
+
+abstract class RestoreProgressStreamHandler : BackupPigeonEventChannelWrapper<BackupProgressMessage> {
+  companion object {
+    /**
+     * Creates and returns a new event channel that calls the provided stream handler.
+     *
+     * The returned channel can be stored to allow changing or removing the stream handler.
+     * If the handler will not be changed for the lifetime of the engine associated with the messenger,
+     * the return value can be ignored.
+     */
+    fun register(messenger: BinaryMessenger, streamHandler: RestoreProgressStreamHandler, instanceName: String = ""): RestoreProgressEventChannel {
+      val channel = RestoreProgressEventChannel(messenger, instanceName)
+      channel.setStreamHandler(streamHandler)
+      return channel
+    }
+  }
+
+  // Implement methods from BackupPigeonEventChannelWrapper
+  override fun onListen(p0: Any?, sink: PigeonEventSink<BackupProgressMessage>) {}
+
+  override fun onCancel(p0: Any?) {}
+}
+      

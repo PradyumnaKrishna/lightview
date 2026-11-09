@@ -195,6 +195,8 @@ class LightViewEngine internal constructor(
         )
     private val onDemand = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val phoneStorage = PhoneStorage(context.noBackupFilesDir, originals)
+
     /** Downloads the user started, each followed in a notification with Stop. */
     val downloads = OwnerDownloads(context)
 
@@ -709,44 +711,11 @@ class LightViewEngine internal constructor(
         return PreviewPassResult(reports)
     }
 
-    /**
-     * Space the app takes on the phone, by what it holds: kept master previews,
-     * thumbnails, the photo details downloaded from the cloud (header blocks and tag
-     * dumps, in the kept store), the catalog built from them, everything else (the
-     * user's choices, settings), and the original cache. Measured from the files.
-     */
-    suspend fun storage(): StorageUse =
-        withContext(Dispatchers.IO) {
-            val root = context.noBackupFilesDir
-            val previews = sizeOf(LocalFiles(root).masters)
-            val thumbnails = sizeOf(LocalFiles(root).thumbnails)
-
-            // A database with its journal and WAL files beside it.
-            fun database(name: String) =
-                root
-                    .listFiles { file ->
-                        file.name == name || file.name.startsWith("$name-")
-                    }.orEmpty()
-                    .sumOf { it.length() }
-            val details = database("kept.db")
-            val catalog = database("catalog.db")
-            StorageUse(
-                previewBytes = previews,
-                thumbnailBytes = thumbnails,
-                detailBytes = details,
-                catalogBytes = catalog,
-                otherBytes = sizeOf(root) - previews - thumbnails - details - catalog,
-                originalCacheBytes = originals.cachedBytes(),
-            )
-        }
-
-    private fun sizeOf(dir: File): Long = dir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+    /** Space the app takes on the phone, by what it holds; see [PhoneStorage.use]. */
+    suspend fun storage(): StorageUse = phoneStorage.use()
 
     /** Empties the original cache, which costs only downloads again; the bytes it freed. */
-    suspend fun clearOriginalCache(): Long =
-        withContext(Dispatchers.IO) {
-            originals.cachedBytes().also { originals.clear() }
-        }
+    suspend fun clearOriginalCache(): Long = phoneStorage.clearOriginalCache()
 
     /**
      * A plain-text report of the library's and the device's state for the user to
@@ -783,76 +752,27 @@ class LightViewEngine internal constructor(
      * committed batch), settings and work state, at most once a second, always ending on
      * the latest; repeats of the same status are not emitted.
      */
-    fun status(): Flow<EngineStatus> = sharedStatus
+    fun status(): Flow<EngineStatus> = statusFlows.status
 
     /** The settings now, then each change, for the app (contract v2). */
     fun settingsChanges(): Flow<EngineSettings> = settingsStore.settings.distinctUntilChanged()
 
-    /**
-     * The library's state as the app shows it, judged in core ([LibraryStatus.of]) from
-     * the status feed, the device and the budget: at most once a second, like [status].
-     * The checks Library health counts are judged at most once a minute, the device's
-     * conditions read again every [RESAMPLE].
-     */
-    fun libraryStatus(): Flow<LibraryStatus> {
-        var changes = 0L
-        var failingChecks = 0
-        var checkedAt = Instant.MIN
-        // The charger, the network, the budget's day and the checks are read, not watched:
-        // a tick reads them again even when nothing else changes.
-        val ticks =
-            flow {
-                while (true) {
-                    emit(Unit)
-                    delay(RESAMPLE.toMillis())
-                }
-            }
-        return combine(
-            sharedStatus,
-            library.changes().map { ++changes }.onStart { emit(0) },
-            drive.account,
-            ticks,
-        ) { s, generation, account, _ ->
-            if (Duration.between(checkedAt, clock.instant()) >= CHECKS_EVERY) {
-                failingChecks = health.checks().count { it.severity == Severity.NeedsYou && !it.ignored }
-                checkedAt = clock.instant()
-            }
-            withContext(Dispatchers.IO) {
-                LibraryStatus.of(
-                    StatusFacts(
-                        signedIn = account != null,
-                        paused = s.settings.downloadsPaused,
-                        storagePaused = s.storagePaused,
-                        indexing = s.indexing,
-                        detailsLeft = s.folders.sumOf { it.pendingMetadata },
-                        downloadingPreviews = s.downloadingPreviews,
-                        previewsLeft = s.folders.sumOf { it.pendingMasters },
-                        budgetLeftBytes = budget.roomToday(),
-                        onCharger = context.isOnPower(),
-                        chargerRequired = s.settings.mastersWhileChargingOnly,
-                        onWifi = !isMeteredNetwork(),
-                        mobileDataAllowed = s.settings.mobileData == MobileData.Everything,
-                        lastCheck = s.folders.mapNotNull { it.lastScan?.finishedAt }.maxOrNull(),
-                        nextCheck = s.nextDailyRunAt,
-                        usedTodayBytes = s.downloadedTodayBytes,
-                        needsOwner = failingChecks + s.unlistedFolders.toInt() + s.folders.count { it.heldMissing > 0 },
-                        libraryGeneration = generation,
-                        choicesGeneration = s.choicesGeneration,
-                    ),
-                )
-            }
-        }
-    }
+    /** The library's state as the app shows it; see [EngineStatusFlows.libraryStatus]. */
+    fun libraryStatus(): Flow<LibraryStatus> = statusFlows.libraryStatus()
 
-    private val sharedStatus =
-        flow {
-            // Waiting here instead of conflating holds the status queries back too: each
-            // catalog flow coalesces its notifications until the next status is wanted.
-            statusFeed.flow().distinctUntilChanged().collect {
-                emit(it)
-                delay(1_000)
-            }
-        }.shareIn(onDemand, SharingStarted.WhileSubscribed(5_000), replay = 1)
+    private val statusFlows by lazy {
+        EngineStatusFlows(
+            context,
+            statusFeed,
+            library,
+            drive,
+            health,
+            { budget },
+            ::isMeteredNetwork,
+            onDemand,
+            clock,
+        )
+    }
 
     /**
      * One index pass, called by the index worker: walks every library folder that
@@ -959,12 +879,6 @@ class LightViewEngine internal constructor(
     /** The folder's display name, or its document ID when the provider cannot say (offline, revoked). */
 
     companion object {
-        /** How often [libraryStatus] judges the background checks again. */
-        private val CHECKS_EVERY: Duration = Duration.ofMinutes(1)
-
-        /** How often [libraryStatus] reads the device's conditions again. */
-        private val RESAMPLE: Duration = Duration.ofSeconds(30)
-
         /**
          * Time local work (places, thumbnails) gets after metadata in every pass: about
          * a thousand thumbnails, and it keeps a job pass inside its ten minutes.
@@ -1013,121 +927,6 @@ class LightViewEngine internal constructor(
             return File(context.noBackupFilesDir, "fake-drive").takeIf { it.isFile }?.readText()?.trim()
         }
     }
-}
-
-/**
- * What a background pass leaves: more work for a follow-up, a source failure to retry
- * after, or a pause for local storage, which the next scheduled pass checks again.
- */
-interface PassResult {
-    val moreWork: Boolean
-    val sourceFailed: Boolean
-
-    /** Set when the pass paused because the phone's storage is low or full; never more work then. */
-    val storageFull: StorageFull?
-}
-
-/** Outcome of one [LightViewEngine.indexAll] pass, per library folder. */
-data class IndexResult(
-    val scans: List<ScanReport>,
-    val metadata: List<ProcessReport>,
-    val thumbnails: List<ThumbnailReport>,
-    /** Set when the pass paused for storage before it began, or a write outside the processors found the disk full. */
-    private val paused: StorageFull? = null,
-) : PassResult {
-    override val storageFull: StorageFull?
-        get() =
-            paused
-                ?: metadata.firstNotNullOfOrNull { (it.stop as? StopReason.LocalResource)?.cause }
-                ?: thumbnails.firstNotNullOfOrNull { it.storageFull }
-
-    override val moreWork: Boolean
-        get() =
-            storageFull == null &&
-                (
-                    scans.any { it.status == ScanStatus.Running && it.cause == null } ||
-                        metadata.any { it.stop == StopReason.TimeUp } ||
-                        thumbnails.any { !it.finished }
-                )
-
-    /** A folder could not be listed or read for a reason that may pass; see [mayPassOnItsOwn]. */
-    override val sourceFailed: Boolean
-        get() =
-            scans.any { it.status == ScanStatus.Running && it.cause?.mayPassOnItsOwn == true } ||
-                metadata.any { it.stop.isPassingSourceFailure }
-}
-
-/** Outcome of one [LightViewEngine.fetchMasters] pass, per library folder. */
-data class PreviewPassResult(val reports: List<MasterReport>) : PassResult {
-    override val storageFull: StorageFull?
-        get() = reports.firstNotNullOfOrNull { (it.stop as? StopReason.LocalResource)?.cause }
-
-    override val moreWork: Boolean get() = storageFull == null && reports.any { it.stop == StopReason.TimeUp }
-
-    /** A folder's originals could not be read for a reason that may pass; see [mayPassOnItsOwn]. */
-    override val sourceFailed: Boolean get() = reports.any { it.stop.isPassingSourceFailure }
-}
-
-/**
- * Whether a later attempt may succeed without the user: a dropped connection or a
- * server error may, while lost access or an expired sign-in waits for them (and is
- * shown as such), so retrying it would only spend battery.
- */
-private val SourceError.mayPassOnItsOwn: Boolean
-    get() = this != SourceError.PermissionRevoked && this != SourceError.AuthExpired
-
-private val StopReason.isPassingSourceFailure: Boolean
-    get() = this is StopReason.SourceUnavailable && error.mayPassOnItsOwn
-
-/** What [LightViewEngine.storage] measured, in bytes. */
-data class StorageUse(
-    /** Kept master previews: downloaded once, so they are never deleted to save space. */
-    val previewBytes: Long,
-    /** Grid thumbnails, made on the phone from previews and embedded images. */
-    val thumbnailBytes: Long,
-    /** Photo details downloaded from the cloud (header blocks, tag dumps): kept, they cost bandwidth. */
-    val detailBytes: Long,
-    /** The catalog: the index of files and their details, rebuilt locally with no downloads. */
-    val catalogBytes: Long,
-    /** Everything else: the user's albums and choices, settings. */
-    val otherBytes: Long,
-    /** Originals viewed or zoomed into; clearing them costs only downloading again. */
-    val originalCacheBytes: Long,
-)
-
-/**
- * What fetching master previews for one [scope] would take; see [LightViewEngine.previewEstimates].
- * [days] at the daily download limit.
- */
-data class PreviewEstimate(
-    val scope: PreviewScope,
-    val items: Long,
-    val downloadBytes: Long,
-    val storageBytes: Long,
-    val days: Long,
-)
-
-/** Which folders an index pass walks before reading metadata. */
-sealed interface Walks {
-    /**
-     * Every folder not walked completely since [time]: the user asked to index then. A
-     * restarted request keeps its time, so what it walked stays walked.
-     */
-    data class Since(val time: Instant) : Walks
-
-    /** Folders whose last walk is old enough to repeat, and walks in progress: a scheduled pass. */
-    data object Due : Walks
-
-    /** None: only read metadata for files already listed. */
-    data object None : Walks
-}
-
-/** What asking for work now did. */
-enum class Start {
-    Started,
-
-    /** Not started: Drive needs the user to sign in first. */
-    SignedOut,
 }
 
 /** This app's version name, as backups name it. */
