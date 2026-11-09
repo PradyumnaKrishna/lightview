@@ -28,6 +28,7 @@ internal class NavigationHost(scope: CoroutineScope) : NavigationStreamHandler()
             destinations.receiveAsFlow().mapNotNull {
                 when (it) {
                     NotificationTap.ACTIVITY -> DestinationMessage.ACTIVITY
+                    NotificationTap.HEALTH -> DestinationMessage.HEALTH
                     else -> null
                 }
             }

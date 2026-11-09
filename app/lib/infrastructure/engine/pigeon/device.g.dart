@@ -104,7 +104,7 @@ enum WorkStageMessage { listing, readingDetails, downloadingPreview, opening }
 enum WorkResultMessage { done, failed, stopped }
 
 /// Where a notification's tap asks the app to go.
-enum DestinationMessage { activity }
+enum DestinationMessage { activity, health }
 
 class StorageMessage {
   StorageMessage({

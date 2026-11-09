@@ -156,6 +156,9 @@ object NotificationTap {
 
     /** The Activity page, which says what the work is doing. */
     const val ACTIVITY = "activity"
+
+    /** Library health, where the user signs in again or reconnects a folder. */
+    const val HEALTH = "health"
 }
 
 /**

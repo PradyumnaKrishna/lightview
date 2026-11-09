@@ -101,7 +101,7 @@ class ActivityMessage {
 }
 
 /// Where a notification's tap asks the app to go.
-enum DestinationMessage { activity }
+enum DestinationMessage { activity, health }
 
 /// Places the app is asked to open, from notification taps: one listener, the router.
 @EventChannelApi()

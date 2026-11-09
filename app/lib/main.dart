@@ -56,7 +56,14 @@ class _LightViewAppState extends ConsumerState<LightViewApp> {
   Widget build(BuildContext context) {
     // A notification's tap opens its page.
     ref.listen(navigationProvider, (_, next) {
-      if (next case AsyncData(value: Destination.activity)) unawaited(_router.push(Routes.activity));
+      switch (next) {
+        case AsyncData(value: Destination.activity):
+          unawaited(_router.push(Routes.activity));
+        // An access alert: Library health says what to do and offers Reconnect.
+        case AsyncData(value: Destination.health):
+          unawaited(_router.push(Routes.health));
+        default:
+      }
     });
     return MaterialApp.router(
       title: 'Light View',

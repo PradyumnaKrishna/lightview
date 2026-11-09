@@ -21,6 +21,7 @@ class PigeonDevice implements DeviceClient {
   Stream<Destination> navigation() => pigeon.navigation().map(
     (m) => switch (m) {
       pigeon.DestinationMessage.activity => Destination.activity,
+      pigeon.DestinationMessage.health => Destination.health,
     },
   );
 

@@ -248,7 +248,7 @@ abstract interface class BackupClient {
 }
 
 /// Where the app is asked to go.
-enum Destination { activity }
+enum Destination { activity, health }
 
 /// What asking for the device credential gave.
 enum AuthOutcome { passed, failed, unavailable }

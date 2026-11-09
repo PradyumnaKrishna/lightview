@@ -220,6 +220,9 @@ class LightViewEngine internal constructor(
 
     private val settingsLock = Mutex()
 
+    /** Notifications about what only the user can fix. */
+    private val alerts = AccessAlerts(context, database, drive, clock)
+
     init {
         recover()
     }
@@ -236,6 +239,7 @@ class LightViewEngine internal constructor(
         // The stages' current versions, so status counts are right before any pass runs.
         Derivations().record(database)
         onDemand.launch { reliability.recordExits() }
+        onDemand.launch { alerts.check() }
         // The schedule follows the settings even if a process died between a change and
         // its effects: periodic passes with the current rules, and a timed pause's resume.
         onDemand.launch {
@@ -855,8 +859,13 @@ class LightViewEngine internal constructor(
     suspend fun indexAll(deadline: Instant = Instant.MAX, walks: Walks = Walks.Since(clock.instant())): IndexResult =
         indexLock.withLock {
             withContext(Dispatchers.IO) {
-                pausingForStorage({ IndexResult(emptyList(), emptyList(), emptyList(), paused = it) }) {
-                    indexNow(deadline, walks)
+                try {
+                    pausingForStorage({ IndexResult(emptyList(), emptyList(), emptyList(), paused = it) }) {
+                        indexNow(deadline, walks)
+                    }
+                } finally {
+                    // What the pass found (signed out, access lost, still unchecked) reaches the user with the app closed.
+                    alerts.check()
                 }
             }
         }
