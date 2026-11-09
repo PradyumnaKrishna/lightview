@@ -7,6 +7,7 @@ abstract final class SearchStrings {
   static const date = 'Date';
   static const type = 'Type';
   static const noOptions = 'Nothing to choose yet';
+  static const clear = 'Clear';
 
   static String inYear(int year) => 'In $year';
   static String results(int n) => n == 1 ? '1 result' : '${formatCount(n)} results';

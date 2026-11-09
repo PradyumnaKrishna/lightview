@@ -23,15 +23,10 @@ abstract final class TimelineStrings {
   /// "October 2026".
   static String month(DateTime month) => '${_months[month.month - 1]} ${month.year}';
 
-  /// "Sat, Oct 31", with the year when it is not [thisYear]'s.
+  /// "Sat, Oct 31", with the year when it is not [thisYear]'s: day headers and the
+  /// scrubber's date pill.
   static String day(DateTime day, {required int thisYear}) {
     final text = '${_days[day.weekday - 1]}, ${_months[day.month - 1].substring(0, 3)} ${day.day}';
-    return day.year == thisYear ? text : '$text, ${day.year}';
-  }
-
-  /// The scrubber's pill: "Oct 30", with the year when it is not [thisYear]'s.
-  static String pill(DateTime day, {required int thisYear}) {
-    final text = '${_months[day.month - 1].substring(0, 3)} ${day.day}';
     return day.year == thisYear ? text : '$text, ${day.year}';
   }
 

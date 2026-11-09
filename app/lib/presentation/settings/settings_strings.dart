@@ -44,7 +44,10 @@ abstract final class SettingsStrings {
     _ => 'Paused until you resume',
   };
   static String today(int used, int limit) => 'Today: ${formatBytes(used)} of ${formatBytes(limit)}';
-  static String gb(int bytes) => '${bytes ~/ AppSettings.gb} GB';
+  static String gb(int bytes) => '${gbNumber(bytes)} GB';
+
+  /// [bytes] as a number of GB, with up to two decimals when not whole: "10", "0.5".
+  static String gbNumber(int bytes) => (bytes / AppSettings.gb).toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
 
   static String mobile(MobileData m) => switch (m) {
     MobileData.never => 'Never',

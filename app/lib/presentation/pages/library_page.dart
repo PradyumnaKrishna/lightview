@@ -10,9 +10,12 @@ import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
+import '../../ui/components/state_view.dart';
 import '../../ui/components/status_card.dart';
 import '../../ui/components/tile_grid.dart';
+import '../../ui/format.dart';
 import '../../ui/tokens.dart';
+import '../common_strings.dart';
 import '../folders/folders_strings.dart';
 import '../library/library_strings.dart';
 import '../settings/settings_strings.dart';
@@ -25,8 +28,25 @@ class LibraryPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(statusProvider);
+    // Everything here reads the engine's state: a spinner until its first status, and why
+    // when it gave none.
+    if (!status.hasValue) {
+      return PageScaffold(
+        body: status.hasError
+            ? StateView.error(
+                title: 'Engine unavailable',
+                message: formatReason(status.error!),
+                action: FilledButton(
+                  onPressed: () => ref.invalidate(statusProvider),
+                  child: const Text(CommonStrings.tryAgain),
+                ),
+              )
+            : const StateView.loading(),
+      );
+    }
     final folders = ref.watch(libraryFoldersProvider).value;
-    final needsOwner = ref.watch(statusProvider).value?.needsOwner ?? 0;
+    final needsOwner = status.requireValue.needsOwner;
     final tiles = [
       GridTileItem(
         icon: Icons.favorite_border,

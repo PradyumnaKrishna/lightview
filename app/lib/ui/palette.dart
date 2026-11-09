@@ -88,6 +88,7 @@ class Palette extends ThemeExtension<Palette> {
   /// The palette for [brightness], from [scheme].
   factory Palette.of(Brightness brightness) {
     final scheme = Palette.scheme(brightness);
+    final dark = brightness == Brightness.dark;
     return Palette(
       background: scheme.surface,
       surface: scheme.surfaceContainerLow,
@@ -100,8 +101,9 @@ class Palette extends ThemeExtension<Palette> {
       // A teal check, readable on either page.
       success: const Color(0xFF4E8C7C),
       divider: scheme.outlineVariant,
-      // Tiles still loading keep a soft tone, so the grid shows its shape on any surface.
-      placeholder: ColorScheme.fromSeed(seedColor: seed, brightness: brightness).surfaceContainerHighest,
+      // Tiles still loading show a flat grey, so the grid keeps its
+      // shape on the page.
+      placeholder: dark ? const Color(0xFF333333) : const Color(0xFFE0E0E0),
       onMedia: Colors.white,
       scrim: const Color(0x8A000000),
       matte: const Color(0xFF333333),

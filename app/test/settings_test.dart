@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/backup.dart';
 import 'package:light_view/domain/models/outcome.dart';
+import 'package:light_view/domain/models/settings.dart';
 import 'package:light_view/domain/models/sync.dart';
 import 'package:light_view/infrastructure/engine/clients.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
@@ -43,6 +44,19 @@ void main() {
     await tester.scrollUntilVisible(find.text('Share diagnostics'), 200);
     await tap(tester, find.text('Share diagnostics'));
     expect(engine.sharedTexts, [await engine.diagnostics()]);
+  });
+
+  testWidgets('a custom daily limit may be part of a GB, but not 0', (tester) async {
+    await openSettings(tester, 'Sync');
+    await tap(tester, find.text('Daily download limit'));
+    await tap(tester, find.text('Custom…'));
+    await tester.enterText(find.byType(TextField), '0');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save')).onPressed, isNull);
+
+    await tester.enterText(find.byType(TextField), '0.5');
+    await tap(tester, find.text('Save'));
+    expect((await engine.settings().first).dailyBudgetBytes, AppSettings.gb ~/ 2);
   });
 
   testWidgets('Free space runs what the engine recommends, unless the user unticks it', (tester) async {

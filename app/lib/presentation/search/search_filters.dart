@@ -13,37 +13,65 @@ import 'search_strings.dart';
 /// [from] is included, [until] excluded.
 typedef DateFilter = ({DateTime from, DateTime until, String label});
 
-/// Picks one place or camera from [facets], most items first; null when dismissed.
-/// A set filter is cleared with its chip's ✕.
-Future<String?> pickFacet(BuildContext context, {required FutureProvider<List<Facet>> facets, String? current}) =>
-    showSheet<String>(
+/// A sheet's **Clear**, above its choices: pops `(null,)`, which the pickers give back
+/// as "clear this filter", unlike null for a dismissed sheet.
+class _ClearRow extends StatelessWidget {
+  const _ClearRow({this.trailing});
+
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: Space.l),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      spacing: Space.s,
+      children: [
+        TextButton(onPressed: () => Navigator.pop(context, const (null,)), child: const Text(SearchStrings.clear)),
+        ?trailing,
+      ],
+    ),
+  );
+}
+
+/// `(name,)`, `(null,)` when the user chose Clear, or null when dismissed.
+Future<(String?,)?> pickFacet(BuildContext context, {required FutureProvider<List<Facet>> facets, String? current}) =>
+    showSheet<(String?,)>(
       context,
-      builder: (context) => Consumer(
-        builder: (context, ref, _) => switch (ref.watch(facets)) {
-          AsyncData(value: final list) when list.isEmpty => const StateView.empty(
-            icon: Icons.search_off,
-            title: SearchStrings.noOptions,
-          ),
-          AsyncData(value: final list) => ListView(
-            shrinkWrap: true,
-            children: [
-              for (final f in list)
-                ListRow(
-                  title: f.name,
-                  trailing: Text('${f.count}'),
-                  icon: f.name == current ? Icons.check : null,
-                  onTap: () => Navigator.pop(context, f.name),
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const _ClearRow(),
+          Flexible(
+            child: Consumer(
+              builder: (context, ref, _) => switch (ref.watch(facets)) {
+                AsyncData(value: final list) when list.isEmpty => const StateView.empty(
+                  icon: Icons.search_off,
+                  title: SearchStrings.noOptions,
                 ),
-            ],
+                AsyncData(value: final list) => ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final f in list)
+                      ListRow(
+                        title: f.name,
+                        trailing: Text('${f.count}'),
+                        icon: f.name == current ? Icons.check : null,
+                        onTap: () => Navigator.pop(context, (f.name,)),
+                      ),
+                  ],
+                ),
+                AsyncError() => const StateView.error(title: SearchStrings.noOptions),
+                _ => const StateView.loading(),
+              },
+            ),
           ),
-          AsyncError() => const StateView.error(title: SearchStrings.noOptions),
-          _ => const StateView.loading(),
-        },
+        ],
       ),
     );
 
-/// Picks a date range: the last months, a year with photos, or any range.
-Future<DateFilter?> pickDate(BuildContext context, {required List<int> years}) {
+/// `(range,)`, `(null,)` when the user chose Clear, or null when dismissed.
+Future<(DateFilter?,)?> pickDate(BuildContext context, {required List<int> years}) {
   final now = DateTime.now();
   // Wall-clock days in UTC fields, as items' days are.
   final tomorrow = DateTime.utc(now.year, now.month, now.day + 1);
@@ -55,18 +83,19 @@ Future<DateFilter?> pickDate(BuildContext context, {required List<int> years}) {
     return (from: from, until: tomorrow, label: label);
   }
 
-  return showSheet<DateFilter>(
+  return showSheet<(DateFilter?,)>(
     context,
     builder: (context) => ListView(
       shrinkWrap: true,
       children: [
+        const _ClearRow(),
         for (final c in [
           monthsBack(1, 'Last month'),
           monthsBack(3, 'Last 3 months'),
           monthsBack(9, 'Last 9 months'),
           for (final y in years) (from: DateTime.utc(y), until: DateTime.utc(y + 1), label: SearchStrings.inYear(y)),
         ])
-          ListRow(title: c.label, onTap: () => Navigator.pop(context, c)),
+          ListRow(title: c.label, onTap: () => Navigator.pop(context, (c,))),
         ListRow(
           title: 'Pick a range',
           icon: Icons.date_range,
@@ -79,7 +108,7 @@ Future<DateFilter?> pickDate(BuildContext context, {required List<int> years}) {
             if (range == null || !context.mounted) return;
             final from = DateTime.utc(range.start.year, range.start.month, range.start.day);
             final until = DateTime.utc(range.end.year, range.end.month, range.end.day + 1);
-            Navigator.pop(context, (from: from, until: until, label: SearchStrings.range(from, until)));
+            Navigator.pop(context, ((from: from, until: until, label: SearchStrings.range(from, until)),));
           },
         ),
       ],
@@ -87,20 +116,19 @@ Future<DateFilter?> pickDate(BuildContext context, {required List<int> years}) {
   );
 }
 
-/// Picks several media types, applied together; an empty set clears the filter.
-Future<Set<SearchType>?> pickTypes(BuildContext context, Set<SearchType> current) => showSheet<Set<SearchType>>(
+/// `(types,)`, `(null,)` when the user chose Clear or applied none, or null when dismissed.
+Future<(Set<SearchType>?,)?> pickTypes(BuildContext context, Set<SearchType> current) => showSheet<(Set<SearchType>?,)>(
   context,
   builder: (context) {
     final chosen = {...current};
     return StatefulBuilder(
-      builder: (context, setState) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Space.l),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          spacing: Space.l,
-          children: [
-            Wrap(
+      builder: (context, setState) => Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: Space.l,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.l),
+            child: Wrap(
               spacing: Space.s,
               runSpacing: Space.s,
               children: [
@@ -112,9 +140,11 @@ Future<Set<SearchType>?> pickTypes(BuildContext context, Set<SearchType> current
                   ),
               ],
             ),
-            FilledButton(onPressed: () => Navigator.pop(context, chosen), child: const Text('Apply')),
-          ],
-        ),
+          ),
+          _ClearRow(
+            trailing: FilledButton(onPressed: () => Navigator.pop(context, (chosen,)), child: const Text('Apply')),
+          ),
+        ],
       ),
     );
   },

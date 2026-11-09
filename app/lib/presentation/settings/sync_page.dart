@@ -27,6 +27,13 @@ class SyncPage extends ConsumerWidget {
 
   static const limits = [10 * AppSettings.gb, 25 * AppSettings.gb, 50 * AppSettings.gb];
 
+  /// The daily limit in bytes that [gb] names, such as "0.5" or "12"; null unless it is a
+  /// number of GB above 0 (the engine refuses 0).
+  static int? customLimit(String gb) {
+    final bytes = ((double.tryParse(gb) ?? 0) * AppSettings.gb).round();
+    return bytes > 0 ? bytes : null;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settingsClient = ref.read(settingsClientProvider);
@@ -166,12 +173,12 @@ class SyncPage extends ConsumerWidget {
                   context,
                   title: 'Daily limit in GB',
                   action: 'Save',
-                  initial: '${current ~/ AppSettings.gb}',
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  valid: (text) => (int.tryParse(text) ?? 0) >= 1,
+                  initial: SettingsStrings.gbNumber(current),
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                  valid: (text) => customLimit(text) != null,
                 );
-                if (gb != null && context.mounted) Navigator.pop(context, int.parse(gb) * AppSettings.gb);
+                if (gb != null && context.mounted) Navigator.pop(context, customLimit(gb));
               },
             ),
           ],

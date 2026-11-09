@@ -2,10 +2,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../format.dart';
 import 'state_view.dart';
 
 /// A page body that waits for every one of [values]: loading until all have data, an
-/// error with [retryLabel] when any failed, then [builder]. Pages read the values with
+/// error with the engine's reason and [retryLabel] when any failed, then [builder]. Pages read the values with
 /// `requireValue` inside it.
 class AsyncBody extends StatelessWidget {
   const AsyncBody({
@@ -25,9 +26,10 @@ class AsyncBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (values.any((v) => v.hasError && !v.hasValue)) {
+    if (values.where((v) => v.hasError && !v.hasValue).firstOrNull case final failed?) {
       return StateView.error(
         title: errorTitle,
+        message: formatReason(failed.error!),
         action: FilledButton(onPressed: onRetry, child: Text(retryLabel)),
       );
     }

@@ -84,7 +84,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   selected: current.place != null,
                   onSelected: (_) async {
                     final place = await pickFacet(context, facets: placesProvider, current: current.place);
-                    if (place != null) _set(_current.copyWith(place: (place,)));
+                    if (place != null) _set(_current.copyWith(place: place));
                   },
                   onDeleted: () => _set(_current.copyWith(place: (null,))),
                 ),
@@ -94,7 +94,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   selected: current.camera != null,
                   onSelected: (_) async {
                     final camera = await pickFacet(context, facets: camerasProvider, current: current.camera);
-                    if (camera != null) _set(_current.copyWith(camera: (camera,)));
+                    if (camera != null) _set(_current.copyWith(camera: camera));
                   },
                   onDeleted: () => _set(_current.copyWith(camera: (null,))),
                 ),
@@ -103,10 +103,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   label: current.from == null ? SearchStrings.date : _dateLabel ?? SearchStrings.date,
                   selected: current.from != null,
                   onSelected: (_) async {
-                    final date = await pickDate(context, years: ref.read(yearsProvider).value ?? const []);
-                    if (date == null) return;
-                    _dateLabel = date.label;
-                    _set(_current.copyWith(dates: (date.from, date.until)));
+                    final picked = await pickDate(context, years: ref.read(yearsProvider).value ?? const []);
+                    if (picked == null) return;
+                    final (date,) = picked;
+                    _dateLabel = date?.label;
+                    _set(_current.copyWith(dates: (date?.from, date?.until)));
                   },
                   onDeleted: () => _set(_current.copyWith(dates: (null, null))),
                 ),
@@ -115,8 +116,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   label: current.types.isEmpty ? SearchStrings.type : SearchStrings.types(current.types),
                   selected: current.types.isNotEmpty,
                   onSelected: (_) async {
-                    final types = await pickTypes(context, current.types);
-                    if (types != null) _set(_current.copyWith(types: types));
+                    final picked = await pickTypes(context, current.types);
+                    if (picked != null) _set(_current.copyWith(types: picked.$1 ?? const {}));
                   },
                   onDeleted: () => _set(_current.copyWith(types: const {})),
                 ),

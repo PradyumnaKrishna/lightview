@@ -179,6 +179,7 @@ class FakeEngine
     usedTodayBytes: s.usedTodayBytes,
     waitingFor: s.waitingFor,
     needsOwner: (_ignoredChecks.contains(CheckKind.batteryExempt) ? 0 : 1) + heldSweeps.length + unlisted.length,
+    libraryGeneration: s.libraryGeneration,
   );
 
   @override

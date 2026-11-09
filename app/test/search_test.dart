@@ -32,7 +32,7 @@ void main() {
     expect(find.text('Nothing matches'), findsOneWidget);
   });
 
-  testWidgets('a filter narrows the search and clears back to the quick links', (tester) async {
+  testWidgets('a filter narrows the search, and its sheet\'s Clear goes back to the quick links', (tester) async {
     await openSearch(tester);
     await tester.tap(find.text('Place'));
     await tester.pumpAndSettle();
@@ -41,8 +41,9 @@ void main() {
     expect(find.text('Panaji'), findsOneWidget, reason: 'the chip names the place');
     expect(find.byType(MediaTile), findsWidgets);
 
-    // The chip's ✕ clears it.
-    await tester.tap(find.byTooltip('Delete'));
+    await tester.tap(find.text('Panaji'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear'));
     await tester.pumpAndSettle();
     expect(find.text('Recently taken'), findsOneWidget);
   });

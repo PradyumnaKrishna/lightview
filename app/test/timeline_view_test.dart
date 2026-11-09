@@ -3,6 +3,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:light_view/domain/models/mark.dart';
+import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/settings.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/presentation/timeline/timeline_scrubber.dart';
@@ -158,6 +160,27 @@ void main() {
     await dragSelect(1, 2);
 
     expect([for (final t in tester.widgetList<MediaTile>(tiles).take(3)) t.selected], [true, false, false]);
+    await tester.pump(summaryAfter);
+  });
+
+  testWidgets('an item that leaves the timeline leaves the selection', (tester) async {
+    final engine = FakeEngine(itemCount: 2000);
+    await show(tester, engine);
+    await tester.pumpAndSettle();
+    final tiles = find.byType(MediaTile);
+    await tester.longPress(tiles.at(0));
+    await tester.pumpAndSettle();
+    await tester.tap(tiles.at(1));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.byType(TimelineView)));
+    Set<String> selected() => container.read(selectionProvider(timelineScope));
+    final archived = selected().first;
+
+    await engine.setMark({archived}, Mark.archived, on: true);
+    await tester.pumpAndSettle();
+
+    expect(selected(), hasLength(1));
+    expect(selected(), isNot(contains(archived)));
     await tester.pump(summaryAfter);
   });
 

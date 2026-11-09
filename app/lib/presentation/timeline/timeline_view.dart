@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/library_index.dart';
+import '../../domain/models/library_day.dart';
 import '../../domain/models/mark.dart';
 import '../../domain/models/media_item.dart';
 import '../../domain/models/repair.dart';
@@ -21,9 +22,11 @@ import '../../routing/routes.dart';
 import '../../ui/components/action_sheet.dart';
 import '../../ui/components/media_tile.dart';
 import '../../ui/components/state_view.dart';
+import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../choices/choice_actions.dart';
+import '../common_strings.dart';
 import '../repair/repair_sheet.dart';
 import '../repair/repair_strings.dart';
 import '../viewer/viewer_page.dart';
@@ -98,6 +101,12 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    // Items that leave the scope leave the selection.
+    ref.listenManual(daysProvider(scope), (previous, next) {
+      if ((previous?.value, next.value) case (final before?, final after?) when !identical(before, after)) {
+        unawaited(_pruneSelection(before, after));
+      }
+    });
   }
 
   @override
@@ -270,6 +279,43 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     _hold = pinching && _scroll.hasClients ? _scroll.position.hold(() => _hold = null) : null;
   }
 
+  /// Drops selected items that left the scope when its days reload: an item archived or
+  /// hidden elsewhere must not stay selected.
+  ///
+  /// Only a day whose signature moved, or which went, can have lost items, so only the
+  /// months holding such days are read again, and only when a selected item was in one.
+  /// The months' items before the change come from their loaded chunks; an item can only
+  /// be selected from a loaded chunk, though one dropped from the cache since is not
+  /// checked.
+  Future<void> _pruneSelection(List<LibraryDay> before, List<LibraryDay> after) async {
+    final selected = ref.read(selectionProvider(scope));
+    if (selected.isEmpty) return;
+    final now = {for (final d in after) d.day: d.signature};
+    final changed = <DayChunk>{
+      for (final d in before)
+        if (now[d.day] != d.signature)
+          (from: DateTime.utc(d.day.year, d.day.month), until: DateTime.utc(d.day.year, d.day.month + 1)),
+    };
+    final library = ref.read(libraryClientProvider);
+    final gone = <String>{};
+    for (final month in changed) {
+      final chunk = chunkProvider((scope, month));
+      if (!ref.exists(chunk)) continue;
+      final were = {
+        for (final items in ref.read(chunk).value?.values ?? const <List<MediaItem>>[])
+          for (final item in items)
+            if (selected.contains(item.id)) item.id,
+      };
+      if (were.isEmpty) continue;
+      final still = {for (final item in await library.itemsBetween(scope, month.from, month.until)) item.id};
+      gone.addAll(were.difference(still));
+    }
+    if (gone.isEmpty || !mounted) return;
+    ref.read(selectionProvider(scope).notifier).drop(gone);
+    // A drag under way recomputes from its base: the gone items must not come back.
+    if (_drag case final drag?) _drag = (anchor: drag.anchor, select: drag.select, base: drag.base.difference(gone));
+  }
+
   @override
   Widget build(BuildContext context) => switch (ref.watch(libraryIndexProvider(scope))) {
     AsyncData(value: final index) when index.itemCount == 0 => StateView.empty(
@@ -353,9 +399,13 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         );
       },
     ),
-    AsyncError() => StateView.error(
-      title: 'Photos could not be loaded',
-      action: TextButton(onPressed: () => ref.invalidate(daysProvider(scope)), child: const Text('Try again')),
+    AsyncError(:final error) => StateView.error(
+      title: scope == timelineScope ? 'Could not load the timeline' : 'Could not load this page',
+      message: formatReason(error),
+      action: TextButton(
+        onPressed: () => ref.invalidate(daysProvider(scope)),
+        child: const Text(CommonStrings.tryAgain),
+      ),
     ),
     _ => const StateView.loading(),
   };

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'package:flutter/services.dart';
 
 /// A size in decimal units, as phones and Drive show them, with three significant
 /// digits: "48.2 MB", "200 MB", "1.4 GB".
@@ -39,3 +40,9 @@ String formatWhen(DateTime at) {
     _ => '${formatDay(at, year: at.year != now.year)} $time',
   };
 }
+
+String formatReason(Object error) => switch (error) {
+  PlatformException(:final message?) => message,
+  PlatformException(:final code) => code,
+  _ => '$error',
+};

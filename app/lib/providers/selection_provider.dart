@@ -24,6 +24,9 @@ class Selection extends Notifier<Set<String>> {
   void apply(Set<String> base, Iterable<String> ids, {required bool select}) =>
       state = select ? {...base, ...ids} : ({...base}..removeAll(ids));
 
+  /// Drops [ids], which have left the grid: a selection holds only items it shows.
+  void drop(Set<String> ids) => state = state.difference(ids);
+
   void clear() => state = const {};
 }
 

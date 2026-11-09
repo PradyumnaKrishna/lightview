@@ -148,7 +148,7 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
     widget.controller.jumpTo(offset.clamp(0.0, widget.controller.position.maxScrollExtent));
   }
 
-  String _label(int day) => TimelineStrings.pill(widget.layout.days[day].day, thisYear: DateTime.now().year);
+  String _label(int day) => TimelineStrings.day(widget.layout.days[day].day, thisYear: DateTime.now().year);
 
   int _dayIndexAt(double offset) => widget.layout.locate(widget.layout.itemAt(0, offset).$1).$1;
 
@@ -198,7 +198,7 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
                             child: Padding(
                               padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.xs),
                               child: Text(
-                                TimelineStrings.pill(_dayAt(controller.offset), thisYear: DateTime.now().year),
+                                TimelineStrings.day(_dayAt(controller.offset), thisYear: DateTime.now().year),
                                 style: Theme.of(context).textTheme.labelLarge,
                               ),
                             ),
@@ -240,7 +240,7 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
                           },
                           child: Semantics(
                             label: TimelineStrings.scrubber,
-                            value: TimelineStrings.pill(_dayAt(controller.offset), thisYear: DateTime.now().year),
+                            value: TimelineStrings.day(_dayAt(controller.offset), thisYear: DateTime.now().year),
                             increasedValue: _label(_monthFrom(-1)),
                             decreasedValue: _label(_monthFrom(1)),
                             onIncrease: () => _jumpTo(_monthFrom(-1)),
