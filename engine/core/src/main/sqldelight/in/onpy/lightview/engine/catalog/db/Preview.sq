@@ -35,10 +35,6 @@ WHERE source_id = :sourceId
 ORDER BY local_date_time DESC
 LIMIT :limit;
 
--- Masters to fetch in the background (master_due), newest first by capture date,
--- for items captured from :since (the user's preview scope), skipping content
--- waiting out a failed attempt's backoff or set aside. On-screen and opened items do
--- not wait for metadata (pendingMastersAmong, contentOf).
 pendingMasters:
 SELECT d.asset_id, d.kind, d.source_id, d.locator, so.name, d.content_key, d.orientation, so.size
 FROM master_due d
@@ -50,18 +46,6 @@ WHERE d.source_id = :sourceId
   AND (w.content_key IS NULL OR (w.parked = 0 AND w.next_attempt_at <= :now))
 ORDER BY d.local_date_time DESC
 LIMIT :limit;
-
--- The given assets (for example, those on screen) without a master, with the same
--- scope, backoff and ignore rules.
-pendingMastersAmong:
-SELECT ac.asset_id, ac.kind, ac.source_id, ac.locator, ac.name, ac.content_key, ac.orientation, ac.size
-FROM asset_content ac
-LEFT JOIN preview_state p ON p.content_key = ac.content_key
-LEFT JOIN work_attempt w ON w.stage = 'master' AND w.content_key = ac.content_key
-WHERE ac.asset_id IN :assetIds
-  AND (p.master IS NULL AND ac.local_date_time >= :since OR ac.content_key IN (SELECT content_key FROM master_again))
-  AND (w.content_key IS NULL OR (w.parked = 0 AND w.next_attempt_at <= :now))
-  AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'master' AND i.content_key = ac.content_key);
 
 contentOf:
 SELECT * FROM asset_content WHERE asset_id = ?;

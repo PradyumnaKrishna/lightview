@@ -210,17 +210,6 @@ class LightViewEngine internal constructor(
             isMetered = ::isMeteredNetwork,
         )
 
-    /** Guards [visibleRequest], which the UI thread and settings changes both replace or cancel. */
-    private val visibleLock = Any()
-    private var visibleRequest: Job? = null
-
-    /**
-     * The notification while previews of what is on screen download, kept across the
-     * requests a scrolling user makes so it does not flicker; under [visibleLock].
-     */
-    private var visibleNotification: WorkNotification? = null
-    private var visibleDismiss: Job? = null
-
     /**
      * The user's settings as the store last emitted them; running work checks them before
      * each file, so a pause or a switch to mobile data stops it at once. Only the store
@@ -574,7 +563,6 @@ class LightViewEngine internal constructor(
         }
         if (after.downloadsPaused) {
             if (!before.downloadsPaused) {
-                synchronized(visibleLock) { visibleRequest?.cancel() }
                 PreviewWork.cancel(workManager)
             }
         } else {
@@ -701,81 +689,6 @@ class LightViewEngine internal constructor(
             }
         return PreviewPassResult(reports)
     }
-
-    /**
-     * Tells the engine which items are on screen. Items still visible half a second
-     * later get their masters first, within the daily budget, the mobile-data setting
-     * and the preview scope, but regardless of charging; a newer call replaces the
-     * request. While they download, the work notification says so, lingering briefly
-     * between requests so scrolling does not make it flicker.
-     */
-    fun requestVisible(assetIds: List<String>) =
-        synchronized(visibleLock) {
-            visibleRequest?.cancel()
-            visibleRequest =
-                if (assetIds.isEmpty()) {
-                    null
-                } else {
-                    onDemand.launch {
-                        delay(VISIBLE_DELAY_MILLIS)
-                        if (!backgroundAllowed()) return@launch
-                        val settings = settingsStore.current()
-                        // A pause, a switch to mobile data or another preview scope stops the
-                        // fetch before its next item; the processor pauses for storage itself.
-                        try {
-                            previews.fetchMastersFor(
-                                assetIds,
-                                ::sourceOf,
-                                budget,
-                                since = previewsSince(settings),
-                                shouldContinue = {
-                                    reads.awaitIdle()
-                                    backgroundAllowed() && sameScope(settings)
-                                },
-                                onProgress = { report ->
-                                    if (report.kept > 0) {
-                                        showVisibleProgress(
-                                            "On screen: " +
-                                                previewProgress(context, report.kept, report.bytesRead),
-                                        )
-                                    }
-                                },
-                            )
-                        } finally {
-                            dismissVisibleProgressLater()
-                        }
-                    }
-                }
-        }
-
-    private fun showVisibleProgress(line: String) {
-        val notification =
-            synchronized(visibleLock) {
-                visibleDismiss?.cancel()
-                visibleDismiss = null
-                visibleNotification
-                    ?: WorkNotification(context, WorkNotification.Part.Previews).also { visibleNotification = it }
-            }
-        notification.show(line)
-    }
-
-    /** Removes the on-screen notification unless another request downloads within [VISIBLE_LINGER_MILLIS]. */
-    private fun dismissVisibleProgressLater() =
-        synchronized(visibleLock) {
-            if (visibleNotification == null) return@synchronized
-            visibleDismiss?.cancel()
-            visibleDismiss =
-                onDemand.launch {
-                    delay(VISIBLE_LINGER_MILLIS)
-                    synchronized(visibleLock) {
-                        // A download that started meanwhile replaced or cleared this job.
-                        if (visibleDismiss !== coroutineContext[Job]) return@synchronized
-                        visibleNotification?.dismiss()
-                        visibleNotification = null
-                        visibleDismiss = null
-                    }
-                }
-        }
 
     /**
      * Space the app takes on the phone, by what it holds: kept master previews,
@@ -1027,8 +940,6 @@ class LightViewEngine internal constructor(
 
         /** How often [libraryStatus] reads the device's conditions again. */
         private val RESAMPLE: Duration = Duration.ofSeconds(30)
-        private const val VISIBLE_DELAY_MILLIS = 500L
-        private const val VISIBLE_LINGER_MILLIS = 3_000L
 
         /**
          * Time local work (places, thumbnails) gets after metadata in every pass: about

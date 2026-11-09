@@ -42,12 +42,8 @@ import java.util.concurrent.Semaphore
  * Masters are kept (file, then `kept.db` row) before the catalog records them, so a crash in
  * between costs no download: the next pass only mirrors the kept master.
  *
- * - [deriveThumbnails] is local: from a kept master, else from the embedded preview in
- *   kept header blocks. It has no source, so it cannot download.
- * - [fetchMasters] and [fetchMastersFor] read originals within the daily budget: each
- *   download first reserves its bytes (a photo's whole file, a video's capped range;
- *   see [DownloadBudget]), and one that does not fit waits for tomorrow.
- * - [openMaster] is a user read: counted by the caller's metered source, never blocked.
+ * One instance per engine: each original is claimed while it is fetched, so the worker and the
+ * viewer never download the same one twice at once.
  *
  * Masters are kept (file, then `kept.db` row) before the catalog's `preview_state`
  * records them, so a crash in between costs no download: the next pass finds the kept
@@ -58,7 +54,7 @@ import java.util.concurrent.Semaphore
  * refunds the attempts in progress, so no item is charged for it.
  *
  * One instance per engine: each original is claimed while it is fetched, so the
- * worker, on-screen requests and the viewer never download the same one twice at
+ * worker and the viewer never download the same one twice at
  * once; the viewer waits for a fetch of its item already under way.
  *
  * A photo with a full-size embedded preview ([LargePreview]: most RAW files, camera
@@ -173,23 +169,6 @@ class PreviewProcessor(
         fetch({ source }, budget, shouldContinue, onProgress) { skipped ->
             catalog.previewQueries
                 .pendingMasters(sourceId, since, clock.millis(), batchSize + skipped.size, ::MasterItem)
-                .executeAsList()
-                .filterNot { it.assetId in skipped }
-        }
-
-    /** Fetches masters for the given assets only (those on screen) captured from [since], within [budget]. */
-    suspend fun fetchMastersFor(
-        assetIds: Collection<String>,
-        sources: (sourceId: Long) -> MediaSource,
-        budget: DownloadBudget?,
-        since: Long = Long.MIN_VALUE,
-        shouldContinue: suspend () -> Boolean = { true },
-        onProgress: (MasterReport) -> Unit = {},
-    ): MasterReport =
-        // Every fetched item leaves preview_state.master set, so re-querying cannot loop.
-        fetch(sources, budget, shouldContinue, onProgress) { skipped ->
-            catalog.previewQueries
-                .pendingMastersAmong(assetIds, since, clock.millis(), ::MasterItem)
                 .executeAsList()
                 .filterNot { it.assetId in skipped }
         }
@@ -668,7 +647,7 @@ data class ThumbnailReport(
     val storageFull: StorageFull? = null,
 )
 
-/** Outcome of [PreviewProcessor.fetchMasters] and [PreviewProcessor.fetchMastersFor]. */
+/** Outcome of [PreviewProcessor.fetchMasters]. */
 data class MasterReport(
     val kept: Int = 0,
     /** Masters found already kept, e.g. after a catalog rebuild; no download. */

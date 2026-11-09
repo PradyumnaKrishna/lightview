@@ -27,7 +27,7 @@ import java.time.ZoneOffset
  *   background work and on-screen prefetching; opening an item is never limited.
  * @property mobileData what may download over a metered network.
  * @property mastersWhileChargingOnly download master previews in the background only
- *   while charging. Items on screen and opened items are not affected.
+ *   while charging. Opened items are not affected.
  * @property previewScope which items get a master preview without being opened.
  * @property downloadsPaused the user paused background downloads, metadata and master
  *   previews alike (from a notification or the app). Opening an item still reads it.
