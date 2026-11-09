@@ -59,9 +59,10 @@ void main() {
     expect(find.text('Backup and restore'), findsOneWidget, reason: 'back on the page, not popped past it');
   });
 
-  testWidgets('the first backup keeps the new passphrase only once it is typed back', (tester) async {
+  testWidgets('the first encrypted backup keeps the new passphrase only once it is typed back', (tester) async {
     await openSettings(tester, 'Backup and restore');
     await tap(tester, find.text('Back up now'));
+    await tap(tester, find.text('Choices only'));
     await tap(tester, find.text('I wrote it down'));
     await tester.enterText(find.byType(TextField), '12345');
     await tester.pump();
@@ -70,32 +71,40 @@ void main() {
     await tester.enterText(find.byType(TextField), '123456789012345678901234567890');
     await tap(tester, find.text('Done'));
     expect(engine.passphrase, isNotNull);
-    expect(find.text('Choices only'), findsOneWidget, reason: 'then on to the backup itself');
+    expect(engine.encrypted, isTrue, reason: 'then on to the backup itself');
   });
 
-  testWidgets('a backup of other folders names them before replacing the library', (tester) async {
+  testWidgets('an unencrypted backup needs no passphrase', (tester) async {
     await openSettings(tester, 'Backup and restore');
-    engine.restoreFile = FullBackup(
-      made: DateTime(2026, 10, 1),
-      bytes: 1400000000,
-      withPreviews: false,
-      folders: const ['Old phone'],
-      match: FolderMatch.different,
-      fromPreviousApp: false,
-    );
-    await tap(tester, find.text('Restore'));
-    expect(find.text('· Old phone'), findsOneWidget);
-    expect(engine.staged, isFalse, reason: 'nothing changes before the user agrees');
+    await tap(tester, find.text('Back up now'));
+    await tap(tester, find.text('Encrypt with your passphrase'));
+    await tap(tester, find.text('Choices only'));
+    expect(engine.passphrase, isNull);
+    expect(engine.encrypted, isFalse);
+  });
 
-    await tap(tester, find.text('Replace'));
-    expect(engine.staged, isTrue);
-    expect(find.text('Restart to finish'), findsOneWidget);
+  testWidgets('a restore merges only once the user agrees, then says what it added', (tester) async {
+    await openSettings(tester, 'Backup and restore');
+    await tap(tester, find.text('Restore'));
+    expect(find.text('Restore this backup?'), findsOneWidget);
+    expect(engine.restored, isFalse, reason: 'nothing changes before the user agrees');
+
+    await tap(tester, find.widgetWithText(FilledButton, 'Restore'));
+    expect(engine.restored, isTrue);
+    expect(find.text('Restored'), findsOneWidget);
+  });
+
+  testWidgets('an unusable file says the engine\'s reason and changes nothing', (tester) async {
+    await openSettings(tester, 'Backup and restore');
+    engine.restoreFile = const UnusableFile(reason: 'Made by a newer version of Light View; update the app first');
+    await tap(tester, find.text('Restore'));
+    expect(find.text('Made by a newer version of Light View; update the app first'), findsOneWidget);
+    expect(engine.restored, isFalse);
   });
 
   testWidgets('a failed credential stops a restore before any file is read', (tester) async {
     await openSettings(tester, 'Backup and restore');
     engine.auth = AuthOutcome.failed;
-    engine.restoreFile = const UnusableFile(damaged: false);
     await tap(tester, find.text('Restore'));
     expect(find.byType(AlertDialog), findsNothing);
   });

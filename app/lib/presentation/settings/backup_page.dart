@@ -45,7 +45,7 @@ class BackupPage extends ConsumerWidget {
           ListRow(
             icon: Icons.restore,
             title: BackupStrings.restore,
-            subtitle: 'From Light View or the previous app',
+            subtitle: 'Merges a Light View backup into this phone',
             onTap: () => _restore(context, device, backup),
           ),
           Padding(
@@ -69,31 +69,29 @@ class BackupPage extends ConsumerWidget {
     BuildContext context,
     DeviceClient device,
     BackupClient backup,
-    Map<BackupKind, int> sizes,
+    Map<BackupLevel, int> sizes,
   ) async {
     if (!await _unlocked(device, 'Back up your library') || !context.mounted) return;
-    if (!await backup.hasPassphrase() && !(context.mounted && await _setPassphrase(context, device, backup))) return;
-    if (!context.mounted) return;
-    final kind = await showSheet<BackupKind>(
+    final choice = await showSheet<({BackupLevel level, bool encrypt})>(
       context,
-      builder: (context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final k in BackupKind.values)
-            ListRow(
-              title: BackupStrings.kind(k),
-              subtitle: BackupStrings.kindDetail(k, sizes[k] ?? 0),
-              onTap: () => Navigator.pop(context, k),
-            ),
-        ],
-      ),
+      builder: (context) => _LevelSheet(sizes: sizes),
     );
-    if (kind == null || !context.mounted) return;
+    if (choice == null || !context.mounted) return;
+    // The passphrase is set up only when it is needed: for the first encrypted backup.
+    if (choice.encrypt &&
+        !await backup.hasPassphrase() &&
+        !(context.mounted && await _setPassphrase(context, device, backup))) {
+      return;
+    }
+    if (!context.mounted) return;
     final saved = await showDialog<String>(
       context: context,
       barrierDismissible: false,
       // Back would leave the backup running unseen; it ends on its own, saved or failed.
-      builder: (_) => PopScope(canPop: false, child: _BackupDialog(events: backup.backUp(kind))),
+      builder: (_) => PopScope(
+        canPop: false,
+        child: _BackupDialog(events: backup.backUp(choice.level, encrypt: choice.encrypt)),
+      ),
     );
     if (saved != null && context.mounted) showToast(context, BackupStrings.saved(saved));
   }
@@ -139,51 +137,27 @@ class BackupPage extends ConsumerWidget {
     switch (restoreFile) {
       case LockedFile():
         return;
-      case ChoicesFile():
-        final message = switch (await backup.importChoices(file, passphrase: passphrase)) {
-          Done(:final value) => BackupStrings.report(value),
-          Failed(:final cause) => BackupStrings.failed(cause),
-          Cancelled() => null,
-        };
-        if (message != null && context.mounted) await tell(context, title: 'Choices imported', message: message);
-      case final FullBackup full:
-        if (!await _confirmReplace(context, full) || !context.mounted) return;
-        final staging = backup.stageRestore(file, passphrase: passphrase);
-        // The file is read and unpacked meanwhile: minutes for a large backup, so show it.
+      case UnusableFile(:final reason, :final cause):
+        await tell(context, title: BackupStrings.restore, message: reason ?? BackupStrings.failed(cause));
+      case final BackupFile described:
+        if (!await _confirmRestore(context, described) || !context.mounted) return;
+        final merging = backup.restore(file, passphrase: passphrase);
+        // The file is read and merged meanwhile: minutes for a large backup, so show it.
         await showDialog<void>(
           context: context,
           barrierDismissible: false,
           builder: (_) => PopScope(
             canPop: false,
-            child: _RestoreDialog(staging: staging, progress: backup.restoreProgress),
+            child: _RestoreDialog(merging: merging, progress: backup.restoreProgress),
           ),
         );
-        final staged = await staging;
+        final restored = await merging;
         if (!context.mounted) return;
-        if (staged case Failed(:final cause)) {
-          return tell(context, title: BackupStrings.restore, message: BackupStrings.failed(cause));
-        }
-        final restart = await showDialog<bool>(
-          context: context,
-          barrierDismissible: false,
-          // Staged, the restore replaces the choices at the next start: choices made
-          // meanwhile would be lost, so only Restart leaves this dialog.
-          builder: (context) => PopScope(
-            canPop: false,
-            child: AlertDialog(
-              title: const Text('Restart to finish'),
-              content: const Text('Light View restarts to load the restored library.'),
-              actions: [FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Restart'))],
-            ),
-          ),
-        );
-        if (restart ?? false) await device.restart();
-      case UnusableFile(:final damaged):
-        await tell(
-          context,
-          title: BackupStrings.restore,
-          message: damaged ? BackupStrings.damaged : 'This isn\'t a Light View backup or choices file.',
-        );
+        await switch (restored) {
+          Done(:final value) => tell(context, title: 'Restored', message: BackupStrings.report(value)),
+          Failed(:final cause) => tell(context, title: BackupStrings.restore, message: BackupStrings.failed(cause)),
+          Cancelled() => Future<void>.value(),
+        };
     }
   }
 
@@ -217,7 +191,7 @@ class BackupPage extends ConsumerWidget {
           spacing: Space.m,
           children: [
             const Text(
-              'Backups and choices exports are encrypted with this passphrase. Write it down and keep it safe: '
+              'Encrypted backups use this passphrase. Write it down and keep it safe: '
               'restoring after a reinstall or on another phone needs it, and nobody can recover it for you.',
             ),
             // In groups of five digits, as written down; not selectable,
@@ -256,37 +230,71 @@ class BackupPage extends ConsumerWidget {
     return true;
   }
 
-  /// A backup of other folders says which, and asks.
-  Future<bool> _confirmReplace(BuildContext context, FullBackup backup) async =>
+  /// Describes [file] and asks before merging it.
+  Future<bool> _confirmRestore(BuildContext context, BackupFile file) async =>
       await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Replace this phone\'s library?'),
+          title: const Text('Restore this backup?'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: Space.s,
             children: [
-              Text(BackupStrings.full(backup)),
-              ...switch (backup.match) {
-                FolderMatch.same => const [],
-                FolderMatch.different => [
-                  const Text('This backup is of other library folders:'),
-                  for (final f in backup.folders) Text('· $f'),
-                ],
-                FolderMatch.unknown => const [
-                  Text('This backup doesn\'t say which library folders it holds; it replaces this phone\'s.'),
-                ],
-              },
+              Text(BackupStrings.describe(file)),
+              if (file.folders.isNotEmpty) ...[
+                const Text('Of the library folders:'),
+                for (final f in file.folders) Text('· $f'),
+              ],
+              Text(BackupStrings.merges(file.level)),
             ],
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Replace')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text(BackupStrings.restore)),
           ],
         ),
       ) ??
       false;
+}
+
+/// Chooses what a backup holds, each level with its size, and whether it is encrypted
+/// (on by default); pops the choice.
+class _LevelSheet extends StatefulWidget {
+  const _LevelSheet({required this.sizes});
+
+  final Map<BackupLevel, int> sizes;
+
+  @override
+  State<_LevelSheet> createState() => _LevelSheetState();
+}
+
+class _LevelSheetState extends State<_LevelSheet> {
+  bool _encrypt = true;
+
+  // Scrolls on a short screen, where a sheet takes at most about half its height. The
+  // switch comes first: choosing a level starts the backup.
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SwitchListTile(
+          value: _encrypt,
+          onChanged: (on) => setState(() => _encrypt = on),
+          title: const Text('Encrypt with your passphrase'),
+          subtitle: const Text('Without it, anyone with the file can read your choices and hidden items.'),
+        ),
+        const Divider(),
+        for (final level in BackupLevel.values)
+          ListRow(
+            title: BackupStrings.level(level),
+            subtitle: BackupStrings.levelDetail(level, widget.sizes[level] ?? 0),
+            onTap: () => Navigator.pop(context, (level: level, encrypt: _encrypt)),
+          ),
+      ],
+    ),
+  );
 }
 
 /// Follows one backup: progress, then closes once with where it was saved, or shows why
@@ -344,20 +352,20 @@ class _BackupDialogState extends State<_BackupDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: Space.s,
         children: [
-          ProgressLine(value: last is BackupCopying && last.total > 0 ? last.copied / last.total : null),
-          if (last is BackupCopying) Text(BackupStrings.progress(last)),
+          ProgressLine(value: last is BackupWriting && last.total > 0 ? last.done / last.total : null),
+          if (last is BackupWriting && last.total > 0) Text(BackupStrings.progress(last)),
         ],
       ),
     ),
   };
 }
 
-/// Shows a restore being staged: bytes of the file read, polled twice a second, and
-/// closes itself once staging ends, whatever its outcome (the page then says it).
+/// Shows a restore being merged: bytes of the file read, polled twice a second, and
+/// closes itself once merging ends, whatever its outcome (the page then says it).
 class _RestoreDialog extends StatefulWidget {
-  const _RestoreDialog({required this.staging, required this.progress});
+  const _RestoreDialog({required this.merging, required this.progress});
 
-  final Future<Outcome<void>> staging;
+  final Future<Outcome<RestoreReport>> merging;
   final Future<({int read, int total})?> Function() progress;
 
   @override
@@ -376,7 +384,7 @@ class _RestoreDialogState extends State<_RestoreDialog> {
       if (mounted && now != null) setState(() => _last = now);
     });
     unawaited(
-      widget.staging.whenComplete(() {
+      widget.merging.whenComplete(() {
         if (mounted) Navigator.pop(context);
       }),
     );

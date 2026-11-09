@@ -30,7 +30,7 @@ import `in`.onpy.lightview.engine.android.work.UserJobs
 import `in`.onpy.lightview.engine.android.work.WorkNotification
 import `in`.onpy.lightview.engine.android.work.indexProgress
 import `in`.onpy.lightview.engine.android.work.previewProgress
-import `in`.onpy.lightview.engine.backup.BackupFolder
+import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
@@ -246,10 +246,6 @@ class LightViewEngine internal constructor(
         attempts.closeInterrupted()
         // The stages' current versions, so status counts are right before any pass runs.
         Derivations().record(database)
-        // Kept data from before content IDs, mapped by fingerprint: local and idempotent,
-        // slow only once (about a second per thousand files).
-        // Deprecated: goes with KeptStore.backfill.
-        onDemand.launch { kept.backfill() }
         onDemand.launch { reliability.recordExits() }
         // The schedule follows the settings even if a process died between a change and
         // its effects: periodic passes with the current rules, and a timed pause's resume.
@@ -342,20 +338,16 @@ class LightViewEngine internal constructor(
             clock = clock,
         )
 
-    /** The user's backup key, for backups and choices exports alike. */
+    /** The user's backup key. */
     private val backupKeys = BackupKeys(SecretStore(File(context.noBackupFilesDir, "backup.key.enc")))
 
-    /** The user's marks and albums, and their export and import. */
-    val choices = Choices(database, userData, backupKeys, resolver, clock)
+    /** The user's marks and albums. */
+    val choices = Choices(database, userData)
 
-    /** Full backups and restoring them. */
-    val backups =
-        Backups(context, LocalFiles(context.noBackupFilesDir), choices, backupKeys, resolver, clock) {
-            database.librarySourceQueries
-                .all()
-                .executeAsList()
-                .map { BackupFolder(it.kind, it.root, it.display_name) }
-        }
+    private val libraryBackup = LibraryBackup(database, kept, userData, files, clock)
+
+    /** Backups to a file, and restoring them by merging. */
+    val backups = Backups(libraryBackup, backupKeys, resolver, clock, appVersion(context))
 
     /** The library's folders and the source each reads through. */
     val folders =
@@ -996,6 +988,8 @@ class LightViewEngine internal constructor(
         // until every file's details are read.
         val localDeadline = maxOf(deadline, clock.instant().plus(LOCAL_WORK))
         PlaceProcessor(database, loadPlaces = { places.value }).process { clock.instant() < localDeadline }
+        // Restored data no listed file took, once nothing more can take it.
+        libraryBackup.dropUnmatched()
         val thumbnails =
             database.librarySourceQueries.all().executeAsList().map { source ->
                 previews.deriveThumbnails(source.id) { clock.instant() < localDeadline }
@@ -1200,3 +1194,10 @@ enum class Start {
     /** Not started: Drive needs the user to sign in first. */
     SignedOut,
 }
+
+/** This app's version name, as backups name it. */
+private fun appVersion(context: Context): String =
+    context.packageManager
+        .getPackageInfo(context.packageName, 0)
+        .versionName
+        .orEmpty()

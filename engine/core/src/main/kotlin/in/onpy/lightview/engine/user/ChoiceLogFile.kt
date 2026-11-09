@@ -1,35 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.user
 
+import `in`.onpy.lightview.engine.backup.BackupManifest
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
-import java.time.Instant
 
 /**
- * A choices export: the user's whole log of choices, so importing it on another
- * phone, or again, merges logs (re-importing adds nothing) and the newest change wins.
- * Always written inside the backup envelope: it names hidden items.
+ * A backup's `choices.json`. Restoring merges logs, so restoring twice adds nothing and the newest change wins.
  *
  * ```
- * {"format": "lightview-choice-log", "version": 1, "exportedAt": "2026-11-05T10:00:00Z",
+ * {"format": "lightview-choices", "version": 2, "readVersion": 2,
  *  "ops": [{"id": "…", "at": 1761559200000, "n": 0, "origin": "…", "subject": "<fingerprint or album ID>",
- *           "field": "favorite", "item": "", "value": "1"}],
- *  "files": {"<fingerprint>": {"name": "IMG_1.jpg", "folder": "2025/goa", "size": 123}}}
+ *           "field": "favorite", "item": "", "value": "1"}]}
  * ```
- *
- * The exports written before the log are [UserStateFile]s,
- * read only for moving across, and deprecated.
  */
 object ChoiceLogFile {
-    const val FORMAT = "lightview-choice-log"
-    const val VERSION = 1
+    const val FORMAT = "lightview-choices"
+    const val VERSION = 2
+    const val READ_VERSION = 2
 
-    fun encode(ops: List<UserData.LoggedOp>, files: Map<Fingerprint, FileHint>, exportedAt: Instant): String =
+    fun encode(ops: List<UserData.LoggedOp>): String =
         JSONObject()
             .put("format", FORMAT)
             .put("version", VERSION)
-            .put("exportedAt", exportedAt.toString())
+            .put("readVersion", READ_VERSION)
             .put(
                 "ops",
                 JSONArray(
@@ -45,27 +40,13 @@ object ChoiceLogFile {
                             .put("value", it.value ?: JSONObject.NULL)
                     },
                 ),
-            ).put(
-                "files",
-                JSONObject().also { all ->
-                    files.forEach { (fingerprint, hint) ->
-                        all.put(
-                            fingerprint.hex,
-                            JSONObject().put("name", hint.name).put("folder", hint.folder).put("size", hint.size),
-                        )
-                    }
-                },
             ).toString()
 
     sealed interface Decoded {
-        /** [skipped] operations were malformed and left out. */
         data class Valid(val ops: List<UserData.LoggedOp>, val skipped: Int) : Decoded
 
-        /** A choices log, but not one this version can read, or not JSON at all. */
+        /** Not choices this version can read; [reason] says why, for the user. */
         data class Invalid(val reason: String) : Decoded
-
-        /** Another kind of file (an export from before the log is a [UserStateFile]). */
-        data object NotALog : Decoded
     }
 
     fun decode(text: String): Decoded {
@@ -73,12 +54,17 @@ object ChoiceLogFile {
             try {
                 JSONObject(text)
             } catch (_: JSONException) {
-                return Decoded.NotALog
+                return Decoded.Invalid("The backup's choices are damaged")
             }
-        if (root.optString("format") != FORMAT) return Decoded.NotALog
-        val version = root.optInt("version", -1)
-        if (version != VERSION) return Decoded.Invalid("Made by a newer version of Light View (format $version)")
-        val array = root.optJSONArray("ops") ?: return Decoded.Invalid("No choices in the file")
+        if (root.optString("format") != FORMAT) return Decoded.Invalid("The backup's choices are damaged")
+        BackupManifest
+            .checkVersions(
+                root,
+                "backup",
+                current = VERSION,
+                oldest = VERSION,
+            )?.let { return Decoded.Invalid(it) }
+        val array = root.optJSONArray("ops") ?: return Decoded.Invalid("The backup's choices are damaged")
         var skipped = 0
         val ops =
             (0 until array.length()).mapNotNull { i ->

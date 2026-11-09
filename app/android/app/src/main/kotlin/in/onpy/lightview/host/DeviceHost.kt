@@ -5,7 +5,6 @@ import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
@@ -40,7 +39,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import java.time.Duration
 import java.time.Instant
 import kotlin.coroutines.resume
-import kotlin.system.exitProcess
 
 /** The phone and the app's own state over contract v2. */
 internal class DeviceHost(private val activity: FragmentActivity, private val engine: () -> LightViewEngine) :
@@ -85,13 +83,6 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
         } else {
             activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
-    }
-
-    // A staged restore replaces the library as the engine starts: a new process starts it.
-    override fun restart() {
-        val launch = activity.packageManager.getLaunchIntentForPackage(activity.packageName) ?: return
-        activity.startActivity(Intent.makeRestartActivityTask(launch.component))
-        exitProcess(0)
     }
 
     override fun copySecret(text: String) {

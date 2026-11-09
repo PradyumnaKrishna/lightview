@@ -229,32 +229,6 @@ class UserData(
         val skipped: Int = 0,
     )
 
-    /**
-     * Adds [state] (an export from before the log) as the
-     * operations it records, each at its own time and with the ID the log's baseline gives
-     * the same fact: importing the same file twice, or after restoring the backup it came
-     * with, adds nothing. A choice changed since wins over the older imported one.
-     *
-     * Deprecated: imports of exports from before the log, for moving from the
-     * earlier versions and pre-squash installs.
-     */
-    fun merge(state: UserState): MergeReport {
-        /** The operation the log's baseline gives the same fact. */
-        fun fact(subject: String, field: String, value: String?, at: Long, item: String = "") =
-            Op(subject, field, item, value, id = v1(field, subject, item, at), at = at, origin = IMPORT)
-        val ops =
-            state.marks.map { fact(it.fingerprint.hex, it.mark.dbValue, ON, it.markedAt) } +
-                state.albums.flatMap { a ->
-                    listOfNotNull(
-                        fact(a.id, ALBUM, ON, a.createdAt),
-                        fact(a.id, NAME, a.name.value, a.updatedAt),
-                        a.cover?.let { fact(a.id, COVER, it.hex, a.updatedAt) },
-                    ) + a.items.map { fact(a.id, ITEM, ON, it.addedAt, item = it.fingerprint.hex) }
-                }
-        return merged(ops, state.fingerprints.map { it.hex })
-    }
-
-    /** One logged operation, as a choices export carries it. */
     data class LoggedOp(
         val id: String,
         val at: Long,
@@ -266,7 +240,7 @@ class UserData(
         val value: String?,
     )
 
-    /** The log, oldest first, but this phone's own clean-up: what a choices export carries. */
+    /** The log, oldest first, but this phone's own clean-up: what a backup's choices carry. */
     fun log(): List<LoggedOp> =
         choices.allOps().executeAsList().filter { it.origin != LOCAL }.map {
             LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
@@ -517,7 +491,6 @@ class UserData(
         const val NAME = "name"
         const val COVER = "cover"
         const val ITEM = "item"
-        const val IMPORT = "import"
 
         /** This phone's clean-up; never exported. */
         const val LOCAL = "local"
@@ -528,9 +501,6 @@ class UserData(
         const val UNNAMED = "Album"
         val MARK_FIELDS = Mark.entries.map { it.dbValue }.toSet()
         val FIELDS = MARK_FIELDS + setOf(ALBUM, NAME, COVER, ITEM)
-
-        /** The ID the log's baseline (user 1.sqm) gives a fact kept before the log. */
-        fun v1(field: String, subject: String, obj: String, at: Long) = "v1:$field:$subject:$obj:$at"
 
         fun carried(from: Fingerprint, to: Fingerprint, what: String) = "carry:${from.hex}:${to.hex}:$what"
     }

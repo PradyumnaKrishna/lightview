@@ -90,24 +90,20 @@ int _deepHash(Object? value) {
 
 enum CauseMessage { offline, signedOut, noPermission, noSpace, unreadable, unknown }
 
-enum BackupKindMessage { library, libraryAndPreviews, choices }
+enum BackupLevelMessage { data, details, complete }
 
-/// How a backup's folders stand to this phone's: the same (or a phone with none yet),
-/// others, or not named in the backup (older ones).
-enum FolderMatchMessage { same, different, unknown }
-
-/// About how many bytes each kind of backup writes.
+/// Estimates, uncompressed.
 class BackupSizesMessage {
-  BackupSizesMessage({required this.library, required this.libraryAndPreviews, required this.choices});
+  BackupSizesMessage({required this.data, required this.details, required this.complete});
 
-  int library;
+  int data;
 
-  int libraryAndPreviews;
+  int details;
 
-  int choices;
+  int complete;
 
   List<Object?> _toList() {
-    return <Object?>[library, libraryAndPreviews, choices];
+    return <Object?>[data, details, complete];
   }
 
   Object encode() {
@@ -116,11 +112,7 @@ class BackupSizesMessage {
 
   static BackupSizesMessage decode(Object result) {
     result as List<Object?>;
-    return BackupSizesMessage(
-      library: result[0]! as int,
-      libraryAndPreviews: result[1]! as int,
-      choices: result[2]! as int,
-    );
+    return BackupSizesMessage(data: result[0]! as int, details: result[1]! as int, complete: result[2]! as int);
   }
 
   @override
@@ -132,9 +124,9 @@ class BackupSizesMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(library, other.library) &&
-        _deepEquals(libraryAndPreviews, other.libraryAndPreviews) &&
-        _deepEquals(choices, other.choices);
+    return _deepEquals(data, other.data) &&
+        _deepEquals(details, other.details) &&
+        _deepEquals(complete, other.complete);
   }
 
   @override
@@ -143,7 +135,7 @@ class BackupSizesMessage {
 
   @override
   String toString() {
-    return 'BackupSizesMessage(library: $library, libraryAndPreviews: $libraryAndPreviews, choices: $choices)';
+    return 'BackupSizesMessage(data: $data, details: $details, complete: $complete)';
   }
 }
 
@@ -190,7 +182,6 @@ class BackupSavedMessage extends BackupEndMessage {
   }
 }
 
-/// No passphrase is set yet: the user sets one first.
 class BackupNeedsPassphraseMessage extends BackupEndMessage {
   BackupNeedsPassphraseMessage();
 
@@ -267,16 +258,15 @@ class BackupFailedMessage extends BackupEndMessage {
   }
 }
 
-/// Bytes written of [total] (0 while the databases are copied).
 class BackupProgressMessage {
-  BackupProgressMessage({required this.written, required this.total});
+  BackupProgressMessage({required this.done, required this.total});
 
-  int written;
+  int done;
 
   int total;
 
   List<Object?> _toList() {
-    return <Object?>[written, total];
+    return <Object?>[done, total];
   }
 
   Object encode() {
@@ -285,7 +275,7 @@ class BackupProgressMessage {
 
   static BackupProgressMessage decode(Object result) {
     result as List<Object?>;
-    return BackupProgressMessage(written: result[0]! as int, total: result[1]! as int);
+    return BackupProgressMessage(done: result[0]! as int, total: result[1]! as int);
   }
 
   @override
@@ -297,7 +287,7 @@ class BackupProgressMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(written, other.written) && _deepEquals(total, other.total);
+    return _deepEquals(done, other.done) && _deepEquals(total, other.total);
   }
 
   @override
@@ -306,7 +296,7 @@ class BackupProgressMessage {
 
   @override
   String toString() {
-    return 'BackupProgressMessage(written: $written, total: $total)';
+    return 'BackupProgressMessage(done: $done, total: $total)';
   }
 }
 
@@ -354,95 +344,62 @@ class PickedFileMessage {
 
 sealed class RestoreFileMessage {}
 
-class ChoicesFileMessage extends RestoreFileMessage {
-  ChoicesFileMessage({required this.marks, required this.albums});
-
-  int marks;
-
-  int albums;
-
-  List<Object?> _toList() {
-    return <Object?>[marks, albums];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static ChoicesFileMessage decode(Object result) {
-    result as List<Object?>;
-    return ChoicesFileMessage(marks: result[0]! as int, albums: result[1]! as int);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! ChoicesFileMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(marks, other.marks) && _deepEquals(albums, other.albums);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'ChoicesFileMessage(marks: $marks, albums: $albums)';
-  }
-}
-
-/// A full backup; [made] in epoch ms; [folders] by name.
-class FullBackupMessage extends RestoreFileMessage {
-  FullBackupMessage({
+/// A backup this app can restore: [made] in epoch ms, by [device] running Light View
+/// [appVersion]; [folders] by name; [marks] its choices (operations), [contents] files' data.
+class BackupFileMessage extends RestoreFileMessage {
+  BackupFileMessage({
     required this.made,
     required this.bytes,
-    required this.withPreviews,
+    required this.level,
+    required this.device,
+    required this.appVersion,
     required this.folders,
-    required this.match,
-    required this.fromPreviousApp,
+    required this.choices,
+    required this.contents,
   });
 
   int made;
 
   int bytes;
 
-  bool withPreviews;
+  BackupLevelMessage level;
+
+  String device;
+
+  String appVersion;
 
   List<String> folders;
 
-  FolderMatchMessage match;
+  int choices;
 
-  bool fromPreviousApp;
+  int contents;
 
   List<Object?> _toList() {
-    return <Object?>[made, bytes, withPreviews, folders, match, fromPreviousApp];
+    return <Object?>[made, bytes, level, device, appVersion, folders, choices, contents];
   }
 
   Object encode() {
     return _toList();
   }
 
-  static FullBackupMessage decode(Object result) {
+  static BackupFileMessage decode(Object result) {
     result as List<Object?>;
-    return FullBackupMessage(
+    return BackupFileMessage(
       made: result[0]! as int,
       bytes: result[1]! as int,
-      withPreviews: result[2]! as bool,
-      folders: (result[3]! as List<Object?>).cast<String>(),
-      match: result[4]! as FolderMatchMessage,
-      fromPreviousApp: result[5]! as bool,
+      level: result[2]! as BackupLevelMessage,
+      device: result[3]! as String,
+      appVersion: result[4]! as String,
+      folders: (result[5]! as List<Object?>).cast<String>(),
+      choices: result[6]! as int,
+      contents: result[7]! as int,
     );
   }
 
   @override
   // ignore: avoid_equals_and_hash_code_on_mutable_classes
   bool operator ==(Object other) {
-    if (other is! FullBackupMessage || other.runtimeType != runtimeType) {
+    if (other is! BackupFileMessage || other.runtimeType != runtimeType) {
       return false;
     }
     if (identical(this, other)) {
@@ -450,10 +407,12 @@ class FullBackupMessage extends RestoreFileMessage {
     }
     return _deepEquals(made, other.made) &&
         _deepEquals(bytes, other.bytes) &&
-        _deepEquals(withPreviews, other.withPreviews) &&
+        _deepEquals(level, other.level) &&
+        _deepEquals(device, other.device) &&
+        _deepEquals(appVersion, other.appVersion) &&
         _deepEquals(folders, other.folders) &&
-        _deepEquals(match, other.match) &&
-        _deepEquals(fromPreviousApp, other.fromPreviousApp);
+        _deepEquals(choices, other.choices) &&
+        _deepEquals(contents, other.contents);
   }
 
   @override
@@ -462,7 +421,7 @@ class FullBackupMessage extends RestoreFileMessage {
 
   @override
   String toString() {
-    return 'FullBackupMessage(made: $made, bytes: $bytes, withPreviews: $withPreviews, folders: $folders, match: $match, fromPreviousApp: $fromPreviousApp)';
+    return 'BackupFileMessage(made: $made, bytes: $bytes, level: $level, device: $device, appVersion: $appVersion, folders: $folders, choices: $choices, contents: $contents)';
   }
 }
 
@@ -506,17 +465,17 @@ class LockedFileMessage extends RestoreFileMessage {
   }
 }
 
-/// Not a backup or choices file, or a damaged one ([damaged]), or one that couldn't be
-/// read for [cause] (no space to extract it, say).
+/// Not a backup this app restores, or a damaged one ([reason] says, for the user: made by
+/// a newer app, or a much older one), or one that couldn't be read for [cause].
 class UnusableFileMessage extends RestoreFileMessage {
-  UnusableFileMessage({required this.damaged, required this.cause});
+  UnusableFileMessage({this.reason, required this.cause});
 
-  bool damaged;
+  String? reason;
 
   CauseMessage cause;
 
   List<Object?> _toList() {
-    return <Object?>[damaged, cause];
+    return <Object?>[reason, cause];
   }
 
   Object encode() {
@@ -525,7 +484,7 @@ class UnusableFileMessage extends RestoreFileMessage {
 
   static UnusableFileMessage decode(Object result) {
     result as List<Object?>;
-    return UnusableFileMessage(damaged: result[0]! as bool, cause: result[1]! as CauseMessage);
+    return UnusableFileMessage(reason: result[0] as String?, cause: result[1]! as CauseMessage);
   }
 
   @override
@@ -537,7 +496,7 @@ class UnusableFileMessage extends RestoreFileMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(damaged, other.damaged) && _deepEquals(cause, other.cause);
+    return _deepEquals(reason, other.reason) && _deepEquals(cause, other.cause);
   }
 
   @override
@@ -546,19 +505,19 @@ class UnusableFileMessage extends RestoreFileMessage {
 
   @override
   String toString() {
-    return 'UnusableFileMessage(damaged: $damaged, cause: $cause)';
+    return 'UnusableFileMessage(reason: $reason, cause: $cause)';
   }
 }
 
-sealed class ImportMessage {}
+sealed class RestoreMessage {}
 
-/// What merging did: [marks] and [albums] added, [inLibrary] files matched, [waiting] not yet indexed.
-class ImportedMessage extends ImportMessage {
-  ImportedMessage({
+class RestoredMessage extends RestoreMessage {
+  RestoredMessage({
     required this.marks,
     required this.albums,
     required this.inLibrary,
     required this.waiting,
+    required this.contents,
     required this.skipped,
   });
 
@@ -570,31 +529,34 @@ class ImportedMessage extends ImportMessage {
 
   int waiting;
 
+  int contents;
+
   int skipped;
 
   List<Object?> _toList() {
-    return <Object?>[marks, albums, inLibrary, waiting, skipped];
+    return <Object?>[marks, albums, inLibrary, waiting, contents, skipped];
   }
 
   Object encode() {
     return _toList();
   }
 
-  static ImportedMessage decode(Object result) {
+  static RestoredMessage decode(Object result) {
     result as List<Object?>;
-    return ImportedMessage(
+    return RestoredMessage(
       marks: result[0]! as int,
       albums: result[1]! as int,
       inLibrary: result[2]! as int,
       waiting: result[3]! as int,
-      skipped: result[4]! as int,
+      contents: result[4]! as int,
+      skipped: result[5]! as int,
     );
   }
 
   @override
   // ignore: avoid_equals_and_hash_code_on_mutable_classes
   bool operator ==(Object other) {
-    if (other is! ImportedMessage || other.runtimeType != runtimeType) {
+    if (other is! RestoredMessage || other.runtimeType != runtimeType) {
       return false;
     }
     if (identical(this, other)) {
@@ -604,6 +566,7 @@ class ImportedMessage extends ImportMessage {
         _deepEquals(albums, other.albums) &&
         _deepEquals(inLibrary, other.inLibrary) &&
         _deepEquals(waiting, other.waiting) &&
+        _deepEquals(contents, other.contents) &&
         _deepEquals(skipped, other.skipped);
   }
 
@@ -613,12 +576,12 @@ class ImportedMessage extends ImportMessage {
 
   @override
   String toString() {
-    return 'ImportedMessage(marks: $marks, albums: $albums, inLibrary: $inLibrary, waiting: $waiting, skipped: $skipped)';
+    return 'RestoredMessage(marks: $marks, albums: $albums, inLibrary: $inLibrary, waiting: $waiting, contents: $contents, skipped: $skipped)';
   }
 }
 
-class ImportRefusedMessage extends ImportMessage {
-  ImportRefusedMessage({required this.file});
+class RestoreRefusedMessage extends RestoreMessage {
+  RestoreRefusedMessage({required this.file});
 
   RestoreFileMessage file;
 
@@ -630,15 +593,15 @@ class ImportRefusedMessage extends ImportMessage {
     return _toList();
   }
 
-  static ImportRefusedMessage decode(Object result) {
+  static RestoreRefusedMessage decode(Object result) {
     result as List<Object?>;
-    return ImportRefusedMessage(file: result[0]! as RestoreFileMessage);
+    return RestoreRefusedMessage(file: result[0]! as RestoreFileMessage);
   }
 
   @override
   // ignore: avoid_equals_and_hash_code_on_mutable_classes
   bool operator ==(Object other) {
-    if (other is! ImportRefusedMessage || other.runtimeType != runtimeType) {
+    if (other is! RestoreRefusedMessage || other.runtimeType != runtimeType) {
       return false;
     }
     if (identical(this, other)) {
@@ -653,84 +616,7 @@ class ImportRefusedMessage extends ImportMessage {
 
   @override
   String toString() {
-    return 'ImportRefusedMessage(file: $file)';
-  }
-}
-
-sealed class StageMessage {}
-
-class StagedMessage extends StageMessage {
-  StagedMessage();
-
-  List<Object?> _toList() {
-    return <Object?>[];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static StagedMessage decode(Object result) {
-    result as List<Object?>;
-    return StagedMessage();
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! StagedMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    return true;
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'StagedMessage()';
-  }
-}
-
-class StageRefusedMessage extends StageMessage {
-  StageRefusedMessage({required this.file});
-
-  RestoreFileMessage file;
-
-  List<Object?> _toList() {
-    return <Object?>[file];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static StageRefusedMessage decode(Object result) {
-    result as List<Object?>;
-    return StageRefusedMessage(file: result[0]! as RestoreFileMessage);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! StageRefusedMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(file, other.file);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'StageRefusedMessage(file: $file)';
+    return 'RestoreRefusedMessage(file: $file)';
   }
 }
 
@@ -744,53 +630,41 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is CauseMessage) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    } else if (value is BackupKindMessage) {
+    } else if (value is BackupLevelMessage) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    } else if (value is FolderMatchMessage) {
-      buffer.putUint8(131);
-      writeValue(buffer, value.index);
     } else if (value is BackupSizesMessage) {
-      buffer.putUint8(132);
+      buffer.putUint8(131);
       writeValue(buffer, value.encode());
     } else if (value is BackupSavedMessage) {
-      buffer.putUint8(133);
+      buffer.putUint8(132);
       writeValue(buffer, value.encode());
     } else if (value is BackupNeedsPassphraseMessage) {
-      buffer.putUint8(134);
+      buffer.putUint8(133);
       writeValue(buffer, value.encode());
     } else if (value is BackupFailedMessage) {
-      buffer.putUint8(135);
+      buffer.putUint8(134);
       writeValue(buffer, value.encode());
     } else if (value is BackupProgressMessage) {
-      buffer.putUint8(136);
+      buffer.putUint8(135);
       writeValue(buffer, value.encode());
     } else if (value is PickedFileMessage) {
+      buffer.putUint8(136);
+      writeValue(buffer, value.encode());
+    } else if (value is BackupFileMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is ChoicesFileMessage) {
+    } else if (value is LockedFileMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is FullBackupMessage) {
+    } else if (value is UnusableFileMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is LockedFileMessage) {
+    } else if (value is RestoredMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is UnusableFileMessage) {
+    } else if (value is RestoreRefusedMessage) {
       buffer.putUint8(141);
-      writeValue(buffer, value.encode());
-    } else if (value is ImportedMessage) {
-      buffer.putUint8(142);
-      writeValue(buffer, value.encode());
-    } else if (value is ImportRefusedMessage) {
-      buffer.putUint8(143);
-      writeValue(buffer, value.encode());
-    } else if (value is StagedMessage) {
-      buffer.putUint8(144);
-      writeValue(buffer, value.encode());
-    } else if (value is StageRefusedMessage) {
-      buffer.putUint8(145);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -805,38 +679,29 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : CauseMessage.values[value];
       case 130:
         final value = readValue(buffer) as int?;
-        return value == null ? null : BackupKindMessage.values[value];
+        return value == null ? null : BackupLevelMessage.values[value];
       case 131:
-        final value = readValue(buffer) as int?;
-        return value == null ? null : FolderMatchMessage.values[value];
-      case 132:
         return BackupSizesMessage.decode(readValue(buffer)!);
-      case 133:
+      case 132:
         return BackupSavedMessage.decode(readValue(buffer)!);
-      case 134:
+      case 133:
         return BackupNeedsPassphraseMessage.decode(readValue(buffer)!);
-      case 135:
+      case 134:
         return BackupFailedMessage.decode(readValue(buffer)!);
-      case 136:
+      case 135:
         return BackupProgressMessage.decode(readValue(buffer)!);
-      case 137:
+      case 136:
         return PickedFileMessage.decode(readValue(buffer)!);
+      case 137:
+        return BackupFileMessage.decode(readValue(buffer)!);
       case 138:
-        return ChoicesFileMessage.decode(readValue(buffer)!);
-      case 139:
-        return FullBackupMessage.decode(readValue(buffer)!);
-      case 140:
         return LockedFileMessage.decode(readValue(buffer)!);
-      case 141:
+      case 139:
         return UnusableFileMessage.decode(readValue(buffer)!);
-      case 142:
-        return ImportedMessage.decode(readValue(buffer)!);
-      case 143:
-        return ImportRefusedMessage.decode(readValue(buffer)!);
-      case 144:
-        return StagedMessage.decode(readValue(buffer)!);
-      case 145:
-        return StageRefusedMessage.decode(readValue(buffer)!);
+      case 140:
+        return RestoredMessage.decode(readValue(buffer)!);
+      case 141:
+        return RestoreRefusedMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -947,15 +812,15 @@ class BackupApi {
     return pigeonVar_replyValue! as BackupSizesMessage;
   }
 
-  /// Writes a backup; progress meanwhile through [backupProgress].
-  Future<BackupEndMessage> backUp(BackupKindMessage kind) async {
+  /// Writes a backup at [level], encrypted when [encrypt]; progress meanwhile through [backupProgress].
+  Future<BackupEndMessage> backUp(BackupLevelMessage level, bool encrypt) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.BackupApi.backUp$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[kind]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[level, encrypt]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -986,7 +851,7 @@ class BackupApi {
     return pigeonVar_replyValue as BackupProgressMessage?;
   }
 
-  /// How far the restore being staged is ([written] bytes of the file read); null when none is.
+  /// How far the restore being merged is ([done] bytes of the file read); null when none is.
   Future<BackupProgressMessage?> restoreProgress() async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.light_view.BackupApi.restoreProgress$pigeonVar_messageChannelSuffix';
@@ -1045,9 +910,9 @@ class BackupApi {
     return pigeonVar_replyValue! as RestoreFileMessage;
   }
 
-  Future<ImportMessage> importChoices(String uri, String? passphrase) async {
-    final pigeonVar_channelName =
-        'dev.flutter.pigeon.light_view.BackupApi.importChoices$pigeonVar_messageChannelSuffix';
+  /// Nothing is replaced, and no restart is needed.
+  Future<RestoreMessage> restore(String uri, String? passphrase) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.BackupApi.restore$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -1061,25 +926,6 @@ class BackupApi {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as ImportMessage;
-  }
-
-  /// Prepares a full backup to replace the library at the next start.
-  Future<StageMessage> stageRestore(String uri, String? passphrase) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.BackupApi.stageRestore$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[uri, passphrase]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as StageMessage;
+    return pigeonVar_replyValue! as RestoreMessage;
   }
 }

@@ -1,7 +1,7 @@
 -- A folder the user selected as a library root.
 CREATE TABLE library_source (
     id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL,          -- today 'drive' | 'drive-crypt'; more sources later (0.3.5 backups: 'local' | 'saf' | 'rclone', deprecated, removed in 0.5.0)
+    kind TEXT NOT NULL,          -- today 'drive' | 'drive-crypt'; more sources later
     root TEXT NOT NULL,          -- path, tree URI, or remote:path, depending on kind
     display_name TEXT NOT NULL,
     -- Reconnected: files listed there take over the old ones until the next complete walk.

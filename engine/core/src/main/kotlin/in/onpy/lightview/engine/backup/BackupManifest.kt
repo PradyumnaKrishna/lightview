@@ -1,81 +1,72 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup
 
-import `in`.onpy.lightview.engine.catalog.CatalogSchema
-import `in`.onpy.lightview.engine.kept.db.KeptDatabase
-import `in`.onpy.lightview.engine.user.db.UserDatabase
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
 import java.time.format.DateTimeParseException
+import java.util.UUID
 
-/** The databases a full backup carries, by file name, with the schema version this app reads. */
-enum class BackupDatabase(val fileName: String, val schemaVersion: Long) {
-    Catalog("catalog.db", CatalogSchema.version),
-    Kept("kept.db", KeptDatabase.Schema.version),
-    User("user.db", UserDatabase.Schema.version),
+/** How much a backup holds; each level holds the one before it. */
+enum class BackupLevel(val wire: String) {
+    Data("data"),
+
+    /** Carries thumbnails only when they can't be rebuilt from the kept header blocks. */
+    Details("details"),
+
+    Complete("complete"),
+    ;
+
+    companion object {
+        fun parse(wire: String): BackupLevel? = entries.firstOrNull { it.wire == wire }
+    }
 }
 
-/** A library folder a backup holds: its kind and root, as the catalog names them, and its name. */
-data class BackupFolder(val kind: String, val root: String, val name: String)
+data class BackupFolder(val source: String, val crypt: Boolean, val id: String, val name: String)
 
-/**
- * What a full backup holds, written as its first entry (`manifest.json`) so a restore
- * can describe and check the file before reading the rest.
- *
- * ```
- * {"format": "lightview-backup", "version": 1, "createdAt": "2026-10-30T10:00:00Z", "app": "0.3.0",
- *  "schemas": {"catalog.db": 11, "kept.db": 3, "user.db": 1}, "includesPreviews": false,
- *  "databaseBytes": 123, "thumbnails": 15700, "thumbnailBytes": 456, "previews": 0, "previewBytes": 0,
- *  "folders": [{"kind": "drive-crypt", "root": "<Drive ID>", "name": "Library"}]}
- * ```
- *
- * @property schemas each database's `user_version` as snapshotted.
- * @property databaseBytes the three snapshots together, uncompressed.
- * @property folders the library folders it holds; null in backups made before they were named.
- * @property fromPreviousApp made by the app's earlier versions, whose folders were the phone's.
- *   Deprecated: goes with [PREVIOUS_APP_FORMAT].
- */
+data class BackupCounts(val ops: Int, val contents: Int, val thumbnails: Int, val previews: Int)
+
+/** The backup's first entry, so a restore can describe and check the file from its first bytes. */
 data class BackupManifest(
+    val id: String,
     val createdAt: Instant,
     val appVersion: String,
-    val schemas: Map<BackupDatabase, Long>,
-    val includesPreviews: Boolean,
-    val databaseBytes: Long,
-    val thumbnails: Int,
-    val thumbnailBytes: Long,
-    val previews: Int,
-    val previewBytes: Long,
-    val folders: List<BackupFolder>? = null,
-    val fromPreviousApp: Boolean = false,
+    val device: String,
+    val level: BackupLevel,
+    val folders: List<BackupFolder>,
+    val counts: BackupCounts,
+    val bytes: Long,
 ) {
-    /** Everything the backup holds, uncompressed. */
-    val bytes: Long get() = databaseBytes + thumbnailBytes + previewBytes
-
     fun encode(): String =
         JSONObject()
             .put("format", FORMAT)
             .put("version", VERSION)
+            .put("readVersion", READ_VERSION)
+            .put("id", id)
             .put("createdAt", createdAt.toString())
-            .put("app", appVersion)
-            .put("schemas", JSONObject().also { all -> schemas.forEach { (db, v) -> all.put(db.fileName, v) } })
-            .put("includesPreviews", includesPreviews)
-            .put("databaseBytes", databaseBytes)
-            .put("thumbnails", thumbnails)
-            .put("thumbnailBytes", thumbnailBytes)
-            .put("previews", previews)
-            .put("previewBytes", previewBytes)
-            .apply {
-                folders?.let { all ->
-                    put(
-                        "folders",
-                        JSONArray(
-                            all.map { JSONObject().put("kind", it.kind).put("root", it.root).put("name", it.name) },
-                        ),
-                    )
-                }
-            }.toString(1)
+            .put("writer", JSONObject().put("app", "Light View").put("version", appVersion).put("device", device))
+            .put("level", level.wire)
+            .put(
+                "folders",
+                JSONArray(
+                    folders.map {
+                        JSONObject()
+                            .put("source", it.source)
+                            .put("crypt", it.crypt)
+                            .put("id", it.id)
+                            .put("name", it.name)
+                    },
+                ),
+            ).put(
+                "counts",
+                JSONObject()
+                    .put("ops", counts.ops)
+                    .put("contents", counts.contents)
+                    .put("thumbnails", counts.thumbnails)
+                    .put("previews", counts.previews),
+            ).put("bytes", bytes)
+            .toString(1)
 
     /** What [decode] made of a manifest. */
     sealed interface Decoded {
@@ -87,61 +78,94 @@ data class BackupManifest(
 
     companion object {
         const val FORMAT = "lightview-backup"
-        const val VERSION = 1
+
+        /** The format version this app writes. */
+        const val VERSION = 2
+
+        /** The lowest format version a reader needs for what this app writes. */
+        const val READ_VERSION = 2
+
+        /** The oldest format version this app reads; format 1 is not read. */
+        private const val OLDEST_READ = 2
+
+        /** A new backup's manifest, with a fresh ID. */
+        fun new(
+            createdAt: Instant,
+            appVersion: String,
+            device: String,
+            level: BackupLevel,
+            folders: List<BackupFolder>,
+            counts: BackupCounts,
+            bytes: Long,
+        ) = BackupManifest(UUID.randomUUID().toString(), createdAt, appVersion, device, level, folders, counts, bytes)
 
         /**
-         * The format name the app's earlier versions (before the rename to Light View)
-         * wrote. Its backups are the same format, so the user's library moves across
-         * with zero downloads; only reading accepts it.
-         *
-         * Deprecated: reading the earlier versions' backups, for moving from the
-         * earlier versions and pre-squash installs.
-         */
-        private const val PREVIOUS_APP_FORMAT = "lumavault-backup"
-
-        /**
-         * Reads a manifest and checks that this app can restore the backup: a known
-         * format version, and no database newer than this app's schema (a newer app
-         * made it; restoring would fail to open).
+         * Reads a manifest and checks, by its versions, that this
+         * app can restore the backup. Fields this app doesn't know are ignored.
          */
         fun decode(text: String): Decoded {
             try {
                 val root = JSONObject(text)
-                if (root.optString("format") !in setOf(FORMAT, PREVIOUS_APP_FORMAT)) {
-                    return Decoded.Invalid("Not a Light View backup")
-                }
-                val version = root.optInt("version", -1)
-                if (version !in 1..VERSION) return Decoded.Invalid("Backup version $version is not supported")
-                val schemaObject = root.getJSONObject("schemas")
-                val schemas = BackupDatabase.entries.associateWith { schemaObject.getLong(it.fileName) }
-                if (schemas.any { (db, v) -> v > db.schemaVersion }) {
-                    return Decoded.Invalid("Made by a newer version of Light View; update the app first")
-                }
+                if (root.optString("format") != FORMAT) return Decoded.Invalid("Not a Light View backup")
+                checkVersions(root, "backup")?.let { return Decoded.Invalid(it) }
+                val level =
+                    BackupLevel.parse(root.getString("level"))
+                        ?: return Decoded.Invalid("The backup's description is damaged: unknown level")
+                val writer = root.optJSONObject("writer") ?: JSONObject()
+                val counts = root.optJSONObject("counts") ?: JSONObject()
+                val folders = root.optJSONArray("folders") ?: JSONArray()
                 return Decoded.Valid(
                     BackupManifest(
+                        id = root.getString("id"),
                         createdAt = Instant.parse(root.getString("createdAt")),
-                        appVersion = root.optString("app"),
-                        schemas = schemas,
-                        includesPreviews = root.getBoolean("includesPreviews"),
-                        databaseBytes = root.getLong("databaseBytes"),
-                        thumbnails = root.getInt("thumbnails"),
-                        thumbnailBytes = root.getLong("thumbnailBytes"),
-                        previews = root.getInt("previews"),
-                        previewBytes = root.getLong("previewBytes"),
+                        appVersion = writer.optString("version"),
+                        device = writer.optString("device"),
+                        level = level,
                         folders =
-                            root.optJSONArray("folders")?.let { all ->
-                                (0 until all.length()).map {
-                                    val f = all.getJSONObject(it)
-                                    BackupFolder(f.getString("kind"), f.getString("root"), f.optString("name"))
-                                }
+                            (0 until folders.length()).map {
+                                val f = folders.getJSONObject(it)
+                                BackupFolder(
+                                    source = f.getString("source"),
+                                    crypt = f.optBoolean("crypt"),
+                                    id = f.getString("id"),
+                                    name = f.optString("name"),
+                                )
                             },
-                        fromPreviousApp = root.optString("format") == PREVIOUS_APP_FORMAT,
+                        counts =
+                            BackupCounts(
+                                ops = counts.optInt("ops"),
+                                contents = counts.optInt("contents"),
+                                thumbnails = counts.optInt("thumbnails"),
+                                previews = counts.optInt("previews"),
+                            ),
+                        bytes = root.optLong("bytes"),
                     ),
                 )
             } catch (e: JSONException) {
                 return Decoded.Invalid("The backup's description is damaged: ${e.message}")
             } catch (e: DateTimeParseException) {
                 return Decoded.Invalid("The backup's description is damaged: ${e.message}")
+            }
+        }
+
+        /**
+         * The reason this app can't read a document whose `version` and `readVersion` are
+         * in [root], or null when it can: this app implements
+         * versions [oldest] to [current] of it. [what] names it for the user.
+         */
+        internal fun checkVersions(
+            root: JSONObject,
+            what: String,
+            current: Int = VERSION,
+            oldest: Int = OLDEST_READ,
+        ): String? {
+            val version = root.optInt("version", -1)
+            // A file without readVersion predates format 2, so it needs format 1.
+            val readVersion = root.optInt("readVersion", version)
+            return when {
+                readVersion > current -> "Made by a newer version of Light View; update the app first"
+                version < oldest -> "This $what was made by Light View 0.4 or earlier, which this version doesn't read"
+                else -> null
             }
         }
     }

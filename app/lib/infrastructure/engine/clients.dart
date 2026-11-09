@@ -202,9 +202,6 @@ abstract interface class DeviceClient {
   /// What work is doing now, while listened to.
   Stream<ActivitySnapshot> activity();
 
-  /// Restarts the app, finishing a staged restore.
-  Future<void> restart();
-
   Future<AuthOutcome> authenticate(String reason);
 
   /// Copies [text] marked sensitive, cleared from the clipboard after a minute.
@@ -213,12 +210,12 @@ abstract interface class DeviceClient {
   Future<void> setSecureScreen({required bool on});
 }
 
-/// Backups, choices files and restoring.
+/// Backups and restoring them.
 abstract interface class BackupClient {
   /// Where backups are saved, as the user would recognise it.
   Future<String> backupFolder();
 
-  /// Whether the backup passphrase is set: backups need it.
+  /// Whether the backup passphrase is set: encrypted backups need it.
   Future<bool> hasPassphrase();
 
   /// A new passphrase to show once, in groups of five digits; kept only by [setPassphrase].
@@ -227,27 +224,25 @@ abstract interface class BackupClient {
   /// Keeps the key for [passphrase], once the user typed it back.
   Future<void> setPassphrase(String passphrase);
 
-  /// What each kind of backup would take, in bytes.
-  Future<Map<BackupKind, int>> backupSizes();
+  /// Uncompressed.
+  Future<Map<BackupLevel, int>> backupSizes();
 
-  /// Saves a backup to the backup folder, never into the cloud; the last event says
-  /// where it was saved or why it failed.
-  Stream<BackupEvent> backUp(BackupKind kind);
+  /// Saves a backup at [level] to the backup folder, never into the cloud, encrypted with
+  /// the passphrase when [encrypt] (which must be set first); the last event says where it
+  /// was saved or why it failed.
+  Stream<BackupEvent> backUp(BackupLevel level, {required bool encrypt});
 
   /// Lets the user pick a file to restore.
   Future<Outcome<PickedFile>> pickRestoreFile();
 
-  /// Reads what [file] is, changing nothing; [passphrase] opens one made on another phone.
+  /// [passphrase] opens a file this phone has no key for.
   Future<RestoreFile> inspect(PickedFile file, {String? passphrase});
 
-  /// Merges a choices file into the library.
-  Future<Outcome<ChoicesReport>> importChoices(PickedFile file, {String? passphrase});
+  /// Merges the backup in [file] into this phone: nothing here is replaced, and no restart
+  /// is needed. Fails, changing nothing, when the file changed since it was inspected.
+  Future<Outcome<RestoreReport>> restore(PickedFile file, {String? passphrase});
 
-  /// Prepares a full backup to replace the library at the next start; on failure
-  /// nothing changed.
-  Future<Outcome<void>> stageRestore(PickedFile file, {String? passphrase});
-
-  /// How far the restore being staged is: bytes of the file read of its size (0 when the
+  /// How far the restore being merged is: bytes of the file read of its size (0 when the
   /// size isn't known); null when none is.
   Future<({int read, int total})?> restoreProgress();
 }

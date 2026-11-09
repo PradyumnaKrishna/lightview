@@ -35,9 +35,6 @@ class PigeonDevice implements DeviceClient {
   Future<void> setSecureScreen({required bool on}) => _api.setSecureScreen(on);
 
   @override
-  Future<void> restart() => _api.restart();
-
-  @override
   Future<void> copySecret(String text) => _api.copySecret(text);
 
   @override

@@ -1,0 +1,6 @@
+-- Kept schema 4 → 5: data a restore put back, until a listed file takes it or it is
+-- dropped after the library's next complete walk.
+CREATE TABLE restored (
+    content_id TEXT NOT NULL PRIMARY KEY,
+    restored_at INTEGER NOT NULL
+);

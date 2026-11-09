@@ -532,9 +532,20 @@ class FakeEngine
   }
 
   /// What the backup and restore calls give, for tests.
-  RestoreFile restoreFile = const ChoicesFile(marks: 120, albums: 4);
-  Outcome<PickedFile> picked = const Done((uri: 'content://fake/backup.zip', name: 'lightview-backup.zip'));
-  bool staged = false;
+  RestoreFile restoreFile = BackupFile(
+    made: DateTime(2026, 10, 1),
+    bytes: 1400000000,
+    level: BackupLevel.details,
+    device: 'Pixel 9a',
+    appVersion: '0.5.0',
+    folders: const ['Library'],
+    choices: 1204,
+    contents: 15700,
+  );
+  Outcome<PickedFile> picked = const Done((uri: 'content://fake/backup.lvbackup', name: 'lightview-backup.lvbackup'));
+
+  /// Whether a restore was merged, for tests.
+  bool restored = false;
 
   @override
   Future<String> backupFolder() async => 'Downloads/Light View';
@@ -552,23 +563,27 @@ class FakeEngine
   Future<void> setPassphrase(String passphrase) async => this.passphrase = passphrase;
 
   @override
-  Future<Map<BackupKind, int>> backupSizes() async => {
-    BackupKind.library: 1400000000,
-    BackupKind.libraryAndPreviews: 3200000000,
-    BackupKind.choices: 180000,
+  Future<Map<BackupLevel, int>> backupSizes() async => {
+    BackupLevel.data: 180000,
+    BackupLevel.details: 1400000000,
+    BackupLevel.complete: 3200000000,
   };
 
+  /// Whether the last backup was encrypted, for tests; null before any.
+  bool? encrypted;
+
   @override
-  Stream<BackupEvent> backUp(BackupKind kind) async* {
-    final total = (await backupSizes())[kind]!;
-    for (var copied = 0; copied < total; copied += total ~/ 4) {
-      yield BackupCopying(copied, total);
+  Stream<BackupEvent> backUp(BackupLevel level, {required bool encrypt}) async* {
+    encrypted = encrypt;
+    const total = 2000;
+    for (var done = 0; done < total; done += total ~/ 4) {
+      yield BackupWriting(done, total);
     }
     yield backupEnd;
   }
 
   /// How the next backup ends, for tests.
-  BackupEvent backupEnd = const BackupSaved('Downloads/Light View/lightview-backup.zip');
+  BackupEvent backupEnd = const BackupSaved('Downloads/Light View/lightview-backup.lvbackup');
 
   @override
   Future<Outcome<PickedFile>> pickRestoreFile() async => picked;
@@ -577,20 +592,13 @@ class FakeEngine
   Future<RestoreFile> inspect(PickedFile file, {String? passphrase}) async => restoreFile;
 
   @override
-  Future<Outcome<ChoicesReport>> importChoices(PickedFile file, {String? passphrase}) async =>
-      const Done((marks: 120, albums: 4, inLibrary: 118, waiting: 2, skipped: 0));
-
-  @override
-  Future<({int read, int total})?> restoreProgress() async => null;
-
-  @override
-  Future<Outcome<void>> stageRestore(PickedFile file, {String? passphrase}) async {
-    staged = true;
-    return const Done(null);
+  Future<Outcome<RestoreReport>> restore(PickedFile file, {String? passphrase}) async {
+    restored = true;
+    return const Done((marks: 120, albums: 4, inLibrary: 118, waiting: 2, contents: 15700, skipped: 0));
   }
 
   @override
-  Future<void> restart() async {}
+  Future<({int read, int total})?> restoreProgress() async => null;
 
   @override
   Future<List<RepairOffer>> repairs(RepairTarget target) async => switch (target) {

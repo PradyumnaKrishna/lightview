@@ -7,7 +7,6 @@ import `in`.onpy.lightview.engine.backup.BackupCipher
 import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.testUser
 import java.io.ByteArrayOutputStream
-import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -23,7 +22,7 @@ class ChoiceLogFileTest {
         }
 
     @Test
-    fun `a choices log moves to another phone encrypted, and importing it again adds nothing`() {
+    fun `a choices log moves to another phone encrypted, and merging it again adds nothing`() {
         val (_, phone) = install()
         phone.mark(setOf(a), Mark.Hidden, on = true)
         val album = phone.createAlbum(AlbumName.parse("Goa")!!)
@@ -33,7 +32,7 @@ class ChoiceLogFileTest {
             ByteArrayOutputStream()
                 .also { out ->
                     BackupCipher.encrypting(out, key).use {
-                        it.write(ChoiceLogFile.encode(phone.log(), emptyMap(), Instant.EPOCH).toByteArray())
+                        it.write(ChoiceLogFile.encode(phone.log()).toByteArray())
                     }
                 }.toByteArray()
         assertFalse(sealed.decodeToString().contains(a.hex), "hidden items never leave in plain form")
@@ -55,7 +54,7 @@ class ChoiceLogFileTest {
 
     @Test
     fun `a log from a newer version is refused, not half read`() {
-        val text = """{"format": "lightview-choice-log", "version": 2, "ops": []}"""
+        val text = """{"format": "lightview-choices", "version": 3, "readVersion": 3, "ops": []}"""
 
         assertIs<ChoiceLogFile.Decoded.Invalid>(ChoiceLogFile.decode(text))
     }

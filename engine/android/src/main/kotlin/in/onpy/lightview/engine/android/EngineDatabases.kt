@@ -11,7 +11,6 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.catalog.openUser
-import `in`.onpy.lightview.engine.io.LocalFiles
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.db.UserDatabase
@@ -26,15 +25,12 @@ import `in`.onpy.lightview.engine.user.db.UserDatabase
  *   catalog rather than in the cache, so clearing the cache cannot lose it.
  * - `user.db` holds the user's choices (marks, albums) and is never rebuilt.
  *
- * Opening first applies a restore staged from a full backup (see [Backups.stage]),
- * so it replaces the files before anything has them open. It may create or migrate
- * schemas; call it off the main thread.
+ * Opening may create or migrate schemas; call it off the main thread.
  */
 internal object EngineDatabases {
     class Opened(val catalog: CatalogDatabase, val kept: KeptStore, val user: UserDatabase)
 
     fun open(context: Context): Opened {
-        Backups.restoreStaging(context, LocalFiles(context.noBackupFilesDir)).applyIfReady()
         val catalog = driver(context, CatalogSchema, "catalog.db", foreignKeys = true)
         val kept = driver(context, KeptDatabase.Schema, "kept.db", foreignKeys = false)
         // Album items cascade with their album.

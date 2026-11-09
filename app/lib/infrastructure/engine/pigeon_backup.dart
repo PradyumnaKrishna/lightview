@@ -6,7 +6,7 @@ import '../../domain/models/outcome.dart';
 import 'clients.dart';
 import 'pigeon/backup.g.dart' as pigeon;
 
-/// Backups, choices files and restoring over contract v2: the only code that imports the
+/// Backups and restoring them over contract v2: the only code that imports the
 /// backup Pigeon file.
 class PigeonBackup implements BackupClient {
   /// [api] is the generated one; tests pass a fake.
@@ -27,28 +27,24 @@ class PigeonBackup implements BackupClient {
   Future<void> setPassphrase(String passphrase) => _api.setPassphrase(passphrase);
 
   @override
-  Future<Map<BackupKind, int>> backupSizes() async {
+  Future<Map<BackupLevel, int>> backupSizes() async {
     final m = await _api.backupSizes();
-    return {
-      BackupKind.library: m.library,
-      BackupKind.libraryAndPreviews: m.libraryAndPreviews,
-      BackupKind.choices: m.choices,
-    };
+    return {BackupLevel.data: m.data, BackupLevel.details: m.details, BackupLevel.complete: m.complete};
   }
 
   /// Starts the backup, then reports its progress twice a second until it ends.
   @override
-  Stream<BackupEvent> backUp(BackupKind kind) async* {
+  Stream<BackupEvent> backUp(BackupLevel level, {required bool encrypt}) async* {
     var ended = false;
     final end = _api
-        .backUp(switch (kind) {
-          BackupKind.library => pigeon.BackupKindMessage.library,
-          BackupKind.libraryAndPreviews => pigeon.BackupKindMessage.libraryAndPreviews,
-          BackupKind.choices => pigeon.BackupKindMessage.choices,
-        })
+        .backUp(switch (level) {
+          BackupLevel.data => pigeon.BackupLevelMessage.data,
+          BackupLevel.details => pigeon.BackupLevelMessage.details,
+          BackupLevel.complete => pigeon.BackupLevelMessage.complete,
+        }, encrypt)
         .whenComplete(() => ended = true);
     while (!ended) {
-      if (await _api.backupProgress() case final p?) yield BackupCopying(p.written, p.total);
+      if (await _api.backupProgress() case final p?) yield BackupWriting(p.done, p.total);
       await Future.any([end, Future<void>.delayed(const Duration(milliseconds: 500))]);
     }
     yield switch (await end) {
@@ -70,50 +66,45 @@ class PigeonBackup implements BackupClient {
       _file(await _api.inspect(file.uri, passphrase));
 
   @override
-  Future<Outcome<ChoicesReport>> importChoices(PickedFile file, {String? passphrase}) async =>
-      switch (await _api.importChoices(file.uri, passphrase)) {
-        pigeon.ImportedMessage(:final marks, :final albums, :final inLibrary, :final waiting, :final skipped) => Done((
-          marks: marks,
-          albums: albums,
-          inLibrary: inLibrary,
-          waiting: waiting,
-          skipped: skipped,
+  Future<Outcome<RestoreReport>> restore(PickedFile file, {String? passphrase}) async =>
+      switch (await _api.restore(file.uri, passphrase)) {
+        final pigeon.RestoredMessage m => Done((
+          marks: m.marks,
+          albums: m.albums,
+          inLibrary: m.inLibrary,
+          waiting: m.waiting,
+          contents: m.contents,
+          skipped: m.skipped,
         )),
-        pigeon.ImportRefusedMessage(:final file) => Failed(_refusal(file)),
+        pigeon.RestoreRefusedMessage(:final file) => Failed(_refusal(file)),
       };
 
   @override
   Future<({int read, int total})?> restoreProgress() async {
     final p = await _api.restoreProgress();
-    return p == null ? null : (read: p.written, total: p.total);
+    return p == null ? null : (read: p.done, total: p.total);
   }
 
-  @override
-  Future<Outcome<void>> stageRestore(PickedFile file, {String? passphrase}) async =>
-      switch (await _api.stageRestore(file.uri, passphrase)) {
-        pigeon.StagedMessage() => const Done(null),
-        pigeon.StageRefusedMessage(:final file) => Failed(_refusal(file)),
-      };
-
   static RestoreFile _file(pigeon.RestoreFileMessage m) => switch (m) {
-    pigeon.ChoicesFileMessage(:final marks, :final albums) => ChoicesFile(marks: marks, albums: albums),
-    pigeon.FullBackupMessage() => FullBackup(
+    pigeon.BackupFileMessage() => BackupFile(
       made: DateTime.fromMillisecondsSinceEpoch(m.made),
       bytes: m.bytes,
-      withPreviews: m.withPreviews,
-      folders: m.folders,
-      match: switch (m.match) {
-        pigeon.FolderMatchMessage.same => FolderMatch.same,
-        pigeon.FolderMatchMessage.different => FolderMatch.different,
-        pigeon.FolderMatchMessage.unknown => FolderMatch.unknown,
+      level: switch (m.level) {
+        pigeon.BackupLevelMessage.data => BackupLevel.data,
+        pigeon.BackupLevelMessage.details => BackupLevel.details,
+        pigeon.BackupLevelMessage.complete => BackupLevel.complete,
       },
-      fromPreviousApp: m.fromPreviousApp,
+      device: m.device,
+      appVersion: m.appVersion,
+      folders: m.folders,
+      choices: m.choices,
+      contents: m.contents,
     ),
     pigeon.LockedFileMessage(:final wrong) => LockedFile(wrong: wrong),
-    pigeon.UnusableFileMessage(:final damaged) => UnusableFile(damaged: damaged),
+    pigeon.UnusableFileMessage(:final reason, :final cause) => UnusableFile(reason: reason, cause: _cause(cause)),
   };
 
-  /// Why a file inspected a moment ago was refused now: changed meanwhile, or no room to extract it.
+  /// Why a file inspected a moment ago was refused now: changed meanwhile, or unreadable.
   static Cause _refusal(pigeon.RestoreFileMessage m) => switch (m) {
     pigeon.UnusableFileMessage(:final cause) => _cause(cause),
     _ => Cause.unreadable,

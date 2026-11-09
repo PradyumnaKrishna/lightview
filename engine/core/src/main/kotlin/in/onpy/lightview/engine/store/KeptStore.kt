@@ -51,9 +51,6 @@ class KeptStore(private val database: KeptDatabase) {
 
     fun outdatedFailures(decoder: Long): List<String> = q.outdatedFailures(decoder).executeAsList()
 
-    /** A restore without previews: rows naming master files go with the files; failures stay. */
-    fun forgetMasterFiles() = q.forgetMasterFiles()
-
     fun masterAverage(): Double? = q.masterAverage().executeAsOne().avg
 
     fun masterBytes(): Query<Long> = q.masterBytes()
@@ -87,39 +84,51 @@ class KeptStore(private val database: KeptDatabase) {
     // The first ID recorded wins.
     private fun register(id: String, fingerprint: Fingerprint) = q.registerContent(id, fingerprint.hex)
 
-    /**
-     * Maps tag dumps kept before this mapping existed, from their kept block 0: local
-     * work only, idempotent. A dump whose block 0 is not kept is left unmapped; it is
-     * still found under its own key.
-     *
-     * @return dumps mapped.
-     *
-     * Deprecated: maps kept.db from before content IDs, for moving from
-     * the app's earlier versions and pre-squash installs.
-     */
-    fun backfill(): Int {
-        var mapped = 0
-        // Committed in chunks: one transaction per row would cost a sync each.
-        for (chunk in q.unregistered().executeAsList().chunked(CHUNK)) {
-            database.transaction {
-                for (id in chunk) {
-                    val size = sizeOf(id) ?: continue
-                    val first = firstBlock(id, size)
-                    if (first == null || first.size.toLong() != minOf(size, BlockFile.BLOCK.toLong())) continue
-                    register(id, Fingerprint.of(size, first))
-                    mapped++
-                }
+    fun contents(): List<Pair<String, Fingerprint>> =
+        q.contents().executeAsList().map { it.content_id to Fingerprint(it.fingerprint) }
+
+    fun backupBytes(): BackupBytes = q.backupBytes().executeAsOne().let { BackupBytes(it.details, it.previews) }
+
+    fun madeMasters(ids: Collection<String>): Int =
+        ids.chunked(CHUNK).sumOf { q.madeMastersAmong(it).executeAsOne() }.toInt()
+
+    class Restored(
+        val key: String,
+        val fingerprint: Fingerprint,
+        val blocks: Map<Long, ByteArray>,
+        val dump: Dump?,
+        val master: Master?,
+    )
+
+    class Dump(val extractor: Long, val tags: ByteArray, val error: String?)
+
+    /** Pass only contents not kept already, and write each master's file first. */
+    fun restore(contents: List<Restored>, now: Long) =
+        database.writing {
+            for (c in contents) {
+                c.blocks.forEach { (index, data) -> q.putBlockIfAbsent(c.key, index, data) }
+                // Read nothing for it on this phone: the backup's cost was paid where it was made.
+                c.dump?.let { q.putDump(c.key, it.extractor, it.tags, 0, it.error) }
+                c.master?.let { q.putMaster(it) }
+                register(c.key, c.fingerprint)
+                q.markRestored(c.key, now)
             }
         }
-        return mapped
-    }
 
-    private companion object {
-        const val CHUNK = 500
-    }
+    fun restoredSince(): Long? = q.restoredSince().executeAsOne().since
 
-    /** The size within a `locator|size|modified_at` key; the locator may itself contain `|`. */
-    private fun sizeOf(id: String): Long? = id.substringBeforeLast('|', "").substringAfterLast('|').toLongOrNull()
+    fun restoredIds(): List<String> = q.restoredIds().executeAsList()
+
+    /** Restored data [ids] were taken by listed files: kept from now on like any other. */
+    fun settleRestored(ids: Collection<String>) = ids.chunked(CHUNK).forEach { q.forgetRestored(it) }
+
+    companion object {
+        const val BLOCK = BlockFile.BLOCK
+
+        private const val CHUNK = 500
+    }
 }
+
+data class BackupBytes(val details: Long, val previews: Long)
 
 data class KeptUsage(val bytes: Long, val cost: Long)

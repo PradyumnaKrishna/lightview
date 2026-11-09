@@ -847,9 +847,7 @@ abstract class NavigationStreamHandler : DevicePigeonEventChannelWrapper<Destina
 interface DeviceApi {
   suspend fun authenticate(reason: String): AuthMessage
   fun setSecureScreen(on: Boolean)
-  /** Starts the app afresh, which applies a staged restore. */
-  fun restart()
-  /** Copies [text] marked sensitive (hidden from clipboard previews), cleared after a minute. */
+  /** Marked sensitive, so clipboard previews hide it; cleared after a minute. */
   fun copySecret(text: String)
   fun appVersion(): String
   suspend fun diagnostics(): String
@@ -898,22 +896,6 @@ interface DeviceApi {
             val onArg = args[0] as Boolean
             val wrapped: List<Any?> = try {
               api.setSecureScreen(onArg)
-              listOf(null)
-            } catch (exception: Throwable) {
-              DevicePigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.DeviceApi.restart$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              api.restart()
               listOf(null)
             } catch (exception: Throwable) {
               DevicePigeonUtils.wrapError(exception)

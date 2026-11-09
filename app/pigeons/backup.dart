@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Contract v2: backups, choices files and restoring. Regenerate: dart run pigeon --input pigeons/backup.dart
+// Contract v2: backups and restoring them. Regenerate: dart run pigeon --input pigeons/backup.dart
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(
@@ -13,14 +13,14 @@ import 'package:pigeon/pigeon.dart';
 )
 enum CauseMessage { offline, signedOut, noPermission, noSpace, unreadable, unknown }
 
-enum BackupKindMessage { library, libraryAndPreviews, choices }
+enum BackupLevelMessage { data, details, complete }
 
-/// About how many bytes each kind of backup writes.
+/// Estimates, uncompressed.
 class BackupSizesMessage {
-  BackupSizesMessage({required this.library, required this.libraryAndPreviews, required this.choices});
-  int library;
-  int libraryAndPreviews;
-  int choices;
+  BackupSizesMessage({required this.data, required this.details, required this.complete});
+  int data;
+  int details;
+  int complete;
 }
 
 sealed class BackupEndMessage {}
@@ -31,7 +31,6 @@ class BackupSavedMessage extends BackupEndMessage {
   String path;
 }
 
-/// No passphrase is set yet: the user sets one first.
 class BackupNeedsPassphraseMessage extends BackupEndMessage {}
 
 /// No partial file is left.
@@ -40,10 +39,9 @@ class BackupFailedMessage extends BackupEndMessage {
   CauseMessage cause;
 }
 
-/// Bytes written of [total] (0 while the databases are copied).
 class BackupProgressMessage {
-  BackupProgressMessage({required this.written, required this.total});
-  int written;
+  BackupProgressMessage({required this.done, required this.total});
+  int done;
   int total;
 }
 
@@ -55,32 +53,27 @@ class PickedFileMessage {
 
 sealed class RestoreFileMessage {}
 
-class ChoicesFileMessage extends RestoreFileMessage {
-  ChoicesFileMessage({required this.marks, required this.albums});
-  int marks;
-  int albums;
-}
-
-/// How a backup's folders stand to this phone's: the same (or a phone with none yet),
-/// others, or not named in the backup (older ones).
-enum FolderMatchMessage { same, different, unknown }
-
-/// A full backup; [made] in epoch ms; [folders] by name.
-class FullBackupMessage extends RestoreFileMessage {
-  FullBackupMessage({
+/// A backup this app can restore: [made] in epoch ms, by [device] running Light View
+/// [appVersion]; [folders] by name; [marks] its choices (operations), [contents] files' data.
+class BackupFileMessage extends RestoreFileMessage {
+  BackupFileMessage({
     required this.made,
     required this.bytes,
-    required this.withPreviews,
+    required this.level,
+    required this.device,
+    required this.appVersion,
     required this.folders,
-    required this.match,
-    required this.fromPreviousApp,
+    required this.choices,
+    required this.contents,
   });
   int made;
   int bytes;
-  bool withPreviews;
+  BackupLevelMessage level;
+  String device;
+  String appVersion;
   List<String> folders;
-  FolderMatchMessage match;
-  bool fromPreviousApp;
+  int choices;
+  int contents;
 }
 
 class LockedFileMessage extends RestoreFileMessage {
@@ -88,43 +81,35 @@ class LockedFileMessage extends RestoreFileMessage {
   bool wrong;
 }
 
-/// Not a backup or choices file, or a damaged one ([damaged]), or one that couldn't be
-/// read for [cause] (no space to extract it, say).
+/// Not a backup this app restores, or a damaged one ([reason] says, for the user: made by
+/// a newer app, or a much older one), or one that couldn't be read for [cause].
 class UnusableFileMessage extends RestoreFileMessage {
-  UnusableFileMessage({required this.damaged, required this.cause});
-  bool damaged;
+  UnusableFileMessage({required this.reason, required this.cause});
+  String? reason;
   CauseMessage cause;
 }
 
-sealed class ImportMessage {}
+sealed class RestoreMessage {}
 
-/// What merging did: [marks] and [albums] added, [inLibrary] files matched, [waiting] not yet indexed.
-class ImportedMessage extends ImportMessage {
-  ImportedMessage({
+class RestoredMessage extends RestoreMessage {
+  RestoredMessage({
     required this.marks,
     required this.albums,
     required this.inLibrary,
     required this.waiting,
+    required this.contents,
     required this.skipped,
   });
   int marks;
   int albums;
   int inLibrary;
   int waiting;
+  int contents;
   int skipped;
 }
 
-class ImportRefusedMessage extends ImportMessage {
-  ImportRefusedMessage({required this.file});
-  RestoreFileMessage file;
-}
-
-sealed class StageMessage {}
-
-class StagedMessage extends StageMessage {}
-
-class StageRefusedMessage extends StageMessage {
-  StageRefusedMessage({required this.file});
+class RestoreRefusedMessage extends RestoreMessage {
+  RestoreRefusedMessage({required this.file});
   RestoreFileMessage file;
 }
 
@@ -147,14 +132,14 @@ abstract class BackupApi {
   @async
   BackupSizesMessage backupSizes();
 
-  /// Writes a backup; progress meanwhile through [backupProgress].
+  /// Writes a backup at [level], encrypted when [encrypt]; progress meanwhile through [backupProgress].
   @async
-  BackupEndMessage backUp(BackupKindMessage kind);
+  BackupEndMessage backUp(BackupLevelMessage level, bool encrypt);
 
   /// How far the backup being written is; null when none is.
   BackupProgressMessage? backupProgress();
 
-  /// How far the restore being staged is ([written] bytes of the file read); null when none is.
+  /// How far the restore being merged is ([done] bytes of the file read); null when none is.
   BackupProgressMessage? restoreProgress();
 
   /// Null when nothing was picked.
@@ -165,10 +150,7 @@ abstract class BackupApi {
   @async
   RestoreFileMessage inspect(String uri, String? passphrase);
 
+  /// Nothing is replaced, and no restart is needed.
   @async
-  ImportMessage importChoices(String uri, String? passphrase);
-
-  /// Prepares a full backup to replace the library at the next start.
-  @async
-  StageMessage stageRestore(String uri, String? passphrase);
+  RestoreMessage restore(String uri, String? passphrase);
 }

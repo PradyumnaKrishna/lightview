@@ -1,0 +1,42 @@
+-- Queries for backups (LibraryBackup); no tables of their own.
+
+-- Exact copies share one key; any of their files will do.
+listedFiles:
+SELECT ps.content_key, s.kind, so.locator, so.name, so.parent_path, so.modified_at
+FROM processing_state ps
+JOIN asset a ON a.id = ps.asset_id
+JOIN source_object so ON so.id = a.source_object_id
+JOIN library_source s ON s.id = so.source_id
+WHERE so.missing_since IS NULL AND ps.fingerprint IS NOT NULL;
+
+ignoredProblems:
+SELECT stage, content_key FROM problem_ignored;
+
+-- Thumbnails rendered from a master: without the master, nothing on the phone rebuilds them.
+masterThumbnails:
+SELECT content_key, thumb_version FROM preview_state WHERE thumb_tier = 'master' AND thumb_version IS NOT NULL;
+
+restoreThumbnail:
+INSERT INTO preview_state(content_key, thumb_version, thumb_tier) VALUES (?, ?, ?)
+ON CONFLICT(content_key) DO NOTHING;
+
+restoreIgnored:
+INSERT OR IGNORE INTO problem_ignored(stage, content_key) VALUES (?, ?);
+
+keysInUse:
+SELECT DISTINCT content_key FROM asset_content WHERE content_key IN ?;
+
+forgetIgnored:
+DELETE FROM problem_ignored WHERE content_key IN ?;
+
+-- Whether files listed since :since have all had the chance to take restored data:
+-- every folder walked in full since then, and no file still waiting for its header read
+-- (set-aside files aside).
+settledSince:
+SELECT EXISTS (SELECT 1 FROM library_source)
+   AND NOT EXISTS (SELECT 1 FROM library_source s
+                   WHERE NOT EXISTS (SELECT 1 FROM scan_run r
+                                     WHERE r.source_id = s.id AND r.status = 'complete' AND r.finished_at >= :since))
+   AND NOT EXISTS (SELECT 1 FROM metadata_due d
+                   LEFT JOIN work_attempt w ON w.stage = 'metadata' AND w.content_key = d.content_key
+                   WHERE w.content_key IS NULL OR w.parked = 0);

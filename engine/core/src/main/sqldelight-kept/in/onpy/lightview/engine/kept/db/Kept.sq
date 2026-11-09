@@ -40,6 +40,12 @@ CREATE TABLE content (
     fingerprint TEXT NOT NULL UNIQUE
 );
 
+-- Dropped after the library's next complete walk unless a listed file takes it. restored_at: epoch millis.
+CREATE TABLE restored (
+    content_id TEXT NOT NULL PRIMARY KEY,
+    restored_at INTEGER NOT NULL
+);
+
 blocksBetween:
 SELECT block_index, data FROM block WHERE content_key = ? AND block_index BETWEEN ? AND ? ORDER BY block_index;
 
@@ -68,17 +74,36 @@ SELECT content_id FROM content WHERE fingerprint = ?;
 registerContent:
 INSERT OR IGNORE INTO content(content_id, fingerprint) VALUES (?, ?);
 
--- Kept tag dumps not mapped yet (kept before the mapping existed); each has block 0.
-unregistered:
-SELECT content_key FROM tag_dump WHERE content_key NOT IN (SELECT content_id FROM content);
+contents:
+SELECT content_id, fingerprint FROM content ORDER BY fingerprint;
+
+backupBytes:
+SELECT
+    CAST((SELECT coalesce(sum(length(data)), 0) FROM block WHERE content_key IN (SELECT content_id FROM content)) +
+         (SELECT coalesce(sum(length(tags)), 0) FROM tag_dump WHERE content_key IN (SELECT content_id FROM content)) AS INTEGER) AS details,
+    CAST((SELECT coalesce(sum(bytes), 0) FROM master WHERE failure IS NULL AND content_key IN (SELECT content_id FROM content)) AS INTEGER) AS previews;
+
+madeMastersAmong:
+SELECT count(*) FROM master WHERE failure IS NULL AND content_key IN ?;
+
+putBlockIfAbsent:
+INSERT OR IGNORE INTO block(content_key, block_index, data) VALUES (?, ?, ?);
+
+markRestored:
+INSERT OR IGNORE INTO restored(content_id, restored_at) VALUES (?, ?);
+
+restoredIds:
+SELECT content_id FROM restored;
+
+-- When the oldest restored data still waiting was restored; null when none waits.
+restoredSince:
+SELECT min(restored_at) AS since FROM restored;
+
+forgetRestored:
+DELETE FROM restored WHERE content_id IN ?;
 
 masterBytes:
 SELECT CAST(coalesce(sum(bytes), 0) AS INTEGER) FROM master;
-
--- A restore without previews: rows naming a master file are dropped with the files.
--- Failures stay, so undecodable originals are not downloaded again.
-forgetMasterFiles:
-DELETE FROM master WHERE failure IS NULL;
 
 outdatedFailures:
 SELECT content_key FROM master WHERE failure IS NOT NULL AND decoder_version < :decoderVersion;
@@ -105,6 +130,7 @@ forgetContent {
     DELETE FROM tag_dump WHERE content_key IN :keys;
     DELETE FROM master WHERE content_key IN :keys;
     DELETE FROM content WHERE content_id IN :keys;
+    DELETE FROM restored WHERE content_id IN :keys;
 }
 
 forgetMastersOf:

@@ -1,26 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'outcome.dart';
 
-/// What Back up now saves.
-enum BackupKind {
-  /// Catalog, photo details, your choices and thumbnails: everything but previews.
-  library,
-
-  /// The same and the previews.
-  libraryAndPreviews,
-
-  /// Favorites, archive, hidden and albums, as JSON.
-  choices,
-}
+enum BackupLevel { data, details, complete }
 
 /// A backup's progress, ending in [BackupSaved] or [BackupFailed].
 sealed class BackupEvent {
   const BackupEvent();
 }
 
-final class BackupCopying extends BackupEvent {
-  const BackupCopying(this.copied, this.total);
-  final int copied;
+/// [done] of [total] files' data written.
+final class BackupWriting extends BackupEvent {
+  const BackupWriting(this.done, this.total);
+  final int done;
   final int total;
 }
 
@@ -42,34 +33,28 @@ sealed class RestoreFile {
   const RestoreFile();
 }
 
-/// Choices to merge: from a Light View export, older ones included.
-final class ChoicesFile extends RestoreFile {
-  const ChoicesFile({required this.marks, required this.albums});
-  final int marks;
-  final int albums;
-}
-
-/// How a backup's library folders stand to this phone's: the same (or a phone with none
-/// yet), others, or not named in the backup (older ones).
-enum FolderMatch { same, different, unknown }
-
-/// A full backup: [folders] are the library folders it holds; [match] says whether they
-/// are this phone's (otherwise the user is asked first).
-final class FullBackup extends RestoreFile {
-  const FullBackup({
+/// A backup this app can restore: [made] by [device] running Light View [appVersion],
+/// [bytes] uncompressed, of the library [folders] (by name); it holds [choices] choice
+/// operations and the kept data of [contents] files.
+final class BackupFile extends RestoreFile {
+  const BackupFile({
     required this.made,
     required this.bytes,
-    required this.withPreviews,
+    required this.level,
+    required this.device,
+    required this.appVersion,
     required this.folders,
-    required this.match,
-    required this.fromPreviousApp,
+    required this.choices,
+    required this.contents,
   });
   final DateTime made;
   final int bytes;
-  final bool withPreviews;
+  final BackupLevel level;
+  final String device;
+  final String appVersion;
   final List<String> folders;
-  final FolderMatch match;
-  final bool fromPreviousApp;
+  final int choices;
+  final int contents;
 }
 
 final class LockedFile extends RestoreFile {
@@ -77,11 +62,14 @@ final class LockedFile extends RestoreFile {
   final bool wrong;
 }
 
-/// Not a backup or choices file, or one too damaged to read: nothing changes.
+/// Not a backup this app restores, or a damaged one, which [reason] explains for the user
+/// (made by a newer app, or a much older one); or one that couldn't be read for [cause] (no
+/// [reason] then). Nothing changes.
 final class UnusableFile extends RestoreFile {
-  const UnusableFile({required this.damaged});
-  final bool damaged;
+  const UnusableFile({this.reason, this.cause = Cause.unreadable});
+  final String? reason;
+  final Cause cause;
 }
 
-/// What merging choices did.
-typedef ChoicesReport = ({int marks, int albums, int inLibrary, int waiting, int skipped});
+/// [waiting] fingerprints attach as indexing finds them; [skipped] damaged entries were left out.
+typedef RestoreReport = ({int marks, int albums, int inLibrary, int waiting, int contents, int skipped});

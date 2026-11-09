@@ -116,9 +116,6 @@ abstract class DeviceApi {
 
   void setSecureScreen(bool on);
 
-  /// Starts the app afresh, which applies a staged restore.
-  void restart();
-
   /// Marked sensitive, so clipboard previews hide it; cleared after a minute.
   void copySecret(String text);
 

@@ -26,24 +26,23 @@ class ChoiceLogTest {
 
     private fun ops() = user.userQueries.opCount().executeAsOne()
 
-    /** An export from before the log, marking [fingerprint] at [at]. */
-    private fun oldExport(fingerprint: Fingerprint, at: Long) =
-        UserState(listOf(MarkEntry(fingerprint, Mark.Favorite, at)), emptyList())
+    private fun otherLog(fingerprint: Fingerprint, at: Long) =
+        listOf(UserData.LoggedOp("other:$at", at, 0, "other", fingerprint.hex, Mark.Favorite.dbValue, "", "1"))
 
     @Test
-    fun `an older import never brings back a choice changed since`() {
+    fun `an older merged log never brings back a choice changed since`() {
         choices.mark(setOf(a), Mark.Favorite, on = true)
         clock.advance(Duration.ofMinutes(1))
         choices.mark(setOf(a), Mark.Favorite, on = false)
 
-        choices.merge(oldExport(a, at = clock.millis() - 30_000))
+        choices.mergeLog(otherLog(a, at = clock.millis() - 30_000))
 
         assertEquals(emptyList(), favorites())
     }
 
     @Test
-    fun `a change made after an import dated ahead still wins`() {
-        choices.merge(oldExport(a, at = clock.millis() + Duration.ofDays(365).toMillis()))
+    fun `a change made after merging a log dated ahead still wins`() {
+        choices.mergeLog(otherLog(a, at = clock.millis() + Duration.ofDays(365).toMillis()))
 
         choices.mark(setOf(a), Mark.Favorite, on = false)
 

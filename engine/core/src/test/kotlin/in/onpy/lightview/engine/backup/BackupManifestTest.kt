@@ -3,50 +3,38 @@ package `in`.onpy.lightview.engine.backup
 
 import java.time.Instant
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class BackupManifestTest {
-    @Test
-    fun `a backup from the previous app can be restored`() {
-        val manifest =
-            BackupManifest(
-                createdAt = Instant.parse("2026-11-04T10:00:00Z"),
-                appVersion = "0.3.5",
-                schemas = BackupDatabase.entries.associateWith { it.schemaVersion },
-                includesPreviews = false,
-                databaseBytes = 1,
-                thumbnails = 0,
-                thumbnailBytes = 0,
-                previews = 0,
-                previewBytes = 0,
-            )
-        val previousApp = manifest.encode().replace("\"lightview-backup\"", "\"lumavault-backup\"")
+    private val manifest =
+        BackupManifest
+            .new(
+                createdAt = Instant.parse("2026-11-12T06:00:00Z"),
+                appVersion = "0.5.0",
+                device = "Pixel",
+                level = BackupLevel.Data,
+                folders = listOf(BackupFolder("drive", crypt = true, id = "1AbC", name = "Library")),
+                counts = BackupCounts(ops = 1, contents = 0, thumbnails = 0, previews = 0),
+                bytes = 1,
+            ).encode()
 
-        assertTrue(assertIs<BackupManifest.Decoded.Valid>(BackupManifest.decode(previousApp)).manifest.fromPreviousApp)
+    @Test
+    fun `a newer format is read when it needs no more than this app reads, and refused when it does`() {
+        val additive =
+            manifest
+                .replace("\"version\": 2", "\"version\": 3")
+                .replace("\"bytes\"", "\"later\": 1, \"bytes\"")
+        val breaking = additive.replace("\"readVersion\": 2", "\"readVersion\": 3")
+
+        assertIs<BackupManifest.Decoded.Valid>(BackupManifest.decode(additive))
+        assertIs<BackupManifest.Decoded.Invalid>(BackupManifest.decode(breaking))
     }
 
     @Test
-    fun `a backup names its library folders, so a restore can tell another library apart`() {
-        val folders = listOf(BackupFolder("drive-crypt", "1AbC", "Library"))
-        val manifest =
-            BackupManifest(
-                Instant.EPOCH,
-                "1",
-                BackupDatabase.entries.associateWith { 1L },
-                false,
-                1,
-                0,
-                0,
-                0,
-                0,
-                folders,
-            )
+    fun `a backup from before 0_5_0 is refused`() {
+        val old =
+            """{"format": "lightview-backup", "version": 1, "createdAt": "2026-11-04T10:00:00Z", "level": "data"}"""
 
-        assertEquals(
-            folders,
-            assertIs<BackupManifest.Decoded.Valid>(BackupManifest.decode(manifest.encode())).manifest.folders,
-        )
+        assertIs<BackupManifest.Decoded.Invalid>(BackupManifest.decode(old))
     }
 }

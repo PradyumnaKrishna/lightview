@@ -215,58 +215,42 @@ enum class CauseMessage(val raw: Int) {
   }
 }
 
-enum class BackupKindMessage(val raw: Int) {
-  LIBRARY(0),
-  LIBRARY_AND_PREVIEWS(1),
-  CHOICES(2);
+enum class BackupLevelMessage(val raw: Int) {
+  DATA(0),
+  DETAILS(1),
+  COMPLETE(2);
 
   companion object {
-    fun ofRaw(raw: Int): BackupKindMessage? {
+    fun ofRaw(raw: Int): BackupLevelMessage? {
       return values().firstOrNull { it.raw == raw }
     }
   }
 }
 
 /**
- * How a backup's folders stand to this phone's: the same (or a phone with none yet),
- * others, or not named in the backup (older ones).
- */
-enum class FolderMatchMessage(val raw: Int) {
-  SAME(0),
-  DIFFERENT(1),
-  UNKNOWN(2);
-
-  companion object {
-    fun ofRaw(raw: Int): FolderMatchMessage? {
-      return values().firstOrNull { it.raw == raw }
-    }
-  }
-}
-
-/**
- * About how many bytes each kind of backup writes.
+ * Estimates, uncompressed.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class BackupSizesMessage (
-  val library: Long,
-  val libraryAndPreviews: Long,
-  val choices: Long
+  val data: Long,
+  val details: Long,
+  val complete: Long
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): BackupSizesMessage {
-      val library = pigeonVar_list[0] as Long
-      val libraryAndPreviews = pigeonVar_list[1] as Long
-      val choices = pigeonVar_list[2] as Long
-      return BackupSizesMessage(library, libraryAndPreviews, choices)
+      val data = pigeonVar_list[0] as Long
+      val details = pigeonVar_list[1] as Long
+      val complete = pigeonVar_list[2] as Long
+      return BackupSizesMessage(data, details, complete)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
-      library,
-      libraryAndPreviews,
-      choices,
+      data,
+      details,
+      complete,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -277,18 +261,18 @@ data class BackupSizesMessage (
       return true
     }
     val other = other as BackupSizesMessage
-    return BackupPigeonUtils.deepEquals(this.library, other.library) && BackupPigeonUtils.deepEquals(this.libraryAndPreviews, other.libraryAndPreviews) && BackupPigeonUtils.deepEquals(this.choices, other.choices)
+    return BackupPigeonUtils.deepEquals(this.data, other.data) && BackupPigeonUtils.deepEquals(this.details, other.details) && BackupPigeonUtils.deepEquals(this.complete, other.complete)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
-    result = 31 * result + BackupPigeonUtils.deepHash(this.library)
-    result = 31 * result + BackupPigeonUtils.deepHash(this.libraryAndPreviews)
-    result = 31 * result + BackupPigeonUtils.deepHash(this.choices)
+    result = 31 * result + BackupPigeonUtils.deepHash(this.data)
+    result = 31 * result + BackupPigeonUtils.deepHash(this.details)
+    result = 31 * result + BackupPigeonUtils.deepHash(this.complete)
     return result
   }
   override fun toString(): String {
-    return "BackupSizesMessage(library=$library, libraryAndPreviews=$libraryAndPreviews, choices=$choices)"
+    return "BackupSizesMessage(data=$data, details=$details, complete=$complete)"
   }
 }
 
@@ -338,11 +322,7 @@ data class BackupSavedMessage (
   }
 }
 
-/**
- * No passphrase is set yet: the user sets one first.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
+/** Generated class from Pigeon that represents data sent in messages. */
 class BackupNeedsPassphraseMessage  : BackupEndMessage() {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): BackupNeedsPassphraseMessage {
@@ -413,26 +393,22 @@ data class BackupFailedMessage (
   }
 }
 
-/**
- * Bytes written of [total] (0 while the databases are copied).
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
+/** Generated class from Pigeon that represents data sent in messages. */
 data class BackupProgressMessage (
-  val written: Long,
+  val done: Long,
   val total: Long
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): BackupProgressMessage {
-      val written = pigeonVar_list[0] as Long
+      val done = pigeonVar_list[0] as Long
       val total = pigeonVar_list[1] as Long
-      return BackupProgressMessage(written, total)
+      return BackupProgressMessage(done, total)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
-      written,
+      done,
       total,
     )
   }
@@ -444,17 +420,17 @@ data class BackupProgressMessage (
       return true
     }
     val other = other as BackupProgressMessage
-    return BackupPigeonUtils.deepEquals(this.written, other.written) && BackupPigeonUtils.deepEquals(this.total, other.total)
+    return BackupPigeonUtils.deepEquals(this.done, other.done) && BackupPigeonUtils.deepEquals(this.total, other.total)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
-    result = 31 * result + BackupPigeonUtils.deepHash(this.written)
+    result = 31 * result + BackupPigeonUtils.deepHash(this.done)
     result = 31 * result + BackupPigeonUtils.deepHash(this.total)
     return result
   }
   override fun toString(): String {
-    return "BackupProgressMessage(written=$written, total=$total)"
+    return "BackupProgressMessage(done=$done, total=$total)"
   }
 }
 
@@ -504,80 +480,46 @@ data class PickedFileMessage (
  * This class should not be extended by any user class outside of the generated file.
  */
 sealed class RestoreFileMessage 
-/** Generated class from Pigeon that represents data sent in messages. */
-data class ChoicesFileMessage (
-  val marks: Long,
-  val albums: Long
-) : RestoreFileMessage()
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): ChoicesFileMessage {
-      val marks = pigeonVar_list[0] as Long
-      val albums = pigeonVar_list[1] as Long
-      return ChoicesFileMessage(marks, albums)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      marks,
-      albums,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as ChoicesFileMessage
-    return BackupPigeonUtils.deepEquals(this.marks, other.marks) && BackupPigeonUtils.deepEquals(this.albums, other.albums)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + BackupPigeonUtils.deepHash(this.marks)
-    result = 31 * result + BackupPigeonUtils.deepHash(this.albums)
-    return result
-  }
-  override fun toString(): String {
-    return "ChoicesFileMessage(marks=$marks, albums=$albums)"
-  }
-}
-
 /**
- * A full backup; [made] in epoch ms; [folders] by name.
+ * A backup this app can restore: [made] in epoch ms, by [device] running Light View
+ * [appVersion]; [folders] by name; [marks] its choices (operations), [contents] files' data.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
-data class FullBackupMessage (
+data class BackupFileMessage (
   val made: Long,
   val bytes: Long,
-  val withPreviews: Boolean,
+  val level: BackupLevelMessage,
+  val device: String,
+  val appVersion: String,
   val folders: List<String>,
-  val match: FolderMatchMessage,
-  val fromPreviousApp: Boolean
+  val choices: Long,
+  val contents: Long
 ) : RestoreFileMessage()
  {
   companion object {
-    fun fromList(pigeonVar_list: List<Any?>): FullBackupMessage {
+    fun fromList(pigeonVar_list: List<Any?>): BackupFileMessage {
       val made = pigeonVar_list[0] as Long
       val bytes = pigeonVar_list[1] as Long
-      val withPreviews = pigeonVar_list[2] as Boolean
-      val folders = pigeonVar_list[3] as List<String>
-      val match = pigeonVar_list[4] as FolderMatchMessage
-      val fromPreviousApp = pigeonVar_list[5] as Boolean
-      return FullBackupMessage(made, bytes, withPreviews, folders, match, fromPreviousApp)
+      val level = pigeonVar_list[2] as BackupLevelMessage
+      val device = pigeonVar_list[3] as String
+      val appVersion = pigeonVar_list[4] as String
+      val folders = pigeonVar_list[5] as List<String>
+      val choices = pigeonVar_list[6] as Long
+      val contents = pigeonVar_list[7] as Long
+      return BackupFileMessage(made, bytes, level, device, appVersion, folders, choices, contents)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       made,
       bytes,
-      withPreviews,
+      level,
+      device,
+      appVersion,
       folders,
-      match,
-      fromPreviousApp,
+      choices,
+      contents,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -587,22 +529,24 @@ data class FullBackupMessage (
     if (this === other) {
       return true
     }
-    val other = other as FullBackupMessage
-    return BackupPigeonUtils.deepEquals(this.made, other.made) && BackupPigeonUtils.deepEquals(this.bytes, other.bytes) && BackupPigeonUtils.deepEquals(this.withPreviews, other.withPreviews) && BackupPigeonUtils.deepEquals(this.folders, other.folders) && BackupPigeonUtils.deepEquals(this.match, other.match) && BackupPigeonUtils.deepEquals(this.fromPreviousApp, other.fromPreviousApp)
+    val other = other as BackupFileMessage
+    return BackupPigeonUtils.deepEquals(this.made, other.made) && BackupPigeonUtils.deepEquals(this.bytes, other.bytes) && BackupPigeonUtils.deepEquals(this.level, other.level) && BackupPigeonUtils.deepEquals(this.device, other.device) && BackupPigeonUtils.deepEquals(this.appVersion, other.appVersion) && BackupPigeonUtils.deepEquals(this.folders, other.folders) && BackupPigeonUtils.deepEquals(this.choices, other.choices) && BackupPigeonUtils.deepEquals(this.contents, other.contents)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + BackupPigeonUtils.deepHash(this.made)
     result = 31 * result + BackupPigeonUtils.deepHash(this.bytes)
-    result = 31 * result + BackupPigeonUtils.deepHash(this.withPreviews)
+    result = 31 * result + BackupPigeonUtils.deepHash(this.level)
+    result = 31 * result + BackupPigeonUtils.deepHash(this.device)
+    result = 31 * result + BackupPigeonUtils.deepHash(this.appVersion)
     result = 31 * result + BackupPigeonUtils.deepHash(this.folders)
-    result = 31 * result + BackupPigeonUtils.deepHash(this.match)
-    result = 31 * result + BackupPigeonUtils.deepHash(this.fromPreviousApp)
+    result = 31 * result + BackupPigeonUtils.deepHash(this.choices)
+    result = 31 * result + BackupPigeonUtils.deepHash(this.contents)
     return result
   }
   override fun toString(): String {
-    return "FullBackupMessage(made=$made, bytes=$bytes, withPreviews=$withPreviews, folders=$folders, match=$match, fromPreviousApp=$fromPreviousApp)"
+    return "BackupFileMessage(made=$made, bytes=$bytes, level=$level, device=$device, appVersion=$appVersion, folders=$folders, choices=$choices, contents=$contents)"
   }
 }
 
@@ -644,26 +588,26 @@ data class LockedFileMessage (
 }
 
 /**
- * Not a backup or choices file, or a damaged one ([damaged]), or one that couldn't be
- * read for [cause] (no space to extract it, say).
+ * Not a backup this app restores, or a damaged one ([reason] says, for the user: made by
+ * a newer app, or a much older one), or one that couldn't be read for [cause].
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class UnusableFileMessage (
-  val damaged: Boolean,
+  val reason: String? = null,
   val cause: CauseMessage
 ) : RestoreFileMessage()
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): UnusableFileMessage {
-      val damaged = pigeonVar_list[0] as Boolean
+      val reason = pigeonVar_list[0] as String?
       val cause = pigeonVar_list[1] as CauseMessage
-      return UnusableFileMessage(damaged, cause)
+      return UnusableFileMessage(reason, cause)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
-      damaged,
+      reason,
       cause,
     )
   }
@@ -675,17 +619,17 @@ data class UnusableFileMessage (
       return true
     }
     val other = other as UnusableFileMessage
-    return BackupPigeonUtils.deepEquals(this.damaged, other.damaged) && BackupPigeonUtils.deepEquals(this.cause, other.cause)
+    return BackupPigeonUtils.deepEquals(this.reason, other.reason) && BackupPigeonUtils.deepEquals(this.cause, other.cause)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
-    result = 31 * result + BackupPigeonUtils.deepHash(this.damaged)
+    result = 31 * result + BackupPigeonUtils.deepHash(this.reason)
     result = 31 * result + BackupPigeonUtils.deepHash(this.cause)
     return result
   }
   override fun toString(): String {
-    return "UnusableFileMessage(damaged=$damaged, cause=$cause)"
+    return "UnusableFileMessage(reason=$reason, cause=$cause)"
   }
 }
 
@@ -693,28 +637,26 @@ data class UnusableFileMessage (
  * Generated class from Pigeon that represents data sent in messages.
  * This class should not be extended by any user class outside of the generated file.
  */
-sealed class ImportMessage 
-/**
- * What merging did: [marks] and [albums] added, [inLibrary] files matched, [waiting] not yet indexed.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
-data class ImportedMessage (
+sealed class RestoreMessage 
+/** Generated class from Pigeon that represents data sent in messages. */
+data class RestoredMessage (
   val marks: Long,
   val albums: Long,
   val inLibrary: Long,
   val waiting: Long,
+  val contents: Long,
   val skipped: Long
-) : ImportMessage()
+) : RestoreMessage()
  {
   companion object {
-    fun fromList(pigeonVar_list: List<Any?>): ImportedMessage {
+    fun fromList(pigeonVar_list: List<Any?>): RestoredMessage {
       val marks = pigeonVar_list[0] as Long
       val albums = pigeonVar_list[1] as Long
       val inLibrary = pigeonVar_list[2] as Long
       val waiting = pigeonVar_list[3] as Long
-      val skipped = pigeonVar_list[4] as Long
-      return ImportedMessage(marks, albums, inLibrary, waiting, skipped)
+      val contents = pigeonVar_list[4] as Long
+      val skipped = pigeonVar_list[5] as Long
+      return RestoredMessage(marks, albums, inLibrary, waiting, contents, skipped)
     }
   }
   fun toList(): List<Any?> {
@@ -723,6 +665,7 @@ data class ImportedMessage (
       albums,
       inLibrary,
       waiting,
+      contents,
       skipped,
     )
   }
@@ -733,8 +676,8 @@ data class ImportedMessage (
     if (this === other) {
       return true
     }
-    val other = other as ImportedMessage
-    return BackupPigeonUtils.deepEquals(this.marks, other.marks) && BackupPigeonUtils.deepEquals(this.albums, other.albums) && BackupPigeonUtils.deepEquals(this.inLibrary, other.inLibrary) && BackupPigeonUtils.deepEquals(this.waiting, other.waiting) && BackupPigeonUtils.deepEquals(this.skipped, other.skipped)
+    val other = other as RestoredMessage
+    return BackupPigeonUtils.deepEquals(this.marks, other.marks) && BackupPigeonUtils.deepEquals(this.albums, other.albums) && BackupPigeonUtils.deepEquals(this.inLibrary, other.inLibrary) && BackupPigeonUtils.deepEquals(this.waiting, other.waiting) && BackupPigeonUtils.deepEquals(this.contents, other.contents) && BackupPigeonUtils.deepEquals(this.skipped, other.skipped)
   }
 
   override fun hashCode(): Int {
@@ -743,23 +686,24 @@ data class ImportedMessage (
     result = 31 * result + BackupPigeonUtils.deepHash(this.albums)
     result = 31 * result + BackupPigeonUtils.deepHash(this.inLibrary)
     result = 31 * result + BackupPigeonUtils.deepHash(this.waiting)
+    result = 31 * result + BackupPigeonUtils.deepHash(this.contents)
     result = 31 * result + BackupPigeonUtils.deepHash(this.skipped)
     return result
   }
   override fun toString(): String {
-    return "ImportedMessage(marks=$marks, albums=$albums, inLibrary=$inLibrary, waiting=$waiting, skipped=$skipped)"
+    return "RestoredMessage(marks=$marks, albums=$albums, inLibrary=$inLibrary, waiting=$waiting, contents=$contents, skipped=$skipped)"
   }
 }
 
 /** Generated class from Pigeon that represents data sent in messages. */
-data class ImportRefusedMessage (
+data class RestoreRefusedMessage (
   val file: RestoreFileMessage
-) : ImportMessage()
+) : RestoreMessage()
  {
   companion object {
-    fun fromList(pigeonVar_list: List<Any?>): ImportRefusedMessage {
+    fun fromList(pigeonVar_list: List<Any?>): RestoreRefusedMessage {
       val file = pigeonVar_list[0] as RestoreFileMessage
-      return ImportRefusedMessage(file)
+      return RestoreRefusedMessage(file)
     }
   }
   fun toList(): List<Any?> {
@@ -774,7 +718,7 @@ data class ImportRefusedMessage (
     if (this === other) {
       return true
     }
-    val other = other as ImportRefusedMessage
+    val other = other as RestoreRefusedMessage
     return BackupPigeonUtils.deepEquals(this.file, other.file)
   }
 
@@ -784,79 +728,7 @@ data class ImportRefusedMessage (
     return result
   }
   override fun toString(): String {
-    return "ImportRefusedMessage(file=$file)"
-  }
-}
-
-/**
- * Generated class from Pigeon that represents data sent in messages.
- * This class should not be extended by any user class outside of the generated file.
- */
-sealed class StageMessage 
-/** Generated class from Pigeon that represents data sent in messages. */
-class StagedMessage  : StageMessage() {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): StagedMessage {
-      return StagedMessage()
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    return true
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    return result
-  }
-  override fun toString(): String {
-    return "StagedMessage()"
-  }
-}
-
-/** Generated class from Pigeon that represents data sent in messages. */
-data class StageRefusedMessage (
-  val file: RestoreFileMessage
-) : StageMessage()
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): StageRefusedMessage {
-      val file = pigeonVar_list[0] as RestoreFileMessage
-      return StageRefusedMessage(file)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      file,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as StageRefusedMessage
-    return BackupPigeonUtils.deepEquals(this.file, other.file)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + BackupPigeonUtils.deepHash(this.file)
-    return result
-  }
-  override fun toString(): String {
-    return "StageRefusedMessage(file=$file)"
+    return "RestoreRefusedMessage(file=$file)"
   }
 }
 private open class BackupPigeonCodec : StandardMessageCodec() {
@@ -869,82 +741,62 @@ private open class BackupPigeonCodec : StandardMessageCodec() {
       }
       130.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          BackupKindMessage.ofRaw(it.toInt())
+          BackupLevelMessage.ofRaw(it.toInt())
         }
       }
       131.toByte() -> {
-        (readValue(buffer) as Long?)?.let {
-          FolderMatchMessage.ofRaw(it.toInt())
-        }
-      }
-      132.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           BackupSizesMessage.fromList(it)
         }
       }
-      133.toByte() -> {
+      132.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           BackupSavedMessage.fromList(it)
         }
       }
-      134.toByte() -> {
+      133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           BackupNeedsPassphraseMessage.fromList(it)
         }
       }
-      135.toByte() -> {
+      134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           BackupFailedMessage.fromList(it)
         }
       }
-      136.toByte() -> {
+      135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           BackupProgressMessage.fromList(it)
         }
       }
-      137.toByte() -> {
+      136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           PickedFileMessage.fromList(it)
         }
       }
+      137.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          BackupFileMessage.fromList(it)
+        }
+      }
       138.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          ChoicesFileMessage.fromList(it)
-        }
-      }
-      139.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          FullBackupMessage.fromList(it)
-        }
-      }
-      140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           LockedFileMessage.fromList(it)
         }
       }
-      141.toByte() -> {
+      139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           UnusableFileMessage.fromList(it)
         }
       }
-      142.toByte() -> {
+      140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ImportedMessage.fromList(it)
+          RestoredMessage.fromList(it)
         }
       }
-      143.toByte() -> {
+      141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ImportRefusedMessage.fromList(it)
-        }
-      }
-      144.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          StagedMessage.fromList(it)
-        }
-      }
-      145.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          StageRefusedMessage.fromList(it)
+          RestoreRefusedMessage.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -956,68 +808,52 @@ private open class BackupPigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is BackupKindMessage -> {
+      is BackupLevelMessage -> {
         stream.write(130)
         writeValue(stream, value.raw.toLong())
       }
-      is FolderMatchMessage -> {
-        stream.write(131)
-        writeValue(stream, value.raw.toLong())
-      }
       is BackupSizesMessage -> {
-        stream.write(132)
+        stream.write(131)
         writeValue(stream, value.toList())
       }
       is BackupSavedMessage -> {
-        stream.write(133)
+        stream.write(132)
         writeValue(stream, value.toList())
       }
       is BackupNeedsPassphraseMessage -> {
-        stream.write(134)
+        stream.write(133)
         writeValue(stream, value.toList())
       }
       is BackupFailedMessage -> {
-        stream.write(135)
+        stream.write(134)
         writeValue(stream, value.toList())
       }
       is BackupProgressMessage -> {
-        stream.write(136)
+        stream.write(135)
         writeValue(stream, value.toList())
       }
       is PickedFileMessage -> {
+        stream.write(136)
+        writeValue(stream, value.toList())
+      }
+      is BackupFileMessage -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is ChoicesFileMessage -> {
+      is LockedFileMessage -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is FullBackupMessage -> {
+      is UnusableFileMessage -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is LockedFileMessage -> {
+      is RestoredMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is UnusableFileMessage -> {
+      is RestoreRefusedMessage -> {
         stream.write(141)
-        writeValue(stream, value.toList())
-      }
-      is ImportedMessage -> {
-        stream.write(142)
-        writeValue(stream, value.toList())
-      }
-      is ImportRefusedMessage -> {
-        stream.write(143)
-        writeValue(stream, value.toList())
-      }
-      is StagedMessage -> {
-        stream.write(144)
-        writeValue(stream, value.toList())
-      }
-      is StageRefusedMessage -> {
-        stream.write(145)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1036,19 +872,18 @@ interface BackupApi {
   /** Keeps the key for [passphrase]: later backups need no prompt. */
   suspend fun setPassphrase(passphrase: String)
   suspend fun backupSizes(): BackupSizesMessage
-  /** Writes a backup; progress meanwhile through [backupProgress]. */
-  suspend fun backUp(kind: BackupKindMessage): BackupEndMessage
+  /** Writes a backup at [level], encrypted when [encrypt]; progress meanwhile through [backupProgress]. */
+  suspend fun backUp(level: BackupLevelMessage, encrypt: Boolean): BackupEndMessage
   /** How far the backup being written is; null when none is. */
   fun backupProgress(): BackupProgressMessage?
-  /** How far the restore being staged is ([written] bytes of the file read); null when none is. */
+  /** How far the restore being merged is ([done] bytes of the file read); null when none is. */
   fun restoreProgress(): BackupProgressMessage?
   /** The system file picker; null when nothing was picked. */
   suspend fun pickRestoreFile(): PickedFileMessage?
   /** [passphrase] for a file this phone has no key for. */
   suspend fun inspect(uri: String, passphrase: String?): RestoreFileMessage
-  suspend fun importChoices(uri: String, passphrase: String?): ImportMessage
-  /** Prepares a full backup to replace the library at the next start. */
-  suspend fun stageRestore(uri: String, passphrase: String?): StageMessage
+  /** Nothing is replaced, and no restart is needed. */
+  suspend fun restore(uri: String, passphrase: String?): RestoreMessage
 
   companion object {
     /** The codec used by BackupApi. */
@@ -1148,10 +983,11 @@ interface BackupApi {
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val kindArg = args[0] as BackupKindMessage
+            val levelArg = args[0] as BackupLevelMessage
+            val encryptArg = args[1] as Boolean
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.backUp(kindArg))
+                listOf(api.backUp(levelArg, encryptArg))
               } catch (exception: Throwable) {
                 BackupPigeonUtils.wrapError(exception)
               }
@@ -1230,7 +1066,7 @@ interface BackupApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.BackupApi.importChoices$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.BackupApi.restore$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
@@ -1238,27 +1074,7 @@ interface BackupApi {
             val passphraseArg = args[1] as String?
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.importChoices(uriArg, passphraseArg))
-              } catch (exception: Throwable) {
-                BackupPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.BackupApi.stageRestore$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val uriArg = args[0] as String
-            val passphraseArg = args[1] as String?
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.stageRestore(uriArg, passphraseArg))
+                listOf(api.restore(uriArg, passphraseArg))
               } catch (exception: Throwable) {
                 BackupPigeonUtils.wrapError(exception)
               }
