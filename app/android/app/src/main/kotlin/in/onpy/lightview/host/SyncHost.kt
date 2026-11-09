@@ -1,30 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.host
 
+import `in`.onpy.lightview.engine.android.Devices
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.SignInResult
 import `in`.onpy.lightview.engine.android.SyncProblem
 import `in`.onpy.lightview.engine.android.SyncStatus
 import `in`.onpy.lightview.engine.android.TurnOn
+import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.host.sync.DevicesListedMessage
+import `in`.onpy.lightview.host.sync.DevicesMessage
+import `in`.onpy.lightview.host.sync.DevicesNoAccessMessage
+import `in`.onpy.lightview.host.sync.DevicesUnreachableMessage
+import `in`.onpy.lightview.host.sync.PigeonEventSink
 import `in`.onpy.lightview.host.sync.SyncApi
 import `in`.onpy.lightview.host.sync.SyncDeviceMessage
 import `in`.onpy.lightview.host.sync.SyncProblemMessage
 import `in`.onpy.lightview.host.sync.SyncStatusMessage
+import `in`.onpy.lightview.host.sync.SyncStatusStreamHandler
 import `in`.onpy.lightview.host.sync.TurnOnCancelledMessage
 import `in`.onpy.lightview.host.sync.TurnOnFailedMessage
 import `in`.onpy.lightview.host.sync.TurnOnMessage
 import `in`.onpy.lightview.host.sync.TurnOnNeedsPassphraseMessage
 import `in`.onpy.lightview.host.sync.TurnOnWrongPassphraseMessage
 import `in`.onpy.lightview.host.sync.TurnedOnMessage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.map
 
 /** Drive sync of choices over contract v2. */
 internal class SyncHost(private val engine: () -> LightViewEngine, private val requests: ActivityRequests) : SyncApi {
-    override suspend fun status(): SyncStatusMessage =
-        engine()
-            .sync.status.value
-            .toMessage()
-
     override suspend fun turnOn(passphrase: String?): TurnOnMessage {
         when (val allowed = engine().drive.allowAppData(requests::consent)) {
             is SignInResult.SignedIn -> Unit
@@ -32,7 +37,9 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
             is SignInResult.Failed -> return TurnOnFailedMessage(null, allowed.error.toMessage())
             is SignInResult.OtherAccount -> return TurnOnFailedMessage(null, SyncProblemMessage.SIGNED_OUT)
         }
-        return when (val on = engine().sync.turnOn(passphrase)) {
+        val given =
+            passphrase?.let { Passphrase.parse(it) ?: return TurnOnWrongPassphraseMessage() }
+        return when (val on = engine().sync.turnOn(given)) {
             is TurnOn.Done -> TurnedOnMessage(on.created)
             is TurnOn.NeedsPassphrase -> TurnOnNeedsPassphraseMessage(on.libraryExists)
             TurnOn.WrongPassphrase -> TurnOnWrongPassphraseMessage()
@@ -45,27 +52,57 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
 
     override suspend fun syncNow(): SyncStatusMessage = engine().sync.syncNow().toMessage()
 
-    override suspend fun devices(): List<SyncDeviceMessage> =
-        engine().sync.devices().map { SyncDeviceMessage(it.name, it.lastSeen.toEpochMilli(), it.thisDevice) }
+    override suspend fun devices(): DevicesMessage =
+        when (val devices = engine().sync.devices()) {
+            is Devices.Listed -> {
+                DevicesListedMessage(
+                    devices.devices.map { SyncDeviceMessage(it.name, it.lastSeen.toEpochMilli(), it.thisDevice) },
+                )
+            }
 
-    private fun SyncStatus.toMessage() =
-        SyncStatusMessage(
-            on = on,
-            lastSynced = lastSynced?.toEpochMilli(),
-            problem =
-                when (val p = problem) {
-                    null -> null
-                    is SyncProblem.Unreachable -> p.error.toMessage()
-                    SyncProblem.KeyChanged -> SyncProblemMessage.KEY_CHANGED
-                    is SyncProblem.Damaged -> SyncProblemMessage.DAMAGED
-                },
-        )
+            Devices.NoAccess -> {
+                DevicesNoAccessMessage()
+            }
 
-    // A translation only: core judges the errors, and Pigeon files can't share enums.
-    private fun SourceError.toMessage() =
-        when (this) {
-            SourceError.AuthExpired, SourceError.PermissionRevoked -> SyncProblemMessage.SIGNED_OUT
-            SourceError.Offline, SourceError.RateLimited -> SyncProblemMessage.OFFLINE
-            else -> SyncProblemMessage.UNKNOWN
+            is Devices.Unreachable -> {
+                DevicesUnreachableMessage(devices.error.toMessage())
+            }
         }
 }
+
+/** The sync status, pushed as it changes (progress as a run reads files), over contract v2. */
+internal class SyncStatusHost(scope: CoroutineScope, private val engine: () -> LightViewEngine) :
+    SyncStatusStreamHandler() {
+    private val streaming = Streaming(scope)
+
+    override fun onListen(p0: Any?, sink: PigeonEventSink<SyncStatusMessage>) =
+        streaming.start({ engine().sync.status.map { it.toMessage() } }, sink::success) {
+            sink.error("engine", it.message, null)
+        }
+
+    override fun onCancel(p0: Any?) = streaming.stop()
+}
+
+private fun SyncStatus.toMessage() =
+    SyncStatusMessage(
+        on = on,
+        lastSynced = lastSynced?.toEpochMilli(),
+        problem =
+            when (val p = problem) {
+                null -> null
+                is SyncProblem.Unreachable -> p.error.toMessage()
+                SyncProblem.KeyChanged -> SyncProblemMessage.KEY_CHANGED
+                SyncProblem.PassphraseChanged -> SyncProblemMessage.PASSPHRASE_CHANGED
+                is SyncProblem.Damaged -> SyncProblemMessage.DAMAGED
+            },
+        done = progress?.done?.toLong(),
+        total = progress?.total?.toLong(),
+    )
+
+// A translation only: core judges the errors, and Pigeon files can't share enums.
+private fun SourceError.toMessage() =
+    when (this) {
+        SourceError.AuthExpired, SourceError.PermissionRevoked -> SyncProblemMessage.SIGNED_OUT
+        SourceError.Offline, SourceError.RateLimited -> SyncProblemMessage.OFFLINE
+        else -> SyncProblemMessage.UNKNOWN
+    }

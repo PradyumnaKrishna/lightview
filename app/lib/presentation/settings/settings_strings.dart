@@ -7,15 +7,16 @@ import '../../ui/format.dart';
 
 /// Settings' wording shared by several places, and text computed from values.
 abstract final class SettingsStrings {
-  static const sync = 'Sync';
+  static const library = 'Library';
+  static const devices = 'Devices';
   static const previews = 'Previews';
   static const storage = 'Storage';
   static const background = 'Background';
   static const about = 'About';
 
-  // Sync
+  // Library
   static const activity = 'Activity';
-  static const pause = 'Pause syncing';
+  static const pause = 'Pause';
   static const resume = 'Resume';
 
   static String syncState(LibraryStatus? s) => switch (s?.state) {

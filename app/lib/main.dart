@@ -62,6 +62,9 @@ class _LightViewAppState extends ConsumerState<LightViewApp> {
         // An access alert: Library health says what to do and offers Reconnect.
         case AsyncData(value: Destination.health):
           unawaited(_router.push(Routes.health));
+        // A sharing problem the user can fix (sign-in, passphrase changed elsewhere, Drive full).
+        case AsyncData(value: Destination.backup):
+          unawaited(_router.push(Routes.settingsBackup));
         default:
       }
     });

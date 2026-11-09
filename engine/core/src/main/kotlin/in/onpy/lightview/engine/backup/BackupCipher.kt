@@ -18,21 +18,42 @@ import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
+/**
+ * The user's backup passphrase: exactly [DIGITS] ASCII digits, the only form that is
+ * ever derived, so its ~100 bits are what the check value and Drive's keyring rely on.
+ * Typed text is parsed once, at the boundary ([parse]); spaces and dashes between the
+ * groups of five are allowed.
+ */
+@JvmInline
+value class Passphrase private constructor(val digits: String) {
+    override fun toString() = "Passphrase(…)"
+
+    companion object {
+        const val DIGITS = 30
+
+        /** [text] as a passphrase, or null when it isn't one (too short, other characters). */
+        fun parse(text: String): Passphrase? =
+            text
+                .filterNot { it == ' ' || it == '-' }
+                .takeIf { t -> t.length == DIGITS && t.all { it in '0'..'9' } }
+                ?.let(::Passphrase)
+
+        /** A new passphrase, as Signal makes one: 30 random digits, shown once in groups of five. */
+        fun random(): Passphrase {
+            val random = SecureRandom()
+            return Passphrase((1..DIGITS).joinToString("") { random.nextInt(10).toString() })
+        }
+    }
+}
+
 /** Derived once and kept under the Keystore, so backups need no prompt; a restore derives it again. */
 class BackupKey internal constructor(internal val bytes: ByteArray, val salt: ByteArray, val logN: Int) {
     companion object {
         /** scrypt's cost: N = 2^16, r = 8, p = 1, about 64 MB and a second on a phone. */
         const val LOG_N = 16
 
-        /**
-         * Derives the key for [passphrase], as typed: only its digits count, so spaces
-         * between the groups of five don't matter. A new user key gets a fresh [salt].
-         */
-        fun derive(passphrase: String, salt: ByteArray = random(SALT_BYTES), logN: Int = LOG_N): BackupKey {
-            // ASCII digits only: a keyboard's other digits (Arabic-Indic) would derive another key.
-            val digits = passphrase.filter { it in '0'..'9' }
-            return BackupKey(SCrypt.generate(digits.toByteArray(), salt, 1 shl logN, 8, 1, KEY_BYTES), salt, logN)
-        }
+        fun derive(passphrase: Passphrase, salt: ByteArray = random(SALT_BYTES), logN: Int = LOG_N): BackupKey =
+            BackupKey(SCrypt.generate(passphrase.digits.toByteArray(), salt, 1 shl logN, 8, 1, KEY_BYTES), salt, logN)
 
         fun decode(kept: ByteArray): BackupKey =
             BackupKey(
@@ -40,17 +61,12 @@ class BackupKey internal constructor(internal val bytes: ByteArray, val salt: By
                 kept.copyOfRange(0, SALT_BYTES),
                 kept[SALT_BYTES].toInt(),
             )
-
-        /** A new passphrase, as Signal makes one: 30 digits, shown once in groups of five. */
-        fun newPassphrase(): String {
-            val random = SecureRandom()
-            return (1..PASSPHRASE_DIGITS).joinToString("") { random.nextInt(10).toString() }
-        }
-
-        private const val PASSPHRASE_DIGITS = 30
     }
 
     fun encode(): ByteArray = salt + byteArrayOf(logN.toByte()) + bytes
+
+    fun sameAs(other: BackupKey): Boolean =
+        logN == other.logN && salt.contentEquals(other.salt) && MessageDigest.isEqual(bytes, other.bytes)
 }
 
 /**

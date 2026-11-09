@@ -29,6 +29,7 @@ internal class NavigationHost(scope: CoroutineScope) : NavigationStreamHandler()
                 when (it) {
                     NotificationTap.ACTIVITY -> DestinationMessage.ACTIVITY
                     NotificationTap.HEALTH -> DestinationMessage.HEALTH
+                    NotificationTap.BACKUP -> DestinationMessage.BACKUP
                     else -> null
                 }
             }

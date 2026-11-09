@@ -228,7 +228,8 @@ class LightViewEngine internal constructor(
     private val alerts = AccessAlerts(context, database, drive, clock)
 
     /** The user's backup key. */
-    private val backupKeys = BackupKeys(SecretStore(File(context.noBackupFilesDir, "backup.key.enc")))
+    private val backupKeys =
+        BackupKeys(SecretStore(File(context.noBackupFilesDir, "backup.key.enc")))
 
     /** The user's choices kept in step with the library's other devices, through Drive's hidden folder. */
     val sync =
@@ -240,6 +241,7 @@ class LightViewEngine internal constructor(
             SecretStore(File(context.noBackupFilesDir, "sync.key.enc")),
             workManager,
             clock,
+            onDemand,
         )
 
     /** The user's marks and albums; each change is synced soon. */
@@ -248,7 +250,7 @@ class LightViewEngine internal constructor(
     private val libraryBackup = LibraryBackup(database, kept, userData, files, clock)
 
     /** Backups to a file, and restoring them by merging. */
-    val backups = Backups(libraryBackup, backupKeys, resolver, clock, appVersion(context))
+    val backups = Backups(libraryBackup, backupKeys, resolver, clock, appVersion(context), sync::passphraseChanged)
 
     init {
         recover()

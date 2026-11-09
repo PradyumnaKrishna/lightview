@@ -20,10 +20,11 @@ abstract final class Routes {
   static const healthChecks = '/health/checks';
   static String healthGroup(ProblemGroup group) => '/health/${group.name}';
   static const settings = '/settings';
-  static const settingsSync = '/settings/sync';
-  static const settingsPreviews = '/settings/previews';
+  static const settingsLibrary = '/settings/library';
+  static const settingsBackup = '/settings/library/backup';
+  static const settingsPassphrase = '/settings/library/backup/passphrase';
+  static const settingsDevices = '/settings/devices';
   static const settingsStorage = '/settings/storage';
-  static const settingsBackup = '/settings/backup';
   static const settingsBackground = '/settings/background';
   static const settingsAbout = '/settings/about';
   static const favorites = '/favorites';

@@ -9,8 +9,8 @@ import '../../ui/tokens.dart';
 import 'settings_strings.dart';
 
 /// Settings, laid out as Signal's: one row per page, an icon and
-/// a title alone, grouped by what they are about: what the library fetches and keeps,
-/// the user's data and background work, then About.
+/// a title alone: the library (what it fetches, previews, backup), the user's devices,
+/// storage and background work, then About.
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
 
@@ -22,21 +22,20 @@ class SettingsPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: Space.s),
         children: [
-          SettingsLink(icon: Icons.sync, title: SettingsStrings.sync, onTap: () => open(Routes.settingsSync)),
           SettingsLink(
-            icon: Icons.image_outlined,
-            title: SettingsStrings.previews,
-            onTap: () => open(Routes.settingsPreviews),
+            icon: Icons.photo_library_outlined,
+            title: SettingsStrings.library,
+            onTap: () => open(Routes.settingsLibrary),
+          ),
+          SettingsLink(
+            icon: Icons.devices_outlined,
+            title: SettingsStrings.devices,
+            onTap: () => open(Routes.settingsDevices),
           ),
           SettingsLink(
             icon: Icons.pie_chart_outline,
             title: SettingsStrings.storage,
             onTap: () => open(Routes.settingsStorage),
-          ),
-          SettingsLink(
-            icon: Icons.settings_backup_restore,
-            title: 'Backup and restore',
-            onTap: () => open(Routes.settingsBackup),
           ),
           SettingsLink(
             icon: Icons.battery_charging_full_outlined,

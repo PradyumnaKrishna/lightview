@@ -575,16 +575,27 @@ class FakeEngine
   Future<String> backupFolder() async => 'Downloads/Light View';
 
   /// The passphrase kept, for tests; null until set.
-  String? passphrase;
+  String? keptPassphrase;
+
+  /// Whether this phone knows [keptPassphrase]: false for one set before passphrases were kept.
+  bool passphraseKnown = true;
 
   @override
-  Future<bool> hasPassphrase() async => passphrase != null;
+  Future<bool> hasPassphrase() async => keptPassphrase != null;
+
+  @override
+  Future<String?> passphrase() async => passphraseKnown ? keptPassphrase : null;
 
   @override
   Future<String> newPassphrase() async => '123456789012345678901234567890';
 
   @override
-  Future<void> setPassphrase(String passphrase) async => this.passphrase = passphrase;
+  Future<void> setPassphrase(String passphrase) async {
+    keptPassphrase = passphrase;
+    passphraseKnown = true;
+    // Drive's key is wrapped with it while sync is on, as the engine does.
+    if (choiceSync.on) libraryPassphrase = passphrase;
+  }
 
   @override
   Future<Map<BackupLevel, int>> backupSizes() async => {
@@ -624,46 +635,65 @@ class FakeEngine
   @override
   Stream<({int read, int total})> restoreProgress() => const Stream.empty();
 
-  /// Choice sync, for tests: its status, and the passphrase of the library's data on
-  /// Drive (null while no device has started it).
   SyncStatus choiceSync = SyncStatus.off;
   String? libraryPassphrase;
+  final _syncChanges = StreamController<SyncStatus>.broadcast();
+
+  void pushSyncStatus(SyncStatus status) => _syncChanges.add(choiceSync = status);
+
+  bool driveAccess = false;
+
+  /// Why the devices can't be listed, for tests; null lists them.
+  SyncProblem? devicesProblem;
 
   /// When a sync here finishes: fixed, so screenshots are stable.
   static final syncedAt = DateTime(2026, 11, 11, 18, 40);
 
   /// Joins the library's data with this phone's passphrase or [passphrase], or starts it
-  /// with this phone's, as the engine does; Google's consent always passes.
+  /// with this phone's, as the engine does; Google's consent always passes. The first
+  /// sync "runs in the background": it is pushed done at once.
   @override
   Future<TurnOn> turnOn({String? passphrase}) async {
     final library = libraryPassphrase;
     if (library == null) {
-      if (this.passphrase == null) return const TurnOnNeedsPassphrase(libraryExists: false);
-      libraryPassphrase = this.passphrase;
+      if (keptPassphrase == null || !passphraseKnown) return const TurnOnNeedsPassphrase(libraryExists: false);
+      libraryPassphrase = keptPassphrase;
     } else if (passphrase != null) {
       if (passphrase != library) return const TurnOnWrongPassphrase();
-      this.passphrase = passphrase;
-    } else if (this.passphrase != library) {
+      keptPassphrase = passphrase;
+      passphraseKnown = true;
+    } else if (keptPassphrase != library) {
       return const TurnOnNeedsPassphrase(libraryExists: true);
     }
-    choiceSync = SyncStatus(on: true, lastSynced: syncedAt);
+    driveAccess = true;
+    pushSyncStatus(SyncStatus(on: true, lastSynced: syncedAt));
     return TurnedOn(created: library == null);
   }
 
   @override
-  Future<SyncStatus> syncStatus() async => choiceSync;
+  Stream<SyncStatus> syncStatus() async* {
+    yield choiceSync;
+    yield* _syncChanges.stream;
+  }
 
   @override
-  Future<void> turnOff() async => choiceSync = SyncStatus.off;
+  Future<void> turnOff() async => pushSyncStatus(SyncStatus.off);
 
   @override
-  Future<SyncStatus> syncNow() async => choiceSync = SyncStatus(on: choiceSync.on, lastSynced: syncedAt);
+  Future<SyncStatus> syncNow() async {
+    pushSyncStatus(SyncStatus(on: choiceSync.on, lastSynced: syncedAt));
+    return choiceSync;
+  }
 
   @override
-  Future<List<SyncDevice>> devices() async => [
-    (name: 'Pixel 9a', lastSynced: syncedAt, thisDevice: true),
-    (name: 'Galaxy Tab S9', lastSynced: DateTime(2026, 11, 9, 21, 5), thisDevice: false),
-  ];
+  Future<Devices> devices() async => switch ((driveAccess, devicesProblem)) {
+    (false, _) => const DevicesNoAccess(),
+    (true, final problem?) => DevicesUnreachable(problem),
+    (true, null) => DevicesListed([
+      (name: 'Pixel 9a', lastSynced: syncedAt, thisDevice: true),
+      (name: 'Galaxy Tab S9', lastSynced: DateTime(2026, 11, 9, 21, 5), thisDevice: false),
+    ]),
+  };
 
   @override
   Future<List<RepairOffer>> repairs(RepairTarget target) async => switch (target) {

@@ -293,7 +293,8 @@ enum class WorkResultMessage(val raw: Int) {
 
 enum class DestinationMessage(val raw: Int) {
   ACTIVITY(0),
-  HEALTH(1);
+  HEALTH(1),
+  BACKUP(2);
 
   companion object {
     fun ofRaw(raw: Int): DestinationMessage? {

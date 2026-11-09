@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 
 class BackupCipherTest {
     // Cheap scrypt and small segments, so tests are quick and cross segment edges.
-    private val passphrase = "123456789012345678901234567890"
+    private val passphrase = Passphrase.parse("123456789012345678901234567890")!!
     private val key = BackupKey.derive(passphrase, logN = COST)
     private val segment = 64
 
@@ -23,8 +23,10 @@ class BackupCipherTest {
         return out.toByteArray()
     }
 
-    private fun decrypt(sealed: ByteArray, typed: String = passphrase): BackupCipher.Opened =
-        BackupCipher.open(sealed.inputStream(), segment, COST) { salt, logN -> BackupKey.derive(typed, salt, logN) }
+    private fun decrypt(sealed: ByteArray, typed: String = passphrase.digits): BackupCipher.Opened =
+        BackupCipher.open(sealed.inputStream(), segment, COST) { salt, logN ->
+            BackupKey.derive(Passphrase.parse(typed)!!, salt, logN)
+        }
 
     @Test
     fun `a backup reads back as written, at a segment's edge too`() {

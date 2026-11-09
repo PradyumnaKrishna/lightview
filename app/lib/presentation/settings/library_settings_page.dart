@@ -21,9 +21,11 @@ import '../../ui/tokens.dart';
 import '../common_strings.dart';
 import 'settings_strings.dart';
 
-/// Settings › Sync: what checking is doing, pausing, the daily limit and mobile data.
-class SyncPage extends ConsumerWidget {
-  const SyncPage({super.key});
+/// Settings › Library: what checking Drive is doing, pausing, the
+/// daily limit and mobile data, which photos get a preview ahead of being opened (with
+/// what each choice costs, as the engine reckons it), and the way to Backup.
+class LibrarySettingsPage extends ConsumerWidget {
+  const LibrarySettingsPage({super.key});
 
   static const limits = [10 * AppSettings.gb, 25 * AppSettings.gb, 50 * AppSettings.gb];
 
@@ -38,20 +40,25 @@ class SyncPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settingsClient = ref.read(settingsClientProvider);
     final sources = ref.read(sourcesClientProvider);
+    final device = ref.read(deviceClientProvider);
     final status = ref.watch(statusProvider);
     final settings = ref.watch(settingsProvider);
+    final estimates = ref.watch(previewEstimatesProvider);
+    final sharing = ref.watch(syncStatusProvider).value?.on;
     return PageScaffold(
-      title: SettingsStrings.sync,
+      title: SettingsStrings.library,
       body: AsyncBody(
-        values: [status, settings],
+        values: [status, settings, estimates],
         errorTitle: CommonStrings.loadFailed,
         retryLabel: CommonStrings.tryAgain,
         onRetry: () => ref
           ..invalidate(statusProvider)
-          ..invalidate(settingsProvider),
+          ..invalidate(settingsProvider)
+          ..invalidate(previewEstimatesProvider),
         builder: (context) {
           final st = status.requireValue;
           final s = settings.requireValue;
+          final pending = estimates.requireValue.where((e) => e.scope == s.previewScope).firstOrNull?.toDownload ?? 0;
           final checking = st.state == SyncState.checking;
           final busy = checking || st.state == SyncState.readingDetails || st.state == SyncState.downloadingPreviews;
           final paused = s.pause is! Running;
@@ -100,7 +107,9 @@ class SyncPage extends ConsumerWidget {
               ListRow(
                 icon: paused ? Icons.play_arrow : Icons.pause,
                 title: paused ? SettingsStrings.resume : SettingsStrings.pause,
-                subtitle: paused ? SettingsStrings.paused(s.pause) : 'Opening a photo still downloads it.',
+                subtitle: paused
+                    ? SettingsStrings.paused(s.pause)
+                    : 'Stops checking Drive and downloading. Opening a photo still downloads it.',
                 onTap: paused
                     ? () => settingsClient.updateSettings(const SetPause(Running()))
                     : () => _pause(context, ref),
@@ -127,6 +136,47 @@ class SyncPage extends ConsumerWidget {
                       ),
                   ],
                 ),
+              ),
+              const GroupTitle(SettingsStrings.previews),
+              RadioGroup<PreviewScope>(
+                groupValue: s.previewScope,
+                onChanged: (scope) async {
+                  await settingsClient.updateSettings(SetPreviewScope(scope!));
+                  ref.invalidate(previewEstimatesProvider);
+                },
+                child: Column(
+                  children: [
+                    for (final e in estimates.requireValue)
+                      RadioListTile(
+                        value: e.scope,
+                        title: Text(SettingsStrings.scope(e.scope)),
+                        subtitle: Text(SettingsStrings.estimate(e)),
+                      ),
+                  ],
+                ),
+              ),
+              if (pending > 0)
+                ListRow(
+                  icon: Icons.download_outlined,
+                  title: SettingsStrings.downloadNow(pending),
+                  subtitle: 'Ignores the charging rule; keeps the daily limit.',
+                  onTap: () async {
+                    if (await device.downloadPreviewsNow() is Failed && context.mounted) {
+                      showToast(context, CommonStrings.notNow, kind: ToastKind.error);
+                    }
+                  },
+                ),
+              const Divider(height: Space.xxl),
+              ListRow(
+                icon: Icons.settings_backup_restore,
+                title: 'Backup',
+                subtitle: switch (sharing) {
+                  true => 'Same choices on all your devices: on',
+                  false => 'Same choices on all your devices: off',
+                  null => null,
+                },
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push(Routes.settingsBackup),
               ),
             ],
           );

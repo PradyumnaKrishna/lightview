@@ -8,8 +8,11 @@ enum SyncProblem {
 
   noSpace,
 
-  /// Another device changed the passphrase or the library's key; this phone must join again.
   keyChanged,
+
+  /// Another device changed the backup passphrase: this phone still syncs, but shows and
+  /// backs up with the old one until the user enters the new one.
+  passphraseChanged,
 
   damaged,
 
@@ -17,16 +20,18 @@ enum SyncProblem {
 }
 
 /// Whether this phone keeps its choices in step through Drive ([on]), when it last
-/// finished a sync ([lastSynced], null before the first), and why the last one didn't
-/// finish cleanly ([problem], null when it did).
+/// finished a sync ([lastSynced], null before the first), why the last one didn't
+/// finish cleanly ([problem], null when it did), and while a run is under way, how far
+/// it is ([progress]: files read from other devices, null between runs).
 final class SyncStatus {
-  const SyncStatus({required this.on, this.lastSynced, this.problem});
+  const SyncStatus({required this.on, this.lastSynced, this.problem, this.progress});
 
   static const off = SyncStatus(on: false);
 
   final bool on;
   final DateTime? lastSynced;
   final SyncProblem? problem;
+  final ({int done, int total})? progress;
 }
 
 sealed class TurnOn {
@@ -61,3 +66,23 @@ final class TurnOnFailed extends TurnOn {
 /// A device of the library: its [name] (the model), when it [lastSynced], and whether it
 /// is [thisDevice].
 typedef SyncDevice = ({String name, DateTime lastSynced, bool thisDevice});
+
+sealed class Devices {
+  const Devices();
+}
+
+final class DevicesListed extends Devices {
+  const DevicesListed(this.devices);
+  final List<SyncDevice> devices;
+}
+
+/// This phone has no leave for Light View's folder in Drive yet: turning sync on asks for it.
+final class DevicesNoAccess extends Devices {
+  const DevicesNoAccess();
+}
+
+/// Drive couldn't be asked, for [problem].
+final class DevicesUnreachable extends Devices {
+  const DevicesUnreachable(this.problem);
+  final SyncProblem problem;
+}

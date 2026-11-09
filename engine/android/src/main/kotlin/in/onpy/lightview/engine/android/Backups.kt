@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.backup.BackupCipher
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.backup.BackupManifest
 import `in`.onpy.lightview.engine.backup.LibraryBackup
+import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.user.UserData
 import kotlinx.coroutines.Dispatchers
@@ -38,18 +39,29 @@ class Backups internal constructor(
     private val resolver: ContentResolver,
     private val clock: Clock,
     private val appVersion: String,
+    /** Told after the passphrase changes, so Drive's keyring is wrapped again. */
+    private val passphraseChanged: () -> Unit = {},
 ) {
     private val writing = Mutex()
     private val writingProgress = MutableStateFlow<BackupProgress?>(null)
     private val restoring = MutableStateFlow<BackupProgress?>(null)
 
     /** A new passphrase to show the user once, in groups of five digits. */
-    fun newPassphrase(): String = keys.newPassphrase()
+    fun newPassphrase(): Passphrase = keys.newPassphrase()
 
     fun hasPassphrase(): Boolean = keys.hasPassphrase()
 
-    /** Keeps the key for [passphrase]; later backups need no prompt. */
-    suspend fun setPassphrase(passphrase: String) = keys.setPassphrase(passphrase)
+    /**
+     * Makes [passphrase] the backup passphrase: kept with its key, and Drive's keyring
+     * wrapped with it when sync is on. Backup files made before still need the old one.
+     */
+    suspend fun setPassphrase(passphrase: Passphrase) {
+        keys.setPassphrase(passphrase)
+        passphraseChanged()
+    }
+
+    /** The backup passphrase, to show the user after their screen lock; null when this phone doesn't know it. */
+    fun passphrase(): Passphrase? = keys.passphrase()
 
     /** Where backups are saved, as the user finds it in Files. */
     val folder: String get() = DOWNLOADS_FOLDER
@@ -90,11 +102,7 @@ class Backups internal constructor(
             }
         }
 
-    /**
-     * Looks at a file the user picked to restore from, changing nothing: a backup this app
-     * can restore is described by its manifest.
-     */
-    suspend fun inspect(file: Uri, passphrase: String? = null): RestoreFile =
+    suspend fun inspect(file: Uri, passphrase: Passphrase? = null): RestoreFile =
         withContext(Dispatchers.IO) {
             read(file, resolver, { it }) { input ->
                 when (val plain = keys.open(input, passphrase)) {
@@ -112,12 +120,8 @@ class Backups internal constructor(
             }
         }
 
-    /**
-     * Merges the backup in [file] into this phone: its choices into the log, and the kept
-     * data of contents this phone doesn't keep yet. Nothing is replaced and no restart is
-     * needed. The file is read again: [inspect] described it, and it may have changed since.
-     */
-    suspend fun restore(file: Uri, passphrase: String? = null): RestoreResult =
+    /** The file is read again, as it may have changed since [inspect]. */
+    suspend fun restore(file: Uri, passphrase: Passphrase? = null): RestoreResult =
         withContext(Dispatchers.IO) {
             val total = sizeOf(file)
             restoring.value = BackupProgress(0, total)

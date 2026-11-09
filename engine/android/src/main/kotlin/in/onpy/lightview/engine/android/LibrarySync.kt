@@ -5,18 +5,26 @@ import android.content.Context
 import android.os.Build
 import androidx.work.WorkManager
 import `in`.onpy.lightview.engine.android.work.SyncWork
+import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.sync.AppData
+import `in`.onpy.lightview.engine.sync.AppDataFile
 import `in`.onpy.lightview.engine.sync.ChoiceSync
 import `in`.onpy.lightview.engine.sync.DataKey
 import `in`.onpy.lightview.engine.sync.Joined
+import `in`.onpy.lightview.engine.sync.Keyring
+import `in`.onpy.lightview.engine.sync.KeyringStanding
 import `in`.onpy.lightview.engine.sync.joinLibrary
+import `in`.onpy.lightview.engine.sync.readKeyring
+import `in`.onpy.lightview.engine.sync.standing
 import `in`.onpy.lightview.engine.user.UserData
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -25,6 +33,7 @@ import org.json.JSONObject
 import java.time.Clock
 import java.time.Instant
 import java.time.format.DateTimeParseException
+import java.util.Base64
 
 /**
  * Keeps the user's choices the same on every device of the library, through Light View's
@@ -32,9 +41,18 @@ import java.time.format.DateTimeParseException
  * device keeps the library's data key (under the Keystore): [turnOn] joins or starts the
  * library's data, [turnOff] forgets the key and leaves the data on Drive.
  *
+ * **One salt per library.** After joining or starting, this phone's passphrase key is the
+ * one the keyring is wrapped with (same salt), so each sync checks cheaply, with no
+ * scrypt, how the keyring stands to it ([checkKeyring]):
+ * - wrapped with this phone's key: in step;
+ * - unchanged since this phone last saw it, but this phone's passphrase changed since:
+ *   the change was made here, so the keyring is wrapped again with the new key;
+ * - otherwise another device changed the passphrase: [SyncProblem.PassphraseChanged] on
+ *   every run until the user enters the new one ([turnOn] with it). Never overwritten.
+ *
  * Runs in background work ([SyncWork]): soon after each change of choices, and every few
  * hours to pick up other devices' changes. Failures never stop browsing; they show in
- * [status].
+ * [status] and, when only the user can fix them, as a notification.
  *
  * @param appData Drive's app data, over the `drive.appdata` token only.
  */
@@ -46,93 +64,205 @@ class LibrarySync internal constructor(
     private val store: SecretStore,
     private val workManager: WorkManager,
     private val clock: Clock,
+    /** Where the first sync after turning on runs, so turning on returns at once. */
+    private val scope: CoroutineScope,
 ) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val notifications = SyncNotifications(context)
     private val running = Mutex()
     private val state = MutableStateFlow(load())
 
-    /** Whether sync is on, when it last finished, and what stopped the last run, if anything did. */
     val status: StateFlow<SyncStatus> = state.asStateFlow()
 
     /**
-     * Joins this device to the library's data on Drive, or starts it, then syncs. Needs the
-     * user's leave for the hidden folder first ([DriveAccess.allowAppData]). A device that
-     * keeps the passphrase key with the keyring's salt needs no [passphrase].
+     * What this phone keeps while on, as one Keystore entry: the library's data key, the
+     * keyring's Drive file, and the salt the keyring had when this phone last joined or
+     * wrapped it.
      */
-    suspend fun turnOn(passphrase: String?): TurnOn =
+    private class Joining(val key: DataKey, val keyringFile: String, val salt: ByteArray) {
+        fun encode(): String =
+            JSONObject()
+                .put("dataKey", key.encode())
+                .put("keyring", keyringFile)
+                .put("salt", Base64.getEncoder().encodeToString(salt))
+                .toString()
+
+        companion object {
+            fun decode(text: String): Joining =
+                JSONObject(text).let {
+                    Joining(
+                        DataKey.decode(it.getString("dataKey")),
+                        it.getString("keyring"),
+                        Base64.getDecoder().decode(it.getString("salt")),
+                    )
+                }
+        }
+    }
+
+    private fun joining(): Joining? =
+        try {
+            store.load()?.let(Joining::decode)
+        } catch (_: JSONException) {
+            // Kept by an early build (the data key alone): joined again on the next turn-on.
+            null
+        }
+
+    /**
+     * Joins this device to the library's data on Drive, or starts it, then starts the first
+     * sync in the background ([status] shows its progress) and returns. Needs the user's
+     * leave for the hidden folder first ([DriveAccess.allowAppData]).
+     *
+     * A library is started only with a passphrase the user was shown and is kept here
+     * ([BackupKeys.passphrase]); otherwise [TurnOn.NeedsPassphrase] with `libraryExists`
+     * false asks the app to make one first. Joining uses this phone's key when the keyring
+     * was wrapped with it, else [passphrase] or the one kept here. The passphrase that
+     * opens the library becomes this phone's, kept with the library's salt, so it is the
+     * one shown and used for backups from now on.
+     */
+    suspend fun turnOn(passphrase: Passphrase?): TurnOn =
         withContext(Dispatchers.IO) {
-            val joined =
-                try {
-                    joinLibrary(appData, keys.kept(), passphrase)
-                } catch (e: SourceException) {
-                    return@withContext TurnOn.Failed(e.error)
-                }
-            when (joined) {
-                is Joined.Ready -> {
-                    store.save(joined.key.encode())
-                    // Backups to a file encrypt with the same passphrase from now on.
-                    if (!keys.hasPassphrase() && passphrase != null) keys.setPassphrase(passphrase)
-                    SyncWork.schedule(workManager)
-                    state.value = state.value.copy(on = true)
-                    syncNow()
-                    TurnOn.Done(created = joined.created)
-                }
+            running.withLock {
+                val kept = keys.kept()
+                val keptPassphrase = keys.passphrase()
+                val tried = passphrase ?: keptPassphrase
+                val joined =
+                    try {
+                        joinLibrary(appData, kept, tried, startWith = kept?.takeIf { keptPassphrase != null })
+                    } catch (e: SourceException) {
+                        return@withLock TurnOn.Failed(e.error)
+                    }
+                when (joined) {
+                    is Joined.Ready -> {
+                        store.save(Joining(joined.key, joined.keyring.id, joined.passphraseKey.salt).encode())
+                        // Opened with a passphrase, not with the key kept here: it becomes this phone's.
+                        if (tried != null && (kept == null || !joined.passphraseKey.sameAs(kept))) {
+                            keys.adopt(tried, joined.passphraseKey)
+                        }
+                        SyncWork.schedule(workManager)
+                        state.value = state.value.copy(on = true, problem = null)
+                        save()
+                        scope.launch { syncNow() }
+                        TurnOn.Done(created = joined.created, passphraseKnown = keys.passphrase() != null)
+                    }
 
-                is Joined.NeedsPassphrase -> {
-                    TurnOn.NeedsPassphrase(joined.libraryExists)
-                }
+                    is Joined.NeedsPassphrase -> {
+                        TurnOn.NeedsPassphrase(joined.libraryExists)
+                    }
 
-                Joined.WrongPassphrase -> {
-                    TurnOn.WrongPassphrase
-                }
+                    // This phone's own passphrase is another one: ask, rather than say the user typed it wrong.
+                    Joined.WrongPassphrase -> {
+                        if (passphrase == null) TurnOn.NeedsPassphrase(libraryExists = true) else TurnOn.WrongPassphrase
+                    }
 
-                is Joined.Invalid -> {
-                    TurnOn.Refused(joined.reason)
+                    is Joined.Invalid -> {
+                        TurnOn.Refused(joined.reason)
+                    }
                 }
             }
         }
+
+    /** After this phone's passphrase changed: a sync now wraps the keyring with it ([checkKeyring]). */
+    fun passphraseChanged() {
+        if (joining() != null) scope.launch { syncNow() }
+    }
 
     /** Stops syncing here: forgets the key; the data on Drive and this device's choices stay. */
     fun turnOff() {
         store.delete()
         SyncWork.cancel(workManager)
-        state.value = state.value.copy(on = false, problem = null)
+        state.value = state.value.copy(on = false, problem = null, progress = null)
         save()
+        notifications.progress(null)
+        notifications.problem(null)
     }
 
     /** Syncs now when on; at most one run at a time, a second caller waits for the first. */
     suspend fun syncNow(): SyncStatus =
         withContext(Dispatchers.IO) {
             running.withLock {
-                val key = store.load()?.let(DataKey::decode) ?: return@withLock state.value.copy(on = false)
+                val joining = joining() ?: return@withLock state.value.copy(on = false)
                 state.value =
                     try {
-                        val report = ChoiceSync(appData, key, user, Build.MODEL.orEmpty(), clock).run()
-                        SyncStatus(on = true, lastSynced = clock.instant(), problem = report.problem())
+                        val keyring = checkKeyring(joining)
+                        val report =
+                            ChoiceSync(appData, joining.key, user, Build.MODEL.orEmpty(), clock).run { done, total ->
+                                SyncProgress(done, total).let {
+                                    state.value = state.value.copy(progress = it)
+                                    notifications.progress(it)
+                                }
+                            }
+                        SyncStatus(
+                            on = true,
+                            lastSynced = clock.instant(),
+                            problem = keyring ?: report.problem(),
+                            progress = null,
+                        )
                     } catch (e: SourceException) {
-                        state.value.copy(on = true, problem = SyncProblem.Unreachable(e.error))
+                        state.value.copy(on = true, problem = SyncProblem.Unreachable(e.error), progress = null)
                     }
                 save()
+                notifications.progress(null)
+                notifications.problem(state.value.problem)
                 state.value
             }
         }
 
-    fun requestSoon() {
-        if (store.load() != null) SyncWork.soon(workManager)
+    /**
+     * How the keyring stands to this phone's passphrase key (see the class): null when in
+     * step, after wrapping it again when this phone's passphrase changed since it last saw
+     * it; [SyncProblem.PassphraseChanged] when another device changed it. Runs under
+     * [running], so two wraps never cross.
+     *
+     * @throws SourceException when Drive can't be reached.
+     */
+    private fun checkKeyring(joining: Joining): SyncProblem? {
+        val file = keyringFile(joining)
+        val keyring = (readKeyring(appData, file) as? Keyring.Decoded.Valid)?.keyring ?: return SyncProblem.Damaged(1)
+        val kept = keys.kept() ?: return SyncProblem.PassphraseChanged
+        return when (standing(keyring, kept, joining.salt)) {
+            KeyringStanding.InStep -> {
+                null
+            }
+
+            KeyringStanding.ChangedHere -> {
+                appData.update(file.id, Keyring.wrap(joining.key, kept).encode().toByteArray())
+                store.save(Joining(joining.key, file.id, kept.salt).encode())
+                null
+            }
+
+            KeyringStanding.ChangedElsewhere -> {
+                SyncProblem.PassphraseChanged
+            }
+        }
     }
 
-    /** Every device of the library, as each last said; empty when Drive can't be reached. */
-    suspend fun devices(): List<SyncDevice> =
+    /** The keyring's file: the one joined, or found again when it was replaced. */
+    private fun keyringFile(joining: Joining): AppDataFile =
+        appData.list().firstOrNull { it.id == joining.keyringFile }
+            ?: appData.list().firstOrNull { it.name == Keyring.FILE }
+            ?: throw SourceException(SourceError.NotFound, "The library's keyring is gone from Drive")
+
+    fun requestSoon() {
+        if (joining() != null) SyncWork.soon(workManager)
+    }
+
+    /**
+     * Every device of the library that keeps its choices in step, as each last said. Only
+     * readable once this phone has the user's leave for the hidden folder.
+     */
+    suspend fun devices(): Devices =
         withContext(Dispatchers.IO) {
             val own = user.syncState().stream
             try {
-                appData
-                    .list()
-                    .filter { it.name.startsWith(ChoiceSync.DEVICE_PREFIX) }
-                    .mapNotNull { file -> deviceOf(appData.read(file.id), own) }
-                    .sortedByDescending { it.lastSeen }
-            } catch (_: SourceException) {
-                emptyList()
+                Devices.Listed(
+                    appData
+                        .list()
+                        .filter { it.name.startsWith(ChoiceSync.DEVICE_PREFIX) }
+                        .mapNotNull { file -> deviceOf(appData.read(file.id), own) }
+                        .sortedByDescending { it.lastSeen },
+                )
+            } catch (e: SourceException) {
+                if (e.error == SourceError.AuthExpired) Devices.NoAccess else Devices.Unreachable(e.error)
             }
         }
 
@@ -163,6 +293,7 @@ class LibrarySync internal constructor(
             on = store.load() != null,
             lastSynced = prefs.getLong(LAST_SYNCED, 0).takeIf { it > 0 }?.let(Instant::ofEpochMilli),
             problem = null,
+            progress = null,
         )
 
     private fun save() {
@@ -175,8 +306,23 @@ class LibrarySync internal constructor(
     }
 }
 
-/** Whether sync is [on], when it last finished ([lastSynced]), and what went wrong in the last run. */
-data class SyncStatus(val on: Boolean, val lastSynced: Instant?, val problem: SyncProblem?)
+/**
+ * Whether sync is [on], when it last finished ([lastSynced]), what went wrong in the last
+ * run, and how far the run under way is ([progress], null when none runs).
+ */
+data class SyncStatus(val on: Boolean, val lastSynced: Instant?, val problem: SyncProblem?, val progress: SyncProgress?)
+
+/** Files read from other devices: [done] of [total]. */
+data class SyncProgress(val done: Int, val total: Int)
+
+sealed interface Devices {
+    data class Listed(val devices: List<SyncDevice>) : Devices
+
+    /** This phone has no leave for the hidden folder yet: it comes with turning sync on. */
+    data object NoAccess : Devices
+
+    data class Unreachable(val error: SourceError) : Devices
+}
 
 /** Why the last sync did not finish cleanly. */
 sealed interface SyncProblem {
@@ -186,15 +332,21 @@ sealed interface SyncProblem {
     /** Another device replaced the library's key (a device was removed): enter the passphrase again. */
     data object KeyChanged : SyncProblem
 
+    /** The passphrase was changed on another device: this phone still shows and backs up with the old one. */
+    data object PassphraseChanged : SyncProblem
+
     /** [files] files on Drive were damaged or altered, and were left out. */
     data class Damaged(val files: Int) : SyncProblem
 }
 
 sealed interface TurnOn {
-    /** On; [created] when this device started the library's data on Drive. */
-    data class Done(val created: Boolean) : TurnOn
+    /**
+     * On; [created] when this device started the library's data on Drive. [passphraseKnown]
+     * is false when this phone joined with an old key whose passphrase it never kept: the
+     * app offers a new passphrase, or the user can't join another device.
+     */
+    data class Done(val created: Boolean, val passphraseKnown: Boolean) : TurnOn
 
-    /** The library's passphrase is needed ([libraryExists]), or one must be set first to start it. */
     data class NeedsPassphrase(val libraryExists: Boolean) : TurnOn
 
     data object WrongPassphrase : TurnOn

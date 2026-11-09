@@ -102,8 +102,7 @@ class ActivityMessage {
   List<WorkDoneMessage> recent;
 }
 
-/// Where a notification's tap asks the app to go.
-enum DestinationMessage { activity, health }
+enum DestinationMessage { activity, health, backup }
 
 @EventChannelApi()
 abstract class DeviceEvents {

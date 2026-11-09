@@ -13,14 +13,17 @@ import 'package:pigeon/pigeon.dart';
   ),
 )
 /// Why the last sync didn't finish cleanly.
-enum SyncProblemMessage { signedOut, offline, noSpace, keyChanged, damaged, unknown }
+enum SyncProblemMessage { signedOut, offline, noSpace, keyChanged, passphraseChanged, damaged, unknown }
 
-/// Whether sync is [on], when it last finished ([lastSynced], epoch ms), and its [problem].
+/// Whether sync is [on], when it last finished ([lastSynced], epoch ms), its [problem], and
+/// while a run is under way, files read from other devices: [done] of [total].
 class SyncStatusMessage {
-  SyncStatusMessage({required this.on, this.lastSynced, this.problem});
+  SyncStatusMessage({required this.on, this.lastSynced, this.problem, this.done, this.total});
   bool on;
   int? lastSynced;
   SyncProblemMessage? problem;
+  int? done;
+  int? total;
 }
 
 sealed class TurnOnMessage {}
@@ -55,10 +58,23 @@ class SyncDeviceMessage {
   bool thisDevice;
 }
 
+sealed class DevicesMessage {}
+
+class DevicesListedMessage extends DevicesMessage {
+  DevicesListedMessage({required this.devices});
+  List<SyncDeviceMessage> devices;
+}
+
+/// This phone has no leave for Light View's Drive folder yet: it comes with turning sync on.
+class DevicesNoAccessMessage extends DevicesMessage {}
+
+class DevicesUnreachableMessage extends DevicesMessage {
+  DevicesUnreachableMessage({required this.problem});
+  SyncProblemMessage problem;
+}
+
 @HostApi()
 abstract class SyncApi {
-  @async
-  SyncStatusMessage status();
 
   /// Asks for Google's leave to use the hidden folder (once), then joins or starts the
   /// library's data with this device's passphrase key or [passphrase], then syncs.
@@ -71,7 +87,12 @@ abstract class SyncApi {
   @async
   SyncStatusMessage syncNow();
 
-  /// Every device of the library; empty when Drive can't be reached.
+  /// Every device of the library that keeps its choices in step.
   @async
-  List<SyncDeviceMessage> devices();
+  DevicesMessage devices();
+}
+
+@EventChannelApi()
+abstract class SyncEvents {
+  SyncStatusMessage syncStatus();
 }

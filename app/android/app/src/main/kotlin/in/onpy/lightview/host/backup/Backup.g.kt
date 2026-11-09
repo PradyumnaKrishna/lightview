@@ -871,8 +871,13 @@ interface BackupApi {
   suspend fun hasPassphrase(): Boolean
   /** A new 30-digit passphrase to show once; nothing is kept until [setPassphrase]. */
   fun newPassphrase(): String
-  /** Keeps the key for [passphrase]: later backups need no prompt. */
+  /**
+   * Makes [passphrase] the backup passphrase, kept on this phone; Drive's keyring is
+   * wrapped with it when sync is on.
+   */
   suspend fun setPassphrase(passphrase: String)
+  /** The backup passphrase, to show after the screen lock; null when this phone doesn't know it. */
+  suspend fun passphrase(): String?
   suspend fun backupSizes(): BackupSizesMessage
   suspend fun backUp(level: BackupLevelMessage, encrypt: Boolean): BackupEndMessage
   /** Null when nothing was picked. */
@@ -948,6 +953,23 @@ interface BackupApi {
               val wrapped: List<Any?> = try {
                 api.setPassphrase(passphraseArg)
                 listOf(null)
+              } catch (exception: Throwable) {
+                BackupPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.BackupApi.passphrase$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.passphrase())
               } catch (exception: Throwable) {
                 BackupPigeonUtils.wrapError(exception)
               }

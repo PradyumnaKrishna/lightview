@@ -159,6 +159,9 @@ object NotificationTap {
 
     /** Library health, where the user signs in again or reconnects a folder. */
     const val HEALTH = "health"
+
+    /** Settings › Backup, where keeping choices the same on the user's devices is managed. */
+    const val BACKUP = "backup"
 }
 
 /**

@@ -11,6 +11,7 @@ import `in`.onpy.lightview.engine.android.Refusal
 import `in`.onpy.lightview.engine.android.RestoreFile
 import `in`.onpy.lightview.engine.android.RestoreResult
 import `in`.onpy.lightview.engine.backup.BackupLevel
+import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.host.backup.BackupApi
 import `in`.onpy.lightview.host.backup.BackupEndMessage
@@ -49,9 +50,14 @@ internal class BackupHost(
 
     override suspend fun hasPassphrase(): Boolean = withContext(Dispatchers.IO) { engine().backups.hasPassphrase() }
 
-    override fun newPassphrase(): String = engine().backups.newPassphrase()
+    override fun newPassphrase(): String = engine().backups.newPassphrase().digits
 
-    override suspend fun setPassphrase(passphrase: String) = engine().backups.setPassphrase(passphrase)
+    override suspend fun setPassphrase(passphrase: String) =
+        engine().backups.setPassphrase(
+            requireNotNull(Passphrase.parse(passphrase)) { "Only a passphrase newPassphrase made is set" },
+        )
+
+    override suspend fun passphrase(): String? = withContext(Dispatchers.IO) { engine().backups.passphrase()?.digits }
 
     override suspend fun backupSizes(): BackupSizesMessage =
         engine().backups.sizes().let {
@@ -81,7 +87,11 @@ internal class BackupHost(
     }
 
     override suspend fun inspect(uri: String, passphrase: String?): RestoreFileMessage =
-        when (val file = engine().backups.inspect(Uri.parse(uri), passphrase)) {
+        when (val file = typed(passphrase)?.let { engine().backups.inspect(Uri.parse(uri), it.passphrase) }) {
+            null -> {
+                LockedFileMessage(wrong = true)
+            }
+
             is Refusal -> {
                 file.toMessage()
             }
@@ -107,7 +117,11 @@ internal class BackupHost(
         }
 
     override suspend fun restore(uri: String, passphrase: String?): RestoreMessage =
-        when (val restored = engine().backups.restore(Uri.parse(uri), passphrase)) {
+        when (val restored = typed(passphrase)?.let { engine().backups.restore(Uri.parse(uri), it.passphrase) }) {
+            null -> {
+                RestoreRefusedMessage(LockedFileMessage(wrong = true))
+            }
+
             is Refusal -> {
                 RestoreRefusedMessage(restored.toMessage())
             }
@@ -180,3 +194,12 @@ internal class RestoreProgressHost(scope: CoroutineScope, private val engine: ()
 // A backup reports each thumbnail it copies: paced, so the bridge carries what a screen shows.
 private fun Flow<BackupProgress?>.toMessages() =
     filterNotNull().paced().map { BackupProgressMessage(it.done, it.total) }
+
+/** A passphrase the user typed, or none: null when [text] is given but isn't a passphrase (wrong). */
+private class Typed(val passphrase: Passphrase?)
+
+private fun typed(text: String?): Typed? =
+    when (text) {
+        null -> Typed(null)
+        else -> Passphrase.parse(text)?.let(::Typed)
+    }

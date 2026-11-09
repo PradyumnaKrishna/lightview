@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.BackupManifest
+import `in`.onpy.lightview.engine.backup.Passphrase
 import org.json.JSONException
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -160,6 +161,10 @@ class Keyring(val salt: ByteArray, val logN: Int, val keyId: String, private val
             .put("wrapped", b64(wrapped))
             .toString(1)
 
+    /** Whether [passphraseKey] was derived with this keyring's salt and cost, as its wrapping key would be. */
+    fun wrappedWith(passphraseKey: BackupKey): Boolean =
+        passphraseKey.salt.contentEquals(salt) && passphraseKey.logN == logN
+
     /** The data key, or null when [passphraseKey] is not the one it was wrapped with (a wrong passphrase). */
     fun unwrap(passphraseKey: BackupKey): DataKey? =
         try {
@@ -225,23 +230,42 @@ class Keyring(val salt: ByteArray, val logN: Int, val keyId: String, private val
                             current = VERSION,
                             oldest = VERSION,
                         )?.let { Decoded.Invalid(it) }
-                        ?: root.getJSONObject("scrypt").let { s ->
-                            Decoded.Valid(
-                                Keyring(
-                                    unb64(s.getString("salt")),
-                                    s.getInt("logN"),
-                                    root.getString("keyId"),
-                                    unb64(root.getString("wrapped")),
-                                ),
-                            )
-                        }
+                        ?: root.getJSONObject("scrypt").let { s -> valid(s, root) }
                 }
             } catch (e: JSONException) {
                 Decoded.Invalid("Light View's data on Drive is damaged: ${e.message}")
+            } catch (e: IllegalArgumentException) {
+                // Not base64.
+                Decoded.Invalid("Light View's data on Drive is damaged: ${e.message}")
             }
+
+        /**
+         * The keyring in [root], checked before anything uses it: scrypt's cost comes from
+         * Drive, so only this app's own is accepted (an attacker's could ask for gigabytes).
+         */
+        private fun valid(scrypt: JSONObject, root: JSONObject): Decoded {
+            val salt = unb64(scrypt.getString("salt"))
+            val wrapped = unb64(root.getString("wrapped"))
+            val keyId = root.getString("keyId")
+            val ok =
+                scrypt.getInt("logN") == BackupKey.LOG_N &&
+                    scrypt.optInt("r", 8) == 8 &&
+                    scrypt.optInt("p", 1) == 1 &&
+                    salt.size == SALT_BYTES &&
+                    wrapped.size == NONCE_BYTES + KEY_BYTES + TAG_BITS / 8 &&
+                    KEY_ID.matches(keyId)
+            return if (ok) {
+                Decoded.Valid(Keyring(salt, BackupKey.LOG_N, keyId, wrapped))
+            } else {
+                Decoded.Invalid("Light View's data on Drive is damaged")
+            }
+        }
 
         private fun aad(keyId: String) = "lightview-keyring $keyId".toByteArray()
 
+        private const val SALT_BYTES = 16
+        private const val KEY_BYTES = 32
+        private val KEY_ID = Regex("[0-9a-f-]{36}")
         private const val NONCE_BYTES = 12
         private const val TAG_BITS = 128
     }
@@ -269,8 +293,12 @@ private fun gunzip(bytes: ByteArray): ByteArray = GZIPInputStream(bytes.inputStr
 
 /** What [joinLibrary] made of this device's key and the library's keyring. */
 sealed interface Joined {
-    /** The library's data key; [created] when this device started the library's data on Drive. */
-    class Ready(val key: DataKey, val created: Boolean) : Joined
+    /**
+     * The library's data key; [created] when this device started the library's data on
+     * Drive. [passphraseKey] is the key the keyring is wrapped with (the library's salt):
+     * the device keeps it, so later checks need no scrypt. [keyring] is its Drive file.
+     */
+    class Ready(val key: DataKey, val created: Boolean, val passphraseKey: BackupKey, val keyring: AppDataFile) : Joined
 
     /**
      * A passphrase is needed: to start the library's data when [libraryExists] is false
@@ -289,33 +317,83 @@ sealed interface Joined {
 /**
  * Joins this device to the library's data in [data]: unwraps the keyring with [kept] (this
  * device's passphrase key) when it was wrapped with the same salt, else with the key
- * [passphrase] derives. A library with no keyring yet gets one: a new data key, wrapped
- * with [kept] or the key [passphrase] derives, uploaded as [Keyring.FILE].
+ * [passphrase] derives with the keyring's salt. A library with no keyring yet gets one: a
+ * new data key, wrapped with [startWith], uploaded as [Keyring.FILE].
  *
+ * Two devices starting a library at once each upload a keyring; both then follow the one
+ * with the smallest key ID, and the other is deleted by the device that made it.
+ *
+ * @param startWith the key of a passphrase the user has been shown and can enter on
+ *   another device; null when there is none, and then starting a library needs one first.
  * @throws in.onpy.lightview.engine.source.SourceException when Drive can't be reached.
  */
-fun joinLibrary(data: AppData, kept: BackupKey?, passphrase: String?): Joined {
-    val file = data.list().firstOrNull { it.name == Keyring.FILE }
-    if (file == null) {
-        val passphraseKey =
-            kept ?: passphrase?.let { BackupKey.derive(it) } ?: return Joined.NeedsPassphrase(libraryExists = false)
+fun joinLibrary(data: AppData, kept: BackupKey?, passphrase: Passphrase?, startWith: BackupKey?): Joined {
+    var keyrings = keyrings(data)
+    if (keyrings.isEmpty()) {
+        val passphraseKey = startWith ?: return Joined.NeedsPassphrase(libraryExists = false)
         val key = DataKey.random()
-        data.create(Keyring.FILE, Keyring.wrap(key, passphraseKey).encode().toByteArray())
-        return Joined.Ready(key, created = true)
+        val id = data.create(Keyring.FILE, Keyring.wrap(key, passphraseKey).encode().toByteArray())
+        keyrings = keyrings(data)
+        val ours = keyrings.firstOrNull { it.first.id == id }
+        if (ours != null && ours == keyrings.first()) {
+            return Joined.Ready(key, created = true, passphraseKey, ours.first)
+        }
+        // Another device started the library at the same moment, and its keyring wins.
+        data.delete(id)
+        keyrings = keyrings.filterNot { it.first.id == id }
     }
+    val (file, decoded) = keyrings.first()
     val keyring =
-        when (val decoded = Keyring.decode(String(data.read(file.id)))) {
+        when (decoded) {
             is Keyring.Decoded.Invalid -> return Joined.Invalid(decoded.reason)
             is Keyring.Decoded.Valid -> decoded.keyring
         }
-    kept
-        ?.takeIf { it.salt.contentEquals(keyring.salt) && it.logN == keyring.logN }
-        ?.let(keyring::unwrap)
-        ?.let { return Joined.Ready(it, created = false) }
+    kept?.takeIf(keyring::wrappedWith)?.let { k ->
+        keyring.unwrap(k)?.let { return Joined.Ready(it, created = false, k, file) }
+    }
     val given = passphrase ?: return Joined.NeedsPassphrase(libraryExists = true)
-    return keyring
-        .unwrap(
-            BackupKey.derive(given, keyring.salt, keyring.logN),
-        )?.let { Joined.Ready(it, created = false) }
-        ?: Joined.WrongPassphrase
+    val derived = BackupKey.derive(given, keyring.salt, keyring.logN)
+    return keyring.unwrap(derived)?.let { Joined.Ready(it, created = false, derived, file) } ?: Joined.WrongPassphrase
 }
+
+/**
+ * The library's keyrings in [data] with what each holds, the one every device follows
+ * first: valid ones by key ID, then damaged ones. Normally there is exactly one.
+ */
+private fun keyrings(data: AppData): List<Pair<AppDataFile, Keyring.Decoded>> =
+    data
+        .list()
+        .filter { it.name == Keyring.FILE }
+        .map { it to Keyring.decode(String(data.read(it.id))) }
+        .sortedWith(
+            compareBy({
+                it.second !is Keyring.Decoded.Valid
+            }, { (it.second as? Keyring.Decoded.Valid)?.keyring?.keyId }),
+        )
+
+/** The keyring in [file], read and checked; Drive failures are [in.onpy.lightview.engine.source.SourceException]s. */
+fun readKeyring(data: AppData, file: AppDataFile): Keyring.Decoded = Keyring.decode(String(data.read(file.id)))
+
+/** How the library's keyring stands to this device's passphrase key. */
+enum class KeyringStanding {
+    /** Wrapped with this device's key. */
+    InStep,
+
+    /** Unchanged since this device last joined or wrapped it, but this device's passphrase changed since: wrap it again. */
+    ChangedHere,
+
+    /** Another device changed the passphrase: the user enters the new one here; never overwritten. */
+    ChangedElsewhere,
+}
+
+/**
+ * Judges [keyring] against [kept], this device's passphrase key, and [joinedSalt], the
+ * keyring's salt when this device last joined or wrapped it. One salt per library: a
+ * device keeps the key derived with the keyring's salt, so this needs no scrypt.
+ */
+fun standing(keyring: Keyring, kept: BackupKey, joinedSalt: ByteArray): KeyringStanding =
+    when {
+        keyring.wrappedWith(kept) -> KeyringStanding.InStep
+        keyring.salt.contentEquals(joinedSalt) -> KeyringStanding.ChangedHere
+        else -> KeyringStanding.ChangedElsewhere
+    }

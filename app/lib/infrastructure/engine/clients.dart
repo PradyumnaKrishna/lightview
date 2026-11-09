@@ -222,8 +222,13 @@ abstract interface class BackupClient {
   /// A new passphrase to show once, in groups of five digits; kept only by [setPassphrase].
   Future<String> newPassphrase();
 
-  /// Keeps the key for [passphrase], once the user typed it back.
+  /// Makes [passphrase] the backup passphrase, kept on this phone, once the user typed it
+  /// back; while sync is on, Drive's key is wrapped with it too, so new devices join with it.
   Future<void> setPassphrase(String passphrase);
+
+  /// The backup passphrase, to show once the credential passed; null when this phone
+  /// doesn't know it (set before passphrases were kept, though [hasPassphrase] is true).
+  Future<String?> passphrase();
 
   /// Uncompressed.
   Future<Map<BackupLevel, int>> backupSizes();
@@ -249,12 +254,15 @@ abstract interface class BackupClient {
 /// Keeping the user's choices (favorites, archive, hidden, albums) in step across the
 /// library's devices through Light View's hidden folder in Drive.
 abstract interface class SyncClient {
-  /// Whether sync is on, when it last finished, and its problem.
-  Future<SyncStatus> syncStatus();
+  /// Whether sync is on, when it last finished, its problem and a run's progress: now,
+  /// then each change, pushed by the engine. One listener at a time: `syncStatusProvider`.
+  Stream<SyncStatus> syncStatus();
 
   /// Asks for Google's leave to use the hidden folder (once), then joins or starts the
   /// library's data with this phone's passphrase key, or with [passphrase] (the library's,
-  /// once [TurnOnNeedsPassphrase] asked for it), then syncs.
+  /// once [TurnOnNeedsPassphrase] asked for it). Returns once joined; the first sync then
+  /// runs in the background, its progress in [syncStatus]. While on, [passphrase] also
+  /// takes up a passphrase changed on another device ([SyncProblem.passphraseChanged]).
   Future<TurnOn> turnOn({String? passphrase});
 
   Future<void> turnOff();
@@ -262,12 +270,12 @@ abstract interface class SyncClient {
   /// Syncs now; the status it ended in.
   Future<SyncStatus> syncNow();
 
-  /// Every device of the library; empty when Drive can't be reached.
-  Future<List<SyncDevice>> devices();
+  /// Every device of the library that keeps its choices in step, or why they can't be listed.
+  Future<Devices> devices();
 }
 
 /// Where the app is asked to go.
-enum Destination { activity, health }
+enum Destination { activity, health, backup }
 
 /// What asking for the device credential gave.
 enum AuthOutcome { passed, failed, unavailable }

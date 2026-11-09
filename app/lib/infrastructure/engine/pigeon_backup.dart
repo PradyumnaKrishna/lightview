@@ -27,6 +27,9 @@ class PigeonBackup implements BackupClient {
   Future<void> setPassphrase(String passphrase) => _api.setPassphrase(passphrase);
 
   @override
+  Future<String?> passphrase() => _api.passphrase();
+
+  @override
   Future<Map<BackupLevel, int>> backupSizes() async {
     final m = await _api.backupSizes();
     return {BackupLevel.data: m.data, BackupLevel.details: m.details, BackupLevel.complete: m.complete};

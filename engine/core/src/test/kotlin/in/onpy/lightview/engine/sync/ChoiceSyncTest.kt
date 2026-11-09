@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.sync
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.backup.BackupKey
+import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.testUser
 import `in`.onpy.lightview.engine.user.AlbumName
 import `in`.onpy.lightview.engine.user.Fingerprint
@@ -18,14 +19,17 @@ import kotlin.test.assertTrue
 class ChoiceSyncTest {
     private val drive = FakeAppData()
     private val clock = MutableClock()
-    private val passphrase = "123456789012345678901234567890"
+    private val passphrase = Passphrase.parse("123456789012345678901234567890")!!
     private val a = Fingerprint("a".repeat(64))
 
     /** One install of the library: its own choices, joined to [drive] with the passphrase. */
     private inner class Device(name: String) {
         val choices = UserData(testUser(), TestCatalog().db, clock).also { it.syncMirror() }
-        private val key = assertIs<Joined.Ready>(joinLibrary(drive, kept = null, passphrase = passphrase)).key
-        val sync = ChoiceSync(drive, key, choices, name, clock)
+        val joined =
+            assertIs<Joined.Ready>(
+                joinLibrary(drive, kept = null, passphrase = passphrase, startWith = BackupKey.derive(passphrase)),
+            )
+        val sync = ChoiceSync(drive, joined.key, choices, name, clock)
 
         fun favorites() = choices.marked(setOf(a), Mark.Favorite)
     }
@@ -103,10 +107,53 @@ class ChoiceSyncTest {
     }
 
     @Test
-    fun `a wrong passphrase opens nothing`() {
-        Device("phone")
+    fun `a wrong passphrase opens nothing, and this phone's own key opens what it wrapped`() {
+        val phone = Device("phone")
 
-        assertIs<Joined.WrongPassphrase>(joinLibrary(drive, kept = null, passphrase = "1".repeat(30)))
-        assertIs<Joined.Ready>(joinLibrary(drive, kept = BackupKey.derive("2".repeat(30)), passphrase = passphrase))
+        val other = Passphrase.parse("1".repeat(30))!!
+        assertIs<Joined.WrongPassphrase>(joinLibrary(drive, kept = null, passphrase = other, startWith = null))
+        assertIs<Joined.Ready>(
+            joinLibrary(drive, kept = phone.joined.passphraseKey, passphrase = null, startWith = null),
+        )
+    }
+
+    @Test
+    fun `a library is never started with a key whose passphrase the user wasn't shown`() {
+        val oldKey = BackupKey.derive(Passphrase.random())
+
+        assertEquals(
+            Joined.NeedsPassphrase(libraryExists = false),
+            joinLibrary(drive, kept = oldKey, passphrase = null, startWith = null),
+        )
+        assertTrue(drive.names.isEmpty(), "nothing was written")
+    }
+
+    @Test
+    fun `after the passphrase changes on one phone, a new device joins with the new one and the others notice`() {
+        val phone = Device("phone")
+        val tablet = Device("tablet")
+        val keyringFile = phone.joined.keyring
+        val newPassphrase = Passphrase.random()
+        val newKey = BackupKey.derive(newPassphrase)
+        val keyring = { (readKeyring(drive, keyringFile) as Keyring.Decoded.Valid).keyring }
+        assertEquals(KeyringStanding.ChangedHere, standing(keyring(), newKey, phone.joined.passphraseKey.salt))
+        drive.update(keyringFile.id, Keyring.wrap(phone.joined.key, newKey).encode().toByteArray())
+
+        val laptop =
+            assertIs<Joined.Ready>(joinLibrary(drive, kept = null, passphrase = newPassphrase, startWith = null))
+
+        assertEquals(phone.joined.key.id, laptop.key.id)
+        assertEquals(
+            KeyringStanding.ChangedElsewhere,
+            standing(keyring(), tablet.joined.passphraseKey, tablet.joined.passphraseKey.salt),
+        )
+        tablet.sync.run()
+    }
+
+    @Test
+    fun `a keyring asking for another scrypt cost is refused before anything derives`() {
+        val text = Keyring.wrap(DataKey.random(), BackupKey.derive(passphrase)).encode()
+
+        assertIs<Keyring.Decoded.Invalid>(Keyring.decode(text.replace("\"logN\": 16", "\"logN\": 25")))
     }
 }

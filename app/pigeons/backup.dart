@@ -125,9 +125,14 @@ abstract class BackupApi {
   /// A new 30-digit passphrase to show once; nothing is kept until [setPassphrase].
   String newPassphrase();
 
-  /// Keeps the key for [passphrase]: later backups need no prompt.
+  /// Makes [passphrase] the backup passphrase, kept on this phone; Drive's keyring is
+  /// wrapped with it when sync is on.
   @async
   void setPassphrase(String passphrase);
+
+  /// The backup passphrase, to show after the screen lock; null when this phone doesn't know it.
+  @async
+  String? passphrase();
 
   @async
   BackupSizesMessage backupSizes();

@@ -22,6 +22,7 @@ class PigeonDevice implements DeviceClient {
     (m) => switch (m) {
       pigeon.DestinationMessage.activity => Destination.activity,
       pigeon.DestinationMessage.health => Destination.health,
+      pigeon.DestinationMessage.backup => Destination.backup,
     },
   );
 

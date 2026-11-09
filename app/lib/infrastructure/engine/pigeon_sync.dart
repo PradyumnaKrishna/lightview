@@ -11,7 +11,7 @@ class PigeonSync implements SyncClient {
   final pigeon.SyncApi _api;
 
   @override
-  Future<SyncStatus> syncStatus() async => _status(await _api.status());
+  Stream<SyncStatus> syncStatus() => pigeon.syncStatus().map(_status);
 
   @override
   Future<TurnOn> turnOn({String? passphrase}) async => switch (await _api.turnOn(passphrase)) {
@@ -32,10 +32,14 @@ class PigeonSync implements SyncClient {
   Future<SyncStatus> syncNow() async => _status(await _api.syncNow());
 
   @override
-  Future<List<SyncDevice>> devices() async => [
-    for (final d in await _api.devices())
-      (name: d.name, lastSynced: DateTime.fromMillisecondsSinceEpoch(d.lastSeen), thisDevice: d.thisDevice),
-  ];
+  Future<Devices> devices() async => switch (await _api.devices()) {
+    pigeon.DevicesListedMessage(:final devices) => DevicesListed([
+      for (final d in devices)
+        (name: d.name, lastSynced: DateTime.fromMillisecondsSinceEpoch(d.lastSeen), thisDevice: d.thisDevice),
+    ]),
+    pigeon.DevicesNoAccessMessage() => const DevicesNoAccess(),
+    pigeon.DevicesUnreachableMessage(:final problem) => DevicesUnreachable(_problem(problem)),
+  };
 
   static SyncStatus _status(pigeon.SyncStatusMessage m) => SyncStatus(
     on: m.on,
@@ -47,6 +51,10 @@ class PigeonSync implements SyncClient {
       final p? => _problem(p),
       null => null,
     },
+    progress: switch ((m.done, m.total)) {
+      (final done?, final total?) => (done: done, total: total),
+      _ => null,
+    },
   );
 
   static SyncProblem _problem(pigeon.SyncProblemMessage p) => switch (p) {
@@ -54,6 +62,7 @@ class PigeonSync implements SyncClient {
     pigeon.SyncProblemMessage.offline => SyncProblem.offline,
     pigeon.SyncProblemMessage.noSpace => SyncProblem.noSpace,
     pigeon.SyncProblemMessage.keyChanged => SyncProblem.keyChanged,
+    pigeon.SyncProblemMessage.passphraseChanged => SyncProblem.passphraseChanged,
     pigeon.SyncProblemMessage.damaged => SyncProblem.damaged,
     pigeon.SyncProblemMessage.unknown => SyncProblem.unknown,
   };

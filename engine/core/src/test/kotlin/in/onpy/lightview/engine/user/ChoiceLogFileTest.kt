@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.backup.BackupCipher
 import `in`.onpy.lightview.engine.backup.BackupKey
+import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.testUser
 import java.io.ByteArrayOutputStream
 import kotlin.test.Test
@@ -27,7 +28,7 @@ class ChoiceLogFileTest {
         phone.mark(setOf(a), Mark.Hidden, on = true)
         val album = phone.createAlbum(AlbumName.parse("Goa")!!)
         phone.addToAlbum(album, setOf(a))
-        val key = BackupKey.derive("123456789012345678901234567890", logN = 4)
+        val key = BackupKey.derive(Passphrase.parse("123456789012345678901234567890")!!, logN = 4)
         val sealed =
             ByteArrayOutputStream()
                 .also { out ->

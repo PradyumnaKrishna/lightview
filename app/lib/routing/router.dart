@@ -24,10 +24,11 @@ import '../presentation/search/search_page.dart';
 import '../presentation/settings/about_page.dart';
 import '../presentation/settings/background_page.dart';
 import '../presentation/settings/backup_page.dart';
-import '../presentation/settings/previews_page.dart';
+import '../presentation/settings/devices_page.dart';
+import '../presentation/settings/library_settings_page.dart';
+import '../presentation/settings/passphrase_page.dart';
 import '../presentation/settings/settings_page.dart';
 import '../presentation/settings/storage_page.dart';
-import '../presentation/settings/sync_page.dart';
 import '../presentation/shell/home_shell.dart';
 import '../presentation/viewer/viewer_page.dart';
 import 'routes.dart';
@@ -96,10 +97,19 @@ GoRouter appRouter() => GoRouter(
       path: Routes.settings,
       builder: (_, _) => const SettingsPage(),
       routes: [
-        GoRoute(path: 'sync', builder: (_, _) => const SyncPage()),
-        GoRoute(path: 'previews', builder: (_, _) => const PreviewsPage()),
+        GoRoute(
+          path: 'library',
+          builder: (_, _) => const LibrarySettingsPage(),
+          routes: [
+            GoRoute(
+              path: 'backup',
+              builder: (_, _) => const BackupPage(),
+              routes: [GoRoute(path: 'passphrase', builder: (_, _) => const PassphrasePage())],
+            ),
+          ],
+        ),
+        GoRoute(path: 'devices', builder: (_, _) => const DevicesPage()),
         GoRoute(path: 'storage', builder: (_, _) => const StoragePage()),
-        GoRoute(path: 'backup', builder: (_, _) => const BackupPage()),
         GoRoute(path: 'background', builder: (_, _) => const BackgroundPage()),
         GoRoute(path: 'about', builder: (_, _) => const AboutPage()),
       ],

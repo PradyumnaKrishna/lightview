@@ -156,11 +156,28 @@ final activityProvider = StreamProvider.autoDispose((ref) => ref.watch(deviceCli
 final backupFolderProvider = FutureProvider.autoDispose((ref) => ref.watch(backupClientProvider).backupFolder());
 final backupSizesProvider = FutureProvider.autoDispose((ref) => ref.watch(backupClientProvider).backupSizes());
 
-/// Whether this phone keeps its choices in step through Drive; invalidated after the user changes it.
-final syncStatusProvider = FutureProvider.autoDispose((ref) => ref.watch(syncClientProvider).syncStatus());
+/// Whether this phone keeps its choices in step through Drive, as the engine pushes it
+/// (with a run's progress), while Backup watches it. The one listener of its channel.
+final syncStatusProvider = StreamProvider.autoDispose((ref) => ref.watch(syncClientProvider).syncStatus());
 
-/// The library's devices, for Settings › Backup's Devices.
-final syncDevicesProvider = FutureProvider.autoDispose((ref) => ref.watch(syncClientProvider).devices());
+/// The library's devices, for Settings › Devices; asked again when sharing is turned on or off.
+final syncDevicesProvider = FutureProvider.autoDispose((ref) {
+  ref.listen(syncStatusProvider.select((s) => s.value?.on), (before, now) {
+    if (before != null && before != now) ref.invalidateSelf();
+  });
+  return ref.watch(syncClientProvider).devices();
+});
+
+/// Whether the backup passphrase is set, and whether this phone knows it to show it:
+/// only that is kept, not the passphrase. Invalidated after the user makes one.
+final passphraseStateProvider = FutureProvider.autoDispose<PassphraseState>((ref) async {
+  final backup = ref.watch(backupClientProvider);
+  if (!await backup.hasPassphrase()) return PassphraseState.none;
+  return await backup.passphrase() == null ? PassphraseState.unknown : PassphraseState.known;
+});
+
+/// [unknown]: set before passphrases were kept, so it can't be shown.
+enum PassphraseState { none, unknown, known }
 
 /// Library health's top level, and one problem group's files.
 final healthProvider = FutureProvider.autoDispose((ref) => ref.watch(healthClientProvider).health());

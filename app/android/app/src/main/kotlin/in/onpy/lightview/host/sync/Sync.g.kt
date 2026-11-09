@@ -205,8 +205,9 @@ enum class SyncProblemMessage(val raw: Int) {
   OFFLINE(1),
   NO_SPACE(2),
   KEY_CHANGED(3),
-  DAMAGED(4),
-  UNKNOWN(5);
+  PASSPHRASE_CHANGED(4),
+  DAMAGED(5),
+  UNKNOWN(6);
 
   companion object {
     fun ofRaw(raw: Int): SyncProblemMessage? {
@@ -216,14 +217,17 @@ enum class SyncProblemMessage(val raw: Int) {
 }
 
 /**
- * Whether sync is [on], when it last finished ([lastSynced], epoch ms), and its [problem].
+ * Whether sync is [on], when it last finished ([lastSynced], epoch ms), its [problem], and
+ * while a run is under way, files read from other devices: [done] of [total].
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class SyncStatusMessage (
   val on: Boolean,
   val lastSynced: Long? = null,
-  val problem: SyncProblemMessage? = null
+  val problem: SyncProblemMessage? = null,
+  val done: Long? = null,
+  val total: Long? = null
 )
  {
   companion object {
@@ -231,7 +235,9 @@ data class SyncStatusMessage (
       val on = pigeonVar_list[0] as Boolean
       val lastSynced = pigeonVar_list[1] as Long?
       val problem = pigeonVar_list[2] as SyncProblemMessage?
-      return SyncStatusMessage(on, lastSynced, problem)
+      val done = pigeonVar_list[3] as Long?
+      val total = pigeonVar_list[4] as Long?
+      return SyncStatusMessage(on, lastSynced, problem, done, total)
     }
   }
   fun toList(): List<Any?> {
@@ -239,6 +245,8 @@ data class SyncStatusMessage (
       on,
       lastSynced,
       problem,
+      done,
+      total,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -249,7 +257,7 @@ data class SyncStatusMessage (
       return true
     }
     val other = other as SyncStatusMessage
-    return SyncPigeonUtils.deepEquals(this.on, other.on) && SyncPigeonUtils.deepEquals(this.lastSynced, other.lastSynced) && SyncPigeonUtils.deepEquals(this.problem, other.problem)
+    return SyncPigeonUtils.deepEquals(this.on, other.on) && SyncPigeonUtils.deepEquals(this.lastSynced, other.lastSynced) && SyncPigeonUtils.deepEquals(this.problem, other.problem) && SyncPigeonUtils.deepEquals(this.done, other.done) && SyncPigeonUtils.deepEquals(this.total, other.total)
   }
 
   override fun hashCode(): Int {
@@ -257,10 +265,12 @@ data class SyncStatusMessage (
     result = 31 * result + SyncPigeonUtils.deepHash(this.on)
     result = 31 * result + SyncPigeonUtils.deepHash(this.lastSynced)
     result = 31 * result + SyncPigeonUtils.deepHash(this.problem)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.done)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.total)
     return result
   }
   override fun toString(): String {
-    return "SyncStatusMessage(on=$on, lastSynced=$lastSynced, problem=$problem)"
+    return "SyncStatusMessage(on=$on, lastSynced=$lastSynced, problem=$problem, done=$done, total=$total)"
   }
 }
 
@@ -500,6 +510,119 @@ data class SyncDeviceMessage (
     return "SyncDeviceMessage(name=$name, lastSeen=$lastSeen, thisDevice=$thisDevice)"
   }
 }
+
+/**
+ * Generated class from Pigeon that represents data sent in messages.
+ * This class should not be extended by any user class outside of the generated file.
+ */
+sealed class DevicesMessage 
+/** Generated class from Pigeon that represents data sent in messages. */
+data class DevicesListedMessage (
+  val devices: List<SyncDeviceMessage>
+) : DevicesMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): DevicesListedMessage {
+      val devices = pigeonVar_list[0] as List<SyncDeviceMessage>
+      return DevicesListedMessage(devices)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      devices,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as DevicesListedMessage
+    return SyncPigeonUtils.deepEquals(this.devices, other.devices)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SyncPigeonUtils.deepHash(this.devices)
+    return result
+  }
+  override fun toString(): String {
+    return "DevicesListedMessage(devices=$devices)"
+  }
+}
+
+/**
+ * This phone has no leave for Light View's Drive folder yet: it comes with turning sync on.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+class DevicesNoAccessMessage  : DevicesMessage() {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): DevicesNoAccessMessage {
+      return DevicesNoAccessMessage()
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    return true
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    return result
+  }
+  override fun toString(): String {
+    return "DevicesNoAccessMessage()"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class DevicesUnreachableMessage (
+  val problem: SyncProblemMessage
+) : DevicesMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): DevicesUnreachableMessage {
+      val problem = pigeonVar_list[0] as SyncProblemMessage
+      return DevicesUnreachableMessage(problem)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      problem,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as DevicesUnreachableMessage
+    return SyncPigeonUtils.deepEquals(this.problem, other.problem)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SyncPigeonUtils.deepHash(this.problem)
+    return result
+  }
+  override fun toString(): String {
+    return "DevicesUnreachableMessage(problem=$problem)"
+  }
+}
 private open class SyncPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -543,6 +666,21 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
           SyncDeviceMessage.fromList(it)
         }
       }
+      137.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DevicesListedMessage.fromList(it)
+        }
+      }
+      138.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DevicesNoAccessMessage.fromList(it)
+        }
+      }
+      139.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DevicesUnreachableMessage.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -580,15 +718,28 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
         stream.write(136)
         writeValue(stream, value.toList())
       }
+      is DevicesListedMessage -> {
+        stream.write(137)
+        writeValue(stream, value.toList())
+      }
+      is DevicesNoAccessMessage -> {
+        stream.write(138)
+        writeValue(stream, value.toList())
+      }
+      is DevicesUnreachableMessage -> {
+        stream.write(139)
+        writeValue(stream, value.toList())
+      }
       else -> super.writeValue(stream, value)
     }
   }
 }
 
+val SyncPigeonMethodCodec = StandardMethodCodec(SyncPigeonCodec())
+
 
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface SyncApi {
-  suspend fun status(): SyncStatusMessage
   /**
    * Asks for Google's leave to use the hidden folder (once), then joins or starts the
    * library's data with this device's passphrase key or [passphrase], then syncs.
@@ -597,8 +748,8 @@ interface SyncApi {
   /** Stops syncing here; the data on Drive and this device's choices stay. */
   fun turnOff()
   suspend fun syncNow(): SyncStatusMessage
-  /** Every device of the library; empty when Drive can't be reached. */
-  suspend fun devices(): List<SyncDeviceMessage>
+  /** Every device of the library that keeps its choices in step. */
+  suspend fun devices(): DevicesMessage
 
   companion object {
     /** The codec used by SyncApi. */
@@ -609,23 +760,6 @@ interface SyncApi {
     @JvmOverloads
     fun setUp(binaryMessenger: BinaryMessenger, api: SyncApi?, messageChannelSuffix: String = "") {
       val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.status$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.status())
-              } catch (exception: Throwable) {
-                SyncPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
       run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.turnOn$separatedMessageChannelSuffix", codec)
         if (api != null) {
@@ -698,3 +832,85 @@ interface SyncApi {
     }
   }
 }
+
+private class SyncPigeonStreamHandler<T>(
+    val wrapper: SyncPigeonEventChannelWrapper<T>
+) : EventChannel.StreamHandler {
+  var pigeonSink: PigeonEventSink<T>? = null
+
+  override fun onListen(p0: Any?, sink: EventChannel.EventSink) {
+    pigeonSink = PigeonEventSink<T>(sink)
+    wrapper.onListen(p0, pigeonSink!!)
+  }
+
+  override fun onCancel(p0: Any?) {
+    pigeonSink = null
+    wrapper.onCancel(p0)
+  }
+}
+
+interface SyncPigeonEventChannelWrapper<T> {
+  fun onListen(p0: Any?, sink: PigeonEventSink<T>) {}
+
+  fun onCancel(p0: Any?) {}
+}
+
+class PigeonEventSink<T>(private val sink: EventChannel.EventSink) {
+  fun success(value: T) {
+    sink.success(value)
+  }
+
+  fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
+    sink.error(errorCode, errorMessage, errorDetails)
+  }
+
+  fun endOfStream() {
+    sink.endOfStream()
+  }
+}
+      
+/** A typed channel for communicating with the Flutter application using asynchronous event streams. */
+class SyncStatusEventChannel(messenger: BinaryMessenger, instanceName: String = "") {
+  private val channel: EventChannel
+
+  init {
+    var channelName = "dev.flutter.pigeon.light_view.SyncEvents.syncStatus"
+    if (instanceName.isNotEmpty()) {
+      channelName += ".$instanceName"
+    }
+    channel = EventChannel(messenger, channelName, SyncPigeonMethodCodec)
+  }
+
+  /**
+   * Sets the stream handler for this channel, replacing any previous handler.
+   *
+   * Pass `null` to remove the event channel registration.
+   */
+  fun setStreamHandler(streamHandler: SyncStatusStreamHandler?) {
+    val internalHandler = streamHandler?.let { SyncPigeonStreamHandler<SyncStatusMessage>(it) }
+    channel.setStreamHandler(internalHandler)
+  }
+}
+
+abstract class SyncStatusStreamHandler : SyncPigeonEventChannelWrapper<SyncStatusMessage> {
+  companion object {
+    /**
+     * Creates and returns a new event channel that calls the provided stream handler.
+     *
+     * The returned channel can be stored to allow changing or removing the stream handler.
+     * If the handler will not be changed for the lifetime of the engine associated with the messenger,
+     * the return value can be ignored.
+     */
+    fun register(messenger: BinaryMessenger, streamHandler: SyncStatusStreamHandler, instanceName: String = ""): SyncStatusEventChannel {
+      val channel = SyncStatusEventChannel(messenger, instanceName)
+      channel.setStreamHandler(streamHandler)
+      return channel
+    }
+  }
+
+  // Implement methods from SyncPigeonEventChannelWrapper
+  override fun onListen(p0: Any?, sink: PigeonEventSink<SyncStatusMessage>) {}
+
+  override fun onCancel(p0: Any?) {}
+}
+      

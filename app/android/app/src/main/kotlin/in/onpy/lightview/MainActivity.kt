@@ -24,6 +24,7 @@ import `in`.onpy.lightview.host.SettingsHost
 import `in`.onpy.lightview.host.SourcesHost
 import `in`.onpy.lightview.host.StatusHost
 import `in`.onpy.lightview.host.SyncHost
+import `in`.onpy.lightview.host.SyncStatusHost
 import `in`.onpy.lightview.host.ViewerHost
 import `in`.onpy.lightview.host.backup.BackupApi
 import `in`.onpy.lightview.host.backup.BackupProgressStreamHandler
@@ -39,6 +40,7 @@ import `in`.onpy.lightview.host.settings.SettingsStreamHandler
 import `in`.onpy.lightview.host.sources.SourcesApi
 import `in`.onpy.lightview.host.status.StatusStreamHandler
 import `in`.onpy.lightview.host.sync.SyncApi
+import `in`.onpy.lightview.host.sync.SyncStatusStreamHandler
 import `in`.onpy.lightview.host.viewer.ExportProgressStreamHandler
 import `in`.onpy.lightview.host.viewer.ViewerApi
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -103,6 +105,7 @@ class MainActivity : FlutterFragmentActivity() {
         ActivityStreamHandler.register(messenger, ActivityHost(lifecycleScope, engine))
         BackupApi.setUp(messenger, BackupHost(engine, requests, contentResolver))
         SyncApi.setUp(messenger, SyncHost(engine, requests))
+        SyncStatusStreamHandler.register(messenger, SyncStatusHost(lifecycleScope, engine))
         ExportProgressStreamHandler.register(messenger, ExportProgressHost(lifecycleScope, engine))
         BackupProgressStreamHandler.register(messenger, BackupProgressHost(lifecycleScope, engine))
         RestoreProgressStreamHandler.register(messenger, RestoreProgressHost(lifecycleScope, engine))

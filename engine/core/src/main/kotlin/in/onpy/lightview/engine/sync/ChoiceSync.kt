@@ -39,29 +39,35 @@ class ChoiceSync(
     /** What a run did: operations merged from other devices and published from this one, and files refused. */
     data class Report(val merged: Int, val published: Int, val damaged: Int, val otherKey: Int)
 
-    fun run(): Report {
+    /** What reading other devices' files gave. */
+    private class Pulled(val merged: Int, val damaged: Int, val otherKey: Int)
+
+    /** @param progress files read of those to read from other devices, as each is read. */
+    fun run(progress: (done: Int, total: Int) -> Unit = { _, _ -> }): Report {
         if (user.syncState().stream.isEmpty()) user.startSyncStream(UUID.randomUUID().toString())
         val stream = user.syncState().stream
-        val (merged, damaged, otherKey) = pull(stream)
+        val pulled = pull(stream, progress)
         val published = push(stream)
         compactIfDue(stream)
         heartbeat(stream)
-        return Report(merged, published, damaged, otherKey)
+        return Report(pulled.merged, published, pulled.damaged, pulled.otherKey)
     }
 
     /** Merges every file other devices wrote since the last run. */
-    private fun pull(stream: String): Triple<Int, Int, Int> {
+    private fun pull(stream: String, progress: (done: Int, total: Int) -> Unit): Pulled {
         val state = user.syncState()
         val (files, next) =
             state.page_token?.let { token -> data.changes(token).let { it.changed to it.next } }
                 // The token first: a file written while listing shows again next time, never missed.
                 ?: data.startToken().let { token -> data.list() to token }
         val own = ownNames(stream)
+        val toRead = files.filter { SEALED_NAME.matches(it.name) && it.name !in own }
         var merged = 0
         var damaged = 0
         var otherKey = 0
-        for (file in files) {
-            if (!SEALED_NAME.matches(file.name) || file.name in own) continue
+        progress(0, toRead.size)
+        for ((i, file) in toRead.withIndex()) {
+            progress(i, toRead.size)
             when (val opened = key.open(file.name, data.read(file.id))) {
                 is DataKey.Opened.Open -> {
                     val batch = Batch.decode(opened.plain)
@@ -83,7 +89,8 @@ class ChoiceSync(
             }
         }
         user.setSyncPageToken(next)
-        return Triple(merged, damaged, otherKey)
+        progress(toRead.size, toRead.size)
+        return Pulled(merged, damaged, otherKey)
     }
 
     private fun push(stream: String): Int {
