@@ -105,6 +105,7 @@ class ItemDetailsMessage {
     required this.isFavorite,
     required this.isArchived,
     required this.isHidden,
+    required this.markable,
   });
 
   String name;
@@ -139,6 +140,7 @@ class ItemDetailsMessage {
   bool isFavorite;
   bool isArchived;
   bool isHidden;
+  bool markable;
 }
 
 @HostApi()

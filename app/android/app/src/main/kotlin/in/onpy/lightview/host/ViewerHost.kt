@@ -169,6 +169,7 @@ internal class ViewerHost(
                 isFavorite = d.item.isFavorite,
                 isArchived = d.isArchived,
                 isHidden = d.isHidden,
+                markable = d.item.markable,
             )
         }
 

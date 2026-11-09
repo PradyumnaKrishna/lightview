@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'media_item.dart';
 
 /// Read from the phone alone (no download). Optional fields are null until known.
 final class ItemDetails {
@@ -15,6 +16,7 @@ final class ItemDetails {
     required this.isFavorite,
     required this.isArchived,
     required this.isHidden,
+    required this.isMarkable,
     this.mimeType,
     this.utcOffset,
     this.width,
@@ -82,6 +84,22 @@ final class ItemDetails {
   final bool isFavorite;
   final bool isArchived;
   final bool isHidden;
+
+  final bool isMarkable;
+
+  /// Its thumbnail is not known here, so the preview loads without one under it.
+  MediaItem toMediaItem(String id) => MediaItem(
+    id: id,
+    kind: isVideo ? MediaKind.video : MediaKind.photo,
+    capturedAt: takenAt,
+    width: width ?? 0,
+    height: height ?? 0,
+    duration: duration,
+    isFavorite: isFavorite,
+    isMotionPhoto: isMotionPhoto,
+    isLivePhoto: isLivePhoto,
+    isMarkable: isMarkable,
+  );
 }
 
 typedef Place = ({String city, String? region, String? country});

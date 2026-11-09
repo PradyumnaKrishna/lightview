@@ -10,6 +10,7 @@ abstract final class HealthStrings {
   static const ignore = 'Ignore';
   static const stopIgnoring = 'Stop ignoring';
   static const nothing = 'Nothing here';
+  static const shareReport = 'Share report';
 
   static String needCount(int n) => n == 1 ? '1 thing needs you' : '$n things need you';
   static String checksFine(int ok, int all) => '$ok of $all fine';
@@ -69,4 +70,34 @@ abstract final class HealthStrings {
     Cause.unreadable => 'The file can\'t be read',
     Cause.unknown => 'Something went wrong',
   };
+
+  /// Library health as plain text, for Share report ahead of the diagnostics report:
+  /// every check's state, the missing files held, the folders that couldn't be listed
+  /// and each problem group's count.
+  ///
+  /// Like the diagnostics report, it names no file or folder, so only counts, states
+  /// and causes appear: a held sweep's folder, an unlisted path and a check's detail
+  /// (the listing check names folders) are left out.
+  static String report(HealthReport r) {
+    final text = StringBuffer('Library health\n\nBackground checks\n');
+    for (final c in r.checks) {
+      text.writeln('  ${check(c)}: ${severity(c.severity)}${c.ignored ? ' (ignored)' : ''}');
+    }
+    final missing = r.heldSweeps.fold(0, (n, s) => n + s.missing);
+    text
+      ..writeln('\nNot found, waiting for you to hide or keep: $missing files in ${r.heldSweeps.length} folders')
+      ..writeln('\nFolders that couldn\'t be listed: ${r.unlisted.length}');
+    final byCause = <Cause, int>{};
+    for (final u in r.unlisted) {
+      byCause.update(u.cause, (n) => n + 1, ifAbsent: () => 1);
+    }
+    for (final MapEntry(key: c, value: n) in byCause.entries) {
+      text.writeln('  ${cause(c)}: $n');
+    }
+    text.writeln('\nFiles with problems');
+    for (final MapEntry(key: g, value: n) in r.groups.entries) {
+      text.writeln('  ${group(g)}: ${n.files + n.hidden}${n.hidden > 0 ? ' (${n.hidden} hidden)' : ''}');
+    }
+    return text.toString();
+  }
 }

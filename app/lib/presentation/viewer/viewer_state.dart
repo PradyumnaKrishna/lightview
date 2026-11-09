@@ -30,6 +30,10 @@ class OriginalAsked extends Notifier<Set<String>> {
   void ask(String id) => state = {...state, id};
 }
 
+final singleItemProvider = FutureProvider.autoDispose.family<MediaItem?, String>(
+  (ref, id) async => (await ref.watch(itemDetailsProvider(id).future))?.toMediaItem(id),
+);
+
 /// Item [number] of [index] in [scope], once its month has loaded; null until then.
 MediaItem? viewerItemAt(WidgetRef ref, Scope scope, LibraryIndex index, int number) {
   final (day, at) = index.locate(number);

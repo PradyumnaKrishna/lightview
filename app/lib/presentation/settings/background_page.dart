@@ -26,6 +26,7 @@ class BackgroundPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settingsClient = ref.read(settingsClientProvider);
+    final device = ref.read(deviceClientProvider);
     final settings = ref.watch(settingsProvider);
     final runs = ref.watch(runsProvider);
     return PageScaffold(
@@ -78,6 +79,11 @@ class BackgroundPage extends ConsumerWidget {
                 subtitle: SettingsStrings.latestRun(latest),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _RunsPage(runs: all))),
+              ),
+              ListRow(
+                title: 'Share diagnostics',
+                subtitle: 'Counts and states for asking for help; no file or folder names',
+                onTap: () async => device.shareText(await device.diagnostics()),
               ),
             ],
           );

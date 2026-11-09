@@ -71,6 +71,7 @@ class PigeonViewer implements ViewerClient {
       isFavorite: m.isFavorite,
       isArchived: m.isArchived,
       isHidden: m.isHidden,
+      isMarkable: m.markable,
     );
   }
 

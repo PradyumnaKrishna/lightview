@@ -2,8 +2,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:light_view/domain/models/health.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
+import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
 
 void main() {
   late FakeEngine engine;
@@ -44,5 +46,24 @@ void main() {
     await tap(tester, rows.first);
     await tap(tester, find.widgetWithText(FilledButton, 'Retry'));
     expect(tester.widgetList(rows).length, before - 1);
+  });
+
+  testWidgets('Open in a problem file\'s sheet shows that file in the viewer', (tester) async {
+    await openHealth(tester);
+    final file = (await engine.problems(ProblemGroup.waiting)).first;
+    await tap(tester, find.text('Waiting to retry'));
+    await tap(tester, find.text(file.name));
+    await tap(tester, find.text('Open'));
+
+    expect(find.byWidgetPredicate((w) => w is AssetPage && w.item.id == file.id), findsOneWidget);
+  });
+
+  testWidgets('Share report shares the health summary with the diagnostics report', (tester) async {
+    await openHealth(tester);
+    await tap(tester, find.byTooltip('Share report'));
+
+    final shared = engine.sharedTexts.single;
+    expect(shared, startsWith('Library health'));
+    expect(shared, contains(await engine.diagnostics()));
   });
 }

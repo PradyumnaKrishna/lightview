@@ -37,10 +37,12 @@ abstract final class Routes {
   static const folders = '/folders';
   static String folder(String path) => path.isEmpty ? folders : '$folders?path=${Uri.encodeComponent(path)}';
 
-  /// The viewer over the whole timeline, on item `id`; `at` is where the timeline had it.
+  /// The viewer over `scope`'s list, on item `id`; `at` is where that list had it.
   static const viewer = '/view/:id';
   static String viewerOf(String id, int at, Scope scope) =>
       '/view/${Uri.encodeComponent(id)}?at=$at&scope=${Uri.encodeComponent(encodeScope(scope))}';
+
+  static String viewerOfItem(String id) => '/view/${Uri.encodeComponent(id)}';
 
   /// Debug builds only.
   static const kit = '/kit';

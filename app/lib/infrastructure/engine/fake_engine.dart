@@ -297,6 +297,12 @@ class FakeEngine
   @override
   Future<String> diagnostics() async => 'Light View diagnostics\nItems: ${_items.length}\n';
 
+  /// Every text [shareText] was asked to share, for tests.
+  final List<String> sharedTexts = [];
+
+  @override
+  Future<void> shareText(String text) async => sharedTexts.add(text);
+
   String? _account;
   String? _crypt;
   final List<LibraryFolder> _folders = [];
@@ -813,6 +819,7 @@ class FakeEngine
       isFavorite: item.isFavorite,
       isArchived: f.archived,
       isHidden: f.hidden,
+      isMarkable: item.isMarkable,
     );
   }
 

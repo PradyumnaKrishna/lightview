@@ -38,6 +38,13 @@ void main() {
     expect(find.text('Pause syncing'), findsOneWidget);
   });
 
+  testWidgets('Share diagnostics shares the engine\'s diagnostics report', (tester) async {
+    await openSettings(tester, 'Background');
+    await tester.scrollUntilVisible(find.text('Share diagnostics'), 200);
+    await tap(tester, find.text('Share diagnostics'));
+    expect(engine.sharedTexts, [await engine.diagnostics()]);
+  });
+
   testWidgets('Free space runs what the engine recommends, unless the user unticks it', (tester) async {
     await openSettings(tester, 'Storage');
     await tap(tester, find.text('Free space'));

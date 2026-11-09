@@ -200,6 +200,9 @@ abstract interface class DeviceClient {
   /// A plain-text report for sharing, naming no file or folder.
   Future<String> diagnostics();
 
+  /// Opens Android's share sheet with [text] as plain text.
+  Future<void> shareText(String text);
+
   /// What work is doing now, while listened to.
   Stream<ActivitySnapshot> activity();
 

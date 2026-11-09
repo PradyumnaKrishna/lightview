@@ -34,8 +34,20 @@ class HealthPage extends ConsumerWidget {
       if (outcome is Failed && context.mounted) showToast(context, CommonStrings.notNow, kind: ToastKind.error);
     }
 
+    final device = ref.read(deviceClientProvider);
+    final shown = health.value;
     return PageScaffold(
       title: 'Library health',
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.share_outlined),
+          tooltip: HealthStrings.shareReport,
+          // The page's summary, then the diagnostics report: neither names a file or folder.
+          onPressed: shown == null
+              ? null
+              : () async => device.shareText('${HealthStrings.report(shown)}\n${await device.diagnostics()}'),
+        ),
+      ],
       body: AsyncBody(
         values: [health],
         errorTitle: CommonStrings.loadFailed,

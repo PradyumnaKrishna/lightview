@@ -31,14 +31,21 @@ import 'widgets/viewer_bars.dart';
 /// The route names the item by [id]; [at] is where its list had it, newest first, and
 /// where paging starts. If the list changes while open (indexing), the viewer stays on
 /// the same item at its new place.
+///
+/// [ViewerPage.single] opens an item named outside any list (a problem file in Library
+/// health): it shows that item alone, built from its details, with nothing to swipe to.
 class ViewerPage extends ConsumerStatefulWidget {
-  const ViewerPage({super.key, required this.id, required this.at, this.scope = timelineScope});
+  const ViewerPage({super.key, required this.id, required this.at, Scope this.scope = timelineScope});
+
+  /// Item [id] alone; the viewer shows nothing if the library doesn't have it.
+  const ViewerPage.single({super.key, required this.id}) : at = 0, scope = null;
 
   final String id;
   final int at;
 
-  /// The list paged through: the timeline, or the grid it was opened from.
-  final Scope scope;
+  /// The list paged through: the timeline, or the grid it was opened from; null for
+  /// [id] alone.
+  final Scope? scope;
 
   /// How far a vertical swipe goes before it closes the viewer or opens the details.
   static const double swipe = 75;
@@ -122,9 +129,9 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
       _pending[(item.id, mark)] ??
       switch (mark) {
         Mark.favorite => item.isFavorite,
-        Mark.hidden => ref.read(itemDetailsProvider(item.id)).value?.isHidden ?? widget.scope.kind == ScopeKind.hidden,
+        Mark.hidden => ref.read(itemDetailsProvider(item.id)).value?.isHidden ?? widget.scope?.kind == ScopeKind.hidden,
         Mark.archived =>
-          ref.read(itemDetailsProvider(item.id)).value?.isArchived ?? widget.scope.kind == ScopeKind.archived,
+          ref.read(itemDetailsProvider(item.id)).value?.isArchived ?? widget.scope?.kind == ScopeKind.archived,
       };
 
   void _mark(MediaItem item, Mark mark, {required bool on}) {
@@ -155,9 +162,16 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   }
 
   void _showDetails() {
-    final index = ref.read(libraryIndexProvider(widget.scope)).value;
-    final item = index == null ? null : viewerItemAt(ref, widget.scope, index, _current);
+    final item = _itemAt(_current);
     if (item != null) unawaited(showItemDetails(context, item.id));
+  }
+
+  /// Item [number] of what the viewer pages through, once loaded; null until then.
+  MediaItem? _itemAt(int number) {
+    final scope = widget.scope;
+    if (scope == null) return ref.watch(singleItemProvider(widget.id)).value;
+    final index = ref.watch(libraryIndexProvider(scope)).value;
+    return index == null || !index.contains(number) ? null : viewerItemAt(ref, scope, index, number);
   }
 
   // --- Swipes ---
@@ -247,16 +261,16 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
 
   /// Moves to where the item on screen now is, if the list changed under it: looks in
   /// the month on screen and the month it was taken in, whichever have loaded.
-  void _follow(LibraryIndex index) {
+  void _follow(Scope scope, LibraryIndex index) {
     final shownId = _shownId;
-    if (shownId == null || viewerItemAt(ref, widget.scope, index, _current)?.id == shownId) return;
+    if (shownId == null || viewerItemAt(ref, scope, index, _current)?.id == shownId) return;
     final at = _shownAt;
     final chunks = {
       if (index.contains(_current)) index.chunkOf(_current),
       if (at != null) ...index.chunks.where((c) => !at.isBefore(c.from) && at.isBefore(c.until)),
     };
     for (final chunk in chunks) {
-      final byDay = ref.read(chunkProvider((widget.scope, chunk))).value;
+      final byDay = ref.read(chunkProvider((scope, chunk))).value;
       if (byDay == null) continue;
       for (final MapEntry(key: day, value: items) in byDay.entries) {
         final within = items.indexWhere((i) => i.id == shownId);
@@ -276,11 +290,20 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final index = ref.watch(libraryIndexProvider(widget.scope)).value;
-    if (index == null) return const Scaffold(body: StateView.loading());
-    if (!index.contains(_current)) return const Scaffold(body: SizedBox.shrink());
-    _follow(index);
-    final item = viewerItemAt(ref, widget.scope, index, _current);
+    final scope = widget.scope;
+    final int count;
+    if (scope == null) {
+      final single = ref.watch(singleItemProvider(widget.id));
+      if (single.isLoading && !single.hasValue) return const Scaffold(body: StateView.loading());
+      count = single.value == null ? 0 : 1;
+    } else {
+      final index = ref.watch(libraryIndexProvider(scope)).value;
+      if (index == null) return const Scaffold(body: StateView.loading());
+      _follow(scope, index);
+      count = index.itemCount;
+    }
+    if (_current < 0 || _current >= count) return const Scaffold(body: SizedBox.shrink());
+    final item = _itemAt(_current);
     if (item != null && (_shownId ?? item.id) == item.id) {
       _shownId = item.id;
       _shownAt = item.capturedAt;
@@ -335,13 +358,13 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
                     },
                     child: PageView.builder(
                       controller: _pages,
-                      itemCount: index.itemCount,
+                      itemCount: count,
                       // Still while zoomed (drags pan the photo), pinching, and swiping down or up.
                       physics: _zoomed || _pinching || _swipe != _Swipe.undecided
                           ? const NeverScrollableScrollPhysics()
                           : null,
                       itemBuilder: (context, n) {
-                        final item = viewerItemAt(ref, widget.scope, index, n);
+                        final item = _itemAt(n);
                         if (item == null) return Semantics(label: 'Loading', child: const SizedBox.expand());
                         return AssetPage(
                           key: ValueKey(item.id),
@@ -367,7 +390,8 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
                 visible: bars,
                 child: ViewerTopBar(
                   item: item,
-                  scope: widget.scope,
+                  // Opened from Hidden, or alone and hidden: nothing to share or add to albums.
+                  hidden: scope == null ? item != null && _marked(item, Mark.hidden) : scope.kind == ScopeKind.hidden,
                   marked: _marked,
                   onMark: _mark,
                   onInfo: _showDetails,

@@ -124,6 +124,9 @@ abstract class DeviceApi {
   @async
   String diagnostics();
 
+  /// Opens Android's share sheet with [text] as plain text; returns once it shows.
+  void shareText(String text);
+
   @async
   StorageMessage storage();
 

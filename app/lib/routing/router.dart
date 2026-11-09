@@ -119,12 +119,16 @@ GoRouter appRouter() => GoRouter(
       path: Routes.viewer,
       pageBuilder: (_, state) => CustomTransitionPage(
         opaque: false,
-        child: ViewerPage(
-          id: state.pathParameters['id']!,
-          // A position that is not a number opens nothing: the viewer checks the range.
-          at: int.tryParse(state.uri.queryParameters['at'] ?? '') ?? -1,
-          scope: decodeScope(state.uri.queryParameters['scope']),
-        ),
+        // Without a position, the item alone; a position that is not a number opens
+        // nothing: the viewer checks the range.
+        child: switch (state.uri.queryParameters['at']) {
+          null => ViewerPage.single(id: state.pathParameters['id']!),
+          final at => ViewerPage(
+            id: state.pathParameters['id']!,
+            at: int.tryParse(at) ?? -1,
+            scope: decodeScope(state.uri.queryParameters['scope']),
+          ),
+        },
         transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
       ),
     ),

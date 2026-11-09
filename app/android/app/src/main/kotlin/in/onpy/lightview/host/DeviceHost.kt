@@ -5,6 +5,7 @@ import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
@@ -105,6 +106,12 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
             .orEmpty()
 
     override suspend fun diagnostics(): String = engine().diagnostics()
+
+    // Always the chooser, so the user picks where a report goes each time.
+    override fun shareText(text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        activity.startActivity(Intent.createChooser(send, null))
+    }
 
     override suspend fun storage(): StorageMessage {
         val use = engine().storage()

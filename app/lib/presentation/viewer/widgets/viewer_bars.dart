@@ -6,7 +6,6 @@ import '../../../domain/models/mark.dart';
 import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
 import '../../../domain/models/repair.dart';
-import '../../../domain/models/scope.dart';
 import '../../../providers/engine_providers.dart';
 import '../../../ui/components/icon_action.dart';
 import '../../../ui/palette.dart';
@@ -32,14 +31,16 @@ class ViewerTopBar extends ConsumerWidget {
   const ViewerTopBar({
     super.key,
     required this.item,
-    required this.scope,
+    required this.hidden,
     required this.marked,
     required this.onMark,
     required this.onInfo,
   });
 
   final MediaItem? item;
-  final Scope scope;
+
+  /// The item is hidden: it is never shared or added to an album.
+  final bool hidden;
   final MarkedOf marked;
   final SetMark onMark;
   final VoidCallback onInfo;
@@ -48,7 +49,6 @@ class ViewerTopBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final item = this.item;
     final palette = context.palette;
-    final hidden = scope.kind == ScopeKind.hidden;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(

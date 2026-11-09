@@ -569,7 +569,8 @@ data class ItemDetailsMessage (
   val unreadableReason: String? = null,
   val isFavorite: Boolean,
   val isArchived: Boolean,
-  val isHidden: Boolean
+  val isHidden: Boolean,
+  val markable: Boolean
 )
  {
   companion object {
@@ -606,7 +607,8 @@ data class ItemDetailsMessage (
       val isFavorite = pigeonVar_list[29] as Boolean
       val isArchived = pigeonVar_list[30] as Boolean
       val isHidden = pigeonVar_list[31] as Boolean
-      return ItemDetailsMessage(name, folderPath, sizeBytes, mimeType, isVideo, takenAt, utcOffsetMinutes, dateFromFile, width, height, rotated, durationMs, camera, lens, fNumber, exposureTime, iso, focalLength, city, region, country, latitude, longitude, description, rating, isMotionPhoto, isLivePhoto, burstId, unreadableReason, isFavorite, isArchived, isHidden)
+      val markable = pigeonVar_list[32] as Boolean
+      return ItemDetailsMessage(name, folderPath, sizeBytes, mimeType, isVideo, takenAt, utcOffsetMinutes, dateFromFile, width, height, rotated, durationMs, camera, lens, fNumber, exposureTime, iso, focalLength, city, region, country, latitude, longitude, description, rating, isMotionPhoto, isLivePhoto, burstId, unreadableReason, isFavorite, isArchived, isHidden, markable)
     }
   }
   fun toList(): List<Any?> {
@@ -643,6 +645,7 @@ data class ItemDetailsMessage (
       isFavorite,
       isArchived,
       isHidden,
+      markable,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -653,7 +656,7 @@ data class ItemDetailsMessage (
       return true
     }
     val other = other as ItemDetailsMessage
-    return ViewerPigeonUtils.deepEquals(this.name, other.name) && ViewerPigeonUtils.deepEquals(this.folderPath, other.folderPath) && ViewerPigeonUtils.deepEquals(this.sizeBytes, other.sizeBytes) && ViewerPigeonUtils.deepEquals(this.mimeType, other.mimeType) && ViewerPigeonUtils.deepEquals(this.isVideo, other.isVideo) && ViewerPigeonUtils.deepEquals(this.takenAt, other.takenAt) && ViewerPigeonUtils.deepEquals(this.utcOffsetMinutes, other.utcOffsetMinutes) && ViewerPigeonUtils.deepEquals(this.dateFromFile, other.dateFromFile) && ViewerPigeonUtils.deepEquals(this.width, other.width) && ViewerPigeonUtils.deepEquals(this.height, other.height) && ViewerPigeonUtils.deepEquals(this.rotated, other.rotated) && ViewerPigeonUtils.deepEquals(this.durationMs, other.durationMs) && ViewerPigeonUtils.deepEquals(this.camera, other.camera) && ViewerPigeonUtils.deepEquals(this.lens, other.lens) && ViewerPigeonUtils.deepEquals(this.fNumber, other.fNumber) && ViewerPigeonUtils.deepEquals(this.exposureTime, other.exposureTime) && ViewerPigeonUtils.deepEquals(this.iso, other.iso) && ViewerPigeonUtils.deepEquals(this.focalLength, other.focalLength) && ViewerPigeonUtils.deepEquals(this.city, other.city) && ViewerPigeonUtils.deepEquals(this.region, other.region) && ViewerPigeonUtils.deepEquals(this.country, other.country) && ViewerPigeonUtils.deepEquals(this.latitude, other.latitude) && ViewerPigeonUtils.deepEquals(this.longitude, other.longitude) && ViewerPigeonUtils.deepEquals(this.description, other.description) && ViewerPigeonUtils.deepEquals(this.rating, other.rating) && ViewerPigeonUtils.deepEquals(this.isMotionPhoto, other.isMotionPhoto) && ViewerPigeonUtils.deepEquals(this.isLivePhoto, other.isLivePhoto) && ViewerPigeonUtils.deepEquals(this.burstId, other.burstId) && ViewerPigeonUtils.deepEquals(this.unreadableReason, other.unreadableReason) && ViewerPigeonUtils.deepEquals(this.isFavorite, other.isFavorite) && ViewerPigeonUtils.deepEquals(this.isArchived, other.isArchived) && ViewerPigeonUtils.deepEquals(this.isHidden, other.isHidden)
+    return ViewerPigeonUtils.deepEquals(this.name, other.name) && ViewerPigeonUtils.deepEquals(this.folderPath, other.folderPath) && ViewerPigeonUtils.deepEquals(this.sizeBytes, other.sizeBytes) && ViewerPigeonUtils.deepEquals(this.mimeType, other.mimeType) && ViewerPigeonUtils.deepEquals(this.isVideo, other.isVideo) && ViewerPigeonUtils.deepEquals(this.takenAt, other.takenAt) && ViewerPigeonUtils.deepEquals(this.utcOffsetMinutes, other.utcOffsetMinutes) && ViewerPigeonUtils.deepEquals(this.dateFromFile, other.dateFromFile) && ViewerPigeonUtils.deepEquals(this.width, other.width) && ViewerPigeonUtils.deepEquals(this.height, other.height) && ViewerPigeonUtils.deepEquals(this.rotated, other.rotated) && ViewerPigeonUtils.deepEquals(this.durationMs, other.durationMs) && ViewerPigeonUtils.deepEquals(this.camera, other.camera) && ViewerPigeonUtils.deepEquals(this.lens, other.lens) && ViewerPigeonUtils.deepEquals(this.fNumber, other.fNumber) && ViewerPigeonUtils.deepEquals(this.exposureTime, other.exposureTime) && ViewerPigeonUtils.deepEquals(this.iso, other.iso) && ViewerPigeonUtils.deepEquals(this.focalLength, other.focalLength) && ViewerPigeonUtils.deepEquals(this.city, other.city) && ViewerPigeonUtils.deepEquals(this.region, other.region) && ViewerPigeonUtils.deepEquals(this.country, other.country) && ViewerPigeonUtils.deepEquals(this.latitude, other.latitude) && ViewerPigeonUtils.deepEquals(this.longitude, other.longitude) && ViewerPigeonUtils.deepEquals(this.description, other.description) && ViewerPigeonUtils.deepEquals(this.rating, other.rating) && ViewerPigeonUtils.deepEquals(this.isMotionPhoto, other.isMotionPhoto) && ViewerPigeonUtils.deepEquals(this.isLivePhoto, other.isLivePhoto) && ViewerPigeonUtils.deepEquals(this.burstId, other.burstId) && ViewerPigeonUtils.deepEquals(this.unreadableReason, other.unreadableReason) && ViewerPigeonUtils.deepEquals(this.isFavorite, other.isFavorite) && ViewerPigeonUtils.deepEquals(this.isArchived, other.isArchived) && ViewerPigeonUtils.deepEquals(this.isHidden, other.isHidden) && ViewerPigeonUtils.deepEquals(this.markable, other.markable)
   }
 
   override fun hashCode(): Int {
@@ -690,10 +693,11 @@ data class ItemDetailsMessage (
     result = 31 * result + ViewerPigeonUtils.deepHash(this.isFavorite)
     result = 31 * result + ViewerPigeonUtils.deepHash(this.isArchived)
     result = 31 * result + ViewerPigeonUtils.deepHash(this.isHidden)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.markable)
     return result
   }
   override fun toString(): String {
-    return "ItemDetailsMessage(name=$name, folderPath=$folderPath, sizeBytes=$sizeBytes, mimeType=$mimeType, isVideo=$isVideo, takenAt=$takenAt, utcOffsetMinutes=$utcOffsetMinutes, dateFromFile=$dateFromFile, width=$width, height=$height, rotated=$rotated, durationMs=$durationMs, camera=$camera, lens=$lens, fNumber=$fNumber, exposureTime=$exposureTime, iso=$iso, focalLength=$focalLength, city=$city, region=$region, country=$country, latitude=$latitude, longitude=$longitude, description=$description, rating=$rating, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto, burstId=$burstId, unreadableReason=$unreadableReason, isFavorite=$isFavorite, isArchived=$isArchived, isHidden=$isHidden)"
+    return "ItemDetailsMessage(name=$name, folderPath=$folderPath, sizeBytes=$sizeBytes, mimeType=$mimeType, isVideo=$isVideo, takenAt=$takenAt, utcOffsetMinutes=$utcOffsetMinutes, dateFromFile=$dateFromFile, width=$width, height=$height, rotated=$rotated, durationMs=$durationMs, camera=$camera, lens=$lens, fNumber=$fNumber, exposureTime=$exposureTime, iso=$iso, focalLength=$focalLength, city=$city, region=$region, country=$country, latitude=$latitude, longitude=$longitude, description=$description, rating=$rating, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto, burstId=$burstId, unreadableReason=$unreadableReason, isFavorite=$isFavorite, isArchived=$isArchived, isHidden=$isHidden, markable=$markable)"
   }
 }
 private open class ViewerPigeonCodec : StandardMessageCodec() {

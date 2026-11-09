@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/health.dart';
 import '../../domain/models/outcome.dart';
-import '../../domain/models/scope.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/async_body.dart';
@@ -114,7 +113,7 @@ class ProblemGroupPage extends ConsumerWidget {
               OutlinedButton(
                 onPressed: () {
                   Navigator.pop(sheet);
-                  context.push(Routes.viewerOf(f.id, -1, timelineScope));
+                  context.push(Routes.viewerOfItem(f.id));
                 },
                 child: const Text('Open'),
               ),

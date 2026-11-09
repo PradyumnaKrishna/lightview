@@ -683,6 +683,20 @@ class DeviceApi {
     return pigeonVar_replyValue! as String;
   }
 
+  /// Opens Android's share sheet with [text] as plain text; returns once it shows.
+  Future<void> shareText(String text) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.DeviceApi.shareText$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[text]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
   Future<StorageMessage> storage() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.DeviceApi.storage$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
