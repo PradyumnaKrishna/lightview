@@ -32,7 +32,7 @@ class Reliability internal constructor(
     private val db: CatalogDatabase,
     private val clock: Clock,
 ) {
-    enum class Work(val dbValue: String) { Index("index"), Previews("previews") }
+    enum class Work(val dbValue: String) { Index("index"), Previews("previews"), Sync("sync") }
 
     enum class Outcome(val dbValue: String) {
         Done("done"),
@@ -114,6 +114,7 @@ class Reliability internal constructor(
             when (work) {
                 "index" -> RunWork.Indexing
                 "previews" -> RunWork.Previews
+                "sync" -> RunWork.Sync
                 else -> return null
             }
         val outcome =
@@ -214,7 +215,7 @@ class Reliability internal constructor(
     }
 }
 
-enum class RunWork { Indexing, Previews }
+enum class RunWork { Indexing, Previews, Sync }
 
 /** How a run ended; [Running] while it runs, or when the process was killed during it. */
 enum class RunOutcome { Finished, TimeUp, Offline, Stopped, Failed, Running }

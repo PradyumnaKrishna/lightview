@@ -242,7 +242,8 @@ enum class PreviewScopeMessage(val raw: Int) {
 
 enum class RunWorkMessage(val raw: Int) {
   INDEXING(0),
-  PREVIEWS(1);
+  PREVIEWS(1),
+  SYNC(2);
 
   companion object {
     fun ofRaw(raw: Int): RunWorkMessage? {

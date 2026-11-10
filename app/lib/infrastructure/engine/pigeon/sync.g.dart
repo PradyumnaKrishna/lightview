@@ -91,6 +91,8 @@ int _deepHash(Object? value) {
 /// Why the last sync didn't finish cleanly.
 enum SyncProblemMessage { signedOut, offline, noSpace, keyChanged, passphraseChanged, damaged, unknown }
 
+enum DriveDataMessage { exists, none, unknown }
+
 /// Whether sync is [on], when it last finished ([lastSynced], epoch ms), its [problem], and
 /// while a run is under way, files read from other devices: [done] of [total].
 class SyncStatusMessage {
@@ -641,44 +643,47 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is SyncProblemMessage) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    } else if (value is SyncStatusMessage) {
+    } else if (value is DriveDataMessage) {
       buffer.putUint8(130);
-      writeValue(buffer, value.encode());
-    } else if (value is TurnedOnMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is SyncStatusMessage) {
       buffer.putUint8(131);
       writeValue(buffer, value.encode());
-    } else if (value is TurnOnNeedsPassphraseMessage) {
+    } else if (value is TurnedOnMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is TurnOnWrongPassphraseMessage) {
+    } else if (value is TurnOnNeedsPassphraseMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is TurnOnCancelledMessage) {
+    } else if (value is TurnOnWrongPassphraseMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is TurnOnFailedMessage) {
+    } else if (value is TurnOnCancelledMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is SyncDeviceMessage) {
+    } else if (value is TurnOnFailedMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is DevicesListedMessage) {
+    } else if (value is SyncDeviceMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is DevicesNoAccessMessage) {
+    } else if (value is DevicesListedMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is DevicesUnreachableMessage) {
+    } else if (value is DevicesNoAccessMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is DriveDataDeletedMessage) {
+    } else if (value is DevicesUnreachableMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is DeleteDriveDataCancelledMessage) {
+    } else if (value is DriveDataDeletedMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is DeleteDriveDataFailedMessage) {
+    } else if (value is DeleteDriveDataCancelledMessage) {
       buffer.putUint8(142);
+      writeValue(buffer, value.encode());
+    } else if (value is DeleteDriveDataFailedMessage) {
+      buffer.putUint8(143);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -692,30 +697,33 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : SyncProblemMessage.values[value];
       case 130:
-        return SyncStatusMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : DriveDataMessage.values[value];
       case 131:
-        return TurnedOnMessage.decode(readValue(buffer)!);
+        return SyncStatusMessage.decode(readValue(buffer)!);
       case 132:
-        return TurnOnNeedsPassphraseMessage.decode(readValue(buffer)!);
+        return TurnedOnMessage.decode(readValue(buffer)!);
       case 133:
-        return TurnOnWrongPassphraseMessage.decode(readValue(buffer)!);
+        return TurnOnNeedsPassphraseMessage.decode(readValue(buffer)!);
       case 134:
-        return TurnOnCancelledMessage.decode(readValue(buffer)!);
+        return TurnOnWrongPassphraseMessage.decode(readValue(buffer)!);
       case 135:
-        return TurnOnFailedMessage.decode(readValue(buffer)!);
+        return TurnOnCancelledMessage.decode(readValue(buffer)!);
       case 136:
-        return SyncDeviceMessage.decode(readValue(buffer)!);
+        return TurnOnFailedMessage.decode(readValue(buffer)!);
       case 137:
-        return DevicesListedMessage.decode(readValue(buffer)!);
+        return SyncDeviceMessage.decode(readValue(buffer)!);
       case 138:
-        return DevicesNoAccessMessage.decode(readValue(buffer)!);
+        return DevicesListedMessage.decode(readValue(buffer)!);
       case 139:
-        return DevicesUnreachableMessage.decode(readValue(buffer)!);
+        return DevicesNoAccessMessage.decode(readValue(buffer)!);
       case 140:
-        return DriveDataDeletedMessage.decode(readValue(buffer)!);
+        return DevicesUnreachableMessage.decode(readValue(buffer)!);
       case 141:
-        return DeleteDriveDataCancelledMessage.decode(readValue(buffer)!);
+        return DriveDataDeletedMessage.decode(readValue(buffer)!);
       case 142:
+        return DeleteDriveDataCancelledMessage.decode(readValue(buffer)!);
+      case 143:
         return DeleteDriveDataFailedMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -807,6 +815,24 @@ class SyncApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as DevicesMessage;
+  }
+
+  Future<DriveDataMessage> driveData() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.driveData$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as DriveDataMessage;
   }
 
   /// Deletes everything Light View keeps in Drive's hidden folder and turns sync off here:

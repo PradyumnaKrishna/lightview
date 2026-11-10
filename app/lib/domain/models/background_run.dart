@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-enum RunWork { indexing, previews }
+enum RunWork { indexing, previews, sync }
 
 enum RunOutcome { finished, timeUp, offline, stopped, failed, running }
 

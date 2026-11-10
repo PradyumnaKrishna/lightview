@@ -3,6 +3,7 @@ package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.android.DeleteDriveData
 import `in`.onpy.lightview.engine.android.Devices
+import `in`.onpy.lightview.engine.android.DriveData
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.SignInResult
 import `in`.onpy.lightview.engine.android.SyncProblem
@@ -17,6 +18,7 @@ import `in`.onpy.lightview.host.sync.DevicesMessage
 import `in`.onpy.lightview.host.sync.DevicesNoAccessMessage
 import `in`.onpy.lightview.host.sync.DevicesUnreachableMessage
 import `in`.onpy.lightview.host.sync.DriveDataDeletedMessage
+import `in`.onpy.lightview.host.sync.DriveDataMessage
 import `in`.onpy.lightview.host.sync.PigeonEventSink
 import `in`.onpy.lightview.host.sync.SyncApi
 import `in`.onpy.lightview.host.sync.SyncDeviceMessage
@@ -52,6 +54,13 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
     }
 
     override suspend fun turnOff() = io { engine().sync.turnOff() }
+
+    override suspend fun driveData(): DriveDataMessage =
+        when (io { engine().sync.driveData() }) {
+            DriveData.Exists -> DriveDataMessage.EXISTS
+            DriveData.None -> DriveDataMessage.NONE
+            DriveData.Unknown -> DriveDataMessage.UNKNOWN
+        }
 
     override suspend fun deleteDriveData(): DeleteDriveDataMessage {
         when (val allowed = engine().drive.allowAppData(requests::consent)) {

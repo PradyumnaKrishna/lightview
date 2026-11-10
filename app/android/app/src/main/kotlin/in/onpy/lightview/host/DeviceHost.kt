@@ -158,6 +158,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
                     when (it.work) {
                         RunWork.Indexing -> RunWorkMessage.INDEXING
                         RunWork.Previews -> RunWorkMessage.PREVIEWS
+                        RunWork.Sync -> RunWorkMessage.SYNC
                     },
                 trigger = it.trigger,
                 outcome =

@@ -216,6 +216,18 @@ enum class SyncProblemMessage(val raw: Int) {
   }
 }
 
+enum class DriveDataMessage(val raw: Int) {
+  EXISTS(0),
+  NONE(1),
+  UNKNOWN(2);
+
+  companion object {
+    fun ofRaw(raw: Int): DriveDataMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 /**
  * Whether sync is [on], when it last finished ([lastSynced], epoch ms), its [problem], and
  * while a run is under way, files read from other devices: [done] of [total].
@@ -749,66 +761,71 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
         }
       }
       130.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          SyncStatusMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          DriveDataMessage.ofRaw(it.toInt())
         }
       }
       131.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnedOnMessage.fromList(it)
+          SyncStatusMessage.fromList(it)
         }
       }
       132.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnNeedsPassphraseMessage.fromList(it)
+          TurnedOnMessage.fromList(it)
         }
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnWrongPassphraseMessage.fromList(it)
+          TurnOnNeedsPassphraseMessage.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnCancelledMessage.fromList(it)
+          TurnOnWrongPassphraseMessage.fromList(it)
         }
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnFailedMessage.fromList(it)
+          TurnOnCancelledMessage.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SyncDeviceMessage.fromList(it)
+          TurnOnFailedMessage.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DevicesListedMessage.fromList(it)
+          SyncDeviceMessage.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DevicesNoAccessMessage.fromList(it)
+          DevicesListedMessage.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DevicesUnreachableMessage.fromList(it)
+          DevicesNoAccessMessage.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DriveDataDeletedMessage.fromList(it)
+          DevicesUnreachableMessage.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeleteDriveDataCancelledMessage.fromList(it)
+          DriveDataDeletedMessage.fromList(it)
         }
       }
       142.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DeleteDriveDataCancelledMessage.fromList(it)
+        }
+      }
+      143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           DeleteDriveDataFailedMessage.fromList(it)
         }
@@ -822,56 +839,60 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is SyncStatusMessage -> {
+      is DriveDataMessage -> {
         stream.write(130)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is TurnedOnMessage -> {
+      is SyncStatusMessage -> {
         stream.write(131)
         writeValue(stream, value.toList())
       }
-      is TurnOnNeedsPassphraseMessage -> {
+      is TurnedOnMessage -> {
         stream.write(132)
         writeValue(stream, value.toList())
       }
-      is TurnOnWrongPassphraseMessage -> {
+      is TurnOnNeedsPassphraseMessage -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is TurnOnCancelledMessage -> {
+      is TurnOnWrongPassphraseMessage -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is TurnOnFailedMessage -> {
+      is TurnOnCancelledMessage -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is SyncDeviceMessage -> {
+      is TurnOnFailedMessage -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is DevicesListedMessage -> {
+      is SyncDeviceMessage -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is DevicesNoAccessMessage -> {
+      is DevicesListedMessage -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is DevicesUnreachableMessage -> {
+      is DevicesNoAccessMessage -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is DriveDataDeletedMessage -> {
+      is DevicesUnreachableMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataCancelledMessage -> {
+      is DriveDataDeletedMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataFailedMessage -> {
+      is DeleteDriveDataCancelledMessage -> {
         stream.write(142)
+        writeValue(stream, value.toList())
+      }
+      is DeleteDriveDataFailedMessage -> {
+        stream.write(143)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -894,6 +915,8 @@ interface SyncApi {
   suspend fun syncNow(): SyncStatusMessage
   /** Every device of the library that keeps its choices in step. */
   suspend fun devices(): DevicesMessage
+  /** Whether there is sync data in Drive to delete (shown only then). */
+  suspend fun driveData(): DriveDataMessage
   /**
    * Deletes everything Light View keeps in Drive's hidden folder and turns sync off here:
    * the way out when the passphrase is lost. Asks for Google's leave for the folder first.
@@ -970,6 +993,23 @@ interface SyncApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.devices())
+              } catch (exception: Throwable) {
+                SyncPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.driveData$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.driveData())
               } catch (exception: Throwable) {
                 SyncPigeonUtils.wrapError(exception)
               }

@@ -233,6 +233,8 @@ class LightViewEngine internal constructor(
             workManager,
             clock,
             onDemand,
+            settings = { live.value },
+            reliability = reliability,
         )
 
     /** The user's marks and albums; each change is synced soon. */
@@ -265,7 +267,7 @@ class LightViewEngine internal constructor(
         onDemand.launch {
             val settings = settingsStore.current()
             IndexWork.schedulePeriodic(workManager, settings, ExistingPeriodicWorkPolicy.UPDATE)
-            if (sync.status.value.on) SyncWork.schedule(workManager)
+            if (sync.status.value.on) SyncWork.schedule(workManager, settings)
             val until = settings.pausedUntil ?: return@launch
             // A timed pause whose resume job did not run (the app was closed, Doze) ends now.
             if (until.isAfter(clock.instant())) {
@@ -569,13 +571,18 @@ class LightViewEngine internal constructor(
         if (constraintsChanged) {
             IndexWork.schedulePeriodic(workManager, after, ExistingPeriodicWorkPolicy.UPDATE)
             IndexWork.updateWaiting(workManager, after)
+            if (sync.status.value.on) SyncWork.schedule(workManager, after, ExistingPeriodicWorkPolicy.UPDATE)
         }
         if (after.downloadsPaused) {
             if (!before.downloadsPaused) {
                 PreviewWork.cancel(workManager)
             }
         } else {
-            if (before.downloadsPaused) queueWorkAgain(after)
+            if (before.downloadsPaused) {
+                queueWorkAgain(after)
+                // Choices changed during the pause go out now.
+                sync.requestSoon()
+            }
             val stricter =
                 (after.backgroundNeedsUnmetered && !before.backgroundNeedsUnmetered) ||
                     (after.mastersWhileChargingOnly && !before.mastersWhileChargingOnly)

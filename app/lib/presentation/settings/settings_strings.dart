@@ -113,7 +113,11 @@ abstract final class SettingsStrings {
   static String latestRun(BackgroundRun? r) => r == null ? 'None yet' : 'Latest: ${run(r)} · ${formatWhen(r.started)}';
 
   static String run(BackgroundRun r) {
-    final work = r.work == RunWork.indexing ? 'Index' : 'Previews';
+    final work = switch (r.work) {
+      RunWork.indexing => 'Index',
+      RunWork.previews => 'Previews',
+      RunWork.sync => 'Sync',
+    };
     final times = r.times > 1 ? ' ×${r.times}' : '';
     return '$work$times · ${r.trigger}';
   }

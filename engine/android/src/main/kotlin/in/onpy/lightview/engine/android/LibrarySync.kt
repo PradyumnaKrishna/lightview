@@ -65,6 +65,10 @@ class LibrarySync internal constructor(
     private val clock: Clock,
     /** Where the first sync after turning on runs, so turning on returns at once. */
     private val scope: CoroutineScope,
+    /** The library's settings now: sync follows Pause and Mobile data as reading does. */
+    private val settings: () -> EngineSettings,
+    /** Where each sync is logged beside index and preview runs (Settings › Background › Recent runs). */
+    private val reliability: Reliability,
 ) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val notifications = SyncNotifications(context)
@@ -163,7 +167,7 @@ class LibrarySync internal constructor(
                         if (tried != null && (kept == null || !joined.passphraseKey.sameAs(kept))) {
                             keys.adopt(tried, joined.passphraseKey)
                         }
-                        SyncWork.schedule(workManager)
+                        SyncWork.schedule(workManager, settings())
                         state.value = state.value.copy(on = true, problem = null)
                         save()
                         scope.launch { syncNow() }
@@ -226,15 +230,37 @@ class LibrarySync internal constructor(
             }
         }
 
-    /** Syncs now when on; at most one run at a time, a second caller waits for the first. */
-    suspend fun syncNow(): SyncStatus =
+    /**
+     * A background sync ([SyncWork]): none while the library is paused, so Pause holds every
+     * transfer; null then. Sync now, which the user taps, always runs ([syncNow]).
+     */
+    suspend fun syncInBackground(): SyncStatus? =
+        if (settings().downloadsPaused) null else syncNow(trigger = "background")
+
+    suspend fun driveData(): DriveData =
+        withContext(Dispatchers.IO) {
+            if (joining() != null) return@withContext DriveData.Exists
+            try {
+                if (appData.list().isEmpty()) DriveData.None else DriveData.Exists
+            } catch (_: SourceException) {
+                DriveData.Unknown
+            }
+        }
+
+    /**
+     * Syncs now when on; at most one run at a time, a second caller waits for the first. Each
+     * run is logged ([reliability]) with [trigger]: "now" when the user asked, "background".
+     */
+    suspend fun syncNow(trigger: String = "now"): SyncStatus =
         withContext(Dispatchers.IO) {
             running.withLock {
                 val joining = joining() ?: return@withLock state.value.copy(on = false)
+                val run = reliability.begin(Reliability.Work.Sync, trigger, foreground = false)
+                var report: ChoiceSync.Report? = null
                 state.value =
                     try {
                         val keyring = checkKeyring(joining)
-                        val report =
+                        report =
                             ChoiceSync(appData, joining.key, user, Build.MODEL.orEmpty(), clock).run { done, total ->
                                 SyncProgress(done, total).let {
                                     state.value = state.value.copy(progress = it)
@@ -253,9 +279,32 @@ class LibrarySync internal constructor(
                 save()
                 notifications.progress(null)
                 notifications.problem(state.value.problem)
+                logRun(run, state.value.problem, report)
                 state.value
             }
         }
+
+    /** One line for Recent runs: what came in and went out, or what stopped it. */
+    private fun logRun(run: Reliability.Run, problem: SyncProblem?, report: ChoiceSync.Report?) {
+        val counts = report?.let { "${it.merged} in, ${it.published} out" }
+        when (problem) {
+            null -> {
+                run.finish(Reliability.Outcome.Done, counts)
+            }
+
+            is SyncProblem.Unreachable -> {
+                val passes = problem.error == SourceError.Offline || problem.error == SourceError.RateLimited
+                run.finish(if (passes) Reliability.Outcome.Waiting else Reliability.Outcome.Failed, problem.error.name)
+            }
+
+            else -> {
+                run.finish(
+                    Reliability.Outcome.Failed,
+                    listOfNotNull(problem::class.simpleName, counts).joinToString(" · "),
+                )
+            }
+        }
+    }
 
     /**
      * How the keyring stands to this phone's passphrase key (see the class): null when in
@@ -293,7 +342,7 @@ class LibrarySync internal constructor(
             ?: throw SourceException(SourceError.NotFound, "The library's keyring is gone from Drive")
 
     fun requestSoon() {
-        if (joining() != null) SyncWork.soon(workManager)
+        if (joining() != null) SyncWork.soon(workManager, settings())
     }
 
     /**
@@ -392,6 +441,8 @@ sealed interface TurnOn {
 
     data class Failed(val error: SourceError) : TurnOn
 }
+
+enum class DriveData { Exists, None, Unknown }
 
 /** What [LibrarySync.deleteDriveData] did. */
 sealed interface DeleteDriveData {

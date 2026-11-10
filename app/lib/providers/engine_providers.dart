@@ -161,6 +161,14 @@ final backupSizesProvider = FutureProvider.autoDispose((ref) => ref.watch(backup
 final syncStatusProvider = StreamProvider.autoDispose((ref) => ref.watch(syncClientProvider).syncStatus());
 
 /// The library's devices, for Settings › Devices; asked again when sync is turned on or off.
+/// Whether there is sync data in Drive to delete; refreshed when sync turns on or off.
+final syncDriveDataProvider = FutureProvider.autoDispose((ref) {
+  ref.listen(syncStatusProvider.select((s) => s.value?.on), (before, now) {
+    if (before != null && before != now) ref.invalidateSelf();
+  });
+  return ref.watch(syncClientProvider).driveDataExists();
+});
+
 final syncDevicesProvider = FutureProvider.autoDispose((ref) {
   ref.listen(syncStatusProvider.select((s) => s.value?.on), (before, now) {
     if (before != null && before != now) ref.invalidateSelf();

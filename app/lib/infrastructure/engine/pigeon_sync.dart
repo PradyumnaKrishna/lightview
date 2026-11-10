@@ -42,6 +42,13 @@ class PigeonSync implements SyncClient {
   };
 
   @override
+  Future<bool?> driveDataExists() async => switch (await _api.driveData()) {
+    pigeon.DriveDataMessage.exists => true,
+    pigeon.DriveDataMessage.none => false,
+    pigeon.DriveDataMessage.unknown => null,
+  };
+
+  @override
   Future<DeleteDriveData> deleteDriveData() async => switch (await _api.deleteDriveData()) {
     pigeon.DriveDataDeletedMessage(:final files) => DriveDataDeleted(files: files),
     pigeon.DeleteDriveDataCancelledMessage() => const DeleteDriveDataCancelled(),

@@ -51,7 +51,7 @@ class PreviewEstimateMessage {
   int days;
 }
 
-enum RunWorkMessage { indexing, previews }
+enum RunWorkMessage { indexing, previews, sync }
 
 enum RunOutcomeMessage { finished, timeUp, offline, stopped, failed, running }
 

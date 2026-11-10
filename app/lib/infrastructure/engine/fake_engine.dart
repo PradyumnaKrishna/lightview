@@ -704,6 +704,9 @@ class FakeEngine
 
   /// Deletes the library's data on Drive and turns sync off here; Google's consent always passes.
   @override
+  Future<bool?> driveDataExists() async => libraryPassphrase != null || choiceSync.on;
+
+  @override
   Future<DeleteDriveData> deleteDriveData() async {
     libraryPassphrase = null;
     driveDataDeleted = true;

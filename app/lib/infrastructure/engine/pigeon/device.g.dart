@@ -95,7 +95,7 @@ enum AuthMessage { passed, failed, unavailable }
 
 enum PreviewScopeMessage { all, lastYear, openedOnly }
 
-enum RunWorkMessage { indexing, previews }
+enum RunWorkMessage { indexing, previews, sync }
 
 enum RunOutcomeMessage { finished, timeUp, offline, stopped, failed, running }
 

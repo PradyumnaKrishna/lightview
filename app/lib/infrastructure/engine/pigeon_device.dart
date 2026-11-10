@@ -95,6 +95,7 @@ class PigeonDevice implements DeviceClient {
         work: switch (r.work) {
           pigeon.RunWorkMessage.indexing => RunWork.indexing,
           pigeon.RunWorkMessage.previews => RunWork.previews,
+          pigeon.RunWorkMessage.sync => RunWork.sync,
         },
         trigger: r.trigger,
         outcome: switch (r.outcome) {

@@ -278,6 +278,9 @@ abstract interface class SyncClient {
   /// out when the passphrase is lost. Nothing else in Drive and no choice on this phone
   /// changes. After [DeleteDriveDataFailed], calling again deletes what is left.
   Future<DeleteDriveData> deleteDriveData();
+
+  /// Null when Drive can't be read (no access to the folder yet, or offline).
+  Future<bool?> driveDataExists();
 }
 
 /// Where the app is asked to go.
