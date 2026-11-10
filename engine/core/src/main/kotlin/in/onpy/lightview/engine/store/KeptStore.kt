@@ -92,6 +92,18 @@ class KeptStore(private val database: KeptDatabase) {
     fun madeMasters(ids: Collection<String>): Int =
         ids.chunked(CHUNK).sumOf { q.madeMastersAmong(it).executeAsOne() }.toInt()
 
+    class Kept(val blocks: Map<Long, ByteArray>, val dump: Tag_dump?, val master: Master?)
+
+    /** One query per kind rather than three per content: a backup reads a few dozen at a time. */
+    fun keptOf(ids: Collection<String>): Map<String, Kept> {
+        val blocks = q.blocksOf(ids).executeAsList().groupBy({ it.content_key }, { it.block_index to it.data_ })
+        val dumps = q.dumpsOf(ids).executeAsList().associateBy { it.content_key }
+        val masters = q.mastersOf(ids).executeAsList().associateBy { it.content_key }
+        return ids.associateWith { id ->
+            Kept(blocks[id].orEmpty().toMap(sortedMapOf()), dumps[id], masters[id])
+        }
+    }
+
     class Restored(
         val key: String,
         val fingerprint: Fingerprint,

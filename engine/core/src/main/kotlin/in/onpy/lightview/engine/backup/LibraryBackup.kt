@@ -109,9 +109,13 @@ class LibraryBackup(
         zip.deflated(MANIFEST, manifest.encode().toByteArray())
         zip.deflated(CHOICES, ChoiceLogFile.encode(ops).toByteArray())
         progress(0, contents.size)
-        contents.forEachIndexed { i, (id, fingerprint) ->
-            writeContent(zip, id, fingerprint, plan)
-            progress(i + 1, contents.size)
+        var written = 0
+        for (chunk in contents.chunked(READ_BATCH)) {
+            val kept = kept.keptOf(chunk.map { it.first })
+            for ((id, fingerprint) in chunk) {
+                writeContent(zip, id, fingerprint, kept.getValue(id), plan)
+                progress(++written, contents.size)
+            }
         }
         zip.finish()
         zip.flush()
@@ -127,10 +131,16 @@ class LibraryBackup(
     )
 
     /** Writes one content's record and entries, reading each of its kept parts once. */
-    private fun writeContent(zip: ZipOutputStream, id: String, fingerprint: Fingerprint, plan: Plan) {
-        val blocks = kept.blocks(id)
-        val dump = kept.dump(id)
-        val master = kept.master(id)
+    private fun writeContent(
+        zip: ZipOutputStream,
+        id: String,
+        fingerprint: Fingerprint,
+        data: KeptStore.Kept,
+        plan: Plan,
+    ) {
+        val blocks = data.blocks
+        val dump = data.dump
+        val master = data.master
         val previewFile =
             master?.takeIf { it.failure == null && plan.level == BackupLevel.Complete }?.let {
                 readOrNull(
@@ -415,6 +425,8 @@ class LibraryBackup(
         const val CRYPT_KIND = "drive-crypt"
         const val BUFFER = 64 * 1024
         const val BATCH = 200
+
+        const val READ_BATCH = 64
         const val CHUNK = 500
 
         const val OP_BYTES = 200L

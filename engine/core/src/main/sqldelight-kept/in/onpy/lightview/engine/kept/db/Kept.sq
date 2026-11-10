@@ -86,6 +86,16 @@ SELECT
 madeMastersAmong:
 SELECT count(*) FROM master WHERE failure IS NULL AND content_key IN ?;
 
+-- One query per kind instead of per content.
+blocksOf:
+SELECT content_key, block_index, data FROM block WHERE content_key IN ? ORDER BY content_key, block_index;
+
+dumpsOf:
+SELECT * FROM tag_dump WHERE content_key IN ?;
+
+mastersOf:
+SELECT * FROM master WHERE content_key IN ?;
+
 putBlockIfAbsent:
 INSERT OR IGNORE INTO block(content_key, block_index, data) VALUES (?, ?, ?);
 
