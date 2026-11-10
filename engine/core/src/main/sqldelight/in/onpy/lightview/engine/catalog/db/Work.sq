@@ -79,6 +79,8 @@ CREATE TABLE problem_ignored (
     PRIMARY KEY (stage, content_key)
 );
 
+CREATE INDEX problem_ignored_content ON problem_ignored(content_key);
+
 -- Every problem the user should see, present files only, with whether the user
 -- ignores it and whether the file is hidden:
 -- - waiting / setAside: failed attempts at the file's current content still

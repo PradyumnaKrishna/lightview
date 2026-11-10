@@ -22,6 +22,8 @@ CREATE TABLE scan_run (
     held_missing INTEGER
 );
 
+CREATE INDEX scan_run_source ON scan_run(source_id, id);
+
 start:
 INSERT INTO scan_run(source_id, started_at, status) VALUES (?, ?, 'running');
 

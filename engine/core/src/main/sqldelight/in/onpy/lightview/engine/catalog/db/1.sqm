@@ -1,0 +1,3 @@
+-- Catalog 1 → 2: indexes for lookups that scanned whole tables, small as they are today.
+CREATE INDEX problem_ignored_content ON problem_ignored(content_key);
+CREATE INDEX scan_run_source ON scan_run(source_id, id);
