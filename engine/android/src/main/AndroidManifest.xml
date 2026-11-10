@@ -12,7 +12,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!--
       Passes run as a dataSync foreground service when the app is exempt from battery
-      optimisation (the only case Android allows it from the background).
+      optimisation (the only case Android allows it from the background), and backups and
+      restores the user starts run as one too.
     -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -39,6 +40,12 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+
+        <!-- Holds the app in front while a backup or restore the user started runs (OwnerTasks). -->
+        <service
+            android:name="in.onpy.lightview.engine.android.OwnerTaskService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- Only ever scheduled on Android 14+ (TransferJobs); declaring it earlier is harmless. -->
         <service

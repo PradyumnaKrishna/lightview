@@ -20,6 +20,8 @@ internal object Notifications {
     const val SYNC_PROGRESS = 3
     const val SYNC_PROBLEM = 4
 
+    const val OWNER_TASK = 5
+
     const val FIRST_DOWNLOAD = 100
 
     /** Problems only the user can fix, from the library and from sync alike. */

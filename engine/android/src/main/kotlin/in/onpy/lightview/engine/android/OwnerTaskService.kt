@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.android
+
+import android.app.ForegroundServiceStartNotAllowedException
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import androidx.core.app.ServiceCompat
+import `in`.onpy.lightview.engine.android.work.NotificationTap
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Holds the app in the foreground while a long task the user started runs (a backup to a
+ * file, a restore), so Android doesn't reclaim the process partway; Samsung phones kill
+ * cached processes freely. The task itself runs where it always did ([OwnerTasks.during]);
+ * this only shows its notification as a `dataSync` foreground service, started and stopped
+ * by [OwnerTasks].
+ */
+class OwnerTaskService : Service() {
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Always enter the foreground, even when the task already ended: a service started
+        // with startForegroundService that stops without doing so crashes the app.
+        ServiceCompat.startForeground(
+            this,
+            Notifications.OWNER_TASK,
+            OwnerTasks.shown,
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+        )
+        if (OwnerTasks.running.get() == 0) stopSelf()
+        return START_NOT_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
+
+/** Runs user-started tasks with [OwnerTaskService] holding the foreground. */
+internal class OwnerTasks(context: Context) {
+    private val app = context.applicationContext
+    private val manager = app.getSystemService(NotificationManager::class.java)
+
+    /**
+     * Runs [block] in the foreground, its notification titled [title] and its line following
+     * [progress] ([line] words it). When Android refuses a foreground service (the app is not
+     * in front, which a user's tap rules out), the task still runs, unprotected.
+     */
+    suspend fun <P : Any, T> during(
+        title: String,
+        progress: Flow<P?>,
+        line: (P) -> String,
+        block: suspend () -> T,
+    ): T {
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Backups", NotificationManager.IMPORTANCE_LOW))
+
+        fun build(text: String?) =
+            Notification
+                .Builder(app, CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_sys_upload)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setContentIntent(Notifications.open(app, NotificationTap.BACKUP))
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .build()
+        shown = build(null)
+        running.incrementAndGet()
+        val service = Intent(app, OwnerTaskService::class.java)
+        try {
+            app.startForegroundService(service)
+        } catch (_: ForegroundServiceStartNotAllowedException) {
+        }
+        return try {
+            coroutineScope {
+                val follow =
+                    launch {
+                        progress.filterNotNull().collect {
+                            build(line(it)).also { n ->
+                                shown = n
+                                manager.notify(Notifications.OWNER_TASK, n)
+                            }
+                        }
+                    }
+                try {
+                    block()
+                } finally {
+                    follow.cancel()
+                }
+            }
+        } finally {
+            if (running.decrementAndGet() == 0) {
+                app.stopService(service)
+                manager.cancel(Notifications.OWNER_TASK)
+            }
+        }
+    }
+
+    internal companion object {
+        // Shared through the process because Android creates the service, not us. A backup and a
+        // restore can overlap; the service then shows the one that moved last.
+        @Volatile lateinit var shown: Notification
+            private set
+
+        val running = AtomicInteger()
+
+        private const val CHANNEL = "lightview.backups"
+    }
+}

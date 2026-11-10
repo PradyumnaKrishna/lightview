@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.Build
 import `in`.onpy.lightview.engine.backup.BackupCipher
+import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.backup.BackupManifest
 import `in`.onpy.lightview.engine.backup.LibraryBackup
@@ -39,6 +40,8 @@ class Backups internal constructor(
     private val resolver: ContentResolver,
     private val clock: Clock,
     private val appVersion: String,
+    /** Holds the app in the foreground while a backup or restore runs. */
+    private val tasks: OwnerTasks,
     /** Told after the passphrase changes, so Drive's keyring is wrapped again. */
     private val passphraseChanged: () -> Unit = {},
 ) {
@@ -84,24 +87,28 @@ class Backups internal constructor(
             }
             try {
                 writingProgress.value = BackupProgress(0, 0)
-                val name = "lightview-backup-${clock.fileStamp()}.lvbackup"
-                val saved =
-                    resolver.saveToDownloads(name, "application/octet-stream") { out ->
-                        val sink = key?.let { BackupCipher.encrypting(out, it) } ?: out
-                        backup
-                            .write(sink, level, appVersion, Build.MODEL.orEmpty()) { done, total ->
-                                writingProgress.value = BackupProgress(done.toLong(), total.toLong())
-                            }.also { if (key != null) sink.close() }
-                    }
-                when (saved) {
-                    is DownloadsWrite.Saved -> BackupResult.Saved(saved.path, saved.value)
-                    is DownloadsWrite.Failed -> BackupResult.Failed(saved.reason, saved.cause)
-                }
+                tasks.during("Backing up your library", progress, ::counted) { write(level, key) }
             } finally {
                 writingProgress.value = null
                 writing.unlock()
             }
         }
+
+    private fun write(level: BackupLevel, key: BackupKey?): BackupResult {
+        val name = "lightview-backup-${clock.fileStamp()}.lvbackup"
+        val saved =
+            resolver.saveToDownloads(name, "application/octet-stream") { out ->
+                val sink = key?.let { BackupCipher.encrypting(out, it) } ?: out
+                backup
+                    .write(sink, level, appVersion, Build.MODEL.orEmpty()) { done, total ->
+                        writingProgress.value = BackupProgress(done.toLong(), total.toLong())
+                    }.also { if (key != null) sink.close() }
+            }
+        return when (saved) {
+            is DownloadsWrite.Saved -> BackupResult.Saved(saved.path, saved.value)
+            is DownloadsWrite.Failed -> BackupResult.Failed(saved.reason, saved.cause)
+        }
+    }
 
     suspend fun inspect(file: Uri, passphrase: Passphrase? = null): RestoreFile =
         withContext(Dispatchers.IO) {
@@ -127,32 +134,41 @@ class Backups internal constructor(
             val total = sizeOf(file)
             restoring.value = BackupProgress(0, total)
             try {
-                read(file, resolver, { it }) { raw ->
-                    // Counted as the file is read, so the user sees the restore move.
-                    val input = Counting(raw) { read -> restoring.value = BackupProgress(read, total) }
-                    when (val plain = keys.open(input, passphrase)) {
-                        is BackupKeys.Plain.Shut -> {
-                            plain.refusal
-                        }
-
-                        is BackupKeys.Plain.Open -> {
-                            when (val restored = backup.restore(plain.stream)) {
-                                is LibraryBackup.Restored.Merged -> {
-                                    plain.adopt()
-                                    RestoreResult.Restored(restored.choices, restored.contents, restored.skipped)
-                                }
-
-                                is LibraryBackup.Restored.Invalid -> {
-                                    Refusal.Invalid(restored.reason)
-                                }
-                            }
-                        }
-                    }
-                }
+                tasks.during("Restoring your library", restoreProgress, ::percent) { merge(file, passphrase, total) }
             } finally {
                 restoring.value = null
             }
         }
+
+    private fun merge(file: Uri, passphrase: Passphrase?, total: Long): RestoreResult =
+        read(file, resolver, { it }) { raw ->
+            val input = Counting(raw) { read -> restoring.value = BackupProgress(read, total) }
+            when (val plain = keys.open(input, passphrase)) {
+                is BackupKeys.Plain.Shut -> {
+                    plain.refusal
+                }
+
+                is BackupKeys.Plain.Open -> {
+                    when (val restored = backup.restore(plain.stream)) {
+                        is LibraryBackup.Restored.Merged -> {
+                            plain.adopt()
+                            RestoreResult.Restored(restored.choices, restored.contents, restored.skipped)
+                        }
+
+                        is LibraryBackup.Restored.Invalid -> {
+                            Refusal.Invalid(restored.reason)
+                        }
+                    }
+                }
+            }
+        }
+
+    /** A backup's notification line: contents written, of all. */
+    private fun counted(progress: BackupProgress): String = "${progress.done} of ${progress.total}"
+
+    /** A restore's notification line: how much of the file is read, when its size is known. */
+    private fun percent(progress: BackupProgress): String =
+        if (progress.total > 0) "${progress.done * 100 / progress.total}%" else ""
 
     private fun sizeOf(file: Uri): Long =
         try {

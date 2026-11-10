@@ -243,7 +243,16 @@ class LightViewEngine internal constructor(
     private val libraryBackup = LibraryBackup(database, kept, userData, files, clock)
 
     /** Backups to a file, and restoring them by merging. */
-    val backups = Backups(libraryBackup, backupKeys, resolver, clock, appVersion(context), sync::passphraseChanged)
+    val backups =
+        Backups(
+            libraryBackup,
+            backupKeys,
+            resolver,
+            clock,
+            appVersion(context),
+            OwnerTasks(context),
+            sync::passphraseChanged,
+        )
 
     init {
         recover()
