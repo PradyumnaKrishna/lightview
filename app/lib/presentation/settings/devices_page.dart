@@ -42,18 +42,16 @@ class DevicesPage extends ConsumerWidget {
                   icon: Icons.smartphone_outlined,
                   title: d.name,
                   subtitle: BackupStrings.lastUpdated(d.lastSynced),
-                  trailing: d.thisDevice
-                      ? Text(BackupStrings.thisPhone, style: TextStyle(color: context.palette.muted))
-                      : null,
+                  trailing: d.thisDevice ? Text('This device', style: TextStyle(color: context.palette.muted)) : null,
                 ),
             ],
           ),
           DevicesNoAccess() => StateView.empty(
             icon: Icons.devices_outlined,
-            title: BackupStrings.noAccess,
+            title: 'Turn on sync to see your devices here.',
             action: FilledButton.tonal(
               onPressed: () => context.push(Routes.settingsBackup),
-              child: const Text(BackupStrings.openBackup),
+              child: const Text('Open Backup'),
             ),
           ),
           DevicesUnreachable(:final problem) => StateView.error(

@@ -19,7 +19,7 @@ class AlbumsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: AppBar(title: const Text(LibraryStrings.albums)),
+    appBar: AppBar(title: const Text('Albums')),
     floatingActionButton: FloatingActionButton.extended(
       onPressed: () async {
         final name = await askAlbumName(context, title: LibraryStrings.newAlbum, action: LibraryStrings.create);

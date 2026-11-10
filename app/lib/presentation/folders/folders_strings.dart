@@ -9,7 +9,6 @@ abstract final class FoldersStrings {
   static const signInTitle = 'Sign in to Google Drive to see your photos';
   static const signInMessage = 'Light View only reads your Drive; it never changes anything there.';
   static const addFolder = 'Add a folder';
-  static const crypt = 'Encrypted (rclone)';
   static const importConfig = 'Import rclone.conf';
   static const pasteLink = 'Paste a folder link';
   static const link = 'Drive folder link';
@@ -60,10 +59,6 @@ abstract final class FoldersStrings {
 
   static String tile(int folders, int files) =>
       '$folders folder${folders == 1 ? '' : 's'} · ${formatCount(files)} files';
-
-  static const reconnect = 'Reconnect';
-  static const useThisFolder = 'Use this folder';
-  static const reconnected = 'Reconnected. Matching your photos at the new place…';
 
   static String reconnectTitle(String name) => 'Reconnect $name';
 }

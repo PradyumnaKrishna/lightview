@@ -45,7 +45,7 @@ class AboutPage extends ConsumerWidget {
           ListRow(
             icon: Icons.gavel_outlined,
             title: 'Licence',
-            subtitle: SettingsStrings.licence,
+            subtitle: 'GNU GPL v3.0 or later',
             onTap: () => showLicensePage(context: context, applicationName: name, applicationVersion: version),
           ),
         ],

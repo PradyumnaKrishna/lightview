@@ -35,7 +35,7 @@ class BackgroundPage extends ConsumerWidget {
         // Counts and states for asking for help; no file or folder names.
         IconButton(
           icon: const Icon(Icons.share_outlined),
-          tooltip: SettingsStrings.shareDiagnostics,
+          tooltip: 'Share diagnostics',
           onPressed: () async => device.shareText(await device.diagnostics()),
         ),
       ],

@@ -7,7 +7,6 @@ import '../../ui/format.dart';
 /// The viewer's wording shared by several places, and text computed from values.
 abstract final class ViewerStrings {
   static const play = 'Play';
-  static const cantPlay = 'This video can\'t be played right now. Check the connection and try again.';
 
   /// Why an item or its original isn't shown.
   static String notOpened(NotOpenedReason reason) => switch (reason) {

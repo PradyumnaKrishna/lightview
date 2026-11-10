@@ -8,7 +8,6 @@ abstract final class LibraryStrings {
   static const favorites = 'Favorites';
   static const archive = 'Archive';
   static const hidden = 'Hidden';
-  static const albums = 'Albums';
   static const folders = 'Folders';
   static const settings = 'Settings';
   static const resume = 'Resume';

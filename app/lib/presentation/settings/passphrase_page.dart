@@ -43,26 +43,29 @@ class _PassphrasePageState extends ConsumerState<PassphrasePage> {
           children: [
             Padding(
               padding: const EdgeInsets.all(Space.l),
-              child: Text(BackupStrings.passphraseUse, style: TextStyle(color: context.palette.muted)),
+              child: Text(
+                'Needed to add a device or restore an encrypted backup. It can\'t be recovered.',
+                style: TextStyle(color: context.palette.muted),
+              ),
             ),
             if (state.requireValue == PassphraseState.none) ...[
               const ListRow(
                 icon: Icons.key_off_outlined,
-                title: BackupStrings.passphraseNotSet,
-                subtitle: BackupStrings.passphraseNotSetDetail,
+                title: 'No recovery key yet',
+                subtitle: 'Made when you turn on sync or encrypt a backup.',
               ),
               ListRow(icon: Icons.add, title: BackupStrings.makeNew, onTap: _make),
             ] else if (state.requireValue == PassphraseState.unknown) ...[
               const ListRow(
                 icon: Icons.help_outline,
-                title: BackupStrings.passphraseUnknown,
-                subtitle: BackupStrings.passphraseUnknownDetail,
+                title: 'This device can\'t show your recovery key',
+                subtitle: 'Made before keys were kept. Make a new one to see it here.',
               ),
               ListRow(icon: Icons.autorenew, title: BackupStrings.makeNew, onTap: _change),
             ] else ...[
-              const ListRow(icon: Icons.key_outlined, title: BackupStrings.passphraseSet),
-              ListRow(icon: Icons.visibility_outlined, title: BackupStrings.showPassphrase, onTap: _show),
-              ListRow(icon: Icons.autorenew, title: BackupStrings.changePassphrase, onTap: _change),
+              const ListRow(icon: Icons.key_outlined, title: 'Your recovery key is set'),
+              ListRow(icon: Icons.visibility_outlined, title: 'Show recovery key', onTap: _show),
+              ListRow(icon: Icons.autorenew, title: 'Change recovery key', onTap: _change),
             ],
           ],
         ),
@@ -72,7 +75,7 @@ class _PassphrasePageState extends ConsumerState<PassphrasePage> {
 
   /// The credential first; then the passphrase in a dialog, out of screenshots while it shows.
   Future<void> _show() async {
-    if (!await unlocked(_device, BackupStrings.showReason)) return;
+    if (!await unlocked(_device, 'Show your recovery key')) return;
     final read = await ref.read(backupClientProvider).passphrase();
     if (!mounted) return;
     switch (read) {
@@ -80,7 +83,7 @@ class _PassphrasePageState extends ConsumerState<PassphrasePage> {
         await showPassphrase(context, device: _device, passphrase: text);
       // The unlock expired before it was read (it lasts two minutes): ask again.
       case PassphraseLocked():
-        showToast(context, BackupStrings.unlockAgain);
+        showToast(context, 'Unlock again to show your recovery key');
       // Forgotten since the page loaded (the screen lock was removed): say so as on a fresh load.
       case PassphraseUnknown():
         ref.invalidate(passphraseStateProvider);
@@ -91,14 +94,14 @@ class _PassphrasePageState extends ConsumerState<PassphrasePage> {
   Future<void> _change() async {
     if (!await confirm(
           context,
-          title: BackupStrings.changeTitle,
-          message: BackupStrings.changeMessage,
-          action: BackupStrings.change,
+          title: 'Change your recovery key?',
+          message: 'Other devices keep syncing. Older backup files still need the old key.',
+          action: 'Change',
         ) ||
         !mounted) {
       return;
     }
-    if (!await unlocked(_device, BackupStrings.changeReason) || !mounted) return;
+    if (!await unlocked(_device, 'Change your recovery key') || !mounted) return;
     await _make();
   }
 

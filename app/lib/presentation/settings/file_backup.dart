@@ -27,7 +27,7 @@ Future<void> backUpToFile(
   BackupClient backup,
   Map<BackupLevel, int> sizes,
 ) async {
-  if (!await unlocked(device, BackupStrings.backupReason) || !context.mounted) return;
+  if (!await unlocked(device, 'Back up your library') || !context.mounted) return;
   final choice = await showSheet<({BackupLevel level, bool encrypt})>(
     context,
     builder: (context) => _LevelSheet(sizes: sizes),
@@ -57,16 +57,16 @@ Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupCl
   try {
     await _restoreFile(context, device, backup);
   } on Exception catch (e) {
-    if (context.mounted) await tell(context, title: BackupStrings.restore, message: BackupStrings.unexpected('$e'));
+    if (context.mounted) await tell(context, title: 'Couldn\'t restore', message: BackupStrings.unexpected('$e'));
   }
 }
 
 Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClient backup) async {
-  if (!await unlocked(device, BackupStrings.restoreReason)) return;
+  if (!await unlocked(device, 'Restore a backup')) return;
   final picked = await backup.pickRestoreFile();
   if (picked is! Done<PickedFile>) {
     if (picked case Failed(:final cause) when context.mounted) {
-      await tell(context, title: BackupStrings.restore, message: BackupStrings.failed(cause));
+      await tell(context, title: 'Couldn\'t restore', message: BackupStrings.failed(cause));
     }
     return;
   }
@@ -78,8 +78,9 @@ Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClien
     passphrase = await askPassphrase(
       context,
       device: device,
-      title: restoreFile.wrong ? BackupStrings.wrongPassphrase : BackupStrings.lockedBackup,
-      action: BackupStrings.open,
+      message: 'This backup was made with another recovery key.',
+      error: restoreFile.wrong ? BackupStrings.wrongPassphrase : null,
+      action: 'Open',
     );
     if (passphrase == null) return;
     restoreFile = await backup.inspect(file, passphrase: passphrase);
@@ -89,7 +90,7 @@ Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClien
     case LockedFile():
       return;
     case UnusableFile(:final reason, :final cause):
-      await tell(context, title: BackupStrings.restore, message: reason ?? BackupStrings.failed(cause));
+      await tell(context, title: 'Couldn\'t restore', message: reason ?? BackupStrings.failed(cause));
     case final BackupFile described:
       if (!await _confirmRestore(context, described) || !context.mounted) return;
       final merging = backup.restore(file, passphrase: passphrase);
@@ -104,8 +105,8 @@ Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClien
       final restored = await merging;
       if (!context.mounted) return;
       await switch (restored) {
-        Done(:final value) => tell(context, title: BackupStrings.restored, message: BackupStrings.report(value)),
-        Failed(:final cause) => tell(context, title: BackupStrings.restore, message: BackupStrings.failed(cause)),
+        Done(:final value) => tell(context, title: 'Restored', message: BackupStrings.report(value)),
+        Failed(:final cause) => tell(context, title: 'Couldn\'t restore', message: BackupStrings.failed(cause)),
         Cancelled() => Future<void>.value(),
       };
   }
@@ -114,7 +115,7 @@ Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClien
 /// Describes [file] and asks before merging it.
 Future<bool> _confirmRestore(BuildContext context, BackupFile file) => confirm(
   context,
-  title: BackupStrings.restoreTitle,
+  title: 'Restore this backup?',
   message: [
     BackupStrings.describe(file),
     if (file.folders.isNotEmpty) BackupStrings.folders(file.folders),
@@ -148,7 +149,7 @@ class _LevelSheetState extends State<_LevelSheet> {
           value: _encrypt,
           onChanged: (on) => setState(() => _encrypt = on),
           title: const Text('Encrypt with your recovery key'),
-          subtitle: const Text('Without it, anyone with the file can read your choices and hidden items.'),
+          subtitle: const Text('Without it, anyone with the file can see your hidden items.'),
         ),
         const Divider(),
         for (final level in BackupLevel.values)
@@ -205,7 +206,7 @@ class _BackupDialogState extends State<_BackupDialog> {
   @override
   Widget build(BuildContext context) => switch (_last) {
     BackupFailed(:final cause) => AlertDialog(
-      title: const Text(BackupStrings.backupFailed),
+      title: const Text('Backup failed'),
       content: Text(BackupStrings.failed(cause)),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
     ),
@@ -257,7 +258,7 @@ class _RestoreDialogState extends State<_RestoreDialog> {
     return _ProgressDialog(
       title: BackupStrings.restoring,
       fraction: last != null && last.total > 0 ? last.read / last.total : null,
-      line: last == null ? BackupStrings.readingBackup : BackupStrings.restoringProgress(last.read, last.total),
+      line: last == null ? 'Reading the backup' : BackupStrings.restoringProgress(last.read, last.total),
     );
   }
 }

@@ -42,8 +42,8 @@ Future<bool> makePassphrase(BuildContext context, {required DeviceClient device,
     context,
     device,
     passphrase,
-    title: BackupStrings.newPassphraseTitle,
-    message: BackupStrings.newPassphraseMessage,
+    title: 'Your new recovery key',
+    message: 'Save it somewhere safe, like a password manager.',
     cancellable: true,
   );
   if (!keep) return false;
@@ -53,7 +53,7 @@ Future<bool> makePassphrase(BuildContext context, {required DeviceClient device,
 
 /// Shows the kept [passphrase], out of screenshots, until the user taps Got it.
 Future<void> showPassphrase(BuildContext context, {required DeviceClient device, required String passphrase}) =>
-    _showSecret(context, device, passphrase, title: BackupStrings.yourPassphraseTitle, cancellable: false);
+    _showSecret(context, device, passphrase, title: 'Your recovery key', cancellable: false);
 
 Future<bool> _showSecret(
   BuildContext context,
@@ -88,7 +88,7 @@ Future<bool> _showSecret(
                   onPressed: () => Navigator.pop(context, false),
                   child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
                 ),
-              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text(BackupStrings.gotIt)),
+              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Got it')),
             ],
           ),
         ) ??
@@ -98,15 +98,13 @@ Future<bool> _showSecret(
   }
 }
 
-/// Asks for an existing backup passphrase under [title] until it is whole; null when
-/// cancelled. Letters show in upper case as typed. [onForgot], when given, adds "Forgot
-/// recovery key?" beside Cancel: it closes the prompt (null) and runs. The screen is secure
-/// while the field shows, as it is while a passphrase is shown.
+/// Null when cancelled, or when [onForgot] closed the prompt.
 Future<String?> askPassphrase(
   BuildContext context, {
   required DeviceClient device,
-  required String title,
+  required String message,
   required String action,
+  String? error,
   VoidCallback? onForgot,
 }) async {
   await device.setSecureScreen(on: true);
@@ -114,7 +112,9 @@ Future<String?> askPassphrase(
     if (!context.mounted) return null;
     return await askText(
       context,
-      title: title,
+      title: 'Enter your recovery key',
+      message: message,
+      error: error,
       action: action,
       label: BackupStrings.passphrase,
       // A text keyboard that keeps the passphrase out of its suggestions and learning.
@@ -123,7 +123,7 @@ Future<String?> askPassphrase(
       textCapitalization: TextCapitalization.characters,
       inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9A-Za-z -]')), _UpperCase()],
       valid: isPassphrase,
-      extra: onForgot == null ? null : (BackupStrings.forgot, onForgot),
+      extra: onForgot == null ? null : ('Forgot recovery key?', onForgot),
     );
   } finally {
     await device.setSecureScreen(on: false);
@@ -157,7 +157,7 @@ class PassphraseBlock extends StatelessWidget {
         borderRadius: shape,
         onTap: () async {
           await device.copySecret(passphrase);
-          if (context.mounted) showToast(context, BackupStrings.copied, kind: ToastKind.success);
+          if (context.mounted) showToast(context, 'Copied', kind: ToastKind.success);
         },
         child: Padding(
           padding: const EdgeInsets.all(Space.l),
@@ -173,7 +173,7 @@ class PassphraseBlock extends StatelessWidget {
                 spacing: Space.xs,
                 children: [
                   Icon(Icons.copy, size: IconSizes.small, color: palette.muted),
-                  Text(BackupStrings.tapToCopy, style: text.labelMedium?.copyWith(color: palette.muted)),
+                  Text('Tap to copy', style: text.labelMedium?.copyWith(color: palette.muted)),
                 ],
               ),
             ],

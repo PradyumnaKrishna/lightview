@@ -53,12 +53,12 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       title: 'Backup',
       body: ListView(
         children: [
-          const GroupTitle(BackupStrings.drive, divider: false),
+          const GroupTitle('Google Drive', divider: false),
           SwitchListTile(
             value: on,
             onChanged: status == null ? null : (turnOn) => turnOn ? _turnOn() : _turnOff(),
-            title: const Text(BackupStrings.sameChoices),
-            subtitle: const Text(BackupStrings.sameChoicesDetail),
+            title: const Text('Sync this device'),
+            subtitle: const Text('Favorites, albums, archive and hidden items. Photos aren\'t uploaded.'),
           ),
           if (on && status != null) ...[
             ListRow(
@@ -69,7 +69,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
               },
               title: BackupStrings.syncState(status),
               trailing: status.problem == SyncProblem.passphraseChanged && progress == null
-                  ? TextButton(onPressed: () => _join(askFirst: true), child: const Text(BackupStrings.enterPassphrase))
+                  ? TextButton(onPressed: () => _join(askFirst: true), child: const Text('Enter new key'))
                   : null,
             ),
             if (progress != null)
@@ -79,22 +79,30 @@ class _BackupPageState extends ConsumerState<BackupPage> {
               ),
             ListRow(
               icon: Icons.sync,
-              title: BackupStrings.updateNow,
+              title: 'Sync now',
               onTap: progress == null ? () => ref.read(syncClientProvider).syncNow() : null,
             ),
           ],
           ListRow(
             icon: Icons.devices_outlined,
-            title: BackupStrings.devicesTitle,
+            title: 'Synced devices',
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push(Routes.settingsDevices),
           ),
           ListRow(
-            icon: Icons.delete_outline,
-            title: BackupStrings.deleteDriveData,
-            destructive: true,
-            onTap: _deleteDriveData,
+            icon: Icons.history,
+            title: 'Sync activity',
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push(Routes.settingsBackground),
           ),
+          // Only when there is something in Drive to delete.
+          if (ref.watch(syncDriveDataProvider).value ?? false)
+            ListRow(
+              icon: Icons.delete_outline,
+              title: BackupStrings.deleteDriveData,
+              destructive: true,
+              onTap: _deleteDriveData,
+            ),
           const GroupTitle('To a file'),
           ListRow(icon: Icons.folder_outlined, title: 'Saved to', subtitle: folder),
           ListRow(
@@ -105,7 +113,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           ListRow(
             icon: Icons.restore,
             title: BackupStrings.restore,
-            subtitle: 'Merges a Light View backup file into this device',
             onTap: () => restoreFromFile(context, device, backup),
           ),
           const Divider(height: Space.xxl),
@@ -118,8 +125,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           Padding(
             padding: const EdgeInsets.all(Space.l),
             child: Text(
-              'Photos are never copied, and backup files stay on this device until you move them. '
-              'The files list hidden items. Sign-in and the crypt config aren\'t included.',
+              'Backups never include photos, your sign-in or the crypt config.',
               style: TextStyle(color: context.palette.muted),
             ),
           ),
@@ -130,12 +136,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 
   /// The credential, then what is kept in Drive and what isn't, then joining or starting.
   Future<void> _turnOn() async {
-    if (!await unlocked(ref.read(deviceClientProvider), BackupStrings.turnOnReason) ||
+    if (!await unlocked(ref.read(deviceClientProvider), 'Sync this device') ||
         !mounted ||
         !await confirm(
           context,
-          title: BackupStrings.turnOnTitle,
-          message: '${BackupStrings.turnOnKept} ${BackupStrings.turnOnNotKept}',
+          title: 'Sync this device?',
+          message:
+              'Favorites, albums, archive and hidden items are kept encrypted in a private folder in your Google '
+              'Drive. Photos aren\'t uploaded.',
           action: BackupStrings.turnOn,
         )) {
       return;
@@ -159,21 +167,17 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       switch (outcome) {
         case TurnedOn(:final created):
           setState(() => _switched = true);
-          showToast(context, askFirst ? BackupStrings.passphraseTakenUp : BackupStrings.turnedOn(created: created));
+          showToast(context, askFirst ? 'Recovery key updated' : BackupStrings.turnedOn(created: created));
           if (!askFirst) await _offerKnownPassphrase();
           return;
         case TurnOnCancelled():
           return;
         case TurnOnFailed(:final reason, :final problem):
-          await tell(context, title: BackupStrings.sameChoices, message: reason ?? BackupStrings.syncProblem(problem));
+          await tell(context, title: 'Couldn\'t turn on sync', message: reason ?? BackupStrings.syncProblem(problem));
           return;
         // Asked again after a passphrase was made would loop; the engine is not expected to.
         case TurnOnNeedsPassphrase(libraryExists: false) when made:
-          await tell(
-            context,
-            title: BackupStrings.sameChoices,
-            message: BackupStrings.syncProblem(SyncProblem.unknown),
-          );
+          await tell(context, title: 'Couldn\'t turn on sync', message: BackupStrings.syncProblem(SyncProblem.unknown));
           return;
         case TurnOnNeedsPassphrase(libraryExists: false):
           if (!await makePassphrase(context, device: device, backup: backup)) return;
@@ -183,12 +187,11 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           passphrase = await askPassphrase(
             context,
             device: device,
-            title: switch (outcome) {
-              TurnOnWrongPassphrase() => BackupStrings.wrongPassphrase,
-              _ when askFirst => BackupStrings.changedPassphrase,
-              _ => BackupStrings.otherPassphrase,
-            },
-            action: BackupStrings.join,
+            message: askFirst
+                ? 'It was changed on another device.'
+                : 'Find it on your other device, under Recovery key.',
+            error: outcome is TurnOnWrongPassphrase ? BackupStrings.wrongPassphrase : null,
+            action: 'Continue',
             onForgot: () => forgot = true,
           );
           if (forgot) return _forgot();
@@ -203,16 +206,16 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   Future<void> _forgot() async {
     if (!await confirm(
           context,
-          title: BackupStrings.forgotTitle,
-          message: BackupStrings.forgotMessage,
-          action: BackupStrings.forgotAction,
+          title: 'Forgot your recovery key?',
+          message: 'It can\'t be recovered. Delete the sync data in Drive to start again with a new key.',
+          action: 'Continue',
         ) ||
         !await _deleteDriveData() ||
         !mounted ||
         !await confirm(
           context,
-          title: BackupStrings.turnOnAgainTitle,
-          message: BackupStrings.turnOnAgain,
+          title: 'Turn on sync again?',
+          message: 'A new recovery key will be made.',
           action: BackupStrings.turnOn,
         ) ||
         !mounted ||
@@ -234,9 +237,10 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         !mounted ||
         !await confirm(
           context,
-          title: BackupStrings.deleteDriveDataTitle,
-          message: BackupStrings.deleteDriveDataMessage,
-          action: BackupStrings.delete,
+          title: 'Delete sync data in Drive?',
+          message:
+              'Removes Light View\'s sync data from your Drive and turns off sync. Your choices on this device stay.',
+          action: 'Delete',
           destructive: true,
         )) {
       return false;
@@ -247,14 +251,15 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       switch (outcome) {
         case DriveDataDeleted():
           setState(() => _switched = false);
-          showToast(context, BackupStrings.driveDataDeleted, kind: ToastKind.success);
+          ref.invalidate(syncDriveDataProvider);
+          showToast(context, 'Sync data deleted', kind: ToastKind.success);
           return true;
         case DeleteDriveDataCancelled():
           return false;
         case DeleteDriveDataFailed(:final problem):
           if (!await confirm(
                 context,
-                title: BackupStrings.deleteFailedTitle,
+                title: 'Couldn\'t delete all sync data',
                 message: BackupStrings.syncProblem(problem),
                 action: CommonStrings.tryAgain,
               ) ||
@@ -272,8 +277,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     if (await backup.passphraseKnown() || !mounted) return;
     if (await confirm(
           context,
-          title: BackupStrings.unknownAfterJoinTitle,
-          message: BackupStrings.unknownAfterJoin,
+          title: 'Make a new recovery key?',
+          message: 'This device can\'t show the current one. Your other devices keep syncing.',
           action: BackupStrings.makeNew,
         ) &&
         mounted) {
@@ -284,9 +289,9 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   Future<void> _turnOff() async {
     if (!await confirm(
           context,
-          title: BackupStrings.turnOffTitle,
-          message: BackupStrings.turnOffMessage,
-          action: BackupStrings.turnOff,
+          title: 'Stop syncing this device?',
+          message: 'Your choices stay on this device and in Drive.',
+          action: 'Turn off',
         ) ||
         !mounted) {
       return;

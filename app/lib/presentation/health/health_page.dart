@@ -41,7 +41,7 @@ class HealthPage extends ConsumerWidget {
       actions: [
         IconButton(
           icon: const Icon(Icons.share_outlined),
-          tooltip: HealthStrings.shareReport,
+          tooltip: 'Share report',
           // The page's summary, then the diagnostics report: neither names a file or folder.
           onPressed: shown == null
               ? null

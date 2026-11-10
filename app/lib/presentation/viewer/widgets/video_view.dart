@@ -74,7 +74,7 @@ class _VideoViewState extends State<VideoView> {
               child: AspectRatio(aspectRatio: value.aspectRatio, child: VideoPlayer(_controller)),
             ),
           if (_failed || value.hasError)
-            ViewerNotice(ViewerStrings.cantPlay, retry: _retry)
+            ViewerNotice("This video can't be played right now. Check the connection and try again.", retry: _retry)
           else if (!value.isInitialized)
             const Center(child: CircularProgressIndicator())
           else ...[

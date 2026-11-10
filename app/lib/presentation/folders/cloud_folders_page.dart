@@ -165,7 +165,7 @@ class _FolderCard extends StatelessWidget {
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(tooltip: FoldersStrings.reconnect, icon: const Icon(Icons.link), onPressed: onReconnect),
+                IconButton(tooltip: 'Reconnect', icon: const Icon(Icons.link), onPressed: onReconnect),
                 IconButton(tooltip: 'Remove folder', icon: const Icon(Icons.delete_outline), onPressed: onRemove),
               ],
             ),

@@ -7,7 +7,6 @@ import '../../ui/format.dart';
 
 /// Settings' wording shared by several places, and text computed from values.
 abstract final class SettingsStrings {
-  static const shareDiagnostics = 'Share diagnostics';
   static const library = 'Library';
   static const devices = 'Synced devices';
   static const previews = 'Previews';
@@ -137,5 +136,4 @@ abstract final class SettingsStrings {
   static String _took(Duration d) => d.inMinutes > 0 ? '${d.inMinutes} min' : '${d.inSeconds} s';
 
   // About
-  static const licence = 'GNU GPL v3.0 or later';
 }

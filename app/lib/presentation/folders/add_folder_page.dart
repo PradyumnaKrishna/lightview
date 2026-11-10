@@ -93,7 +93,7 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
         container
           ..invalidate(libraryFoldersProvider)
           ..invalidate(daysProvider);
-        showToast(context, FoldersStrings.reconnected);
+        showToast(context, 'Reconnected. Matching your photos at the new place…');
         context.pop();
       case FolderAdded():
         container
@@ -142,7 +142,7 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
                   child: SegmentedButton<Encryption>(
                     segments: const [
                       ButtonSegment(value: Encryption.plain, label: Text('A Drive folder')),
-                      ButtonSegment(value: Encryption.crypt, label: Text(FoldersStrings.crypt)),
+                      ButtonSegment(value: Encryption.crypt, label: Text('Encrypted (rclone)')),
                     ],
                     selected: {_encryption},
                     onSelectionChanged: (s) {
@@ -184,7 +184,7 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
                         onCrumb: _crumb,
                         onOpen: _open,
                         addLabel: widget.reconnect != null
-                            ? FoldersStrings.useThisFolder
+                            ? 'Use this folder'
                             : (atStart && _encryption == Encryption.crypt ? 'Use whole remote' : 'Add this folder'),
                         note: atStart && _encryption == Encryption.plain
                             ? 'Open the folder that holds your photos, then add it.'

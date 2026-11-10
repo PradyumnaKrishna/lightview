@@ -218,6 +218,6 @@ void main() {
 
   testWidgets('Devices says to turn sync on while this phone has no access', (tester) async {
     await openSettings(tester, ['Synced devices']);
-    expect(find.text('Turn on Sync this device to see your synced devices here.'), findsOneWidget);
+    expect(find.text('Turn on sync to see your devices here.'), findsOneWidget);
   });
 }

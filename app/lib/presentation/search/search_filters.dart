@@ -27,7 +27,7 @@ class _ClearRow extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.end,
       spacing: Space.s,
       children: [
-        TextButton(onPressed: () => Navigator.pop(context, const (null,)), child: const Text(SearchStrings.clear)),
+        TextButton(onPressed: () => Navigator.pop(context, const (null,)), child: const Text('Clear')),
         ?trailing,
       ],
     ),
