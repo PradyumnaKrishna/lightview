@@ -176,6 +176,43 @@ class LibrarySync internal constructor(
         notifications.problem(null)
     }
 
+    /**
+     * Deletes everything Light View keeps in Drive's hidden folder (the keyring, every
+     * device's batches and snapshots, the device entries) and turns sync off here: the way
+     * out when the passphrase is lost. Needs only the folder's grant, not the passphrase.
+     * The choices on this phone stay; turning sync on again starts the library afresh with
+     * a new passphrase, and other devices join it as new.
+     *
+     * Deleting can stop part-way (offline): what is left is deleted by calling again, and
+     * a keyring left behind keeps sync off until then.
+     */
+    suspend fun deleteDriveData(): DeleteDriveData =
+        withContext(Dispatchers.IO) {
+            running.withLock {
+                try {
+                    // The keyring last: if deleting stops part-way, nobody joins a half-emptied library.
+                    val files = appData.list().sortedBy { it.name == Keyring.FILE }
+                    files.forEach { file ->
+                        try {
+                            appData.delete(file.id)
+                        } catch (e: SourceException) {
+                            if (e.error != SourceError.NotFound) throw e
+                        }
+                    }
+                    store.delete()
+                    user.startSyncStream("")
+                    SyncWork.cancel(workManager)
+                    state.value = SyncStatus(on = false, lastSynced = null, problem = null, progress = null)
+                    save()
+                    notifications.progress(null)
+                    notifications.problem(null)
+                    DeleteDriveData.Deleted(files.size)
+                } catch (e: SourceException) {
+                    DeleteDriveData.Failed(e.error)
+                }
+            }
+        }
+
     /** Syncs now when on; at most one run at a time, a second caller waits for the first. */
     suspend fun syncNow(): SyncStatus =
         withContext(Dispatchers.IO) {
@@ -355,6 +392,15 @@ sealed interface TurnOn {
     data class Refused(val reason: String) : TurnOn
 
     data class Failed(val error: SourceError) : TurnOn
+}
+
+/** What [LibrarySync.deleteDriveData] did. */
+sealed interface DeleteDriveData {
+    /** [files] files deleted; nothing of Light View's is left in Drive. */
+    data class Deleted(val files: Int) : DeleteDriveData
+
+    /** Drive couldn't be reached part-way; calling again deletes what is left. */
+    data class Failed(val error: SourceError) : DeleteDriveData
 }
 
 /** A device of the library: its model, when it last synced, and whether it is this one. */

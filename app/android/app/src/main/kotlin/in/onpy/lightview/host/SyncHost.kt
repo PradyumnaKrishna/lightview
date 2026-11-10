@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.host
 
+import `in`.onpy.lightview.engine.android.DeleteDriveData
 import `in`.onpy.lightview.engine.android.Devices
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.SignInResult
@@ -9,10 +10,14 @@ import `in`.onpy.lightview.engine.android.SyncStatus
 import `in`.onpy.lightview.engine.android.TurnOn
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.host.sync.DeleteDriveDataCancelledMessage
+import `in`.onpy.lightview.host.sync.DeleteDriveDataFailedMessage
+import `in`.onpy.lightview.host.sync.DeleteDriveDataMessage
 import `in`.onpy.lightview.host.sync.DevicesListedMessage
 import `in`.onpy.lightview.host.sync.DevicesMessage
 import `in`.onpy.lightview.host.sync.DevicesNoAccessMessage
 import `in`.onpy.lightview.host.sync.DevicesUnreachableMessage
+import `in`.onpy.lightview.host.sync.DriveDataDeletedMessage
 import `in`.onpy.lightview.host.sync.PigeonEventSink
 import `in`.onpy.lightview.host.sync.SyncApi
 import `in`.onpy.lightview.host.sync.SyncDeviceMessage
@@ -49,6 +54,19 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
     }
 
     override fun turnOff() = engine().sync.turnOff()
+
+    override suspend fun deleteDriveData(): DeleteDriveDataMessage {
+        when (val allowed = engine().drive.allowAppData(requests::consent)) {
+            is SignInResult.SignedIn -> Unit
+            SignInResult.Cancelled -> return DeleteDriveDataCancelledMessage()
+            is SignInResult.Failed -> return DeleteDriveDataFailedMessage(allowed.error.toMessage())
+            is SignInResult.OtherAccount -> return DeleteDriveDataFailedMessage(SyncProblemMessage.SIGNED_OUT)
+        }
+        return when (val deleted = engine().sync.deleteDriveData()) {
+            is DeleteDriveData.Deleted -> DriveDataDeletedMessage(deleted.files.toLong())
+            is DeleteDriveData.Failed -> DeleteDriveDataFailedMessage(deleted.error.toMessage())
+        }
+    }
 
     override suspend fun syncNow(): SyncStatusMessage = engine().sync.syncNow().toMessage()
 

@@ -14,6 +14,7 @@ import '../../ui/components/progress_line.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../common_strings.dart';
 import 'backup_strings.dart';
 import 'file_backup.dart';
 import 'passphrase_flow.dart';
@@ -21,7 +22,9 @@ import 'passphrase_flow.dart';
 /// Settings › Library › Backup: the same choices on all the user's
 /// devices through Google Drive, with its pushed status; backup files; and a link to the
 /// backup passphrase. Turning sharing on, backing up and restoring ask for the credential
-/// first, as they reach hidden items; a phone with no screen lock proceeds.
+/// first, as they reach hidden items; a phone with no screen lock proceeds. Deleting Light
+/// View's data in Drive (also offered when a passphrase asked for is forgotten) is the way
+/// out when the passphrase is lost.
 class BackupPage extends ConsumerStatefulWidget {
   const BackupPage({super.key});
 
@@ -82,9 +85,15 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           ],
           ListRow(
             icon: Icons.devices_outlined,
-            title: 'Devices',
+            title: BackupStrings.devicesTitle,
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push(Routes.settingsDevices),
+          ),
+          ListRow(
+            icon: Icons.delete_outline,
+            title: BackupStrings.deleteDriveData,
+            destructive: true,
+            onTap: _deleteDriveData,
           ),
           const GroupTitle('To a file'),
           ListRow(icon: Icons.folder_outlined, title: 'Saved to', subtitle: folder),
@@ -96,7 +105,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           ListRow(
             icon: Icons.restore,
             title: BackupStrings.restore,
-            subtitle: 'Merges a Light View backup file into this phone',
+            subtitle: 'Merges a Light View backup file into this device',
             onTap: () => restoreFromFile(context, device, backup),
           ),
           const Divider(height: Space.xxl),
@@ -109,7 +118,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           Padding(
             padding: const EdgeInsets.all(Space.l),
             child: Text(
-              'Photos are never copied, and backup files stay on this phone until you move them. '
+              'Photos are never copied, and backup files stay on this device until you move them. '
               'The files list hidden items. Sign-in and the crypt config aren\'t included.',
               style: TextStyle(color: context.palette.muted),
             ),
@@ -121,12 +130,12 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 
   /// The credential, then what is kept in Drive and what isn't, then joining or starting.
   Future<void> _turnOn() async {
-    if (!await unlocked(ref.read(deviceClientProvider), 'Share your choices with your other devices') ||
+    if (!await unlocked(ref.read(deviceClientProvider), BackupStrings.turnOnReason) ||
         !mounted ||
         !await confirm(
           context,
           title: BackupStrings.turnOnTitle,
-          message: '${BackupStrings.turnOnKept}\n\n${BackupStrings.turnOnNotKept}\n\n${BackupStrings.turnOnPassphrase}',
+          message: '${BackupStrings.turnOnKept} ${BackupStrings.turnOnNotKept}',
           action: BackupStrings.turnOn,
         )) {
       return;
@@ -170,6 +179,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           if (!await makePassphrase(context, device: device, backup: backup)) return;
           made = true;
         case TurnOnNeedsPassphrase() || TurnOnWrongPassphrase():
+          var forgot = false;
           passphrase = await askPassphrase(
             context,
             title: switch (outcome) {
@@ -178,10 +188,79 @@ class _BackupPageState extends ConsumerState<BackupPage> {
               _ => BackupStrings.otherPassphrase,
             },
             action: BackupStrings.join,
+            onForgot: () => forgot = true,
           );
+          if (forgot) return _forgot();
           if (passphrase == null) return;
       }
       outcome = await sync.turnOn(passphrase: passphrase);
+    }
+  }
+
+  /// The passphrase asked for is forgotten: it can't be recovered, so the way out is to
+  /// delete Light View's data in Drive, then turn on again with a new passphrase.
+  Future<void> _forgot() async {
+    if (!await confirm(
+          context,
+          title: BackupStrings.forgotTitle,
+          message: BackupStrings.forgotMessage,
+          action: BackupStrings.forgotAction,
+        ) ||
+        !await _deleteDriveData() ||
+        !mounted ||
+        !await confirm(
+          context,
+          title: BackupStrings.turnOnAgainTitle,
+          message: BackupStrings.turnOnAgain,
+          action: BackupStrings.turnOn,
+        ) ||
+        !mounted ||
+        !await makePassphrase(
+          context,
+          device: ref.read(deviceClientProvider),
+          backup: ref.read(backupClientProvider),
+        )) {
+      return;
+    }
+    // With no library in Drive, turning on starts it with the passphrase just made.
+    await _join(askFirst: false);
+  }
+
+  /// The credential, then what is deleted and what isn't, then deleting; asked to try again
+  /// while it stops part-way. True once deleted, and sharing is off here.
+  Future<bool> _deleteDriveData() async {
+    if (!await unlocked(ref.read(deviceClientProvider), BackupStrings.deleteDriveData) ||
+        !mounted ||
+        !await confirm(
+          context,
+          title: BackupStrings.deleteDriveDataTitle,
+          message: BackupStrings.deleteDriveDataMessage,
+          action: BackupStrings.delete,
+          destructive: true,
+        )) {
+      return false;
+    }
+    while (true) {
+      final outcome = await ref.read(syncClientProvider).deleteDriveData();
+      if (!mounted) return false;
+      switch (outcome) {
+        case DriveDataDeleted():
+          setState(() => _switched = false);
+          showToast(context, BackupStrings.driveDataDeleted, kind: ToastKind.success);
+          return true;
+        case DeleteDriveDataCancelled():
+          return false;
+        case DeleteDriveDataFailed(:final problem):
+          if (!await confirm(
+                context,
+                title: BackupStrings.deleteFailedTitle,
+                message: BackupStrings.syncProblem(problem),
+                action: CommonStrings.tryAgain,
+              ) ||
+              !mounted) {
+            return false;
+          }
+      }
     }
   }
 

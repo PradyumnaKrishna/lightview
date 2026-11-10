@@ -19,29 +19,46 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * The user's backup passphrase: exactly [DIGITS] ASCII digits, the only form that is
- * ever derived, so its ~100 bits are what the check value and Drive's keyring rely on.
- * Typed text is parsed once, at the boundary ([parse]); spaces and dashes between the
- * groups of five are allowed.
+ * The user's backup passphrase: [LENGTH] characters of Crockford's base32 (digits and
+ * letters, without I, L, O and U), about 120 bits, shown in groups of four. It is the only
+ * form ever derived ([text], upper case), so its strength is what the check value and
+ * Drive's keyring rely on. Typed text is parsed once, at the boundary ([parse]): case,
+ * spaces and dashes don't matter, and O, I and L are read as 0, 1 and 1.
+ *
+ * Passphrases made before letters were used (30 ASCII digits, about 100 bits) are still
+ * accepted and derive as they always did.
  */
 @JvmInline
-value class Passphrase private constructor(val digits: String) {
+value class Passphrase private constructor(val text: String) {
     override fun toString() = "Passphrase(…)"
 
     companion object {
-        const val DIGITS = 30
+        const val LENGTH = 24
 
-        /** [text] as a passphrase, or null when it isn't one (too short, other characters). */
-        fun parse(text: String): Passphrase? =
-            text
-                .filterNot { it == ' ' || it == '-' }
-                .takeIf { t -> t.length == DIGITS && t.all { it in '0'..'9' } }
-                ?.let(::Passphrase)
+        const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
-        /** A new passphrase, as Signal makes one: 30 random digits, shown once in groups of five. */
+        private const val LEGACY_DIGITS = 30
+
+        fun parse(text: String): Passphrase? {
+            val bare = text.filterNot { it == ' ' || it == '-' }
+            if (bare.length == LEGACY_DIGITS && bare.all { it in '0'..'9' }) return Passphrase(bare)
+            val normal =
+                bare
+                    .uppercase()
+                    .map {
+                        when (it) {
+                            'O' -> '0'
+                            'I', 'L' -> '1'
+                            else -> it
+                        }
+                    }.joinToString("")
+            return normal.takeIf { n -> n.length == LENGTH && n.all { it in ALPHABET } }?.let(::Passphrase)
+        }
+
+        /** A new passphrase: [LENGTH] random characters, shown once in groups of four and viewable later. */
         fun random(): Passphrase {
             val random = SecureRandom()
-            return Passphrase((1..DIGITS).joinToString("") { random.nextInt(10).toString() })
+            return Passphrase((1..LENGTH).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString(""))
         }
     }
 }
@@ -53,7 +70,7 @@ class BackupKey internal constructor(internal val bytes: ByteArray, val salt: By
         const val LOG_N = 16
 
         fun derive(passphrase: Passphrase, salt: ByteArray = random(SALT_BYTES), logN: Int = LOG_N): BackupKey =
-            BackupKey(SCrypt.generate(passphrase.digits.toByteArray(), salt, 1 shl logN, 8, 1, KEY_BYTES), salt, logN)
+            BackupKey(SCrypt.generate(passphrase.text.toByteArray(), salt, 1 shl logN, 8, 1, KEY_BYTES), salt, logN)
 
         fun decode(kept: ByteArray): BackupKey =
             BackupKey(

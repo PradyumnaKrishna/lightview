@@ -2,9 +2,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Asks before doing something that can't be undone; true when the user agreed.
-/// Cancel is Material's own word; [action] names what happens ("Delete", "Remove").
-Future<bool> confirm(BuildContext context, {required String title, String? message, required String action}) async =>
+import '../palette.dart';
+
+Future<bool> confirm(
+  BuildContext context, {
+  required String title,
+  String? message,
+  required String action,
+  bool destructive = false,
+}) async =>
     await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -15,7 +21,16 @@ Future<bool> confirm(BuildContext context, {required String title, String? messa
             onPressed: () => Navigator.pop(context, false),
             child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
           ),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
+          FilledButton(
+            style: destructive
+                ? FilledButton.styleFrom(
+                    backgroundColor: context.palette.danger,
+                    foregroundColor: Theme.of(context).colorScheme.onError,
+                  )
+                : null,
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(action),
+          ),
         ],
       ),
     ) ??
@@ -33,7 +48,9 @@ Future<void> tell(BuildContext context, {required String title, required String 
 );
 
 /// Asks for one line of text; null when cancelled. [action] stays off until [valid]
-/// accepts the trimmed text (by default, until it is not empty).
+/// accepts the trimmed text (by default, until it is not empty). [extra], when given, is a
+/// text action on the left, beside Cancel (such as "Forgot it?"): it closes the dialog, which
+/// then gives null, and runs its callback.
 Future<String?> askText(
   BuildContext context, {
   required String title,
@@ -42,8 +59,10 @@ Future<String?> askText(
   String initial = '',
   int? maxLength,
   TextInputType? keyboardType,
+  TextCapitalization textCapitalization = TextCapitalization.none,
   List<TextInputFormatter>? inputFormatters,
   bool Function(String text)? valid,
+  (String label, VoidCallback onPressed)? extra,
 }) => showDialog<String>(
   context: context,
   builder: (_) => _TextDialog(
@@ -53,8 +72,10 @@ Future<String?> askText(
     initial: initial,
     maxLength: maxLength,
     keyboardType: keyboardType,
+    textCapitalization: textCapitalization,
     inputFormatters: inputFormatters,
     valid: valid ?? (text) => text.isNotEmpty,
+    extra: extra,
   ),
 );
 
@@ -67,8 +88,10 @@ class _TextDialog extends StatefulWidget {
     required this.initial,
     required this.maxLength,
     required this.keyboardType,
+    required this.textCapitalization,
     required this.inputFormatters,
     required this.valid,
+    required this.extra,
   });
 
   final String title;
@@ -77,8 +100,10 @@ class _TextDialog extends StatefulWidget {
   final String initial;
   final int? maxLength;
   final TextInputType? keyboardType;
+  final TextCapitalization textCapitalization;
   final List<TextInputFormatter>? inputFormatters;
   final bool Function(String text) valid;
+  final (String, VoidCallback)? extra;
 
   @override
   State<_TextDialog> createState() => _TextDialogState();
@@ -101,10 +126,19 @@ class _TextDialogState extends State<_TextDialog> {
       autofocus: true,
       maxLength: widget.maxLength,
       keyboardType: widget.keyboardType,
+      textCapitalization: widget.textCapitalization,
       inputFormatters: widget.inputFormatters,
       decoration: InputDecoration(labelText: widget.label),
     ),
     actions: [
+      if (widget.extra case (final label, final onPressed))
+        TextButton(
+          onPressed: () {
+            Navigator.pop(context);
+            onPressed();
+          },
+          child: Text(label),
+        ),
       TextButton(
         onPressed: () => Navigator.pop(context),
         child: Text(MaterialLocalizations.of(context).cancelButtonLabel),

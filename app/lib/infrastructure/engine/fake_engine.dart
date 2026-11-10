@@ -587,7 +587,7 @@ class FakeEngine
   Future<String?> passphrase() async => passphraseKnown ? keptPassphrase : null;
 
   @override
-  Future<String> newPassphrase() async => '123456789012345678901234567890';
+  Future<String> newPassphrase() async => 'K7M29QXAH4TB0WZ1R8CDNP3E';
 
   @override
   Future<void> setPassphrase(String passphrase) async {
@@ -694,6 +694,18 @@ class FakeEngine
       (name: 'Galaxy Tab S9', lastSynced: DateTime(2026, 11, 9, 21, 5), thisDevice: false),
     ]),
   };
+
+  /// Whether Light View's data in Drive was deleted, for tests.
+  bool driveDataDeleted = false;
+
+  /// Deletes the library's data on Drive and turns sync off here; Google's consent always passes.
+  @override
+  Future<DeleteDriveData> deleteDriveData() async {
+    libraryPassphrase = null;
+    driveDataDeleted = true;
+    pushSyncStatus(SyncStatus.off);
+    return const DriveDataDeleted(files: 3);
+  }
 
   @override
   Future<List<RepairOffer>> repairs(RepairTarget target) async => switch (target) {

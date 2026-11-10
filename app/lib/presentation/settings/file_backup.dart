@@ -82,8 +82,8 @@ Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClien
     passphrase = await askPassphrase(
       context,
       title: restoreFile.wrong
-          ? 'That passphrase doesn\'t open this file. Try again.'
-          : 'This file was made by another install of Light View. Enter its passphrase.',
+          ? 'Incorrect recovery key. Check it and try again.'
+          : 'This backup was encrypted on another device. Enter the recovery key it was made with.',
       action: 'Open',
     );
     if (passphrase == null) return;
@@ -167,7 +167,7 @@ class _LevelSheetState extends State<_LevelSheet> {
         SwitchListTile(
           value: _encrypt,
           onChanged: (on) => setState(() => _encrypt = on),
-          title: const Text('Encrypt with your passphrase'),
+          title: const Text('Encrypt with your recovery key'),
           subtitle: const Text('Without it, anyone with the file can read your choices and hidden items.'),
         ),
         const Divider(),

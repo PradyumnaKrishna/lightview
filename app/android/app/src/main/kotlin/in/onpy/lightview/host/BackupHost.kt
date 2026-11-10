@@ -50,14 +50,14 @@ internal class BackupHost(
 
     override suspend fun hasPassphrase(): Boolean = withContext(Dispatchers.IO) { engine().backups.hasPassphrase() }
 
-    override fun newPassphrase(): String = engine().backups.newPassphrase().digits
+    override fun newPassphrase(): String = engine().backups.newPassphrase().text
 
     override suspend fun setPassphrase(passphrase: String) =
         engine().backups.setPassphrase(
             requireNotNull(Passphrase.parse(passphrase)) { "Only a passphrase newPassphrase made is set" },
         )
 
-    override suspend fun passphrase(): String? = withContext(Dispatchers.IO) { engine().backups.passphrase()?.digits }
+    override suspend fun passphrase(): String? = withContext(Dispatchers.IO) { engine().backups.passphrase()?.text }
 
     override suspend fun backupSizes(): BackupSizesMessage =
         engine().backups.sizes().let {

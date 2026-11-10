@@ -23,7 +23,7 @@ class BackupCipherTest {
         return out.toByteArray()
     }
 
-    private fun decrypt(sealed: ByteArray, typed: String = passphrase.digits): BackupCipher.Opened =
+    private fun decrypt(sealed: ByteArray, typed: String = passphrase.text): BackupCipher.Opened =
         BackupCipher.open(sealed.inputStream(), segment, COST) { salt, logN ->
             BackupKey.derive(Passphrase.parse(typed)!!, salt, logN)
         }

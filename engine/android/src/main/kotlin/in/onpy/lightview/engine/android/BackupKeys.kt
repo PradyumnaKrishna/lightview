@@ -28,7 +28,7 @@ internal class BackupKeys(private val store: SecretStore) {
 
     @Volatile private var cached: Kept? = null
 
-    /** A new passphrase to show the user once, in groups of five digits. */
+    /** A new passphrase to show the user, in groups of four. */
     fun newPassphrase(): Passphrase = Passphrase.random()
 
     fun hasPassphrase(): Boolean = load() != null
@@ -53,7 +53,7 @@ internal class BackupKeys(private val store: SecretStore) {
         val entry =
             JSONObject()
                 .put("key", Base64.getEncoder().encodeToString(key.encode()))
-                .put("passphrase", passphrase.digits)
+                .put("passphrase", passphrase.text)
         store.save(entry.toString())
         cached = Kept(key, passphrase)
     }

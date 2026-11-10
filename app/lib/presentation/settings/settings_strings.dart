@@ -7,8 +7,9 @@ import '../../ui/format.dart';
 
 /// Settings' wording shared by several places, and text computed from values.
 abstract final class SettingsStrings {
+  static const shareDiagnostics = 'Share diagnostics';
   static const library = 'Library';
-  static const devices = 'Devices';
+  static const devices = 'Synced devices';
   static const previews = 'Previews';
   static const storage = 'Storage';
   static const background = 'Background';

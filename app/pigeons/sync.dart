@@ -73,6 +73,22 @@ class DevicesUnreachableMessage extends DevicesMessage {
   SyncProblemMessage problem;
 }
 
+sealed class DeleteDriveDataMessage {}
+
+/// Everything of Light View's in Drive is deleted ([files] files) and sync is off here.
+class DriveDataDeletedMessage extends DeleteDriveDataMessage {
+  DriveDataDeletedMessage({required this.files});
+  int files;
+}
+
+class DeleteDriveDataCancelledMessage extends DeleteDriveDataMessage {}
+
+/// Stopped part-way ([problem]); calling again deletes what is left.
+class DeleteDriveDataFailedMessage extends DeleteDriveDataMessage {
+  DeleteDriveDataFailedMessage({required this.problem});
+  SyncProblemMessage problem;
+}
+
 @HostApi()
 abstract class SyncApi {
 
@@ -90,6 +106,11 @@ abstract class SyncApi {
   /// Every device of the library that keeps its choices in step.
   @async
   DevicesMessage devices();
+
+  /// Deletes everything Light View keeps in Drive's hidden folder and turns sync off here:
+  /// the way out when the passphrase is lost. Asks for Google's leave for the folder first.
+  @async
+  DeleteDriveDataMessage deleteDriveData();
 }
 
 @EventChannelApi()

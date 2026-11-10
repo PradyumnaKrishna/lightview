@@ -46,7 +46,6 @@ class Backups internal constructor(
     private val writingProgress = MutableStateFlow<BackupProgress?>(null)
     private val restoring = MutableStateFlow<BackupProgress?>(null)
 
-    /** A new passphrase to show the user once, in groups of five digits. */
     fun newPassphrase(): Passphrase = keys.newPassphrase()
 
     fun hasPassphrase(): Boolean = keys.hasPassphrase()

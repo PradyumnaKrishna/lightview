@@ -5,94 +5,166 @@ import 'package:flutter/services.dart';
 import '../../infrastructure/engine/clients.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import 'backup_strings.dart';
 
-// The backup passphrase's dialogs, shared by Backup and Backup passphrase: making a new
-// one (shown once, typed back) and asking for an existing one.
+// The recovery key's dialogs (the backup passphrase), shared by Backup and Recovery key: making a new
+// one, showing the one kept, and asking for an existing one.
 
-/// Whether [text], digits only, is a whole passphrase: the engine's are 30 digits, and
-/// anything else would come back wrong.
-bool isPassphrase(String text) => RegExp(r'^\d{30}$').hasMatch(text);
+final _legacy = RegExp(r'^\d{30}$');
+final _crockford = RegExp(r'^[0-9A-HJKMNP-TV-Z]{24}$');
 
-/// Makes a new backup passphrase: shown once in groups of five, out of screenshots, then
-/// typed back before [BackupClient.setPassphrase] keeps it. True once kept; false when
-/// the user stopped before, and then nothing changed.
+/// Whether [text] is a whole passphrase, read as the engine's `Passphrase.parse` reads it:
+/// 24 characters of Crockford's base32 (case, spaces and dashes don't matter, and O, I and
+/// L read as 0, 1 and 1), or the 30 digits of a passphrase made before letters were used.
+/// Anything else would come back wrong.
+bool isPassphrase(String text) {
+  final bare = text.replaceAll(RegExp('[ -]'), '');
+  if (_legacy.hasMatch(bare)) return true;
+  final normal = bare.toUpperCase().replaceAll('O', '0').replaceAll(RegExp('[IL]'), '1');
+  return _crockford.hasMatch(normal);
+}
+
+/// Makes a new backup passphrase and shows it, out of screenshots, with Cancel and Got it;
+/// only Got it keeps it ([BackupClient.setPassphrase]). True once kept; false when the
+/// user cancelled, and then nothing changed. It can be seen again under Recovery key,
+/// so it isn't typed back.
 Future<bool> makePassphrase(BuildContext context, {required DeviceClient device, required BackupClient backup}) async {
   final passphrase = await backup.newPassphrase();
   if (!context.mounted) return false;
-  // Out of screenshots and the recent apps list while the passphrase shows or is typed.
+  final keep = await _showSecret(
+    context,
+    device,
+    passphrase,
+    message: BackupStrings.newPassphraseMessage,
+    cancellable: true,
+  );
+  if (!keep) return false;
+  await backup.setPassphrase(passphrase);
+  return true;
+}
+
+/// Shows the kept [passphrase], out of screenshots, until the user taps Got it.
+Future<void> showPassphrase(BuildContext context, {required DeviceClient device, required String passphrase}) =>
+    _showSecret(context, device, passphrase, cancellable: false);
+
+/// The passphrase dialog: [passphrase] in a [PassphraseBlock] under an optional [message],
+/// with Got it (true) and, when [cancellable], Cancel on the left (false). The screen is
+/// secure while it shows.
+Future<bool> _showSecret(
+  BuildContext context,
+  DeviceClient device,
+  String passphrase, {
+  String? message,
+  required bool cancellable,
+}) async {
+  // Out of screenshots and the recent apps list while the passphrase shows.
   await device.setSecureScreen(on: true);
   try {
-    if (!context.mounted || !await _noted(context, device, passphrase) || !context.mounted) return false;
-    final typed = await askText(
-      context,
-      title: 'Type the passphrase',
-      action: 'Done',
-      label: BackupStrings.passphrase,
-      keyboardType: TextInputType.number,
-      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-      valid: (text) => text == passphrase,
-    );
-    if (typed == null) return false;
-    await backup.setPassphrase(passphrase);
-    return true;
+    if (!context.mounted) return false;
+    return await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => AlertDialog(
+            title: const Text(BackupStrings.newPassphraseTitle),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: Space.l,
+              children: [
+                if (message != null) Text(message),
+                PassphraseBlock(passphrase, device: device),
+              ],
+            ),
+            actionsAlignment: cancellable ? MainAxisAlignment.spaceBetween : null,
+            actions: [
+              if (cancellable)
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+                ),
+              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text(BackupStrings.gotIt)),
+            ],
+          ),
+        ) ??
+        false;
   } finally {
     await device.setSecureScreen(on: false);
   }
 }
 
-/// Shows [passphrase] once with Copy; true when the user says they wrote it down.
-Future<bool> _noted(BuildContext context, DeviceClient device, String passphrase) async =>
-    await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: const Text('Your backup passphrase'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: Space.m,
-          children: [
-            const Text('Write it down and keep it safe. ${BackupStrings.passphraseUse}'),
-            PassphraseText(passphrase),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              await device.copySecret(passphrase);
-              if (context.mounted) showToast(context, BackupStrings.copied);
-            },
-            child: const Text('Copy'),
-          ),
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text(BackupStrings.notNow)),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('I wrote it down')),
-        ],
-      ),
-    ) ??
-    false;
-
-/// Asks for an existing backup passphrase under [title], digits only, until it is whole;
-/// null when cancelled.
-Future<String?> askPassphrase(BuildContext context, {required String title, required String action}) => askText(
+/// Asks for an existing backup passphrase under [title] until it is whole; null when
+/// cancelled. Letters show in upper case as typed. [onForgot], when given, adds "Forgot it?"
+/// beside Cancel: it closes the prompt (null) and runs.
+Future<String?> askPassphrase(
+  BuildContext context, {
+  required String title,
+  required String action,
+  VoidCallback? onForgot,
+}) => askText(
   context,
   title: title,
   action: action,
   label: BackupStrings.passphrase,
-  keyboardType: TextInputType.number,
-  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+  // A text keyboard that keeps the passphrase out of its suggestions.
+  keyboardType: TextInputType.visiblePassword,
+  textCapitalization: TextCapitalization.characters,
+  inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9A-Za-z -]')), _UpperCase()],
   valid: isPassphrase,
+  extra: onForgot == null ? null : (BackupStrings.forgot, onForgot),
 );
 
-/// A passphrase as written down, in groups of five digits. Not selectable, so it reaches
-/// the clipboard only through Copy, which clears it after a minute.
-class PassphraseText extends StatelessWidget {
-  const PassphraseText(this.passphrase, {super.key});
+class _UpperCase extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) =>
+      newValue.copyWith(text: newValue.text.toUpperCase());
+}
+
+/// A passphrase as written down, in groups ([BackupStrings.grouped]), in a code block that
+/// copies it when tapped. Not selectable, so it reaches the clipboard only through
+/// [DeviceClient.copySecret], which clears it after a minute.
+class PassphraseBlock extends StatelessWidget {
+  const PassphraseBlock(this.passphrase, {super.key, required this.device});
 
   final String passphrase;
+  final DeviceClient device;
 
   @override
-  Widget build(BuildContext context) =>
-      Text(BackupStrings.grouped(passphrase), style: Theme.of(context).textTheme.titleLarge);
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final text = Theme.of(context).textTheme;
+    final shape = BorderRadius.circular(Radii.m);
+    return Material(
+      color: palette.background,
+      borderRadius: shape,
+      child: InkWell(
+        borderRadius: shape,
+        onTap: () async {
+          await device.copySecret(passphrase);
+          if (context.mounted) showToast(context, BackupStrings.copied, kind: ToastKind.success);
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(Space.l),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: Space.m,
+            children: [
+              Text(
+                BackupStrings.grouped(passphrase),
+                style: text.titleLarge?.copyWith(fontFamily: 'monospace', letterSpacing: 1.5, height: 1.5),
+              ),
+              Row(
+                spacing: Space.xs,
+                children: [
+                  Icon(Icons.copy, size: IconSizes.small, color: palette.muted),
+                  Text(BackupStrings.tapToCopy, style: text.labelMedium?.copyWith(color: palette.muted)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

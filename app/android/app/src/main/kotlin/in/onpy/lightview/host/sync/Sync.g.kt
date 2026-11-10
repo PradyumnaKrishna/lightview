@@ -623,6 +623,123 @@ data class DevicesUnreachableMessage (
     return "DevicesUnreachableMessage(problem=$problem)"
   }
 }
+
+/**
+ * Generated class from Pigeon that represents data sent in messages.
+ * This class should not be extended by any user class outside of the generated file.
+ */
+sealed class DeleteDriveDataMessage 
+/**
+ * Everything of Light View's in Drive is deleted ([files] files) and sync is off here.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class DriveDataDeletedMessage (
+  val files: Long
+) : DeleteDriveDataMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): DriveDataDeletedMessage {
+      val files = pigeonVar_list[0] as Long
+      return DriveDataDeletedMessage(files)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      files,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as DriveDataDeletedMessage
+    return SyncPigeonUtils.deepEquals(this.files, other.files)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SyncPigeonUtils.deepHash(this.files)
+    return result
+  }
+  override fun toString(): String {
+    return "DriveDataDeletedMessage(files=$files)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+class DeleteDriveDataCancelledMessage  : DeleteDriveDataMessage() {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): DeleteDriveDataCancelledMessage {
+      return DeleteDriveDataCancelledMessage()
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    return true
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    return result
+  }
+  override fun toString(): String {
+    return "DeleteDriveDataCancelledMessage()"
+  }
+}
+
+/**
+ * Stopped part-way ([problem]); calling again deletes what is left.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class DeleteDriveDataFailedMessage (
+  val problem: SyncProblemMessage
+) : DeleteDriveDataMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): DeleteDriveDataFailedMessage {
+      val problem = pigeonVar_list[0] as SyncProblemMessage
+      return DeleteDriveDataFailedMessage(problem)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      problem,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as DeleteDriveDataFailedMessage
+    return SyncPigeonUtils.deepEquals(this.problem, other.problem)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SyncPigeonUtils.deepHash(this.problem)
+    return result
+  }
+  override fun toString(): String {
+    return "DeleteDriveDataFailedMessage(problem=$problem)"
+  }
+}
 private open class SyncPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -681,6 +798,21 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
           DevicesUnreachableMessage.fromList(it)
         }
       }
+      140.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DriveDataDeletedMessage.fromList(it)
+        }
+      }
+      141.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DeleteDriveDataCancelledMessage.fromList(it)
+        }
+      }
+      142.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DeleteDriveDataFailedMessage.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -730,6 +862,18 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
         stream.write(139)
         writeValue(stream, value.toList())
       }
+      is DriveDataDeletedMessage -> {
+        stream.write(140)
+        writeValue(stream, value.toList())
+      }
+      is DeleteDriveDataCancelledMessage -> {
+        stream.write(141)
+        writeValue(stream, value.toList())
+      }
+      is DeleteDriveDataFailedMessage -> {
+        stream.write(142)
+        writeValue(stream, value.toList())
+      }
       else -> super.writeValue(stream, value)
     }
   }
@@ -750,6 +894,11 @@ interface SyncApi {
   suspend fun syncNow(): SyncStatusMessage
   /** Every device of the library that keeps its choices in step. */
   suspend fun devices(): DevicesMessage
+  /**
+   * Deletes everything Light View keeps in Drive's hidden folder and turns sync off here:
+   * the way out when the passphrase is lost. Asks for Google's leave for the folder first.
+   */
+  suspend fun deleteDriveData(): DeleteDriveDataMessage
 
   companion object {
     /** The codec used by SyncApi. */
@@ -819,6 +968,23 @@ interface SyncApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.devices())
+              } catch (exception: Throwable) {
+                SyncPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.deleteDriveData$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.deleteDriveData())
               } catch (exception: Throwable) {
                 SyncPigeonUtils.wrapError(exception)
               }

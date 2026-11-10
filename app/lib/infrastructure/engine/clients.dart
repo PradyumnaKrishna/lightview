@@ -219,11 +219,11 @@ abstract interface class BackupClient {
   /// Whether the backup passphrase is set: encrypted backups need it.
   Future<bool> hasPassphrase();
 
-  /// A new passphrase to show once, in groups of five digits; kept only by [setPassphrase].
+  /// Kept only once [setPassphrase] is called.
   Future<String> newPassphrase();
 
-  /// Makes [passphrase] the backup passphrase, kept on this phone, once the user typed it
-  /// back; while sync is on, Drive's key is wrapped with it too, so new devices join with it.
+  /// Makes [passphrase] the backup passphrase, kept on this phone, once the user saw it;
+  /// while sync is on, Drive's key is wrapped with it too, so new devices join with it.
   Future<void> setPassphrase(String passphrase);
 
   /// The backup passphrase, to show once the credential passed; null when this phone
@@ -272,6 +272,12 @@ abstract interface class SyncClient {
 
   /// Every device of the library that keeps its choices in step, or why they can't be listed.
   Future<Devices> devices();
+
+  /// Asks for Google's leave for Light View's folder, then deletes everything Light View
+  /// keeps in Drive (the choices and the device list) and turns sync off here: the way
+  /// out when the passphrase is lost. Nothing else in Drive and no choice on this phone
+  /// changes. After [DeleteDriveDataFailed], calling again deletes what is left.
+  Future<DeleteDriveData> deleteDriveData();
 }
 
 /// Where the app is asked to go.

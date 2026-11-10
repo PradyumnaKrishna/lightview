@@ -19,7 +19,7 @@ import 'settings_strings.dart';
 
 /// Settings › Background: the answer at a glance,
 /// how work runs with the app closed, then Activity, the checks (kept in Library
-/// health) and the recent runs, each a page of its own.
+/// health) and the recent runs, each a page of its own. Share diagnostics is in the app bar.
 class BackgroundPage extends ConsumerWidget {
   const BackgroundPage({super.key});
 
@@ -31,6 +31,14 @@ class BackgroundPage extends ConsumerWidget {
     final runs = ref.watch(runsProvider);
     return PageScaffold(
       title: SettingsStrings.background,
+      actions: [
+        // Counts and states for asking for help; no file or folder names.
+        IconButton(
+          icon: const Icon(Icons.share_outlined),
+          tooltip: SettingsStrings.shareDiagnostics,
+          onPressed: () async => device.shareText(await device.diagnostics()),
+        ),
+      ],
       body: AsyncBody(
         values: [settings, runs],
         errorTitle: CommonStrings.loadFailed,
@@ -79,11 +87,6 @@ class BackgroundPage extends ConsumerWidget {
                 subtitle: SettingsStrings.latestRun(latest),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _RunsPage(runs: all))),
-              ),
-              ListRow(
-                title: 'Share diagnostics',
-                subtitle: 'Counts and states for asking for help; no file or folder names',
-                onTap: () async => device.shareText(await device.diagnostics()),
               ),
             ],
           );

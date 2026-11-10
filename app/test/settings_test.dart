@@ -38,7 +38,7 @@ void main() {
   }
 
   const backupPages = ['Library', 'Backup'];
-  const sameChoices = 'Same choices on all your devices';
+  const sameChoices = 'Sync this device';
 
   testWidgets('pausing holds background downloads until resumed', (tester) async {
     await openSettings(tester, ['Library']);
@@ -52,8 +52,7 @@ void main() {
 
   testWidgets('Share diagnostics shares the engine\'s diagnostics report', (tester) async {
     await openSettings(tester, ['Background']);
-    await tester.scrollUntilVisible(find.text('Share diagnostics'), 200);
-    await tap(tester, find.text('Share diagnostics'));
+    await tap(tester, find.byTooltip('Share diagnostics'));
     expect(engine.sharedTexts, [await engine.diagnostics()]);
   });
 
@@ -92,17 +91,16 @@ void main() {
     expect(find.text('To a file'), findsOneWidget, reason: 'back on the page, not popped past it');
   });
 
-  testWidgets('the first encrypted backup keeps the new passphrase only once it is typed back', (tester) async {
+  testWidgets('a new passphrase is kept only on Got it', (tester) async {
     await openSettings(tester, backupPages);
     await tap(tester, find.text('Back up now'));
     await tap(tester, find.text('Choices only'));
-    await tap(tester, find.text('I wrote it down'));
-    await tester.enterText(find.byType(TextField), '12345');
-    await tester.pump();
-    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Done')).onPressed, isNull);
+    await tap(tester, find.text('Cancel'));
+    expect(engine.keptPassphrase, isNull);
 
-    await tester.enterText(find.byType(TextField), '123456789012345678901234567890');
-    await tap(tester, find.text('Done'));
+    await tap(tester, find.text('Back up now'));
+    await tap(tester, find.text('Choices only'));
+    await tap(tester, find.text('Got it'));
     expect(engine.keptPassphrase, isNotNull);
     expect(engine.encrypted, isTrue, reason: 'then on to the backup itself');
   });
@@ -110,7 +108,7 @@ void main() {
   testWidgets('an unencrypted backup needs no passphrase', (tester) async {
     await openSettings(tester, backupPages);
     await tap(tester, find.text('Back up now'));
-    await tap(tester, find.text('Encrypt with your passphrase'));
+    await tap(tester, find.text('Encrypt with your recovery key'));
     await tap(tester, find.text('Choices only'));
     expect(engine.keptPassphrase, isNull);
     expect(engine.encrypted, isFalse);
@@ -142,13 +140,11 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
-  testWidgets('the first switch-on with no passphrase makes and confirms a new one, then is on', (tester) async {
+  testWidgets('the first switch-on with no passphrase makes and shows a new one, then is on', (tester) async {
     await openSettings(tester, backupPages);
     await tap(tester, find.text(sameChoices));
     await tap(tester, find.text('Turn on'));
-    await tap(tester, find.text('I wrote it down'));
-    await tester.enterText(find.byType(TextField), '123456789012345678901234567890');
-    await tap(tester, find.text('Done'));
+    await tap(tester, find.text('Got it'));
     expect(engine.choiceSync.on, isTrue);
     expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
   });
@@ -179,19 +175,39 @@ void main() {
   testWidgets('Show passphrase asks for the credential first', (tester) async {
     await openSettings(tester, backupPages);
     engine
-      ..keptPassphrase = '111112222233333444445555566666'
+      ..keptPassphrase = 'K7M29QXAH4TB0WZ1R8CDNP3E'
       ..auth = AuthOutcome.failed;
-    await open(tester, 'Backup passphrase');
-    await tap(tester, find.text('Show passphrase'));
-    expect(find.text('11111 22222 33333 44444 55555 66666'), findsNothing);
+    await open(tester, 'Recovery key');
+    await tap(tester, find.text('Show recovery key'));
+    expect(find.text('K7M2 9QXA H4TB 0WZ1 R8CD NP3E'), findsNothing);
 
     engine.auth = AuthOutcome.passed;
-    await tap(tester, find.text('Show passphrase'));
-    expect(find.text('11111 22222 33333 44444 55555 66666'), findsOneWidget);
+    await tap(tester, find.text('Show recovery key'));
+    expect(find.text('K7M2 9QXA H4TB 0WZ1 R8CD NP3E'), findsOneWidget);
+  });
+
+  testWidgets('tapping a shown passphrase copies it', (tester) async {
+    await openSettings(tester, backupPages);
+    engine.keptPassphrase = 'K7M29QXAH4TB0WZ1R8CDNP3E';
+    await open(tester, 'Recovery key');
+    await tap(tester, find.text('Show recovery key'));
+    await tap(tester, find.text('Tap to copy'));
+    expect(engine.copied, 'K7M29QXAH4TB0WZ1R8CDNP3E');
+  });
+
+  testWidgets('deleting Light View\'s data in Drive asks first, then turns sharing off', (tester) async {
+    await openSettings(tester, backupPages, sync: const SyncStatus(on: true));
+    await tap(tester, find.text('Delete sync data in Drive'));
+    expect(engine.driveDataDeleted, isFalse, reason: 'nothing changes before the user agrees');
+
+    await tap(tester, find.widgetWithText(FilledButton, 'Delete'));
+    expect(engine.driveDataDeleted, isTrue);
+    await tester.scrollUntilVisible(find.byType(SwitchListTile), -300, scrollable: find.byType(Scrollable).last);
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
   });
 
   testWidgets('Devices says to turn sharing on while this phone has no access', (tester) async {
-    await openSettings(tester, ['Devices']);
-    expect(find.text('Turn on Same choices on all your devices to see your devices here.'), findsOneWidget);
+    await openSettings(tester, ['Synced devices']);
+    expect(find.text('Turn on Sync this device to see your synced devices here.'), findsOneWidget);
   });
 }

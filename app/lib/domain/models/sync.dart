@@ -86,3 +86,24 @@ final class DevicesUnreachable extends Devices {
   const DevicesUnreachable(this.problem);
   final SyncProblem problem;
 }
+
+/// The way out when the passphrase is lost.
+sealed class DeleteDriveData {
+  const DeleteDriveData();
+}
+
+/// Everything Light View kept in its Drive folder is deleted ([files] files), and sync is off here.
+final class DriveDataDeleted extends DeleteDriveData {
+  const DriveDataDeleted({required this.files});
+  final int files;
+}
+
+final class DeleteDriveDataCancelled extends DeleteDriveData {
+  const DeleteDriveDataCancelled();
+}
+
+/// Stopped part-way for [problem]; deleting again deletes what is left.
+final class DeleteDriveDataFailed extends DeleteDriveData {
+  const DeleteDriveDataFailed(this.problem);
+  final SyncProblem problem;
+}

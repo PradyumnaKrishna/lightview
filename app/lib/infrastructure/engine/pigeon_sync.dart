@@ -41,6 +41,13 @@ class PigeonSync implements SyncClient {
     pigeon.DevicesUnreachableMessage(:final problem) => DevicesUnreachable(_problem(problem)),
   };
 
+  @override
+  Future<DeleteDriveData> deleteDriveData() async => switch (await _api.deleteDriveData()) {
+    pigeon.DriveDataDeletedMessage(:final files) => DriveDataDeleted(files: files),
+    pigeon.DeleteDriveDataCancelledMessage() => const DeleteDriveDataCancelled(),
+    pigeon.DeleteDriveDataFailedMessage(:final problem) => DeleteDriveDataFailed(_problem(problem)),
+  };
+
   static SyncStatus _status(pigeon.SyncStatusMessage m) => SyncStatus(
     on: m.on,
     lastSynced: switch (m.lastSynced) {

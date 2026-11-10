@@ -19,11 +19,12 @@ import '../../ui/components/status_header.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/tokens.dart';
 import '../common_strings.dart';
+import 'backup_strings.dart';
 import 'settings_strings.dart';
 
-/// Settings › Library: what checking Drive is doing, pausing, the
-/// daily limit and mobile data, which photos get a preview ahead of being opened (with
-/// what each choice costs, as the engine reckons it), and the way to Backup.
+/// Settings › Library: what checking Drive is doing, the way to
+/// Backup, pausing, the daily limit and mobile data, and which photos get a preview ahead
+/// of being opened (with what each choice costs, as the engine reckons it).
 class LibrarySettingsPage extends ConsumerWidget {
   const LibrarySettingsPage({super.key});
 
@@ -103,6 +104,16 @@ class LibrarySettingsPage extends ConsumerWidget {
                   ),
                 ],
               ),
+              ListRow(
+                icon: Icons.settings_backup_restore,
+                title: 'Backup',
+                subtitle: switch (sharing) {
+                  final on? => BackupStrings.sameChoicesState(on: on),
+                  null => null,
+                },
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push(Routes.settingsBackup),
+              ),
               const GroupTitle('Limits'),
               ListRow(
                 icon: paused ? Icons.play_arrow : Icons.pause,
@@ -166,18 +177,6 @@ class LibrarySettingsPage extends ConsumerWidget {
                     }
                   },
                 ),
-              const Divider(height: Space.xxl),
-              ListRow(
-                icon: Icons.settings_backup_restore,
-                title: 'Backup',
-                subtitle: switch (sharing) {
-                  true => 'Same choices on all your devices: on',
-                  false => 'Same choices on all your devices: off',
-                  null => null,
-                },
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push(Routes.settingsBackup),
-              ),
             ],
           );
         },
