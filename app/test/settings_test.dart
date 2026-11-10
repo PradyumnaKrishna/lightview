@@ -163,7 +163,17 @@ void main() {
     expect(engine.choiceSync.on, isTrue);
   });
 
-  testWidgets('turning sharing off asks first', (tester) async {
+  testWidgets('joining accepts a recovery key typed in lower case with dashes', (tester) async {
+    await openSettings(tester, backupPages);
+    engine.libraryPassphrase = 'K7M29QXAH4TB0WZ1R8CDNP3E';
+    await tap(tester, find.text(sameChoices));
+    await tap(tester, find.text('Turn on'));
+    await tester.enterText(find.byType(TextField), 'k7m2-9qxa-h4tb-0wz1-r8cd-np3e');
+    await tap(tester, find.text('Continue'));
+    expect(engine.choiceSync.on, isTrue);
+  });
+
+  testWidgets('turning sync off asks first', (tester) async {
     await openSettings(tester, backupPages, sync: const SyncStatus(on: true));
     await tap(tester, find.text(sameChoices));
     expect(engine.choiceSync.on, isTrue, reason: 'nothing changes before the user agrees');
@@ -195,7 +205,7 @@ void main() {
     expect(engine.copied, 'K7M29QXAH4TB0WZ1R8CDNP3E');
   });
 
-  testWidgets('deleting Light View\'s data in Drive asks first, then turns sharing off', (tester) async {
+  testWidgets('deleting Light View\'s data in Drive asks first, then turns sync off', (tester) async {
     await openSettings(tester, backupPages, sync: const SyncStatus(on: true));
     await tap(tester, find.text('Delete sync data in Drive'));
     expect(engine.driveDataDeleted, isFalse, reason: 'nothing changes before the user agrees');
@@ -206,7 +216,7 @@ void main() {
     expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
   });
 
-  testWidgets('Devices says to turn sharing on while this phone has no access', (tester) async {
+  testWidgets('Devices says to turn sync on while this phone has no access', (tester) async {
     await openSettings(tester, ['Synced devices']);
     expect(find.text('Turn on Sync this device to see your synced devices here.'), findsOneWidget);
   });

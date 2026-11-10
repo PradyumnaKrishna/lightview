@@ -890,7 +890,7 @@ interface SyncApi {
    */
   suspend fun turnOn(passphrase: String?): TurnOnMessage
   /** Stops syncing here; the data on Drive and this device's choices stay. */
-  fun turnOff()
+  suspend fun turnOff()
   suspend fun syncNow(): SyncStatusMessage
   /** Every device of the library that keeps its choices in step. */
   suspend fun devices(): DevicesMessage
@@ -932,13 +932,15 @@ interface SyncApi {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.turnOff$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              api.turnOff()
-              listOf(null)
-            } catch (exception: Throwable) {
-              SyncPigeonUtils.wrapError(exception)
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                api.turnOff()
+                listOf(null)
+              } catch (exception: Throwable) {
+                SyncPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
             }
-            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

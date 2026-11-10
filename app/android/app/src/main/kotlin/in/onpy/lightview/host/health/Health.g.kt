@@ -815,9 +815,7 @@ interface HealthApi {
   /** Starts what fixing [kind] takes: a system screen, or work; why not, when it can't. */
   suspend fun fixCheck(kind: CheckKindMessage): CauseMessage?
   suspend fun ignoreCheck(kind: CheckKindMessage, ignored: Boolean)
-  /** Library health in words, to share. */
-  suspend fun reportText(): String
-  /** The repairs for [itemIds], or the whole library when null. */
+  /** The whole library when [itemIds] is null. */
   suspend fun repairs(itemIds: List<String>?): List<RepairOfferMessage>
   /** The whole library when [itemIds] is null. Returns the files touched. */
   suspend fun repair(itemIds: List<String>?, ids: List<String>): Long
@@ -939,23 +937,6 @@ interface HealthApi {
               val wrapped: List<Any?> = try {
                 api.ignoreCheck(kindArg, ignoredArg)
                 listOf(null)
-              } catch (exception: Throwable) {
-                HealthPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.HealthApi.reportText$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.reportText())
               } catch (exception: Throwable) {
                 HealthPigeonUtils.wrapError(exception)
               }

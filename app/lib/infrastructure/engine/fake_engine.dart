@@ -513,9 +513,6 @@ class FakeEngine
   }
 
   @override
-  Future<String> healthReport() async => 'Light View health\n';
-
-  @override
   Stream<ActivitySnapshot> activity() {
     final started = DateTime.now();
     final recent = <WorkDone>[
@@ -579,14 +576,19 @@ class FakeEngine
   /// The passphrase kept, for tests; null until set.
   String? keptPassphrase;
 
-  /// Whether this phone knows [keptPassphrase]: false for one set before passphrases were kept.
-  bool passphraseKnown = true;
+  bool knowsPassphrase = true;
 
   @override
   Future<bool> hasPassphrase() async => keptPassphrase != null;
 
   @override
-  Future<String?> passphrase() async => passphraseKnown ? keptPassphrase : null;
+  Future<bool> passphraseKnown() async => keptPassphrase != null && knowsPassphrase;
+
+  @override
+  Future<PassphraseRead> passphrase() async => switch (keptPassphrase) {
+    final text? when knowsPassphrase => PassphraseShown(text),
+    _ => const PassphraseUnknown(),
+  };
 
   @override
   Future<String> newPassphrase() async => 'K7M29QXAH4TB0WZ1R8CDNP3E';
@@ -594,7 +596,7 @@ class FakeEngine
   @override
   Future<void> setPassphrase(String passphrase) async {
     keptPassphrase = passphrase;
-    passphraseKnown = true;
+    knowsPassphrase = true;
     // Drive's key is wrapped with it while sync is on, as the engine does.
     if (choiceSync.on) libraryPassphrase = passphrase;
   }
@@ -645,9 +647,6 @@ class FakeEngine
 
   bool driveAccess = false;
 
-  /// Why the devices can't be listed, for tests; null lists them.
-  SyncProblem? devicesProblem;
-
   /// When a sync here finishes: fixed, so screenshots are stable.
   static final syncedAt = DateTime(2026, 11, 11, 18, 40);
 
@@ -658,12 +657,12 @@ class FakeEngine
   Future<TurnOn> turnOn({String? passphrase}) async {
     final library = libraryPassphrase;
     if (library == null) {
-      if (keptPassphrase == null || !passphraseKnown) return const TurnOnNeedsPassphrase(libraryExists: false);
+      if (keptPassphrase == null || !knowsPassphrase) return const TurnOnNeedsPassphrase(libraryExists: false);
       libraryPassphrase = keptPassphrase;
     } else if (passphrase != null) {
-      if (passphrase != library) return const TurnOnWrongPassphrase();
-      keptPassphrase = passphrase;
-      passphraseKnown = true;
+      if (_canonical(passphrase) != library) return const TurnOnWrongPassphrase();
+      keptPassphrase = library;
+      knowsPassphrase = true;
     } else if (keptPassphrase != library) {
       return const TurnOnNeedsPassphrase(libraryExists: true);
     }
@@ -671,6 +670,11 @@ class FakeEngine
     pushSyncStatus(SyncStatus(on: true, lastSynced: syncedAt));
     return TurnedOn(created: library == null);
   }
+
+  /// As the engine's `Passphrase.parse`: no spaces or dashes, upper case, O as 0 and I and L
+  /// as 1.
+  static String _canonical(String passphrase) =>
+      passphrase.replaceAll(RegExp('[ -]'), '').toUpperCase().replaceAll('O', '0').replaceAll(RegExp('[IL]'), '1');
 
   @override
   Stream<SyncStatus> syncStatus() async* {
@@ -688,14 +692,12 @@ class FakeEngine
   }
 
   @override
-  Future<Devices> devices() async => switch ((driveAccess, devicesProblem)) {
-    (false, _) => const DevicesNoAccess(),
-    (true, final problem?) => DevicesUnreachable(problem),
-    (true, null) => DevicesListed([
-      (name: 'Pixel 9a', lastSynced: syncedAt, thisDevice: true),
-      (name: 'Galaxy Tab S9', lastSynced: DateTime(2026, 11, 9, 21, 5), thisDevice: false),
-    ]),
-  };
+  Future<Devices> devices() async => driveAccess
+      ? DevicesListed([
+          (name: 'Pixel 9a', lastSynced: syncedAt, thisDevice: true),
+          (name: 'Galaxy Tab S9', lastSynced: DateTime(2026, 11, 9, 21, 5), thisDevice: false),
+        ])
+      : const DevicesNoAccess();
 
   /// Whether Light View's data in Drive was deleted, for tests.
   bool driveDataDeleted = false;
@@ -813,23 +815,17 @@ class FakeEngine
   @override
   Future<Opened> viewOriginal(String itemId) => Completer<Opened>().future;
 
-  /// What the last save and share asked for, for tests.
-  Set<String> saved = {};
-  ({Set<String> ids, bool originals})? sharedLast;
-
   /// While set, saves and shares wait for it, as a download does, for tests.
   Completer<void>? holdExports;
 
   @override
   Future<ExportOutcome> save(Set<String> ids) async {
-    saved = ids;
     await holdExports?.future;
     return _exported(ids);
   }
 
   @override
   Future<ExportOutcome> share(Set<String> ids, {required bool originals}) async {
-    sharedLast = (ids: ids, originals: originals);
     await holdExports?.future;
     return _exported(ids);
   }

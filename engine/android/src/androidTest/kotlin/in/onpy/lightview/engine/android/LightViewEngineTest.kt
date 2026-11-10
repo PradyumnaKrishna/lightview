@@ -13,7 +13,6 @@ import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.catalog.openUser
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
-import `in`.onpy.lightview.engine.library.ItemQuery
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import kotlinx.coroutines.CoroutineScope

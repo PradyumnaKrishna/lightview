@@ -73,3 +73,23 @@ final class UnusableFile extends RestoreFile {
 
 /// [waiting] fingerprints attach as indexing finds them; [skipped] damaged entries were left out.
 typedef RestoreReport = ({int marks, int albums, int inLibrary, int waiting, int contents, int skipped});
+
+/// What reading the recovery key found.
+sealed class PassphraseRead {
+  const PassphraseRead();
+}
+
+final class PassphraseShown extends PassphraseRead {
+  const PassphraseShown(this.text);
+  final String text;
+}
+
+/// The screen lock didn't pass in the last two minutes: ask again, then read again.
+final class PassphraseLocked extends PassphraseRead {
+  const PassphraseLocked();
+}
+
+/// This device doesn't know it (set before keys were kept, or lost with the screen lock).
+final class PassphraseUnknown extends PassphraseRead {
+  const PassphraseUnknown();
+}

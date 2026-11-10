@@ -222,8 +222,7 @@ class OwnerDownloads internal constructor(private val context: Context) {
         const val EXTRA_ID = "in.onpy.lightview.download"
         private const val CHANNEL = "lightview.downloads"
 
-        /** Above the background work notification's ID (1). */
-        private const val FIRST_ID = 100
+        private const val FIRST_ID = Notifications.FIRST_DOWNLOAD
         private const val UPDATE_MS = 1_000L
         private const val DONE_SHOWN_MS = 5_000L
         private val ICON_FAILED = android.R.drawable.stat_notify_error

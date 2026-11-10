@@ -171,11 +171,6 @@ DELETE FROM work_attempt WHERE NOT EXISTS (
     SELECT 1 FROM asset_content ac WHERE ac.asset_id = work_attempt.asset_id AND ac.content_key = work_attempt.content_key
 );
 
--- A backup or restore: attempts and their errors describe this phone's reads (its
--- network, its pauses), so another phone starts each file afresh.
-forgetAttempts:
-DELETE FROM work_attempt;
-
 -- The user asked to try these again: due now, with a full set of attempts.
 retryAssets:
 UPDATE work_attempt SET attempts = 0, parked = 0, next_attempt_at = 0 WHERE asset_id IN ?;

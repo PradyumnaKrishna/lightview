@@ -162,9 +162,6 @@ abstract interface class HealthClient {
   /// Silences a check, or with [ignored] false alerts again.
   Future<void> ignoreCheck(CheckKind kind, {required bool ignored});
 
-  /// A plain-text report of the problems, hidden files left out.
-  Future<String> healthReport();
-
   Future<List<RepairOffer>> repairs(RepairTarget target);
 
   /// Runs the offers [ids] for [target] as one job, shown in Activity.
@@ -226,9 +223,12 @@ abstract interface class BackupClient {
   /// while sync is on, Drive's key is wrapped with it too, so new devices join with it.
   Future<void> setPassphrase(String passphrase);
 
-  /// The backup passphrase, to show once the credential passed; null when this phone
-  /// doesn't know it (set before passphrases were kept, though [hasPassphrase] is true).
-  Future<String?> passphrase();
+  /// Whether this device knows its recovery key, without reading it (no unlock needed).
+  Future<bool> passphraseKnown();
+
+  /// Readable only for two minutes after the screen lock passed: call right after
+  /// [DeviceClient.authenticate].
+  Future<PassphraseRead> passphrase();
 
   /// Uncompressed.
   Future<Map<BackupLevel, int>> backupSizes();

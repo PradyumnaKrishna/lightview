@@ -49,8 +49,9 @@ Future<void> tell(BuildContext context, {required String title, required String 
 
 /// Asks for one line of text; null when cancelled. [action] stays off until [valid]
 /// accepts the trimmed text (by default, until it is not empty). [extra], when given, is a
-/// text action on the left, beside Cancel (such as "Forgot it?"): it closes the dialog, which
-/// then gives null, and runs its callback.
+/// text action on the left, beside Cancel (such as "Forgot recovery key?"): it closes the dialog, which
+/// then gives null, and runs its callback. [private] keeps the text out of the keyboard's
+/// suggestions, autocorrection and learning, for a secret.
 Future<String?> askText(
   BuildContext context, {
   required String title,
@@ -59,6 +60,7 @@ Future<String?> askText(
   String initial = '',
   int? maxLength,
   TextInputType? keyboardType,
+  bool private = false,
   TextCapitalization textCapitalization = TextCapitalization.none,
   List<TextInputFormatter>? inputFormatters,
   bool Function(String text)? valid,
@@ -72,6 +74,7 @@ Future<String?> askText(
     initial: initial,
     maxLength: maxLength,
     keyboardType: keyboardType,
+    private: private,
     textCapitalization: textCapitalization,
     inputFormatters: inputFormatters,
     valid: valid ?? (text) => text.isNotEmpty,
@@ -88,6 +91,7 @@ class _TextDialog extends StatefulWidget {
     required this.initial,
     required this.maxLength,
     required this.keyboardType,
+    required this.private,
     required this.textCapitalization,
     required this.inputFormatters,
     required this.valid,
@@ -100,6 +104,7 @@ class _TextDialog extends StatefulWidget {
   final String initial;
   final int? maxLength;
   final TextInputType? keyboardType;
+  final bool private;
   final TextCapitalization textCapitalization;
   final List<TextInputFormatter>? inputFormatters;
   final bool Function(String text) valid;
@@ -126,6 +131,9 @@ class _TextDialogState extends State<_TextDialog> {
       autofocus: true,
       maxLength: widget.maxLength,
       keyboardType: widget.keyboardType,
+      enableSuggestions: !widget.private,
+      autocorrect: !widget.private,
+      enableIMEPersonalizedLearning: !widget.private,
       textCapitalization: widget.textCapitalization,
       inputFormatters: widget.inputFormatters,
       decoration: InputDecoration(labelText: widget.label),

@@ -97,7 +97,8 @@ abstract class SyncApi {
   @async
   TurnOnMessage turnOn(String? passphrase);
 
-  /// Stops syncing here; the data on Drive and this device's choices stay.
+  /// The data on Drive and this device's choices stay.
+  @async
   void turnOff();
 
   @async

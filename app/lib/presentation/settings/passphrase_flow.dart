@@ -10,7 +10,12 @@ import '../../ui/tokens.dart';
 import 'backup_strings.dart';
 
 // The recovery key's dialogs (the backup passphrase), shared by Backup and Recovery key: making a new
-// one, showing the one kept, and asking for an existing one.
+// one, showing the one kept, and asking for an existing one; and the credential they start with.
+
+/// Asks for the phone's credential with [reason]; true once given, or when the phone has no
+/// screen lock (the user chose none, so nothing is guarded).
+Future<bool> unlocked(DeviceClient device, String reason) async =>
+    await device.authenticate(reason) != AuthOutcome.failed;
 
 final _legacy = RegExp(r'^\d{30}$');
 final _crockford = RegExp(r'^[0-9A-HJKMNP-TV-Z]{24}$');
@@ -37,6 +42,7 @@ Future<bool> makePassphrase(BuildContext context, {required DeviceClient device,
     context,
     device,
     passphrase,
+    title: BackupStrings.newPassphraseTitle,
     message: BackupStrings.newPassphraseMessage,
     cancellable: true,
   );
@@ -47,15 +53,13 @@ Future<bool> makePassphrase(BuildContext context, {required DeviceClient device,
 
 /// Shows the kept [passphrase], out of screenshots, until the user taps Got it.
 Future<void> showPassphrase(BuildContext context, {required DeviceClient device, required String passphrase}) =>
-    _showSecret(context, device, passphrase, cancellable: false);
+    _showSecret(context, device, passphrase, title: BackupStrings.yourPassphraseTitle, cancellable: false);
 
-/// The passphrase dialog: [passphrase] in a [PassphraseBlock] under an optional [message],
-/// with Got it (true) and, when [cancellable], Cancel on the left (false). The screen is
-/// secure while it shows.
 Future<bool> _showSecret(
   BuildContext context,
   DeviceClient device,
   String passphrase, {
+  required String title,
   String? message,
   required bool cancellable,
 }) async {
@@ -67,7 +71,7 @@ Future<bool> _showSecret(
           context: context,
           barrierDismissible: false,
           builder: (context) => AlertDialog(
-            title: const Text(BackupStrings.newPassphraseTitle),
+            title: Text(title),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -95,25 +99,36 @@ Future<bool> _showSecret(
 }
 
 /// Asks for an existing backup passphrase under [title] until it is whole; null when
-/// cancelled. Letters show in upper case as typed. [onForgot], when given, adds "Forgot it?"
-/// beside Cancel: it closes the prompt (null) and runs.
+/// cancelled. Letters show in upper case as typed. [onForgot], when given, adds "Forgot
+/// recovery key?" beside Cancel: it closes the prompt (null) and runs. The screen is secure
+/// while the field shows, as it is while a passphrase is shown.
 Future<String?> askPassphrase(
   BuildContext context, {
+  required DeviceClient device,
   required String title,
   required String action,
   VoidCallback? onForgot,
-}) => askText(
-  context,
-  title: title,
-  action: action,
-  label: BackupStrings.passphrase,
-  // A text keyboard that keeps the passphrase out of its suggestions.
-  keyboardType: TextInputType.visiblePassword,
-  textCapitalization: TextCapitalization.characters,
-  inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9A-Za-z -]')), _UpperCase()],
-  valid: isPassphrase,
-  extra: onForgot == null ? null : (BackupStrings.forgot, onForgot),
-);
+}) async {
+  await device.setSecureScreen(on: true);
+  try {
+    if (!context.mounted) return null;
+    return await askText(
+      context,
+      title: title,
+      action: action,
+      label: BackupStrings.passphrase,
+      // A text keyboard that keeps the passphrase out of its suggestions and learning.
+      keyboardType: TextInputType.visiblePassword,
+      private: true,
+      textCapitalization: TextCapitalization.characters,
+      inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9A-Za-z -]')), _UpperCase()],
+      valid: isPassphrase,
+      extra: onForgot == null ? null : (BackupStrings.forgot, onForgot),
+    );
+  } finally {
+    await device.setSecureScreen(on: false);
+  }
+}
 
 class _UpperCase extends TextInputFormatter {
   @override

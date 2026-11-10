@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.user
 
-import `in`.onpy.lightview.engine.backup.BackupManifest
+import `in`.onpy.lightview.engine.io.DocumentVersion
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -85,13 +85,11 @@ object ChoiceLogFile {
                 return Decoded.Invalid("The backup's choices are damaged")
             }
         if (root.optString("format") != FORMAT) return Decoded.Invalid("The backup's choices are damaged")
-        BackupManifest
-            .checkVersions(
-                root,
-                "backup",
-                current = VERSION,
-                oldest = VERSION,
-            )?.let { return Decoded.Invalid(it) }
+        when (DocumentVersion.of(root, VERSION, oldest = VERSION)) {
+            DocumentVersion.Readable -> Unit
+            DocumentVersion.Newer -> return Decoded.Invalid(DocumentVersion.NEWER)
+            DocumentVersion.Older -> return Decoded.Invalid("The backup's choices are damaged")
+        }
         val array = root.optJSONArray("ops") ?: return Decoded.Invalid("The backup's choices are damaged")
         val (ops, skipped) = opsFromJson(array)
         return Decoded.Valid(ops, skipped)

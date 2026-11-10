@@ -21,7 +21,7 @@ import 'passphrase_flow.dart';
 
 /// Settings › Library › Backup: the same choices on all the user's
 /// devices through Google Drive, with its pushed status; backup files; and a link to the
-/// backup passphrase. Turning sharing on, backing up and restoring ask for the credential
+/// backup passphrase. Turning sync on, backing up and restoring ask for the credential
 /// first, as they reach hidden items; a phone with no screen lock proceeds. Deleting Light
 /// View's data in Drive (also offered when a passphrase asked for is forgotten) is the way
 /// out when the passphrase is lost.
@@ -146,7 +146,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   /// Joins the library's data in Drive, or starts it: with this phone's passphrase, a new
   /// one shown once when there is none, or the library's, asked until right or cancelled.
   /// [askFirst] asks for the library's passphrase before trying: it was changed on
-  /// another device while sharing is on, and joining with it makes it this phone's.
+  /// another device while sync is on, and joining with it makes it this phone's.
   Future<void> _join({required bool askFirst}) async {
     final sync = ref.read(syncClientProvider);
     final backup = ref.read(backupClientProvider);
@@ -182,6 +182,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           var forgot = false;
           passphrase = await askPassphrase(
             context,
+            device: device,
             title: switch (outcome) {
               TurnOnWrongPassphrase() => BackupStrings.wrongPassphrase,
               _ when askFirst => BackupStrings.changedPassphrase,
@@ -227,7 +228,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   }
 
   /// The credential, then what is deleted and what isn't, then deleting; asked to try again
-  /// while it stops part-way. True once deleted, and sharing is off here.
+  /// while it stops part-way. True once deleted, and sync is off here.
   Future<bool> _deleteDriveData() async {
     if (!await unlocked(ref.read(deviceClientProvider), BackupStrings.deleteDriveData) ||
         !mounted ||
@@ -265,10 +266,10 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   }
 
   /// Offers a new passphrase when this phone joined with a key kept from before, whose
-  /// passphrase it never knew; sharing is on either way.
+  /// passphrase it never knew; sync is on either way.
   Future<void> _offerKnownPassphrase() async {
     final backup = ref.read(backupClientProvider);
-    if (await backup.passphrase() != null || !mounted) return;
+    if (await backup.passphraseKnown() || !mounted) return;
     if (await confirm(
           context,
           title: BackupStrings.unknownAfterJoinTitle,

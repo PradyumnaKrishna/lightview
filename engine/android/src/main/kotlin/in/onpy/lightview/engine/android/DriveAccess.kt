@@ -107,74 +107,51 @@ class DriveAuth internal constructor(
     override val account: StateFlow<String?> = signedIn.asStateFlow()
     override val lastAccount: String? get() = prefs.getString(LAST_ACCOUNT, null)
 
-    /** A token and when it was granted; Google's last an hour. */
-    @Volatile private var cached: Pair<String, Instant>? = null
+    private inner class ScopedTokens(private val scope: Scope, private val withdrawn: () -> Unit) : TokenProvider {
+        @Volatile var cached: Pair<String, Instant>? = null
 
-    /** Blocks on Play services; called on Drive's request threads, never the main one. */
-    override fun token(): Token {
-        val email = signedIn.value ?: return Token.SignInNeeded
-        cached?.let { (token, at) ->
-            if (Duration.between(at, clock.instant()) <
-                TOKEN_LIFE
-            ) {
-                return Token.Granted(token)
+        /** Blocks on Play services; never call on the main thread. */
+        override fun token(): Token {
+            val email = signedIn.value ?: return Token.SignInNeeded
+            cached?.let { (token, at) ->
+                if (Duration.between(at, clock.instant()) <
+                    TOKEN_LIFE
+                ) {
+                    return Token.Granted(token)
+                }
+            }
+            return when (val authorized = authorize(email, scope)) {
+                is Authorized.Granted -> {
+                    Token.Granted(authorized.token).also {
+                        cached =
+                            authorized.token to clock.instant()
+                    }
+                }
+
+                is Authorized.NeedsConsent -> {
+                    Token.SignInNeeded.also { withdrawn() }
+                }
+
+                is Authorized.Failed -> {
+                    Token.Unavailable(authorized.error)
+                }
             }
         }
-        return when (val authorized = authorize(email, DRIVE_READONLY)) {
-            is Authorized.Granted -> {
-                cached = authorized.token to clock.instant()
-                Token.Granted(authorized.token)
-            }
 
-            // Consent was withdrawn: signed out until the user grants it again.
-            is Authorized.NeedsConsent -> {
-                forget()
-                Token.SignInNeeded
-            }
-
-            is Authorized.Failed -> {
-                Token.Unavailable(authorized.error)
-            }
+        override fun invalidate(token: String) {
+            if (cached?.first == token) cached = null
+            clear(token)
         }
     }
 
-    /** Tokens for the hidden folder, cached apart from the media's; never signs the user out. */
-    override val appData: TokenProvider =
-        object : TokenProvider {
-            @Volatile private var cached: Pair<String, Instant>? = null
+    // Consent withdrawn for the media: signed out until the user grants it again.
+    private val media = ScopedTokens(DRIVE_READONLY) { forget() }
 
-            override fun token(): Token {
-                val email = signedIn.value ?: return Token.SignInNeeded
-                cached?.let { (token, at) ->
-                    if (Duration.between(at, clock.instant()) <
-                        TOKEN_LIFE
-                    ) {
-                        return Token.Granted(token)
-                    }
-                }
-                return when (val authorized = authorize(email, DRIVE_APPDATA)) {
-                    is Authorized.Granted -> {
-                        Token.Granted(authorized.token).also {
-                            cached =
-                                authorized.token to clock.instant()
-                        }
-                    }
+    override fun token(): Token = media.token()
 
-                    is Authorized.NeedsConsent -> {
-                        Token.SignInNeeded
-                    }
+    override fun invalidate(token: String) = media.invalidate(token)
 
-                    is Authorized.Failed -> {
-                        Token.Unavailable(authorized.error)
-                    }
-                }
-            }
-
-            override fun invalidate(token: String) {
-                if (cached?.first == token) cached = null
-                clear(token)
-            }
-        }
+    override val appData: TokenProvider = ScopedTokens(DRIVE_APPDATA) {}
 
     override suspend fun allowAppData(consent: suspend (IntentSender) -> Intent?): SignInResult {
         val email = signedIn.value ?: return SignInResult.Failed(SourceError.AuthExpired)
@@ -203,11 +180,6 @@ class DriveAuth internal constructor(
                 }
             }
         }
-    }
-
-    override fun invalidate(token: String) {
-        if (cached?.first == token) cached = null
-        clear(token)
     }
 
     private fun clear(token: String) {
@@ -245,7 +217,7 @@ class DriveAuth internal constructor(
                 }
             }
         val email = withContext(Dispatchers.IO) { DriveSource("root", fixed(token)).accountEmail().orEmpty() }
-        cached = token to clock.instant()
+        media.cached = token to clock.instant()
         prefs
             .edit()
             .putString(ACCOUNT, email)
@@ -256,12 +228,12 @@ class DriveAuth internal constructor(
     }
 
     override suspend fun signOut() {
-        withContext(Dispatchers.IO) { cached?.first?.let(::invalidate) }
+        withContext(Dispatchers.IO) { media.cached?.first?.let(::invalidate) }
         forget()
     }
 
     private fun forget() {
-        cached = null
+        media.cached = null
         prefs.edit().remove(ACCOUNT).apply()
         signedIn.value = null
     }

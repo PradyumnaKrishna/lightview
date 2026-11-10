@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.sync
 
-import `in`.onpy.lightview.engine.backup.BackupManifest
+import `in`.onpy.lightview.engine.io.DocumentVersion
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.user.ChoiceLogFile
@@ -9,6 +9,8 @@ import `in`.onpy.lightview.engine.user.UserData
 import org.json.JSONException
 import org.json.JSONObject
 import java.time.Clock
+import java.time.Instant
+import java.time.format.DateTimeParseException
 import java.util.UUID
 
 /**
@@ -125,16 +127,7 @@ class ChoiceSync(
 
     /** This device's entry, so other devices list it with when it was last seen; not secret. */
     private fun heartbeat(stream: String) {
-        val entry =
-            JSONObject()
-                .put("format", DEVICE_FORMAT)
-                .put("version", 1)
-                .put("readVersion", 1)
-                .put("device", stream)
-                .put("name", device)
-                .put("lastSeen", clock.instant().toString())
-                .toString()
-                .toByteArray()
+        val entry = DeviceEntry(stream, device, clock.instant()).encode()
         val file = user.syncState().device_file
         try {
             if (file != null) return data.update(file, entry)
@@ -169,7 +162,7 @@ class ChoiceSync(
                 try {
                     val root = JSONObject(String(plain))
                     if (root.optString("format") != FORMAT ||
-                        BackupManifest.checkVersions(root, "data", current = VERSION, oldest = VERSION) != null
+                        DocumentVersion.of(root, VERSION, oldest = VERSION) != DocumentVersion.Readable
                     ) {
                         null
                     } else {
@@ -181,10 +174,47 @@ class ChoiceSync(
         }
     }
 
+    /**
+     * A device's `device-<stream>.json`: not sealed, so a
+     * device can be listed before the recovery key is entered.
+     */
+    data class DeviceEntry(val stream: String, val name: String, val lastSeen: Instant) {
+        fun encode(): ByteArray =
+            JSONObject()
+                .put("format", DEVICE_FORMAT)
+                .put("version", DEVICE_VERSION)
+                .put("readVersion", DEVICE_VERSION)
+                .put("device", stream)
+                .put("name", name)
+                .put("lastSeen", lastSeen.toString())
+                .toString()
+                .toByteArray()
+
+        companion object {
+            /** The entry in [bytes], or null when it is damaged or needs a newer app. */
+            fun decode(bytes: ByteArray): DeviceEntry? =
+                try {
+                    val o = JSONObject(String(bytes))
+                    if (o.optString("format") != DEVICE_FORMAT ||
+                        DocumentVersion.of(o, DEVICE_VERSION, oldest = DEVICE_VERSION) != DocumentVersion.Readable
+                    ) {
+                        null
+                    } else {
+                        DeviceEntry(o.getString("device"), o.getString("name"), Instant.parse(o.getString("lastSeen")))
+                    }
+                } catch (_: JSONException) {
+                    null
+                } catch (_: DateTimeParseException) {
+                    null
+                }
+        }
+    }
+
     companion object {
         const val FORMAT = "lightview-choice-batch"
         const val VERSION = 1
         const val DEVICE_FORMAT = "lightview-device"
+        private const val DEVICE_VERSION = 1
 
         /** Device entries are named `device-<stream>.json`. */
         const val DEVICE_PREFIX = "device-"

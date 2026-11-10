@@ -8,7 +8,6 @@ import `in`.onpy.lightview.engine.io.CRYPT_BLOCK_SIZE
 import `in`.onpy.lightview.engine.io.LocalStorage
 import `in`.onpy.lightview.engine.io.StorageFull
 import `in`.onpy.lightview.engine.io.counting
-import `in`.onpy.lightview.engine.io.readBlock
 import `in`.onpy.lightview.engine.io.readUpTo
 import `in`.onpy.lightview.engine.io.writing
 import `in`.onpy.lightview.engine.kept.db.Master
@@ -32,7 +31,6 @@ import kotlinx.coroutines.Dispatchers
 import java.io.File
 import java.nio.ByteBuffer
 import java.time.Clock
-import java.time.Duration
 import java.util.TreeMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -71,7 +69,7 @@ import java.util.concurrent.Semaphore
  *   which needs the most memory, waits for the codec (Android's decodes one at a
  *   time). Videos stream through the codec: their frame needs only part of the file.
  * @param prefetchMemoryBytes the most whole photos held in memory at once, across
- *   every fetch this processor runs (background passes and the photos on screen
+ *   every fetch this processor runs (background passes and the viewer
  *   alike); a download waits for room rather than running the app out of memory.
  * @param readDispatcher where downloads run; they block on the network.
  */

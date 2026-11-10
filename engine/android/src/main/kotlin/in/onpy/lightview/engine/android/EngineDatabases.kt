@@ -18,7 +18,7 @@ import `in`.onpy.lightview.engine.user.db.UserDatabase
 /**
  * Opens the engine's three databases in no-backup storage: they hold decrypted file
  * names, header bytes and which items are hidden, so they must stay out of device
- * backups (a full backup or a choices export moves them instead).
+ * backups (backups to a file and Drive sync carry what matters instead).
  *
  * - `catalog.db` is rebuildable from a listing plus `kept.db` and `user.db`.
  * - `kept.db` holds what cost bandwidth and is never rebuilt; it lives beside the

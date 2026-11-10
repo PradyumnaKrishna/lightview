@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.os.SystemClock
 import `in`.onpy.lightview.engine.android.work.NotificationTap
 import `in`.onpy.lightview.engine.source.SourceError
 
@@ -19,22 +20,29 @@ internal class SyncNotifications(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Shows [progress] when the run is long enough to notice; null ends it. */
+    @Volatile private var shownAt = 0L
+
+    /**
+     * Shows [progress] when the run is long enough to notice, at most once a second (Android
+     * drops faster updates anyway); null ends it.
+     */
     fun progress(progress: SyncProgress?) {
         if (progress == null || progress.total < LONG_RUN) {
-            manager.cancel(PROGRESS)
+            manager.cancel(Notifications.SYNC_PROGRESS)
+            shownAt = 0
             return
         }
-        channels()
+        val now = SystemClock.elapsedRealtime()
+        if (progress.done < progress.total && now - shownAt < SHOW_EVERY_MS) return
+        shownAt = now
         manager.notify(
-            PROGRESS,
+            Notifications.SYNC_PROGRESS,
             Notification
-                .Builder(context, QUIET)
+                .Builder(context, quiet)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle("Updating your choices from your other devices")
                 .setContentText("${progress.done} of ${progress.total}")
                 .setProgress(progress.total, progress.done, false)
-                .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(open())
                 .build(),
@@ -45,16 +53,15 @@ internal class SyncNotifications(private val context: Context) {
     fun problem(problem: SyncProblem?) {
         val text = problem?.let(::words)
         if (text == null) {
-            manager.cancel(PROBLEM)
+            manager.cancel(Notifications.SYNC_PROBLEM)
             prefs.edit().remove(POSTED).apply()
             return
         }
         if (prefs.getString(POSTED, null) == text.first) return
-        channels()
         manager.notify(
-            PROBLEM,
+            Notifications.SYNC_PROBLEM,
             Notification
-                .Builder(context, PROBLEMS)
+                .Builder(context, Notifications.problemsChannel(context))
                 .setSmallIcon(android.R.drawable.stat_notify_error)
                 .setContentTitle(text.first)
                 .setContentText(text.second)
@@ -96,26 +103,17 @@ internal class SyncNotifications(private val context: Context) {
             }
         }
 
-    private fun open(): PendingIntent? =
-        context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
-            it.putExtra(NotificationTap.EXTRA, NotificationTap.BACKUP)
-            PendingIntent.getActivity(context, 2, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        }
+    private fun open(): PendingIntent? = Notifications.open(context, NotificationTap.BACKUP)
 
-    private fun channels() {
-        manager.createNotificationChannel(
-            NotificationChannel(QUIET, "Updating choices", NotificationManager.IMPORTANCE_LOW),
-        )
-        manager.createNotificationChannel(
-            NotificationChannel(PROBLEMS, "Problems that need you", NotificationManager.IMPORTANCE_DEFAULT),
-        )
+    /** The quiet channel, created once. */
+    private val quiet: String by lazy {
+        manager.createNotificationChannel(NotificationChannel(QUIET, "Syncing", NotificationManager.IMPORTANCE_LOW))
+        QUIET
     }
 
     private companion object {
         const val QUIET = "lightview.sync"
-        const val PROBLEMS = "lightview.problems"
-        const val PROGRESS = 3
-        const val PROBLEM = 4
+        const val SHOW_EVERY_MS = 1_000L
         const val PREFS = "sync_notifications"
         const val POSTED = "posted"
 

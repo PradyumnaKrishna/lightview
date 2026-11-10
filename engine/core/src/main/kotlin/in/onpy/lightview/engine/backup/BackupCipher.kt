@@ -98,8 +98,7 @@ class BackupKey internal constructor(internal val bytes: ByteArray, val salt: By
  *   prefix ‖ segment number ‖ last-segment flag. A last segment is always written, even
  *   empty, so a truncated, reordered or altered file fails as [Opened.Damaged].
  *
- * Inside is the backup as before; a file without the magic is a plain backup (the
- * user's choice, or an older one) and is read as it is.
+ * A file without the magic is an unencrypted backup (the user's choice) and is read as it is.
  */
 object BackupCipher {
     fun isEncrypted(head: ByteArray): Boolean = head.size >= MAGIC.size && head.copyOf(MAGIC.size).contentEquals(MAGIC)
@@ -124,13 +123,7 @@ object BackupCipher {
         data object Damaged : Opened
     }
 
-    /**
-     * Opens an encrypted backup from [input], asking [keyFor] for the key given the
-     * header's salt and cost (the kept key when they match, or one derived from the
-     * passphrase; null when there is neither). A header naming another scrypt [cost]
-     * than ours is damage. The stream it gives throws [java.io.IOException] if the body proves
-     * damaged later, which a restore treats as damage, staging nothing.
-     */
+    /** The stream it gives throws [java.io.IOException] if the body proves damaged later. */
     fun open(
         input: InputStream,
         segment: Int = SEGMENT,

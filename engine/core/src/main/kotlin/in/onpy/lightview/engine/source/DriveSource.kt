@@ -5,7 +5,6 @@ import okhttp3.Authenticator
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
@@ -256,11 +255,7 @@ class DriveSource(
             } catch (e: IOException) {
                 throw SourceException(SourceError.Offline, e.message ?: "The connection dropped", e)
             }
-        return try {
-            JSONObject(String(body))
-        } catch (e: JSONException) {
-            throw SourceException(SourceError.Unknown, "Drive's answer could not be read", e)
-        }
+        return driveJson(body)
     }
 
     /**
@@ -271,17 +266,11 @@ class DriveSource(
      * that file's [SourceError.ReadFailed].
      */
     private fun get(url: String, range: LongRange? = null, timedOut: SourceError = SourceError.Offline): InputStream {
-        val token =
-            when (val t = tokens.token()) {
-                is Token.Granted -> t.value
-                Token.SignInNeeded -> throw SourceException(SourceError.AuthExpired, "Sign in to Drive again")
-                is Token.Unavailable -> throw SourceException(t.error, "No Drive token now")
-            }
         val request =
             Request
                 .Builder()
                 .url(url)
-                .header("Authorization", "Bearer $token")
+                .header("Authorization", "Bearer ${tokens.bearer()}")
                 .apply { range?.let { header("Range", "bytes=${it.first}-${it.last}") } }
                 .get()
                 .build()
@@ -293,10 +282,7 @@ class DriveSource(
             } catch (e: IOException) {
                 throw SourceException(SourceError.Offline, e.message ?: "No connection", e)
             }
-        if (!response.isSuccessful) {
-            val reason = response.use { runCatching { it.peekBody(REASON_BYTES).string() }.getOrDefault("") }
-            throw SourceException(classify(response.code, reason), "Drive answered ${response.code}")
-        }
+        if (!response.isSuccessful) throw driveFailure(response)
         return try {
             response.body.byteStream().also {
                 // A server may ignore the range and send the whole file from its start.
@@ -344,9 +330,6 @@ class DriveSource(
                 // file's, so one stuck file cannot hold up a pass, nor the viewer.
                 .readTimeout(STALL_LIMIT)
                 .build()
-
-        /** Enough of an error answer to find Drive's reason in it. */
-        internal const val REASON_BYTES = 4096L
 
         const val FOLDER = "application/vnd.google-apps.folder"
         const val SHORTCUT = "application/vnd.google-apps.shortcut"

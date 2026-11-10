@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.preview
 
+import `in`.onpy.lightview.engine.io.toHex
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -33,5 +34,5 @@ class PreviewFiles(private val masterDir: File, private val thumbnailDir: File) 
         MessageDigest
             .getInstance("SHA-256")
             .digest(contentKey.toByteArray())
-            .joinToString("") { "%02x".format(it) }
+            .toHex()
 }

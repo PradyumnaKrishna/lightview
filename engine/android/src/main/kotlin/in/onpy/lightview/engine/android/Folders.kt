@@ -154,8 +154,7 @@ class Folders internal constructor(
 
     /**
      * Points library folder [sourceId] at Drive folder [folderId], read as [encryption]
-     * says: for a folder whose place changed, or one restored from the app's earlier versions (RSAF or the
-     * rclone bridge). Its photos stay: the next walk matches each file listed there to the
+     * says: for a folder whose place changed. Its photos stay: the next walk matches each file listed there to the
      * old one of the same kind, size and modified time, keeping its choices and processing.
      * Refused like [addDrive] when the new place can't be read or overlaps another folder.
      */

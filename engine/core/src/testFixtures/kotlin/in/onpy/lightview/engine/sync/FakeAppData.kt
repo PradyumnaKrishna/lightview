@@ -37,6 +37,9 @@ class FakeAppData : AppData {
     }
 
     @Synchronized
+    override fun file(id: String) = files[id]?.let { AppDataFile(id, it.first, it.second.size.toLong()) }
+
+    @Synchronized
     override fun read(id: String) = files[id]?.second ?: throw SourceException(SourceError.NotFound, "No file $id")
 
     @Synchronized

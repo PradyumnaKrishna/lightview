@@ -70,8 +70,12 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
         }
     }
 
+    /** Screens asking for the secure flag: it stays while any does, so one leaving can't clear another's. */
+    private var secureScreens = 0
+
     override fun setSecureScreen(on: Boolean) {
-        if (on) {
+        secureScreens = (secureScreens + if (on) 1 else -1).coerceAtLeast(0)
+        if (secureScreens > 0) {
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         } else {
             activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -79,15 +83,21 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
     }
 
     override fun copySecret(text: String) {
-        val clipboard = activity.getSystemService(ClipboardManager::class.java)
+        val clipboard = activity.applicationContext.getSystemService(ClipboardManager::class.java)
         val clip =
             ClipData.newPlainText(null, text).apply {
                 description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
             }
         clipboard.setPrimaryClip(clip)
-        // Cleared after a minute, unless something else was copied meanwhile.
+        // Cleared after a minute unless something else was copied while the app could tell. The
+        // clipboard can't be read from the background (Android 10+), so a copy seen to replace
+        // it cancels the clear; the application context, so no screen is held for the minute.
+        var replaced = false
+        val watch = ClipboardManager.OnPrimaryClipChangedListener { replaced = true }
+        clipboard.addPrimaryClipChangedListener(watch)
         Handler(Looper.getMainLooper()).postDelayed({
-            if (clipboard.primaryClip?.getItemAt(0)?.text == text) clipboard.clearPrimaryClip()
+            clipboard.removePrimaryClipChangedListener(watch)
+            if (!replaced) clipboard.clearPrimaryClip()
         }, SECRET_KEPT_MS)
     }
 
@@ -97,7 +107,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
             .versionName
             .orEmpty()
 
-    override suspend fun diagnostics(): String = engine().diagnostics()
+    override suspend fun diagnostics(): String = io { engine().diagnostics() }
 
     // Always the chooser, so the user picks where a report goes each time.
     override fun shareText(text: String) {
@@ -106,7 +116,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
     }
 
     override suspend fun storage(): StorageMessage {
-        val use = engine().storage()
+        val use = io { engine().storage() }
         return StorageMessage(
             previews = use.previewBytes,
             thumbnails = use.thumbnailBytes,
@@ -117,7 +127,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
         )
     }
 
-    override suspend fun clearOriginalCache(): Long = engine().clearOriginalCache()
+    override suspend fun clearOriginalCache(): Long = io { engine().clearOriginalCache() }
 
     override suspend fun previewEstimates(): List<PreviewEstimateMessage> =
         engine().previewEstimates().map {

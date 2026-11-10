@@ -77,7 +77,7 @@ class _AlbumCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // The cover shows once previews exist; the placeholder until then.
+          // A placeholder where a cover would go: album covers aren't made yet.
           Expanded(
             child: DecoratedBox(
               decoration: BoxDecoration(

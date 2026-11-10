@@ -5,13 +5,10 @@ import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.metadata.testJpeg
-import `in`.onpy.lightview.engine.noZones
 import `in`.onpy.lightview.engine.readDetails
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.testKept
 import kotlinx.coroutines.test.runTest
-import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertTrue
 

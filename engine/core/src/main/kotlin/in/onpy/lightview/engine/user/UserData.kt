@@ -184,7 +184,6 @@ class UserData(
         albums.toSet().forEach(::copyAlbum)
     }
 
-    /** Everything chosen, for export. */
     fun snapshot(): UserState =
         synchronized(lock) {
             user.transactionWithResult {

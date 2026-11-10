@@ -44,11 +44,8 @@ import `in`.onpy.lightview.engine.library.Health
 import `in`.onpy.lightview.engine.library.Issues
 import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.library.LibraryStatus
-import `in`.onpy.lightview.engine.library.Severity
-import `in`.onpy.lightview.engine.library.StatusFacts
 import `in`.onpy.lightview.engine.metadata.GeoPoint
 import `in`.onpy.lightview.engine.metadata.MetadataProcessor
-import `in`.onpy.lightview.engine.metadata.ProcessReport
 import `in`.onpy.lightview.engine.metadata.StopReason
 import `in`.onpy.lightview.engine.pipeline.Maintenance
 import `in`.onpy.lightview.engine.pipeline.RepairKind
@@ -58,14 +55,10 @@ import `in`.onpy.lightview.engine.preview.MasterReport
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.preview.PreviewProcessor
 import `in`.onpy.lightview.engine.preview.Previews
-import `in`.onpy.lightview.engine.preview.ThumbnailReport
-import `in`.onpy.lightview.engine.scan.ScanReport
-import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.DRIVE_API
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
-import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.sync.DriveAppData
@@ -76,7 +69,6 @@ import `in`.onpy.lightview.engine.work.Derivations
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -86,13 +78,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -229,7 +217,10 @@ class LightViewEngine internal constructor(
 
     /** The user's backup key. */
     private val backupKeys =
-        BackupKeys(SecretStore(File(context.noBackupFilesDir, "backup.key.enc")))
+        BackupKeys(
+            SecretStore(File(context.noBackupFilesDir, "backup.key.enc")),
+            UnlockedSecretStore(context, File(context.noBackupFilesDir, "backup.passphrase.enc")),
+        )
 
     /** The user's choices kept in step with the library's other devices, through Drive's hidden folder. */
     val sync =
@@ -426,13 +417,12 @@ class LightViewEngine internal constructor(
      */
     suspend fun readDetailsNow(): Start = startIndexJob(TransferJobs.Kind.Details, fresh = false)
 
-    /** Signed out, Drive can't be read: the user signs in first. */
+    /** Signed out while the library has Drive folders: nothing can be read until the user signs in. */
+    private suspend fun signedOutOfDrive(): Boolean =
+        drive.account.value == null && withContext(Dispatchers.IO) { folders.hasDriveFolders() }
+
     private suspend fun startIndexJob(kind: TransferJobs.Kind, fresh: Boolean): Start {
-        if (drive.account.value == null &&
-            withContext(Dispatchers.IO) { folders.hasDriveFolders() }
-        ) {
-            return Start.SignedOut
-        }
+        if (signedOutOfDrive()) return Start.SignedOut
         runIndexJob(kind, fresh)
         return Start.Started
     }
@@ -453,11 +443,7 @@ class LightViewEngine internal constructor(
      * still applies. Call from the visible app.
      */
     suspend fun downloadPreviewsNow(): Start {
-        if (drive.account.value == null &&
-            withContext(Dispatchers.IO) { folders.hasDriveFolders() }
-        ) {
-            return Start.SignedOut
-        }
+        if (signedOutOfDrive()) return Start.SignedOut
         val settings = resumed()
         val estimate = previewEstimates().first { it.scope == settings.previewScope }.downloadBytes
         val room = budget.roomToday()
@@ -877,8 +863,6 @@ class LightViewEngine internal constructor(
 
     /** A folder may be removed while a pass runs; [removeFolder] does not wait for it. */
     private fun stillPresent(sourceId: Long) = database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() != null
-
-    /** The folder's display name, or its document ID when the provider cannot say (offline, revoked). */
 
     companion object {
         /**

@@ -60,7 +60,9 @@ class Backups internal constructor(
     }
 
     /** The backup passphrase, to show the user after their screen lock; null when this phone doesn't know it. */
-    fun passphrase(): Passphrase? = keys.passphrase()
+    fun passphrase(): PassphraseRead = keys.passphrase()
+
+    fun passphraseKnown(): Boolean = keys.passphraseKnown()
 
     /** Where backups are saved, as the user finds it in Files. */
     val folder: String get() = DOWNLOADS_FOLDER

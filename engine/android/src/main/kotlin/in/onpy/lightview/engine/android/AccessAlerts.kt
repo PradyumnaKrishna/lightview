@@ -2,9 +2,7 @@
 package `in`.onpy.lightview.engine.android
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import `in`.onpy.lightview.engine.android.work.NotificationTap
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
@@ -34,15 +32,12 @@ internal class AccessAlerts(
             )
         val manager = context.getSystemService(NotificationManager::class.java)
         if (alert == null) {
-            manager.cancel(NOTIFICATION)
+            manager.cancel(Notifications.ACCESS_ALERT)
             prefs.edit().remove(POSTED).apply()
             return
         }
         if (prefs.getString(POSTED, null) == alert.key) return
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Problems that need you", NotificationManager.IMPORTANCE_DEFAULT),
-        )
-        manager.notify(NOTIFICATION, notification(alert))
+        manager.notify(Notifications.ACCESS_ALERT, notification(alert))
         prefs.edit().putString(POSTED, alert.key).apply()
     }
 
@@ -63,18 +58,9 @@ internal class AccessAlerts(
                         "Open Light View to see what's holding it back."
                 }
             }
-        val open =
-            context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
-                it.putExtra(NotificationTap.EXTRA, NotificationTap.HEALTH)
-                PendingIntent.getActivity(
-                    context,
-                    1,
-                    it,
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                )
-            }
+        val open = Notifications.open(context, NotificationTap.HEALTH)
         return Notification
-            .Builder(context, CHANNEL)
+            .Builder(context, Notifications.problemsChannel(context))
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle(title)
             .setContentText(text)
@@ -88,8 +74,6 @@ internal class AccessAlerts(
     }
 
     private companion object {
-        const val CHANNEL = "lightview.problems"
-        const val NOTIFICATION = 2
         const val PREFS = "access_alerts"
         const val POSTED = "posted"
     }

@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import `in`.onpy.lightview.engine.android.Notifications
 import `in`.onpy.lightview.engine.android.engine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -87,7 +88,7 @@ internal class WorkNotification(private val context: Context, private val part: 
 
     companion object {
         /** The notification's ID, shared by every pass, job and foreground service. */
-        const val ID = 1
+        const val ID = Notifications.WORK
 
         private const val CHANNEL = "lightview.work"
 
@@ -134,17 +135,8 @@ internal class WorkNotification(private val context: Context, private val part: 
                     Intent(context, PauseDownloadsReceiver::class.java),
                     PendingIntent.FLAG_IMMUTABLE,
                 )
-            val open =
-                // A tap opens the Activity page, which says what the work is doing.
-                context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
-                    it.putExtra(NotificationTap.EXTRA, NotificationTap.ACTIVITY)
-                    PendingIntent.getActivity(
-                        context,
-                        0,
-                        it,
-                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                    )
-                }
+            // A tap opens the Activity page, which says what the work is doing.
+            val open = Notifications.open(context, NotificationTap.ACTIVITY)
             return open to pause
         }
     }

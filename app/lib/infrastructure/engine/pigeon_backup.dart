@@ -27,7 +27,14 @@ class PigeonBackup implements BackupClient {
   Future<void> setPassphrase(String passphrase) => _api.setPassphrase(passphrase);
 
   @override
-  Future<String?> passphrase() => _api.passphrase();
+  Future<bool> passphraseKnown() => _api.passphraseKnown();
+
+  @override
+  Future<PassphraseRead> passphrase() async => switch (await _api.passphrase()) {
+    pigeon.PassphraseShownMessage(:final text) => PassphraseShown(text),
+    pigeon.PassphraseLockedMessage() => const PassphraseLocked(),
+    pigeon.PassphraseUnknownMessage() => const PassphraseUnknown(),
+  };
 
   @override
   Future<Map<BackupLevel, int>> backupSizes() async {

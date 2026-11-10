@@ -134,6 +134,4 @@ abstract final class SettingsStrings {
 
   // About
   static const licence = 'GNU GPL v3.0 or later';
-
-  static String version(String v) => 'Version $v';
 }

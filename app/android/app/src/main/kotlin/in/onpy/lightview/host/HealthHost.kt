@@ -99,9 +99,6 @@ internal class HealthHost(
     override suspend fun ignoreCheck(kind: CheckKindMessage, ignored: Boolean) =
         engine().ignoreCheck(kind.toEngine(), ignored)
 
-    // The diagnostics text until the metrics report (slice 5) replaces it.
-    override suspend fun reportText(): String = engine().diagnostics()
-
     override suspend fun repairs(itemIds: List<String>?): List<RepairOfferMessage> =
         engine().maintenance.offers(target(itemIds)).map { it.toMessage() }
 

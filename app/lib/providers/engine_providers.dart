@@ -160,7 +160,7 @@ final backupSizesProvider = FutureProvider.autoDispose((ref) => ref.watch(backup
 /// (with a run's progress), while Backup watches it. The one listener of its channel.
 final syncStatusProvider = StreamProvider.autoDispose((ref) => ref.watch(syncClientProvider).syncStatus());
 
-/// The library's devices, for Settings › Devices; asked again when sharing is turned on or off.
+/// The library's devices, for Settings › Devices; asked again when sync is turned on or off.
 final syncDevicesProvider = FutureProvider.autoDispose((ref) {
   ref.listen(syncStatusProvider.select((s) => s.value?.on), (before, now) {
     if (before != null && before != now) ref.invalidateSelf();
@@ -173,7 +173,7 @@ final syncDevicesProvider = FutureProvider.autoDispose((ref) {
 final passphraseStateProvider = FutureProvider.autoDispose<PassphraseState>((ref) async {
   final backup = ref.watch(backupClientProvider);
   if (!await backup.hasPassphrase()) return PassphraseState.none;
-  return await backup.passphrase() == null ? PassphraseState.unknown : PassphraseState.known;
+  return await backup.passphraseKnown() ? PassphraseState.known : PassphraseState.unknown;
 });
 
 /// [unknown]: set before passphrases were kept, so it can't be shown.

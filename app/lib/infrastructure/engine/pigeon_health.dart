@@ -89,9 +89,6 @@ class PigeonHealth implements HealthClient {
   }
 
   @override
-  Future<String> healthReport() => _api.reportText();
-
-  @override
   Future<List<RepairOffer>> repairs(RepairTarget target) async => [
     for (final o in await _api.repairs(_items(target)))
       RepairOffer(

@@ -2,17 +2,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/models/backup.dart';
 import '../../infrastructure/engine/clients.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
+import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../common_strings.dart';
 import 'backup_strings.dart';
-import 'file_backup.dart';
 import 'passphrase_flow.dart';
 
 /// Settings › Library › Backup › Recovery key: whether one is
@@ -72,14 +73,18 @@ class _PassphrasePageState extends ConsumerState<PassphrasePage> {
   /// The credential first; then the passphrase in a dialog, out of screenshots while it shows.
   Future<void> _show() async {
     if (!await unlocked(_device, BackupStrings.showReason)) return;
-    final passphrase = await ref.read(backupClientProvider).passphrase();
+    final read = await ref.read(backupClientProvider).passphrase();
     if (!mounted) return;
-    // Forgotten since the page loaded: unexpected, so it says so as on a fresh load.
-    if (passphrase == null) {
-      ref.invalidate(passphraseStateProvider);
-      return;
+    switch (read) {
+      case PassphraseShown(:final text):
+        await showPassphrase(context, device: _device, passphrase: text);
+      // The unlock expired before it was read (it lasts two minutes): ask again.
+      case PassphraseLocked():
+        showToast(context, BackupStrings.unlockAgain);
+      // Forgotten since the page loaded (the screen lock was removed): say so as on a fresh load.
+      case PassphraseUnknown():
+        ref.invalidate(passphraseStateProvider);
     }
-    await showPassphrase(context, device: _device, passphrase: passphrase);
   }
 
   /// Explains what changing does, then the credential and a new passphrase.

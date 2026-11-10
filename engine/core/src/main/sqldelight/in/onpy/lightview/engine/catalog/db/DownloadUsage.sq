@@ -16,6 +16,3 @@ SELECT bytes FROM download_usage WHERE day = ?;
 recent:
 SELECT day, bytes FROM download_usage ORDER BY day DESC LIMIT 2;
 
--- A backup or restore: usage counts against this phone's day, not another's.
-forgetUsage:
-DELETE FROM download_usage;

@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import `in`.onpy.lightview.engine.android.preview.AndroidPreviewCodec
+import `in`.onpy.lightview.engine.io.toHex
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
@@ -264,7 +265,7 @@ class Originals internal constructor(
     }
 
     private fun keyName(contentKey: String): String =
-        MessageDigest.getInstance("SHA-256").digest(contentKey.toByteArray()).joinToString("") { "%02x".format(it) }
+        MessageDigest.getInstance("SHA-256").digest(contentKey.toByteArray()).toHex()
 
     companion object {
         /** About 12 MP at 4:3, three times the master's detail. */

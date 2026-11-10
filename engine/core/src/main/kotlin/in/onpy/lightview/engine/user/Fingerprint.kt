@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.user
 
 import `in`.onpy.lightview.engine.io.CRYPT_BLOCK_SIZE
+import `in`.onpy.lightview.engine.io.toHex
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 
@@ -25,7 +26,7 @@ value class Fingerprint(val hex: String) {
             val digest = MessageDigest.getInstance("SHA-256")
             digest.update(ByteBuffer.allocate(Long.SIZE_BYTES).putLong(size).array())
             digest.update(firstBlock)
-            return Fingerprint(digest.digest().joinToString("") { "%02x".format(it) })
+            return Fingerprint(digest.digest().toHex())
         }
 
         fun parse(hex: String): Fingerprint? = if (isValid(hex)) Fingerprint(hex) else null

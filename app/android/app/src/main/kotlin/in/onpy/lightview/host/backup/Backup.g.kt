@@ -731,6 +731,116 @@ data class RestoreRefusedMessage (
     return "RestoreRefusedMessage(file=$file)"
   }
 }
+
+/**
+ * Generated class from Pigeon that represents data sent in messages.
+ * This class should not be extended by any user class outside of the generated file.
+ */
+sealed class PassphraseReadMessage 
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PassphraseShownMessage (
+  val text: String
+) : PassphraseReadMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PassphraseShownMessage {
+      val text = pigeonVar_list[0] as String
+      return PassphraseShownMessage(text)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      text,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PassphraseShownMessage
+    return BackupPigeonUtils.deepEquals(this.text, other.text)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BackupPigeonUtils.deepHash(this.text)
+    return result
+  }
+  override fun toString(): String {
+    return "PassphraseShownMessage(text=$text)"
+  }
+}
+
+/**
+ * The key's text is readable only within two minutes of the user unlocking the screen lock.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+class PassphraseLockedMessage  : PassphraseReadMessage() {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PassphraseLockedMessage {
+      return PassphraseLockedMessage()
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    return true
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    return result
+  }
+  override fun toString(): String {
+    return "PassphraseLockedMessage()"
+  }
+}
+
+/**
+ * Set before keys were kept, or lost with the screen lock.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+class PassphraseUnknownMessage  : PassphraseReadMessage() {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PassphraseUnknownMessage {
+      return PassphraseUnknownMessage()
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    return true
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    return result
+  }
+  override fun toString(): String {
+    return "PassphraseUnknownMessage()"
+  }
+}
 private open class BackupPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -799,6 +909,21 @@ private open class BackupPigeonCodec : StandardMessageCodec() {
           RestoreRefusedMessage.fromList(it)
         }
       }
+      142.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PassphraseShownMessage.fromList(it)
+        }
+      }
+      143.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PassphraseLockedMessage.fromList(it)
+        }
+      }
+      144.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PassphraseUnknownMessage.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -856,6 +981,18 @@ private open class BackupPigeonCodec : StandardMessageCodec() {
         stream.write(141)
         writeValue(stream, value.toList())
       }
+      is PassphraseShownMessage -> {
+        stream.write(142)
+        writeValue(stream, value.toList())
+      }
+      is PassphraseLockedMessage -> {
+        stream.write(143)
+        writeValue(stream, value.toList())
+      }
+      is PassphraseUnknownMessage -> {
+        stream.write(144)
+        writeValue(stream, value.toList())
+      }
       else -> super.writeValue(stream, value)
     }
   }
@@ -869,15 +1006,17 @@ interface BackupApi {
   /** Where backups are saved, as the user finds it in Files. */
   fun backupFolder(): String
   suspend fun hasPassphrase(): Boolean
-  /** A new 30-digit passphrase to show once; nothing is kept until [setPassphrase]. */
+  /** A new recovery key (24 characters) to show; nothing is kept until [setPassphrase]. */
   fun newPassphrase(): String
   /**
    * Makes [passphrase] the backup passphrase, kept on this phone; Drive's keyring is
    * wrapped with it when sync is on.
    */
   suspend fun setPassphrase(passphrase: String)
-  /** The backup passphrase, to show after the screen lock; null when this phone doesn't know it. */
-  suspend fun passphrase(): String?
+  /** Whether this device knows its recovery key, without reading it (no unlock needed). */
+  suspend fun passphraseKnown(): Boolean
+  /** Readable only for two minutes after the user unlocked with the screen lock. */
+  suspend fun passphrase(): PassphraseReadMessage
   suspend fun backupSizes(): BackupSizesMessage
   suspend fun backUp(level: BackupLevelMessage, encrypt: Boolean): BackupEndMessage
   /** Null when nothing was picked. */
@@ -953,6 +1092,23 @@ interface BackupApi {
               val wrapped: List<Any?> = try {
                 api.setPassphrase(passphraseArg)
                 listOf(null)
+              } catch (exception: Throwable) {
+                BackupPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.BackupApi.passphraseKnown$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.passphraseKnown())
               } catch (exception: Throwable) {
                 BackupPigeonUtils.wrapError(exception)
               }

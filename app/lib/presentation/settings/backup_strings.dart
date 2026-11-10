@@ -10,6 +10,19 @@ import '../../ui/format.dart';
 abstract final class BackupStrings {
   static const restore = 'Restore';
   static const restoring = 'Restoring…';
+  static const restored = 'Restored';
+  static const restoreTitle = 'Restore this backup?';
+  static const restoreReason = 'Restore a backup';
+  static const readingBackup = 'Reading the backup';
+  static const lockedBackup = 'This backup was encrypted on another device. Enter the recovery key it was made with.';
+  static const open = 'Open';
+  static const backupReason = 'Back up your library';
+  static const backingUp = 'Backing up…';
+  static const backupFailed = 'Backup failed';
+
+  /// The library folders a backup was made of, listed under its description.
+  static String folders(List<String> folders) =>
+      ['Of the library folders:', for (final f in folders) '· $f'].join('\n');
 
   static String restoringProgress(int read, int total) =>
       total > 0 ? '${formatBytes(read)} of ${formatBytes(total)} read' : '${formatBytes(read)} read';
@@ -140,7 +153,6 @@ abstract final class BackupStrings {
       'This device joined with a key kept from before, so it can\'t show your recovery key. Make a new one: '
       'your other devices keep syncing, and new devices join with it.';
   static const makeNew = 'Make a new recovery key';
-  static const notNow = 'Not now';
 
   // Recovery key
   static const passphraseTitle = 'Recovery key';
@@ -163,7 +175,10 @@ abstract final class BackupStrings {
   static const change = 'Change';
   static const copied = 'Copied · cleared from the clipboard in a minute';
   static const tapToCopy = 'Tap to copy';
+  static const unlockAgain = 'Unlock again to show your recovery key';
   static const gotIt = 'Got it';
+
+  static const yourPassphraseTitle = 'Your recovery key';
 
   // A new recovery key, shown once it is made.
   static const newPassphraseTitle = 'Your new recovery key';

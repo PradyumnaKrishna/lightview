@@ -741,25 +741,6 @@ class HealthApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  /// Library health in words, to share.
-  Future<String> reportText() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.HealthApi.reportText$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as String;
-  }
-
   /// The whole library when [itemIds] is null.
   Future<List<RepairOfferMessage>> repairs(List<String>? itemIds) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.HealthApi.repairs$pigeonVar_messageChannelSuffix';

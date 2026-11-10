@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup
 
+import `in`.onpy.lightview.engine.io.DocumentVersion
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -107,7 +108,15 @@ data class BackupManifest(
             try {
                 val root = JSONObject(text)
                 if (root.optString("format") != FORMAT) return Decoded.Invalid("Not a Light View backup")
-                checkVersions(root, "backup")?.let { return Decoded.Invalid(it) }
+                when (DocumentVersion.of(root, VERSION, OLDEST_READ)) {
+                    DocumentVersion.Readable -> Unit
+
+                    DocumentVersion.Newer -> return Decoded.Invalid(DocumentVersion.NEWER)
+
+                    DocumentVersion.Older -> return Decoded.Invalid(
+                        "This backup was made by Light View 0.4 or earlier, which this version doesn't read",
+                    )
+                }
                 val level =
                     BackupLevel.parse(root.getString("level"))
                         ?: return Decoded.Invalid("The backup's description is damaged: unknown level")
@@ -145,27 +154,6 @@ data class BackupManifest(
                 return Decoded.Invalid("The backup's description is damaged: ${e.message}")
             } catch (e: DateTimeParseException) {
                 return Decoded.Invalid("The backup's description is damaged: ${e.message}")
-            }
-        }
-
-        /**
-         * The reason this app can't read a document whose `version` and `readVersion` are
-         * in [root], or null when it can: this app implements
-         * versions [oldest] to [current] of it. [what] names it for the user.
-         */
-        internal fun checkVersions(
-            root: JSONObject,
-            what: String,
-            current: Int = VERSION,
-            oldest: Int = OLDEST_READ,
-        ): String? {
-            val version = root.optInt("version", -1)
-            // A file without readVersion predates format 2, so it needs format 1.
-            val readVersion = root.optInt("readVersion", version)
-            return when {
-                readVersion > current -> "Made by a newer version of Light View; update the app first"
-                version < oldest -> "This $what was made by Light View 0.4 or earlier, which this version doesn't read"
-                else -> null
             }
         }
     }

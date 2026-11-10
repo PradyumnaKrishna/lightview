@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.withContext
 
 /**
  * One stream to the app: a flow collected on IO while the app listens, its items sent on
@@ -46,3 +47,9 @@ internal fun <T> Flow<T>.paced(gapMs: Long = 250): Flow<T> =
         emit(it)
         delay(gapMs)
     }
+
+/**
+ * Runs [work] off the main thread: the first engine call opens the databases, and many
+ * engine calls touch files or the Keystore.
+ */
+internal suspend fun <T> io(work: suspend () -> T): T = withContext(Dispatchers.IO) { work() }

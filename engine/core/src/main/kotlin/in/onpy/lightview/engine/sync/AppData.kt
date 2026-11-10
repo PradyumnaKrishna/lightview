@@ -6,15 +6,16 @@ import `in`.onpy.lightview.engine.source.DrivePacer
 import `in`.onpy.lightview.engine.source.DriveSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
-import `in`.onpy.lightview.engine.source.Token
 import `in`.onpy.lightview.engine.source.TokenProvider
+import `in`.onpy.lightview.engine.source.bearer
+import `in`.onpy.lightview.engine.source.driveFailure
+import `in`.onpy.lightview.engine.source.driveJson
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
@@ -41,6 +42,8 @@ interface AppData {
 
     /** What changed since [token]. */
     fun changes(token: String): AppDataChanges
+
+    fun file(id: String): AppDataFile?
 
     fun read(id: String): ByteArray
 
@@ -117,6 +120,13 @@ class DriveAppData(
         }
     }
 
+    override fun file(id: String): AppDataFile? =
+        try {
+            fileOf(json(request("$api/files/${encode(id)}?fields=id,name,size")))
+        } catch (e: SourceException) {
+            if (e.error == SourceError.NotFound) null else throw e
+        }
+
     override fun read(id: String): ByteArray = request("$api/files/${encode(id)}?alt=media")
 
     override fun create(name: String, bytes: ByteArray): String {
@@ -141,35 +151,17 @@ class DriveAppData(
 
     /** One request with the app-data token; the answer's body, or a classified [SourceException]. */
     private fun request(url: String, method: (Request.Builder) -> Request.Builder = { it.get() }): ByteArray {
-        val token =
-            when (val t = tokens.token()) {
-                is Token.Granted -> t.value
-                Token.SignInNeeded -> throw SourceException(SourceError.AuthExpired, "Sign in to Drive again")
-                is Token.Unavailable -> throw SourceException(t.error, "No Drive token now")
-            }
-        val request = method(Request.Builder().url(url).header("Authorization", "Bearer $token")).build()
+        val request = method(Request.Builder().url(url).header("Authorization", "Bearer ${tokens.bearer()}")).build()
         try {
-            http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    val reason = runCatching { response.peekBody(REASON_BYTES).string() }.getOrDefault("")
-                    throw SourceException(
-                        DriveSource.classify(response.code, reason),
-                        "Drive answered ${response.code}",
-                    )
-                }
-                return response.body.bytes()
-            }
+            val response = http.newCall(request).execute()
+            if (!response.isSuccessful) throw driveFailure(response)
+            return response.use { it.body.bytes() }
         } catch (e: IOException) {
             throw SourceException(SourceError.Offline, e.message ?: "No connection", e)
         }
     }
 
-    private fun json(body: ByteArray): JSONObject =
-        try {
-            JSONObject(String(body))
-        } catch (e: JSONException) {
-            throw SourceException(SourceError.Unknown, "Drive's answer could not be read", e)
-        }
+    private fun json(body: ByteArray): JSONObject = driveJson(body)
 
     private fun fileOf(o: JSONObject) =
         AppDataFile(
@@ -182,7 +174,6 @@ class DriveAppData(
 
     private companion object {
         const val SPACE = "appDataFolder"
-        const val REASON_BYTES = 4096L
         val JSON = "application/json; charset=UTF-8".toMediaType()
         val OCTETS = "application/octet-stream".toMediaType()
     }

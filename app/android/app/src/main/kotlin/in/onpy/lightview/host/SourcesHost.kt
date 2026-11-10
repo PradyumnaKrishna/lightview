@@ -45,8 +45,6 @@ import `in`.onpy.lightview.host.sources.SignInMessage
 import `in`.onpy.lightview.host.sources.SignInOtherAccountMessage
 import `in`.onpy.lightview.host.sources.SignedInMessage
 import `in`.onpy.lightview.host.sources.SourcesApi
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /** Drive sign-in and the library's folders over contract v2. */
@@ -124,8 +122,6 @@ internal class SourcesHost(
 
     override suspend fun resolveHeldSweep(folderId: Long, hide: Boolean): Long =
         engine().resolveHeldSweep(folderId, hide)
-
-    private suspend fun <T> io(work: suspend () -> T): T = withContext(Dispatchers.IO) { work() }
 
     private fun EncryptionMessage.toEngine() =
         when (this) {

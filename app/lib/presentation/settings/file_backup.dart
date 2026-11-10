@@ -19,10 +19,6 @@ import 'passphrase_flow.dart';
 // ask for the credential first, as the files hold hidden items; a phone with no screen
 // lock proceeds.
 
-/// The credential, unless the phone has no screen lock.
-Future<bool> unlocked(DeviceClient device, String reason) async =>
-    await device.authenticate(reason) != AuthOutcome.failed;
-
 /// Saves a backup file: the level and whether it is encrypted picked in a sheet (a
 /// passphrase made first when an encrypted one needs it), its progress, then where it went.
 Future<void> backUpToFile(
@@ -31,7 +27,7 @@ Future<void> backUpToFile(
   BackupClient backup,
   Map<BackupLevel, int> sizes,
 ) async {
-  if (!await unlocked(device, 'Back up your library') || !context.mounted) return;
+  if (!await unlocked(device, BackupStrings.backupReason) || !context.mounted) return;
   final choice = await showSheet<({BackupLevel level, bool encrypt})>(
     context,
     builder: (context) => _LevelSheet(sizes: sizes),
@@ -66,7 +62,7 @@ Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupCl
 }
 
 Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClient backup) async {
-  if (!await unlocked(device, 'Restore a backup')) return;
+  if (!await unlocked(device, BackupStrings.restoreReason)) return;
   final picked = await backup.pickRestoreFile();
   if (picked is! Done<PickedFile>) {
     if (picked case Failed(:final cause) when context.mounted) {
@@ -81,10 +77,9 @@ Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClien
     if (!context.mounted) return;
     passphrase = await askPassphrase(
       context,
-      title: restoreFile.wrong
-          ? 'Incorrect recovery key. Check it and try again.'
-          : 'This backup was encrypted on another device. Enter the recovery key it was made with.',
-      action: 'Open',
+      device: device,
+      title: restoreFile.wrong ? BackupStrings.wrongPassphrase : BackupStrings.lockedBackup,
+      action: BackupStrings.open,
     );
     if (passphrase == null) return;
     restoreFile = await backup.inspect(file, passphrase: passphrase);
@@ -109,7 +104,7 @@ Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClien
       final restored = await merging;
       if (!context.mounted) return;
       await switch (restored) {
-        Done(:final value) => tell(context, title: 'Restored', message: BackupStrings.report(value)),
+        Done(:final value) => tell(context, title: BackupStrings.restored, message: BackupStrings.report(value)),
         Failed(:final cause) => tell(context, title: BackupStrings.restore, message: BackupStrings.failed(cause)),
         Cancelled() => Future<void>.value(),
       };
@@ -117,31 +112,16 @@ Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClien
 }
 
 /// Describes [file] and asks before merging it.
-Future<bool> _confirmRestore(BuildContext context, BackupFile file) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Restore this backup?'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: Space.s,
-          children: [
-            Text(BackupStrings.describe(file)),
-            if (file.folders.isNotEmpty) ...[
-              const Text('Of the library folders:'),
-              for (final f in file.folders) Text('· $f'),
-            ],
-            Text(BackupStrings.merges(file.level)),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text(BackupStrings.restore)),
-        ],
-      ),
-    ) ??
-    false;
+Future<bool> _confirmRestore(BuildContext context, BackupFile file) => confirm(
+  context,
+  title: BackupStrings.restoreTitle,
+  message: [
+    BackupStrings.describe(file),
+    if (file.folders.isNotEmpty) BackupStrings.folders(file.folders),
+    BackupStrings.merges(file.level),
+  ].join('\n\n'),
+  action: BackupStrings.restore,
+);
 
 /// Chooses what a backup holds, each level with its size, and whether it is encrypted
 /// (on by default); pops the choice.
@@ -225,22 +205,16 @@ class _BackupDialogState extends State<_BackupDialog> {
   @override
   Widget build(BuildContext context) => switch (_last) {
     BackupFailed(:final cause) => AlertDialog(
-      title: const Text('Backup failed'),
+      title: const Text(BackupStrings.backupFailed),
       content: Text(BackupStrings.failed(cause)),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
     ),
-    final last => AlertDialog(
-      title: const Text('Backing up…'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: Space.s,
-        children: [
-          ProgressLine(value: last is BackupWriting && last.total > 0 ? last.done / last.total : null),
-          if (last is BackupWriting && last.total > 0) Text(BackupStrings.progress(last)),
-        ],
-      ),
+    BackupWriting(:final done, :final total) && final last when total > 0 => _ProgressDialog(
+      title: BackupStrings.backingUp,
+      fraction: done / total,
+      line: BackupStrings.progress(last),
     ),
+    _ => const _ProgressDialog(title: BackupStrings.backingUp),
   };
 }
 
@@ -280,18 +254,34 @@ class _RestoreDialogState extends State<_RestoreDialog> {
   @override
   Widget build(BuildContext context) {
     final last = _last;
-    final fraction = last != null && last.total > 0 ? last.read / last.total : null;
-    return AlertDialog(
-      title: const Text(BackupStrings.restoring),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: Space.s,
-        children: [
-          ProgressLine(value: fraction),
-          Text(last == null ? 'Reading the backup' : BackupStrings.restoringProgress(last.read, last.total)),
-        ],
-      ),
+    return _ProgressDialog(
+      title: BackupStrings.restoring,
+      fraction: last != null && last.total > 0 ? last.read / last.total : null,
+      line: last == null ? BackupStrings.readingBackup : BackupStrings.restoringProgress(last.read, last.total),
     );
   }
+}
+
+/// A backup or restore under way: [title], a progress line ([fraction] of it done, or
+/// moving while unknown), and an optional [line] saying how far.
+class _ProgressDialog extends StatelessWidget {
+  const _ProgressDialog({required this.title, this.fraction, this.line});
+
+  final String title;
+  final double? fraction;
+  final String? line;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(title),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: Space.s,
+      children: [
+        ProgressLine(value: fraction),
+        if (line case final line?) Text(line),
+      ],
+    ),
+  );
 }

@@ -45,7 +45,8 @@ class LibrarySettingsPage extends ConsumerWidget {
     final status = ref.watch(statusProvider);
     final settings = ref.watch(settingsProvider);
     final estimates = ref.watch(previewEstimatesProvider);
-    final sharing = ref.watch(syncStatusProvider).value?.on;
+    // Only whether sync is on: its progress pushes would rebuild the whole page.
+    final syncOn = ref.watch(syncStatusProvider.select((s) => s.value?.on));
     return PageScaffold(
       title: SettingsStrings.library,
       body: AsyncBody(
@@ -107,7 +108,7 @@ class LibrarySettingsPage extends ConsumerWidget {
               ListRow(
                 icon: Icons.settings_backup_restore,
                 title: 'Backup',
-                subtitle: switch (sharing) {
+                subtitle: switch (syncOn) {
                   final on? => BackupStrings.sameChoicesState(on: on),
                   null => null,
                 },

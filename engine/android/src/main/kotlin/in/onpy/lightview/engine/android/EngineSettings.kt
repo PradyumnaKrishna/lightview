@@ -24,7 +24,7 @@ import java.time.ZoneOffset
  * of something the user chose.
  *
  * @property dailyBudgetBytes limit on bytes read from originals per local day, by
- *   background work and on-screen prefetching; opening an item is never limited.
+ *   background work; opening an item is never limited.
  * @property mobileData what may download over a metered network.
  * @property mastersWhileChargingOnly download master previews in the background only
  *   while charging. Opened items are not affected.
@@ -74,7 +74,7 @@ enum class MobileData {
     /** Nothing: opening an item that needs a download waits for Wi-Fi too. */
     Never,
 
-    /** Only items the user opens; background work and on-screen prefetching wait for Wi-Fi. */
+    /** Only items the user opens; background work waits for Wi-Fi. */
     OpenedOnly,
 
     /** Everything, within the daily limit. */

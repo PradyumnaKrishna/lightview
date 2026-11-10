@@ -8,7 +8,6 @@ import `in`.onpy.lightview.engine.android.SignInResult
 import `in`.onpy.lightview.engine.android.SyncProblem
 import `in`.onpy.lightview.engine.android.SyncStatus
 import `in`.onpy.lightview.engine.android.TurnOn
-import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.host.sync.DeleteDriveDataCancelledMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataFailedMessage
@@ -42,9 +41,8 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
             is SignInResult.Failed -> return TurnOnFailedMessage(null, allowed.error.toMessage())
             is SignInResult.OtherAccount -> return TurnOnFailedMessage(null, SyncProblemMessage.SIGNED_OUT)
         }
-        val given =
-            passphrase?.let { Passphrase.parse(it) ?: return TurnOnWrongPassphraseMessage() }
-        return when (val on = engine().sync.turnOn(given)) {
+        val given = typed(passphrase) ?: return TurnOnWrongPassphraseMessage()
+        return when (val on = io { engine().sync.turnOn(given.passphrase) }) {
             is TurnOn.Done -> TurnedOnMessage(on.created)
             is TurnOn.NeedsPassphrase -> TurnOnNeedsPassphraseMessage(on.libraryExists)
             TurnOn.WrongPassphrase -> TurnOnWrongPassphraseMessage()
@@ -53,7 +51,7 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
         }
     }
 
-    override fun turnOff() = engine().sync.turnOff()
+    override suspend fun turnOff() = io { engine().sync.turnOff() }
 
     override suspend fun deleteDriveData(): DeleteDriveDataMessage {
         when (val allowed = engine().drive.allowAppData(requests::consent)) {
@@ -62,16 +60,16 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
             is SignInResult.Failed -> return DeleteDriveDataFailedMessage(allowed.error.toMessage())
             is SignInResult.OtherAccount -> return DeleteDriveDataFailedMessage(SyncProblemMessage.SIGNED_OUT)
         }
-        return when (val deleted = engine().sync.deleteDriveData()) {
+        return when (val deleted = io { engine().sync.deleteDriveData() }) {
             is DeleteDriveData.Deleted -> DriveDataDeletedMessage(deleted.files.toLong())
             is DeleteDriveData.Failed -> DeleteDriveDataFailedMessage(deleted.error.toMessage())
         }
     }
 
-    override suspend fun syncNow(): SyncStatusMessage = engine().sync.syncNow().toMessage()
+    override suspend fun syncNow(): SyncStatusMessage = io { engine().sync.syncNow() }.toMessage()
 
     override suspend fun devices(): DevicesMessage =
-        when (val devices = engine().sync.devices()) {
+        when (val devices = io { engine().sync.devices() }) {
             is Devices.Listed -> {
                 DevicesListedMessage(
                     devices.devices.map { SyncDeviceMessage(it.name, it.lastSeen.toEpochMilli(), it.thisDevice) },
@@ -94,7 +92,13 @@ internal class SyncStatusHost(scope: CoroutineScope, private val engine: () -> L
     private val streaming = Streaming(scope)
 
     override fun onListen(p0: Any?, sink: PigeonEventSink<SyncStatusMessage>) =
-        streaming.start({ engine().sync.status.map { it.toMessage() } }, sink::success) {
+        // Paced: a run reports each file it reads, faster than a page needs to redraw.
+        streaming.start({
+            engine()
+                .sync.status
+                .paced()
+                .map { it.toMessage() }
+        }, sink::success) {
             sink.error("engine", it.message, null)
         }
 

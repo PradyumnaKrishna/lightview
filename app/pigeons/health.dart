@@ -140,10 +140,6 @@ abstract class HealthApi {
   @async
   void ignoreCheck(CheckKindMessage kind, bool ignored);
 
-  /// Library health in words, to share.
-  @async
-  String reportText();
-
   /// The whole library when [itemIds] is null.
   @async
   List<RepairOfferMessage> repairs(List<String>? itemIds);

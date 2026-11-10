@@ -620,6 +620,120 @@ class RestoreRefusedMessage extends RestoreMessage {
   }
 }
 
+sealed class PassphraseReadMessage {}
+
+class PassphraseShownMessage extends PassphraseReadMessage {
+  PassphraseShownMessage({required this.text});
+
+  String text;
+
+  List<Object?> _toList() {
+    return <Object?>[text];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PassphraseShownMessage decode(Object result) {
+    result as List<Object?>;
+    return PassphraseShownMessage(text: result[0]! as String);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PassphraseShownMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(text, other.text);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PassphraseShownMessage(text: $text)';
+  }
+}
+
+/// The key's text is readable only within two minutes of the user unlocking the screen lock.
+class PassphraseLockedMessage extends PassphraseReadMessage {
+  PassphraseLockedMessage();
+
+  List<Object?> _toList() {
+    return <Object?>[];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PassphraseLockedMessage decode(Object result) {
+    result as List<Object?>;
+    return PassphraseLockedMessage();
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PassphraseLockedMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PassphraseLockedMessage()';
+  }
+}
+
+/// Set before keys were kept, or lost with the screen lock.
+class PassphraseUnknownMessage extends PassphraseReadMessage {
+  PassphraseUnknownMessage();
+
+  List<Object?> _toList() {
+    return <Object?>[];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PassphraseUnknownMessage decode(Object result) {
+    result as List<Object?>;
+    return PassphraseUnknownMessage();
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PassphraseUnknownMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PassphraseUnknownMessage()';
+  }
+}
+
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -666,6 +780,15 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is RestoreRefusedMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
+    } else if (value is PassphraseShownMessage) {
+      buffer.putUint8(142);
+      writeValue(buffer, value.encode());
+    } else if (value is PassphraseLockedMessage) {
+      buffer.putUint8(143);
+      writeValue(buffer, value.encode());
+    } else if (value is PassphraseUnknownMessage) {
+      buffer.putUint8(144);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -702,6 +825,12 @@ class _PigeonCodec extends StandardMessageCodec {
         return RestoredMessage.decode(readValue(buffer)!);
       case 141:
         return RestoreRefusedMessage.decode(readValue(buffer)!);
+      case 142:
+        return PassphraseShownMessage.decode(readValue(buffer)!);
+      case 143:
+        return PassphraseLockedMessage.decode(readValue(buffer)!);
+      case 144:
+        return PassphraseUnknownMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -761,7 +890,7 @@ class BackupApi {
     return pigeonVar_replyValue! as bool;
   }
 
-  /// A new 30-digit passphrase to show once; nothing is kept until [setPassphrase].
+  /// Nothing is kept until [setPassphrase].
   Future<String> newPassphrase() async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.light_view.BackupApi.newPassphrase$pigeonVar_messageChannelSuffix';
@@ -797,8 +926,28 @@ class BackupApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  /// The backup passphrase, to show after the screen lock; null when this phone doesn't know it.
-  Future<String?> passphrase() async {
+  /// No unlock needed.
+  Future<bool> passphraseKnown() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.BackupApi.passphraseKnown$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
+  }
+
+  /// Readable only for two minutes after the user unlocked with the screen lock.
+  Future<PassphraseReadMessage> passphrase() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.BackupApi.passphrase$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -811,9 +960,9 @@ class BackupApi {
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
       pigeonVar_replyList,
       pigeonVar_channelName,
-      isNullValid: true,
+      isNullValid: false,
     );
-    return pigeonVar_replyValue as String?;
+    return pigeonVar_replyValue! as PassphraseReadMessage;
   }
 
   Future<BackupSizesMessage> backupSizes() async {
@@ -934,7 +1083,7 @@ Stream<BackupProgressMessage> backupProgress({String instanceName = ''}) {
   });
 }
 
-/// How far the restore being staged is: [BackupProgressMessage.written] bytes of the file read.
+/// How far the restore being merged is: [BackupProgressMessage.written] bytes of the file read.
 ///
 /// Returns a broadcast [Stream] of events from the `restoreProgress` event channel.
 ///

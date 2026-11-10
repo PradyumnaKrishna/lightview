@@ -7,6 +7,7 @@ import android.provider.OpenableColumns
 import `in`.onpy.lightview.engine.android.BackupProgress
 import `in`.onpy.lightview.engine.android.BackupResult
 import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.android.PassphraseRead
 import `in`.onpy.lightview.engine.android.Refusal
 import `in`.onpy.lightview.engine.android.RestoreFile
 import `in`.onpy.lightview.engine.android.RestoreResult
@@ -25,6 +26,10 @@ import `in`.onpy.lightview.host.backup.BackupSavedMessage
 import `in`.onpy.lightview.host.backup.BackupSizesMessage
 import `in`.onpy.lightview.host.backup.CauseMessage
 import `in`.onpy.lightview.host.backup.LockedFileMessage
+import `in`.onpy.lightview.host.backup.PassphraseLockedMessage
+import `in`.onpy.lightview.host.backup.PassphraseReadMessage
+import `in`.onpy.lightview.host.backup.PassphraseShownMessage
+import `in`.onpy.lightview.host.backup.PassphraseUnknownMessage
 import `in`.onpy.lightview.host.backup.PickedFileMessage
 import `in`.onpy.lightview.host.backup.PigeonEventSink
 import `in`.onpy.lightview.host.backup.RestoreFileMessage
@@ -57,10 +62,19 @@ internal class BackupHost(
             requireNotNull(Passphrase.parse(passphrase)) { "Only a passphrase newPassphrase made is set" },
         )
 
-    override suspend fun passphrase(): String? = withContext(Dispatchers.IO) { engine().backups.passphrase()?.text }
+    override suspend fun passphraseKnown(): Boolean = withContext(Dispatchers.IO) { engine().backups.passphraseKnown() }
+
+    override suspend fun passphrase(): PassphraseReadMessage =
+        withContext(Dispatchers.IO) {
+            when (val read = engine().backups.passphrase()) {
+                is PassphraseRead.Known -> PassphraseShownMessage(read.passphrase.text)
+                PassphraseRead.Locked -> PassphraseLockedMessage()
+                PassphraseRead.Unknown -> PassphraseUnknownMessage()
+            }
+        }
 
     override suspend fun backupSizes(): BackupSizesMessage =
-        engine().backups.sizes().let {
+        io { engine().backups.sizes() }.let {
             BackupSizesMessage(
                 it.getValue(BackupLevel.Data),
                 it.getValue(BackupLevel.Details),
@@ -69,7 +83,7 @@ internal class BackupHost(
         }
 
     override suspend fun backUp(level: BackupLevelMessage, encrypt: Boolean): BackupEndMessage =
-        when (val saved = engine().backups.export(level.toLevel(), encrypt)) {
+        when (val saved = io { engine().backups.export(level.toLevel(), encrypt) }) {
             is BackupResult.Saved -> BackupSavedMessage(saved.path)
             BackupResult.NeedsPassphrase -> BackupNeedsPassphraseMessage()
             is BackupResult.Failed -> BackupFailedMessage(saved.cause.toMessage())
@@ -87,7 +101,7 @@ internal class BackupHost(
     }
 
     override suspend fun inspect(uri: String, passphrase: String?): RestoreFileMessage =
-        when (val file = typed(passphrase)?.let { engine().backups.inspect(Uri.parse(uri), it.passphrase) }) {
+        when (val file = typed(passphrase)?.let { io { engine().backups.inspect(Uri.parse(uri), it.passphrase) } }) {
             null -> {
                 LockedFileMessage(wrong = true)
             }
@@ -117,7 +131,12 @@ internal class BackupHost(
         }
 
     override suspend fun restore(uri: String, passphrase: String?): RestoreMessage =
-        when (val restored = typed(passphrase)?.let { engine().backups.restore(Uri.parse(uri), it.passphrase) }) {
+        when (
+            val restored =
+                typed(
+                    passphrase,
+                )?.let { io { engine().backups.restore(Uri.parse(uri), it.passphrase) } }
+        ) {
             null -> {
                 RestoreRefusedMessage(LockedFileMessage(wrong = true))
             }
@@ -178,7 +197,7 @@ internal class BackupProgressHost(scope: CoroutineScope, private val engine: () 
     override fun onCancel(p0: Any?) = streaming.stop()
 }
 
-/** The restore being staged, pushed as the file is read; nothing while none is. */
+/** The restore being merged, pushed as the file is read; nothing while none is. */
 internal class RestoreProgressHost(scope: CoroutineScope, private val engine: () -> LightViewEngine) :
     RestoreProgressStreamHandler() {
     private val streaming = Streaming(scope)
@@ -195,10 +214,11 @@ internal class RestoreProgressHost(scope: CoroutineScope, private val engine: ()
 private fun Flow<BackupProgress?>.toMessages() =
     filterNotNull().paced().map { BackupProgressMessage(it.done, it.total) }
 
-/** A passphrase the user typed, or none: null when [text] is given but isn't a passphrase (wrong). */
-private class Typed(val passphrase: Passphrase?)
+/** Null when [text] is given but isn't a recovery key. */
+internal class Typed(val passphrase: Passphrase?)
 
-private fun typed(text: String?): Typed? =
+/** Parses what the user typed at the bridge, once: hosts never pass raw text on. */
+internal fun typed(text: String?): Typed? =
     when (text) {
         null -> Typed(null)
         else -> Passphrase.parse(text)?.let(::Typed)

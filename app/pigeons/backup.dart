@@ -113,6 +113,19 @@ class RestoreRefusedMessage extends RestoreMessage {
   RestoreFileMessage file;
 }
 
+sealed class PassphraseReadMessage {}
+
+class PassphraseShownMessage extends PassphraseReadMessage {
+  PassphraseShownMessage({required this.text});
+  String text;
+}
+
+/// The key's text is readable only within two minutes of the user unlocking the screen lock.
+class PassphraseLockedMessage extends PassphraseReadMessage {}
+
+/// Set before keys were kept, or lost with the screen lock.
+class PassphraseUnknownMessage extends PassphraseReadMessage {}
+
 @HostApi()
 abstract class BackupApi {
   /// Where backups are saved, as the user finds it in Files.
@@ -122,7 +135,7 @@ abstract class BackupApi {
   @async
   bool hasPassphrase();
 
-  /// A new 30-digit passphrase to show once; nothing is kept until [setPassphrase].
+  /// A new recovery key (24 characters) to show; nothing is kept until [setPassphrase].
   String newPassphrase();
 
   /// Makes [passphrase] the backup passphrase, kept on this phone; Drive's keyring is
@@ -130,9 +143,13 @@ abstract class BackupApi {
   @async
   void setPassphrase(String passphrase);
 
-  /// The backup passphrase, to show after the screen lock; null when this phone doesn't know it.
+  /// No unlock needed.
   @async
-  String? passphrase();
+  bool passphraseKnown();
+
+  /// Readable only for two minutes after the user unlocked with the screen lock.
+  @async
+  PassphraseReadMessage passphrase();
 
   @async
   BackupSizesMessage backupSizes();
@@ -159,6 +176,6 @@ abstract class BackupEvents {
   /// How far the backup being written is.
   BackupProgressMessage backupProgress();
 
-  /// How far the restore being staged is: [BackupProgressMessage.written] bytes of the file read.
+  /// How far the restore being merged is: [BackupProgressMessage.written] bytes of the file read.
   BackupProgressMessage restoreProgress();
 }

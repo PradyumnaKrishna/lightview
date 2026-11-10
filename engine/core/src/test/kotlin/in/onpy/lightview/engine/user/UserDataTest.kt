@@ -4,14 +4,12 @@ package `in`.onpy.lightview.engine.user
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.metadata.testJpeg
-import `in`.onpy.lightview.engine.noZones
 import `in`.onpy.lightview.engine.readDetails
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.testKept
 import `in`.onpy.lightview.engine.testUser
 import kotlinx.coroutines.test.runTest
 import java.time.Instant
-import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals

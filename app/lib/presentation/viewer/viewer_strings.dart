@@ -12,9 +12,9 @@ abstract final class ViewerStrings {
   /// Why an item or its original isn't shown.
   static String notOpened(NotOpenedReason reason) => switch (reason) {
     NotOpenedReason.waitingForWifi =>
-      'Mobile data is set to download nothing. Connect to Wi-Fi, or change it in Settings › Sync.',
+      'Mobile data is set to download nothing. Connect to Wi-Fi, or change it in Settings › Library.',
     NotOpenedReason.undecodable => 'This phone can\'t display this file.',
-    NotOpenedReason.noAccess => 'Light View can\'t read Drive. Sign in again in Settings.',
+    NotOpenedReason.noAccess => 'Light View can\'t read Drive. Sign in again in Library › Cloud.',
     NotOpenedReason.unavailable => 'Can\'t reach Drive right now.',
     NotOpenedReason.gone => 'This file is no longer in the library.',
     NotOpenedReason.stopped => 'Download stopped.',

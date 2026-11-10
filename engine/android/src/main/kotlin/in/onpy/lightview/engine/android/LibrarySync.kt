@@ -32,7 +32,6 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.time.Clock
 import java.time.Instant
-import java.time.format.DateTimeParseException
 import java.util.Base64
 
 /**
@@ -99,13 +98,38 @@ class LibrarySync internal constructor(
         }
     }
 
+    /** Decrypted once: read on every change of choices ([requestSoon]) and every sync. */
+    @Volatile private var joined: Joining? = null
+
     private fun joining(): Joining? =
-        try {
-            store.load()?.let(Joining::decode)
+        joined ?: try {
+            store.load()?.let(Joining::decode)?.also { joined = it }
         } catch (_: JSONException) {
             // Kept by an early build (the data key alone): joined again on the next turn-on.
             null
         }
+
+    private fun keepJoining(joining: Joining) {
+        store.save(joining.encode())
+        joined = joining
+    }
+
+    /** Off here: the key forgotten, work cancelled, nothing shown; [lastSynced] kept unless cleared. */
+    private fun switchOff(clearLastSynced: Boolean) {
+        store.delete()
+        joined = null
+        SyncWork.cancel(workManager)
+        state.value =
+            SyncStatus(
+                on = false,
+                lastSynced = state.value.lastSynced.takeUnless { clearLastSynced },
+                problem = null,
+                progress = null,
+            )
+        save()
+        notifications.progress(null)
+        notifications.problem(null)
+    }
 
     /**
      * Joins this device to the library's data on Drive, or starts it, then starts the first
@@ -123,17 +147,18 @@ class LibrarySync internal constructor(
         withContext(Dispatchers.IO) {
             running.withLock {
                 val kept = keys.kept()
-                val keptPassphrase = keys.passphrase()
+                // Read after the app's credential prompt; locked or unknown, the user is asked instead.
+                val keptPassphrase = (keys.passphrase() as? PassphraseRead.Known)?.passphrase
                 val tried = passphrase ?: keptPassphrase
                 val joined =
                     try {
-                        joinLibrary(appData, kept, tried, startWith = kept?.takeIf { keptPassphrase != null })
+                        joinLibrary(appData, kept, tried, startWith = kept?.takeIf { keys.passphraseKnown() })
                     } catch (e: SourceException) {
                         return@withLock TurnOn.Failed(e.error)
                     }
                 when (joined) {
                     is Joined.Ready -> {
-                        store.save(Joining(joined.key, joined.keyring.id, joined.passphraseKey.salt).encode())
+                        keepJoining(Joining(joined.key, joined.keyring.id, joined.passphraseKey.salt))
                         // Opened with a passphrase, not with the key kept here: it becomes this phone's.
                         if (tried != null && (kept == null || !joined.passphraseKey.sameAs(kept))) {
                             keys.adopt(tried, joined.passphraseKey)
@@ -142,7 +167,7 @@ class LibrarySync internal constructor(
                         state.value = state.value.copy(on = true, problem = null)
                         save()
                         scope.launch { syncNow() }
-                        TurnOn.Done(created = joined.created, passphraseKnown = keys.passphrase() != null)
+                        TurnOn.Done(created = joined.created)
                     }
 
                     is Joined.NeedsPassphrase -> {
@@ -167,14 +192,7 @@ class LibrarySync internal constructor(
     }
 
     /** Stops syncing here: forgets the key; the data on Drive and this device's choices stay. */
-    fun turnOff() {
-        store.delete()
-        SyncWork.cancel(workManager)
-        state.value = state.value.copy(on = false, problem = null, progress = null)
-        save()
-        notifications.progress(null)
-        notifications.problem(null)
-    }
+    fun turnOff() = switchOff(clearLastSynced = false)
 
     /**
      * Deletes everything Light View keeps in Drive's hidden folder (the keyring, every
@@ -199,13 +217,8 @@ class LibrarySync internal constructor(
                             if (e.error != SourceError.NotFound) throw e
                         }
                     }
-                    store.delete()
                     user.startSyncStream("")
-                    SyncWork.cancel(workManager)
-                    state.value = SyncStatus(on = false, lastSynced = null, problem = null, progress = null)
-                    save()
-                    notifications.progress(null)
-                    notifications.problem(null)
+                    switchOff(clearLastSynced = true)
                     DeleteDriveData.Deleted(files.size)
                 } catch (e: SourceException) {
                     DeleteDriveData.Failed(e.error)
@@ -263,7 +276,7 @@ class LibrarySync internal constructor(
 
             KeyringStanding.ChangedHere -> {
                 appData.update(file.id, Keyring.wrap(joining.key, kept).encode().toByteArray())
-                store.save(Joining(joining.key, file.id, kept.salt).encode())
+                keepJoining(Joining(joining.key, file.id, kept.salt))
                 null
             }
 
@@ -275,7 +288,7 @@ class LibrarySync internal constructor(
 
     /** The keyring's file: the one joined, or found again when it was replaced. */
     private fun keyringFile(joining: Joining): AppDataFile =
-        appData.list().firstOrNull { it.id == joining.keyringFile }
+        appData.file(joining.keyringFile)
             ?: appData.list().firstOrNull { it.name == Keyring.FILE }
             ?: throw SourceException(SourceError.NotFound, "The library's keyring is gone from Drive")
 
@@ -304,19 +317,7 @@ class LibrarySync internal constructor(
         }
 
     private fun deviceOf(bytes: ByteArray, own: String): SyncDevice? =
-        try {
-            val o = JSONObject(String(bytes))
-            SyncDevice(
-                o.getString("name"),
-                Instant.parse(o.getString("lastSeen")),
-                thisDevice =
-                    o.getString("device") == own,
-            )
-        } catch (_: JSONException) {
-            null
-        } catch (_: DateTimeParseException) {
-            null
-        }
+        ChoiceSync.DeviceEntry.decode(bytes)?.let { SyncDevice(it.name, it.lastSeen, thisDevice = it.stream == own) }
 
     private fun ChoiceSync.Report.problem(): SyncProblem? =
         when {
@@ -377,12 +378,8 @@ sealed interface SyncProblem {
 }
 
 sealed interface TurnOn {
-    /**
-     * On; [created] when this device started the library's data on Drive. [passphraseKnown]
-     * is false when this phone joined with an old key whose passphrase it never kept: the
-     * app offers a new passphrase, or the user can't join another device.
-     */
-    data class Done(val created: Boolean, val passphraseKnown: Boolean) : TurnOn
+    /** On; [created] when this device started the library's data on Drive. */
+    data class Done(val created: Boolean) : TurnOn
 
     data class NeedsPassphrase(val libraryExists: Boolean) : TurnOn
 

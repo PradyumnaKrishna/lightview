@@ -2,8 +2,9 @@
 package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.backup.BackupKey
-import `in`.onpy.lightview.engine.backup.BackupManifest
 import `in`.onpy.lightview.engine.backup.Passphrase
+import `in`.onpy.lightview.engine.io.DocumentVersion
+import `in`.onpy.lightview.engine.io.toHex
 import org.json.JSONException
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -35,7 +36,7 @@ class DataKey internal constructor(val id: String, internal val bytes: ByteArray
      * HMAC-SHA256 under a key of its own, so names reveal nothing and only key holders can
      * tell which file is which.
      */
-    fun nameOf(logical: String): String = hex(hmac(nameKey, logical.toByteArray()))
+    fun nameOf(logical: String): String = hmac(nameKey, logical.toByteArray()).toHex()
 
     /**
      * Seals [plain] for a file named [logical]: gzip, padded to a power of two of at least
@@ -223,14 +224,11 @@ class Keyring(val salt: ByteArray, val logN: Int, val keyId: String, private val
                 if (root.optString("format") != FORMAT) {
                     Decoded.Invalid("Light View's data on Drive is damaged")
                 } else {
-                    BackupManifest
-                        .checkVersions(
-                            root,
-                            "data",
-                            current = VERSION,
-                            oldest = VERSION,
-                        )?.let { Decoded.Invalid(it) }
-                        ?: root.getJSONObject("scrypt").let { s -> valid(s, root) }
+                    when (DocumentVersion.of(root, VERSION, oldest = VERSION)) {
+                        DocumentVersion.Readable -> valid(root.getJSONObject("scrypt"), root)
+                        DocumentVersion.Newer -> Decoded.Invalid(DocumentVersion.NEWER)
+                        DocumentVersion.Older -> Decoded.Invalid("Light View's data on Drive is damaged")
+                    }
                 }
             } catch (e: JSONException) {
                 Decoded.Invalid("Light View's data on Drive is damaged: ${e.message}")
@@ -276,8 +274,6 @@ private fun hmac(key: ByteArray, data: ByteArray): ByteArray =
         init(SecretKeySpec(key, "HmacSHA256"))
         doFinal(data)
     }
-
-private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 
 private fun b64(bytes: ByteArray) = Base64.getEncoder().encodeToString(bytes)
 

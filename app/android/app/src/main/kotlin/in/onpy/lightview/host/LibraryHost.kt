@@ -18,15 +18,11 @@ import `in`.onpy.lightview.host.library.MediaTypeMessage
 import `in`.onpy.lightview.host.library.ScopeKind
 import `in`.onpy.lightview.host.library.ScopeMessage
 import `in`.onpy.lightview.host.library.SummaryMessage
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneOffset
 
 /** Browsing over contract v2: maps scopes to the engine's [ItemQuery] and its items to tiles. */
 internal class LibraryHost(private val engine: () -> LightViewEngine) : LibraryApi {
-    private suspend fun <T> io(work: suspend () -> T): T = withContext(Dispatchers.IO) { work() }
-
     override suspend fun days(scope: ScopeMessage): List<DayMessage> =
         io { engine().library.days(scope.toQuery()).map { DayMessage(it.day.toEpochDay(), it.count, it.signature) } }
 

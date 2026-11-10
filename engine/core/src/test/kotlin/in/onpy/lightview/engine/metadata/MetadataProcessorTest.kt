@@ -345,8 +345,8 @@ class MetadataProcessorTest {
             source.failingReads["a.jpg"] = SourceError.ReadFailed
             listAndRead()
             catalog.db.workQueries.ignoreAttempts(listOf(catalog.assetAt("a.jpg")!!.id))
-            // A backup or restore forgets attempts; so did a read refunded to nothing.
-            catalog.db.workQueries.forgetAttempts()
+            // Attempts can vanish (a read refunded to nothing); the user's ignore must outlive them.
+            catalog.driver.execute(null, "DELETE FROM work_attempt", 0)
             source.failingReads.clear()
             val opens = source.opens
 
