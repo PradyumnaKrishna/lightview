@@ -10,6 +10,7 @@ import `in`.onpy.lightview.engine.source.SourceException
  */
 class FakeAppData : AppData {
     private val files = linkedMapOf<String, Pair<String, ByteArray>>()
+    private val properties = mutableMapOf<String, Map<String, String>>()
 
     /** Every change in order: a file ID written, or removed (true). */
     private val log = mutableListOf<Pair<String, Boolean>>()
@@ -18,7 +19,10 @@ class FakeAppData : AppData {
     val names: List<String> get() = synchronized(this) { files.values.map { it.first } }
 
     @Synchronized
-    override fun list() = files.map { (id, f) -> AppDataFile(id, f.first, f.second.size.toLong()) }
+    override fun list() =
+        files.map { (id, f) ->
+            AppDataFile(id, f.first, f.second.size.toLong(), properties[id].orEmpty())
+        }
 
     @Synchronized
     override fun startToken() = log.size.toString()
@@ -32,22 +36,33 @@ class FakeAppData : AppData {
                 .filter { !it.second && it.first !in removed }
                 .map { it.first }
                 .distinct()
-                .mapNotNull { id -> files[id]?.let { AppDataFile(id, it.first, it.second.size.toLong()) } }
+                .mapNotNull { id ->
+                    files[id]?.let { AppDataFile(id, it.first, it.second.size.toLong(), properties[id].orEmpty()) }
+                }
         return AppDataChanges(changed, removed.toList(), log.size.toString())
     }
 
     @Synchronized
-    override fun file(id: String) = files[id]?.let { AppDataFile(id, it.first, it.second.size.toLong()) }
+    override fun file(id: String) =
+        files[id]?.let { AppDataFile(id, it.first, it.second.size.toLong(), properties[id].orEmpty()) }
 
     @Synchronized
     override fun read(id: String) = files[id]?.second ?: throw SourceException(SourceError.NotFound, "No file $id")
 
     @Synchronized
-    override fun create(name: String, bytes: ByteArray): String {
+    override fun create(name: String, bytes: ByteArray, properties: Map<String, String>): String {
         val id = "f${nextId++}"
         files[id] = name to bytes
+        this.properties[id] = properties
         log += id to false
         return id
+    }
+
+    @Synchronized
+    override fun setProperties(id: String, properties: Map<String, String>) {
+        if (id !in files) throw SourceException(SourceError.NotFound, "No file $id")
+        this.properties[id] = properties
+        log += id to false
     }
 
     @Synchronized

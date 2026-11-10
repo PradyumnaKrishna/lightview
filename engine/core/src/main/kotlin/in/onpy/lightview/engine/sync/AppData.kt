@@ -20,8 +20,13 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
 
-/** A file in Light View's app data: Drive's [id], its [name] and [size]. */
-data class AppDataFile(val id: String, val name: String, val size: Long)
+/** A file in Light View's app data: Drive's [id], its [name] and [size], and its app [properties] (Drive's `appProperties`). */
+data class AppDataFile(
+    val id: String,
+    val name: String,
+    val size: Long,
+    val properties: Map<String, String> = emptyMap(),
+)
 
 /** What changed in app data since a page token: files added or rewritten, files removed, and the token to ask from next. */
 data class AppDataChanges(val changed: List<AppDataFile>, val removed: List<String>, val next: String)
@@ -47,8 +52,11 @@ interface AppData {
 
     fun read(id: String): ByteArray
 
-    /** Creates a file named [name]; returns its ID. Names need not be unique in Drive. */
-    fun create(name: String, bytes: ByteArray): String
+    /** Creates a file named [name] with [properties]; returns its ID. Names need not be unique in Drive. */
+    fun create(name: String, bytes: ByteArray, properties: Map<String, String> = emptyMap()): String
+
+    /** Replaces file [id]'s app properties, uploading nothing. */
+    fun setProperties(id: String, properties: Map<String, String>)
 
     fun update(id: String, bytes: ByteArray)
 
@@ -80,7 +88,7 @@ class DriveAppData(
         var page: String? = null
         do {
             val query =
-                "files?spaces=$SPACE&pageSize=1000&fields=nextPageToken,files(id,name,size)" +
+                "files?spaces=$SPACE&pageSize=1000&fields=nextPageToken,files(id,name,size,appProperties)" +
                     (page?.let { "&pageToken=${encode(it)}" } ?: "")
             val answer = json(request("$api/$query"))
             val all = answer.optJSONArray("files")
@@ -102,7 +110,7 @@ class DriveAppData(
                 json(
                     request(
                         "$api/changes?spaces=$SPACE&pageSize=1000&pageToken=${encode(page)}" +
-                            "&fields=nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,size,trashed))",
+                            "&fields=nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,size,trashed,appProperties))",
                     ),
                 )
             val all = answer.optJSONArray("changes")
@@ -122,15 +130,20 @@ class DriveAppData(
 
     override fun file(id: String): AppDataFile? =
         try {
-            fileOf(json(request("$api/files/${encode(id)}?fields=id,name,size")))
+            fileOf(json(request("$api/files/${encode(id)}?fields=id,name,size,appProperties")))
         } catch (e: SourceException) {
             if (e.error == SourceError.NotFound) null else throw e
         }
 
     override fun read(id: String): ByteArray = request("$api/files/${encode(id)}?alt=media")
 
-    override fun create(name: String, bytes: ByteArray): String {
-        val metadata = JSONObject().put("name", name).put("parents", JSONArray().put(SPACE)).toString()
+    override fun create(name: String, bytes: ByteArray, properties: Map<String, String>): String {
+        val metadata =
+            JSONObject()
+                .put("name", name)
+                .put("parents", JSONArray().put(SPACE))
+                .apply { if (properties.isNotEmpty()) put("appProperties", JSONObject(properties)) }
+                .toString()
         val body =
             MultipartBody
                 .Builder()
@@ -139,6 +152,11 @@ class DriveAppData(
                 .addPart(bytes.toRequestBody(OCTETS))
                 .build()
         return json(request("$upload/files?uploadType=multipart&fields=id") { it.post(body) }).getString("id")
+    }
+
+    override fun setProperties(id: String, properties: Map<String, String>) {
+        val body = JSONObject().put("appProperties", JSONObject(properties)).toString().toRequestBody(JSON)
+        request("$api/files/${encode(id)}?fields=id") { it.patch(body) }
     }
 
     override fun update(id: String, bytes: ByteArray) {
@@ -168,6 +186,11 @@ class DriveAppData(
             o.getString("id"),
             o.optString("name"),
             o.optString("size").toLongOrNull() ?: 0,
+            o
+                .optJSONObject("appProperties")
+                ?.let { p ->
+                    p.keys().asSequence().associateWith { p.getString(it) }
+                }.orEmpty(),
         )
 
     private fun encode(text: String) = URLEncoder.encode(text, Charsets.UTF_8)

@@ -308,7 +308,7 @@ class LibrarySync internal constructor(
                     appData
                         .list()
                         .filter { it.name.startsWith(ChoiceSync.DEVICE_PREFIX) }
-                        .mapNotNull { file -> deviceOf(appData.read(file.id), own) }
+                        .mapNotNull { file -> deviceOf(file, own) }
                         .sortedByDescending { it.lastSeen },
                 )
             } catch (e: SourceException) {
@@ -316,8 +316,10 @@ class LibrarySync internal constructor(
             }
         }
 
-    private fun deviceOf(bytes: ByteArray, own: String): SyncDevice? =
-        ChoiceSync.DeviceEntry.decode(bytes)?.let { SyncDevice(it.name, it.lastSeen, thisDevice = it.stream == own) }
+    /** The device a listed entry names: from its properties, read in the listing, or from an older entry's content. */
+    private fun deviceOf(file: AppDataFile, own: String): SyncDevice? =
+        (ChoiceSync.DeviceEntry.of(file.properties) ?: ChoiceSync.DeviceEntry.fromContent(appData.read(file.id)))
+            ?.let { SyncDevice(it.name, it.lastSeen, thisDevice = it.stream == own) }
 
     private fun ChoiceSync.Report.problem(): SyncProblem? =
         when {

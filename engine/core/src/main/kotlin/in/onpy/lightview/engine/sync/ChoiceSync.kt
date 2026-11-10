@@ -127,15 +127,15 @@ class ChoiceSync(
 
     /** This device's entry, so other devices list it with when it was last seen; not secret. */
     private fun heartbeat(stream: String) {
-        val entry = DeviceEntry(stream, device, clock.instant()).encode()
+        val entry = DeviceEntry(stream, device, clock.instant()).properties()
         val file = user.syncState().device_file
         try {
-            if (file != null) return data.update(file, entry)
+            if (file != null) return data.setProperties(file, entry)
         } catch (e: SourceException) {
             // Gone (the user deleted Light View's data on Drive): written afresh below.
             if (e.error != SourceError.NotFound) throw e
         }
-        user.setSyncDeviceFile(data.create("$DEVICE_PREFIX$stream.json", entry))
+        user.setSyncDeviceFile(data.create("$DEVICE_PREFIX$stream.json", ByteArray(0), entry))
     }
 
     /** The Drive names of the files this device wrote that are still there: since its last snapshot, and that one. */
@@ -175,29 +175,52 @@ class ChoiceSync(
     }
 
     /**
-     * A device's `device-<stream>.json`: not sealed, so a
+     * A device's entry, `device-<stream>.json`: an empty file
+     * whose Drive app properties say who it is and when it last synced, so all of them list
+     * in one request and a sync updates them without uploading anything. Not sealed, so a
      * device can be listed before the recovery key is entered.
      */
     data class DeviceEntry(val stream: String, val name: String, val lastSeen: Instant) {
-        fun encode(): ByteArray =
-            JSONObject()
-                .put("format", DEVICE_FORMAT)
-                .put("version", DEVICE_VERSION)
-                .put("readVersion", DEVICE_VERSION)
-                .put("device", stream)
-                .put("name", name)
-                .put("lastSeen", lastSeen.toString())
-                .toString()
-                .toByteArray()
+        fun properties(): Map<String, String> =
+            mapOf(
+                "format" to DEVICE_FORMAT,
+                "version" to "$DEVICE_VERSION",
+                "readVersion" to "$DEVICE_VERSION",
+                "device" to stream,
+                "name" to name,
+                "lastSeen" to lastSeen.toString(),
+            )
 
         companion object {
-            /** The entry in [bytes], or null when it is damaged or needs a newer app. */
-            fun decode(bytes: ByteArray): DeviceEntry? =
+            /** The entry in a file's app [properties], or null when they aren't one this app reads. */
+            fun of(properties: Map<String, String>): DeviceEntry? {
+                if (properties["format"] != DEVICE_FORMAT) return null
+                val root = JSONObject(properties)
+                if (DocumentVersion.of(root, DEVICE_VERSION, oldest = DEVICE_VERSION) !=
+                    DocumentVersion.Readable
+                ) {
+                    return null
+                }
+                return try {
+                    DeviceEntry(
+                        properties["device"] ?: return null,
+                        properties["name"] ?: return null,
+                        Instant.parse(properties["lastSeen"] ?: return null),
+                    )
+                } catch (_: DateTimeParseException) {
+                    null
+                }
+            }
+
+            /**
+             * An entry written by early builds, in the file's content (format version 1).
+             *
+             * Deprecated: rewritten as properties by each device's next sync.
+             */
+            fun fromContent(bytes: ByteArray): DeviceEntry? =
                 try {
                     val o = JSONObject(String(bytes))
-                    if (o.optString("format") != DEVICE_FORMAT ||
-                        DocumentVersion.of(o, DEVICE_VERSION, oldest = DEVICE_VERSION) != DocumentVersion.Readable
-                    ) {
+                    if (o.optString("format") != DEVICE_FORMAT || o.optInt("version") != 1) {
                         null
                     } else {
                         DeviceEntry(o.getString("device"), o.getString("name"), Instant.parse(o.getString("lastSeen")))
@@ -214,7 +237,7 @@ class ChoiceSync(
         const val FORMAT = "lightview-choice-batch"
         const val VERSION = 1
         const val DEVICE_FORMAT = "lightview-device"
-        private const val DEVICE_VERSION = 1
+        private const val DEVICE_VERSION = 2
 
         /** Device entries are named `device-<stream>.json`. */
         const val DEVICE_PREFIX = "device-"

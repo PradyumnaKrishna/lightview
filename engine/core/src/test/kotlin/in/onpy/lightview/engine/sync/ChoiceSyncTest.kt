@@ -156,4 +156,14 @@ class ChoiceSyncTest {
 
         assertIs<Keyring.Decoded.Invalid>(Keyring.decode(text.replace("\"logN\": 16", "\"logN\": 25")))
     }
+
+    @Test
+    fun `a sync leaves this device's entry in the listing itself, with nothing to download`() {
+        Device("Pixel 9a").sync.run()
+
+        val entry = drive.list().single { it.name.startsWith(ChoiceSync.DEVICE_PREFIX) }
+
+        assertEquals("Pixel 9a", ChoiceSync.DeviceEntry.of(entry.properties)?.name)
+        assertEquals(0, entry.size)
+    }
 }
