@@ -29,6 +29,12 @@ class DiagnosticsReportTest {
             source.failingReads["Holiday Ana/beach-with-ana.jpg"] = SourceError.ReadFailed
             Scanner(catalog.db, clock).scan(catalog.sourceId, source)
             readDetails(catalog, source, clock = clock)
+            // A parser's message may quote the file's own bytes, such as a name in its XMP: never reported.
+            catalog.driver.execute(
+                null,
+                "UPDATE processing_state SET error = 'XMPException: bad <dc:creator>Ana</dc:creator>' WHERE error IS NOT NULL",
+                0,
+            )
 
             val text =
                 DiagnosticsReport("Light View test", clock.instant())

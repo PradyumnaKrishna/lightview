@@ -58,6 +58,9 @@ class _Body extends ConsumerWidget {
     final left = [
       if (status.detailsLeft > 0) ActivityStrings.details(status.detailsLeft),
       if (status.previewsLeft > 0) ActivityStrings.previews(status.previewsLeft),
+      if (status.thumbnailsLeft > 0) ActivityStrings.thumbnails(status.thumbnailsLeft),
+      if (status.tilesWaiting > 0)
+        ActivityStrings.tilesWaiting(status.tilesWaiting, onlyOpened: settings.previewScope == PreviewScope.openedOnly),
     ];
     final now = activity?.now ?? const [];
     final recent = activity?.recent ?? const [];

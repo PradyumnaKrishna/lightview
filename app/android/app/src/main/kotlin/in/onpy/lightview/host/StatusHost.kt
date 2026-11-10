@@ -48,6 +48,8 @@ private fun LibraryStatus.toMessage() =
             },
         detailsLeft = detailsLeft,
         previewsLeft = previewsLeft,
+        thumbnailsLeft = thumbnailsLeft,
+        tilesWaiting = tilesWaiting,
         lastCheck = lastCheck?.toEpochMilli(),
         nextCheck = nextCheck?.toEpochMilli(),
         usedTodayBytes = usedTodayBytes,

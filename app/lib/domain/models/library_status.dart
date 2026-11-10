@@ -9,6 +9,8 @@ class LibraryStatus {
     required this.state,
     this.detailsLeft = 0,
     this.previewsLeft = 0,
+    this.thumbnailsLeft = 0,
+    this.tilesWaiting = 0,
     this.lastCheck,
     this.nextCheck,
     this.usedTodayBytes = 0,
@@ -20,6 +22,11 @@ class LibraryStatus {
   final SyncState state;
   final int detailsLeft;
   final int previewsLeft;
+
+  final int thumbnailsLeft;
+
+  /// Tiles with nothing to show until their preview downloads (videos, screenshots, stripped images).
+  final int tilesWaiting;
   final DateTime? lastCheck;
   final DateTime? nextCheck;
 

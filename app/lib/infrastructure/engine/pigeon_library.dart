@@ -34,6 +34,8 @@ class PigeonLibrary implements LibraryClient {
       },
       detailsLeft: m.detailsLeft,
       previewsLeft: m.previewsLeft,
+      thumbnailsLeft: m.thumbnailsLeft,
+      tilesWaiting: m.tilesWaiting,
       lastCheck: _time(m.lastCheck),
       nextCheck: _time(m.nextCheck),
       usedTodayBytes: m.usedTodayBytes,

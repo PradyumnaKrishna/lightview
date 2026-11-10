@@ -6,6 +6,9 @@ import '../../ui/format.dart';
 abstract final class ActivityStrings {
   static String details(int n) => '${formatCount(n)} details to read';
   static String previews(int n) => '${formatCount(n)} previews to download';
+  static String thumbnails(int n) => '${formatCount(n)} thumbnails to make';
+  static String tilesWaiting(int n, {required bool onlyOpened}) =>
+      '${formatCount(n)} ${n == 1 ? 'tile is' : 'tiles are'} waiting for a preview${onlyOpened ? ', made when opened' : ''}';
   static String today(int used, int limit) => 'Downloaded today: ${formatBytes(used)} of ${formatBytes(limit)}';
   static String slowed(Duration wait) => 'Drive asked us to slow down · retrying in ${wait.inSeconds} s';
 

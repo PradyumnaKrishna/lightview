@@ -21,6 +21,8 @@ class StatusMessage {
     required this.state,
     required this.detailsLeft,
     required this.previewsLeft,
+    required this.thumbnailsLeft,
+    required this.tilesWaiting,
     required this.usedTodayBytes,
     required this.needsOwner,
     required this.libraryGeneration,
@@ -31,6 +33,8 @@ class StatusMessage {
   WaitReasonMessage? waitingFor;
   int detailsLeft;
   int previewsLeft;
+  int thumbnailsLeft;
+  int tilesWaiting;
 
   /// Epoch millis.
   int? lastCheck;

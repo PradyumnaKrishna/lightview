@@ -161,6 +161,8 @@ internal class EngineStatusFlows(
                         detailsLeft = s.folders.sumOf { it.pendingMetadata },
                         downloadingPreviews = s.downloadingPreviews,
                         previewsLeft = s.folders.sumOf { it.pendingMasters },
+                        thumbnailsLeft = s.folders.sumOf { it.pendingThumbnails },
+                        tilesWaiting = s.folders.sumOf { it.tilesWaitingForMaster },
                         budgetLeftBytes = budget().roomToday(),
                         onCharger = context.isOnPower(),
                         chargerRequired = s.settings.mastersWhileChargingOnly,

@@ -14,6 +14,8 @@ class LibraryStatusTest {
             detailsLeft = 0,
             downloadingPreviews = false,
             previewsLeft = 0,
+            thumbnailsLeft = 0,
+            tilesWaiting = 0,
             budgetLeftBytes = 1_000_000,
             onCharger = true,
             chargerRequired = true,
