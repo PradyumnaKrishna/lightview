@@ -140,7 +140,7 @@ internal class SourcesHost(
                 path = it.path,
                 photos = it.photos,
                 videos = it.videos,
-                hasChildren = it.hasChildren,
+                folders = it.folders.toLong(),
                 shown = !it.hidden,
                 hiddenBelow = it.hiddenBelow,
             )

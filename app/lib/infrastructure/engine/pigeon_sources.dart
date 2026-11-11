@@ -116,7 +116,7 @@ class PigeonSources implements SourcesClient {
         path: f.path,
         photos: f.photos,
         videos: f.videos,
-        hasChildren: f.hasChildren,
+        folders: f.folders,
         shown: f.shown,
         hiddenBelow: f.hiddenBelow,
       ),

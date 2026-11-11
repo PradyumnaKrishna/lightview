@@ -59,10 +59,10 @@ class LibraryPage extends ConsumerWidget {
         onTap: () => context.push(Routes.archive),
       ),
       GridTileItem(icon: Icons.lock_outline, label: LibraryStrings.hidden, onTap: () => context.push(Routes.hidden)),
-      // A folder's photos open from its card in Cloud.
+      // The library's folders, each with its subfolders and photos.
       GridTileItem(
         icon: Icons.cloud_outlined,
-        label: 'Cloud',
+        label: 'Cloud folders',
         detail: switch (folders) {
           null || [] => null,
           final folders => FoldersStrings.tile(folders.length, folders.fold(0, (sum, f) => sum + f.photos + f.videos)),

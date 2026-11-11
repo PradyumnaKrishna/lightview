@@ -13,10 +13,9 @@ abstract final class Routes {
   static const cloudFolders = '/cloud-folders';
   static const addFolder = '/cloud-folders/add';
 
-  /// Library folder [id]'s page: its name, counts and subfolders.
+  /// Library folder [id]'s page: its subfolders, This folder, its own photos.
   static String cloudFolder(int id) => '/cloud-folders/folder/$id';
 
-  /// Folder [path] inside library folder [id]: the folders inside it, each with its tick.
   static String cloudSubfolder(int id, String path) =>
       Uri(path: '/cloud-folders/folder/$id/sub', queryParameters: {'path': path}).toString();
 
@@ -26,6 +25,10 @@ abstract final class Routes {
   static const health = '/health';
   static const healthChecks = '/health/checks';
   static String healthGroup(ProblemGroup group) => '/health/${group.name}';
+
+  /// The files gone from Drive, in library folder [folderId] or in all.
+  static String gone({int? folderId}) =>
+      Uri(path: '/health/gone', queryParameters: {'folder': ?folderId?.toString()}).toString();
   static const settings = '/settings';
   static const settingsLibrary = '/settings/library';
   static const settingsBackup = '/settings/library/backup';
@@ -40,10 +43,6 @@ abstract final class Routes {
   static const albums = '/albums';
   static const albumPath = '/albums/:id';
   static String album(String id) => '/albums/${Uri.encodeComponent(id)}';
-
-  /// A folder of the library, by its path below the library folder ("" for it).
-  static const folders = '/folders';
-  static String folder(String path) => path.isEmpty ? folders : '$folders?path=${Uri.encodeComponent(path)}';
 
   /// The viewer over `scope`'s list, on item `id`; `at` is where that list had it.
   static const viewer = '/view/:id';

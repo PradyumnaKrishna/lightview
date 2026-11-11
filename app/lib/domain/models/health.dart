@@ -37,7 +37,13 @@ enum ProblemGroup { waiting, setAside, unreadable, noPreview, ignored }
 
 /// Everything Library health shows at its top level, from the engine in one answer.
 class HealthReport {
-  const HealthReport({required this.checks, required this.heldSweeps, required this.unlisted, required this.groups});
+  const HealthReport({
+    required this.checks,
+    required this.heldSweeps,
+    required this.unlisted,
+    required this.groups,
+    this.gone = (files: 0, hidden: 0),
+  });
 
   final List<HealthCheck> checks;
 
@@ -49,7 +55,15 @@ class HealthReport {
 
   /// Files per group, hidden ones counted apart so they are never named.
   final Map<ProblemGroup, ({int files, int hidden})> groups;
+
+  /// Files complete walks no longer find (hidden, never deleted), hidden ones
+  /// counted apart.
+  final ({int files, int hidden}) gone;
 }
+
+/// A file complete walks no longer find, at [folder] below its library folder: gone from
+/// the library [since], back as it was if a walk finds it again.
+typedef GoneFile = ({String name, String folder, int bytes, DateTime since});
 
 /// A file with a problem, as its group lists it: why ([cause], and the engine's
 /// optional [detail]), its tries, and the technical text to share.

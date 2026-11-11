@@ -82,7 +82,7 @@ class _VideoViewState extends State<VideoView> {
               Center(
                 child: IconButton(
                   icon: Icon(Icons.play_circle_outline, size: IconSizes.large, color: palette.onMedia),
-                  tooltip: ViewerStrings.play,
+                  tooltip: 'Play',
                   onPressed: _controller.play,
                 ),
               ),
@@ -125,7 +125,7 @@ class _VideoControls extends StatelessWidget {
         children: [
           IconButton(
             icon: Icon(value.isPlaying ? Icons.pause : Icons.play_arrow, color: palette.onMedia),
-            tooltip: value.isPlaying ? 'Pause' : ViewerStrings.play,
+            tooltip: value.isPlaying ? 'Pause' : 'Play',
             onPressed: value.isPlaying ? controller.pause : controller.play,
           ),
           Text(ViewerStrings.length(value.position), style: style),

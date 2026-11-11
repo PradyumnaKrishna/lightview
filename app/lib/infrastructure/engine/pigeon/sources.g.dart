@@ -1024,7 +1024,7 @@ class SubfolderMessage {
     required this.path,
     required this.photos,
     required this.videos,
-    required this.hasChildren,
+    required this.folders,
     required this.shown,
     required this.hiddenBelow,
   });
@@ -1038,8 +1038,7 @@ class SubfolderMessage {
 
   int videos;
 
-  /// Whether folders inside it are known: [SourcesApi.subfolders] lists them.
-  bool hasChildren;
+  int folders;
 
   /// False when hidden on this phone: the files directly in it are out of the library
   /// and read no further. The folders inside keep their own choice.
@@ -1048,7 +1047,7 @@ class SubfolderMessage {
   bool hiddenBelow;
 
   List<Object?> _toList() {
-    return <Object?>[name, path, photos, videos, hasChildren, shown, hiddenBelow];
+    return <Object?>[name, path, photos, videos, folders, shown, hiddenBelow];
   }
 
   Object encode() {
@@ -1062,7 +1061,7 @@ class SubfolderMessage {
       path: result[1]! as String,
       photos: result[2]! as int,
       videos: result[3]! as int,
-      hasChildren: result[4]! as bool,
+      folders: result[4]! as int,
       shown: result[5]! as bool,
       hiddenBelow: result[6]! as bool,
     );
@@ -1081,7 +1080,7 @@ class SubfolderMessage {
         _deepEquals(path, other.path) &&
         _deepEquals(photos, other.photos) &&
         _deepEquals(videos, other.videos) &&
-        _deepEquals(hasChildren, other.hasChildren) &&
+        _deepEquals(folders, other.folders) &&
         _deepEquals(shown, other.shown) &&
         _deepEquals(hiddenBelow, other.hiddenBelow);
   }
@@ -1092,7 +1091,7 @@ class SubfolderMessage {
 
   @override
   String toString() {
-    return 'SubfolderMessage(name: $name, path: $path, photos: $photos, videos: $videos, hasChildren: $hasChildren, shown: $shown, hiddenBelow: $hiddenBelow)';
+    return 'SubfolderMessage(name: $name, path: $path, photos: $photos, videos: $videos, folders: $folders, shown: $shown, hiddenBelow: $hiddenBelow)';
   }
 }
 

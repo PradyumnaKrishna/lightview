@@ -21,6 +21,8 @@ import `in`.onpy.lightview.host.health.CauseMessage
 import `in`.onpy.lightview.host.health.CheckActionMessage
 import `in`.onpy.lightview.host.health.CheckKindMessage
 import `in`.onpy.lightview.host.health.CheckMessage
+import `in`.onpy.lightview.host.health.GoneFileMessage
+import `in`.onpy.lightview.host.health.GoneMessage
 import `in`.onpy.lightview.host.health.GroupCountMessage
 import `in`.onpy.lightview.host.health.HealthApi
 import `in`.onpy.lightview.host.health.HealthReportMessage
@@ -52,6 +54,16 @@ internal class HealthHost(
                 report.groups.map { (group, count) ->
                     GroupCountMessage(group.toMessage(), count.files.toLong(), count.hidden.toLong())
                 },
+            goneFiles = report.gone.files.toLong(),
+            goneHidden = report.gone.hidden.toLong(),
+        )
+    }
+
+    override suspend fun gone(folderId: Long?): GoneMessage {
+        val gone = engine().issues.gone(folderId)
+        return GoneMessage(
+            files = gone.files.map { GoneFileMessage(it.name, it.folder, it.size, it.since.toEpochMilli()) },
+            hidden = gone.hidden.toLong(),
         )
     }
 

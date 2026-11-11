@@ -158,7 +158,7 @@ class SubfolderMessage {
     required this.path,
     required this.photos,
     required this.videos,
-    required this.hasChildren,
+    required this.folders,
     required this.shown,
     required this.hiddenBelow,
   });
@@ -168,9 +168,7 @@ class SubfolderMessage {
   /// Counted as the timeline counts them.
   int photos;
   int videos;
-
-  /// Whether folders inside it are known: [SourcesApi.subfolders] lists them.
-  bool hasChildren;
+  int folders;
 
   /// False when hidden on this phone: the files directly in it are out of the library
   /// and read no further. The folders inside keep their own choice.

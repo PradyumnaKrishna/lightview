@@ -119,7 +119,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           if (ref.watch(syncDriveDataProvider).value != false)
             ListRow(
               icon: Icons.delete_outline,
-              title: BackupStrings.deleteDriveData,
+              title: 'Delete sync data in Drive',
               destructive: true,
               onTap: _deleteDriveData,
             ),
@@ -219,7 +219,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           message:
               'Favorites, albums, archive and hidden items are kept encrypted in a private folder in your Google '
               'Drive. Photos aren\'t uploaded.',
-          action: BackupStrings.turnOn,
+          action: 'Turn on',
         )) {
       return;
     }
@@ -291,7 +291,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           context,
           title: 'Turn on sync again?',
           message: 'A new recovery key will be made.',
-          action: BackupStrings.turnOn,
+          action: 'Turn on',
         ) ||
         !mounted ||
         !await makePassphrase(
@@ -308,7 +308,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   /// The credential, then what is deleted and what isn't, then deleting; asked to try again
   /// while it stops part-way. True once deleted, and sync is off here.
   Future<bool> _deleteDriveData() async {
-    if (!await unlocked(ref.read(deviceClientProvider), BackupStrings.deleteDriveData) ||
+    if (!await unlocked(ref.read(deviceClientProvider), 'Delete sync data in Drive') ||
         !mounted ||
         !await confirm(
           context,

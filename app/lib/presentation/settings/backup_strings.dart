@@ -9,7 +9,6 @@ import '../../ui/format.dart';
 /// Backup and restore's wording shared by several places, and text computed from values.
 abstract final class BackupStrings {
   static const restore = 'Restore';
-  static const backingUp = 'Backing up…';
 
   /// The library folders a backup was made of, listed under its description.
   static String folders(List<String> folders) =>
@@ -89,13 +88,8 @@ abstract final class BackupStrings {
     BackupLevel.complete => 'Photo details and previews',
   };
 
-  static const turnOn = 'Turn on';
-
   /// Under the recovery key's field when the one entered doesn't open the library's data or a backup file.
   static const wrongPassphrase = 'Incorrect recovery key';
-
-  // The way out when the recovery key is lost: deleting the sync data in Drive.
-  static const deleteDriveData = 'Delete sync data in Drive';
 
   // Offered when this device joined with a key whose recovery key it never knew.
   static const makeNew = 'Make a new recovery key';

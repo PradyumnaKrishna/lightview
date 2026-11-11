@@ -101,15 +101,6 @@ class FacetMessage {
   int count;
 }
 
-/// A folder inside another: [folder] opens it; [items] are its own, not its subfolders'.
-class FolderMessage {
-  FolderMessage({required this.folder, required this.name, required this.items});
-
-  FolderKeyMessage folder;
-  String name;
-  int items;
-}
-
 class SummaryMessage {
   SummaryMessage({required this.count, required this.videos, required this.bytes, required this.favorites});
 
@@ -140,10 +131,6 @@ abstract class LibraryApi {
 
   @async
   List<int> years();
-
-  /// The folders inside [folder]; with none, the library folders themselves.
-  @async
-  List<FolderMessage> folders(FolderKeyMessage? folder);
 
   @async
   SummaryMessage summary(List<String> ids);

@@ -213,11 +213,11 @@ class _BackupDialogState extends State<_BackupDialog> {
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
     ),
     BackupWriting(:final done, :final total) && final last when total > 0 => _ProgressDialog(
-      title: BackupStrings.backingUp,
+      title: 'Backing up…',
       fraction: done / total,
       line: BackupStrings.progress(last),
     ),
-    _ => const _ProgressDialog(title: BackupStrings.backingUp),
+    _ => const _ProgressDialog(title: 'Backing up…'),
   };
 }
 

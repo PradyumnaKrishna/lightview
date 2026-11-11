@@ -61,7 +61,7 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
       case CryptImported():
         _restart();
       case CryptUnusable(:final reason):
-        await tell(context, title: FoldersStrings.importConfig, message: reason);
+        await tell(context, title: 'Import rclone.conf', message: reason);
       case CryptImportCancelled():
     }
   }
@@ -69,8 +69,8 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
   Future<void> _pasteLink() async {
     final link = await askText(
       context,
-      title: FoldersStrings.pasteLink,
-      action: FoldersStrings.open,
+      title: 'Paste a folder link',
+      action: 'Open',
       label: 'Drive folder link',
       keyboardType: TextInputType.url,
     );
@@ -106,11 +106,11 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
       case FolderOverlaps(:final inside):
         await tell(
           context,
-          title: FoldersStrings.cantAdd,
+          title: 'Can\'t add this folder',
           message: FoldersStrings.overlaps(inside: inside),
         );
       case FolderUnreadable(:final cause):
-        await tell(context, title: FoldersStrings.cantAdd, message: FoldersStrings.cause(cause));
+        await tell(context, title: 'Can\'t add this folder', message: FoldersStrings.cause(cause));
     }
   }
 
@@ -159,24 +159,24 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
                     builder: (context, snapshot) => switch (snapshot.data) {
                       null when snapshot.hasError => StateView.error(
                         title: FoldersStrings.cause(Cause.unknown),
-                        action: FilledButton(onPressed: _restart, child: const Text(FoldersStrings.open)),
+                        action: FilledButton(onPressed: _restart, child: const Text('Open')),
                       ),
                       null => const StateView.loading(),
                       BrowseNoConfig() => StateView.empty(
                         icon: Icons.key_outlined,
-                        title: FoldersStrings.importConfig,
+                        title: 'Import rclone.conf',
                         message: 'Light View keeps only its crypt section, to read your encrypted folder.',
-                        action: FilledButton(onPressed: _import, child: const Text(FoldersStrings.importConfig)),
+                        action: FilledButton(onPressed: _import, child: const Text('Import rclone.conf')),
                       ),
                       BrowseNotFound() => StateView.empty(
                         icon: Icons.link,
-                        title: FoldersStrings.pasteLink,
+                        title: 'Paste a folder link',
                         message: 'The encrypted folder isn\'t where the config says. Paste its Drive link instead.',
-                        action: FilledButton(onPressed: _pasteLink, child: const Text(FoldersStrings.pasteLink)),
+                        action: FilledButton(onPressed: _pasteLink, child: const Text('Paste a folder link')),
                       ),
                       BrowseFailed(:final cause) => StateView.error(
                         title: FoldersStrings.cause(cause),
-                        action: FilledButton(onPressed: _restart, child: const Text(FoldersStrings.open)),
+                        action: FilledButton(onPressed: _restart, child: const Text('Open')),
                       ),
                       BrowseAt(:final folders) => _Folders(
                         crumbs: [for (final f in _path) f.name],

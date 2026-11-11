@@ -87,3 +87,15 @@ withoutAsset:
 SELECT so.id, so.kind, so.modified_at
 FROM source_object so LEFT JOIN asset a ON a.source_object_id = so.id
 WHERE so.source_id = ? AND a.id IS NULL;
+
+-- Files complete walks no longer find, hidden and never deleted, in library
+-- folder :sourceId or in all, most recently gone first: every one folderStatus counts.
+-- hidden: the user hid it, so it is counted, never named.
+gone:
+SELECT so.name, so.parent_path, so.size, so.missing_since,
+       EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'hidden') AS hidden
+FROM source_object so
+LEFT JOIN asset a ON a.source_object_id = so.id
+LEFT JOIN processing_state ps ON ps.asset_id = a.id
+WHERE so.missing_since IS NOT NULL AND (:sourceId IS NULL OR so.source_id = :sourceId)
+ORDER BY so.missing_since DESC, so.parent_path, so.name;

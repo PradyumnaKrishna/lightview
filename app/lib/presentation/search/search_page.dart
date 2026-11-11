@@ -100,7 +100,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 ),
                 FilterPill(
                   icon: Icons.calendar_today_outlined,
-                  label: current.from == null ? SearchStrings.date : _dateLabel ?? SearchStrings.date,
+                  label: current.from == null ? 'Date' : _dateLabel ?? 'Date',
                   selected: current.from != null,
                   onSelected: (_) async {
                     final picked = await pickDate(context, years: ref.read(yearsProvider).value ?? const []);

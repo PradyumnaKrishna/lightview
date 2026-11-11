@@ -54,7 +54,7 @@ class ProblemGroupPage extends ConsumerWidget {
       title: HealthStrings.group(group),
       actions: [
         if (!ignoredGroup) TextButton(onPressed: retry, child: const Text('Retry all')),
-        TextButton(onPressed: ignore, child: Text(ignoredGroup ? HealthStrings.stopIgnoring : 'Ignore all')),
+        TextButton(onPressed: ignore, child: Text(ignoredGroup ? 'Stop ignoring' : 'Ignore all')),
       ],
       body: AsyncBody(
         values: [files],
@@ -130,7 +130,7 @@ class ProblemGroupPage extends ConsumerWidget {
                   Navigator.pop(sheet);
                   ignore(ids: {f.id});
                 },
-                child: Text(ignoredGroup ? HealthStrings.stopIgnoring : HealthStrings.ignore),
+                child: Text(ignoredGroup ? 'Stop ignoring' : HealthStrings.ignore),
               ),
             ],
           ),

@@ -612,55 +612,6 @@ data class FacetMessage (
   }
 }
 
-/**
- * A folder inside another: [folder] opens it; [items] are its own, not its subfolders'.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
-data class FolderMessage (
-  val folder: FolderKeyMessage,
-  val name: String,
-  val items: Long
-)
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): FolderMessage {
-      val folder = pigeonVar_list[0] as FolderKeyMessage
-      val name = pigeonVar_list[1] as String
-      val items = pigeonVar_list[2] as Long
-      return FolderMessage(folder, name, items)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      folder,
-      name,
-      items,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as FolderMessage
-    return LibraryPigeonUtils.deepEquals(this.folder, other.folder) && LibraryPigeonUtils.deepEquals(this.name, other.name) && LibraryPigeonUtils.deepEquals(this.items, other.items)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + LibraryPigeonUtils.deepHash(this.folder)
-    result = 31 * result + LibraryPigeonUtils.deepHash(this.name)
-    result = 31 * result + LibraryPigeonUtils.deepHash(this.items)
-    return result
-  }
-  override fun toString(): String {
-    return "FolderMessage(folder=$folder, name=$name, items=$items)"
-  }
-}
-
 /** Generated class from Pigeon that represents data sent in messages. */
 data class SummaryMessage (
   val count: Long,
@@ -767,11 +718,6 @@ private open class LibraryPigeonCodec : StandardMessageCodec() {
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderMessage.fromList(it)
-        }
-      }
-      139.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
           SummaryMessage.fromList(it)
         }
       }
@@ -816,12 +762,8 @@ private open class LibraryPigeonCodec : StandardMessageCodec() {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is FolderMessage -> {
-        stream.write(138)
-        writeValue(stream, value.toList())
-      }
       is SummaryMessage -> {
-        stream.write(139)
+        stream.write(138)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -838,8 +780,6 @@ interface LibraryApi {
   suspend fun places(): List<FacetMessage>
   suspend fun cameras(): List<FacetMessage>
   suspend fun years(): List<Long>
-  /** The folders inside [folder]; with none, the library folders themselves. */
-  suspend fun folders(folder: FolderKeyMessage?): List<FolderMessage>
   suspend fun summary(ids: List<String>): SummaryMessage
 
   companion object {
@@ -949,25 +889,6 @@ interface LibraryApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.years())
-              } catch (exception: Throwable) {
-                LibraryPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.LibraryApi.folders$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val folderArg = args[0] as FolderKeyMessage?
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.folders(folderArg))
               } catch (exception: Throwable) {
                 LibraryPigeonUtils.wrapError(exception)
               }

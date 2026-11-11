@@ -2,9 +2,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:light_view/domain/models/drive_folders.dart';
+import 'package:light_view/domain/models/outcome.dart';
+import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
 import 'package:light_view/ui/components/media_tile.dart';
+import 'package:light_view/ui/format.dart';
 
 void main() {
   late FakeEngine engine;
@@ -56,8 +60,16 @@ void main() {
 
   Future<void> openFolder(WidgetTester tester) async {
     await tap(tester, find.bySemanticsLabel('Library'));
-    await tap(tester, find.text('Cloud'));
+    await tap(tester, find.text('Cloud folders'));
     await tap(tester, find.text('Library').last);
+  }
+
+  /// A screen tall enough that a folder's whole grid is built.
+  void tallScreen(WidgetTester tester) {
+    tester.view
+      ..physicalSize = const Size(800, 8000)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
   }
 
   testWidgets('removing a folder asks first, then takes it off the phone', (tester) async {
@@ -75,12 +87,12 @@ void main() {
     await start(tester, FakeEngine(itemCount: 2000));
     await openFolder(tester);
     await tap(tester, find.byTooltip('Rename'));
-    await tester.enterText(find.byType(TextField), 'Photos');
+    await tester.enterText(find.byType(TextField), 'Pictures');
     await tap(tester, find.widgetWithText(FilledButton, 'Rename'));
 
-    expect(find.text('Photos'), findsOneWidget);
+    expect(find.text('Pictures'), findsOneWidget);
     await tap(tester, find.byTooltip('Back'));
-    expect(find.text('Photos'), findsOneWidget, reason: 'Cloud folders shows it too');
+    expect(find.text('Pictures'), findsOneWidget, reason: 'Cloud folders shows it too');
   });
 
   Finder tick(String name) => find.descendant(of: find.widgetWithText(ListTile, name), matching: find.byType(Checkbox));
@@ -95,6 +107,29 @@ void main() {
     expect(engine.hiddenSubfolders[1], isEmpty);
   });
 
+  Future<int> own(String path) async => (await engine.days(folderScope('1:$path'))).fold<int>(0, (n, d) => n + d.count);
+
+  testWidgets('a folder lists its folders with ticks above its own photos', (tester) async {
+    await start(tester, FakeEngine(itemCount: 2000));
+    final year = (await engine.subfolders(1, '')).firstWhere((s) => s.folders > 0 && s.photos + s.videos > 0);
+    await openFolder(tester);
+    await tap(tester, find.text(year.name));
+
+    final month = (await engine.subfolders(1, year.path)).first.name;
+    expect(tester.getTopLeft(tick(month)).dy, lessThan(tester.getTopLeft(find.byType(MediaTile).first).dy));
+  });
+
+  testWidgets('a folder opened from its parent shows the photos directly in it', (tester) async {
+    tallScreen(tester);
+    await start(tester, FakeEngine(itemCount: 2000));
+    await openFolder(tester);
+    await tap(tester, find.text('2026'));
+    final month = (await engine.subfolders(1, '2026')).first;
+    await tap(tester, find.text(month.name));
+
+    expect(find.byType(MediaTile), findsNWidgets(await own(month.path)));
+  });
+
   testWidgets('a folder opens its own folders, and fills in part above a hidden one', (tester) async {
     await start(tester, FakeEngine(itemCount: 2000));
     await openFolder(tester);
@@ -105,5 +140,34 @@ void main() {
 
     await tap(tester, find.byTooltip('Back'));
     expect(tester.widget<Checkbox>(tick('2026')).value, isNull, reason: 'shown, with a folder inside hidden');
+  });
+
+  Future<void> openCloudFolders(WidgetTester tester, FakeEngine fake) async {
+    await start(tester, fake);
+    await tap(tester, find.bySemanticsLabel('Library'));
+    await tap(tester, find.text('Cloud folders'));
+  }
+
+  testWidgets('an idle folder row shows what the folder holds', (tester) async {
+    await openCloudFolders(tester, FakeEngine(itemCount: 2000));
+    final f = (await engine.libraryFolders()).single;
+
+    expect(find.text('${formatCount(f.photos)} photos · ${formatCount(f.videos)} videos · Encrypted'), findsOneWidget);
+  });
+
+  testWidgets('a folder row shows how far reading its details has come', (tester) async {
+    final fake = FakeEngine(itemCount: 2000);
+    fake.setFolderScan(1, ScanComplete(DateTime.now(), added: 0, changed: 0, missing: 0), awaitingDetails: 500);
+    await openCloudFolders(tester, fake);
+
+    expect(find.text('1,500 of 2,000'), findsOneWidget);
+  });
+
+  testWidgets('a folder Drive no longer opens tells the user to reconnect it', (tester) async {
+    final fake = FakeEngine(itemCount: 2000);
+    fake.setFolderScan(1, const ScanListing(120, waitingFor: Cause.noPermission));
+    await openCloudFolders(tester, fake);
+
+    expect(find.text('Can\'t open it in Drive · Reconnect'), findsOneWidget);
   });
 }

@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// Guards the wording rule: single-use text is a literal in its widget, and an
-/// area's strings class keeps only text shared by several places, plus the helpers that compute text.
+/// Guards the wording rule: text used in one file is a literal where it is shown,
+/// and an area's strings class keeps only text shared by several files, plus the helpers that compute text.
 void main() {
   test('every strings constant is shared or used by a helper', () {
     final sources = {
@@ -28,17 +28,18 @@ void main() {
         );
         final references = RegExp('(?<![.\\w])$name\\b(?!\\s*:)').allMatches(code).length;
         final usedByHelper = !code.contains(declared) && references > 1;
-        final uses = sources.values.fold(0, (n, s) => n + qualified.allMatches(_code(s)).length);
-        if (!usedByHelper && uses < 2) offenders.add('$owner.$name ($uses use${uses == 1 ? '' : 's'})');
+        // Files, not uses: a constant used twice in one widget is still that widget's own text.
+        final files = sources.values.where((s) => qualified.hasMatch(_code(s))).length;
+        if (!usedByHelper && files < 2) offenders.add('$owner.$name (${files == 1 ? '1 file' : '$files files'})');
       }
     }
     expect(
       offenders,
       isEmpty,
       reason:
-          'Wording is written where it is shown: inline single-use text as a literal in its widget and delete '
-          'unused constants. A strings class keeps only text shared by several places and helpers that compute '
-          'text.',
+          'Wording is written where it is shown: inline text used in one file as a literal where it is shown, '
+          'and delete unused constants. A strings class keeps only text shared by several files and helpers that '
+          'compute text.',
     );
   });
 }

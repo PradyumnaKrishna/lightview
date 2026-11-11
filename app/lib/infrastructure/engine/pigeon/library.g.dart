@@ -504,51 +504,6 @@ class FacetMessage {
   }
 }
 
-/// A folder inside another: [folder] opens it; [items] are its own, not its subfolders'.
-class FolderMessage {
-  FolderMessage({required this.folder, required this.name, required this.items});
-
-  FolderKeyMessage folder;
-
-  String name;
-
-  int items;
-
-  List<Object?> _toList() {
-    return <Object?>[folder, name, items];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static FolderMessage decode(Object result) {
-    result as List<Object?>;
-    return FolderMessage(folder: result[0]! as FolderKeyMessage, name: result[1]! as String, items: result[2]! as int);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! FolderMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(folder, other.folder) && _deepEquals(name, other.name) && _deepEquals(items, other.items);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'FolderMessage(folder: $folder, name: $name, items: $items)';
-  }
-}
-
 class SummaryMessage {
   SummaryMessage({
     required this.count,
@@ -652,11 +607,8 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is FacetMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is FolderMessage) {
-      buffer.putUint8(138);
-      writeValue(buffer, value.encode());
     } else if (value is SummaryMessage) {
-      buffer.putUint8(139);
+      buffer.putUint8(138);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -687,8 +639,6 @@ class _PigeonCodec extends StandardMessageCodec {
       case 137:
         return FacetMessage.decode(readValue(buffer)!);
       case 138:
-        return FolderMessage.decode(readValue(buffer)!);
-      case 139:
         return SummaryMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -815,25 +765,6 @@ class LibraryApi {
       isNullValid: false,
     );
     return (pigeonVar_replyValue! as List<Object?>).cast<int>();
-  }
-
-  /// The folders inside [folder]; with none, the library folders themselves.
-  Future<List<FolderMessage>> folders(FolderKeyMessage? folder) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.folders$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[folder]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return (pigeonVar_replyValue! as List<Object?>).cast<FolderMessage>();
   }
 
   Future<SummaryMessage> summary(List<String> ids) async {

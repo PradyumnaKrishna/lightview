@@ -8,7 +8,9 @@ abstract final class HealthStrings {
   static const checks = 'Background checks';
   static const retry = 'Retry';
   static const ignore = 'Ignore';
-  static const stopIgnoring = 'Stop ignoring';
+
+  /// Files complete checks no longer find: hidden on this phone, never deleted.
+  static const gone = 'Gone from Drive';
 
   static String needCount(int n) => n == 1 ? '1 thing needs you' : '$n things need you';
   static String checksFine(int ok, int all) => '$ok of $all fine';
@@ -92,6 +94,7 @@ abstract final class HealthStrings {
     for (final MapEntry(key: c, value: n) in byCause.entries) {
       text.writeln('  ${cause(c)}: $n');
     }
+    text.writeln('\n$gone: ${r.gone.files + r.gone.hidden}${r.gone.hidden > 0 ? ' (${r.gone.hidden} hidden)' : ''}');
     text.writeln('\nFiles with problems');
     for (final MapEntry(key: g, value: n) in r.groups.entries) {
       text.writeln('  ${group(g)}: ${n.files + n.hidden}${n.hidden > 0 ? ' (${n.hidden} hidden)' : ''}');

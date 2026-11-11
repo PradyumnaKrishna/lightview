@@ -47,7 +47,7 @@ Future<(String?,)?> pickFacet(BuildContext context, {required FutureProvider<Lis
               builder: (context, ref, _) => switch (ref.watch(facets)) {
                 AsyncValue(value: final list?) when list.isEmpty => const StateView.empty(
                   icon: Icons.search_off,
-                  title: SearchStrings.noOptions,
+                  title: 'Nothing to choose yet',
                 ),
                 AsyncValue(value: final list?) => ListView(
                   shrinkWrap: true,
@@ -61,7 +61,7 @@ Future<(String?,)?> pickFacet(BuildContext context, {required FutureProvider<Lis
                       ),
                   ],
                 ),
-                AsyncError() => const StateView.error(title: SearchStrings.noOptions),
+                AsyncError() => const StateView.error(title: 'Nothing to choose yet'),
                 _ => const StateView.loading(),
               },
             ),

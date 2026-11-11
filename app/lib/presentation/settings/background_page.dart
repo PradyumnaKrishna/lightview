@@ -89,7 +89,7 @@ class BackgroundPage extends ConsumerWidget {
                 onTap: () => context.push(Routes.healthChecks),
               ),
               ListRow(
-                title: SettingsStrings.recentRuns,
+                title: 'Recent runs',
                 subtitle: SettingsStrings.latestRun(latest),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _RunsPage(runs: all))),
@@ -112,7 +112,7 @@ class _RunsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     return PageScaffold(
-      title: SettingsStrings.recentRuns,
+      title: 'Recent runs',
       body: ListView(
         children: [
           if (runs.isEmpty) const ListRow(title: 'None yet'),

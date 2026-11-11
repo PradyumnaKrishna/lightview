@@ -151,14 +151,6 @@ typedef LibraryFolder = ({
 /// A folder inside a library folder, at [path] below its root, with the [photos] and
 /// [videos] directly in it. Not [shown], it is hidden on this phone: the files directly in
 /// it are out of the library and read no further, and nothing is deleted; the folders
-/// inside keep their own choice. [hasChildren] says folders inside it are known;
-/// [hiddenBelow], that one of them, at any depth, is hidden.
-typedef Subfolder = ({
-  String name,
-  String path,
-  int photos,
-  int videos,
-  bool hasChildren,
-  bool shown,
-  bool hiddenBelow,
-});
+/// inside keep their own choice. [folders] counts the folders known directly inside it;
+/// [hiddenBelow] says one of them, at any depth, is hidden.
+typedef Subfolder = ({String name, String path, int photos, int videos, int folders, bool shown, bool hiddenBelow});

@@ -16,12 +16,8 @@ abstract final class LibraryStrings {
   };
   static String needYou(int n) => n == 1 ? '1 needs you' : '$n need you';
 
-  static const emptyFolder = 'No photos here';
-
   static const newAlbum = 'New album';
   static const create = 'Create';
-  static const rename = 'Rename';
-  static const deleteAlbum = 'Delete album';
 
   /// Why an album change did nothing.
   static String albumNotChanged(AlbumChange change) => switch (change) {
@@ -30,10 +26,6 @@ abstract final class LibraryStrings {
     AlbumChange.notReady => 'This item\'s details aren\'t read yet',
     AlbumChange.done => '',
   };
-
-  /// "3 folders · 120 items", leaving out what there is none of.
-  static String folderCounts({required int folders, required int itemCount}) =>
-      [if (folders > 0) '$folders folder${folders == 1 ? '' : 's'}', if (itemCount > 0) items(itemCount)].join(' · ');
 
   /// "12 items".
   static String items(int n) => '$n item${n == 1 ? '' : 's'}';

@@ -10,7 +10,6 @@ import '../../domain/models/background_run.dart';
 import '../../domain/models/backup.dart';
 import '../../domain/models/drive_folders.dart';
 import '../../domain/models/export.dart';
-import '../../domain/models/folder_entry.dart';
 import '../../domain/models/health.dart';
 import '../../domain/models/item_details.dart';
 import '../../domain/models/library_day.dart';
@@ -118,7 +117,8 @@ class FakeEngine
     ScopeKind.archived => (f) => !f.hidden && f.archived,
     ScopeKind.hidden => (f) => f.hidden,
     ScopeKind.album => (f) => !f.hidden && f.albums.contains(scope.key),
-    ScopeKind.folder => (f) => !f.hidden && f.folder == scope.key,
+    // Keyed "id:path", as the engine's; the fake's one tree is library folder 1's.
+    ScopeKind.folder => (f) => !f.hidden && '1:${f.folder}' == scope.key,
     ScopeKind.search => _matcher(SearchQuery.decode(scope.key!)),
   };
 
@@ -405,6 +405,23 @@ class FakeEngine
   @override
   Future<List<LibraryFolder>> libraryFolders() async => List.unmodifiable(_folders);
 
+  /// Puts library folder [id] in [scan], with [awaitingDetails] files still to read: for tests.
+  void setFolderScan(int id, ScanState scan, {int awaitingDetails = 0}) {
+    final i = _folders.indexWhere((f) => f.id == id);
+    final f = _folders[i];
+    _folders[i] = (
+      id: f.id,
+      name: f.name,
+      encryption: f.encryption,
+      photos: f.photos,
+      videos: f.videos,
+      missing: f.missing,
+      unreadable: f.unreadable,
+      awaitingDetails: awaitingDetails,
+      scan: scan,
+    );
+  }
+
   @override
   Future<bool> renameFolder(int id, String name) async {
     final i = _folders.indexWhere((f) => f.id == id);
@@ -433,14 +450,14 @@ class FakeEngine
     if (folderId != 1) return const [];
     final prefix = path.isEmpty ? '' : '$path/';
     final own = <String, ({int photos, int videos})>{};
-    final holding = <String>{};
+    final inside = <String, Set<String>>{};
     for (final f in [..._items, ..._inHiddenFolders.values.expand((away) => away)]) {
       if (!f.folder.startsWith(prefix)) continue;
       final rest = f.folder.substring(prefix.length);
       final name = rest.split('/').first;
       final counts = own[name] ?? (photos: 0, videos: 0);
       if (rest != name) {
-        holding.add(name);
+        inside.putIfAbsent(name, () => {}).add(rest.split('/')[1]);
         own[name] = counts;
       } else if (f.item.kind == MediaKind.video) {
         own[name] = (photos: counts.photos, videos: counts.videos + 1);
@@ -456,7 +473,7 @@ class FakeEngine
           path: '$prefix$name',
           photos: own[name]!.photos,
           videos: own[name]!.videos,
-          hasChildren: holding.contains(name),
+          folders: inside[name]?.length ?? 0,
           shown: !hidden.contains('$prefix$name'),
           hiddenBelow: hidden.any((h) => h.startsWith('$prefix$name/')),
         ),
@@ -548,6 +565,7 @@ class FakeEngine
         (folderId: e.key, name: _folders.where((f) => f.id == e.key).firstOrNull?.name ?? '', missing: e.value),
     ],
     unlisted: [for (final path in unlisted) (folderId: 1, path: path, cause: Cause.noPermission)],
+    gone: (files: _gone.length, hidden: 0),
     groups: {
       for (final g in ProblemGroup.values)
         g: () {
@@ -557,6 +575,15 @@ class FakeEngine
         }(),
     },
   );
+
+  final List<GoneFile> _gone = [
+    for (final name in ['IMG_0412.jpg', 'IMG_0413.jpg', 'VID_0414.mp4'])
+      (name: name, folder: '2019/Trip', bytes: 3200000, since: DateTime(2026, 10, 2)),
+  ];
+
+  @override
+  Future<({List<GoneFile> files, int hidden})> gone({int? folderId}) async =>
+      (files: folderId == null || folderId == 1 ? _gone : const <GoneFile>[], hidden: 0);
 
   @override
   Future<List<ProblemFile>> problems(ProblemGroup group) async {
@@ -1117,24 +1144,6 @@ class FakeEngine
   Future<void> copySecret(String text) async => copied = text;
 
   @override
-  Future<List<FolderEntry>> folders(String key) async {
-    // A source's folders come keyed "id:path", as the engine's; the fake has one tree.
-    final path = key.substring(key.indexOf(':') + 1);
-    final prefix = path.isEmpty ? '' : '$path/';
-    final children = <String, int>{};
-    for (final f in _items.where((f) => !f.hidden && f.folder.startsWith(prefix))) {
-      final rest = f.folder.substring(prefix.length);
-      final slash = rest.indexOf('/');
-      final child = prefix + (slash < 0 ? rest : rest.substring(0, slash));
-      children[child] = (children[child] ?? 0) + (slash < 0 ? 1 : 0);
-    }
-    return [
-      for (final e in (children.entries.toList()..sort((a, b) => b.key.compareTo(a.key))))
-        FolderEntry(path: e.key, items: e.value),
-    ];
-  }
-
-  @override
   Future<SelectionSummary?> summary(Set<String> ids) async {
     if (ids.isEmpty) return null;
     final items = [
@@ -1201,7 +1210,8 @@ class FakeEngine
         if (seed % 31 == 0) 'Pets',
         if (day.year == 2024 && seed % 13 == 0) 'Best of 2024',
       },
-      folder: '${day.year}/${_monthNames[day.month - 1]}',
+      // A month's first day sits in its year folder, so a year holds photos beside its months.
+      folder: day.day == 1 ? '${day.year}' : '${day.year}/${_monthNames[day.month - 1]}',
       bytes: video ? 20000000 + seed % 180000000 : 2500000 + seed % 4000000,
       name: video ? 'VID_$seed.mp4' : (seed % 19 == 0 ? 'IMG_$seed.DNG' : 'IMG_$seed.HEIC'),
       place: _places[(key ~/ 7) % _places.length],

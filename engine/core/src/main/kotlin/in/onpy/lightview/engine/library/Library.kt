@@ -124,43 +124,6 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
         }
 
     /**
-     * The folders directly inside [path] of library folder [sourceId], each with the items
-     * it holds itself; with no [sourceId], the library folders themselves, by their names.
-     */
-    suspend fun folders(sourceId: Long?, path: String): List<FolderChild> =
-        withContext(Dispatchers.IO) {
-            val all = db.browseQueries.folders().executeAsList()
-            if (sourceId == null) {
-                return@withContext db.librarySourceQueries.all().executeAsList().map { source ->
-                    val own = all.filter { it.source_id == source.id && it.parent_path == "" }.sumOf { it.count }
-                    FolderChild(source.id, "", source.display_name, own)
-                }
-            }
-            val prefix = if (path.isEmpty()) "" else "$path/"
-            val children = linkedMapOf<String, Long>()
-            for (f in all) {
-                if (f.source_id != sourceId || !f.parent_path.startsWith(prefix) || f.parent_path == path) continue
-                val rest = f.parent_path.removePrefix(prefix)
-                children.merge(prefix + rest.substringBefore('/'), if ('/' in rest) 0 else f.count, Long::plus)
-            }
-            children.entries.sortedByDescending { it.key }.map { (child, items) ->
-                FolderChild(sourceId, child, child.substringAfterLast('/'), items)
-            }
-        }
-
-    /** Folders that contain media, as paths relative to each library folder. */
-    suspend fun folders(): List<FolderEntry> =
-        withContext(Dispatchers.IO) {
-            db.browseQueries.folders().executeAsList().map {
-                FolderEntry(
-                    it.source_id,
-                    it.parent_path,
-                    it.count,
-                )
-            }
-        }
-
-    /**
      * One page of [query]'s items, newest first: [limit] items from [offset]. Hidden items
      * appear only in [ItemQuery.Hidden]; archived ones leave the timeline but stay in
      * folders, albums and search.
@@ -433,11 +396,6 @@ data class SelectionSummary(
     val first: LocalDate?,
     val last: LocalDate?,
 )
-
-data class FolderEntry(val sourceId: Long, val path: String, val count: Long)
-
-/** A folder inside another: [items] are its own, not its subfolders'. */
-data class FolderChild(val sourceId: Long, val path: String, val name: String, val items: Long)
 
 /** One tile in the timeline. Metadata fields are null until extraction has run. */
 data class TimelineItem(

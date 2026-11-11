@@ -21,7 +21,8 @@ class StatusHeader extends StatelessWidget {
   final List<String> lines;
   final List<Widget> actions;
 
-  static const _iconSize = 36.0;
+  /// The icon's size; rows under the header line theirs up with it.
+  static const iconSize = 36.0;
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +35,7 @@ class StatusHeader extends StatelessWidget {
         children: [
           Icon(
             icon ?? (ok ? Icons.check_circle_outline : Icons.warning_amber_rounded),
-            size: _iconSize,
+            size: iconSize,
             color: ok ? palette.accent : palette.danger,
           ),
           const SizedBox(height: Space.m),

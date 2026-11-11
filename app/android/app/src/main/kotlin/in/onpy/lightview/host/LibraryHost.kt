@@ -10,8 +10,6 @@ import `in`.onpy.lightview.engine.library.TimelineItem
 import `in`.onpy.lightview.host.library.AlbumMessage
 import `in`.onpy.lightview.host.library.DayMessage
 import `in`.onpy.lightview.host.library.FacetMessage
-import `in`.onpy.lightview.host.library.FolderKeyMessage
-import `in`.onpy.lightview.host.library.FolderMessage
 import `in`.onpy.lightview.host.library.ItemMessage
 import `in`.onpy.lightview.host.library.LibraryApi
 import `in`.onpy.lightview.host.library.MediaTypeMessage
@@ -48,13 +46,6 @@ internal class LibraryHost(private val engine: () -> LightViewEngine) : LibraryA
         }
 
     override suspend fun years(): List<Long> = io { engine().library.years().map { it.toLong() } }
-
-    override suspend fun folders(folder: FolderKeyMessage?): List<FolderMessage> =
-        io {
-            engine().library.folders(folder?.sourceId, folder?.path.orEmpty()).map {
-                FolderMessage(FolderKeyMessage(it.sourceId, it.path), it.name, it.items)
-            }
-        }
 
     override suspend fun summary(ids: List<String>): SummaryMessage =
         io {

@@ -35,7 +35,6 @@ abstract final class SettingsStrings {
     null => 'for the next run',
   };
 
-  static String lastCheck(DateTime? at) => at == null ? 'Not checked yet' : 'Last checked ${formatWhen(at)}';
   static String nextCheck(DateTime? at) => at == null ? '' : 'Next check after ${formatWhen(at)}';
   static String paused(Pause pause) => switch (pause) {
     PausedUntil(:final until) => 'Paused until ${formatWhen(until)}',
@@ -86,7 +85,6 @@ abstract final class SettingsStrings {
   }
 
   // Storage
-  static const freeSpace = 'Free space';
   static String usedBy(int bytes) => '${formatBytes(bytes)} used by Light View';
   static String cleared(int bytes) => 'Cleared ${formatBytes(bytes)}';
 
@@ -109,8 +107,6 @@ abstract final class SettingsStrings {
   };
 
   // Background
-  static const recentRuns = 'Recent runs';
-
   static String backgroundState(BackgroundRun? latest) => switch (latest?.outcome) {
     null => 'No background run yet',
     RunOutcome.failed => 'The latest background run failed',

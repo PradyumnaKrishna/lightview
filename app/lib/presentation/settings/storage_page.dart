@@ -55,9 +55,9 @@ class StoragePage extends ConsumerWidget {
               Center(
                 child: FilledButton.tonalIcon(
                   icon: const Icon(Icons.cleaning_services_outlined),
-                  label: const Text(SettingsStrings.freeSpace),
+                  label: const Text('Free space'),
                   onPressed: () async {
-                    await showRepairSheet(context, target: const LibraryTarget(), title: SettingsStrings.freeSpace);
+                    await showRepairSheet(context, target: const LibraryTarget(), title: 'Free space');
                     container.invalidate(storageProvider);
                   },
                 ),

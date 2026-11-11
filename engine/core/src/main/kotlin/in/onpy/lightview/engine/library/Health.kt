@@ -80,6 +80,7 @@ data class HealthReport(
     val heldSweeps: List<HeldSweep>,
     val unlisted: List<UnlistedFolder>,
     val groups: Map<ProblemGroup, GroupCount>,
+    val gone: GroupCount,
 ) {
     val needsOwner: Int
         get() = checks.count { it.severity == Severity.NeedsYou && !it.ignored } + heldSweeps.size + unlisted.size
@@ -105,6 +106,7 @@ class Health(
                 },
             unlisted = issues.folders(),
             groups = issues.counts(),
+            gone = issues.gone().let { GroupCount(files = it.files.size, hidden = it.hidden) },
         )
 
     suspend fun checks(): List<Check> =

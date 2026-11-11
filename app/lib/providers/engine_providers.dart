@@ -7,7 +7,6 @@ import '../domain/library_index.dart';
 import '../domain/models/activity.dart';
 import '../domain/models/album.dart';
 import '../domain/models/export.dart';
-import '../domain/models/folder_entry.dart';
 import '../domain/models/health.dart';
 import '../domain/models/item_details.dart';
 import '../domain/models/library_day.dart';
@@ -150,11 +149,6 @@ final albumsProvider = FutureProvider.autoDispose<List<AlbumSummary>>(
   (ref) => ref.watch(libraryClientProvider).albums(),
 );
 
-/// The folders directly inside a path ("" for the library folder).
-final foldersProvider = FutureProvider.autoDispose.family<List<FolderEntry>, String>(
-  (ref, path) => ref.watch(libraryClientProvider).folders(path),
-);
-
 final libraryGenerationProvider = Provider(
   (ref) => ref.watch(statusProvider.select((s) => s.value?.libraryGeneration ?? 0)),
 );
@@ -208,6 +202,13 @@ final healthProvider = FutureProvider.autoDispose((ref) => ref.watch(healthClien
 final problemsProvider = FutureProvider.autoDispose.family<List<ProblemFile>, ProblemGroup>(
   (ref, group) => ref.watch(healthClientProvider).problems(group),
 );
+
+/// The files gone from Drive, in one library folder or (null) in all; asked again as the
+/// library changes.
+final goneProvider = FutureProvider.autoDispose.family((ref, int? folderId) {
+  ref.watch(libraryGenerationProvider);
+  return ref.watch(healthClientProvider).gone(folderId: folderId);
+});
 
 /// The signed-in account (null when signed out); asked again when the engine signs in or
 /// out on its own (access withdrawn).

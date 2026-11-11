@@ -43,6 +43,19 @@ class PigeonHealth implements HealthClient {
       heldSweeps: [for (final h in m.heldSweeps) (folderId: h.folderId, name: h.name, missing: h.missing)],
       unlisted: [for (final u in m.unlisted) (folderId: u.folderId, path: u.path, cause: _cause(u.cause))],
       groups: {for (final g in m.groups) _group(g.group): (files: g.files, hidden: g.hidden)},
+      gone: (files: m.goneFiles, hidden: m.goneHidden),
+    );
+  }
+
+  @override
+  Future<({List<GoneFile> files, int hidden})> gone({int? folderId}) async {
+    final m = await _api.gone(folderId);
+    return (
+      files: [
+        for (final f in m.files)
+          (name: f.name, folder: f.folder, bytes: f.bytes, since: DateTime.fromMillisecondsSinceEpoch(f.since)),
+      ],
+      hidden: m.hidden,
     );
   }
 

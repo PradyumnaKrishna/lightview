@@ -222,7 +222,7 @@ class Folders internal constructor(
                 Triple(it.parent_path.removePrefix(prefix), it.photos ?: 0, it.videos ?: 0)
             } + hidden.filter { it.startsWith(prefix) && it != path }.map { Triple(it.removePrefix(prefix), 0L, 0L) }
         val counts = sortedMapOf<String, LongArray>()
-        val holding = HashSet<String>()
+        val inside = HashMap<String, MutableSet<String>>()
         for ((rest, photos, videos) in below) {
             val name = rest.substringBefore('/')
             val own = counts.getOrPut(name) { longArrayOf(0, 0) }
@@ -230,7 +230,7 @@ class Folders internal constructor(
                 own[0] += photos
                 own[1] += videos
             } else {
-                holding += name
+                inside.getOrPut(name) { HashSet() } += rest.substringAfter('/').substringBefore('/')
             }
         }
         return counts.map { (name, own) ->
@@ -240,7 +240,7 @@ class Folders internal constructor(
                 path = at,
                 photos = own[0],
                 videos = own[1],
-                hasChildren = name in holding,
+                folders = inside[name]?.size ?: 0,
                 hidden = at in hidden,
                 hiddenBelow = hidden.any { it.startsWith("$at/") },
             )
@@ -349,7 +349,7 @@ sealed interface AddFolderResult {
  *
  * @property photos the present photos directly in it, counted as the timeline counts them.
  * @property videos the present videos directly in it, Live Photos' videos left out.
- * @property hasChildren whether folders inside it are known ([Folders.subfolders] lists them).
+ * @property folders how many folders directly inside it are known ([Folders.subfolders] lists them).
  * @property hidden hidden on this phone: the files directly in it are out of the library and read no further.
  * @property hiddenBelow whether a folder anywhere inside it is hidden.
  */
@@ -358,7 +358,7 @@ data class Subfolder(
     val path: String,
     val photos: Long,
     val videos: Long,
-    val hasChildren: Boolean,
+    val folders: Int,
     val hidden: Boolean,
     val hiddenBelow: Boolean,
 )

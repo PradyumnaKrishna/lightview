@@ -480,7 +480,10 @@ data class HealthReportMessage (
   val checks: List<CheckMessage>,
   val heldSweeps: List<HeldSweepMessage>,
   val unlisted: List<UnlistedMessage>,
-  val groups: List<GroupCountMessage>
+  val groups: List<GroupCountMessage>,
+  /** Hidden ones are counted apart, in [goneHidden]. */
+  val goneFiles: Long,
+  val goneHidden: Long
 )
  {
   companion object {
@@ -489,7 +492,9 @@ data class HealthReportMessage (
       val heldSweeps = pigeonVar_list[1] as List<HeldSweepMessage>
       val unlisted = pigeonVar_list[2] as List<UnlistedMessage>
       val groups = pigeonVar_list[3] as List<GroupCountMessage>
-      return HealthReportMessage(checks, heldSweeps, unlisted, groups)
+      val goneFiles = pigeonVar_list[4] as Long
+      val goneHidden = pigeonVar_list[5] as Long
+      return HealthReportMessage(checks, heldSweeps, unlisted, groups, goneFiles, goneHidden)
     }
   }
   fun toList(): List<Any?> {
@@ -498,6 +503,8 @@ data class HealthReportMessage (
       heldSweeps,
       unlisted,
       groups,
+      goneFiles,
+      goneHidden,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -508,7 +515,7 @@ data class HealthReportMessage (
       return true
     }
     val other = other as HealthReportMessage
-    return HealthPigeonUtils.deepEquals(this.checks, other.checks) && HealthPigeonUtils.deepEquals(this.heldSweeps, other.heldSweeps) && HealthPigeonUtils.deepEquals(this.unlisted, other.unlisted) && HealthPigeonUtils.deepEquals(this.groups, other.groups)
+    return HealthPigeonUtils.deepEquals(this.checks, other.checks) && HealthPigeonUtils.deepEquals(this.heldSweeps, other.heldSweeps) && HealthPigeonUtils.deepEquals(this.unlisted, other.unlisted) && HealthPigeonUtils.deepEquals(this.groups, other.groups) && HealthPigeonUtils.deepEquals(this.goneFiles, other.goneFiles) && HealthPigeonUtils.deepEquals(this.goneHidden, other.goneHidden)
   }
 
   override fun hashCode(): Int {
@@ -517,10 +524,111 @@ data class HealthReportMessage (
     result = 31 * result + HealthPigeonUtils.deepHash(this.heldSweeps)
     result = 31 * result + HealthPigeonUtils.deepHash(this.unlisted)
     result = 31 * result + HealthPigeonUtils.deepHash(this.groups)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.goneFiles)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.goneHidden)
     return result
   }
   override fun toString(): String {
-    return "HealthReportMessage(checks=$checks, heldSweeps=$heldSweeps, unlisted=$unlisted, groups=$groups)"
+    return "HealthReportMessage(checks=$checks, heldSweeps=$heldSweeps, unlisted=$unlisted, groups=$groups, goneFiles=$goneFiles, goneHidden=$goneHidden)"
+  }
+}
+
+/**
+ * A file complete walks no longer find, at [folder] below its library folder; [since]
+ * in epoch ms.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class GoneFileMessage (
+  val name: String,
+  val folder: String,
+  val bytes: Long,
+  val since: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): GoneFileMessage {
+      val name = pigeonVar_list[0] as String
+      val folder = pigeonVar_list[1] as String
+      val bytes = pigeonVar_list[2] as Long
+      val since = pigeonVar_list[3] as Long
+      return GoneFileMessage(name, folder, bytes, since)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      name,
+      folder,
+      bytes,
+      since,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as GoneFileMessage
+    return HealthPigeonUtils.deepEquals(this.name, other.name) && HealthPigeonUtils.deepEquals(this.folder, other.folder) && HealthPigeonUtils.deepEquals(this.bytes, other.bytes) && HealthPigeonUtils.deepEquals(this.since, other.since)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + HealthPigeonUtils.deepHash(this.name)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.folder)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.bytes)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.since)
+    return result
+  }
+  override fun toString(): String {
+    return "GoneFileMessage(name=$name, folder=$folder, bytes=$bytes, since=$since)"
+  }
+}
+
+/**
+ * [hidden] ones are counted, never listed.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class GoneMessage (
+  val files: List<GoneFileMessage>,
+  val hidden: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): GoneMessage {
+      val files = pigeonVar_list[0] as List<GoneFileMessage>
+      val hidden = pigeonVar_list[1] as Long
+      return GoneMessage(files, hidden)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      files,
+      hidden,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as GoneMessage
+    return HealthPigeonUtils.deepEquals(this.files, other.files) && HealthPigeonUtils.deepEquals(this.hidden, other.hidden)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + HealthPigeonUtils.deepHash(this.files)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.hidden)
+    return result
+  }
+  override fun toString(): String {
+    return "GoneMessage(files=$files, hidden=$hidden)"
   }
 }
 
@@ -733,10 +841,20 @@ private open class HealthPigeonCodec : StandardMessageCodec() {
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ProblemMessage.fromList(it)
+          GoneFileMessage.fromList(it)
         }
       }
       141.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          GoneMessage.fromList(it)
+        }
+      }
+      142.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          ProblemMessage.fromList(it)
+        }
+      }
+      143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           RepairOfferMessage.fromList(it)
         }
@@ -790,12 +908,20 @@ private open class HealthPigeonCodec : StandardMessageCodec() {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is ProblemMessage -> {
+      is GoneFileMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is RepairOfferMessage -> {
+      is GoneMessage -> {
         stream.write(141)
+        writeValue(stream, value.toList())
+      }
+      is ProblemMessage -> {
+        stream.write(142)
+        writeValue(stream, value.toList())
+      }
+      is RepairOfferMessage -> {
+        stream.write(143)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -808,6 +934,8 @@ private open class HealthPigeonCodec : StandardMessageCodec() {
 interface HealthApi {
   suspend fun report(): HealthReportMessage
   suspend fun problems(group: ProblemGroupMessage): List<ProblemMessage>
+  /** All folders when [folderId] is null. */
+  suspend fun gone(folderId: Long?): GoneMessage
   /** Tries [ids] of [group] again, or the whole group when null; how many were. */
   suspend fun retry(group: ProblemGroupMessage, ids: List<String>?): Long
   /** The whole group when [ids] is null. */
@@ -855,6 +983,25 @@ interface HealthApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.problems(groupArg))
+              } catch (exception: Throwable) {
+                HealthPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.HealthApi.gone$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val folderIdArg = args[0] as Long?
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.gone(folderIdArg))
               } catch (exception: Throwable) {
                 HealthPigeonUtils.wrapError(exception)
               }

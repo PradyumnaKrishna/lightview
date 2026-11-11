@@ -307,7 +307,14 @@ class GroupCountMessage {
 }
 
 class HealthReportMessage {
-  HealthReportMessage({required this.checks, required this.heldSweeps, required this.unlisted, required this.groups});
+  HealthReportMessage({
+    required this.checks,
+    required this.heldSweeps,
+    required this.unlisted,
+    required this.groups,
+    required this.goneFiles,
+    required this.goneHidden,
+  });
 
   List<CheckMessage> checks;
 
@@ -317,8 +324,13 @@ class HealthReportMessage {
 
   List<GroupCountMessage> groups;
 
+  /// Hidden ones are counted apart, in [goneHidden].
+  int goneFiles;
+
+  int goneHidden;
+
   List<Object?> _toList() {
-    return <Object?>[checks, heldSweeps, unlisted, groups];
+    return <Object?>[checks, heldSweeps, unlisted, groups, goneFiles, goneHidden];
   }
 
   Object encode() {
@@ -332,6 +344,8 @@ class HealthReportMessage {
       heldSweeps: (result[1]! as List<Object?>).cast<HeldSweepMessage>(),
       unlisted: (result[2]! as List<Object?>).cast<UnlistedMessage>(),
       groups: (result[3]! as List<Object?>).cast<GroupCountMessage>(),
+      goneFiles: result[4]! as int,
+      goneHidden: result[5]! as int,
     );
   }
 
@@ -347,7 +361,9 @@ class HealthReportMessage {
     return _deepEquals(checks, other.checks) &&
         _deepEquals(heldSweeps, other.heldSweeps) &&
         _deepEquals(unlisted, other.unlisted) &&
-        _deepEquals(groups, other.groups);
+        _deepEquals(groups, other.groups) &&
+        _deepEquals(goneFiles, other.goneFiles) &&
+        _deepEquals(goneHidden, other.goneHidden);
   }
 
   @override
@@ -356,7 +372,106 @@ class HealthReportMessage {
 
   @override
   String toString() {
-    return 'HealthReportMessage(checks: $checks, heldSweeps: $heldSweeps, unlisted: $unlisted, groups: $groups)';
+    return 'HealthReportMessage(checks: $checks, heldSweeps: $heldSweeps, unlisted: $unlisted, groups: $groups, goneFiles: $goneFiles, goneHidden: $goneHidden)';
+  }
+}
+
+/// A file complete walks no longer find, at [folder] below its library folder; [since]
+/// in epoch ms.
+class GoneFileMessage {
+  GoneFileMessage({required this.name, required this.folder, required this.bytes, required this.since});
+
+  String name;
+
+  String folder;
+
+  int bytes;
+
+  int since;
+
+  List<Object?> _toList() {
+    return <Object?>[name, folder, bytes, since];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static GoneFileMessage decode(Object result) {
+    result as List<Object?>;
+    return GoneFileMessage(
+      name: result[0]! as String,
+      folder: result[1]! as String,
+      bytes: result[2]! as int,
+      since: result[3]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! GoneFileMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(name, other.name) &&
+        _deepEquals(folder, other.folder) &&
+        _deepEquals(bytes, other.bytes) &&
+        _deepEquals(since, other.since);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'GoneFileMessage(name: $name, folder: $folder, bytes: $bytes, since: $since)';
+  }
+}
+
+/// [hidden] ones are counted, never listed.
+class GoneMessage {
+  GoneMessage({required this.files, required this.hidden});
+
+  List<GoneFileMessage> files;
+
+  int hidden;
+
+  List<Object?> _toList() {
+    return <Object?>[files, hidden];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static GoneMessage decode(Object result) {
+    result as List<Object?>;
+    return GoneMessage(files: (result[0]! as List<Object?>).cast<GoneFileMessage>(), hidden: result[1]! as int);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! GoneMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(files, other.files) && _deepEquals(hidden, other.hidden);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'GoneMessage(files: $files, hidden: $hidden)';
   }
 }
 
@@ -575,11 +690,17 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is HealthReportMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is ProblemMessage) {
+    } else if (value is GoneFileMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is RepairOfferMessage) {
+    } else if (value is GoneMessage) {
       buffer.putUint8(141);
+      writeValue(buffer, value.encode());
+    } else if (value is ProblemMessage) {
+      buffer.putUint8(142);
+      writeValue(buffer, value.encode());
+    } else if (value is RepairOfferMessage) {
+      buffer.putUint8(143);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -618,8 +739,12 @@ class _PigeonCodec extends StandardMessageCodec {
       case 139:
         return HealthReportMessage.decode(readValue(buffer)!);
       case 140:
-        return ProblemMessage.decode(readValue(buffer)!);
+        return GoneFileMessage.decode(readValue(buffer)!);
       case 141:
+        return GoneMessage.decode(readValue(buffer)!);
+      case 142:
+        return ProblemMessage.decode(readValue(buffer)!);
+      case 143:
         return RepairOfferMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -674,6 +799,25 @@ class HealthApi {
       isNullValid: false,
     );
     return (pigeonVar_replyValue! as List<Object?>).cast<ProblemMessage>();
+  }
+
+  /// All folders when [folderId] is null.
+  Future<GoneMessage> gone(int? folderId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.HealthApi.gone$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[folderId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as GoneMessage;
   }
 
   /// The whole group when [ids] is null. Returns how many were retried.

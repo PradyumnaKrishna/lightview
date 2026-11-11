@@ -32,19 +32,14 @@ class AlbumPage extends ConsumerWidget {
             AlbumChange? change;
             switch (action) {
               case _Action.rename:
-                final name = await askAlbumName(
-                  context,
-                  title: LibraryStrings.rename,
-                  action: 'Save',
-                  initial: album?.name ?? '',
-                );
+                final name = await askAlbumName(context, title: 'Rename', action: 'Save', initial: album?.name ?? '');
                 if (name != null) change = await choices.renameAlbum(id, name);
               case _Action.newestCover:
                 change = await choices.setAlbumCover(id, null);
               case _Action.delete:
                 final sure = await confirm(
                   context,
-                  title: LibraryStrings.deleteAlbum,
+                  title: 'Delete album',
                   message: 'The photos stay in your library.',
                   action: 'Delete',
                 );
@@ -68,9 +63,9 @@ class AlbumPage extends ConsumerWidget {
             }
           },
           itemBuilder: (_) => const [
-            PopupMenuItem(value: _Action.rename, child: Text(LibraryStrings.rename)),
+            PopupMenuItem(value: _Action.rename, child: Text('Rename')),
             PopupMenuItem(value: _Action.newestCover, child: Text('Use newest as cover')),
-            PopupMenuItem(value: _Action.delete, child: Text(LibraryStrings.deleteAlbum)),
+            PopupMenuItem(value: _Action.delete, child: Text('Delete album')),
           ],
         ),
       ],

@@ -57,6 +57,7 @@ class HealthPage extends ConsumerWidget {
           final report = health.requireValue;
           final failing = report.checks.where((c) => c.severity == Severity.needsYou && !c.ignored).toList();
           final groups = report.groups.entries.where((e) => e.value.files + e.value.hidden > 0).toList();
+          final gone = report.gone.files + report.gone.hidden;
           final needsYou = failing.isNotEmpty || report.heldSweeps.isNotEmpty || report.unlisted.isNotEmpty;
           return ListView(
             children: [
@@ -123,7 +124,7 @@ class HealthPage extends ConsumerWidget {
                     ),
                   ),
               ],
-              if (groups.isNotEmpty) ...[
+              if (groups.isNotEmpty || gone > 0) ...[
                 const SectionHeader('Files'),
                 for (final e in groups)
                   ListRow(
@@ -134,6 +135,16 @@ class HealthPage extends ConsumerWidget {
                       children: [Text('${e.value.files + e.value.hidden}'), const Icon(Icons.chevron_right)],
                     ),
                     onTap: () => context.push(Routes.healthGroup(e.key)),
+                  ),
+                if (gone > 0)
+                  ListRow(
+                    icon: Icons.cloud_off_outlined,
+                    title: HealthStrings.gone,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [Text('$gone'), const Icon(Icons.chevron_right)],
+                    ),
+                    onTap: () => context.push(Routes.gone()),
                   ),
               ],
               const Divider(),

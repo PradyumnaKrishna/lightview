@@ -10,11 +10,11 @@ import '../presentation/folders/add_folder_page.dart';
 import '../presentation/folders/cloud_folder_page.dart';
 import '../presentation/folders/cloud_folders_page.dart';
 import '../presentation/health/checks_page.dart';
+import '../presentation/health/gone_page.dart';
 import '../presentation/health/health_page.dart';
 import '../presentation/health/problem_group_page.dart';
 import '../presentation/library/album_page.dart';
 import '../presentation/library/albums_page.dart';
-import '../presentation/library/folders_page.dart';
 import '../presentation/library/hidden_page.dart';
 import '../presentation/library/item_grid_page.dart';
 import '../presentation/library/library_strings.dart';
@@ -81,7 +81,7 @@ GoRouter appRouter() => GoRouter(
           routes: [
             GoRoute(
               path: 'sub',
-              builder: (_, state) => CloudSubfolderPage(
+              builder: (_, state) => CloudFolderPage(
                 id: int.tryParse(state.pathParameters['id']!),
                 path: state.uri.queryParameters['path'] ?? '',
               ),
@@ -101,6 +101,11 @@ GoRouter appRouter() => GoRouter(
       builder: (_, _) => const HealthPage(),
       routes: [
         GoRoute(path: 'checks', builder: (_, _) => const ChecksPage()),
+        // Before ':group', which would take its name.
+        GoRoute(
+          path: 'gone',
+          builder: (_, state) => GonePage(folderId: int.tryParse(state.uri.queryParameters['folder'] ?? '')),
+        ),
         GoRoute(
           path: ':group',
           builder: (_, state) => ProblemGroupPage(group: ProblemGroup.values.byName(state.pathParameters['group']!)),
@@ -133,10 +138,6 @@ GoRouter appRouter() => GoRouter(
     GoRoute(
       path: Routes.albumPath,
       builder: (_, state) => AlbumPage(id: state.pathParameters['id']!),
-    ),
-    GoRoute(
-      path: Routes.folders,
-      builder: (_, state) => FoldersPage(path: state.uri.queryParameters['path'] ?? ''),
     ),
     // Over the shell, so the viewer is full screen; it fades in over the grid.
     GoRoute(

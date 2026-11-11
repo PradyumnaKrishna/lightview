@@ -77,13 +77,6 @@ WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'timeline' THEN b.hidden =
   AND b.local_date_time >= :fromMillis AND b.local_date_time < :toMillis
 ORDER BY b.local_date_time DESC, b.id;
 
-folders:
-SELECT source_id, parent_path, count(*) AS count, max(local_date_time) AS latest
-FROM timeline_asset
-WHERE hidden = 0
-GROUP BY source_id, parent_path
-ORDER BY source_id, parent_path;
-
 details:
 SELECT t.*, so.locator, so.modified_at, ps.error, pl.city, pl.region, pl.country
 FROM timeline_asset t

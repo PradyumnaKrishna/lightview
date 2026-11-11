@@ -62,11 +62,39 @@ class GroupCountMessage {
 }
 
 class HealthReportMessage {
-  HealthReportMessage({required this.checks, required this.heldSweeps, required this.unlisted, required this.groups});
+  HealthReportMessage({
+    required this.checks,
+    required this.heldSweeps,
+    required this.unlisted,
+    required this.groups,
+    required this.goneFiles,
+    required this.goneHidden,
+  });
   List<CheckMessage> checks;
   List<HeldSweepMessage> heldSweeps;
   List<UnlistedMessage> unlisted;
   List<GroupCountMessage> groups;
+
+  /// Hidden ones are counted apart, in [goneHidden].
+  int goneFiles;
+  int goneHidden;
+}
+
+/// A file complete walks no longer find, at [folder] below its library folder; [since]
+/// in epoch ms.
+class GoneFileMessage {
+  GoneFileMessage({required this.name, required this.folder, required this.bytes, required this.since});
+  String name;
+  String folder;
+  int bytes;
+  int since;
+}
+
+/// [hidden] ones are counted, never listed.
+class GoneMessage {
+  GoneMessage({required this.files, required this.hidden});
+  List<GoneFileMessage> files;
+  int hidden;
 }
 
 /// A problem file; times in epoch ms.
@@ -124,6 +152,10 @@ abstract class HealthApi {
 
   @async
   List<ProblemMessage> problems(ProblemGroupMessage group);
+
+  /// All folders when [folderId] is null.
+  @async
+  GoneMessage gone(int? folderId);
 
   /// The whole group when [ids] is null. Returns how many were retried.
   @async

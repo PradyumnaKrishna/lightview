@@ -58,6 +58,21 @@ class HealthTest {
         }
 
     @Test
+    fun `a file a complete walk no longer finds is gone from its own library folder only`() =
+        runBlocking {
+            pipeline.source.put("a.jpg")
+            pipeline.source.put("trip/b.jpg")
+            pipeline.list()
+            pipeline.source.remove("trip/b.jpg")
+            pipeline.list()
+
+            val issues = pipeline.issues()
+            val gone = issues.gone(pipeline.catalog.sourceId).files
+            assertEquals(listOf("trip" to "b.jpg"), gone.map { it.folder to it.name })
+            assertEquals(emptyList(), issues.gone(pipeline.catalog.sourceId + 1).files)
+        }
+
+    @Test
     fun `power saving shows, but the app can't fix it`() =
         runBlocking {
             facts = facts.copy(powerSave = true)

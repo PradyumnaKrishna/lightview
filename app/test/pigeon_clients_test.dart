@@ -52,15 +52,6 @@ class _Host extends LibraryApi {
   Future<List<int>> years() async => [];
 
   @override
-  Future<List<FolderMessage>> folders(FolderKeyMessage? folder) async => [
-    FolderMessage(
-      folder: FolderKeyMessage(sourceId: 1, path: '2024/07 July'),
-      name: '07 July',
-      items: 3,
-    ),
-  ];
-
-  @override
   Future<SummaryMessage> summary(List<String> ids) async => SummaryMessage(count: 0, videos: 0, bytes: 0, favorites: 0);
 }
 
@@ -119,12 +110,6 @@ void main() {
     expect((sent.words, sent.place), ('goa beach', 'Panaji'));
     expect(sent.types, [MediaTypeMessage.videos]);
     expect(sent.fromDay, DateTime.utc(2024, 3, 1).millisecondsSinceEpoch ~/ Duration.millisecondsPerDay);
-  });
-
-  test('a folder is named by the engine, not by its key', () async {
-    final folder = (await engine.folders('')).single;
-
-    expect((folder.path, folder.name), ('1:2024/07 July', '07 July'));
   });
 
   test('renaming an album deleted meanwhile says it is gone, not done', () async {

@@ -77,20 +77,4 @@ void main() {
     expect(find.text('Trip'), findsNothing);
     expect(find.text('Goa'), findsOneWidget);
   });
-
-  testWidgets('folders open down to the photos they hold', (tester) async {
-    await open(tester);
-    await tap(tester, find.bySemanticsLabel('Library'));
-    await tap(tester, find.text('Cloud'));
-    await tap(tester, find.text('Library').last);
-    await tap(tester, find.text('Open'));
-    expect(find.byType(MediaTile), findsNothing, reason: 'the library folder holds only years');
-
-    await tap(tester, find.byIcon(Icons.folder_outlined).first);
-    await tap(tester, find.byIcon(Icons.folder_outlined).first);
-    final folder = tester.widget<TimelineView>(find.byType(TimelineView).last).scope;
-    expect(folder.kind, ScopeKind.folder);
-    expect(folder.key, contains('/'), reason: 'a month folder, below its year');
-    expect(find.byType(MediaTile), findsWidgets);
-  });
 }

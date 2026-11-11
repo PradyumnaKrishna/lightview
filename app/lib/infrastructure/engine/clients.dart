@@ -5,7 +5,6 @@ import '../../domain/models/background_run.dart';
 import '../../domain/models/backup.dart';
 import '../../domain/models/drive_folders.dart';
 import '../../domain/models/export.dart';
-import '../../domain/models/folder_entry.dart';
 import '../../domain/models/health.dart';
 import '../../domain/models/item_details.dart';
 import '../../domain/models/library_day.dart';
@@ -43,9 +42,6 @@ abstract interface class LibraryClient {
   Future<List<Facet>> cameras();
 
   Future<List<int>> years();
-
-  /// The folders directly inside [path] ("" for the library folder), by name.
-  Future<List<FolderEntry>> folders(String path);
 
   /// Null for no items.
   Future<SelectionSummary?> summary(Set<String> ids);
@@ -161,6 +157,9 @@ abstract interface class HealthClient {
   Future<HealthReport> health();
 
   Future<List<ProblemFile>> problems(ProblemGroup group);
+
+  /// The user's hidden files are only counted, in `hidden`.
+  Future<({List<GoneFile> files, int hidden})> gone({int? folderId});
 
   /// Tries [group]'s files again, or only [ids] among them; gives how many will be
   /// tried (ignored files are left out).

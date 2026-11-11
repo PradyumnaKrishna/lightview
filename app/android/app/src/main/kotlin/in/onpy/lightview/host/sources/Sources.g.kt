@@ -1116,8 +1116,7 @@ data class SubfolderMessage (
   /** Counted as the timeline counts them. */
   val photos: Long,
   val videos: Long,
-  /** Whether folders inside it are known: [SourcesApi.subfolders] lists them. */
-  val hasChildren: Boolean,
+  val folders: Long,
   /**
    * False when hidden on this phone: the files directly in it are out of the library
    * and read no further. The folders inside keep their own choice.
@@ -1133,10 +1132,10 @@ data class SubfolderMessage (
       val path = pigeonVar_list[1] as String
       val photos = pigeonVar_list[2] as Long
       val videos = pigeonVar_list[3] as Long
-      val hasChildren = pigeonVar_list[4] as Boolean
+      val folders = pigeonVar_list[4] as Long
       val shown = pigeonVar_list[5] as Boolean
       val hiddenBelow = pigeonVar_list[6] as Boolean
-      return SubfolderMessage(name, path, photos, videos, hasChildren, shown, hiddenBelow)
+      return SubfolderMessage(name, path, photos, videos, folders, shown, hiddenBelow)
     }
   }
   fun toList(): List<Any?> {
@@ -1145,7 +1144,7 @@ data class SubfolderMessage (
       path,
       photos,
       videos,
-      hasChildren,
+      folders,
       shown,
       hiddenBelow,
     )
@@ -1158,7 +1157,7 @@ data class SubfolderMessage (
       return true
     }
     val other = other as SubfolderMessage
-    return SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.path, other.path) && SourcesPigeonUtils.deepEquals(this.photos, other.photos) && SourcesPigeonUtils.deepEquals(this.videos, other.videos) && SourcesPigeonUtils.deepEquals(this.hasChildren, other.hasChildren) && SourcesPigeonUtils.deepEquals(this.shown, other.shown) && SourcesPigeonUtils.deepEquals(this.hiddenBelow, other.hiddenBelow)
+    return SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.path, other.path) && SourcesPigeonUtils.deepEquals(this.photos, other.photos) && SourcesPigeonUtils.deepEquals(this.videos, other.videos) && SourcesPigeonUtils.deepEquals(this.folders, other.folders) && SourcesPigeonUtils.deepEquals(this.shown, other.shown) && SourcesPigeonUtils.deepEquals(this.hiddenBelow, other.hiddenBelow)
   }
 
   override fun hashCode(): Int {
@@ -1167,13 +1166,13 @@ data class SubfolderMessage (
     result = 31 * result + SourcesPigeonUtils.deepHash(this.path)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.photos)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.videos)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.hasChildren)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.folders)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.shown)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.hiddenBelow)
     return result
   }
   override fun toString(): String {
-    return "SubfolderMessage(name=$name, path=$path, photos=$photos, videos=$videos, hasChildren=$hasChildren, shown=$shown, hiddenBelow=$hiddenBelow)"
+    return "SubfolderMessage(name=$name, path=$path, photos=$photos, videos=$videos, folders=$folders, shown=$shown, hiddenBelow=$hiddenBelow)"
   }
 }
 private open class SourcesPigeonCodec : StandardMessageCodec() {

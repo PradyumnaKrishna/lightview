@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import '../../domain/models/album.dart';
-import '../../domain/models/folder_entry.dart';
 import '../../domain/models/library_day.dart';
 import '../../domain/models/library_status.dart';
 import '../../domain/models/media_item.dart';
@@ -89,12 +88,6 @@ class PigeonLibrary implements LibraryClient {
 
   @override
   Future<List<int>> years() => _library.years();
-
-  @override
-  Future<List<FolderEntry>> folders(String path) async => [
-    for (final f in await _library.folders(path.isEmpty ? null : _folder(path)))
-      FolderEntry(path: '${f.folder.sourceId}:${f.folder.path}', items: f.items, label: f.name),
-  ];
 
   static pigeon.FolderKeyMessage _folder(String key) {
     final colon = key.indexOf(':');
