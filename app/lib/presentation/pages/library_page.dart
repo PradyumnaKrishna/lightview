@@ -110,7 +110,7 @@ class LibraryPage extends ConsumerWidget {
     return switch (status.state) {
       SyncState.storageLow => const StatusCard(
         icon: Icons.sd_card_alert_outlined,
-        text: 'Downloads wait: the phone has under 500 MB free',
+        text: 'Background data waits: the phone has under 500 MB free',
       ),
       SyncState.checking || SyncState.readingDetails || SyncState.downloadingPreviews => StatusCard(
         icon: Icons.sync,

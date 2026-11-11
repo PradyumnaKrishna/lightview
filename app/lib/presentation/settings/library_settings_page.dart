@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -9,7 +8,6 @@ import '../../domain/models/settings.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/async_body.dart';
-import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
@@ -24,15 +22,6 @@ import 'settings_strings.dart';
 /// choice costs, as the engine reckons it).
 class LibrarySettingsPage extends ConsumerWidget {
   const LibrarySettingsPage({super.key});
-
-  static const limits = [10 * AppSettings.gb, 25 * AppSettings.gb, 50 * AppSettings.gb];
-
-  /// The daily limit in bytes that [gb] names, such as "0.5" or "12"; null unless it is a
-  /// number of GB above 0 (the engine refuses 0).
-  static int? customLimit(String gb) {
-    final bytes = ((double.tryParse(gb) ?? 0) * AppSettings.gb).round();
-    return bytes > 0 ? bytes : null;
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -76,18 +65,21 @@ class LibrarySettingsPage extends ConsumerWidget {
                 title: paused ? 'Resume' : 'Pause',
                 subtitle: paused
                     ? SettingsStrings.paused(s.pause)
-                    : 'Stops checking Drive and downloading. Opening a photo still downloads it.',
+                    : 'Stops checking Drive and using data in the background. Opening a photo still loads it.',
                 onTap: paused
                     ? () => settingsClient.updateSettings(const SetPause(Running()))
                     : () => _pause(context, ref),
               ),
               ListRow(
-                icon: Icons.download_outlined,
-                title: 'Daily download limit',
-                subtitle:
-                    '${SettingsStrings.gb(s.dailyBudgetBytes)} · '
-                    '${SettingsStrings.today(st.usedTodayBytes, s.dailyBudgetBytes)}',
-                onTap: () => _limit(context, ref, s.dailyBudgetBytes),
+                icon: Icons.data_usage,
+                title: 'Daily data limit',
+                subtitle: switch (s.dailyLimit) {
+                  DailyLimit.notSet =>
+                    '${SettingsStrings.limit(s.dailyLimit)} · '
+                        '${SettingsStrings.today(st.usedTodayBytes, s.dailyLimit)}',
+                  _ => SettingsStrings.today(st.usedTodayBytes, s.dailyLimit),
+                },
+                onTap: () => _limit(context, ref, s.dailyLimit),
               ),
               const GroupTitle('Network'),
               RadioGroup<MobileData>(
@@ -126,7 +118,7 @@ class LibrarySettingsPage extends ConsumerWidget {
                 ListRow(
                   icon: Icons.download_outlined,
                   title: SettingsStrings.downloadNow(pending),
-                  subtitle: 'Ignores the charging rule; keeps the daily limit.',
+                  subtitle: 'Ignores the charging rule; keeps the daily data limit.',
                   onTap: () async {
                     if (await device.downloadPreviewsNow() is Failed && context.mounted) {
                       showToast(context, CommonStrings.notNow, kind: ToastKind.error);
@@ -160,36 +152,22 @@ class LibrarySettingsPage extends ConsumerWidget {
     if (pause != null) await settingsClient.updateSettings(SetPause(pause));
   }
 
-  Future<void> _limit(BuildContext context, WidgetRef ref, int current) async {
+  Future<void> _limit(BuildContext context, WidgetRef ref, DailyLimit current) async {
     final settingsClient = ref.read(settingsClientProvider);
-    final bytes = await showSheet<int>(
+    final limit = await showSheet<DailyLimit>(
       context,
-      builder: (context) => RadioGroup<int>(
+      builder: (context) => RadioGroup<DailyLimit>(
         groupValue: current,
-        onChanged: (bytes) => Navigator.pop(context, bytes),
+        onChanged: (limit) => Navigator.pop(context, limit),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final bytes in limits) RadioListTile(value: bytes, title: Text(SettingsStrings.gb(bytes))),
-            ListRow(
-              title: 'Custom…',
-              onTap: () async {
-                final gb = await askText(
-                  context,
-                  title: 'Daily limit in GB',
-                  action: 'Save',
-                  initial: SettingsStrings.gbNumber(current),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-                  valid: (text) => customLimit(text) != null,
-                );
-                if (gb != null && context.mounted) Navigator.pop(context, customLimit(gb));
-              },
-            ),
+            for (final limit in DailyLimit.values)
+              RadioListTile(value: limit, title: Text(SettingsStrings.limit(limit))),
           ],
         ),
       ),
     );
-    if (bytes != null) await settingsClient.updateSettings(SetDailyBudget(bytes));
+    if (limit != null) await settingsClient.updateSettings(SetDailyLimit(limit));
   }
 }

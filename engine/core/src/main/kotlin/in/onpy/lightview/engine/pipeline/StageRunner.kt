@@ -152,7 +152,7 @@ class StageRunner(
                                 }
 
                                 Outcome.OverBudget -> {
-                                    Activity.Outcome.Stopped to "Today's download limit is reached"
+                                    Activity.Outcome.Stopped to "Today's data limit is reached"
                                 }
                             }
                         work.finish(shown, detail)

@@ -14,7 +14,12 @@ class PigeonSettings implements SettingsClient {
   @override
   Stream<AppSettings> settings() => pigeon.settings().map(
     (m) => AppSettings(
-      dailyBudgetBytes: m.dailyBudgetBytes,
+      dailyLimit: switch (m.dailyLimit) {
+        pigeon.DailyLimitMessage.oneGb => DailyLimit.oneGb,
+        pigeon.DailyLimitMessage.fiveGb => DailyLimit.fiveGb,
+        pigeon.DailyLimitMessage.tenGb => DailyLimit.tenGb,
+        pigeon.DailyLimitMessage.notSet => DailyLimit.notSet,
+      },
       mobileData: switch (m.mobileData) {
         pigeon.MobileDataMessage.never => MobileData.never,
         pigeon.MobileDataMessage.openedOnly => MobileData.openedOnly,
@@ -45,7 +50,14 @@ class PigeonSettings implements SettingsClient {
 
   @override
   Future<void> updateSettings(SettingChange change) => _settings.update(switch (change) {
-    SetDailyBudget(:final bytes) => pigeon.SetDailyBudgetMessage(bytes: bytes),
+    SetDailyLimit(:final limit) => pigeon.SetDailyLimitMessage(
+      limit: switch (limit) {
+        DailyLimit.oneGb => pigeon.DailyLimitMessage.oneGb,
+        DailyLimit.fiveGb => pigeon.DailyLimitMessage.fiveGb,
+        DailyLimit.tenGb => pigeon.DailyLimitMessage.tenGb,
+        DailyLimit.notSet => pigeon.DailyLimitMessage.notSet,
+      },
+    ),
     SetMobileData(:final value) => pigeon.SetMobileDataMessage(
       value: switch (value) {
         MobileData.never => pigeon.MobileDataMessage.never,

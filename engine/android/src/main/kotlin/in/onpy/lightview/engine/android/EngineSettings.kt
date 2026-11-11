@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import `in`.onpy.lightview.engine.backup.BackupLevel
+import `in`.onpy.lightview.engine.budget.DailyLimit
 import `in`.onpy.lightview.engine.library.CheckKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -24,8 +25,8 @@ import java.time.ZoneOffset
  * Kept outside the catalog, which is rebuildable and must never hold the only copy
  * of something the user chose.
  *
- * @property dailyBudgetBytes limit on bytes read from originals per local day, by
- *   background work; opening an item is never limited.
+ * @property dailyLimit limit on data background work uses per local day (reading originals,
+ *   copies of kept data to and from Drive), or none; opening an item is never limited.
  * @property mobileData what may download over a metered network.
  * @property mastersWhileChargingOnly download master previews in the background only
  *   while charging. Opened items are not affected.
@@ -49,7 +50,7 @@ import java.time.ZoneOffset
  *   sync is on: nothing more ([BackupLevel.Data]), photo details, or details and previews.
  */
 data class EngineSettings(
-    val dailyBudgetBytes: Long = 10_000_000_000,
+    val dailyLimit: DailyLimit = DailyLimit.TenGb,
     val mobileData: MobileData = MobileData.OpenedOnly,
     val mastersWhileChargingOnly: Boolean = true,
     val previewScope: PreviewScope = PreviewScope.All,
@@ -63,7 +64,6 @@ data class EngineSettings(
     val syncBackup: BackupLevel = BackupLevel.Data,
 ) {
     init {
-        require(dailyBudgetBytes > 0) { "Daily budget must be positive" }
         require(pausedUntil == null || downloadsPaused) { "Only a pause can end" }
         require(timelineColumns == null || timelineColumns > 0) { "Columns must be positive" }
         require(originalCacheBytes >= 0) { "The original cache cannot be negative" }
@@ -115,7 +115,8 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         lateinit var updated: EngineSettings
         store.edit { prefs ->
             updated = transform(fromPreferences(prefs))
-            prefs[DAILY_BUDGET] = updated.dailyBudgetBytes
+            prefs[DAILY_LIMIT] = updated.dailyLimit.name
+            prefs.remove(LEGACY_DAILY_BUDGET)
             prefs[MOBILE_DATA] = updated.mobileData.name
             prefs[MASTERS_WHILE_CHARGING_ONLY] = updated.mastersWhileChargingOnly
             prefs[PREVIEW_SCOPE] = updated.previewScope.name
@@ -136,7 +137,11 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         val paused = prefs[DOWNLOADS_PAUSED] ?: defaults.downloadsPaused
         return EngineSettings(
             // Reading never throws: a stored value the model would refuse falls back to its default.
-            dailyBudgetBytes = prefs[DAILY_BUDGET]?.takeIf { it > 0 } ?: defaults.dailyBudgetBytes,
+            dailyLimit =
+                prefs[DAILY_LIMIT]?.let { name -> DailyLimit.entries.firstOrNull { it.name == name } }
+                    // A size stored before the options (any custom one) takes the nearest.
+                    ?: prefs[LEGACY_DAILY_BUDGET]?.takeIf { it > 0 }?.let(DailyLimit::nearest)
+                    ?: defaults.dailyLimit,
             mobileData =
                 prefs[MOBILE_DATA]?.let { name -> MobileData.entries.firstOrNull { it.name == name } }
                     ?: defaults.mobileData,
@@ -161,7 +166,10 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
     }
 
     private companion object {
-        val DAILY_BUDGET = longPreferencesKey("daily_budget_bytes")
+        val DAILY_LIMIT = stringPreferencesKey("daily_limit")
+
+        /** The limit in bytes, from before it was one of [DailyLimit]'s options; replaced on the next write. */
+        val LEGACY_DAILY_BUDGET = longPreferencesKey("daily_budget_bytes")
         val MOBILE_DATA = stringPreferencesKey("mobile_data")
         val PREVIEW_SCOPE = stringPreferencesKey("preview_scope")
         val PAUSED_UNTIL = longPreferencesKey("paused_until")

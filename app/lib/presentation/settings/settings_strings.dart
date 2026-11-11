@@ -31,7 +31,7 @@ abstract final class SettingsStrings {
   static String _wait(WaitReason? reason) => switch (reason) {
     WaitReason.charging => 'for the charger',
     WaitReason.wifi => 'for Wi-Fi',
-    WaitReason.dailyLimit => 'for tomorrow: today\'s limit is used',
+    WaitReason.dailyLimit => 'for tomorrow: today\'s data limit is used',
     null => 'for the next run',
   };
 
@@ -41,7 +41,14 @@ abstract final class SettingsStrings {
     PausedUntil(:final until) => 'Paused until ${formatWhen(until)}',
     _ => 'Paused until you resume',
   };
-  static String today(int used, int limit) => 'Today: ${formatBytes(used)} of ${formatBytes(limit)}';
+  static String limit(DailyLimit limit) => switch (limit.bytes) {
+    null => 'Not set',
+    final bytes => gb(bytes),
+  };
+  static String today(int used, DailyLimit limit) => switch (limit.bytes) {
+    null => 'Data used today: ${formatBytes(used)}',
+    final bytes => 'Data used today: ${formatBytes(used)} of ${formatBytes(bytes)}',
+  };
   static String gb(int bytes) => '${gbNumber(bytes)} GB';
 
   /// [bytes] as a number of GB, with up to two decimals when not whole: "10", "0.5".
@@ -56,7 +63,7 @@ abstract final class SettingsStrings {
   static String mobileDetail(MobileData m) => switch (m) {
     MobileData.never => 'Only Wi-Fi, even for a photo you open',
     MobileData.openedOnly => 'Photos you open; background work waits for Wi-Fi',
-    MobileData.everything => 'Background work too, within the daily limit',
+    MobileData.everything => 'Background work too, within the daily data limit',
   };
 
   // Previews
@@ -70,8 +77,12 @@ abstract final class SettingsStrings {
 
   static String estimate(PreviewEstimate e) {
     if (e.toDownload == 0) return 'All downloaded · ${formatBytes(e.onPhoneBytes)} on this phone';
-    return '${formatCount(e.toDownload)} to download · about ${formatBytes(e.downloadBytes)}, '
-        '${e.days} day${e.days == 1 ? '' : 's'} at your limit · ${formatBytes(e.onPhoneBytes)} when done';
+    final days = switch (e.days) {
+      null => '',
+      final d => ', $d day${d == 1 ? '' : 's'} at your limit',
+    };
+    return '${formatCount(e.toDownload)} to download · about ${formatBytes(e.downloadBytes)}$days · '
+        '${formatBytes(e.onPhoneBytes)} when done';
   }
 
   // Storage

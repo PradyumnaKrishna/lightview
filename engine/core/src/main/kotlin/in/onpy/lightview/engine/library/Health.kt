@@ -85,15 +85,6 @@ data class HealthReport(
         get() = checks.count { it.severity == Severity.NeedsYou && !it.ignored } + heldSweeps.size + unlisted.size
 }
 
-/**
- * Library health: the background checks, held sweeps, folders that
- * couldn't be listed and problem files, judged in one place for the app and diagnostics.
- *
- * @param device the phone's facts, read at each report.
- * @param budgetSpent today's download limit is used up, so details wait for tomorrow.
- * @param storagePaused why the latest pass paused for storage; null when it did not.
- * @param ignored checks the user silenced (settings).
- */
 class Health(
     private val db: CatalogDatabase,
     private val issues: Issues,
@@ -167,7 +158,7 @@ class Health(
                             check(
                                 CheckKind.Details,
                                 Severity.Handled,
-                                "$waiting; today's download limit is used up",
+                                "$waiting; today's data limit is used up",
                             )
                         }
 

@@ -88,8 +88,9 @@ class _Body extends ConsumerWidget {
                   ],
                 ),
                 if (slowedUntil != null) Text(ActivityStrings.slowed(slowedUntil.difference(DateTime.now()))),
-                Text(ActivityStrings.today(status.usedTodayBytes, settings.dailyBudgetBytes), style: text.bodySmall),
-                ProgressLine(value: (status.usedTodayBytes / settings.dailyBudgetBytes).clamp(0.0, 1.0)),
+                Text(SettingsStrings.today(status.usedTodayBytes, settings.dailyLimit), style: text.bodySmall),
+                if (settings.dailyLimit.bytes case final limit?)
+                  ProgressLine(value: (status.usedTodayBytes / limit).clamp(0.0, 1.0)),
               ],
             ),
           ),

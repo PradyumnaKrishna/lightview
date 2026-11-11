@@ -174,14 +174,14 @@ class StorageMessage {
   }
 }
 
-/// [days] at the daily download limit, as the engine reckons them.
+/// Null when no limit is set.
 class PreviewEstimateMessage {
   PreviewEstimateMessage({
     required this.scope,
     required this.items,
     required this.downloadBytes,
     required this.storageBytes,
-    required this.days,
+    this.days,
   });
 
   PreviewScopeMessage scope;
@@ -192,7 +192,7 @@ class PreviewEstimateMessage {
 
   int storageBytes;
 
-  int days;
+  int? days;
 
   List<Object?> _toList() {
     return <Object?>[scope, items, downloadBytes, storageBytes, days];
@@ -209,7 +209,7 @@ class PreviewEstimateMessage {
       items: result[1]! as int,
       downloadBytes: result[2]! as int,
       storageBytes: result[3]! as int,
-      days: result[4]! as int,
+      days: result[4] as int?,
     );
   }
 

@@ -35,7 +35,7 @@ class StorageMessage {
 
 enum PreviewScopeMessage { all, lastYear, openedOnly }
 
-/// [days] at the daily download limit, as the engine reckons them.
+/// Null when no limit is set.
 class PreviewEstimateMessage {
   PreviewEstimateMessage({
     required this.scope,
@@ -48,7 +48,7 @@ class PreviewEstimateMessage {
   int items;
   int downloadBytes;
   int storageBytes;
-  int days;
+  int? days;
 }
 
 enum RunWorkMessage { indexing, previews, sync }

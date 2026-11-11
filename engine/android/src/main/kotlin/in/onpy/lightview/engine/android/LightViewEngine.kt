@@ -571,7 +571,7 @@ class LightViewEngine internal constructor(
      * effects.
      *
      * @return the settings now in force.
-     * @throws IllegalArgumentException for values [EngineSettings] refuses (a budget of 0);
+     * @throws IllegalArgumentException for values [EngineSettings] refuses (negative columns);
      *   the boundary validates the user's input first.
      */
     suspend fun updateSettings(change: (EngineSettings) -> EngineSettings): EngineSettings =
@@ -652,13 +652,14 @@ class LightViewEngine internal constructor(
                             previewsSince(live.value.copy(previewScope = scope)),
                         ).executeAsOne()
                 val downloadBytes = due.photo_bytes + due.videos * TYPICAL_VIDEO_FRAME_BYTES
-                val budget = live.value.dailyBudgetBytes
                 PreviewEstimate(
                     scope = scope,
                     items = due.items,
                     downloadBytes = downloadBytes,
                     storageBytes = (due.items * masterBytes).toLong(),
-                    days = if (budget <= 0) 0 else (downloadBytes + budget - 1) / budget,
+                    days =
+                        live.value.dailyLimit.bytes
+                            ?.let { (downloadBytes + it - 1) / it },
                 )
             }
         }
@@ -762,7 +763,7 @@ class LightViewEngine internal constructor(
 
     // Days follow the device's zone at the time of use.
     private val budget by lazy {
-        DownloadBudget(database, { live.value.dailyBudgetBytes }, clock, zone = { ZoneId.systemDefault() })
+        DownloadBudget(database, { live.value.dailyLimit.bytes }, clock, zone = { ZoneId.systemDefault() })
     }
 
     private fun isMeteredNetwork() = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered

@@ -6,11 +6,13 @@ import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.MobileData
 import `in`.onpy.lightview.engine.android.PreviewScope
 import `in`.onpy.lightview.engine.backup.BackupLevel
+import `in`.onpy.lightview.engine.budget.DailyLimit
+import `in`.onpy.lightview.host.settings.DailyLimitMessage
 import `in`.onpy.lightview.host.settings.MobileDataMessage
 import `in`.onpy.lightview.host.settings.PauseKind
 import `in`.onpy.lightview.host.settings.PigeonEventSink
 import `in`.onpy.lightview.host.settings.PreviewScopeMessage
-import `in`.onpy.lightview.host.settings.SetDailyBudgetMessage
+import `in`.onpy.lightview.host.settings.SetDailyLimitMessage
 import `in`.onpy.lightview.host.settings.SetGroupByDateMessage
 import `in`.onpy.lightview.host.settings.SetMobileDataMessage
 import `in`.onpy.lightview.host.settings.SetOriginalCacheMessage
@@ -39,8 +41,16 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
         withContext(Dispatchers.IO) {
             engine().updateSettings { s ->
                 when (change) {
-                    is SetDailyBudgetMessage -> {
-                        s.copy(dailyBudgetBytes = change.bytes)
+                    is SetDailyLimitMessage -> {
+                        s.copy(
+                            dailyLimit =
+                                when (change.limit) {
+                                    DailyLimitMessage.ONE_GB -> DailyLimit.OneGb
+                                    DailyLimitMessage.FIVE_GB -> DailyLimit.FiveGb
+                                    DailyLimitMessage.TEN_GB -> DailyLimit.TenGb
+                                    DailyLimitMessage.NOT_SET -> DailyLimit.NotSet
+                                },
+                        )
                     }
 
                     is SetMobileDataMessage -> {
@@ -108,7 +118,13 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
 
 internal fun EngineSettings.toMessage() =
     SettingsMessage(
-        dailyBudgetBytes = dailyBudgetBytes,
+        dailyLimit =
+            when (dailyLimit) {
+                DailyLimit.OneGb -> DailyLimitMessage.ONE_GB
+                DailyLimit.FiveGb -> DailyLimitMessage.FIVE_GB
+                DailyLimit.TenGb -> DailyLimitMessage.TEN_GB
+                DailyLimit.NotSet -> DailyLimitMessage.NOT_SET
+            },
         mobileData =
             when (mobileData) {
                 MobileData.Never -> MobileDataMessage.NEVER

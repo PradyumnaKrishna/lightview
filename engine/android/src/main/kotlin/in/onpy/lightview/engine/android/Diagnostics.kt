@@ -49,7 +49,7 @@ internal suspend fun diagnosticsReport(
             ).section(
                 "Settings",
                 listOf(
-                    "Daily limit: ${bytes(settings.dailyBudgetBytes)}",
+                    "Daily data limit: ${settings.dailyLimit.bytes?.let(::bytes) ?: "not set"}",
                     "Mobile data: ${settings.mobileData}",
                     "Previews on this phone: ${settings.previewScope}",
                     "Previews only while charging: ${settings.mastersWhileChargingOnly}",

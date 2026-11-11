@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'backup.dart';
 
+/// [notSet] limits nothing. Opening a photo is never limited.
+enum DailyLimit {
+  oneGb(AppSettings.gb),
+  fiveGb(5 * AppSettings.gb),
+  tenGb(10 * AppSettings.gb),
+  notSet(null);
+
+  const DailyLimit(this.bytes);
+
+  /// Null for [notSet].
+  final int? bytes;
+}
+
 /// What mobile data may be used for.
 enum MobileData { never, openedOnly, everything }
 
@@ -28,7 +41,7 @@ final class PausedIndefinitely extends Pause {
 /// The engine is the one writer of these and owns their defaults.
 class AppSettings {
   const AppSettings({
-    required this.dailyBudgetBytes,
+    required this.dailyLimit,
     required this.mobileData,
     required this.previewsWhileChargingOnly,
     required this.previewScope,
@@ -42,8 +55,7 @@ class AppSettings {
 
   static const gb = 1000000000;
 
-  /// At most this much downloaded a day, opened photos aside; never 0.
-  final int dailyBudgetBytes;
+  final DailyLimit dailyLimit;
   final MobileData mobileData;
   final bool previewsWhileChargingOnly;
   final PreviewScope previewScope;
@@ -67,9 +79,9 @@ sealed class SettingChange {
   const SettingChange();
 }
 
-final class SetDailyBudget extends SettingChange {
-  const SetDailyBudget(this.bytes);
-  final int bytes;
+final class SetDailyLimit extends SettingChange {
+  const SetDailyLimit(this.limit);
+  final DailyLimit limit;
 }
 
 final class SetMobileData extends SettingChange {

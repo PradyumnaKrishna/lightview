@@ -30,7 +30,6 @@ class LibraryStatus {
   final DateTime? lastCheck;
   final DateTime? nextCheck;
 
-  /// Downloaded today against the daily limit.
   final int usedTodayBytes;
 
   /// Why work waits, when [state] is [SyncState.waiting].

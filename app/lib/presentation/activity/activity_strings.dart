@@ -9,7 +9,6 @@ abstract final class ActivityStrings {
   static String thumbnails(int n) => '${formatCount(n)} thumbnails to make';
   static String tilesWaiting(int n, {required bool onlyOpened}) =>
       '${formatCount(n)} ${n == 1 ? 'tile is' : 'tiles are'} waiting for a preview${onlyOpened ? ', made when opened' : ''}';
-  static String today(int used, int limit) => 'Downloaded today: ${formatBytes(used)} of ${formatBytes(limit)}';
   static String slowed(Duration wait) => 'Drive asked us to slow down · retrying in ${wait.inSeconds} s';
 
   static String stage(WorkStage s) => switch (s) {

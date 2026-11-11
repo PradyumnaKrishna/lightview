@@ -56,17 +56,15 @@ void main() {
     expect(engine.sharedTexts, [await engine.diagnostics()]);
   });
 
-  testWidgets('a custom daily limit may be part of a GB, but not 0', (tester) async {
+  testWidgets('the daily data limit is 1, 5 or 10 GB, or not set', (tester) async {
     await openSettings(tester, ['Library']);
-    await tap(tester, find.text('Daily download limit'));
-    await tap(tester, find.text('Custom…'));
-    await tester.enterText(find.byType(TextField), '0');
-    await tester.pump();
-    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save')).onPressed, isNull);
+    await tap(tester, find.text('Daily data limit'));
+    for (final option in ['1 GB', '5 GB', '10 GB']) {
+      expect(find.widgetWithText(RadioListTile<DailyLimit>, option), findsOneWidget);
+    }
 
-    await tester.enterText(find.byType(TextField), '0.5');
-    await tap(tester, find.text('Save'));
-    expect((await engine.settings().first).dailyBudgetBytes, AppSettings.gb ~/ 2);
+    await tap(tester, find.widgetWithText(RadioListTile<DailyLimit>, 'Not set'));
+    expect((await engine.settings().first).dailyLimit, DailyLimit.notSet);
   });
 
   testWidgets('Free space runs what the engine recommends, unless the user unticks it', (tester) async {

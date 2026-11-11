@@ -15,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class DownloadBudgetTest {
     private val catalog = TestCatalog()
@@ -82,6 +83,15 @@ class DownloadBudgetTest {
 
         assertEquals(1_200, budget.usedToday())
         assertEquals(budget.usedToday(), DownloadBudget(catalog.db, 1_000_000, clock).usedToday())
+    }
+
+    @Test
+    fun `with no limit set, nothing is refused however much was used`() {
+        val budget = DownloadBudget(catalog.db, dailyLimitBytes = null)
+        budget.record(Long.MAX_VALUE / 2)
+
+        assertNotNull(budget.reserve(Long.MAX_VALUE / 2))
+        assertTrue(budget.spend(Long.MAX_VALUE / 4))
     }
 
     // Each read receives a whole 1 kB block, as crypt does, however little it asks for.

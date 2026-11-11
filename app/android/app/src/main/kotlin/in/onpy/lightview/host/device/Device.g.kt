@@ -362,7 +362,7 @@ data class StorageMessage (
 }
 
 /**
- * [days] at the daily download limit, as the engine reckons them.
+ * Null when no limit is set.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -371,7 +371,7 @@ data class PreviewEstimateMessage (
   val items: Long,
   val downloadBytes: Long,
   val storageBytes: Long,
-  val days: Long
+  val days: Long? = null
 )
  {
   companion object {
@@ -380,7 +380,7 @@ data class PreviewEstimateMessage (
       val items = pigeonVar_list[1] as Long
       val downloadBytes = pigeonVar_list[2] as Long
       val storageBytes = pigeonVar_list[3] as Long
-      val days = pigeonVar_list[4] as Long
+      val days = pigeonVar_list[4] as Long?
       return PreviewEstimateMessage(scope, items, downloadBytes, storageBytes, days)
     }
   }

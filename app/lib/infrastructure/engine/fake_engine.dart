@@ -141,7 +141,7 @@ class FakeEngine
   }
 
   AppSettings _settings = const AppSettings(
-    dailyBudgetBytes: 10 * AppSettings.gb,
+    dailyLimit: DailyLimit.tenGb,
     mobileData: MobileData.openedOnly,
     previewsWhileChargingOnly: true,
     previewScope: PreviewScope.all,
@@ -198,7 +198,7 @@ class FakeEngine
   Future<void> updateSettings(SettingChange change) async {
     final s = _settings;
     _settings = AppSettings(
-      dailyBudgetBytes: change is SetDailyBudget ? change.bytes : s.dailyBudgetBytes,
+      dailyLimit: change is SetDailyLimit ? change.limit : s.dailyLimit,
       mobileData: change is SetMobileData ? change.value : s.mobileData,
       previewsWhileChargingOnly: change is SetPreviewsWhileChargingOnly ? change.on : s.previewsWhileChargingOnly,
       previewScope: change is SetPreviewScope ? change.scope : s.previewScope,

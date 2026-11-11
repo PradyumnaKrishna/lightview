@@ -9,10 +9,10 @@ abstract final class LibraryStrings {
   static const archive = 'Archive';
   static const hidden = 'Hidden';
 
-  /// "Background downloads are paused until today 18:00".
+  /// "Background data is paused until today 18:00".
   static String paused(Pause pause) => switch (pause) {
-    PausedUntil(:final until) => 'Background downloads are paused until ${formatWhen(until)}',
-    _ => 'Background downloads are paused until you resume',
+    PausedUntil(:final until) => 'Background data is paused until ${formatWhen(until)}',
+    _ => 'Background data is paused until you resume',
   };
   static String needYou(int n) => n == 1 ? '1 needs you' : '$n need you';
 

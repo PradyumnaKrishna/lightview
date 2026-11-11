@@ -18,9 +18,10 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Daily limit on bytes read from originals, so the initial backfill is spread over
- * days instead of downloading the library in one burst. Days follow the device's
- * local calendar.
+ * Daily limit on data background work uses: bytes read from originals, and packs of kept
+ * data copied to and from Drive, so the initial backfill is spread over days instead of
+ * downloading the library in one burst. Days follow the device's local calendar. With no
+ * limit set, nothing is refused; usage is still counted.
  *
  * Background reads never overshoot the limit, however many run at once or however long
  * they read:
@@ -31,26 +32,18 @@ import java.time.ZoneId
  * - [Reservation.settle] then counts the bytes received as used and frees the rest,
  *   whether the read finished, failed or was cancelled.
  *
- * Reservations live in memory: one budget per process, so every pass shares them.
- * Usage is saved to the catalog once [flushBytes] are unsaved, and whenever no read
- * holds a reservation, so only a process killed mid-read leaves up to that much
- * uncounted.
- *
- * The user's own reads (opening a photo, View original, Save, Share) are counted
- * through [record] ([MeteredMediaSource]) but never limited.
- *
- * @param limit today's limit, read at each reservation, so a settings change applies at once.
+ * @param limit bytes, or null for none; read at each reservation, so a settings change applies at once.
  */
 class DownloadBudget(
     private val db: CatalogDatabase,
-    private val limit: () -> Long,
+    private val limit: () -> Long?,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val zone: () -> ZoneId = { clock.zone },
     private val flushBytes: Long = 8L shl 20,
 ) {
     constructor(
         db: CatalogDatabase,
-        dailyLimitBytes: Long,
+        dailyLimitBytes: Long?,
         clock: Clock = Clock.systemDefaultZone(),
         zone: ZoneId = clock.zone,
     ) :
@@ -65,7 +58,6 @@ class DownloadBudget(
     @Synchronized
     fun reservedToday(): Long = reserved[today()] ?: 0
 
-    /** Bytes a new reservation may still take today. */
     @Synchronized
     fun roomToday(): Long = roomOn(today())
 
@@ -131,7 +123,10 @@ class DownloadBudget(
     private fun usedOn(day: String): Long =
         (db.downloadUsageQueries.bytesOn(day).executeAsOneOrNull() ?: 0L) + (unsaved[day] ?: 0)
 
-    private fun roomOn(day: String): Long = (limit() - usedOn(day) - (reserved[day] ?: 0)).coerceAtLeast(0)
+    private fun roomOn(day: String): Long {
+        val limit = limit() ?: return Long.MAX_VALUE
+        return (limit - usedOn(day) - (reserved[day] ?: 0)).coerceAtLeast(0)
+    }
 
     private fun today(): String = LocalDate.now(clock.withZone(zone())).toString()
 }
@@ -160,7 +155,7 @@ class Reservation internal constructor(
             override fun read(position: Long, dst: ByteBuffer): Int {
                 val wanted = minOf(dst.remaining().toLong(), file.size - position)
                 if (wanted <= 0) return file.read(position, dst)
-                if (!claim(wanted)) throw SourceException(SourceError.Unknown, "Today's download limit is reached")
+                if (!claim(wanted)) throw SourceException(SourceError.Unknown, "Today's data limit is reached")
                 val before = file.bytesReceived
                 var n = 0
                 try {

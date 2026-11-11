@@ -21,7 +21,7 @@ abstract final class RepairStrings {
       final back = o.comesBackBytes > 0 ? ' · ${formatBytes(o.comesBackBytes)} downloads if needed again' : '';
       return 'Frees ${formatBytes(o.freedBytes)} · $files$back';
     }
-    if (o.downloadBytes > 0) return 'About ${formatBytes(o.downloadBytes)} to download, within today\'s limit';
+    if (o.downloadBytes > 0) return 'About ${formatBytes(o.downloadBytes)} to download, within today\'s data limit';
     return 'Free: nothing downloads · $files';
   }
 }

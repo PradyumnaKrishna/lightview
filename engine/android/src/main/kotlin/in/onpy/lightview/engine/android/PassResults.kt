@@ -75,16 +75,13 @@ private val SourceError.mayPassOnItsOwn: Boolean
 private val StopReason.isPassingSourceFailure: Boolean
     get() = this is StopReason.SourceUnavailable && error.mayPassOnItsOwn
 
-/**
- * What fetching master previews for one [scope] would take; see [LightViewEngine.previewEstimates].
- * [days] at the daily download limit.
- */
+/** [days] is null when no daily limit is set. */
 data class PreviewEstimate(
     val scope: PreviewScope,
     val items: Long,
     val downloadBytes: Long,
     val storageBytes: Long,
-    val days: Long,
+    val days: Long?,
 )
 
 /** Which folders an index pass walks before reading metadata. */

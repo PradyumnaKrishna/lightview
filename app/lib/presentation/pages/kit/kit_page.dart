@@ -64,7 +64,7 @@ class _KitPageState extends State<KitPage> {
           ],
         ),
         const SectionHeader('Rows'),
-        const ListRow(title: 'Daily download limit', subtitle: '10 GB', icon: Icons.download_outlined),
+        const ListRow(title: 'Daily data limit', subtitle: '10 GB', icon: Icons.data_usage),
         ListRow(
           title: 'Library health',
           icon: Icons.report_outlined,

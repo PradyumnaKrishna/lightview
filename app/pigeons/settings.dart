@@ -14,6 +14,8 @@ import 'package:pigeon/pigeon.dart';
 )
 enum MobileDataMessage { never, openedOnly, everything }
 
+enum DailyLimitMessage { oneGb, fiveGb, tenGb, notSet }
+
 enum PreviewScopeMessage { all, lastYear, openedOnly }
 
 enum PauseKind { running, until, indefinitely }
@@ -24,7 +26,7 @@ enum SyncBackupMessage { data, details, complete }
 /// The user's settings as the engine holds them.
 class SettingsMessage {
   SettingsMessage({
-    required this.dailyBudgetBytes,
+    required this.dailyLimit,
     required this.mobileData,
     required this.previewsWhileChargingOnly,
     required this.previewScope,
@@ -35,7 +37,7 @@ class SettingsMessage {
     required this.syncBackup,
   });
 
-  int dailyBudgetBytes;
+  DailyLimitMessage dailyLimit;
   MobileDataMessage mobileData;
   bool previewsWhileChargingOnly;
   PreviewScopeMessage previewScope;
@@ -58,9 +60,9 @@ class SettingsMessage {
 /// One setting changed, with its new value.
 sealed class SettingChangeMessage {}
 
-class SetDailyBudgetMessage extends SettingChangeMessage {
-  SetDailyBudgetMessage({required this.bytes});
-  int bytes;
+class SetDailyLimitMessage extends SettingChangeMessage {
+  SetDailyLimitMessage({required this.limit});
+  DailyLimitMessage limit;
 }
 
 class SetMobileDataMessage extends SettingChangeMessage {
