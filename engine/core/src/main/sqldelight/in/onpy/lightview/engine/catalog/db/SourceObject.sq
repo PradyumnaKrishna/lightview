@@ -43,8 +43,10 @@ WHERE id = :id;
 addedInScan:
 SELECT id, kind, size, modified_at FROM source_object WHERE source_id = ? AND first_seen_scan = ?;
 
+-- Skipped folders' files are unseen because they were not listed, not because they moved.
 unseenInScan:
-SELECT id, kind, size, modified_at FROM source_object WHERE source_id = ? AND last_seen_scan < ?;
+SELECT id, kind, size, modified_at FROM source_object
+WHERE source_id = ? AND last_seen_scan < ? AND id NOT IN (SELECT id FROM skipped_object);
 
 -- Two candidates mean it's ambiguous.
 relocationCandidates:
@@ -61,19 +63,22 @@ WHERE id = :id;
 delete:
 DELETE FROM source_object WHERE id = ?;
 
--- What a complete walk's sweep would hide: visible files it did not see.
+-- What a complete walk's sweep would hide: visible files it did not see, but for
+-- those in skipped folders, which it did not list.
 sweepCandidates:
 SELECT id, locator FROM source_object
-WHERE source_id = ? AND last_seen_scan < ? AND missing_since IS NULL
+WHERE source_id = ? AND last_seen_scan < ? AND missing_since IS NULL AND id NOT IN (SELECT id FROM skipped_object)
 ORDER BY id;
 
--- Files the sweep guard measures a sweep against.
+-- Files the sweep guard measures a sweep against: those walks list.
 presentCount:
-SELECT count(*) FROM source_object WHERE source_id = ? AND missing_since IS NULL;
+SELECT count(*) FROM source_object
+WHERE source_id = ? AND missing_since IS NULL AND id NOT IN (SELECT id FROM skipped_object);
 
 markMissing:
 UPDATE source_object SET missing_since = :now
-WHERE source_id = :sourceId AND last_seen_scan < :scan AND missing_since IS NULL;
+WHERE source_id = :sourceId AND last_seen_scan < :scan AND missing_since IS NULL
+  AND id NOT IN (SELECT id FROM skipped_object);
 
 markMissingById:
 UPDATE source_object SET missing_since = :now WHERE id = :id AND missing_since IS NULL;

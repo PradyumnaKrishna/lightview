@@ -50,7 +50,8 @@ WHERE d.source_id = :sourceId AND (w.content_key IS NULL OR (w.parked = 0 AND w.
 ORDER BY d.modified_at DESC
 LIMIT :limit;
 
--- Per folder: assets awaiting metadata, and those whose file could not be parsed.
+-- Per folder: assets awaiting metadata, and those whose file could not be parsed,
+-- outside skipped folders.
 progress:
 SELECT ac.source_id,
        CAST(sum(EXISTS (SELECT 1 FROM metadata_due d WHERE d.asset_id = ac.asset_id)) AS INTEGER) AS pending,
@@ -58,6 +59,7 @@ SELECT ac.source_id,
 FROM asset_content ac
 JOIN work_target t
 LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
+WHERE ac.asset_id NOT IN (SELECT a.id FROM asset a JOIN skipped_object s ON s.id = a.source_object_id)
 GROUP BY ac.source_id;
 
 liveVideoFor:

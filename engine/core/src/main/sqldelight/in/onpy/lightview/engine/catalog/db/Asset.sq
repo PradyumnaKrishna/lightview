@@ -18,10 +18,9 @@ INSERT INTO asset(id, source_object_id, kind, local_date_time) VALUES (?, ?, ?, 
 relink:
 UPDATE asset SET source_object_id = :newObjectId WHERE source_object_id = :oldObjectId;
 
--- Assets whose files are currently present, i.e. what the timeline shows.
 countVisible:
 SELECT count(*) FROM asset a JOIN source_object so ON so.id = a.source_object_id
-WHERE so.source_id = ? AND so.missing_since IS NULL;
+WHERE so.source_id = ? AND so.missing_since IS NULL AND so.id NOT IN (SELECT id FROM skipped_object);
 
 forLocator:
 SELECT a.id, so.missing_since

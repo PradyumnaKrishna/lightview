@@ -11,6 +11,23 @@ CREATE TABLE library_source (
 -- A folder can be in the library once; duplicates would share one grant and list every file twice.
 CREATE UNIQUE INDEX library_source_root ON library_source(kind, root);
 
+-- Subfolders the user hid on this phone, by their path below the root (as
+-- source_object.parent_path has it, never ''). Their files, and those of the folders
+-- inside them, leave the library and are read no further: walks skip them, so they are
+-- never swept or marked missing, and showing the folder again brings them back
+-- as they were. This phone's choice: never written to the source.
+CREATE TABLE skipped_folder (
+    source_id INTEGER NOT NULL REFERENCES library_source(id) ON DELETE CASCADE,
+    path TEXT NOT NULL CHECK (path != ''),
+    PRIMARY KEY (source_id, path)
+);
+
+-- Files in a skipped folder or below it. substr, not LIKE: '_' and '%' are common in folder names.
+CREATE VIEW skipped_object AS
+SELECT so.id FROM source_object so
+JOIN skipped_folder f ON f.source_id = so.source_id
+WHERE so.parent_path = f.path OR substr(so.parent_path, 1, length(f.path) + 1) = f.path || '/';
+
 byRoot:
 SELECT id FROM library_source WHERE kind = ? AND root = ?;
 
@@ -26,20 +43,54 @@ UPDATE library_source SET relocating = 0 WHERE id = ?;
 insert:
 INSERT INTO library_source(kind, root, display_name) VALUES (?, ?, ?);
 
+-- The name this phone shows; the folder in the source keeps its own.
+rename:
+UPDATE library_source SET display_name = :name WHERE id = :id;
+
+skip:
+INSERT OR IGNORE INTO skipped_folder(source_id, path) VALUES (?, ?);
+
+unskip:
+DELETE FROM skipped_folder WHERE source_id = ? AND path = ?;
+
+skippedPaths:
+SELECT path FROM skipped_folder WHERE source_id = ?;
+
+-- The folders directly inside a library folder that hold present files (in them or
+-- deeper), with how many, and whether each is skipped; a skipped one is listed even
+-- with no files left, so it can be shown again.
+subfolders:
+SELECT name, CAST(sum(files) AS INTEGER) AS files, max(skipped) AS skipped FROM (
+    SELECT CASE WHEN instr(parent_path, '/') = 0 THEN parent_path
+                ELSE substr(parent_path, 1, instr(parent_path, '/') - 1) END AS name,
+           count(*) AS files, 0 AS skipped
+    FROM source_object
+    WHERE source_id = :sourceId AND missing_since IS NULL AND parent_path != ''
+    GROUP BY name
+    UNION ALL
+    SELECT path, 0, 1 FROM skipped_folder WHERE source_id = :sourceId
+)
+GROUP BY name
+ORDER BY name;
+
 lastInsertedId:
 SELECT last_insert_rowid();
 
 all:
 SELECT * FROM library_source ORDER BY id;
 
--- One row per folder for the status screen: present and missing file counts, the
--- sweep held for the user (at most one per source), plus the latest scan. Re-emits whenever sources, files or scan runs change.
+-- One row per folder for the status screen: present files outside skipped folders
+-- (and how many are videos), missing files, the sweep held for the user (at most one
+-- per source), plus the latest scan. Re-emits whenever sources, files or scan runs change.
 folderStatus:
 SELECT
     s.id,
     s.kind,
     s.display_name,
-    (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NULL) AS present,
+    (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NULL
+        AND o.id NOT IN (SELECT id FROM skipped_object)) AS present,
+    (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NULL AND o.kind = 'video'
+        AND o.id NOT IN (SELECT id FROM skipped_object)) AS videos,
     (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NOT NULL) AS missing_now,
     (SELECT h.held_missing FROM scan_run h WHERE h.source_id = s.id AND h.held_missing IS NOT NULL ORDER BY h.id DESC LIMIT 1) AS held_missing,
     r.status,

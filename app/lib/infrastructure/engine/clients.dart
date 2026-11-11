@@ -126,12 +126,24 @@ abstract interface class SourcesClient {
 
   Future<AddFolderResult> addFolder(PickableFolder folder, Encryption encryption);
 
-  /// The library folders, as added.
   /// Points library folder [sourceId] at Drive [folder]: for a folder that moved, or one
   /// restored from the app's earlier versions. Its photos stay; the next walk matches them at the new place.
   Future<AddFolderResult> reconnectFolder(int sourceId, PickableFolder folder, Encryption encryption);
 
+  /// The library folders, as added.
   Future<List<LibraryFolder>> libraryFolders();
+
+  /// Names library folder [id] [name] on this phone; the folder in Drive keeps its name.
+  /// False when no such folder is in the library.
+  Future<bool> renameFolder(int id, String name);
+
+  /// The folders directly inside library folder [folderId], by name.
+  Future<List<Subfolder>> subfolders(int folderId);
+
+  /// Shows subfolder [name] of library folder [folderId] on this phone, or hides it: its
+  /// files leave the library and are read no further until shown again. Nothing is
+  /// deleted or marked missing.
+  Future<void> showSubfolder(int folderId, String name, {required bool shown});
 
   /// Removes library folder [id]'s catalog entries from this phone; nothing in Drive
   /// changes, and favorites and albums come back if it is added again.

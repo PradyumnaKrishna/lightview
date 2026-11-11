@@ -65,7 +65,7 @@ class LibraryPage extends ConsumerWidget {
         label: 'Cloud',
         detail: switch (folders) {
           null || [] => null,
-          final folders => FoldersStrings.tile(folders.length, folders.fold(0, (sum, f) => sum + f.files)),
+          final folders => FoldersStrings.tile(folders.length, folders.fold(0, (sum, f) => sum + f.photos + f.videos)),
         },
         onTap: () => context.push(Routes.cloudFolders),
       ),

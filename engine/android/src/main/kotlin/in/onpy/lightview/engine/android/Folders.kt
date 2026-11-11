@@ -191,6 +191,25 @@ class Folders internal constructor(
         return AddFolderResult.Added(sourceId)
     }
 
+    /**
+     * Names library folder [sourceId] [name] on this phone; the folder in Drive keeps its
+     * own name. False when no such folder is in the library.
+     */
+    fun rename(sourceId: Long, name: String): Boolean {
+        require(name.isNotBlank()) { "A folder needs a name" }
+        return database.librarySourceQueries.rename(name.trim(), sourceId).value > 0
+    }
+
+    /**
+     * The folders directly inside library folder [sourceId] that hold files, and those
+     * skipped on this phone (Scanner.skipFolder), by name.
+     */
+    fun subfolders(sourceId: Long): List<Subfolder> =
+        database.librarySourceQueries.subfolders(sourceId).executeAsList().map {
+            // Every group has a row, so its sum is never null; SQLDelight types it nullable.
+            Subfolder(it.name, it.files ?: 0, skipped = it.skipped == 1L)
+        }
+
     /** Adds a folder of [kind] at [root]; tests add their own kinds this way. */
     internal fun add(kind: String, root: String, name: String): AddFolderResult =
         database.transactionWithResult {
@@ -287,6 +306,14 @@ sealed interface AddFolderResult {
 
     data class FolderUnreadable(val error: SourceError) : AddFolderResult
 }
+
+/**
+ * A folder directly inside a library folder: its [name] is also its path below the root.
+ *
+ * @property files files in it and below, present in the source when last listed.
+ * @property skipped hidden on this phone: its files are out of the library and read no further.
+ */
+data class Subfolder(val name: String, val files: Long, val skipped: Boolean)
 
 sealed interface RemoveFolderResult {
     data object Removed : RemoveFolderResult

@@ -45,6 +45,7 @@ import `in`.onpy.lightview.host.sources.SignInMessage
 import `in`.onpy.lightview.host.sources.SignInOtherAccountMessage
 import `in`.onpy.lightview.host.sources.SignedInMessage
 import `in`.onpy.lightview.host.sources.SourcesApi
+import `in`.onpy.lightview.host.sources.SubfolderMessage
 import java.io.IOException
 
 /** Drive sign-in and the library's folders over contract v2. */
@@ -114,6 +115,15 @@ internal class SourcesHost(
     override suspend fun removeFolder(id: Long): Boolean =
         io { engine().folders.remove(id) } == RemoveFolderResult.Removed
 
+    override suspend fun renameFolder(id: Long, name: String): Boolean =
+        name.isNotBlank() && io { engine().folders.rename(id, name) }
+
+    override suspend fun subfolders(folderId: Long): List<SubfolderMessage> =
+        io { engine().folders.subfolders(folderId) }.map { SubfolderMessage(it.name, it.files, shown = !it.skipped) }
+
+    override suspend fun showSubfolder(folderId: Long, name: String, shown: Boolean) =
+        engine().skipFolder(folderId, name, skipped = !shown)
+
     override suspend fun indexNow(): CauseMessage? =
         when (engine().indexNow()) {
             Start.Started -> null
@@ -142,17 +152,19 @@ internal class SourcesHost(
             id = id,
             name = displayName,
             encryption = if (encryption == Encryption.RcloneCrypt) EncryptionMessage.CRYPT else EncryptionMessage.PLAIN,
-            files = presentFiles,
+            photos = presentFiles - videos,
+            videos = videos,
             missing = missingFiles,
+            unreadable = unreadableFiles,
             awaitingDetails = pendingMetadata,
             scan = scanMessage(),
         )
 
     private fun FolderStatus.scanMessage(): ScanMessage {
-        val scan = lastScan ?: return ScanListingMessage(found = 0, waitingForDrive = false)
+        val scan = lastScan ?: return ScanListingMessage(found = 0)
         val at = (scan.finishedAt ?: scan.startedAt).toEpochMilli()
         return when (scan.status) {
-            ScanStatus.Running -> ScanListingMessage(scan.seen, waitingForDrive = scan.cause != null)
+            ScanStatus.Running -> ScanListingMessage(scan.seen, scan.cause?.cause?.toMessage())
             ScanStatus.Complete -> ScanCompleteMessage(at, scan.added, scan.changed, scan.missing)
             ScanStatus.Incomplete, ScanStatus.Interrupted -> ScanIncompleteMessage(at)
             ScanStatus.Failed -> ScanFailedMessage((scan.cause ?: SourceError.Unknown).cause.toMessage())

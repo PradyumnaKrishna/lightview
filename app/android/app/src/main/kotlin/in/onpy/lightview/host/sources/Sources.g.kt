@@ -840,26 +840,26 @@ data class FolderUnreadableMessage (
  */
 sealed class ScanMessage 
 /**
- * Walking now (or not yet started): [found] files so far, [waitingForDrive] when Drive failed meanwhile.
+ * [waitingFor] says why when the folder itself stopped answering, else null.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class ScanListingMessage (
   val found: Long,
-  val waitingForDrive: Boolean
+  val waitingFor: CauseMessage? = null
 ) : ScanMessage()
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): ScanListingMessage {
       val found = pigeonVar_list[0] as Long
-      val waitingForDrive = pigeonVar_list[1] as Boolean
-      return ScanListingMessage(found, waitingForDrive)
+      val waitingFor = pigeonVar_list[1] as CauseMessage?
+      return ScanListingMessage(found, waitingFor)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       found,
-      waitingForDrive,
+      waitingFor,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -870,17 +870,17 @@ data class ScanListingMessage (
       return true
     }
     val other = other as ScanListingMessage
-    return SourcesPigeonUtils.deepEquals(this.found, other.found) && SourcesPigeonUtils.deepEquals(this.waitingForDrive, other.waitingForDrive)
+    return SourcesPigeonUtils.deepEquals(this.found, other.found) && SourcesPigeonUtils.deepEquals(this.waitingFor, other.waitingFor)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + SourcesPigeonUtils.deepHash(this.found)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.waitingForDrive)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.waitingFor)
     return result
   }
   override fun toString(): String {
-    return "ScanListingMessage(found=$found, waitingForDrive=$waitingForDrive)"
+    return "ScanListingMessage(found=$found, waitingFor=$waitingFor)"
   }
 }
 
@@ -1020,8 +1020,11 @@ data class LibraryFolderMessage (
   val id: Long,
   val name: String,
   val encryption: EncryptionMessage,
-  val files: Long,
+  /** Present files, outside the subfolders hidden on this phone. */
+  val photos: Long,
+  val videos: Long,
   val missing: Long,
+  val unreadable: Long,
   val awaitingDetails: Long,
   val scan: ScanMessage
 )
@@ -1031,11 +1034,13 @@ data class LibraryFolderMessage (
       val id = pigeonVar_list[0] as Long
       val name = pigeonVar_list[1] as String
       val encryption = pigeonVar_list[2] as EncryptionMessage
-      val files = pigeonVar_list[3] as Long
-      val missing = pigeonVar_list[4] as Long
-      val awaitingDetails = pigeonVar_list[5] as Long
-      val scan = pigeonVar_list[6] as ScanMessage
-      return LibraryFolderMessage(id, name, encryption, files, missing, awaitingDetails, scan)
+      val photos = pigeonVar_list[3] as Long
+      val videos = pigeonVar_list[4] as Long
+      val missing = pigeonVar_list[5] as Long
+      val unreadable = pigeonVar_list[6] as Long
+      val awaitingDetails = pigeonVar_list[7] as Long
+      val scan = pigeonVar_list[8] as ScanMessage
+      return LibraryFolderMessage(id, name, encryption, photos, videos, missing, unreadable, awaitingDetails, scan)
     }
   }
   fun toList(): List<Any?> {
@@ -1043,8 +1048,10 @@ data class LibraryFolderMessage (
       id,
       name,
       encryption,
-      files,
+      photos,
+      videos,
       missing,
+      unreadable,
       awaitingDetails,
       scan,
     )
@@ -1057,7 +1064,7 @@ data class LibraryFolderMessage (
       return true
     }
     val other = other as LibraryFolderMessage
-    return SourcesPigeonUtils.deepEquals(this.id, other.id) && SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.encryption, other.encryption) && SourcesPigeonUtils.deepEquals(this.files, other.files) && SourcesPigeonUtils.deepEquals(this.missing, other.missing) && SourcesPigeonUtils.deepEquals(this.awaitingDetails, other.awaitingDetails) && SourcesPigeonUtils.deepEquals(this.scan, other.scan)
+    return SourcesPigeonUtils.deepEquals(this.id, other.id) && SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.encryption, other.encryption) && SourcesPigeonUtils.deepEquals(this.photos, other.photos) && SourcesPigeonUtils.deepEquals(this.videos, other.videos) && SourcesPigeonUtils.deepEquals(this.missing, other.missing) && SourcesPigeonUtils.deepEquals(this.unreadable, other.unreadable) && SourcesPigeonUtils.deepEquals(this.awaitingDetails, other.awaitingDetails) && SourcesPigeonUtils.deepEquals(this.scan, other.scan)
   }
 
   override fun hashCode(): Int {
@@ -1065,14 +1072,66 @@ data class LibraryFolderMessage (
     result = 31 * result + SourcesPigeonUtils.deepHash(this.id)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.name)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.encryption)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.files)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.photos)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.videos)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.missing)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.unreadable)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.awaitingDetails)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.scan)
     return result
   }
   override fun toString(): String {
-    return "LibraryFolderMessage(id=$id, name=$name, encryption=$encryption, files=$files, missing=$missing, awaitingDetails=$awaitingDetails, scan=$scan)"
+    return "LibraryFolderMessage(id=$id, name=$name, encryption=$encryption, photos=$photos, videos=$videos, missing=$missing, unreadable=$unreadable, awaitingDetails=$awaitingDetails, scan=$scan)"
+  }
+}
+
+/**
+ * A folder directly inside a library folder; [name] is also its path below it.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class SubfolderMessage (
+  val name: String,
+  val files: Long,
+  /** False when hidden on this phone: out of the library and read no further. */
+  val shown: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): SubfolderMessage {
+      val name = pigeonVar_list[0] as String
+      val files = pigeonVar_list[1] as Long
+      val shown = pigeonVar_list[2] as Boolean
+      return SubfolderMessage(name, files, shown)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      name,
+      files,
+      shown,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as SubfolderMessage
+    return SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.files, other.files) && SourcesPigeonUtils.deepEquals(this.shown, other.shown)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.name)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.files)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.shown)
+    return result
+  }
+  override fun toString(): String {
+    return "SubfolderMessage(name=$name, files=$files, shown=$shown)"
   }
 }
 private open class SourcesPigeonCodec : StandardMessageCodec() {
@@ -1193,6 +1252,11 @@ private open class SourcesPigeonCodec : StandardMessageCodec() {
           LibraryFolderMessage.fromList(it)
         }
       }
+      152.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          SubfolderMessage.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -1290,6 +1354,10 @@ private open class SourcesPigeonCodec : StandardMessageCodec() {
         stream.write(151)
         writeValue(stream, value.toList())
       }
+      is SubfolderMessage -> {
+        stream.write(152)
+        writeValue(stream, value.toList())
+      }
       else -> super.writeValue(stream, value)
     }
   }
@@ -1314,6 +1382,11 @@ interface SourcesApi {
   suspend fun libraryFolders(): List<LibraryFolderMessage>
   /** False when no such folder was in the library. */
   suspend fun removeFolder(id: Long): Boolean
+  /** Names library folder [id] [name] on this phone only; false when no such folder. */
+  suspend fun renameFolder(id: Long, name: String): Boolean
+  suspend fun subfolders(folderId: Long): List<SubfolderMessage>
+  /** Shows subfolder [name] of library folder [folderId] on this phone, or hides it. */
+  suspend fun showSubfolder(folderId: Long, name: String, shown: Boolean)
   /** Walks every library folder again now; a failed start says why. */
   suspend fun indexNow(): CauseMessage?
   /** The user's answer to a held sweep: [hide] hides the files the walk didn't find. */
@@ -1539,6 +1612,67 @@ interface SourcesApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.removeFolder(idArg))
+              } catch (exception: Throwable) {
+                SourcesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.renameFolder$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val idArg = args[0] as Long
+            val nameArg = args[1] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.renameFolder(idArg, nameArg))
+              } catch (exception: Throwable) {
+                SourcesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.subfolders$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val folderIdArg = args[0] as Long
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.subfolders(folderIdArg))
+              } catch (exception: Throwable) {
+                SourcesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.showSubfolder$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val folderIdArg = args[0] as Long
+            val nameArg = args[1] as String
+            val shownArg = args[2] as Boolean
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                api.showSubfolder(folderIdArg, nameArg, shownArg)
+                listOf(null)
               } catch (exception: Throwable) {
                 SourcesPigeonUtils.wrapError(exception)
               }

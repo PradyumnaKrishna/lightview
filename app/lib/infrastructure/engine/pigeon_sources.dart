@@ -78,13 +78,15 @@ class PigeonSources implements SourcesClient {
           pigeon.EncryptionMessage.plain => Encryption.plain,
           pigeon.EncryptionMessage.crypt => Encryption.crypt,
         },
-        files: f.files,
+        photos: f.photos,
+        videos: f.videos,
         missing: f.missing,
+        unreadable: f.unreadable,
         awaitingDetails: f.awaitingDetails,
         scan: switch (f.scan) {
-          pigeon.ScanListingMessage(:final found, :final waitingForDrive) => ScanListing(
+          pigeon.ScanListingMessage(:final found, :final waitingFor) => ScanListing(
             found,
-            waitingForCloud: waitingForDrive,
+            waitingFor: waitingFor == null ? null : _cause(waitingFor),
           ),
           pigeon.ScanCompleteMessage(:final at, :final added, :final changed, :final missing) => ScanComplete(
             DateTime.fromMillisecondsSinceEpoch(at),
@@ -101,6 +103,18 @@ class PigeonSources implements SourcesClient {
   @override
   Future<RemoveFolderResult> removeFolder(int id) async =>
       await _api.removeFolder(id) ? RemoveFolderResult.removed : RemoveFolderResult.notFound;
+
+  @override
+  Future<bool> renameFolder(int id, String name) => _api.renameFolder(id, name);
+
+  @override
+  Future<List<Subfolder>> subfolders(int folderId) async => [
+    for (final f in await _api.subfolders(folderId)) (name: f.name, files: f.files, shown: f.shown),
+  ];
+
+  @override
+  Future<void> showSubfolder(int folderId, String name, {required bool shown}) =>
+      _api.showSubfolder(folderId, name, shown);
 
   @override
   Future<Outcome<void>> checkNow() => _indexNow();

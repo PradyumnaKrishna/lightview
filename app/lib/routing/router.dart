@@ -7,6 +7,7 @@ import '../domain/models/health.dart';
 import '../domain/models/scope.dart';
 import '../presentation/activity/activity_page.dart';
 import '../presentation/folders/add_folder_page.dart';
+import '../presentation/folders/cloud_folder_page.dart';
 import '../presentation/folders/cloud_folders_page.dart';
 import '../presentation/health/checks_page.dart';
 import '../presentation/health/health_page.dart';
@@ -74,6 +75,10 @@ GoRouter appRouter() => GoRouter(
       builder: (_, _) => const CloudFoldersPage(),
       routes: [
         GoRoute(path: 'add', builder: (_, _) => const AddFolderPage()),
+        GoRoute(
+          path: 'folder/:id',
+          builder: (_, state) => CloudFolderPage(id: int.parse(state.pathParameters['id']!)),
+        ),
         GoRoute(
           path: 'reconnect/:id',
           builder: (_, state) => AddFolderPage(

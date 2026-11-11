@@ -31,7 +31,7 @@ DELETE FROM problem_ignored WHERE content_key IN ?;
 
 -- Whether files listed since :since have all had the chance to take restored data:
 -- every folder walked in full since then, and no file still waiting for its header read
--- (set-aside files aside).
+-- (set-aside files aside), skipped folders' unread files included.
 settledSince:
 SELECT EXISTS (SELECT 1 FROM library_source)
    AND NOT EXISTS (SELECT 1 FROM library_source s
@@ -39,4 +39,7 @@ SELECT EXISTS (SELECT 1 FROM library_source)
                                      WHERE r.source_id = s.id AND r.status = 'complete' AND r.finished_at >= :since))
    AND NOT EXISTS (SELECT 1 FROM metadata_due d
                    LEFT JOIN work_attempt w ON w.stage = 'metadata' AND w.content_key = d.content_key
-                   WHERE w.content_key IS NULL OR w.parked = 0);
+                   WHERE w.content_key IS NULL OR w.parked = 0)
+   AND NOT EXISTS (SELECT 1 FROM skipped_object s JOIN asset a ON a.source_object_id = s.id
+                   LEFT JOIN processing_state ps ON ps.asset_id = a.id
+                   WHERE ps.fingerprint IS NULL);

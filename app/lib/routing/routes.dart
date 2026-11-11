@@ -13,6 +13,9 @@ abstract final class Routes {
   static const cloudFolders = '/cloud-folders';
   static const addFolder = '/cloud-folders/add';
 
+  /// Library folder [id]'s page: its name, counts and subfolders.
+  static String cloudFolder(int id) => '/cloud-folders/folder/$id';
+
   /// Reconnecting library folder [id], named [name], to its place in Drive.
   static String reconnectFolder(int id, String name) =>
       Uri(path: '/cloud-folders/reconnect/$id', queryParameters: {'name': name}).toString();

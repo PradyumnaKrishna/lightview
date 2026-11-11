@@ -112,6 +112,28 @@ class ScannerTest {
         }
 
     @Test
+    fun `a skipped subfolder leaves the library unswept and comes back when shown again`() =
+        runTest {
+            source.put("home/a.jpg")
+            source.put("trip/b.jpg")
+            source.put("trip/day 1/c.jpg")
+            scan()
+
+            scanner.skipFolder(catalog.sourceId, "trip", skipped = true)
+            // Gone from the source, but a skipped folder isn't listed, so this proves nothing.
+            source.remove("trip/b.jpg")
+            source.listed.clear()
+            val walked = scan()
+            val whileSkipped = catalog.visibleAssets()
+            scanner.skipFolder(catalog.sourceId, "trip", skipped = false)
+
+            assertFalse(source.listed.any { it.startsWith("trip") })
+            assertEquals(ScanStatus.Complete to 0L, walked.status to walked.missing)
+            assertEquals(1, whileSkipped)
+            assertEquals(3, catalog.visibleAssets())
+        }
+
+    @Test
     fun `rescan counts the changed file only`() =
         runTest {
             source.put("a.jpg")

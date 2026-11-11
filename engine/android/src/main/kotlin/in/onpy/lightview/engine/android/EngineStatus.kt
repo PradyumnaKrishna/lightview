@@ -27,7 +27,10 @@ data class FolderStatus(
     val id: Long,
     val kind: String,
     val displayName: String,
+    /** Files in the library: present, outside the subfolders skipped on this phone. */
     val presentFiles: Long,
+    /** Of [presentFiles], the videos. */
+    val videos: Long,
     val missingFiles: Long,
     val pendingMetadata: Long,
     val unreadableFiles: Long,

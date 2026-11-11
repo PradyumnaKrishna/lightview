@@ -416,6 +416,14 @@ class LightViewEngine internal constructor(
         withContext(Dispatchers.IO) { Scanner(database, clock).resolveHeldSweep(sourceId, hide) }
 
     /**
+     * Hides subfolder [path] of library folder [sourceId] on this phone, or with [skipped]
+     * false shows it again ([Scanner.skipFolder]). Nothing is deleted or marked missing;
+     * a folder shown again is read on the next pass.
+     */
+    suspend fun skipFolder(sourceId: Long, path: String, skipped: Boolean) =
+        withContext(Dispatchers.IO) { Scanner(database, clock).skipFolder(sourceId, path, skipped) }
+
+    /**
      * Starts indexing now, as a user-initiated job that runs until the library is
      * indexed (Android 14+; an expedited pass before). Call from the visible app.
      */

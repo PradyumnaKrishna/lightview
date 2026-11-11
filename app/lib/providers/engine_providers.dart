@@ -220,6 +220,11 @@ final libraryFoldersProvider = FutureProvider((ref) {
   return ref.watch(sourcesClientProvider).libraryFolders();
 });
 final cryptRemoteProvider = FutureProvider.autoDispose((ref) => ref.watch(sourcesClientProvider).cryptRemote());
+
+/// The folders directly inside a library folder, by its ID; invalidated after showing or hiding one.
+final subfoldersProvider = FutureProvider.autoDispose.family(
+  (ref, int folderId) => ref.watch(sourcesClientProvider).subfolders(folderId),
+);
 final appVersionProvider = FutureProvider((ref) => ref.watch(deviceClientProvider).appVersion());
 
 /// Search's filter choices: towns, cameras and years with visible items.

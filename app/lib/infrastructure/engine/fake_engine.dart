@@ -64,17 +64,6 @@ class FakeEngine
   }) : _account = signedIn ? 'user@example.com' : null,
        _crypt = itemCount > 0 ? 'gcrypt:Library' : null {
     if (!signedIn) _status = const LibraryStatus(state: SyncState.signedOut);
-    if (itemCount > 0) {
-      _folders.add((
-        id: 1,
-        name: 'Library',
-        encryption: Encryption.crypt,
-        files: itemCount,
-        missing: 3,
-        awaitingDetails: 0,
-        scan: ScanComplete(DateTime.now().subtract(const Duration(hours: 3)), added: 4, changed: 0, missing: 0),
-      ));
-    }
     final random = Random(seed);
     var left = itemCount;
     for (
@@ -88,6 +77,20 @@ class FakeEngine
         _items.add(_item(day, i, count));
       }
       left -= count;
+    }
+    if (itemCount > 0) {
+      final videos = _items.where((f) => f.item.kind == MediaKind.video).length;
+      _folders.add((
+        id: 1,
+        name: 'Library',
+        encryption: Encryption.crypt,
+        photos: itemCount - videos,
+        videos: videos,
+        missing: 3,
+        unreadable: 0,
+        awaitingDetails: 0,
+        scan: ScanComplete(DateTime.now().subtract(const Duration(hours: 3)), added: 4, changed: 0, missing: 0),
+      ));
     }
   }
 
@@ -381,10 +384,12 @@ class FakeEngine
       id: id,
       name: folder.name,
       encryption: encryption,
-      files: 0,
+      photos: 0,
+      videos: 0,
       missing: 0,
+      unreadable: 0,
       awaitingDetails: 0,
-      scan: const ScanListing(0, waitingForCloud: false),
+      scan: const ScanListing(0),
     ));
     return FolderAdded(id);
   }
@@ -395,6 +400,49 @@ class FakeEngine
 
   @override
   Future<List<LibraryFolder>> libraryFolders() async => List.unmodifiable(_folders);
+
+  @override
+  Future<bool> renameFolder(int id, String name) async {
+    final i = _folders.indexWhere((f) => f.id == id);
+    if (i < 0) return false;
+    final f = _folders[i];
+    _folders[i] = (
+      id: f.id,
+      name: name.trim(),
+      encryption: f.encryption,
+      photos: f.photos,
+      videos: f.videos,
+      missing: f.missing,
+      unreadable: f.unreadable,
+      awaitingDetails: f.awaitingDetails,
+      scan: f.scan,
+    );
+    return true;
+  }
+
+  /// Subfolders hidden on this phone, by library folder; tests may read it. The fake's
+  /// one tree is folder 1's, its years; hiding one leaves the items as they are.
+  final Map<int, Set<String>> hiddenSubfolders = {};
+
+  @override
+  Future<List<Subfolder>> subfolders(int folderId) async {
+    if (folderId != 1) return const [];
+    final files = <String, int>{};
+    for (final f in _items) {
+      final year = f.folder.split('/').first;
+      files[year] = (files[year] ?? 0) + 1;
+    }
+    final hidden = hiddenSubfolders[folderId] ?? const {};
+    return [
+      for (final name in files.keys.toList()..sort()) (name: name, files: files[name]!, shown: !hidden.contains(name)),
+    ];
+  }
+
+  @override
+  Future<void> showSubfolder(int folderId, String name, {required bool shown}) async {
+    final hidden = hiddenSubfolders.putIfAbsent(folderId, () => {});
+    shown ? hidden.remove(name) : hidden.add(name);
+  }
 
   @override
   Future<RemoveFolderResult> removeFolder(int id) async {

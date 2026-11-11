@@ -734,16 +734,16 @@ class FolderUnreadableMessage extends AddFolderMessage {
 
 sealed class ScanMessage {}
 
-/// Walking now (or not yet started): [found] files so far, [waitingForDrive] when Drive failed meanwhile.
+/// [waitingFor] says why when the folder itself stopped answering, else null.
 class ScanListingMessage extends ScanMessage {
-  ScanListingMessage({required this.found, required this.waitingForDrive});
+  ScanListingMessage({required this.found, this.waitingFor});
 
   int found;
 
-  bool waitingForDrive;
+  CauseMessage? waitingFor;
 
   List<Object?> _toList() {
-    return <Object?>[found, waitingForDrive];
+    return <Object?>[found, waitingFor];
   }
 
   Object encode() {
@@ -752,7 +752,7 @@ class ScanListingMessage extends ScanMessage {
 
   static ScanListingMessage decode(Object result) {
     result as List<Object?>;
-    return ScanListingMessage(found: result[0]! as int, waitingForDrive: result[1]! as bool);
+    return ScanListingMessage(found: result[0]! as int, waitingFor: result[1] as CauseMessage?);
   }
 
   @override
@@ -764,7 +764,7 @@ class ScanListingMessage extends ScanMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(found, other.found) && _deepEquals(waitingForDrive, other.waitingForDrive);
+    return _deepEquals(found, other.found) && _deepEquals(waitingFor, other.waitingFor);
   }
 
   @override
@@ -773,7 +773,7 @@ class ScanListingMessage extends ScanMessage {
 
   @override
   String toString() {
-    return 'ScanListingMessage(found: $found, waitingForDrive: $waitingForDrive)';
+    return 'ScanListingMessage(found: $found, waitingFor: $waitingFor)';
   }
 }
 
@@ -918,8 +918,10 @@ class LibraryFolderMessage {
     required this.id,
     required this.name,
     required this.encryption,
-    required this.files,
+    required this.photos,
+    required this.videos,
     required this.missing,
+    required this.unreadable,
     required this.awaitingDetails,
     required this.scan,
   });
@@ -930,16 +932,21 @@ class LibraryFolderMessage {
 
   EncryptionMessage encryption;
 
-  int files;
+  /// Present files, outside the subfolders hidden on this phone.
+  int photos;
+
+  int videos;
 
   int missing;
+
+  int unreadable;
 
   int awaitingDetails;
 
   ScanMessage scan;
 
   List<Object?> _toList() {
-    return <Object?>[id, name, encryption, files, missing, awaitingDetails, scan];
+    return <Object?>[id, name, encryption, photos, videos, missing, unreadable, awaitingDetails, scan];
   }
 
   Object encode() {
@@ -952,10 +959,12 @@ class LibraryFolderMessage {
       id: result[0]! as int,
       name: result[1]! as String,
       encryption: result[2]! as EncryptionMessage,
-      files: result[3]! as int,
-      missing: result[4]! as int,
-      awaitingDetails: result[5]! as int,
-      scan: result[6]! as ScanMessage,
+      photos: result[3]! as int,
+      videos: result[4]! as int,
+      missing: result[5]! as int,
+      unreadable: result[6]! as int,
+      awaitingDetails: result[7]! as int,
+      scan: result[8]! as ScanMessage,
     );
   }
 
@@ -971,8 +980,10 @@ class LibraryFolderMessage {
     return _deepEquals(id, other.id) &&
         _deepEquals(name, other.name) &&
         _deepEquals(encryption, other.encryption) &&
-        _deepEquals(files, other.files) &&
+        _deepEquals(photos, other.photos) &&
+        _deepEquals(videos, other.videos) &&
         _deepEquals(missing, other.missing) &&
+        _deepEquals(unreadable, other.unreadable) &&
         _deepEquals(awaitingDetails, other.awaitingDetails) &&
         _deepEquals(scan, other.scan);
   }
@@ -983,7 +994,53 @@ class LibraryFolderMessage {
 
   @override
   String toString() {
-    return 'LibraryFolderMessage(id: $id, name: $name, encryption: $encryption, files: $files, missing: $missing, awaitingDetails: $awaitingDetails, scan: $scan)';
+    return 'LibraryFolderMessage(id: $id, name: $name, encryption: $encryption, photos: $photos, videos: $videos, missing: $missing, unreadable: $unreadable, awaitingDetails: $awaitingDetails, scan: $scan)';
+  }
+}
+
+/// A folder directly inside a library folder; [name] is also its path below it.
+class SubfolderMessage {
+  SubfolderMessage({required this.name, required this.files, required this.shown});
+
+  String name;
+
+  int files;
+
+  /// False when hidden on this phone: out of the library and read no further.
+  bool shown;
+
+  List<Object?> _toList() {
+    return <Object?>[name, files, shown];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static SubfolderMessage decode(Object result) {
+    result as List<Object?>;
+    return SubfolderMessage(name: result[0]! as String, files: result[1]! as int, shown: result[2]! as bool);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SubfolderMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(name, other.name) && _deepEquals(files, other.files) && _deepEquals(shown, other.shown);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SubfolderMessage(name: $name, files: $files, shown: $shown)';
   }
 }
 
@@ -1063,6 +1120,9 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is LibraryFolderMessage) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
+    } else if (value is SubfolderMessage) {
+      buffer.putUint8(152);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -1119,6 +1179,8 @@ class _PigeonCodec extends StandardMessageCodec {
         return ScanFailedMessage.decode(readValue(buffer)!);
       case 151:
         return LibraryFolderMessage.decode(readValue(buffer)!);
+      case 152:
+        return SubfolderMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -1354,6 +1416,59 @@ class SourcesApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as bool;
+  }
+
+  /// Names library folder [id] [name] on this phone only; false when no such folder.
+  Future<bool> renameFolder(int id, String name) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.SourcesApi.renameFolder$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id, name]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
+  }
+
+  Future<List<SubfolderMessage>> subfolders(int folderId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SourcesApi.subfolders$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[folderId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<SubfolderMessage>();
+  }
+
+  /// Shows subfolder [name] of library folder [folderId] on this phone, or hides it.
+  Future<void> showSubfolder(int folderId, String name, bool shown) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.SourcesApi.showSubfolder$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[folderId, name, shown]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
   /// Walks every library folder again now; a failed start says why.

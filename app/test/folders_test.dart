@@ -54,14 +54,43 @@ void main() {
     expect(find.byType(MediaTile), findsWidgets);
   });
 
-  testWidgets('removing a folder asks first, then takes it off the phone', (tester) async {
-    await start(tester, FakeEngine(itemCount: 2000));
+  Future<void> openFolder(WidgetTester tester) async {
     await tap(tester, find.bySemanticsLabel('Library'));
     await tap(tester, find.text('Cloud'));
-    await tap(tester, find.byTooltip('Remove folder'));
+    await tap(tester, find.text('Library').last);
+  }
+
+  testWidgets('removing a folder asks first, then takes it off the phone', (tester) async {
+    await start(tester, FakeEngine(itemCount: 2000));
+    await openFolder(tester);
+    await tester.scrollUntilVisible(find.text('Remove from this phone'), 200);
+    await tap(tester, find.text('Remove from this phone'));
     expect(await engine.libraryFolders(), isNotEmpty, reason: 'nothing changes before the user agrees');
 
     await tap(tester, find.widgetWithText(FilledButton, 'Remove'));
     expect(await engine.libraryFolders(), isEmpty);
+  });
+
+  testWidgets('a renamed folder shows its new name', (tester) async {
+    await start(tester, FakeEngine(itemCount: 2000));
+    await openFolder(tester);
+    await tap(tester, find.byTooltip('Rename'));
+    await tester.enterText(find.byType(TextField), 'Photos');
+    await tap(tester, find.widgetWithText(FilledButton, 'Rename'));
+
+    expect(find.text('Photos'), findsOneWidget);
+    await tap(tester, find.byTooltip('Back'));
+    expect(find.text('Photos'), findsOneWidget, reason: 'Cloud folders shows it too');
+  });
+
+  testWidgets('unticking a subfolder hides it on this phone, ticking shows it again', (tester) async {
+    await start(tester, FakeEngine(itemCount: 2000));
+    await openFolder(tester);
+    final year = find.widgetWithText(CheckboxListTile, '2026');
+    await tap(tester, year);
+    expect(engine.hiddenSubfolders[1], {'2026'});
+
+    await tap(tester, year);
+    expect(engine.hiddenSubfolders[1], isEmpty);
   });
 }

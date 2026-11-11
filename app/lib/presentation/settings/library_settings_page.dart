@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../domain/models/library_status.dart';
 import '../../domain/models/outcome.dart';
 import '../../domain/models/settings.dart';
 import '../../providers/engine_providers.dart';
@@ -15,15 +14,12 @@ import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/sheet.dart';
-import '../../ui/components/status_header.dart';
 import '../../ui/components/toast.dart';
-import '../../ui/tokens.dart';
 import '../common_strings.dart';
 import 'backup_strings.dart';
 import 'settings_strings.dart';
 
-/// Settings › Library: what checking Drive is doing, the way to
-/// Backup, pausing, the daily limit and mobile data, and which photos get a preview ahead
+/// Settings › Library: the way to Backup, pausing, the daily limit and mobile data, and which photos get a preview ahead
 /// of being opened (with what each choice costs, as the engine reckons it).
 class LibrarySettingsPage extends ConsumerWidget {
   const LibrarySettingsPage({super.key});
@@ -40,7 +36,6 @@ class LibrarySettingsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settingsClient = ref.read(settingsClientProvider);
-    final sources = ref.read(sourcesClientProvider);
     final device = ref.read(deviceClientProvider);
     final status = ref.watch(statusProvider);
     final settings = ref.watch(settingsProvider);
@@ -61,50 +56,9 @@ class LibrarySettingsPage extends ConsumerWidget {
           final st = status.requireValue;
           final s = settings.requireValue;
           final pending = estimates.requireValue.where((e) => e.scope == s.previewScope).firstOrNull?.toDownload ?? 0;
-          final checking = st.state == SyncState.checking;
-          final busy = checking || st.state == SyncState.readingDetails || st.state == SyncState.downloadingPreviews;
           final paused = s.pause is! Running;
           return ListView(
             children: [
-              StatusHeader(
-                ok: true,
-                icon: switch (st.state) {
-                  SyncState.upToDate => Icons.cloud_done_outlined,
-                  SyncState.paused || SyncState.waiting => Icons.pause_circle_outline,
-                  SyncState.signedOut => Icons.cloud_off_outlined,
-                  SyncState.storageLow => Icons.sd_card_alert_outlined,
-                  SyncState.checking => Icons.sync,
-                  SyncState.readingDetails || SyncState.downloadingPreviews => Icons.downloading,
-                },
-                title: SettingsStrings.syncState(st),
-                lines: [
-                  SettingsStrings.lastCheck(st.lastCheck),
-                  if (st.nextCheck != null) SettingsStrings.nextCheck(st.nextCheck),
-                ],
-                actions: [
-                  FilledButton.tonal(
-                    onPressed: checking
-                        ? null
-                        : () async {
-                            if (await sources.checkNow() is Failed && context.mounted) {
-                              showToast(context, CommonStrings.notNow, kind: ToastKind.error);
-                            }
-                          },
-                    child: Text(checking ? 'Checking…' : 'Check now'),
-                  ),
-                  // What work is doing, file by file: spinning while it works.
-                  TextButton.icon(
-                    onPressed: () => context.push(Routes.activity),
-                    icon: busy
-                        ? const SizedBox.square(
-                            dimension: IconSizes.small,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.timeline),
-                    label: const Text(SettingsStrings.activity),
-                  ),
-                ],
-              ),
               ListRow(
                 icon: Icons.settings_backup_restore,
                 title: 'Backup',

@@ -36,7 +36,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * proves nothing, so an incomplete walk adds and updates but never hides. Missing
  * files are hidden, never deleted, so user data attached to their assets survives
  * until they return. Folders that still failed stay recorded after the walk ends
- * (`walk_dir`'s `unlisted`), so the user sees them until the next walk ends. When a folder fails and the source itself no longer answers
+ * (`walk_dir`'s `unlisted`), so the user sees them until the next walk ends. Folders the
+ * user skipped on this phone ([skipFolder]) are not listed, and their files are never
+ * swept. When a folder fails and the source itself no longer answers
  * ([check]), the walk waits for it instead: it stays running, with the cause recorded.
  *
  * The sweep that hides unseen files is guarded twice. A sweep larger than
@@ -226,7 +228,14 @@ class Scanner(
                     }
                 }
             }
-            listing.dirs.forEach { db.walkQueries.addDir(runId, it.id, it.path) }
+            val skipped = db.librarySourceQueries.skippedPaths(sourceId).executeAsList()
+            for (sub in listing.dirs) {
+                if (skipped.any { sub.path.isAtOrBelow(it) }) {
+                    db.walkQueries.addSkippedDir(runId, sub.id, sub.path)
+                } else {
+                    db.walkQueries.addDir(runId, sub.id, sub.path)
+                }
+            }
             if (listing.complete) {
                 db.walkQueries.markDone(runId, dir.id)
             } else {
@@ -280,6 +289,11 @@ class Scanner(
             db.librarySourceQueries.relocated(sourceId)
         }
         val candidates = db.sourceObjectQueries.sweepCandidates(sourceId, runId).executeAsList()
+        // A folder shown again since the frontier emptied is listed first: its files
+        // were left out of the sweep until now, and are not missing for being unlisted.
+        if (db.walkQueries.nextPending(runId).executeAsOneOrNull() != null) {
+            return report(runId, failedDirs = emptyList())
+        }
         val held = sweepGuard.holds(candidates.size, db.sourceObjectQueries.presentCount(sourceId).executeAsOne())
         // A held sweep is not probed: hundreds of probes would only precede the user's
         // decision, and applying it needs none.
@@ -353,6 +367,28 @@ class Scanner(
             db.scanRunQueries.addMissing(hidden, held.id)
             hidden
         }
+
+    /**
+     * Hides subfolder [path] of library folder [sourceId] on this phone ([skipped] true),
+     * or shows it again. A skipped folder's files, and those of the folders inside it,
+     * leave the library and are read no further; walks skip the folder, so its files are
+     * never swept or marked missing, and nothing is deleted. Shown again, its files come
+     * back as they were, and the walk in progress (or the next) lists the folder.
+     *
+     * @param path below the folder's root, as walks name it (`"2024"`, `"2024/Trip"`); not the root itself.
+     */
+    fun skipFolder(sourceId: Long, path: String, skipped: Boolean) {
+        require(path.isNotEmpty()) { "The library folder itself can't be skipped" }
+        db.transaction {
+            if (skipped) {
+                db.librarySourceQueries.skip(sourceId, path)
+                db.walkQueries.skipDirs(path = path, sourceId = sourceId)
+            } else {
+                db.librarySourceQueries.unskip(sourceId, path)
+                db.walkQueries.unskipDirs(path = path, sourceId = sourceId)
+            }
+        }
+    }
 
     private fun report(runId: Long, failedDirs: List<String>): ScanReport {
         val run = db.scanRunQueries.byId(runId).executeAsOne()
@@ -483,6 +519,9 @@ class Scanner(
         var moved = 0L
     }
 }
+
+/** Whether this folder path is [folder] or inside it. */
+private fun String.isAtOrBelow(folder: String): Boolean = this == folder || startsWith("$folder/")
 
 /**
  * How large a sweep may be before the user must approve it. An empty or truncated listing that

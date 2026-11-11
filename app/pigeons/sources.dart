@@ -99,11 +99,11 @@ class FolderUnreadableMessage extends AddFolderMessage {
 
 sealed class ScanMessage {}
 
-/// Walking now (or not yet started): [found] files so far, [waitingForDrive] when Drive failed meanwhile.
+/// [waitingFor] says why when the folder itself stopped answering, else null.
 class ScanListingMessage extends ScanMessage {
-  ScanListingMessage({required this.found, required this.waitingForDrive});
+  ScanListingMessage({required this.found, this.waitingFor});
   int found;
-  bool waitingForDrive;
+  CauseMessage? waitingFor;
 }
 
 /// [at] in epoch ms.
@@ -131,8 +131,10 @@ class LibraryFolderMessage {
     required this.id,
     required this.name,
     required this.encryption,
-    required this.files,
+    required this.photos,
+    required this.videos,
     required this.missing,
+    required this.unreadable,
     required this.awaitingDetails,
     required this.scan,
   });
@@ -140,10 +142,24 @@ class LibraryFolderMessage {
   int id;
   String name;
   EncryptionMessage encryption;
-  int files;
+
+  /// Present files, outside the subfolders hidden on this phone.
+  int photos;
+  int videos;
   int missing;
+  int unreadable;
   int awaitingDetails;
   ScanMessage scan;
+}
+
+/// A folder directly inside a library folder; [name] is also its path below it.
+class SubfolderMessage {
+  SubfolderMessage({required this.name, required this.files, required this.shown});
+  String name;
+  int files;
+
+  /// False when hidden on this phone: out of the library and read no further.
+  bool shown;
 }
 
 @HostApi()
@@ -186,6 +202,17 @@ abstract class SourcesApi {
   /// False when no such folder was in the library.
   @async
   bool removeFolder(int id);
+
+  /// Names library folder [id] [name] on this phone only; false when no such folder.
+  @async
+  bool renameFolder(int id, String name);
+
+  @async
+  List<SubfolderMessage> subfolders(int folderId);
+
+  /// Shows subfolder [name] of library folder [folderId] on this phone, or hides it.
+  @async
+  void showSubfolder(int folderId, String name, bool shown);
 
   /// Walks every library folder again now; a failed start says why.
   @async

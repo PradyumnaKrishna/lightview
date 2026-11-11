@@ -83,6 +83,7 @@ void main() {
     await tap(tester, find.bySemanticsLabel('Library'));
     await tap(tester, find.text('Cloud'));
     await tap(tester, find.text('Library').last);
+    await tap(tester, find.text('Open'));
     expect(find.byType(MediaTile), findsNothing, reason: 'the library folder holds only years');
 
     await tap(tester, find.byIcon(Icons.folder_outlined).first);

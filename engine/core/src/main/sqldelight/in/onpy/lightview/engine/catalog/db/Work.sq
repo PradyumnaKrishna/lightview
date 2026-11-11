@@ -14,10 +14,7 @@ CREATE TABLE work_target (
 
 INSERT INTO work_target VALUES (0, 0, 0, 0);
 
--- Items whose metadata needs (re)deriving: never processed, content changed, an
--- older extractor or rules version, or no fingerprint yet. Content whose metadata
--- problem the user ignores is never due, not even for a newer extractor, until
--- unignored or changed (a changed file is new content).
+-- Content whose metadata problem the user ignores is never due, not even for a newer extractor.
 CREATE VIEW metadata_due AS
 SELECT ac.asset_id, ac.source_id, ac.kind, ac.locator, ac.name, ac.size, ac.modified_at, ac.content_key,
        ps.fingerprint AS previous_fingerprint
@@ -27,16 +24,17 @@ LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
 WHERE (ps.asset_id IS NULL OR ps.content_size != ac.size OR ps.content_modified_at != ac.modified_at
        OR ps.extractor_version < t.extractor_version OR ps.rules_version < t.rules_version
        OR ps.fingerprint IS NULL)
-  AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'metadata' AND i.content_key = ac.content_key);
+  AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'metadata' AND i.content_key = ac.content_key)
+  AND ac.asset_id NOT IN (SELECT a.id FROM asset a JOIN skipped_object s ON s.id = a.source_object_id);
 
--- Items whose metadata is read from their current content: later stages wait for
--- it, because it keeps the header blocks they reuse and gives the capture date
--- they are ordered by.
+-- Later stages wait for this: it keeps the header blocks they reuse and the capture date they
+-- are ordered by.
 CREATE VIEW metadata_done AS
 SELECT ac.asset_id, ac.source_id, ac.kind, ac.locator, ac.name, ac.content_key, ac.orientation, ac.local_date_time
 FROM asset_content ac
 JOIN processing_state ps ON ps.asset_id = ac.asset_id
-    AND ps.content_size = ac.size AND ps.content_modified_at = ac.modified_at;
+    AND ps.content_size = ac.size AND ps.content_modified_at = ac.modified_at
+WHERE ac.asset_id NOT IN (SELECT a.id FROM asset a JOIN skipped_object s ON s.id = a.source_object_id);
 
 CREATE VIEW thumbnail_due AS
 SELECT d.asset_id, d.source_id, d.kind, d.content_key, d.orientation, d.local_date_time
@@ -81,13 +79,8 @@ CREATE TABLE problem_ignored (
 
 CREATE INDEX problem_ignored_content ON problem_ignored(content_key);
 
--- Every problem the user should see, present files only, with whether the user
--- ignores it and whether the file is hidden:
--- - waiting / setAside: failed attempts at the file's current content still
---   retrying, or parked, unless the stage got done another way (a master kept
---   before, or details read for the same content under another file);
--- - unreadable: metadata could not be parsed (final for this extractor version);
--- - undecodable: no master could be made (final for this master version).
+-- A failed attempt stops being a problem when the stage got done another way (a master kept
+-- before, or details read for the same content under another file).
 CREATE VIEW problem AS
 SELECT w.stage, CASE WHEN w.parked THEN 'setAside' ELSE 'waiting' END AS problem, w.asset_id, w.content_key,
        so.name, so.parent_path, so.size, a.kind, w.attempts, w.error, w.detail, w.last_attempt_at,
@@ -99,7 +92,7 @@ JOIN asset_content ac ON ac.asset_id = w.asset_id AND ac.content_key = w.content
 JOIN asset a ON a.id = w.asset_id
 JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN processing_state ps ON ps.asset_id = a.id
-WHERE w.error IS NOT NULL
+WHERE w.error IS NOT NULL AND so.id NOT IN (SELECT id FROM skipped_object)
   AND CASE w.stage
           WHEN 'metadata' THEN NOT EXISTS (
               SELECT 1 FROM processing_state s JOIN work_target t
@@ -119,6 +112,7 @@ JOIN work_target t
 JOIN asset a ON a.id = d.asset_id
 JOIN source_object so ON so.id = a.source_object_id
 WHERE ps.error IS NOT NULL AND ps.extractor_version >= t.extractor_version
+  AND so.id NOT IN (SELECT id FROM skipped_object)
 UNION ALL
 SELECT 'master', 'undecodable', ac.asset_id, ac.content_key, so.name, so.parent_path, so.size, ac.kind,
        NULL, NULL, NULL, NULL, NULL,
@@ -129,7 +123,7 @@ JOIN preview_state p ON p.content_key = ac.content_key
 JOIN asset a ON a.id = ac.asset_id
 JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
-WHERE p.master = 'undecodable';
+WHERE p.master = 'undecodable' AND so.id NOT IN (SELECT id FROM skipped_object);
 
 setMetadataTarget:
 UPDATE work_target SET extractor_version = :extractorVersion, rules_version = :rulesVersion;

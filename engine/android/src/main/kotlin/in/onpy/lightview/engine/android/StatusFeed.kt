@@ -144,6 +144,7 @@ internal class StatusFeed(
             kind = kind,
             displayName = display_name,
             presentFiles = present,
+            videos = videos,
             missingFiles = missing_now,
             pendingMetadata = pending,
             unreadableFiles = unreadable,

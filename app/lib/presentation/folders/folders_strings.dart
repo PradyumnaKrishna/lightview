@@ -3,7 +3,7 @@ import '../../domain/models/drive_folders.dart';
 import '../../domain/models/outcome.dart';
 import '../../ui/format.dart';
 
-/// Sign-in, Add a folder and Cloud folders' wording shared by several places, and text computed from values.
+/// Sign-in, Add a folder, Cloud folders and a cloud folder's wording shared by several places, and text computed from values.
 abstract final class FoldersStrings {
   static const signIn = 'Sign in';
   static const signInTitle = 'Sign in to Google Drive to see your photos';
@@ -22,8 +22,6 @@ abstract final class FoldersStrings {
       ? 'This folder is inside a folder already in your library, so its photos are there already.'
       : 'This folder holds a folder already in your library. Remove that one first, then add this one.';
   static const cantAdd = 'Can\'t add this folder';
-  static const remove = 'Remove';
-  static const account = 'Account';
   static const signOut = 'Sign out';
 
   static String cause(Cause c) => switch (c) {
@@ -34,31 +32,28 @@ abstract final class FoldersStrings {
     Cause.noSpace || Cause.unknown => 'Something went wrong; nothing was added.',
   };
 
-  static String counts(LibraryFolder f) {
-    final parts = [
-      '${formatCount(f.files)} files',
-      // The word Library health uses for a held sweep's files.
-      if (f.missing > 0) '${formatCount(f.missing)} not found',
-      if (f.awaitingDetails > 0) '${formatCount(f.awaitingDetails)} awaiting details',
-    ];
-    return '${f.encryption == Encryption.crypt ? 'Encrypted · ' : ''}${parts.join(' · ')}';
-  }
+  static String counts(LibraryFolder f) =>
+      '${_count(f.photos, 'photo')} · ${_count(f.videos, 'video')}${f.encryption == Encryption.crypt ? ' · Encrypted' : ''}';
 
-  static String scan(ScanState s) => switch (s) {
-    ScanListing(waitingForCloud: true) => 'Listing paused: the cloud can\'t be reached',
-    ScanListing(:final found) => 'Listing… ${formatCount(found)} files so far',
+  static String _count(int n, String noun) => '${formatCount(n)} $noun${n == 1 ? '' : 's'}';
+
+  /// How reading the folder goes on this phone.
+  static String state(ScanState s) => switch (s) {
+    ScanListing(waitingFor: Cause.offline) => 'Waiting for a connection',
+    ScanListing(waitingFor: Cause.signedOut) => 'Sign in to Drive to read it',
+    ScanListing(waitingFor: _?) => 'Can\'t open it in Drive. Reconnect it.',
+    ScanListing(:final found) => 'Reading… ${formatCount(found)} files so far',
     ScanComplete(:final at, :final added, :final changed, :final missing) => [
-      'Indexed ${formatWhen(at)}',
+      'Checked ${formatWhen(at)}',
       if (added > 0) '$added new',
       if (changed > 0) '$changed changed',
       if (missing > 0) '$missing not found',
     ].join(' · '),
-    ScanIncomplete(:final at) => 'Partly indexed ${formatWhen(at)}; nothing was marked missing',
+    ScanIncomplete(:final at) => 'Partly read ${formatWhen(at)}; nothing was marked missing',
     ScanFailed(cause: final c) => cause(c),
   };
 
-  static String tile(int folders, int files) =>
-      '$folders folder${folders == 1 ? '' : 's'} · ${formatCount(files)} files';
+  static String tile(int folders, int files) => '${_count(folders, 'folder')} · ${formatCount(files)} files';
 
   static String reconnectTitle(String name) => 'Reconnect $name';
 }

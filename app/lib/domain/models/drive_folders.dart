@@ -106,10 +106,11 @@ sealed class ScanState {
   const ScanState();
 }
 
+/// [waitingFor] is set only when the folder itself stopped answering.
 final class ScanListing extends ScanState {
-  const ScanListing(this.found, {required this.waitingForCloud});
+  const ScanListing(this.found, {this.waitingFor});
   final int found;
-  final bool waitingForCloud;
+  final Cause? waitingFor;
 }
 
 final class ScanComplete extends ScanState {
@@ -133,14 +134,21 @@ final class ScanFailed extends ScanState {
 
 enum RemoveFolderResult { removed, notFound }
 
-/// A library folder as Cloud folders shows it, by the engine's source ID ([PickableFolder]
-/// IDs are Drive's, a different kind).
+/// [id] is the engine's source ID, not Drive's. [photos] and [videos] leave out subfolders
+/// hidden on this phone.
 typedef LibraryFolder = ({
   int id,
   String name,
   Encryption encryption,
-  int files,
+  int photos,
+  int videos,
   int missing,
+  int unreadable,
   int awaitingDetails,
   ScanState scan,
 });
+
+/// A folder directly inside a library folder ([name] is also its path there), with the
+/// [files] in it and below. Not [shown], it is hidden on this phone: its files are out of
+/// the library and read no further, and nothing is deleted.
+typedef Subfolder = ({String name, int files, bool shown});

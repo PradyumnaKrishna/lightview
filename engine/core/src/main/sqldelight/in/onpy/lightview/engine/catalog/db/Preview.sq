@@ -118,8 +118,8 @@ DELETE FROM master_again WHERE content_key = ?;
 -- (a complete walk no longer found it; Drive's trash keeps files 30 days, and
 -- most that return do so within them). Never while a walk runs or a sweep is held, nor
 -- while a present file of the same fingerprint, or one of the same size whose header
--- isn't read yet, may be the same content moved. A rebuilt catalog that hasn't listed
--- yet offers nothing.
+-- isn't read yet (or that sits in a skipped folder, read no further), may be the same
+-- content moved. A rebuilt catalog that hasn't listed yet offers nothing.
 goneContent:
 SELECT DISTINCT g.content_key FROM (
     SELECT coalesce(CASE WHEN ps.content_size = so.size AND ps.content_modified_at = so.modified_at THEN ps.content_key END,
@@ -134,7 +134,9 @@ WHERE NOT EXISTS (SELECT 1 FROM scan_run r WHERE r.status = 'running' OR r.held_
   AND g.content_key NOT IN (SELECT content_key FROM asset_content)
   AND NOT EXISTS (SELECT 1 FROM asset_content ac JOIN processing_state p ON p.asset_id = ac.asset_id
                   WHERE p.fingerprint = g.fingerprint)
-  AND NOT EXISTS (SELECT 1 FROM metadata_due d WHERE d.size = g.size);
+  AND NOT EXISTS (SELECT 1 FROM metadata_due d WHERE d.size = g.size)
+  AND NOT EXISTS (SELECT 1 FROM source_object so JOIN skipped_object s ON s.id = so.id
+                  WHERE so.size = g.size AND so.missing_since IS NULL);
 
 -- Never favorites or album photos, nor ones asked for again.
 mastersBefore:

@@ -5,12 +5,8 @@
 -- - archived items leave the timeline but stay in folders, albums and search;
 -- - favorites appear everywhere they otherwise would, plus the Favorites page.
 
--- What the timeline shows: present files, with the video half of a Live Photo
--- folded into its still, and the user's marks. fingerprint is null until metadata
--- processing has run, and so are the marks.
---
--- live_video: a still whose Live Photo video is present, so it can play. A still
--- whose video was never added to the library carries the ID but is a plain photo.
+-- live_video: the still's Live Photo video is present, so it can play. A still whose video was
+-- never added carries the ID but is a plain photo.
 CREATE VIEW timeline_asset AS
 SELECT a.id, a.kind, a.local_date_time, so.source_id, so.parent_path, so.name, so.size, m.*,
        ps.fingerprint,
@@ -27,7 +23,7 @@ FROM asset a
 JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN asset_metadata m ON m.asset_id = a.id
 LEFT JOIN processing_state ps ON ps.asset_id = a.id
-WHERE so.missing_since IS NULL
+WHERE so.missing_since IS NULL AND so.id NOT IN (SELECT id FROM skipped_object)
   AND (a.kind != 'video' OR m.live_photo_id IS NULL OR NOT EXISTS (
     SELECT 1 FROM asset_metadata still JOIN asset sa ON sa.id = still.asset_id
     WHERE still.live_photo_id = m.live_photo_id AND sa.kind = 'image'
