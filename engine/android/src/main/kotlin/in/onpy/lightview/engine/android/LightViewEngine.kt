@@ -21,6 +21,7 @@ import `in`.onpy.lightview.engine.android.preview.PlayableOriginal
 import `in`.onpy.lightview.engine.android.preview.Playback
 import `in`.onpy.lightview.engine.android.preview.SourceDescriptors
 import `in`.onpy.lightview.engine.android.preview.VideoFrames
+import `in`.onpy.lightview.engine.android.work.CopyWork
 import `in`.onpy.lightview.engine.android.work.IndexWork
 import `in`.onpy.lightview.engine.android.work.PreviewWork
 import `in`.onpy.lightview.engine.android.work.ResumeWork
@@ -239,7 +240,7 @@ class LightViewEngine internal constructor(
             reliability = reliability,
             backup = libraryBackup,
             budget = { budget },
-            transfersAllowed = ::backgroundAllowed,
+            transfersAllowed = ::copiesAllowed,
         )
 
     /** The user's marks and albums; each change is synced soon. */
@@ -301,6 +302,13 @@ class LightViewEngine internal constructor(
             !it.downloadsPaused &&
                 !(it.backgroundNeedsUnmetered && isMeteredNetwork())
         }
+
+    /**
+     * Whether sync's copies of kept data may continue now: as [backgroundAllowed], and on the
+     * charger while Backups only while charging is on.
+     */
+    private fun copiesAllowed(): Boolean =
+        backgroundAllowed() && (!live.value.backupsWhileChargingOnly || context.isOnPower())
 
     /**
      * Whether the preview scope is still the one a pass started under ([started]); a
@@ -584,7 +592,7 @@ class LightViewEngine internal constructor(
 
     /**
      * Applies a settings change to the work: new network or charging rules reschedule the
-     * periodic and waiting passes; a pause cancels downloads, and a resume queues index
+     * periodic and waiting passes and copies; a pause cancels downloads, and a resume queues index
      * and preview work again; a wider preview scope queues previews; more to back up in
      * Drive syncs soon; a timed pause schedules its resume. The resume job is cancelled last, as it may be the caller.
      */
@@ -595,6 +603,11 @@ class LightViewEngine internal constructor(
             IndexWork.schedulePeriodic(workManager, after, ExistingPeriodicWorkPolicy.UPDATE)
             IndexWork.updateWaiting(workManager, after)
             if (sync.status.value.on) SyncWork.schedule(workManager, after, ExistingPeriodicWorkPolicy.UPDATE)
+        }
+        if (after.backupsWhileChargingOnly != before.backupsWhileChargingOnly ||
+            after.backgroundNeedsUnmetered != before.backgroundNeedsUnmetered
+        ) {
+            CopyWork.reschedule(workManager, after)
         }
         // More to back up: it starts with the next sync, soon.
         if (after.syncBackup > before.syncBackup) sync.requestSoon()

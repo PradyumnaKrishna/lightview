@@ -26,6 +26,7 @@ class PigeonSettings implements SettingsClient {
         pigeon.MobileDataMessage.everything => MobileData.everything,
       },
       previewsWhileChargingOnly: m.previewsWhileChargingOnly,
+      backupsWhileChargingOnly: m.backupsWhileChargingOnly,
       previewScope: switch (m.previewScope) {
         pigeon.PreviewScopeMessage.all => PreviewScope.all,
         pigeon.PreviewScopeMessage.lastYear => PreviewScope.lastYear,
@@ -66,6 +67,7 @@ class PigeonSettings implements SettingsClient {
       },
     ),
     SetPreviewsWhileChargingOnly(:final on) => pigeon.SetPreviewsWhileChargingOnlyMessage(on: on),
+    SetBackupsWhileChargingOnly(:final on) => pigeon.SetBackupsWhileChargingOnlyMessage(on: on),
     SetPreviewScope(:final scope) => pigeon.SetPreviewScopeMessage(
       scope: switch (scope) {
         PreviewScope.all => pigeon.PreviewScopeMessage.all,

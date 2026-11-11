@@ -29,6 +29,7 @@ class SettingsMessage {
     required this.dailyLimit,
     required this.mobileData,
     required this.previewsWhileChargingOnly,
+    required this.backupsWhileChargingOnly,
     required this.previewScope,
     required this.pause,
     required this.workInForeground,
@@ -40,6 +41,9 @@ class SettingsMessage {
   DailyLimitMessage dailyLimit;
   MobileDataMessage mobileData;
   bool previewsWhileChargingOnly;
+
+  /// Choices sync isn't affected.
+  bool backupsWhileChargingOnly;
   PreviewScopeMessage previewScope;
   PauseKind pause;
 
@@ -72,6 +76,11 @@ class SetMobileDataMessage extends SettingChangeMessage {
 
 class SetPreviewsWhileChargingOnlyMessage extends SettingChangeMessage {
   SetPreviewsWhileChargingOnlyMessage({required this.on});
+  bool on;
+}
+
+class SetBackupsWhileChargingOnlyMessage extends SettingChangeMessage {
+  SetBackupsWhileChargingOnlyMessage({required this.on});
   bool on;
 }
 

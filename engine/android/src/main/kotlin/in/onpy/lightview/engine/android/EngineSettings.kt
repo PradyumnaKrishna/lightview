@@ -30,6 +30,8 @@ import java.time.ZoneOffset
  * @property mobileData what may download over a metered network.
  * @property mastersWhileChargingOnly download master previews in the background only
  *   while charging. Opened items are not affected.
+ * @property backupsWhileChargingOnly copy kept data to and from Drive's app data (sync's
+ *   copies) only while charging. Choices sync, a few kilobytes, is not affected.
  * @property previewScope which items get a master preview without being opened.
  * @property downloadsPaused the user paused background downloads, metadata and master
  *   previews alike (from a notification or the app). Opening an item still reads it.
@@ -53,6 +55,7 @@ data class EngineSettings(
     val dailyLimit: DailyLimit = DailyLimit.TenGb,
     val mobileData: MobileData = MobileData.OpenedOnly,
     val mastersWhileChargingOnly: Boolean = true,
+    val backupsWhileChargingOnly: Boolean = true,
     val previewScope: PreviewScope = PreviewScope.All,
     val downloadsPaused: Boolean = false,
     val pausedUntil: Instant? = null,
@@ -119,6 +122,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             prefs.remove(LEGACY_DAILY_BUDGET)
             prefs[MOBILE_DATA] = updated.mobileData.name
             prefs[MASTERS_WHILE_CHARGING_ONLY] = updated.mastersWhileChargingOnly
+            prefs[BACKUPS_WHILE_CHARGING_ONLY] = updated.backupsWhileChargingOnly
             prefs[PREVIEW_SCOPE] = updated.previewScope.name
             prefs[DOWNLOADS_PAUSED] = updated.downloadsPaused
             updated.pausedUntil?.let { prefs[PAUSED_UNTIL] = it.toEpochMilli() } ?: prefs.remove(PAUSED_UNTIL)
@@ -146,6 +150,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
                 prefs[MOBILE_DATA]?.let { name -> MobileData.entries.firstOrNull { it.name == name } }
                     ?: defaults.mobileData,
             mastersWhileChargingOnly = prefs[MASTERS_WHILE_CHARGING_ONLY] ?: defaults.mastersWhileChargingOnly,
+            backupsWhileChargingOnly = prefs[BACKUPS_WHILE_CHARGING_ONLY] ?: defaults.backupsWhileChargingOnly,
             previewScope =
                 prefs[PREVIEW_SCOPE]?.let { name -> PreviewScope.entries.firstOrNull { it.name == name } }
                     ?: defaults.previewScope,
@@ -176,6 +181,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         val WORK_IN_FOREGROUND = booleanPreferencesKey("work_in_foreground")
         val ORIGINAL_CACHE = longPreferencesKey("original_cache_bytes")
         val MASTERS_WHILE_CHARGING_ONLY = booleanPreferencesKey("masters_while_charging_only")
+        val BACKUPS_WHILE_CHARGING_ONLY = booleanPreferencesKey("backups_while_charging_only")
         val DOWNLOADS_PAUSED = booleanPreferencesKey("downloads_paused")
         val GROUP_BY_DATE = booleanPreferencesKey("group_by_date")
         val TIMELINE_COLUMNS = intPreferencesKey("timeline_columns")

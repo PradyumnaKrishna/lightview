@@ -53,6 +53,7 @@ internal suspend fun diagnosticsReport(
                     "Mobile data: ${settings.mobileData}",
                     "Previews on this phone: ${settings.previewScope}",
                     "Previews only while charging: ${settings.mastersWhileChargingOnly}",
+                    "Backups only while charging: ${settings.backupsWhileChargingOnly}",
                     "Downloads paused: ${settings.downloadsPaused}" +
                         (settings.pausedUntil?.let { " until ${time(it)}" } ?: ""),
                     "Work in foreground: ${settings.workInForeground}",

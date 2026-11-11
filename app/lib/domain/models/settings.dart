@@ -44,6 +44,7 @@ class AppSettings {
     required this.dailyLimit,
     required this.mobileData,
     required this.previewsWhileChargingOnly,
+    required this.backupsWhileChargingOnly,
     required this.previewScope,
     required this.pause,
     required this.workInForeground,
@@ -58,6 +59,9 @@ class AppSettings {
   final DailyLimit dailyLimit;
   final MobileData mobileData;
   final bool previewsWhileChargingOnly;
+
+  /// Choices sync isn't affected.
+  final bool backupsWhileChargingOnly;
   final PreviewScope previewScope;
   final Pause pause;
   final bool workInForeground;
@@ -91,6 +95,11 @@ final class SetMobileData extends SettingChange {
 
 final class SetPreviewsWhileChargingOnly extends SettingChange {
   const SetPreviewsWhileChargingOnly(this.on);
+  final bool on;
+}
+
+final class SetBackupsWhileChargingOnly extends SettingChange {
+  const SetBackupsWhileChargingOnly(this.on);
   final bool on;
 }
 

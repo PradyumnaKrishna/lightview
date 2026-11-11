@@ -72,8 +72,8 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * Copies are bulk transfers, so they follow the rules for background downloads, even
  * after Sync now: none while paused or, unless Mobile data allows everything, on mobile
- * data ([transfersAllowed], asked before each pack), and both ways within the daily
- * limit. A run stops before a pass's time is up and queues the next for what is left.
+ * data, nor off the charger while Backups only while charging is on ([transfersAllowed],
+ * asked before each pack), and both ways within the daily data limit. A run stops before a pass's time is up and queues the next for what is left.
  *
  * @param appData Drive's app data, over the `drive.appdata` token only.
  */
@@ -95,7 +95,7 @@ class LibrarySync internal constructor(
     private val backup: LibraryBackup,
     /** The daily limit, which packs share with reads of originals. */
     private val budget: () -> DownloadBudget,
-    /** Whether background transfers may run now: not paused, and on a network the user allows. */
+    /** Whether copies may run now: not paused, on a network the user allows, and charging if the user asks. */
     private val transfersAllowed: () -> Boolean,
 ) {
     private val notifications = SyncNotifications(context)
@@ -426,7 +426,7 @@ class LibrarySync internal constructor(
             val work = coroutineContext.job
             copying.withLock {
                 val joining = joining() ?: return@withLock Copied(Copied.Next.Done, received = 0)
-                // Paused or off Wi-Fi: the next sync after a resume, or on Wi-Fi, queues it again.
+                // Paused, off Wi-Fi or off the charger: a later sync queues it again.
                 if (!transfersAllowed()) return@withLock Copied(Copied.Next.Done, received = 0)
                 val run = runs.incrementAndGet()
                 val cancelled = { cancelledUpTo >= run || !work.isActive }

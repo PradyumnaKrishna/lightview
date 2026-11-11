@@ -12,6 +12,7 @@ import `in`.onpy.lightview.host.settings.MobileDataMessage
 import `in`.onpy.lightview.host.settings.PauseKind
 import `in`.onpy.lightview.host.settings.PigeonEventSink
 import `in`.onpy.lightview.host.settings.PreviewScopeMessage
+import `in`.onpy.lightview.host.settings.SetBackupsWhileChargingOnlyMessage
 import `in`.onpy.lightview.host.settings.SetDailyLimitMessage
 import `in`.onpy.lightview.host.settings.SetGroupByDateMessage
 import `in`.onpy.lightview.host.settings.SetMobileDataMessage
@@ -59,6 +60,10 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
 
                     is SetPreviewsWhileChargingOnlyMessage -> {
                         s.copy(mastersWhileChargingOnly = change.on)
+                    }
+
+                    is SetBackupsWhileChargingOnlyMessage -> {
+                        s.copy(backupsWhileChargingOnly = change.on)
                     }
 
                     is SetPreviewScopeMessage -> {
@@ -132,6 +137,7 @@ internal fun EngineSettings.toMessage() =
                 MobileData.Everything -> MobileDataMessage.EVERYTHING
             },
         previewsWhileChargingOnly = mastersWhileChargingOnly,
+        backupsWhileChargingOnly = backupsWhileChargingOnly,
         previewScope =
             when (previewScope) {
                 PreviewScope.All -> PreviewScopeMessage.ALL

@@ -60,8 +60,14 @@ class BackgroundPage extends ConsumerWidget {
               SwitchListTile(
                 value: s.previewsWhileChargingOnly,
                 onChanged: (on) => settingsClient.updateSettings(SetPreviewsWhileChargingOnly(on)),
-                title: const Text('Download previews only while charging'),
+                title: const Text('Previews only while charging'),
                 subtitle: const Text('A full battery on its charger counts.'),
+              ),
+              SwitchListTile(
+                value: s.backupsWhileChargingOnly,
+                onChanged: (on) => settingsClient.updateSettings(SetBackupsWhileChargingOnly(on)),
+                title: const Text('Backups only while charging'),
+                subtitle: const Text('Copies to and from Drive. Your choices still sync.'),
               ),
               SwitchListTile(
                 value: s.workInForeground,

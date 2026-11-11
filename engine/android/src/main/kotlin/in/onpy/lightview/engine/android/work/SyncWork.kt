@@ -10,6 +10,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import `in`.onpy.lightview.engine.android.Copied
@@ -64,15 +65,20 @@ class CopyWorker(context: Context, params: WorkerParameters, private val engine:
 /**
  * The work that runs [CopyWorker]: queued by each choices sync when there are copies to
  * make, one at a time. Copies are bulk transfers, so it waits for a network background
- * downloads may use.
+ * downloads may use, and for the charger while Backups only while charging is on.
  */
 internal object CopyWork {
     private const val COPIES = "lightview.sync.copies"
 
     private fun request(settings: EngineSettings) =
         OneTimeWorkRequestBuilder<CopyWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(IndexWork.networkType(settings)).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, IndexWork.RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
+            .setConstraints(
+                Constraints
+                    .Builder()
+                    .setRequiredNetworkType(IndexWork.networkType(settings))
+                    .setRequiresCharging(settings.backupsWhileChargingOnly)
+                    .build(),
+            ).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, IndexWork.RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
             .build()
 
     /** Queues a run, unless one is queued or running already. */
@@ -83,6 +89,18 @@ internal object CopyWork {
     /** Queues the next run, after the one running now. */
     fun continueLater(workManager: WorkManager, settings: EngineSettings) {
         workManager.enqueueUniqueWork(COPIES, ExistingWorkPolicy.APPEND_OR_REPLACE, request(settings))
+    }
+
+    /**
+     * Gives a queued run the constraints of [settings] after they changed. A running one goes
+     * on: it stops before its next pack once the rules no longer allow it. Blocks; call on an
+     * IO thread.
+     */
+    fun reschedule(workManager: WorkManager, settings: EngineSettings) {
+        val runs = workManager.getWorkInfosForUniqueWork(COPIES).get()
+        if (runs.none { it.state == WorkInfo.State.RUNNING } && runs.any { it.state == WorkInfo.State.ENQUEUED }) {
+            workManager.enqueueUniqueWork(COPIES, ExistingWorkPolicy.REPLACE, request(settings))
+        }
     }
 
     fun cancel(workManager: WorkManager) {
