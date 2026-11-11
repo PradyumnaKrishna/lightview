@@ -46,9 +46,23 @@ final daysProvider = FutureProvider.autoDispose.family<List<LibraryDay>, Scope>(
 });
 
 /// A scope's days indexed: where each item is, for its grid and the viewer alike.
+///
+/// When the days change, the months already loaded whose days moved load again before
+/// the new index is given, so a grid takes the new layout and those months' items in
+/// the same frame, rather than new counts over old items and then the items.
 final libraryIndexProvider = FutureProvider.autoDispose.family<LibraryIndex, Scope>((ref, scope) async {
   ref.cacheFor(scope);
-  return LibraryIndex(await ref.watch(daysProvider(scope).future));
+  final index = LibraryIndex(await ref.watch(daysProvider(scope).future));
+  // Days that changed again meanwhile build a newer index; this one is not shown.
+  if (!ref.mounted) return index;
+  // A month whose days did not move answers at once; one that fails shows its error
+  // in its rows, not here.
+  await Future.wait([
+    for (final chunk in index.chunks)
+      if (ref.exists(chunkProvider((scope, chunk))))
+        ref.read(chunkProvider((scope, chunk)).future).then((_) {}, onError: (_) {}),
+  ]);
+  return index;
 });
 
 /// The items of one month of a scope, by day; loaded when a row first needs it.

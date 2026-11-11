@@ -33,12 +33,13 @@ class AlbumsPage extends ConsumerWidget {
       icon: const Icon(Icons.add),
       label: const Text(LibraryStrings.newAlbum),
     ),
+    // A refresh keeps the albums shown; the loading and error views come only before the first.
     body: switch (ref.watch(albumsProvider)) {
-      AsyncData(value: final albums) when albums.isEmpty => const StateView.empty(
+      AsyncValue(value: final albums?) when albums.isEmpty => const StateView.empty(
         icon: Icons.photo_album_outlined,
         title: 'No albums yet',
       ),
-      AsyncData(value: final albums) => GridView.extent(
+      AsyncValue(value: final albums?) => GridView.extent(
         maxCrossAxisExtent: 200,
         childAspectRatio: 0.8,
         padding: EdgeInsets.fromLTRB(

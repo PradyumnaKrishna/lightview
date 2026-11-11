@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:light_view/domain/models/library_day.dart';
 import 'package:light_view/domain/models/mark.dart';
 import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/settings.dart';
@@ -184,10 +187,43 @@ void main() {
     await tester.pump(summaryAfter);
   });
 
+  testWidgets('when the library changes, the grid stays on screen while it loads again', (tester) async {
+    final engine = _HeldDays(itemCount: 2000);
+    await show(tester, engine);
+    await tester.pumpAndSettle();
+    final first = tester.widget<MediaTile>(find.byType(MediaTile).first).label;
+
+    // The second newest item archived elsewhere, as sync or the viewer would, while the
+    // engine takes its time to answer.
+    final newest = await engine.itemsBetween(timelineScope, DateTime.utc(2026, 10), DateTime.utc(2026, 11));
+    final answer = engine.hold = Completer();
+    await engine.setMark({newest[1].id}, Mark.archived, on: true);
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(MediaTile), findsWidgets);
+    answer.complete();
+    await tester.pumpAndSettle();
+    expect(tester.widget<MediaTile>(find.byType(MediaTile).first).label, first);
+  });
+
   testWidgets('an empty library says how to add photos', (tester) async {
     await show(tester, FakeEngine(itemCount: 0));
     await tester.pumpAndSettle();
 
     expect(find.text('No photos yet'), findsOneWidget);
   });
+}
+
+class _HeldDays extends FakeEngine {
+  _HeldDays({super.itemCount});
+
+  Completer<void>? hold;
+
+  @override
+  Future<List<LibraryDay>> days(Scope scope) async {
+    await hold?.future;
+    return super.days(scope);
+  }
 }

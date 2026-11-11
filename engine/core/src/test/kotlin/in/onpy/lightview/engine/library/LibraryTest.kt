@@ -55,6 +55,24 @@ class LibraryTest {
         }
 
     @Test
+    fun `a rename moves no day's signature, since no tile shows a name`() =
+        runBlocking {
+            pipeline.source.put("a.jpg", testJpeg("2025:07:14 10:00:00"))
+            pipeline.list()
+            pipeline.readDetails()
+            val before = signatures()
+
+            val file =
+                pipeline.catalog.db.sourceObjectQueries
+                    .knownForSource(pipeline.catalog.sourceId)
+                    .executeAsOne()
+            pipeline.catalog.db.sourceObjectQueries
+                .markSeen("renamed.jpg", file.parent_path, scan = 0, id = file.id)
+
+            assertEquals(before, signatures())
+        }
+
+    @Test
     fun `a photo turned a quarter by its orientation shows as tall as it is wide`() {
         val tile =
             TimelineItem(

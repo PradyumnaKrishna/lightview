@@ -45,11 +45,11 @@ Future<(String?,)?> pickFacet(BuildContext context, {required FutureProvider<Lis
           Flexible(
             child: Consumer(
               builder: (context, ref, _) => switch (ref.watch(facets)) {
-                AsyncData(value: final list) when list.isEmpty => const StateView.empty(
+                AsyncValue(value: final list?) when list.isEmpty => const StateView.empty(
                   icon: Icons.search_off,
                   title: SearchStrings.noOptions,
                 ),
-                AsyncData(value: final list) => ListView(
+                AsyncValue(value: final list?) => ListView(
                   shrinkWrap: true,
                   children: [
                     for (final f in list)

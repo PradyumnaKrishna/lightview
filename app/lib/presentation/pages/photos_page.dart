@@ -24,7 +24,8 @@ class PhotosPage extends ConsumerWidget {
     final account = ref.watch(accountProvider);
     final folders = ref.watch(libraryFoldersProvider);
     final Widget body;
-    if (account.hasError || folders.hasError) {
+    // A failed refresh keeps the page shown (the timeline stays mounted).
+    if ((account.hasError && !account.hasValue) || (folders.hasError && !folders.hasValue)) {
       body = StateView.error(
         title: CommonStrings.loadFailed,
         action: FilledButton(

@@ -63,8 +63,10 @@ class FoldersPage extends ConsumerWidget {
               )
             : null,
       ),
+      // A refresh keeps what is shown (the folder's grid stays mounted); the error and
+      // loading views come only before both first load.
       body: switch ((folders, days)) {
-        (AsyncError(), _) || (_, AsyncError()) => StateView.error(
+        (AsyncError(hasValue: false), _) || (_, AsyncError(hasValue: false)) => StateView.error(
           title: CommonStrings.loadFailed,
           action: FilledButton(
             onPressed: () => ref
@@ -73,15 +75,15 @@ class FoldersPage extends ConsumerWidget {
             child: const Text(CommonStrings.tryAgain),
           ),
         ),
-        (AsyncData(), AsyncData()) when withPhotos => TimelineView(
+        (AsyncValue(hasValue: true), AsyncValue(hasValue: true)) when withPhotos => TimelineView(
           scope: scope,
           emptyTitle: LibraryStrings.emptyFolder,
         ),
-        (AsyncData(), AsyncData()) when subfolders.isEmpty => const StateView.empty(
+        (AsyncValue(hasValue: true), AsyncValue(hasValue: true)) when subfolders.isEmpty => const StateView.empty(
           icon: Icons.folder_outlined,
           title: LibraryStrings.emptyFolder,
         ),
-        (AsyncData(), AsyncData()) => ListView(
+        (AsyncValue(hasValue: true), AsyncValue(hasValue: true)) => ListView(
           children: [for (final f in subfolders) _FolderRow(folder: f, onTap: () => open(f.path))],
         ),
         _ => const StateView.loading(),

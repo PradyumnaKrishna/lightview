@@ -53,9 +53,11 @@ LEFT JOIN asset_place pl ON pl.asset_id = b.id;
 -- read as UTC. Counted over browse_item, so they match what inRange returns.
 --
 -- A day whose signature is unchanged needs no refetch. Each row mixes every field a
--- tile shows, modulo a prime, and is weighted by a number of its own, so that opposite
--- changes on two items of a day (one favorited, one unfavorited) do not cancel.
--- Values stay far inside 64 bits: under 2^16 times 2^20 per row.
+-- tile and its item carry (capture time, shape, length, badges, favourite, whether it
+-- can be marked, thumbnail), modulo a prime, and is weighted by a number of its own, so
+-- that opposite changes on two items of a day (one favorited, one unfavorited) do not
+-- cancel. Nothing else goes in: a rename, a move or re-derived details no tile shows
+-- must not reload the grid. Values stay far inside 64 bits: under 2^16 times 2^20 per row.
 days:
 SELECT date(b.local_date_time / 1000.0, 'unixepoch') AS day, count(*) AS count,
        sum((a.source_object_id * 40503 % 65521 + 1) * ((b.local_date_time % 1000003)
@@ -63,7 +65,6 @@ SELECT date(b.local_date_time / 1000.0, 'unixepoch') AS day, count(*) AS count,
          + 11 * (coalesce(b.duration_ms, 0) % 1000003) + 13 * (b.motion_video_length IS NOT NULL)
          + 17 * b.live_video + 19 * b.favorite + 23 * (b.fingerprint IS NOT NULL)
          + 29 * coalesce(b.thumb_version, 0) + 31 * coalesce(unicode(b.thumb_tier) + 7 * length(b.thumb_tier), 0)
-         + 41 * length(b.name) + 43 * unicode(substr(b.name, -5))
          ) % 1000003) AS signature
 FROM browse_item b
 JOIN asset a ON a.id = b.id

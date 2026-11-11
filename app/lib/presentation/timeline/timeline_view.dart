@@ -89,6 +89,9 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   /// Orders thumbnail decodes: on screen first, from the edge the timeline moves towards.
   final _thumbnails = ThumbnailQueue();
 
+  /// Items a month brought when it loaded again, which fade in.
+  final _arrivals = _Arrivals();
+
   final _moving = ValueNotifier(false);
   Timer? _settleTimer;
   double _lastOffset = 0;
@@ -316,14 +319,17 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     if (_drag case final drag?) _drag = (anchor: drag.anchor, select: drag.select, base: drag.base.difference(gone));
   }
 
+  // Once shown, the grid stays: a refresh (the library changed) or a failed one keeps the
+  // index shown until the next arrives, so the loading and error views come only before
+  // the first.
   @override
   Widget build(BuildContext context) => switch (ref.watch(libraryIndexProvider(scope))) {
-    AsyncData(value: final index) when index.itemCount == 0 => StateView.empty(
+    AsyncValue(value: final index?) when index.itemCount == 0 => StateView.empty(
       icon: Icons.photo_outlined,
       title: widget.emptyTitle,
       message: widget.emptyMessage,
     ),
-    AsyncData(value: final index) => LayoutBuilder(
+    AsyncValue(value: final index?) => LayoutBuilder(
       builder: (context, constraints) {
         final media = MediaQuery.of(context);
         final range = _columnRange(constraints.maxWidth, media.devicePixelRatio);
@@ -367,7 +373,13 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                         onCancel: _dragCancel,
                         child: _Moving(
                           notifier: _moving,
-                          child: _Timeline(scope: scope, layout: layout, controller: _scroll, thumbnails: _thumbnails),
+                          child: _Timeline(
+                            scope: scope,
+                            layout: layout,
+                            controller: _scroll,
+                            thumbnails: _thumbnails,
+                            arrivals: _arrivals,
+                          ),
                         ),
                       ),
                     ),
@@ -412,12 +424,19 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 }
 
 class _Timeline extends StatelessWidget {
-  const _Timeline({required this.scope, required this.layout, required this.controller, required this.thumbnails});
+  const _Timeline({
+    required this.scope,
+    required this.layout,
+    required this.controller,
+    required this.thumbnails,
+    required this.arrivals,
+  });
 
   final Scope scope;
   final TimelineLayout layout;
   final ScrollController controller;
   final ThumbnailQueue thumbnails;
+  final _Arrivals arrivals;
 
   @override
   Widget build(BuildContext context) {
@@ -448,6 +467,7 @@ class _Timeline extends StatelessWidget {
                       scope: scope,
                       layout: layout,
                       thumbnails: thumbnails,
+                      arrivals: arrivals,
                       first: first,
                       count: count,
                       thisYear: thisYear,
@@ -683,11 +703,16 @@ class _SelectionSheet extends ConsumerWidget {
 }
 
 /// One row of tiles; each shows its item once that item's month has loaded.
+///
+/// Tiles are keyed by item, so when a month loads again an item that stayed in its place
+/// keeps its tile as it was, and one that moved shows its cached thumbnail at once; only
+/// items new to the month fade in ([_Arrivals]).
 class _TileRow extends ConsumerWidget {
   const _TileRow({
     required this.scope,
     required this.layout,
     required this.thumbnails,
+    required this.arrivals,
     required this.first,
     required this.count,
     required this.thisYear,
@@ -696,6 +721,7 @@ class _TileRow extends ConsumerWidget {
   final Scope scope;
   final TimelineLayout layout;
   final ThumbnailQueue thumbnails;
+  final _Arrivals arrivals;
   final int first;
   final int count;
   final int thisYear;
@@ -715,7 +741,9 @@ class _TileRow extends ConsumerWidget {
         day++;
         index = 0;
       }
-      final loaded = ref.watch(chunkProvider((scope, layout.chunks[layout.chunkOfDay[day]]))).value;
+      final chunk = layout.chunks[layout.chunkOfDay[day]];
+      final loaded = ref.watch(chunkProvider((scope, chunk))).value;
+      if (loaded != null) arrivals.see(chunk, loaded);
       final items = loaded?[layout.days[day].day];
       final item = items != null && index < items.length ? items[index] : null;
       if (tiles.isNotEmpty) tiles.add(const SizedBox(width: Space.gap));
@@ -727,43 +755,46 @@ class _TileRow extends ConsumerWidget {
                   label: 'Loading',
                   child: ColoredBox(color: context.palette.placeholder),
                 )
-              : Semantics(
-                  // A screen reader's long press starts selecting, as a finger's does.
-                  onLongPress: () => ref.read(selectionProvider(scope).notifier).toggle(item.id),
-                  child: QueuedThumbnail(
-                    key: ValueKey(item.id),
-                    queue: thumbnails,
-                    order: number,
-                    image: tileThumbnail(item, layout.tileExtent, pixelRatio),
-                    builder: (context, image, waiting) => MediaTile(
-                      image: image,
-                      waiting: waiting,
-                      badges: !moving,
-                      label: TimelineStrings.tile(
+              : _FadeIn(
+                  key: ValueKey(item.id),
+                  fresh: arrivals.take(item.id),
+                  child: Semantics(
+                    // A screen reader's long press starts selecting, as a finger's does.
+                    onLongPress: () => ref.read(selectionProvider(scope).notifier).toggle(item.id),
+                    child: QueuedThumbnail(
+                      queue: thumbnails,
+                      order: number,
+                      image: tileThumbnail(item, layout.tileExtent, pixelRatio),
+                      builder: (context, image, waiting) => MediaTile(
+                        image: image,
+                        waiting: waiting,
+                        badges: !moving,
+                        label: TimelineStrings.tile(
+                          video: item.kind == MediaKind.video,
+                          at: item.capturedAt,
+                          thisYear: thisYear,
+                        ),
                         video: item.kind == MediaKind.video,
-                        at: item.capturedAt,
-                        thisYear: thisYear,
+                        // A length not read yet (0) shows nothing rather than "0:00".
+                        duration: switch (item.duration) {
+                          final d? when d > Duration.zero => TimelineStrings.duration(d),
+                          _ => null,
+                        },
+                        // A Live Photo's video is its own item.
+                        badge: item.isMotionPhoto
+                            ? Icons.motion_photos_on_outlined
+                            : item.isLivePhoto && item.kind != MediaKind.video
+                            ? Icons.motion_photos_auto_outlined
+                            : null,
+                        favorite: item.isFavorite,
+                        selecting: selecting,
+                        selected: selection.contains(item.id),
+                        heroTag: ViewerPage.heroTag(item.id),
+                        // While selecting, a tap toggles; otherwise it opens the viewer there.
+                        onTap: selecting
+                            ? () => ref.read(selectionProvider(scope).notifier).toggle(item.id)
+                            : () => context.push(Routes.viewerOf(item.id, number, scope)),
                       ),
-                      video: item.kind == MediaKind.video,
-                      // A length not read yet (0) shows nothing rather than "0:00".
-                      duration: switch (item.duration) {
-                        final d? when d > Duration.zero => TimelineStrings.duration(d),
-                        _ => null,
-                      },
-                      // A Live Photo's video is its own item.
-                      badge: item.isMotionPhoto
-                          ? Icons.motion_photos_on_outlined
-                          : item.isLivePhoto && item.kind != MediaKind.video
-                          ? Icons.motion_photos_auto_outlined
-                          : null,
-                      favorite: item.isFavorite,
-                      selecting: selecting,
-                      selected: selection.contains(item.id),
-                      heroTag: ViewerPage.heroTag(item.id),
-                      // While selecting, a tap toggles; otherwise it opens the viewer there.
-                      onTap: selecting
-                          ? () => ref.read(selectionProvider(scope).notifier).toggle(item.id)
-                          : () => context.push(Routes.viewerOf(item.id, number, scope)),
                     ),
                   ),
                 ),
@@ -775,6 +806,85 @@ class _TileRow extends ConsumerWidget {
       child: Row(children: tiles),
     );
   }
+}
+
+/// The items each month brought since the grid last showed it: when a month loads again
+/// (an item added, re-dated or let back in), its new items fade in once, while the
+/// items that stayed show as they were. A month's first load brings nothing new: its
+/// tiles replace placeholders, and their thumbnails fade in as they decode.
+class _Arrivals {
+  /// Each month's items as the grid last showed them.
+  final _shown = <DayChunk, Map<DateTime, List<MediaItem>>>{};
+
+  /// Items that arrived and have not faded in yet.
+  final _fresh = <String>{};
+
+  /// Notes [items], the month [chunk] as a row shows it; what is new since the last
+  /// value shown becomes fresh. The same value again costs a comparison.
+  void see(DayChunk chunk, Map<DateTime, List<MediaItem>> items) {
+    final before = _shown[chunk];
+    if (identical(before, items)) return;
+    _shown[chunk] = items;
+    if (before == null) return;
+    final had = {
+      for (final day in before.values)
+        for (final item in day) item.id,
+    };
+    for (final day in items.values) {
+      for (final item in day) {
+        if (!had.contains(item.id)) _fresh.add(item.id);
+      }
+    }
+  }
+
+  /// Whether item [id] arrived and has not faded in; asking takes it, so it fades once.
+  bool take(String id) => _fresh.remove(id);
+}
+
+/// Fades [child] in when it first shows, if [fresh]; otherwise, and when animations are
+/// off, shows it as it is. Later builds keep what the first chose.
+class _FadeIn extends StatefulWidget {
+  const _FadeIn({super.key, required this.fresh, required this.child});
+
+  final bool fresh;
+  final Widget child;
+
+  @override
+  State<_FadeIn> createState() => _FadeInState();
+}
+
+class _FadeInState extends State<_FadeIn> with SingleTickerProviderStateMixin {
+  late final AnimationController? _fade = widget.fresh
+      ? AnimationController(vsync: this, duration: Motion.normal)
+      : null;
+  late final Animation<double>? _opacity = switch (_fade) {
+    final fade? => CurvedAnimation(parent: fade, curve: Curves.easeOut),
+    null => null,
+  };
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final fade = _fade;
+    if (fade == null || fade.isAnimating || fade.isCompleted) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      fade.value = 1;
+    } else {
+      unawaited(fade.forward());
+    }
+  }
+
+  @override
+  void dispose() {
+    _fade?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => switch (_opacity) {
+    final opacity? => FadeTransition(opacity: opacity, child: widget.child),
+    null => widget.child,
+  };
 }
 
 /// The timeline's menu, at the end of the date pill's row:

@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.withContext
 import java.time.Clock
@@ -61,7 +60,8 @@ internal class EngineStatusFlows(
             }
         return combine(
             status,
-            library.changes().map { ++changes }.onStart { emit(0) },
+            // The first emission is generation 0, not a change, so a page opening loads once.
+            library.changes(LIBRARY_EVERY).map { changes++ },
             drive.account,
             ticks,
         ) { s, generation, account, _ ->
@@ -110,6 +110,9 @@ internal class EngineStatusFlows(
 
     private companion object {
         val CHECKS_EVERY: Duration = Duration.ofMinutes(1)
+
+        /** Keeps grids from refetching too often while a pass runs. */
+        val LIBRARY_EVERY: Duration = Duration.ofSeconds(3)
 
         val RESAMPLE: Duration = Duration.ofSeconds(30)
     }
