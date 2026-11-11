@@ -30,8 +30,10 @@ abstract final class FoldersStrings {
     Cause.noSpace || Cause.unknown => 'Something went wrong; nothing was added.',
   };
 
-  static String counts(LibraryFolder f) =>
-      '${_count(f.photos, 'photo')} · ${_count(f.videos, 'video')}${f.encryption == Encryption.crypt ? ' · Encrypted' : ''}';
+  static const encrypted = 'Encrypted';
+
+  /// "1,204 photos · 87 videos".
+  static String counts(int photos, int videos) => '${_count(photos, 'photo')} · ${_count(videos, 'video')}';
 
   static String _count(int n, String noun) => '${formatCount(n)} $noun${n == 1 ? '' : 's'}';
 
@@ -41,12 +43,7 @@ abstract final class FoldersStrings {
     ScanListing(waitingFor: Cause.signedOut) => 'Sign in to Drive to read it',
     ScanListing(waitingFor: _?) => 'Can\'t open it in Drive. Reconnect it.',
     ScanListing(:final found) => 'Reading… ${formatCount(found)} files so far',
-    ScanComplete(:final at, :final added, :final changed, :final missing) => [
-      'Checked ${formatWhen(at)}',
-      if (added > 0) '$added new',
-      if (changed > 0) '$changed changed',
-      if (missing > 0) '$missing not found',
-    ].join(' · '),
+    ScanComplete() => 'Up to date',
     ScanIncomplete(:final at) => 'Partly read ${formatWhen(at)}; nothing was marked missing',
     ScanFailed(cause: final c) => cause(c),
   };

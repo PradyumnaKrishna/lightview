@@ -109,14 +109,23 @@ class PigeonSources implements SourcesClient {
       await _api.renameFolder(id, name) == pigeon.RenameFolderMessage.renamed;
 
   @override
-  Future<List<Subfolder>> subfolders(int folderId) async => [
-    for (final f in await _api.subfolders(folderId)) (name: f.name, files: f.files, shown: f.shown),
+  Future<List<Subfolder>> subfolders(int folderId, String path) async => [
+    for (final f in await _api.subfolders(folderId, path))
+      (
+        name: f.name,
+        path: f.path,
+        photos: f.photos,
+        videos: f.videos,
+        hasChildren: f.hasChildren,
+        shown: f.shown,
+        hiddenBelow: f.hiddenBelow,
+      ),
   ];
 
   @override
-  // A folder or name gone since the page listed them changes nothing; the page lists again.
-  Future<void> showSubfolder(int folderId, String name, {required bool shown}) async {
-    await _api.showSubfolder(folderId, name, shown);
+  // A folder or path gone since the page listed them changes nothing; the page lists again.
+  Future<void> showSubfolder(int folderId, String path, {required bool shown}) async {
+    await _api.showSubfolder(folderId, path, shown);
   }
 
   @override

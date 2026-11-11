@@ -78,6 +78,15 @@ GoRouter appRouter() => GoRouter(
         GoRoute(
           path: 'folder/:id',
           builder: (_, state) => CloudFolderPage(id: int.tryParse(state.pathParameters['id']!)),
+          routes: [
+            GoRoute(
+              path: 'sub',
+              builder: (_, state) => CloudSubfolderPage(
+                id: int.tryParse(state.pathParameters['id']!),
+                path: state.uri.queryParameters['path'] ?? '',
+              ),
+            ),
+          ],
         ),
         GoRoute(
           path: 'reconnect/:id',

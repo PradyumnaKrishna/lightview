@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/drive_folders.dart';
+import '../../domain/models/health.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/async_body.dart';
@@ -18,12 +19,12 @@ import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../common_strings.dart';
-import 'folder_scan_line.dart';
+import 'folder_title.dart';
 import 'folders_strings.dart';
 
 /// A library folder's page: its name on this phone, what it
-/// holds, its photos, which of its subfolders this phone shows, and removing it from
-/// this phone. Nothing here changes Drive.
+/// holds, its photos, which of its folders this phone shows, and removing it from this
+/// phone. Nothing here changes Drive.
 class CloudFolderPage extends ConsumerWidget {
   const CloudFolderPage({super.key, required this.id});
 
@@ -34,10 +35,13 @@ class CloudFolderPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final id = this.id;
     final folders = ref.watch(libraryFoldersProvider);
-    final subfolders = id == null ? const AsyncData(<Subfolder>[]) : ref.watch(subfoldersProvider(id));
+    final subfolders = id == null
+        ? const AsyncData(<Subfolder>[])
+        : ref.watch(subfoldersProvider((folderId: id, path: '')));
     final folder = folders.value?.where((f) => f.id == id).firstOrNull;
     return PageScaffold(
-      title: folder?.name ?? '',
+      // The name heads the card below.
+      title: '',
       actions: [
         if (folder != null)
           IconButton(
@@ -52,7 +56,7 @@ class CloudFolderPage extends ConsumerWidget {
         retryLabel: CommonStrings.tryAgain,
         onRetry: () {
           ref.invalidate(libraryFoldersProvider);
-          if (id != null) ref.invalidate(subfoldersProvider(id));
+          if (id != null) ref.invalidate(subfoldersProvider((folderId: id, path: '')));
         },
         builder: (context) => folder == null
             // Removed meanwhile, on this page or by a restore.
@@ -92,35 +96,44 @@ class _Body extends ConsumerWidget {
     final palette = context.palette;
     final container = ProviderScope.containerOf(context);
     final sources = ref.read(sourcesClientProvider);
-    final problems = [
-      if (folder.missing > 0) '${formatCount(folder.missing)} not found',
-      if (folder.unreadable > 0) '${formatCount(folder.unreadable)} unreadable',
-      if (folder.awaitingDetails > 0) '${formatCount(folder.awaitingDetails)} waiting for details',
-    ];
     return ListView(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Space.l, Space.l, Space.l, Space.s),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: Space.s,
-            children: [
-              Text(FoldersStrings.counts(folder), style: Theme.of(context).textTheme.titleMedium),
-              if (problems.isNotEmpty) Text(problems.join(' · '), style: TextStyle(color: palette.muted)),
-              FolderScanLine(scan: folder.scan),
-              const SizedBox(height: Space.xs),
-              FilledButton.tonalIcon(
-                onPressed: () => context.push(Routes.folder('${folder.id}:')),
-                icon: const Icon(Icons.photo_library_outlined),
-                label: const Text(FoldersStrings.open),
-              ),
-            ],
+        Card(
+          margin: const EdgeInsets.fromLTRB(Space.l, Space.l, Space.l, Space.s),
+          color: palette.surface,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.m, Space.m),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FolderTitle(folder: folder, counts: FoldersStrings.counts(folder.photos, folder.videos)),
+                Row(
+                  children: [
+                    if (folder.encryption == Encryption.crypt)
+                      Text(FoldersStrings.encrypted, style: TextStyle(color: palette.muted)),
+                    const Spacer(),
+                    FilledButton.tonal(
+                      onPressed: () => context.push(Routes.folder('${folder.id}:')),
+                      child: const Text(FoldersStrings.open),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
-        if (subfolders.isNotEmpty) ...[
-          const GroupTitle('Subfolders', subtitle: 'Unticked folders are hidden here. Nothing is deleted.'),
-          for (final s in subfolders) _SubfolderTile(key: ValueKey(s.name), folderId: folder.id, subfolder: s),
-        ],
+        // Only what needs a look, each where it can be answered when it can.
+        if (folder.missing > 0) ListRow(icon: Icons.warning_amber, title: '${formatCount(folder.missing)} not found'),
+        if (folder.unreadable > 0)
+          ListRow(
+            icon: Icons.warning_amber,
+            title: '${formatCount(folder.unreadable)} unreadable',
+            trailing: Icon(Icons.chevron_right, color: palette.muted),
+            onTap: () => context.push(Routes.healthGroup(ProblemGroup.unreadable)),
+          ),
+        if (folder.awaitingDetails > 0)
+          ListRow(icon: Icons.schedule, title: '${formatCount(folder.awaitingDetails)} waiting for details'),
+        _Subfolders(folderId: folder.id, subfolders: subfolders),
         const GroupTitle('This phone'),
         ListRow(
           icon: Icons.link,
@@ -151,8 +164,70 @@ class _Body extends ConsumerWidget {
   }
 }
 
-/// A subfolder with its tick: shown or hidden on this phone. The tick moves at once and
-/// takes no tap until the engine answers; if that fails, it goes back and says so.
+/// Folder [path] inside library folder [id]: the folders directly inside it, each with
+/// its tick, opening further in the same way.
+class CloudSubfolderPage extends ConsumerWidget {
+  const CloudSubfolderPage({super.key, required this.id, required this.path});
+
+  /// The library folder's ID in the engine; null when the link named none.
+  final int? id;
+
+  /// Below the library folder's root, as [Subfolder.path] has it.
+  final String path;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final id = this.id;
+    // No folder, or gone meanwhile: the library folder removed, or a rebuilt catalog.
+    const none = StateView.empty(icon: Icons.folder_off_outlined, title: 'No folders here');
+    if (id == null) return PageScaffold(title: path.split('/').last, body: none);
+    final at = (folderId: id, path: path);
+    final subfolders = ref.watch(subfoldersProvider(at));
+    return PageScaffold(
+      title: path.split('/').last,
+      body: AsyncBody(
+        values: [subfolders],
+        errorTitle: CommonStrings.loadFailed,
+        retryLabel: CommonStrings.tryAgain,
+        onRetry: () => ref.invalidate(subfoldersProvider(at)),
+        builder: (context) => subfolders.requireValue.isEmpty
+            ? none
+            : ListView(
+                children: [_Subfolders(folderId: id, subfolders: subfolders.requireValue, divider: false)],
+              ),
+      ),
+    );
+  }
+}
+
+/// Folders inside a folder with their ticks, under a title saying what a tick does.
+class _Subfolders extends StatelessWidget {
+  const _Subfolders({required this.folderId, required this.subfolders, this.divider = true});
+
+  final int folderId;
+  final List<Subfolder> subfolders;
+  final bool divider;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (subfolders.isNotEmpty)
+        GroupTitle(
+          'Subfolders',
+          subtitle: 'Unticking a folder hides only the photos directly in it. Nothing is deleted.',
+          divider: divider,
+        ),
+      for (final s in subfolders) _SubfolderTile(key: ValueKey(s.path), folderId: folderId, subfolder: s),
+    ],
+  );
+}
+
+/// A folder with its tick: shown or hidden on this phone, filled in part while shown
+/// with a folder somewhere inside it hidden. Tapping the tick moves only this folder's own:
+/// a shown folder (filled or in part) hides, a hidden one shows. The tick moves at once and
+/// takes no tap until the engine answers; if that fails, it goes back and says so. A
+/// folder with folders inside opens them.
 class _SubfolderTile extends ConsumerStatefulWidget {
   const _SubfolderTile({super.key, required this.folderId, required this.subfolder});
 
@@ -181,7 +256,7 @@ class _SubfolderTileState extends ConsumerState<_SubfolderTile> {
     });
     final container = ProviderScope.containerOf(context);
     try {
-      await ref.read(sourcesClientProvider).showSubfolder(widget.folderId, widget.subfolder.name, shown: shown);
+      await ref.read(sourcesClientProvider).showSubfolder(widget.folderId, widget.subfolder.path, shown: shown);
     } on PlatformException {
       if (!mounted) return;
       setState(() {
@@ -191,18 +266,34 @@ class _SubfolderTileState extends ConsumerState<_SubfolderTile> {
       showToast(context, shown ? 'Couldn\'t show this folder' : 'Couldn\'t hide this folder', kind: ToastKind.error);
       return;
     }
-    // The library's grids follow on their own: the change moves the library generation.
+    // Every listing, as the folders above it fill in part or in full; the library's
+    // grids follow on their own: the change moves the library generation.
     container
-      ..invalidate(subfoldersProvider(widget.folderId))
+      ..invalidate(subfoldersProvider)
       ..invalidate(libraryFoldersProvider);
     if (mounted) setState(() => _busy = false);
   }
 
   @override
-  Widget build(BuildContext context) => CheckboxListTile(
-    value: _asked ?? widget.subfolder.shown,
-    title: Text(widget.subfolder.name),
-    subtitle: Text(FoldersStrings.files(widget.subfolder.files), style: TextStyle(color: context.palette.muted)),
-    onChanged: _busy ? null : (shown) => _show(shown!),
-  );
+  Widget build(BuildContext context) {
+    final s = widget.subfolder;
+    final shown = _asked ?? s.shown;
+    final files = s.photos + s.videos;
+    final open = s.hasChildren ? () => context.push(Routes.cloudSubfolder(widget.folderId, s.path)) : null;
+    return ListTile(
+      contentPadding: const EdgeInsets.only(left: Space.xs, right: Space.l),
+      leading: Checkbox(
+        tristate: true,
+        // Shown with a hidden folder inside: the square fill other apps use.
+        value: shown ? (s.hiddenBelow ? null : true) : false,
+        onChanged: _busy ? null : (_) => _show(!shown),
+      ),
+      title: Text(s.name),
+      subtitle: files == 0
+          ? null
+          : Text(FoldersStrings.counts(s.photos, s.videos), style: TextStyle(color: context.palette.muted)),
+      trailing: open == null ? null : Icon(Icons.chevron_right, color: context.palette.muted),
+      onTap: open ?? (_busy ? null : () => _show(!shown)),
+    );
+  }
 }

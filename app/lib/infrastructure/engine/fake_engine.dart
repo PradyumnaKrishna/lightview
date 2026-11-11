@@ -422,38 +422,53 @@ class FakeEngine
     return true;
   }
 
-  /// Subfolders hidden on this phone, by library folder; tests may read it. The fake's
-  /// one tree is folder 1's, its years.
   final Map<int, Set<String>> hiddenSubfolders = {};
 
-  /// The items of folder 1's hidden subfolders, out of the library as the engine leaves
-  /// them until shown again, by subfolder.
-  final Map<String, List<_Fake>> _inHiddenSubfolders = {};
-
-  static String _subfolderOf(_Fake f) => f.folder.split('/').first;
+  final Map<String, List<_Fake>> _inHiddenFolders = {};
 
   @override
-  Future<List<Subfolder>> subfolders(int folderId) async {
+  Future<List<Subfolder>> subfolders(int folderId, String path) async {
     if (folderId != 1) return const [];
-    final files = <String, int>{};
-    for (final f in [..._items, ..._inHiddenSubfolders.values.expand((away) => away)]) {
-      final year = _subfolderOf(f);
-      files[year] = (files[year] ?? 0) + 1;
+    final prefix = path.isEmpty ? '' : '$path/';
+    final own = <String, ({int photos, int videos})>{};
+    final holding = <String>{};
+    for (final f in [..._items, ..._inHiddenFolders.values.expand((away) => away)]) {
+      if (!f.folder.startsWith(prefix)) continue;
+      final rest = f.folder.substring(prefix.length);
+      final name = rest.split('/').first;
+      final counts = own[name] ?? (photos: 0, videos: 0);
+      if (rest != name) {
+        holding.add(name);
+        own[name] = counts;
+      } else if (f.item.kind == MediaKind.video) {
+        own[name] = (photos: counts.photos, videos: counts.videos + 1);
+      } else {
+        own[name] = (photos: counts.photos + 1, videos: counts.videos);
+      }
     }
     final hidden = hiddenSubfolders[folderId] ?? const {};
     return [
-      for (final name in files.keys.toList()..sort()) (name: name, files: files[name]!, shown: !hidden.contains(name)),
+      for (final name in own.keys.toList()..sort())
+        (
+          name: name,
+          path: '$prefix$name',
+          photos: own[name]!.photos,
+          videos: own[name]!.videos,
+          hasChildren: holding.contains(name),
+          shown: !hidden.contains('$prefix$name'),
+          hiddenBelow: hidden.any((h) => h.startsWith('$prefix$name/')),
+        ),
     ];
   }
 
   @override
-  Future<void> showSubfolder(int folderId, String name, {required bool shown}) async {
+  Future<void> showSubfolder(int folderId, String path, {required bool shown}) async {
     final hidden = hiddenSubfolders.putIfAbsent(folderId, () => {});
-    if (folderId != 1 || (shown ? !hidden.remove(name) : !hidden.add(name))) return;
-    // Its items leave the library, or come back as they were, and the folder's counts follow.
+    if (folderId != 1 || (shown ? !hidden.remove(path) : !hidden.add(path))) return;
+    // The items directly in it leave the library, or come back as they were, and the folder's counts follow.
     if (shown) {
       _items
-        ..addAll(_inHiddenSubfolders.remove(name) ?? const [])
+        ..addAll(_inHiddenFolders.remove(path) ?? const [])
         ..sort(
           (a, b) => switch (b.item.capturedAt.compareTo(a.item.capturedAt)) {
             0 => a.item.id.compareTo(b.item.id),
@@ -461,8 +476,8 @@ class FakeEngine
           },
         );
     } else {
-      _inHiddenSubfolders[name] = [..._items.where((f) => _subfolderOf(f) == name)];
-      _items.removeWhere((f) => _subfolderOf(f) == name);
+      _inHiddenFolders[path] = [..._items.where((f) => f.folder == path)];
+      _items.removeWhere((f) => f.folder == path);
     }
     final i = _folders.indexWhere((f) => f.id == folderId);
     if (i >= 0) {

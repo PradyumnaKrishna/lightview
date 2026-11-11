@@ -133,12 +133,22 @@ internal class SourcesHost(
         }
     }
 
-    override suspend fun subfolders(folderId: Long): List<SubfolderMessage> =
-        io { engine().folders.subfolders(folderId) }.map { SubfolderMessage(it.name, it.files, shown = !it.skipped) }
+    override suspend fun subfolders(folderId: Long, path: String): List<SubfolderMessage> =
+        io { engine().folders.subfolders(folderId, path) }.map {
+            SubfolderMessage(
+                name = it.name,
+                path = it.path,
+                photos = it.photos,
+                videos = it.videos,
+                hasChildren = it.hasChildren,
+                shown = !it.hidden,
+                hiddenBelow = it.hiddenBelow,
+            )
+        }
 
-    // Only a name the folder's subfolders list: one segment, never the root, never a path
-    // the app made up, so the scanner gets a folder that is there.
-    override suspend fun showSubfolder(folderId: Long, name: String, shown: Boolean): ShowSubfolderMessage =
+    // Only a path the folder's subfolders list, asked of its parent: never the root, never
+    // a path the app made up, so the scanner gets a folder that is there.
+    override suspend fun showSubfolder(folderId: Long, path: String, shown: Boolean): ShowSubfolderMessage =
         io {
             val engine = engine()
             when {
@@ -146,12 +156,12 @@ internal class SourcesHost(
                     ShowSubfolderMessage.NOT_FOUND
                 }
 
-                engine.folders.subfolders(folderId).none { it.name == name } -> {
+                engine.folders.subfolders(folderId, path.substringBeforeLast('/', "")).none { it.path == path } -> {
                     ShowSubfolderMessage.NO_SUCH_SUBFOLDER
                 }
 
                 else -> {
-                    engine.skipFolder(folderId, name, skipped = !shown)
+                    engine.skipFolder(folderId, path, skipped = !shown)
                     ShowSubfolderMessage.DONE
                 }
             }

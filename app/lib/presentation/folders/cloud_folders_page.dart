@@ -20,7 +20,7 @@ import '../../ui/tokens.dart';
 import '../common_strings.dart';
 import '../settings/settings_strings.dart';
 import 'add_folder_page.dart';
-import 'folder_scan_line.dart';
+import 'folder_title.dart';
 import 'folders_strings.dart';
 
 /// Cloud folders: how reading Drive goes, with Check now and
@@ -162,8 +162,8 @@ class _ReadingHeader extends ConsumerWidget {
   }
 }
 
-/// A library folder as a card that opens its page: name, counts, and how reading it goes
-/// on this phone, its icon coloured by how it goes.
+/// A library folder as a card that opens its page: name with how reading it goes on this
+/// phone ([FolderTitle]), and counts.
 class _FolderCard extends StatelessWidget {
   const _FolderCard({required this.folder, required this.onTap});
 
@@ -190,14 +190,12 @@ class _FolderCard extends StatelessWidget {
                 children: [
                   Icon(Icons.folder, color: palette.accent),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: Space.xs,
-                      children: [
-                        Text(folder.name, style: Theme.of(context).textTheme.titleMedium),
-                        Text(FoldersStrings.counts(folder), style: TextStyle(color: palette.muted)),
-                        FolderScanLine(scan: folder.scan),
-                      ],
+                    child: FolderTitle(
+                      folder: folder,
+                      counts: [
+                        FoldersStrings.counts(folder.photos, folder.videos),
+                        if (folder.encryption == Encryption.crypt) FoldersStrings.encrypted,
+                      ].join(' · '),
                     ),
                   ),
                   Icon(Icons.chevron_right, color: palette.muted),

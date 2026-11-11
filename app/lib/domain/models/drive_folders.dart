@@ -148,7 +148,17 @@ typedef LibraryFolder = ({
   ScanState scan,
 });
 
-/// A folder directly inside a library folder ([name] is also its path there), with the
-/// [files] in it and below. Not [shown], it is hidden on this phone: its files are out of
-/// the library and read no further, and nothing is deleted.
-typedef Subfolder = ({String name, int files, bool shown});
+/// A folder inside a library folder, at [path] below its root, with the [photos] and
+/// [videos] directly in it. Not [shown], it is hidden on this phone: the files directly in
+/// it are out of the library and read no further, and nothing is deleted; the folders
+/// inside keep their own choice. [hasChildren] says folders inside it are known;
+/// [hiddenBelow], that one of them, at any depth, is hidden.
+typedef Subfolder = ({
+  String name,
+  String path,
+  int photos,
+  int videos,
+  bool hasChildren,
+  bool shown,
+  bool hiddenBelow,
+});

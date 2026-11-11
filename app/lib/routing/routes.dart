@@ -16,6 +16,10 @@ abstract final class Routes {
   /// Library folder [id]'s page: its name, counts and subfolders.
   static String cloudFolder(int id) => '/cloud-folders/folder/$id';
 
+  /// Folder [path] inside library folder [id]: the folders inside it, each with its tick.
+  static String cloudSubfolder(int id, String path) =>
+      Uri(path: '/cloud-folders/folder/$id/sub', queryParameters: {'path': path}).toString();
+
   /// Reconnecting library folder [id], named [name], to its place in Drive.
   static String reconnectFolder(int id, String name) =>
       Uri(path: '/cloud-folders/reconnect/$id', queryParameters: {'name': name}).toString();

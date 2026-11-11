@@ -202,14 +202,50 @@ class Folders internal constructor(
     fun exists(sourceId: Long): Boolean = database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() != null
 
     /**
-     * The folders directly inside library folder [sourceId] that hold files, and those
-     * skipped on this phone (Scanner.skipFolder), by name: one path segment each.
+     * The folders directly inside folder [path] of library folder [sourceId] ("" for the
+     * library folder itself), by name. A folder is known from the files a walk found in it
+     * or below it, and from being hidden on this phone (Scanner.skipFolder), so a hidden
+     * folder left with no files can still be shown again. Empty for a folder with none,
+     * or no such library folder.
      */
-    fun subfolders(sourceId: Long): List<Subfolder> =
-        database.librarySourceQueries.subfolders(sourceId).executeAsList().map {
-            // Every group has a row, so its sum is never null; SQLDelight types it nullable.
-            Subfolder(it.name, it.files ?: 0, skipped = it.skipped == 1L)
+    fun subfolders(sourceId: Long, path: String): List<Subfolder> {
+        val prefix = if (path.isEmpty()) "" else "$path/"
+        val hidden =
+            database.librarySourceQueries
+                .skippedPaths(sourceId)
+                .executeAsList()
+                .toSet()
+        // Paths below [path] with their own photos and videos; a hidden one may hold none.
+        val below =
+            database.librarySourceQueries.filesBelow(sourceId, path).executeAsList().map {
+                // Every group has a row, so its sums are never null; SQLDelight types them nullable.
+                Triple(it.parent_path.removePrefix(prefix), it.photos ?: 0, it.videos ?: 0)
+            } + hidden.filter { it.startsWith(prefix) && it != path }.map { Triple(it.removePrefix(prefix), 0L, 0L) }
+        val counts = sortedMapOf<String, LongArray>()
+        val holding = HashSet<String>()
+        for ((rest, photos, videos) in below) {
+            val name = rest.substringBefore('/')
+            val own = counts.getOrPut(name) { longArrayOf(0, 0) }
+            if (rest == name) {
+                own[0] += photos
+                own[1] += videos
+            } else {
+                holding += name
+            }
         }
+        return counts.map { (name, own) ->
+            val at = prefix + name
+            Subfolder(
+                name = name,
+                path = at,
+                photos = own[0],
+                videos = own[1],
+                hasChildren = name in holding,
+                hidden = at in hidden,
+                hiddenBelow = hidden.any { it.startsWith("$at/") },
+            )
+        }
+    }
 
     /** Adds a folder of [kind] at [root]; tests add their own kinds this way. */
     internal fun add(kind: String, root: String, name: String): AddFolderResult =
@@ -309,12 +345,23 @@ sealed interface AddFolderResult {
 }
 
 /**
- * A folder directly inside a library folder: its [name] is also its path below the root.
+ * A folder inside a library folder, at [path] below its root (as walks name it).
  *
- * @property files files in it and below, present in the source when last listed.
- * @property skipped hidden on this phone: its files are out of the library and read no further.
+ * @property photos the present photos directly in it, counted as the timeline counts them.
+ * @property videos the present videos directly in it, Live Photos' videos left out.
+ * @property hasChildren whether folders inside it are known ([Folders.subfolders] lists them).
+ * @property hidden hidden on this phone: the files directly in it are out of the library and read no further.
+ * @property hiddenBelow whether a folder anywhere inside it is hidden.
  */
-data class Subfolder(val name: String, val files: Long, val skipped: Boolean)
+data class Subfolder(
+    val name: String,
+    val path: String,
+    val photos: Long,
+    val videos: Long,
+    val hasChildren: Boolean,
+    val hidden: Boolean,
+    val hiddenBelow: Boolean,
+)
 
 sealed interface RemoveFolderResult {
     data object Removed : RemoveFolderResult

@@ -420,9 +420,10 @@ class LightViewEngine internal constructor(
         withContext(Dispatchers.IO) { Scanner(database, clock).resolveHeldSweep(sourceId, hide) }
 
     /**
-     * Hides subfolder [path] of library folder [sourceId] on this phone, or with [skipped]
-     * false shows it again ([Scanner.skipFolder]). Nothing is deleted or marked missing;
-     * a folder shown again is read on the next pass.
+     * Hides the files directly in folder [path] of library folder [sourceId] on this
+     * phone, or with [skipped] false shows them again ([Scanner.skipFolder]); the folders
+     * inside keep their own choice. Nothing is deleted or marked missing; files shown
+     * again are read on the next pass.
      */
     suspend fun skipFolder(sourceId: Long, path: String, skipped: Boolean) =
         withContext(Dispatchers.IO) { Scanner(database, clock).skipFolder(sourceId, path, skipped) }

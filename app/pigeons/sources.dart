@@ -152,14 +152,32 @@ class LibraryFolderMessage {
   ScanMessage scan;
 }
 
-/// A folder directly inside a library folder; [name] is also its path below it.
 class SubfolderMessage {
-  SubfolderMessage({required this.name, required this.files, required this.shown});
+  SubfolderMessage({
+    required this.name,
+    required this.path,
+    required this.photos,
+    required this.videos,
+    required this.hasChildren,
+    required this.shown,
+    required this.hiddenBelow,
+  });
   String name;
-  int files;
+  String path;
 
-  /// False when hidden on this phone: out of the library and read no further.
+  /// Counted as the timeline counts them.
+  int photos;
+  int videos;
+
+  /// Whether folders inside it are known: [SourcesApi.subfolders] lists them.
+  bool hasChildren;
+
+  /// False when hidden on this phone: the files directly in it are out of the library
+  /// and read no further. The folders inside keep their own choice.
   bool shown;
+
+  /// Whether a folder anywhere inside it is hidden.
+  bool hiddenBelow;
 }
 
 /// What renaming a library folder did.
@@ -178,7 +196,7 @@ enum ShowSubfolderMessage {
   /// No such library folder.
   notFound,
 
-  /// The name isn't one of the folder's subfolders ([SourcesApi.subfolders]); nothing changed.
+  /// The path isn't one [SourcesApi.subfolders] lists; nothing changed.
   noSuchSubfolder,
 }
 
@@ -227,13 +245,14 @@ abstract class SourcesApi {
   @async
   RenameFolderMessage renameFolder(int id, String name);
 
+  /// [path] "" for the library folder itself; empty when none is known.
   @async
-  List<SubfolderMessage> subfolders(int folderId);
+  List<SubfolderMessage> subfolders(int folderId, String path);
 
-  /// Shows subfolder [name] of library folder [folderId] on this phone, or hides it;
-  /// [name] is one [subfolders] gave.
+  /// Shows the files directly in folder [path] of library folder [folderId] on this
+  /// phone, or hides them; [path] is one [subfolders] gave.
   @async
-  ShowSubfolderMessage showSubfolder(int folderId, String name, bool shown);
+  ShowSubfolderMessage showSubfolder(int folderId, String path, bool shown);
 
   /// Walks every library folder again now; a failed start says why.
   @async

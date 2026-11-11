@@ -112,25 +112,37 @@ class ScannerTest {
         }
 
     @Test
-    fun `a skipped subfolder leaves the library unswept and comes back when shown again`() =
+    fun `a hidden folder hides only its own files, is never swept, and comes back when shown again`() =
         runTest {
             source.put("home/a.jpg")
             source.put("trip/b.jpg")
-            source.put("trip/day 1/c.jpg")
+            source.put("trip/c.jpg")
+            source.put("trip/day 1/d.jpg")
             scan()
 
             scanner.skipFolder(catalog.sourceId, "trip", skipped = true)
-            // Gone from the source, but a skipped folder isn't listed, so this proves nothing.
+            // Gone from the source while hidden: a hidden folder's files are never marked missing.
             source.remove("trip/b.jpg")
-            source.listed.clear()
             val walked = scan()
-            val whileSkipped = catalog.visibleAssets()
+            val whileHidden = catalog.visibleAssets()
             scanner.skipFolder(catalog.sourceId, "trip", skipped = false)
 
-            assertFalse(source.listed.any { it.startsWith("trip") })
             assertEquals(ScanStatus.Complete to 0L, walked.status to walked.missing)
-            assertEquals(1, whileSkipped)
-            assertEquals(3, catalog.visibleAssets())
+            assertEquals(2, whileHidden, "trip/day 1 keeps its own tick")
+            assertEquals(4, catalog.visibleAssets())
+        }
+
+    @Test
+    fun `a folder deep inside can be hidden on its own`() =
+        runTest {
+            source.put("trip/a.jpg")
+            source.put("trip/day 1/b.jpg")
+            source.put("trip/day 1/morning/c.jpg")
+            scan()
+
+            scanner.skipFolder(catalog.sourceId, "trip/day 1", skipped = true)
+
+            assertEquals(2, catalog.visibleAssets())
         }
 
     @Test
@@ -222,9 +234,9 @@ class ScannerTest {
             assertEquals(10, catalog.visibleAssets())
         }
 
-    // The held walk didn't list the folder shown since, so approving it would hide that folder's files.
+    // The held sweep left the hidden folder's files out, so approving it now could hide more than it said.
     @Test
-    fun `showing a skipped folder again releases a sweep held while it was skipped`() =
+    fun `showing a hidden folder again releases a sweep held while it was hidden`() =
         runTest {
             repeat(100) { source.put("home/p$it.jpg") }
             source.put("trip/t.jpg")
@@ -232,6 +244,7 @@ class ScannerTest {
             guarded.scan(catalog.sourceId, source)
             guarded.skipFolder(catalog.sourceId, "trip", skipped = true)
             repeat(90) { source.remove("home/p$it.jpg") }
+            source.remove("trip/t.jpg")
             assertNotNull(guarded.scan(catalog.sourceId, source).heldMissing)
 
             guarded.skipFolder(catalog.sourceId, "trip", skipped = false)

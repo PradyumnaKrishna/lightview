@@ -11,25 +11,24 @@ CREATE TABLE library_source (
 -- A folder can be in the library once; duplicates would share one grant and list every file twice.
 CREATE UNIQUE INDEX library_source_root ON library_source(kind, root);
 
--- Subfolders the user hid on this phone, by their path below the root (as
--- source_object.parent_path has it, never ''). Their files, and those of the folders
--- inside them, leave the library and are read no further: walks skip them, so they are
--- never swept or marked missing, and showing the folder again brings them back
--- as they were. This phone's choice: never written to the source.
+-- Folders below the root the user hid on this phone, by their path (as
+-- source_object.parent_path has it, never ''). Each hides only the files directly in
+-- it: the folders inside keep their own choice. Its files leave the library and their
+-- content is read no further, but walks still list the folder, for the folders inside
+-- and to keep its files current; they are never swept or marked missing, and
+-- showing the folder again brings them back as they were. This phone's choice: never
+-- written to the source.
 CREATE TABLE skipped_folder (
     source_id INTEGER NOT NULL REFERENCES library_source(id) ON DELETE CASCADE,
     path TEXT NOT NULL CHECK (path != ''),
     PRIMARY KEY (source_id, path)
 );
 
--- Files in a skipped folder or below it. Driven from skipped_folder, so it costs nothing
--- while none is, and found through source_object_folder: the folder's path, then the
--- range of paths below it ('/' sorts just before '0'). Not LIKE: '_' and '%' are common
--- in folder names.
+-- Files directly in a skipped folder. Driven from skipped_folder, so it costs nothing
+-- while none is, and found through source_object_folder.
 CREATE VIEW skipped_object AS
 SELECT so.id FROM skipped_folder f
-JOIN source_object so ON so.source_id = f.source_id
-WHERE so.parent_path = f.path OR (so.parent_path >= f.path || '/' AND so.parent_path < f.path || '0');
+JOIN source_object so ON so.source_id = f.source_id AND so.parent_path = f.path;
 
 byRoot:
 SELECT id FROM library_source WHERE kind = ? AND root = ?;
@@ -59,25 +58,22 @@ DELETE FROM skipped_folder WHERE source_id = ? AND path = ?;
 skippedPaths:
 SELECT path FROM skipped_folder WHERE source_id = ?;
 
--- The folders directly inside a library folder that hold present files (in them or
--- deeper), with how many, and whether each is skipped; a skipped one is listed even
--- with no files left, so it can be shown again. A folder skipped deeper down (by an
--- older build, or through a nested path) lists its top folder, not skipped itself.
-subfolders:
-SELECT name, CAST(sum(files) AS INTEGER) AS files, max(skipped) AS skipped FROM (
-    SELECT CASE WHEN instr(parent_path, '/') = 0 THEN parent_path
-                ELSE substr(parent_path, 1, instr(parent_path, '/') - 1) END AS name,
-           count(*) AS files, 0 AS skipped
-    FROM source_object
-    WHERE source_id = :sourceId AND missing_since IS NULL AND parent_path != ''
-    GROUP BY name
-    UNION ALL
-    SELECT CASE WHEN instr(path, '/') = 0 THEN path ELSE substr(path, 1, instr(path, '/') - 1) END,
-           0, instr(path, '/') = 0
-    FROM skipped_folder WHERE source_id = :sourceId
-)
-GROUP BY name
-ORDER BY name;
+-- Paths below a folder sort from path || '/' to just before path || '0'; not LIKE, as '_' and '%'
+-- are common in names.
+filesBelow:
+SELECT so.parent_path,
+       CAST(sum(so.kind = 'image') AS INTEGER) AS photos,
+       CAST(sum(so.kind = 'video' AND NOT EXISTS (
+           SELECT 1 FROM asset a
+           JOIN asset_metadata m ON m.asset_id = a.id
+           JOIN asset_metadata still ON still.live_photo_id = m.live_photo_id
+           JOIN asset sa ON sa.id = still.asset_id
+           WHERE a.source_object_id = so.id AND sa.kind = 'image')) AS INTEGER) AS videos
+FROM source_object so
+WHERE so.source_id = :sourceId AND so.missing_since IS NULL
+  AND CASE WHEN :path = '' THEN so.parent_path != ''
+           ELSE so.parent_path >= :path || '/' AND so.parent_path < :path || '0' END
+GROUP BY so.parent_path;
 
 lastInsertedId:
 SELECT last_insert_rowid();
@@ -85,7 +81,7 @@ SELECT last_insert_rowid();
 all:
 SELECT * FROM library_source ORDER BY id;
 
--- One row per folder for the status screen: present files outside skipped folders
+-- One row per folder for the status screen: present files not hidden (skipped_object)
 -- (and how many are videos), missing files, the sweep held for the user (at most one
 -- per source), plus the latest scan. Re-emits whenever sources, files or scan runs change.
 -- motion_clips: the videos of Live Photos whose still is in the library; the timeline

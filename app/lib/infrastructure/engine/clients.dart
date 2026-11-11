@@ -137,13 +137,13 @@ abstract interface class SourcesClient {
   /// False when no such folder is in the library.
   Future<bool> renameFolder(int id, String name);
 
-  /// The folders directly inside library folder [folderId], by name.
-  Future<List<Subfolder>> subfolders(int folderId);
+  /// [path] is "" for the library folder itself.
+  Future<List<Subfolder>> subfolders(int folderId, String path);
 
-  /// Shows subfolder [name] of library folder [folderId] on this phone, or hides it: its
-  /// files leave the library and are read no further until shown again. Nothing is
-  /// deleted or marked missing.
-  Future<void> showSubfolder(int folderId, String name, {required bool shown});
+  /// Shows folder [path] of library folder [folderId] on this phone, or hides it: the
+  /// files directly in it leave the library and are read no further until shown again,
+  /// and the folders inside keep their own choice. Nothing is deleted or marked missing.
+  Future<void> showSubfolder(int folderId, String path, {required bool shown});
 
   /// Removes library folder [id]'s catalog entries from this phone; nothing in Drive
   /// changes, and favorites and albums come back if it is added again.

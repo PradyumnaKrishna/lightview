@@ -222,9 +222,10 @@ final libraryFoldersProvider = FutureProvider((ref) {
 });
 final cryptRemoteProvider = FutureProvider.autoDispose((ref) => ref.watch(sourcesClientProvider).cryptRemote());
 
-/// The folders directly inside a library folder, by its ID; invalidated after showing or hiding one.
+/// The folders directly inside folder `path` of library folder `folderId` ("" for the
+/// library folder itself); invalidated, every one, after showing or hiding one.
 final subfoldersProvider = FutureProvider.autoDispose.family(
-  (ref, int folderId) => ref.watch(sourcesClientProvider).subfolders(folderId),
+  (ref, ({int folderId, String path}) at) => ref.watch(sourcesClientProvider).subfolders(at.folderId, at.path),
 );
 final appVersionProvider = FutureProvider((ref) => ref.watch(deviceClientProvider).appVersion());
 

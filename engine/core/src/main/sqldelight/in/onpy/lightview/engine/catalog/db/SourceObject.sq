@@ -45,10 +45,10 @@ WHERE id = :id;
 addedInScan:
 SELECT id, kind, size, modified_at FROM source_object WHERE source_id = ? AND first_seen_scan = ?;
 
--- Skipped folders' files are unseen because they were not listed, not because they moved.
+-- A hidden folder is listed too, so its files count: relinking keeps a file, never marks it missing.
 unseenInScan:
 SELECT id, kind, size, modified_at FROM source_object
-WHERE source_id = ? AND last_seen_scan < ? AND id NOT IN (SELECT id FROM skipped_object);
+WHERE source_id = ? AND last_seen_scan < ?;
 
 -- Two candidates mean it's ambiguous.
 relocationCandidates:
@@ -65,14 +65,12 @@ WHERE id = :id;
 delete:
 DELETE FROM source_object WHERE id = ?;
 
--- What a complete walk's sweep would hide: visible files it did not see, but for
--- those in skipped folders, which it did not list.
+-- Files in hidden folders are never swept.
 sweepCandidates:
 SELECT id, locator FROM source_object
 WHERE source_id = ? AND last_seen_scan < ? AND missing_since IS NULL AND id NOT IN (SELECT id FROM skipped_object)
 ORDER BY id;
 
--- Files the sweep guard measures a sweep against: those walks list.
 presentCount:
 SELECT count(*) FROM source_object
 WHERE source_id = ? AND missing_since IS NULL AND id NOT IN (SELECT id FROM skipped_object);

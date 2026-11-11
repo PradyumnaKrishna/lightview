@@ -108,7 +108,7 @@ enum ShowSubfolderMessage {
   /// No such library folder.
   notFound,
 
-  /// The name isn't one of the folder's subfolders ([SourcesApi.subfolders]); nothing changed.
+  /// The path isn't one [SourcesApi.subfolders] lists; nothing changed.
   noSuchSubfolder,
 }
 
@@ -1018,19 +1018,37 @@ class LibraryFolderMessage {
   }
 }
 
-/// A folder directly inside a library folder; [name] is also its path below it.
 class SubfolderMessage {
-  SubfolderMessage({required this.name, required this.files, required this.shown});
+  SubfolderMessage({
+    required this.name,
+    required this.path,
+    required this.photos,
+    required this.videos,
+    required this.hasChildren,
+    required this.shown,
+    required this.hiddenBelow,
+  });
 
   String name;
 
-  int files;
+  String path;
 
-  /// False when hidden on this phone: out of the library and read no further.
+  /// Counted as the timeline counts them.
+  int photos;
+
+  int videos;
+
+  /// Whether folders inside it are known: [SourcesApi.subfolders] lists them.
+  bool hasChildren;
+
+  /// False when hidden on this phone: the files directly in it are out of the library
+  /// and read no further. The folders inside keep their own choice.
   bool shown;
 
+  bool hiddenBelow;
+
   List<Object?> _toList() {
-    return <Object?>[name, files, shown];
+    return <Object?>[name, path, photos, videos, hasChildren, shown, hiddenBelow];
   }
 
   Object encode() {
@@ -1039,7 +1057,15 @@ class SubfolderMessage {
 
   static SubfolderMessage decode(Object result) {
     result as List<Object?>;
-    return SubfolderMessage(name: result[0]! as String, files: result[1]! as int, shown: result[2]! as bool);
+    return SubfolderMessage(
+      name: result[0]! as String,
+      path: result[1]! as String,
+      photos: result[2]! as int,
+      videos: result[3]! as int,
+      hasChildren: result[4]! as bool,
+      shown: result[5]! as bool,
+      hiddenBelow: result[6]! as bool,
+    );
   }
 
   @override
@@ -1051,7 +1077,13 @@ class SubfolderMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(name, other.name) && _deepEquals(files, other.files) && _deepEquals(shown, other.shown);
+    return _deepEquals(name, other.name) &&
+        _deepEquals(path, other.path) &&
+        _deepEquals(photos, other.photos) &&
+        _deepEquals(videos, other.videos) &&
+        _deepEquals(hasChildren, other.hasChildren) &&
+        _deepEquals(shown, other.shown) &&
+        _deepEquals(hiddenBelow, other.hiddenBelow);
   }
 
   @override
@@ -1060,7 +1092,7 @@ class SubfolderMessage {
 
   @override
   String toString() {
-    return 'SubfolderMessage(name: $name, files: $files, shown: $shown)';
+    return 'SubfolderMessage(name: $name, path: $path, photos: $photos, videos: $videos, hasChildren: $hasChildren, shown: $shown, hiddenBelow: $hiddenBelow)';
   }
 }
 
@@ -1470,14 +1502,15 @@ class SourcesApi {
     return pigeonVar_replyValue! as RenameFolderMessage;
   }
 
-  Future<List<SubfolderMessage>> subfolders(int folderId) async {
+  /// [path] "" for the library folder itself; empty when none is known.
+  Future<List<SubfolderMessage>> subfolders(int folderId, String path) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SourcesApi.subfolders$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[folderId]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[folderId, path]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -1488,9 +1521,9 @@ class SourcesApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<SubfolderMessage>();
   }
 
-  /// Shows subfolder [name] of library folder [folderId] on this phone, or hides it;
-  /// [name] is one [subfolders] gave.
-  Future<ShowSubfolderMessage> showSubfolder(int folderId, String name, bool shown) async {
+  /// Shows the files directly in folder [path] of library folder [folderId] on this
+  /// phone, or hides them; [path] is one [subfolders] gave.
+  Future<ShowSubfolderMessage> showSubfolder(int folderId, String path, bool shown) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.light_view.SourcesApi.showSubfolder$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1498,7 +1531,7 @@ class SourcesApi {
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[folderId, name, shown]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[folderId, path, shown]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(

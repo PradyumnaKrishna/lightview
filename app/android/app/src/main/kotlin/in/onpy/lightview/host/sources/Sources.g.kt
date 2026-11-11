@@ -241,7 +241,6 @@ enum class RenameFolderMessage(val raw: Int) {
 enum class ShowSubfolderMessage(val raw: Int) {
   DONE(0),
   NOT_FOUND(1),
-  /** The name isn't one of the folder's subfolders ([SourcesApi.subfolders]); nothing changed. */
   NO_SUCH_SUBFOLDER(2);
 
   companion object {
@@ -1110,31 +1109,45 @@ data class LibraryFolderMessage (
   }
 }
 
-/**
- * A folder directly inside a library folder; [name] is also its path below it.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
+/** Generated class from Pigeon that represents data sent in messages. */
 data class SubfolderMessage (
   val name: String,
-  val files: Long,
-  /** False when hidden on this phone: out of the library and read no further. */
-  val shown: Boolean
+  val path: String,
+  /** Counted as the timeline counts them. */
+  val photos: Long,
+  val videos: Long,
+  /** Whether folders inside it are known: [SourcesApi.subfolders] lists them. */
+  val hasChildren: Boolean,
+  /**
+   * False when hidden on this phone: the files directly in it are out of the library
+   * and read no further. The folders inside keep their own choice.
+   */
+  val shown: Boolean,
+  /** Whether a folder anywhere inside it is hidden. */
+  val hiddenBelow: Boolean
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): SubfolderMessage {
       val name = pigeonVar_list[0] as String
-      val files = pigeonVar_list[1] as Long
-      val shown = pigeonVar_list[2] as Boolean
-      return SubfolderMessage(name, files, shown)
+      val path = pigeonVar_list[1] as String
+      val photos = pigeonVar_list[2] as Long
+      val videos = pigeonVar_list[3] as Long
+      val hasChildren = pigeonVar_list[4] as Boolean
+      val shown = pigeonVar_list[5] as Boolean
+      val hiddenBelow = pigeonVar_list[6] as Boolean
+      return SubfolderMessage(name, path, photos, videos, hasChildren, shown, hiddenBelow)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       name,
-      files,
+      path,
+      photos,
+      videos,
+      hasChildren,
       shown,
+      hiddenBelow,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1145,18 +1158,22 @@ data class SubfolderMessage (
       return true
     }
     val other = other as SubfolderMessage
-    return SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.files, other.files) && SourcesPigeonUtils.deepEquals(this.shown, other.shown)
+    return SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.path, other.path) && SourcesPigeonUtils.deepEquals(this.photos, other.photos) && SourcesPigeonUtils.deepEquals(this.videos, other.videos) && SourcesPigeonUtils.deepEquals(this.hasChildren, other.hasChildren) && SourcesPigeonUtils.deepEquals(this.shown, other.shown) && SourcesPigeonUtils.deepEquals(this.hiddenBelow, other.hiddenBelow)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + SourcesPigeonUtils.deepHash(this.name)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.files)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.path)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.photos)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.videos)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.hasChildren)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.shown)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.hiddenBelow)
     return result
   }
   override fun toString(): String {
-    return "SubfolderMessage(name=$name, files=$files, shown=$shown)"
+    return "SubfolderMessage(name=$name, path=$path, photos=$photos, videos=$videos, hasChildren=$hasChildren, shown=$shown, hiddenBelow=$hiddenBelow)"
   }
 }
 private open class SourcesPigeonCodec : StandardMessageCodec() {
@@ -1427,12 +1444,13 @@ interface SourcesApi {
   suspend fun removeFolder(id: Long): Boolean
   /** Names library folder [id] [name] (trimmed, 1 to 100 characters) on this phone only. */
   suspend fun renameFolder(id: Long, name: String): RenameFolderMessage
-  suspend fun subfolders(folderId: Long): List<SubfolderMessage>
+  /** [path] "" for the library folder itself; empty when none is known. */
+  suspend fun subfolders(folderId: Long, path: String): List<SubfolderMessage>
   /**
-   * Shows subfolder [name] of library folder [folderId] on this phone, or hides it;
-   * [name] is one [subfolders] gave.
+   * Shows the files directly in folder [path] of library folder [folderId] on this
+   * phone, or hides them; [path] is one [subfolders] gave.
    */
-  suspend fun showSubfolder(folderId: Long, name: String, shown: Boolean): ShowSubfolderMessage
+  suspend fun showSubfolder(folderId: Long, path: String, shown: Boolean): ShowSubfolderMessage
   /** Walks every library folder again now; a failed start says why. */
   suspend fun indexNow(): CauseMessage?
   /** The user's answer to a held sweep: [hide] hides the files the walk didn't find. */
@@ -1694,9 +1712,10 @@ interface SourcesApi {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val folderIdArg = args[0] as Long
+            val pathArg = args[1] as String
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.subfolders(folderIdArg))
+                listOf(api.subfolders(folderIdArg, pathArg))
               } catch (exception: Throwable) {
                 SourcesPigeonUtils.wrapError(exception)
               }
@@ -1713,11 +1732,11 @@ interface SourcesApi {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val folderIdArg = args[0] as Long
-            val nameArg = args[1] as String
+            val pathArg = args[1] as String
             val shownArg = args[2] as Boolean
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.showSubfolder(folderIdArg, nameArg, shownArg))
+                listOf(api.showSubfolder(folderIdArg, pathArg, shownArg))
               } catch (exception: Throwable) {
                 SourcesPigeonUtils.wrapError(exception)
               }

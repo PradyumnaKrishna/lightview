@@ -1,6 +1,6 @@
--- Catalog 2 → 3: subfolders hidden on this phone (skipped_folder); the library and
--- the pipeline's views leave their files out. Files are found by folder through
--- source_object_folder.
+-- Catalog 2 → 3: folders hidden on this phone (skipped_folder); the library and the
+-- pipeline's views leave out the files directly in them. Files are found by folder
+-- through source_object_folder.
 
 CREATE TABLE skipped_folder (
     source_id INTEGER NOT NULL REFERENCES library_source(id) ON DELETE CASCADE,
@@ -9,13 +9,12 @@ CREATE TABLE skipped_folder (
 );
 
 -- Driven from skipped_folder, so it costs nothing while none is, through
--- source_object_folder: the folder's path, then the range of paths below it.
+-- source_object_folder.
 CREATE INDEX source_object_folder ON source_object(source_id, parent_path);
 
 CREATE VIEW skipped_object AS
 SELECT so.id FROM skipped_folder f
-JOIN source_object so ON so.source_id = f.source_id
-WHERE so.parent_path = f.path OR (so.parent_path >= f.path || '/' AND so.parent_path < f.path || '0');
+JOIN source_object so ON so.source_id = f.source_id AND so.parent_path = f.path;
 
 DROP VIEW timeline_asset;
 

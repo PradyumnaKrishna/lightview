@@ -83,14 +83,27 @@ void main() {
     expect(find.text('Photos'), findsOneWidget, reason: 'Cloud folders shows it too');
   });
 
-  testWidgets('unticking a subfolder hides it on this phone, ticking shows it again', (tester) async {
+  Finder tick(String name) => find.descendant(of: find.widgetWithText(ListTile, name), matching: find.byType(Checkbox));
+
+  testWidgets('unticking a folder hides it on this phone, ticking shows it again', (tester) async {
     await start(tester, FakeEngine(itemCount: 2000));
     await openFolder(tester);
-    final year = find.widgetWithText(CheckboxListTile, '2026');
-    await tap(tester, year);
+    await tap(tester, tick('2026'));
     expect(engine.hiddenSubfolders[1], {'2026'});
 
-    await tap(tester, year);
+    await tap(tester, tick('2026'));
     expect(engine.hiddenSubfolders[1], isEmpty);
+  });
+
+  testWidgets('a folder opens its own folders, and fills in part above a hidden one', (tester) async {
+    await start(tester, FakeEngine(itemCount: 2000));
+    await openFolder(tester);
+    await tap(tester, find.text('2026'));
+    final month = (await engine.subfolders(1, '2026')).first.name;
+    await tap(tester, tick(month));
+    expect(engine.hiddenSubfolders[1], {'2026/$month'});
+
+    await tap(tester, find.byTooltip('Back'));
+    expect(tester.widget<Checkbox>(tick('2026')).value, isNull, reason: 'shown, with a folder inside hidden');
   });
 }
