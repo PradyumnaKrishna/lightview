@@ -31,6 +31,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.Base64
 
@@ -70,9 +71,11 @@ class LibrarySync internal constructor(
     /** Where each sync is logged beside index and preview runs (Settings › Background › Recent runs). */
     private val reliability: Reliability,
 ) {
-    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val notifications = SyncNotifications(context)
     private val running = Mutex()
+
+    /** Set by [cancel]; the run under way stops before its next file. */
+    @Volatile private var cancelled = false
     private val state = MutableStateFlow(load())
 
     val status: StateFlow<SyncStatus> = state.asStateFlow()
@@ -237,6 +240,21 @@ class LibrarySync internal constructor(
     suspend fun syncInBackground(): SyncStatus? =
         if (settings().downloadsPaused) null else syncNow(trigger = "background")
 
+    /**
+     * The app was opened: brings in other devices' changes, unless a sync finished within
+     * [OPENED_AGAIN] (switching apps doesn't sync each time). It follows the library's
+     * settings as a background sync does: none while paused, or on mobile data ([metered])
+     * when Mobile data is Never.
+     */
+    suspend fun opened(metered: Boolean) {
+        if (joining() == null) return
+        val settings = settings()
+        if (settings.downloadsPaused || (metered && settings.mobileData == MobileData.Never)) return
+        val last = state.value.lastSynced
+        if (last != null && Duration.between(last, clock.instant()) < OPENED_AGAIN) return
+        syncNow(trigger = "open")
+    }
+
     suspend fun driveData(): DriveData =
         withContext(Dispatchers.IO) {
             if (joining() != null) return@withContext DriveData.Exists
@@ -249,30 +267,40 @@ class LibrarySync internal constructor(
 
     /**
      * Syncs now when on; at most one run at a time, a second caller waits for the first. Each
-     * run is logged ([reliability]) with [trigger]: "now" when the user asked, "background".
+     * run is logged ([reliability]) with [trigger]: "now" when the user asked, "open" when
+     * the app opened ([opened]), "background".
      */
     suspend fun syncNow(trigger: String = "now"): SyncStatus =
         withContext(Dispatchers.IO) {
             running.withLock {
                 val joining = joining() ?: return@withLock state.value.copy(on = false)
                 val run = reliability.begin(Reliability.Work.Sync, trigger, foreground = false)
+                cancelled = false
                 var report: ChoiceSync.Report? = null
                 state.value =
                     try {
                         val keyring = checkKeyring(joining)
                         report =
-                            ChoiceSync(appData, joining.key, user, Build.MODEL.orEmpty(), clock).run { done, total ->
-                                SyncProgress(done, total).let {
-                                    state.value = state.value.copy(progress = it)
-                                    notifications.progress(it)
-                                }
-                            }
-                        SyncStatus(
-                            on = true,
-                            lastSynced = clock.instant(),
-                            problem = keyring ?: report.problem(),
-                            progress = null,
-                        )
+                            ChoiceSync(appData, joining.key, user, Build.MODEL.orEmpty(), clock).run(
+                                progress = { done, total ->
+                                    SyncProgress(done, total).let {
+                                        state.value = state.value.copy(progress = it)
+                                        notifications.progress(it)
+                                    }
+                                },
+                                stopped = { cancelled },
+                            )
+                        // Cancelled: it didn't finish, so when it last did stays as it was.
+                        if (report.stopped) {
+                            state.value.copy(progress = null)
+                        } else {
+                            SyncStatus(
+                                on = true,
+                                lastSynced = clock.instant(),
+                                problem = keyring ?: report.problem(),
+                                progress = null,
+                            )
+                        }
                     } catch (e: SourceException) {
                         state.value.copy(on = true, problem = SyncProblem.Unreachable(e.error), progress = null)
                     }
@@ -284,9 +312,15 @@ class LibrarySync internal constructor(
             }
         }
 
+    /** Stops the sync under way, if any, before its next file; what it merged stays. */
+    fun cancel() {
+        cancelled = true
+    }
+
     /** One line for Recent runs: what came in and went out, or what stopped it. */
     private fun logRun(run: Reliability.Run, problem: SyncProblem?, report: ChoiceSync.Report?) {
         val counts = report?.let { "${it.merged} in, ${it.published} out" }
+        if (report?.stopped == true) return run.finish(Reliability.Outcome.Stopped, counts)
         when (problem) {
             null -> {
                 run.finish(Reliability.Outcome.Done, counts)
@@ -380,18 +414,18 @@ class LibrarySync internal constructor(
     private fun load() =
         SyncStatus(
             on = store.load() != null,
-            lastSynced = prefs.getLong(LAST_SYNCED, 0).takeIf { it > 0 }?.let(Instant::ofEpochMilli),
+            lastSynced = user.lastSynced,
             problem = null,
             progress = null,
         )
 
     private fun save() {
-        prefs.edit().putLong(LAST_SYNCED, state.value.lastSynced?.toEpochMilli() ?: 0).apply()
+        user.lastSynced = state.value.lastSynced
     }
 
     private companion object {
-        const val PREFS = "library_sync"
-        const val LAST_SYNCED = "last_synced"
+        /** Opening the app again within this brings nothing new often enough to sync. */
+        val OPENED_AGAIN: Duration = Duration.ofMinutes(5)
     }
 }
 

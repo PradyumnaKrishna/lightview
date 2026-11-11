@@ -76,10 +76,12 @@ CREATE TABLE sync_state (
     page_token TEXT,
     snapshot_gen INTEGER NOT NULL,
     snapshot_seq INTEGER NOT NULL,
-    device_file TEXT
+    device_file TEXT,
+    -- When a sync last finished here, in epoch milliseconds; NULL before the first.
+    last_synced INTEGER
 );
 
-INSERT INTO sync_state VALUES (0, '', 0, 0, NULL, 0, 0, NULL);
+INSERT INTO sync_state VALUES (0, '', 0, 0, NULL, 0, 0, NULL, NULL);
 
 -- Operations merged from other devices through sync: never published again from here.
 CREATE TABLE sync_received (
@@ -197,6 +199,9 @@ UPDATE sync_state SET snapshot_gen = :gen, snapshot_seq = :seq WHERE id = 0;
 
 setDeviceFile:
 UPDATE sync_state SET device_file = :file WHERE id = 0;
+
+setLastSynced:
+UPDATE sync_state SET last_synced = :at WHERE id = 0;
 
 unpublished:
 SELECT rowid AS row, * FROM choice_op

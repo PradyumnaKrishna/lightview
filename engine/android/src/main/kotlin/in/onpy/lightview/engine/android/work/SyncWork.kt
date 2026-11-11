@@ -42,7 +42,7 @@ internal object SyncWork {
     private const val SOON = "lightview.sync.soon"
 
     /** Other devices' changes arrive within this; the user's own go out within [SOON_DELAY]. */
-    private val EVERY: Duration = Duration.ofHours(3)
+    private val EVERY: Duration = Duration.ofHours(6)
     private val SOON_DELAY: Duration = Duration.ofSeconds(30)
 
     private fun network(settings: EngineSettings) =

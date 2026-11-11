@@ -10,6 +10,7 @@ import `in`.onpy.lightview.engine.user.db.Choice_op
 import `in`.onpy.lightview.engine.user.db.Sync_state
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.time.Clock
+import java.time.Instant
 import java.util.UUID
 
 enum class Mark(val dbValue: String) {
@@ -353,6 +354,13 @@ class UserData(
     fun snapshotted(gen: Long, seq: Long) = choices.snapshotted(gen, seq)
 
     fun setSyncDeviceFile(id: String?) = choices.setDeviceFile(id)
+
+    /** When a sync last finished here; null before the first, or after the user cleared it. */
+    var lastSynced: Instant?
+        get() = syncState().last_synced?.let(Instant::ofEpochMilli)
+        set(at) {
+            choices.setLastSynced(at?.toEpochMilli())
+        }
 
     /** Every key's winning operation, tombstones included, and each album's first. */
     fun snapshotOps(): List<LoggedOp> =

@@ -543,6 +543,7 @@ class LightViewEngine internal constructor(
     private fun followTheApp() {
         onDemand.launch(Dispatchers.Main) {
             ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch(Dispatchers.Default) { sync.opened(isMeteredNetwork()) }
                 withContext(Dispatchers.Default) { workWhileOpen() }
             }
         }

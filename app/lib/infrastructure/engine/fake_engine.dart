@@ -692,6 +692,9 @@ class FakeEngine
   }
 
   @override
+  Future<void> cancelSync() async => pushSyncStatus(SyncStatus(on: choiceSync.on, lastSynced: choiceSync.lastSynced));
+
+  @override
   Future<Devices> devices() async => driveAccess
       ? DevicesListed([
           (name: 'Pixel 9a', lastSynced: syncedAt, thisDevice: true),

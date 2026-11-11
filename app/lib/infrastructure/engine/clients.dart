@@ -270,6 +270,8 @@ abstract interface class SyncClient {
   /// Syncs now; the status it ended in.
   Future<SyncStatus> syncNow();
 
+  Future<void> cancelSync();
+
   /// Every device of the library that keeps its choices in step, or why they can't be listed.
   Future<Devices> devices();
 

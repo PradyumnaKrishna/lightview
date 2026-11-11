@@ -77,6 +77,8 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
 
     override suspend fun syncNow(): SyncStatusMessage = io { engine().sync.syncNow() }.toMessage()
 
+    override fun cancelSync() = engine().sync.cancel()
+
     override suspend fun devices(): DevicesMessage =
         when (val devices = io { engine().sync.devices() }) {
             is Devices.Listed -> {

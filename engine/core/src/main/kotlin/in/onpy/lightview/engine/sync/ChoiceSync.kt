@@ -38,17 +38,32 @@ class ChoiceSync(
     private val device: String,
     private val clock: Clock,
 ) {
-    /** What a run did: operations merged from other devices and published from this one, and files refused. */
-    data class Report(val merged: Int, val published: Int, val damaged: Int, val otherKey: Int)
+    /**
+     * What a run did: operations merged from other devices and published from this one, and
+     * files refused; [stopped] when it was cancelled while reading, and nothing was published.
+     */
+    data class Report(
+        val merged: Int,
+        val published: Int,
+        val damaged: Int,
+        val otherKey: Int,
+        val stopped: Boolean = false,
+    )
 
     /** What reading other devices' files gave. */
-    private class Pulled(val merged: Int, val damaged: Int, val otherKey: Int)
+    private class Pulled(val merged: Int, val damaged: Int, val otherKey: Int, val stopped: Boolean)
 
-    /** @param progress files read of those to read from other devices, as each is read. */
-    fun run(progress: (done: Int, total: Int) -> Unit = { _, _ -> }): Report {
+    /**
+     * @param progress files read of those to read from other devices, as each is read.
+     * @param stopped asked before each file; true ends the run there. What was merged
+     *   stays; the position in Drive's changes isn't moved, so the next run reads the rest
+     *   (merging an operation twice changes nothing).
+     */
+    fun run(progress: (done: Int, total: Int) -> Unit = { _, _ -> }, stopped: () -> Boolean = { false }): Report {
         if (user.syncState().stream.isEmpty()) user.startSyncStream(UUID.randomUUID().toString())
         val stream = user.syncState().stream
-        val pulled = pull(stream, progress)
+        val pulled = pull(stream, progress, stopped)
+        if (pulled.stopped) return Report(pulled.merged, 0, pulled.damaged, pulled.otherKey, stopped = true)
         val published = push(stream)
         compactIfDue(stream)
         heartbeat(stream)
@@ -56,7 +71,7 @@ class ChoiceSync(
     }
 
     /** Merges every file other devices wrote since the last run. */
-    private fun pull(stream: String, progress: (done: Int, total: Int) -> Unit): Pulled {
+    private fun pull(stream: String, progress: (done: Int, total: Int) -> Unit, stopped: () -> Boolean): Pulled {
         val state = user.syncState()
         val (files, next) =
             state.page_token?.let { token -> data.changes(token).let { it.changed to it.next } }
@@ -69,6 +84,7 @@ class ChoiceSync(
         var otherKey = 0
         progress(0, toRead.size)
         for ((i, file) in toRead.withIndex()) {
+            if (stopped()) return Pulled(merged, damaged, otherKey, stopped = true)
             progress(i, toRead.size)
             when (val opened = key.open(file.name, data.read(file.id))) {
                 is DataKey.Opened.Open -> {
@@ -92,7 +108,7 @@ class ChoiceSync(
         }
         user.setSyncPageToken(next)
         progress(toRead.size, toRead.size)
-        return Pulled(merged, damaged, otherKey)
+        return Pulled(merged, damaged, otherKey, stopped = false)
     }
 
     private fun push(stream: String): Int {

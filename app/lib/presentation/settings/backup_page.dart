@@ -61,14 +61,16 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             subtitle: const Text('Favorites, albums, archive and hidden items. Photos aren\'t uploaded.'),
           ),
           if (on && status != null) ...[
+            // One row: tapping syncs, and its subtitle says when it last did, or how a run goes.
             ListRow(
-              icon: switch (status) {
-                SyncStatus(progress: _?) => Icons.sync,
-                SyncStatus(problem: _?) => Icons.error_outline,
-                _ => Icons.cloud_done_outlined,
-              },
-              title: BackupStrings.syncState(status),
-              trailing: status.problem == SyncProblem.passphraseChanged && progress == null
+              icon: status.problem == null || progress != null ? Icons.sync : Icons.error_outline,
+              title: 'Sync now',
+              subtitle: BackupStrings.syncState(status),
+              onTap: progress == null ? () => ref.read(syncClientProvider).syncNow() : null,
+              // While it runs, Cancel stops it; there is no pause, the next sync goes on from there.
+              trailing: progress != null
+                  ? TextButton(onPressed: ref.read(syncClientProvider).cancelSync, child: const Text('Cancel'))
+                  : status.problem == SyncProblem.passphraseChanged
                   ? TextButton(onPressed: () => _join(askFirst: true), child: const Text('Enter new key'))
                   : null,
             ),
@@ -77,11 +79,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                 padding: const EdgeInsets.symmetric(horizontal: Space.l),
                 child: ProgressLine(value: progress.total > 0 ? progress.done / progress.total : null),
               ),
-            ListRow(
-              icon: Icons.sync,
-              title: 'Sync now',
-              onTap: progress == null ? () => ref.read(syncClientProvider).syncNow() : null,
-            ),
           ],
           ListRow(
             icon: Icons.devices_outlined,

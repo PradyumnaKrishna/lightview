@@ -32,6 +32,9 @@ class PigeonSync implements SyncClient {
   Future<SyncStatus> syncNow() async => _status(await _api.syncNow());
 
   @override
+  Future<void> cancelSync() => _api.cancelSync();
+
+  @override
   Future<Devices> devices() async => switch (await _api.devices()) {
     pigeon.DevicesListedMessage(:final devices) => DevicesListed([
       for (final d in devices)

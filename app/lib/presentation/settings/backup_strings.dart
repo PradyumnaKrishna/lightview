@@ -66,11 +66,11 @@ abstract final class BackupStrings {
   /// Under Backup in Settings › Library: whether sync is [on].
   static String sameChoicesState({required bool on}) => on ? 'Sync is on' : 'Sync is off';
 
-  /// Under the switch while it is on: a run's progress, its problem, or when it last finished.
+  /// Under Sync now: a run's progress, its problem, or when it last finished.
   static String syncState(SyncStatus s) => switch ((s.progress, s.problem, s.lastSynced)) {
     ((:final done, :final total)?, _, _) => 'Syncing · ${formatCount(done)} of ${formatCount(total)}',
     (null, final problem?, _) => syncProblem(problem),
-    (null, null, final at?) => 'Up to date · ${formatWhen(at)}',
+    (null, null, final at?) => lastUpdated(at),
     (null, null, null) => 'Not synced yet',
   };
 

@@ -65,6 +65,22 @@ class ChoiceSyncTest {
     }
 
     @Test
+    fun `a cancelled sync publishes nothing, and the next one brings in what it didn't read`() {
+        val phone = Device("phone")
+        val tablet = Device("tablet")
+        phone.choices.mark(setOf(a), Mark.Favorite, on = true)
+        phone.sync.run()
+        tablet.choices.createAlbum(AlbumName.parse("Goa")!!)
+
+        val cancelled = tablet.sync.run(stopped = { true })
+        assertTrue(cancelled.stopped)
+        assertEquals(0, cancelled.published)
+
+        tablet.sync.run()
+        assertEquals(setOf(a), tablet.favorites())
+    }
+
+    @Test
     fun `after compaction a new device still gets every choice, from fewer files`() {
         val phone = Device("phone")
         val album = phone.choices.createAlbum(AlbumName.parse("Goa")!!)
