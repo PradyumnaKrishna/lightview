@@ -2,45 +2,52 @@
 package `in`.onpy.lightview.engine.android
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.os.SystemClock
 import `in`.onpy.lightview.engine.android.work.NotificationTap
 import `in`.onpy.lightview.engine.source.SourceError
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * What the user sees of keeping choices the same on their devices outside the app: a
- * quiet progress notification while a long sync runs (the first on a large library), and
- * a notification for a problem only they can fix, posted once and removed once it is.
- * Short, routine syncs show nothing. A tap opens Settings › Backup.
+ * What the user sees of sync outside the app: a quiet progress notification while a long
+ * run goes (the first on a large library), one for choices and one for copies, which may
+ * overlap; and a notification for a problem only they can fix, posted once and removed
+ * once it is. Short, routine runs show nothing. A tap opens Settings › Backup.
  */
 internal class SyncNotifications(private val context: Context) {
+    /** The two kinds of run, each with its notification. */
+    enum class Run(val id: Int, val title: String) {
+        Choices(Notifications.SYNC_PROGRESS, "Syncing your library"),
+        Copies(Notifications.COPY_PROGRESS, "Backing up to Drive"),
+    }
+
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    @Volatile private var shownAt = 0L
+    /** When each run's notification was last updated. */
+    private val shownAt = ConcurrentHashMap<Run, Long>()
 
     /**
-     * Shows [progress] when the run is long enough to notice, at most once a second (Android
-     * drops faster updates anyway); null ends it.
+     * Shows [run]'s [progress] when the run is long enough to notice, at most once a second
+     * (Android drops faster updates anyway); null ends it.
      */
-    fun progress(progress: SyncProgress?) {
+    fun progress(run: Run, progress: SyncProgress?) {
         if (progress == null || progress.total < LONG_RUN) {
-            manager.cancel(Notifications.SYNC_PROGRESS)
-            shownAt = 0
+            manager.cancel(run.id)
+            shownAt.remove(run)
             return
         }
         val now = SystemClock.elapsedRealtime()
-        if (progress.done < progress.total && now - shownAt < SHOW_EVERY_MS) return
-        shownAt = now
+        if (progress.done < progress.total && now - (shownAt[run] ?: 0L) < SHOW_EVERY_MS) return
+        shownAt[run] = now
         manager.notify(
-            Notifications.SYNC_PROGRESS,
+            run.id,
             Notification
-                .Builder(context, quiet)
+                .Builder(context, Notifications.syncChannel(context))
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
-                .setContentTitle("Updating your choices from your other devices")
+                .setContentTitle(run.title)
                 .setContentText("${progress.done} of ${progress.total}")
                 .setProgress(progress.total, progress.done, false)
                 .setOnlyAlertOnce(true)
@@ -76,28 +83,31 @@ internal class SyncNotifications(private val context: Context) {
     private fun words(problem: SyncProblem): Pair<String, String>? =
         when (problem) {
             SyncProblem.PassphraseChanged -> {
-                "Your backup passphrase was changed on another device" to
-                    "Enter the new one on this phone to keep it the one you see and back up with."
+                "Recovery key changed on another device" to "Enter it here to keep backing up."
             }
 
             SyncProblem.KeyChanged -> {
-                "This phone no longer gets your other devices' choices" to
-                    "Another device replaced the key. Turn Same choices on all your devices off and on, then enter your passphrase."
+                "Sync key replaced on another device" to "Turn Sync this device off and on to keep syncing."
             }
 
             is SyncProblem.Damaged -> {
-                "Some of your saved choices couldn't be read" to
-                    "${problem.files} files in your Drive were damaged and were skipped."
+                "Some synced data couldn't be read" to
+                    "${problem.files} damaged ${if (problem.files == 1) "file was" else "files were"} skipped."
             }
 
             SyncProblem.DriveFull -> {
-                "Your Google Drive is full" to "Your devices won't share changes or backups until there is space in it."
+                "Google Drive is full" to "Free up space to keep syncing."
             }
 
             is SyncProblem.Unreachable -> {
                 when (problem.error) {
-                    SourceError.AuthExpired, SourceError.PermissionRevoked -> {
-                        "Sign in to Google Drive again" to "Your devices won't share choice changes until you do."
+                    // An expired sign-in is the library's too: its access alert asks once for both.
+                    SourceError.AuthExpired -> {
+                        null
+                    }
+
+                    SourceError.PermissionRevoked -> {
+                        "Sync can't reach Drive" to "Turn Sync this device off and on to allow it again."
                     }
 
                     else -> {
@@ -109,14 +119,7 @@ internal class SyncNotifications(private val context: Context) {
 
     private fun open(): PendingIntent? = Notifications.open(context, NotificationTap.BACKUP)
 
-    /** The quiet channel, created once. */
-    private val quiet: String by lazy {
-        manager.createNotificationChannel(NotificationChannel(QUIET, "Syncing", NotificationManager.IMPORTANCE_LOW))
-        QUIET
-    }
-
     private companion object {
-        const val QUIET = "lightview.sync"
         const val SHOW_EVERY_MS = 1_000L
         const val PREFS = "sync_notifications"
         const val POSTED = "posted"

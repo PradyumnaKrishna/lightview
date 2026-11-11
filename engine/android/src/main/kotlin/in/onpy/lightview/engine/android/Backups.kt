@@ -87,7 +87,7 @@ class Backups internal constructor(
             }
             try {
                 writingProgress.value = BackupProgress(0, 0)
-                tasks.during("Backing up your library", progress, ::counted) { write(level, key) }
+                tasks.during("Saving a backup", progress, ::percent) { write(level, key) }
             } finally {
                 writingProgress.value = null
                 writing.unlock()
@@ -134,7 +134,7 @@ class Backups internal constructor(
             val total = sizeOf(file)
             restoring.value = BackupProgress(0, total)
             try {
-                tasks.during("Restoring your library", restoreProgress, ::percent) { merge(file, passphrase, total) }
+                tasks.during("Restoring a backup", restoreProgress, ::percent) { merge(file, passphrase, total) }
             } finally {
                 restoring.value = null
             }
@@ -163,10 +163,6 @@ class Backups internal constructor(
             }
         }
 
-    /** A backup's notification line: contents written, of all. */
-    private fun counted(progress: BackupProgress): String = "${progress.done} of ${progress.total}"
-
-    /** A restore's notification line: how much of the file is read, when its size is known. */
     private fun percent(progress: BackupProgress): String =
         if (progress.total > 0) "${progress.done * 100 / progress.total}%" else ""
 

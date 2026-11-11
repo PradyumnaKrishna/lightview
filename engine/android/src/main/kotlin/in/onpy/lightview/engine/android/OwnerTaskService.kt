@@ -3,7 +3,6 @@ package `in`.onpy.lightview.engine.android
 
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
@@ -93,11 +92,11 @@ internal class OwnerTasks(context: Context) {
         line: (P) -> String,
         block: suspend () -> T,
     ): T {
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Backups", NotificationManager.IMPORTANCE_LOW))
+        val channel = Notifications.syncChannel(app)
 
         fun build(text: String?) =
             Notification
-                .Builder(app, CHANNEL)
+                .Builder(app, channel)
                 .setSmallIcon(android.R.drawable.stat_sys_upload)
                 .setContentTitle(title)
                 .setContentText(text)
@@ -147,7 +146,6 @@ internal class OwnerTasks(context: Context) {
 
         val running = AtomicInteger()
 
-        private const val CHANNEL = "lightview.backups"
         private const val SHOW_EVERY_MS = 1_000L
     }
 }

@@ -37,7 +37,7 @@ class PreviewWorker(context: Context, params: WorkerParameters, private val engi
         ) { engine, deadline, notification ->
             engine.fetchMasters(
                 deadline,
-            ) { kept, bytes -> notification.show(previewProgress(applicationContext, kept, bytes)) }
+            ) { kept, _ -> notification.show(previewProgress(kept)) }
         }
 }
 

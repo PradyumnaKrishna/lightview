@@ -510,8 +510,8 @@ class LightViewEngine internal constructor(
         var result: PreviewPassResult
         do {
             result =
-                fetchMasters(clock.instant().plus(TRANSFER_JOB_PASS)) { kept, bytes ->
-                    notification.show(previewProgress(context, kept, bytes))
+                fetchMasters(clock.instant().plus(TRANSFER_JOB_PASS)) { kept, _ ->
+                    notification.show(previewProgress(kept))
                 }
         } while (result.moreWork && !result.sourceFailed && backgroundAllowed())
         return result.sourceFailed

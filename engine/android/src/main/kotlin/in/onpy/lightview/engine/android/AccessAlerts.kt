@@ -45,17 +45,19 @@ internal class AccessAlerts(
         val (title, text) =
             when (alert) {
                 AccessAlert.SignedOut -> {
-                    "Sign in to Drive again" to "Light View can't check your library until you sign in."
+                    "Sign in to Google Drive" to "Your library and sync wait until you do."
                 }
 
                 is AccessAlert.AccessLost -> {
-                    "Light View lost access to ${alert.folders.joinToString()}" to "Reconnect it to keep it current."
+                    val them = if (alert.folders.size == 1) "it" else "them"
+                    "Can't open ${alert.folders.joinToString { "“$it”" }} in Drive" to
+                        "Reconnect $them to keep $them up to date."
                 }
 
                 is AccessAlert.NotChecked -> {
                     val days = alert.since?.let { Duration.between(it, clock.instant()).toDays() }
-                    "${alert.folder} hasn't been checked ${days?.let { "for $it days" } ?: "yet"}" to
-                        "Open Light View to see what's holding it back."
+                    "“${alert.folder}” hasn't updated ${days?.let { "in $it days" } ?: "yet"}" to
+                        "Open Light View to see why."
                 }
             }
         val open = Notifications.open(context, NotificationTap.HEALTH)
@@ -67,9 +69,13 @@ internal class AccessAlerts(
             .setContentIntent(open)
             .setAutoCancel(true)
             .apply {
-                if (alert !is AccessAlert.NotChecked && open != null) {
-                    addAction(Notification.Action.Builder(null, "Reconnect", open).build())
-                }
+                val action =
+                    when (alert) {
+                        AccessAlert.SignedOut -> "Sign in"
+                        is AccessAlert.AccessLost -> "Reconnect"
+                        is AccessAlert.NotChecked -> null
+                    }
+                if (action != null && open != null) addAction(Notification.Action.Builder(null, action, open).build())
             }.build()
     }
 

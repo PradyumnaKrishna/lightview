@@ -177,7 +177,7 @@ class LibrarySync internal constructor(
             )
         }
         save()
-        notifications.progress(null)
+        SyncNotifications.Run.entries.forEach { notifications.progress(it, null) }
         notifications.problem(null)
     }
 
@@ -349,8 +349,10 @@ class LibrarySync internal constructor(
                         try {
                             val keyring = checkKeyring(joining)
                             ChoiceSync(appData, joining.key, user, Build.MODEL.orEmpty(), clock)
-                                .run(::showProgress, stopped = { cancelledUpTo >= run })
-                                .also { report = it }
+                                .run(
+                                    { done, total -> showProgress(SyncNotifications.Run.Choices, done, total) },
+                                    stopped = { cancelledUpTo >= run },
+                                ).also { report = it }
                                 .let { keyring ?: problemOf(it.otherKey, it.damaged) }
                         } catch (e: SourceException) {
                             SyncProblem.Unreachable(e.error)
@@ -394,7 +396,7 @@ class LibrarySync internal constructor(
                     if (!logged) log.finish(Reliability.Outcome.Failed, e.toString())
                     throw e
                 } finally {
-                    endProgress()
+                    endProgress(SyncNotifications.Run.Choices)
                 }
             }
         }
@@ -442,7 +444,7 @@ class LibrarySync internal constructor(
                                 .run(
                                     settings.syncBackup,
                                     previews = settings.previewScope != PreviewScope.Opened,
-                                    ::showProgress,
+                                    { done, total -> showProgress(SyncNotifications.Run.Copies, done, total) },
                                     stopped = { cancelled() || timeUp() || !transfersAllowed() },
                                 ).also { report = it }
                                 .let { problemOf(it.otherKey, it.damaged) }
@@ -477,7 +479,7 @@ class LibrarySync internal constructor(
                     if (!logged) log.finish(Reliability.Outcome.Failed, e.toString())
                     throw e
                 } finally {
-                    endProgress()
+                    endProgress(SyncNotifications.Run.Copies)
                 }
             }
         }
@@ -489,15 +491,15 @@ class LibrarySync internal constructor(
     fun packsWaiting(): Boolean =
         joining() != null && state.value.problem !is SyncProblem.Unreachable && user.pendingPacks().isNotEmpty()
 
-    private fun showProgress(done: Int, total: Int) {
+    private fun showProgress(run: SyncNotifications.Run, done: Int, total: Int) {
         val progress = SyncProgress(done, total)
         state.update { it.copy(progress = progress) }
-        notifications.progress(progress)
+        notifications.progress(run, progress)
     }
 
-    private fun endProgress() {
+    private fun endProgress(run: SyncNotifications.Run) {
         state.update { it.copy(progress = null) }
-        notifications.progress(null)
+        notifications.progress(run, null)
     }
 
     /**

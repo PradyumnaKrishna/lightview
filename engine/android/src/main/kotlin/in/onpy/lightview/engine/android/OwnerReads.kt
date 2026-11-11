@@ -147,17 +147,15 @@ class OwnerReads internal constructor(
             val file = originalFile(content)
             if (originals.hasView(content.content_key)) return@withContext result(originals.view(file))
             if (noMobileData()) return@withContext OriginalResult.WaitingForWifi
-            val hidden = assetId in hiddenAmong(listOf(assetId))
             downloads.run(
                 OwnerDownloads.Kind.View,
                 files = 1,
                 totalBytes = file.stillBytes ?: file.size,
-                name = content.name.takeUnless { hidden },
                 stopped = { OriginalResult.Stopped },
                 ending = {
                     when (it) {
-                        is OriginalResult.Ready -> OwnerDownloads.Ending("Original downloaded", failed = false)
-                        else -> OwnerDownloads.Ending("Couldn't download the original", failed = true)
+                        is OriginalResult.Ready -> OwnerDownloads.Ending("Original ready", failed = false)
+                        else -> OwnerDownloads.Ending("Couldn't open the original", failed = true)
                     }
                 },
             ) { tracker -> result(originals.view(file, tracker)) }
@@ -173,7 +171,6 @@ class OwnerReads internal constructor(
                     OwnerDownloads.Kind.Save,
                     files = found.size,
                     totalBytes = found.sumOf { it.size },
-                    name = found.singleOrNull()?.name,
                     stopped = { ExportRun(emptyList(), stopped = true) },
                     ending = { run -> run.ending(found.size, saved = true) },
                 ) { tracker ->
@@ -229,7 +226,6 @@ class OwnerReads internal constructor(
                     OwnerDownloads.Kind.Share,
                     files = found.size,
                     totalBytes = found.sumOf { it.size },
-                    name = found.singleOrNull()?.name,
                     stopped = { ExportRun(emptyList(), stopped = true) },
                     ending = { run -> run.ending(found.size, saved = false) },
                 ) { tracker ->
@@ -261,15 +257,15 @@ class OwnerReads internal constructor(
             }
 
             else -> {
-                OwnerDownloads.Ending("$done of $files files $verb", failed = true)
+                OwnerDownloads.Ending("${verb.replaceFirstChar(Char::titlecase)} $done of $files photos", failed = true)
             }
         }
     }
 
     private fun savedTitle(done: Int) =
-        if (done == 1) "Saved to Downloads/Light View" else "Saved $done files to Downloads/Light View"
+        if (done == 1) "Saved to Downloads/Light View" else "Saved $done photos to Downloads/Light View"
 
-    private fun plural(files: Int) = if (files == 1) "the original" else "$files files"
+    private fun plural(files: Int) = if (files == 1) "the photo" else "$files photos"
 
     private sealed interface Exportable {
         class Found(val content: Asset_content) : Exportable

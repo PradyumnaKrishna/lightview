@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.android
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -23,15 +22,8 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.min
 
 /**
- * Downloads the user started: an original to view, a share, a save. Each is followed
- * in a system notification of its own, with its progress and a **Stop** action, so it
- * stays visible after the viewer closes or the app goes to the background; when it ends,
- * the notification says how it went. The share or save under way is also what the app's
- * toast shows ([exporting]).
- *
- * Notifications are posted only when allowed, and updated at most once a second (Android
- * drops faster updates). A hidden item's name is never shown: the shade is visible on the
- * lock screen.
+ * Notifications are updated at most once a second (Android drops faster updates). No file's name
+ * is shown: the shade is visible on the lock screen, and a hidden item's must never be.
  */
 class OwnerDownloads internal constructor(private val context: Context) {
     enum class Kind { View, Share, Save }
@@ -45,7 +37,6 @@ class OwnerDownloads internal constructor(private val context: Context) {
         val kind: Kind,
         val files: Int,
         val totalBytes: Long,
-        private val name: String?,
     ) {
         private val finished = AtomicLong()
         private val current = AtomicLong()
@@ -88,20 +79,15 @@ class OwnerDownloads internal constructor(private val context: Context) {
 
         internal fun title(): String =
             when (kind) {
-                Kind.View -> "Downloading the original"
-                Kind.Share -> if (files == 1) "Sharing the original" else "Sharing $files files"
-                Kind.Save -> if (files == 1) "Saving the original" else "Saving $files files"
+                Kind.View -> "Opening the original"
+                Kind.Share -> if (files == 1) "Sharing the photo" else "Sharing $files photos"
+                Kind.Save -> if (files == 1) "Saving the photo" else "Saving $files photos"
             }
 
         internal fun line(): String {
             val p = progress
-            val size =
-                "${Formatter.formatShortFileSize(
-                    context,
-                    p.bytes,
-                )} of ${Formatter.formatShortFileSize(context, p.totalBytes)}"
-            val which = if (files > 1) "${p.file} of $files · " else name?.let { "$it · " } ?: ""
-            return which + size
+            return "${Formatter.formatShortFileSize(context, p.bytes)} of " +
+                Formatter.formatShortFileSize(context, p.totalBytes)
         }
     }
 
@@ -111,25 +97,17 @@ class OwnerDownloads internal constructor(private val context: Context) {
     val exports: StateFlow<Progress?> = exportState.asStateFlow()
     private val ids = AtomicInteger(FIRST_ID)
 
-    /**
-     * Runs [block] as a download the user follows in a notification and can stop. [name]
-     * is shown for a single file; pass null for a hidden item.
-     *
-     * @param stopped what to return when the user stops it (from the notification or
-     *   [stopExport]); the caller's own cancellation still throws.
-     * @param ending the notification [block]'s result leaves; null removes it.
-     */
+    /** @param stopped returned when the user stops it; the caller's own cancellation still throws. */
     suspend fun <T> run(
         kind: Kind,
         files: Int,
         totalBytes: Long,
-        name: String?,
         stopped: () -> T,
         ending: (T) -> Ending?,
         block: suspend (Tracker) -> T,
     ): T =
         coroutineScope {
-            val tracker = Tracker(ids.getAndIncrement(), kind, files, totalBytes, name)
+            val tracker = Tracker(ids.getAndIncrement(), kind, files, totalBytes)
             val work = async { block(tracker) }
             running[tracker.id] = tracker to work
             tracker.post(force = true)
@@ -202,12 +180,8 @@ class OwnerDownloads internal constructor(private val context: Context) {
             .build()
     }
 
-    private fun builder(): Notification.Builder {
-        manager().createNotificationChannel(
-            NotificationChannel(CHANNEL, "Downloads you start", NotificationManager.IMPORTANCE_LOW),
-        )
-        return Notification.Builder(context, CHANNEL).setOnlyAlertOnce(true)
-    }
+    private fun builder(): Notification.Builder =
+        Notification.Builder(context, Notifications.transfersChannel(context)).setOnlyAlertOnce(true)
 
     private fun notify(id: Int, notification: Notification) {
         val manager = manager()
@@ -220,7 +194,6 @@ class OwnerDownloads internal constructor(private val context: Context) {
 
     internal companion object {
         const val EXTRA_ID = "in.onpy.lightview.download"
-        private const val CHANNEL = "lightview.downloads"
 
         private const val FIRST_ID = Notifications.FIRST_DOWNLOAD
         private const val UPDATE_MS = 1_000L

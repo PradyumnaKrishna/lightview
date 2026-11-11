@@ -4,7 +4,6 @@ package `in`.onpy.lightview.engine.android.work
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.PowerManager
-import android.text.format.Formatter
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
@@ -142,12 +141,11 @@ internal fun indexProgress(status: EngineStatus): String {
     val listing = status.folders.mapNotNull { it.lastScan }.filter { it.status == ScanStatus.Running }
     val pending = status.folders.sumOf { it.pendingMetadata }
     return when {
-        listing.isNotEmpty() -> "Checking for new files · ${numbers.format(listing.sumOf { it.seen })} listed"
-        pending > 0 -> "Reading photo details · ${numbers.format(pending)} left"
-        else -> "Preparing thumbnails"
+        listing.isNotEmpty() -> "${numbers.format(listing.sumOf { it.seen })} files checked"
+        pending > 0 -> "${numbers.format(pending)} photos to read"
+        else -> "Making thumbnails"
     }
 }
 
-/** A preview pass's progress line. */
-internal fun previewProgress(context: Context, kept: Int, bytes: Long) =
-    "$kept previews, ${Formatter.formatShortFileSize(context, bytes)} so far"
+/** A preview pass's progress line: previews kept so far. */
+internal fun previewProgress(kept: Int) = if (kept == 1) "1 preview" else "$kept previews"

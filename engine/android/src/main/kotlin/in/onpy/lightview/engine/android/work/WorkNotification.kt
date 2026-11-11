@@ -111,7 +111,7 @@ internal class WorkNotification(private val context: Context, private val part: 
             return Notification
                 .Builder(context.applicationContext, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("Working on your library")
+                .setContentTitle("Updating your library")
                 .setContentIntent(open)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -123,7 +123,7 @@ internal class WorkNotification(private val context: Context, private val part: 
             val manager = context.getSystemService(NotificationManager::class.java)
             // Default importance for the status bar icon, but silent: it updates for hours.
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Background work", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                NotificationChannel(CHANNEL, "Library updates", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     setSound(null, null)
                     enableVibration(false)
                 },
