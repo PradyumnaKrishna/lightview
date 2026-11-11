@@ -92,6 +92,8 @@ class KeptStore(private val database: KeptDatabase) {
     fun madeMasters(ids: Collection<String>): Int =
         ids.chunked(CHUNK).sumOf { q.madeMastersAmong(it).executeAsOne() }.toInt()
 
+    fun madeMasterIds(): Set<String> = q.madeMasterIds().executeAsList().toSet()
+
     class Kept(val blocks: Map<Long, ByteArray>, val dump: Tag_dump?, val master: Master?)
 
     /** One query per kind rather than three per content: a backup reads a few dozen at a time. */

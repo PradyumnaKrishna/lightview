@@ -64,7 +64,7 @@ class ProblemGroupPage extends ConsumerWidget {
         builder: (context) {
           final list = files.requireValue;
           if (list.isEmpty && hidden == 0) {
-            return const StateView.empty(icon: Icons.check_circle_outline, title: HealthStrings.nothing);
+            return const StateView.empty(icon: Icons.check_circle_outline, title: 'Nothing here');
           }
           return ListView(
             children: [

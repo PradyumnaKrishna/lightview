@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -12,11 +13,12 @@ import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
+import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../common_strings.dart';
-import 'cloud_folders_page.dart';
+import 'folder_scan_line.dart';
 import 'folders_strings.dart';
 
 /// A library folder's page: its name on this phone, what it
@@ -25,13 +27,14 @@ import 'folders_strings.dart';
 class CloudFolderPage extends ConsumerWidget {
   const CloudFolderPage({super.key, required this.id});
 
-  /// The library folder's ID in the engine.
-  final int id;
+  /// Null when the link named none, which shows as a folder no longer in the library.
+  final int? id;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final id = this.id;
     final folders = ref.watch(libraryFoldersProvider);
-    final subfolders = ref.watch(subfoldersProvider(id));
+    final subfolders = id == null ? const AsyncData(<Subfolder>[]) : ref.watch(subfoldersProvider(id));
     final folder = folders.value?.where((f) => f.id == id).firstOrNull;
     return PageScaffold(
       title: folder?.name ?? '',
@@ -47,9 +50,10 @@ class CloudFolderPage extends ConsumerWidget {
         values: [folders, subfolders],
         errorTitle: CommonStrings.loadFailed,
         retryLabel: CommonStrings.tryAgain,
-        onRetry: () => ref
-          ..invalidate(libraryFoldersProvider)
-          ..invalidate(subfoldersProvider(id)),
+        onRetry: () {
+          ref.invalidate(libraryFoldersProvider);
+          if (id != null) ref.invalidate(subfoldersProvider(id));
+        },
         builder: (context) => folder == null
             // Removed meanwhile, on this page or by a restore.
             ? const StateView.empty(icon: Icons.folder_off_outlined, title: 'This folder is no longer in your library')
@@ -66,12 +70,14 @@ class CloudFolderPage extends ConsumerWidget {
       message: 'Only on this phone. The folder in Drive keeps its name.',
       action: 'Rename',
       initial: folder.name,
-      maxLength: 100,
+      // Limited without a counter: a folder's name is rarely near it.
+      inputFormatters: [LengthLimitingTextInputFormatter(100)],
       textCapitalization: TextCapitalization.sentences,
     );
-    if (name == null || name.trim() == folder.name) return;
-    await container.read(sourcesClientProvider).renameFolder(folder.id, name.trim());
+    if (name == null || name == folder.name) return;
+    final renamed = await container.read(sourcesClientProvider).renameFolder(folder.id, name);
     container.invalidate(libraryFoldersProvider);
+    if (!renamed && context.mounted) showToast(context, 'Couldn\'t rename this folder', kind: ToastKind.error);
   }
 }
 
@@ -86,7 +92,6 @@ class _Body extends ConsumerWidget {
     final palette = context.palette;
     final container = ProviderScope.containerOf(context);
     final sources = ref.read(sourcesClientProvider);
-    final (IconData icon, Color color) = folderStateIcon(folder.scan, palette);
     final problems = [
       if (folder.missing > 0) '${formatCount(folder.missing)} not found',
       if (folder.unreadable > 0) '${formatCount(folder.unreadable)} unreadable',
@@ -102,13 +107,7 @@ class _Body extends ConsumerWidget {
             children: [
               Text(FoldersStrings.counts(folder), style: Theme.of(context).textTheme.titleMedium),
               if (problems.isNotEmpty) Text(problems.join(' · '), style: TextStyle(color: palette.muted)),
-              Row(
-                spacing: Space.xs,
-                children: [
-                  Icon(icon, size: IconSizes.small, color: color),
-                  Expanded(child: Text(FoldersStrings.state(folder.scan))),
-                ],
-              ),
+              FolderScanLine(scan: folder.scan),
               const SizedBox(height: Space.xs),
               FilledButton.tonalIcon(
                 onPressed: () => context.push(Routes.folder('${folder.id}:')),
@@ -119,23 +118,8 @@ class _Body extends ConsumerWidget {
           ),
         ),
         if (subfolders.isNotEmpty) ...[
-          const GroupTitle(
-            'Subfolders',
-            subtitle: 'Unticked ones are hidden on this phone and not read. Nothing is deleted.',
-          ),
-          for (final s in subfolders)
-            CheckboxListTile(
-              value: s.shown,
-              title: Text(s.name),
-              subtitle: Text('${formatCount(s.files)} files', style: TextStyle(color: palette.muted)),
-              onChanged: (shown) async {
-                await sources.showSubfolder(folder.id, s.name, shown: shown!);
-                container
-                  ..invalidate(subfoldersProvider(folder.id))
-                  ..invalidate(libraryFoldersProvider)
-                  ..invalidate(daysProvider);
-              },
-            ),
+          const GroupTitle('Subfolders', subtitle: 'Unticked folders are hidden here. Nothing is deleted.'),
+          for (final s in subfolders) _SubfolderTile(key: ValueKey(s.name), folderId: folder.id, subfolder: s),
         ],
         const GroupTitle('This phone'),
         ListRow(
@@ -152,21 +136,73 @@ class _Body extends ConsumerWidget {
             final sure = await confirm(
               context,
               title: 'Remove this folder?',
-              message:
-                  'Its photos leave this phone\'s library. Nothing in your Drive changes. '
-                  'Favorites and albums come back if you add it again.',
+              message: 'Its photos leave this phone. Drive doesn\'t change. Favorites and albums return if you add it again.',
               action: 'Remove',
               destructive: true,
             );
             if (!sure) return;
             await sources.removeFolder(folder.id);
-            container
-              ..invalidate(libraryFoldersProvider)
-              ..invalidate(daysProvider);
+            container.invalidate(libraryFoldersProvider);
             if (context.mounted) context.pop();
           },
         ),
       ],
     );
   }
+}
+
+/// A subfolder with its tick: shown or hidden on this phone. The tick moves at once and
+/// takes no tap until the engine answers; if that fails, it goes back and says so.
+class _SubfolderTile extends ConsumerStatefulWidget {
+  const _SubfolderTile({super.key, required this.folderId, required this.subfolder});
+
+  final int folderId;
+  final Subfolder subfolder;
+
+  @override
+  ConsumerState<_SubfolderTile> createState() => _SubfolderTileState();
+}
+
+class _SubfolderTileState extends ConsumerState<_SubfolderTile> {
+  /// The tick asked for, shown until the subfolders load again with it; null shows theirs.
+  bool? _asked;
+  bool _busy = false;
+
+  @override
+  void didUpdateWidget(_SubfolderTile old) {
+    super.didUpdateWidget(old);
+    if (widget.subfolder != old.subfolder) _asked = null;
+  }
+
+  Future<void> _show(bool shown) async {
+    setState(() {
+      _asked = shown;
+      _busy = true;
+    });
+    final container = ProviderScope.containerOf(context);
+    try {
+      await ref.read(sourcesClientProvider).showSubfolder(widget.folderId, widget.subfolder.name, shown: shown);
+    } on PlatformException {
+      if (!mounted) return;
+      setState(() {
+        _asked = null;
+        _busy = false;
+      });
+      showToast(context, shown ? 'Couldn\'t show this folder' : 'Couldn\'t hide this folder', kind: ToastKind.error);
+      return;
+    }
+    // The library's grids follow on their own: the change moves the library generation.
+    container
+      ..invalidate(subfoldersProvider(widget.folderId))
+      ..invalidate(libraryFoldersProvider);
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => CheckboxListTile(
+    value: _asked ?? widget.subfolder.shown,
+    title: Text(widget.subfolder.name),
+    subtitle: Text(FoldersStrings.files(widget.subfolder.files), style: TextStyle(color: context.palette.muted)),
+    onChanged: _busy ? null : (shown) => _show(shown!),
+  );
 }

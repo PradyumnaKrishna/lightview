@@ -48,8 +48,9 @@ final daysProvider = FutureProvider.autoDispose.family<List<LibraryDay>, Scope>(
 /// A scope's days indexed: where each item is, for its grid and the viewer alike.
 ///
 /// When the days change, the months already loaded whose days moved load again before
-/// the new index is given, so a grid takes the new layout and those months' items in
-/// the same frame, rather than new counts over old items and then the items.
+/// the new index is given, so a grid never shows the new counts over a loaded month's
+/// old items. The guarantee holds per month, not for the grid at once: each month
+/// answers separately, so its new items may show a moment before the new layout.
 final libraryIndexProvider = FutureProvider.autoDispose.family<LibraryIndex, Scope>((ref, scope) async {
   ref.cacheFor(scope);
   final index = LibraryIndex(await ref.watch(daysProvider(scope).future));
@@ -105,6 +106,11 @@ extension on Ref {
     onResume(() => timer?.cancel());
     onDispose(() => timer?.cancel());
   }
+
+  /// Rebuilds on sync turned on or off, not on the status's first value or a run's progress.
+  void refreshOnSyncToggle() => listen(syncStatusProvider.select((s) => s.value?.on), (before, now) {
+    if (before != null && before != now) invalidateSelf();
+  });
 }
 
 /// Places notification taps ask the app to open.
@@ -174,19 +180,15 @@ final backupSizesProvider = FutureProvider.autoDispose((ref) => ref.watch(backup
 /// (with a run's progress), while Backup watches it. The one listener of its channel.
 final syncStatusProvider = StreamProvider.autoDispose((ref) => ref.watch(syncClientProvider).syncStatus());
 
-/// The library's devices, for Settings › Devices; asked again when sync is turned on or off.
-/// Whether there is sync data in Drive to delete; refreshed when sync turns on or off.
+/// Whether there is sync data in Drive to delete; asked again when sync is turned on or off.
 final syncDriveDataProvider = FutureProvider.autoDispose((ref) {
-  ref.listen(syncStatusProvider.select((s) => s.value?.on), (before, now) {
-    if (before != null && before != now) ref.invalidateSelf();
-  });
+  ref.refreshOnSyncToggle();
   return ref.watch(syncClientProvider).driveDataExists();
 });
 
+/// The library's devices, for Settings › Devices; asked again when sync is turned on or off.
 final syncDevicesProvider = FutureProvider.autoDispose((ref) {
-  ref.listen(syncStatusProvider.select((s) => s.value?.on), (before, now) {
-    if (before != null && before != now) ref.invalidateSelf();
-  });
+  ref.refreshOnSyncToggle();
   return ref.watch(syncClientProvider).devices();
 });
 
@@ -207,9 +209,8 @@ final problemsProvider = FutureProvider.autoDispose.family<List<ProblemFile>, Pr
   (ref, group) => ref.watch(healthClientProvider).problems(group),
 );
 
-/// The signed-in account (null when signed out), the library folders and the kept crypt
-/// remote; invalidated after the user changes them.
-/// The signed-in account; asked again when the engine signs in or out on its own (access withdrawn).
+/// The signed-in account (null when signed out); asked again when the engine signs in or
+/// out on its own (access withdrawn).
 final accountProvider = FutureProvider((ref) {
   ref.watch(statusProvider.select((s) => s.value?.state == SyncState.signedOut));
   return ref.watch(sourcesClientProvider).account();

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'backup.dart';
 
 /// What mobile data may be used for.
 enum MobileData { never, openedOnly, everything }
@@ -35,6 +36,7 @@ class AppSettings {
     required this.workInForeground,
     required this.originalCacheBytes,
     required this.groupByDate,
+    required this.syncBackup,
     this.timelineColumns,
   });
 
@@ -55,6 +57,8 @@ class AppSettings {
 
   /// null for the default at the screen's width.
   final int? timelineColumns;
+
+  final BackupLevel syncBackup;
 }
 
 /// One setting changed: sent alone, so two quick changes never undo each other and the
@@ -101,6 +105,11 @@ final class SetOriginalCache extends SettingChange {
 final class SetGroupByDate extends SettingChange {
   const SetGroupByDate(this.on);
   final bool on;
+}
+
+final class SetSyncBackup extends SettingChange {
+  const SetSyncBackup(this.level);
+  final BackupLevel level;
 }
 
 /// [columns] is positive.

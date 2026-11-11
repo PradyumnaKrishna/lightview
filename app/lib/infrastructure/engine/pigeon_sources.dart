@@ -105,7 +105,8 @@ class PigeonSources implements SourcesClient {
       await _api.removeFolder(id) ? RemoveFolderResult.removed : RemoveFolderResult.notFound;
 
   @override
-  Future<bool> renameFolder(int id, String name) => _api.renameFolder(id, name);
+  Future<bool> renameFolder(int id, String name) async =>
+      await _api.renameFolder(id, name) == pigeon.RenameFolderMessage.renamed;
 
   @override
   Future<List<Subfolder>> subfolders(int folderId) async => [
@@ -113,8 +114,10 @@ class PigeonSources implements SourcesClient {
   ];
 
   @override
-  Future<void> showSubfolder(int folderId, String name, {required bool shown}) =>
-      _api.showSubfolder(folderId, name, shown);
+  // A folder or name gone since the page listed them changes nothing; the page lists again.
+  Future<void> showSubfolder(int folderId, String name, {required bool shown}) async {
+    await _api.showSubfolder(folderId, name, shown);
+  }
 
   @override
   Future<Outcome<void>> checkNow() => _indexNow();

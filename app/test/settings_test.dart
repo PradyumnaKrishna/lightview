@@ -216,6 +216,36 @@ void main() {
     expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
   });
 
+  testWidgets('Delete sync data in Drive hides only once Drive is known to hold none', (tester) async {
+    await openSettings(tester, backupPages);
+    expect(
+      find.text('Delete sync data in Drive'),
+      findsOneWidget,
+      reason: 'without access to Drive it can\'t be known',
+    );
+
+    engine.driveAccess = true;
+    await tap(tester, find.byTooltip('Back'));
+    await open(tester, 'Backup');
+    expect(find.text('Delete sync data in Drive'), findsNothing);
+  });
+
+  testWidgets('Also back up keeps the level picked in its dialog', (tester) async {
+    await openSettings(tester, backupPages, sync: const SyncStatus(on: true));
+    await tap(tester, find.text('Also back up'));
+    await tap(tester, find.text('Photo details'));
+
+    expect((await engine.settings().first).syncBackup, BackupLevel.details);
+  });
+
+  testWidgets('while a sync runs, Cancel stops it', (tester) async {
+    await openSettings(tester, backupPages, sync: const SyncStatus(on: true, progress: (done: 3, total: 10)));
+    await tap(tester, find.text('Cancel'));
+
+    expect(engine.choiceSync.progress, isNull);
+    expect(find.text('Cancel'), findsNothing);
+  });
+
   testWidgets('Devices says to turn sync on while this phone has no access', (tester) async {
     await openSettings(tester, ['Synced devices']);
     expect(find.text('Turn on sync to see your devices here.'), findsOneWidget);

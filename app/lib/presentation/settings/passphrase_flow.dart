@@ -116,7 +116,7 @@ Future<String?> askPassphrase(
       message: message,
       error: error,
       action: action,
-      label: BackupStrings.passphrase,
+      label: 'Recovery key',
       // A text keyboard that keeps the passphrase out of its suggestions and learning.
       keyboardType: TextInputType.visiblePassword,
       private: true,

@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
+import `in`.onpy.lightview.engine.android.work.CopyWorker
 import `in`.onpy.lightview.engine.android.work.IndexWorker
 import `in`.onpy.lightview.engine.android.work.PreviewWorker
 import `in`.onpy.lightview.engine.android.work.ResumeWorker
@@ -39,6 +40,7 @@ class EngineWorkerFactory(private val engine: () -> LightViewEngine) : WorkerFac
             PreviewWorker::class.java.name -> PreviewWorker(appContext, workerParameters, engine)
             ResumeWorker::class.java.name -> ResumeWorker(appContext, workerParameters, engine)
             SyncWorker::class.java.name -> SyncWorker(appContext, workerParameters, engine)
+            CopyWorker::class.java.name -> CopyWorker(appContext, workerParameters, engine)
             else -> null
         }
 }

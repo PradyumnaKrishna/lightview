@@ -2,8 +2,6 @@
 
 /// The timeline's wording shared by several places, and text computed from values.
 abstract final class TimelineStrings {
-  static const scrubber = 'Drag to move through the timeline';
-
   static const _months = [
     'January',
     'February',

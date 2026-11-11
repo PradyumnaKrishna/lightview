@@ -239,7 +239,7 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
                             widget.scrubbing.value = false;
                           },
                           child: Semantics(
-                            label: TimelineStrings.scrubber,
+                            label: 'Drag to move through the timeline',
                             value: TimelineStrings.day(_dayAt(controller.offset), thisYear: DateTime.now().year),
                             increasedValue: _label(_monthFrom(-1)),
                             decreasedValue: _label(_monthFrom(1)),

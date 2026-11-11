@@ -7,13 +7,11 @@ import '../../ui/format.dart';
 abstract final class FoldersStrings {
   static const signIn = 'Sign in';
   static const signInTitle = 'Sign in to Google Drive to see your photos';
-  static const signInMessage = 'Light View only reads your Drive; it never changes anything there.';
+  static const signInMessage = 'Light View only reads your photos in Drive; it never changes your files.';
   static const addFolder = 'Add a folder';
   static const importConfig = 'Import rclone.conf';
   static const pasteLink = 'Paste a folder link';
-  static const link = 'Drive folder link';
   static const open = 'Open';
-  static const added = 'Added. Finding your photos…';
 
   static String otherAccount(String expected) =>
       'Your library\'s folders are in $expected. Sign in with that account, or remove the folders first.';
@@ -53,7 +51,10 @@ abstract final class FoldersStrings {
     ScanFailed(cause: final c) => cause(c),
   };
 
-  static String tile(int folders, int files) => '${_count(folders, 'folder')} · ${formatCount(files)} files';
+  static String tile(int folders, int files) => '${_count(folders, 'folder')} · ${FoldersStrings.files(files)}';
+
+  /// "1 file", "1,204 files".
+  static String files(int n) => _count(n, 'file');
 
   static String reconnectTitle(String name) => 'Reconnect $name';
 }

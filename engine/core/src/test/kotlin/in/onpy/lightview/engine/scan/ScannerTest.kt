@@ -222,6 +222,24 @@ class ScannerTest {
             assertEquals(10, catalog.visibleAssets())
         }
 
+    // The held walk didn't list the folder shown since, so approving it would hide that folder's files.
+    @Test
+    fun `showing a skipped folder again releases a sweep held while it was skipped`() =
+        runTest {
+            repeat(100) { source.put("home/p$it.jpg") }
+            source.put("trip/t.jpg")
+            val guarded = Scanner(catalog.db)
+            guarded.scan(catalog.sourceId, source)
+            guarded.skipFolder(catalog.sourceId, "trip", skipped = true)
+            repeat(90) { source.remove("home/p$it.jpg") }
+            assertNotNull(guarded.scan(catalog.sourceId, source).heldMissing)
+
+            guarded.skipFolder(catalog.sourceId, "trip", skipped = false)
+
+            assertEquals(0L, guarded.resolveHeldSweep(catalog.sourceId, hide = true))
+            assertEquals(101, catalog.visibleAssets())
+        }
+
     // A tenth of a small folder is over the share, but too few files to need asking.
     @Test
     fun `deleting a photo from a small folder is not held`() =

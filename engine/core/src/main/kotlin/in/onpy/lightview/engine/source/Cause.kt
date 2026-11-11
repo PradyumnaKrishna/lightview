@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.source
 
-/**
- * What an expected failure means to the user, by what they can do about it: wait to be
- * online, sign in, grant access, free space, or nothing for this file. Judged once here,
- * so every host only translates it.
- */
+/** Grouped by what the user can do about it. [NoSpace] is the phone's storage; a full Drive concerns only sync. */
 enum class Cause { Offline, SignedOut, NoPermission, NoSpace, Unreadable, Unknown }
 
 val SourceError.cause: Cause

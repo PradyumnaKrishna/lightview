@@ -22,11 +22,14 @@ CREATE TABLE skipped_folder (
     PRIMARY KEY (source_id, path)
 );
 
--- Files in a skipped folder or below it. substr, not LIKE: '_' and '%' are common in folder names.
+-- Files in a skipped folder or below it. Driven from skipped_folder, so it costs nothing
+-- while none is, and found through source_object_folder: the folder's path, then the
+-- range of paths below it ('/' sorts just before '0'). Not LIKE: '_' and '%' are common
+-- in folder names.
 CREATE VIEW skipped_object AS
-SELECT so.id FROM source_object so
-JOIN skipped_folder f ON f.source_id = so.source_id
-WHERE so.parent_path = f.path OR substr(so.parent_path, 1, length(f.path) + 1) = f.path || '/';
+SELECT so.id FROM skipped_folder f
+JOIN source_object so ON so.source_id = f.source_id
+WHERE so.parent_path = f.path OR (so.parent_path >= f.path || '/' AND so.parent_path < f.path || '0');
 
 byRoot:
 SELECT id FROM library_source WHERE kind = ? AND root = ?;
@@ -58,7 +61,8 @@ SELECT path FROM skipped_folder WHERE source_id = ?;
 
 -- The folders directly inside a library folder that hold present files (in them or
 -- deeper), with how many, and whether each is skipped; a skipped one is listed even
--- with no files left, so it can be shown again.
+-- with no files left, so it can be shown again. A folder skipped deeper down (by an
+-- older build, or through a nested path) lists its top folder, not skipped itself.
 subfolders:
 SELECT name, CAST(sum(files) AS INTEGER) AS files, max(skipped) AS skipped FROM (
     SELECT CASE WHEN instr(parent_path, '/') = 0 THEN parent_path
@@ -68,7 +72,9 @@ SELECT name, CAST(sum(files) AS INTEGER) AS files, max(skipped) AS skipped FROM 
     WHERE source_id = :sourceId AND missing_since IS NULL AND parent_path != ''
     GROUP BY name
     UNION ALL
-    SELECT path, 0, 1 FROM skipped_folder WHERE source_id = :sourceId
+    SELECT CASE WHEN instr(path, '/') = 0 THEN path ELSE substr(path, 1, instr(path, '/') - 1) END,
+           0, instr(path, '/') = 0
+    FROM skipped_folder WHERE source_id = :sourceId
 )
 GROUP BY name
 ORDER BY name;
@@ -82,6 +88,8 @@ SELECT * FROM library_source ORDER BY id;
 -- One row per folder for the status screen: present files outside skipped folders
 -- (and how many are videos), missing files, the sweep held for the user (at most one
 -- per source), plus the latest scan. Re-emits whenever sources, files or scan runs change.
+-- motion_clips: the videos of Live Photos whose still is in the library; the timeline
+-- folds each into its still, so the counts leave them out (FolderStatus).
 folderStatus:
 SELECT
     s.id,
@@ -91,6 +99,13 @@ SELECT
         AND o.id NOT IN (SELECT id FROM skipped_object)) AS present,
     (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NULL AND o.kind = 'video'
         AND o.id NOT IN (SELECT id FROM skipped_object)) AS videos,
+    (SELECT count(*) FROM source_object o
+        JOIN asset a ON a.source_object_id = o.id
+        JOIN asset_metadata m ON m.asset_id = a.id
+        WHERE o.source_id = s.id AND o.missing_since IS NULL AND o.kind = 'video' AND m.live_photo_id IS NOT NULL
+          AND o.id NOT IN (SELECT id FROM skipped_object)
+          AND EXISTS (SELECT 1 FROM asset_metadata still JOIN asset sa ON sa.id = still.asset_id
+                      WHERE still.live_photo_id = m.live_photo_id AND sa.kind = 'image')) AS motion_clips,
     (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NOT NULL) AS missing_now,
     (SELECT h.held_missing FROM scan_run h WHERE h.source_id = s.id AND h.held_missing IS NOT NULL ORDER BY h.id DESC LIMIT 1) AS held_missing,
     r.status,

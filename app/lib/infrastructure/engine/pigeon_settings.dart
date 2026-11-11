@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import '../../domain/models/backup.dart';
 import '../../domain/models/settings.dart';
 import 'clients.dart';
 import 'pigeon/settings.g.dart' as pigeon;
@@ -34,6 +35,11 @@ class PigeonSettings implements SettingsClient {
       originalCacheBytes: m.originalCacheBytes,
       groupByDate: m.groupByDate,
       timelineColumns: m.timelineColumns,
+      syncBackup: switch (m.syncBackup) {
+        pigeon.SyncBackupMessage.data => BackupLevel.data,
+        pigeon.SyncBackupMessage.details => BackupLevel.details,
+        pigeon.SyncBackupMessage.complete => BackupLevel.complete,
+      },
     ),
   );
 
@@ -65,6 +71,13 @@ class PigeonSettings implements SettingsClient {
     SetOriginalCache(:final bytes) => pigeon.SetOriginalCacheMessage(bytes: bytes),
     SetGroupByDate(:final on) => pigeon.SetGroupByDateMessage(on: on),
     SetTimelineColumns(:final columns) => pigeon.SetTimelineColumnsMessage(columns: columns),
+    SetSyncBackup(:final level) => pigeon.SetSyncBackupMessage(
+      value: switch (level) {
+        BackupLevel.data => pigeon.SyncBackupMessage.data,
+        BackupLevel.details => pigeon.SyncBackupMessage.details,
+        BackupLevel.complete => pigeon.SyncBackupMessage.complete,
+      },
+    ),
   });
 
   static DateTime? _time(int? millis) => millis == null ? null : DateTime.fromMillisecondsSinceEpoch(millis);

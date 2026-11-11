@@ -194,15 +194,16 @@ class Folders internal constructor(
     /**
      * Names library folder [sourceId] [name] on this phone; the folder in Drive keeps its
      * own name. False when no such folder is in the library.
+     *
+     * @param name trimmed and not empty; the host checks it.
      */
-    fun rename(sourceId: Long, name: String): Boolean {
-        require(name.isNotBlank()) { "A folder needs a name" }
-        return database.librarySourceQueries.rename(name.trim(), sourceId).value > 0
-    }
+    fun rename(sourceId: Long, name: String): Boolean = database.librarySourceQueries.rename(name, sourceId).value > 0
+
+    fun exists(sourceId: Long): Boolean = database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() != null
 
     /**
      * The folders directly inside library folder [sourceId] that hold files, and those
-     * skipped on this phone (Scanner.skipFolder), by name.
+     * skipped on this phone (Scanner.skipFolder), by name: one path segment each.
      */
     fun subfolders(sourceId: Long): List<Subfolder> =
         database.librarySourceQueries.subfolders(sourceId).executeAsList().map {

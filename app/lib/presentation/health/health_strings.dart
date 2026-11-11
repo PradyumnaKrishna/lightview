@@ -9,7 +9,6 @@ abstract final class HealthStrings {
   static const retry = 'Retry';
   static const ignore = 'Ignore';
   static const stopIgnoring = 'Stop ignoring';
-  static const nothing = 'Nothing here';
 
   static String needCount(int n) => n == 1 ? '1 thing needs you' : '$n things need you';
   static String checksFine(int ok, int all) => '$ok of $all fine';

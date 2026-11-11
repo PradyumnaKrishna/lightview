@@ -18,11 +18,17 @@ void main() {
       if (!path.endsWith('_strings.dart')) continue;
       final owner = classPattern.firstMatch(text)?.group(1);
       if (owner == null) continue;
+      final code = _code(text);
       for (final name in constPattern.allMatches(text).map((m) => m.group(1)!)) {
         final qualified = RegExp('\\b$owner\\.$name\\b');
-        // A constant a helper in its class builds on stays; the declaration itself isn't a use.
-        final usedByHelper = RegExp('(?<![.\\w])$name\\b').allMatches(text).length > 1;
-        final uses = sources.values.fold(0, (n, s) => n + qualified.allMatches(s).length);
+        // A constant a helper in its class builds on stays. Only a bare reference counts: not its own
+        // declaration, a member of something else, or a parameter or local of that name (which shadows it).
+        final declared = RegExp(
+          '(?<!\\b(?:const|return|await|case|in|is|as|else|yield|throw)\\s+)(?<=[\\w>?\\]]\\s+)$name\\b',
+        );
+        final references = RegExp('(?<![.\\w])$name\\b(?!\\s*:)').allMatches(code).length;
+        final usedByHelper = !code.contains(declared) && references > 1;
+        final uses = sources.values.fold(0, (n, s) => n + qualified.allMatches(_code(s)).length);
         if (!usedByHelper && uses < 2) offenders.add('$owner.$name ($uses use${uses == 1 ? '' : 's'})');
       }
     }
@@ -36,3 +42,69 @@ void main() {
     );
   });
 }
+
+/// [source] with its comments and the text of its string literals blanked out, keeping the code of their
+/// interpolations (in parentheses, so they read as expressions), so only real identifiers remain to be matched.
+String _code(String source) {
+  final out = StringBuffer();
+  var i = 0;
+  String at(int j) => j < source.length ? source[j] : '';
+
+  // Copies code until the end, or until an unmatched `}` closes an interpolation (consumed).
+  void code({required bool interpolation}) {
+    var depth = 0;
+    while (i < source.length) {
+      final c = source[i];
+      if (c == '/' && at(i + 1) == '/') {
+        while (i < source.length && source[i] != '\n') {
+          i++;
+        }
+      } else if (c == '/' && at(i + 1) == '*') {
+        final end = source.indexOf('*/', i + 2);
+        i = end < 0 ? source.length : end + 2;
+        out.write(' ');
+      } else if (c == "'" || c == '"' || (c == 'r' && (at(i + 1) == "'" || at(i + 1) == '"') && !_word(at(i - 1)))) {
+        final raw = c == 'r';
+        if (raw) i++;
+        final quote = source[i];
+        final triple = at(i + 1) == quote && at(i + 2) == quote;
+        final close = triple ? quote * 3 : quote;
+        i += close.length;
+        out.write('""');
+        while (i < source.length && !source.startsWith(close, i)) {
+          if (!raw && source[i] == r'\') {
+            i += 2;
+          } else if (!raw && source[i] == r'$' && at(i + 1) == '{') {
+            i += 2;
+            out.write('(');
+            code(interpolation: true);
+            out.write(')');
+          } else if (!raw && source[i] == r'$') {
+            out.write('(');
+            i++;
+            while (i < source.length && _word(source[i])) {
+              out.write(source[i++]);
+            }
+            out.write(')');
+          } else {
+            i++;
+          }
+        }
+        i += close.length;
+      } else {
+        if (c == '{') depth++;
+        if (c == '}' && depth-- == 0 && interpolation) {
+          i++;
+          return;
+        }
+        out.write(c);
+        i++;
+      }
+    }
+  }
+
+  code(interpolation: false);
+  return out.toString();
+}
+
+bool _word(String c) => c.isNotEmpty && RegExp(r'\w').hasMatch(c);

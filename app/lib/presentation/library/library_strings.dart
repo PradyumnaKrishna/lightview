@@ -8,9 +8,6 @@ abstract final class LibraryStrings {
   static const favorites = 'Favorites';
   static const archive = 'Archive';
   static const hidden = 'Hidden';
-  static const folders = 'Folders';
-  static const settings = 'Settings';
-  static const resume = 'Resume';
 
   /// "Background downloads are paused until today 18:00".
   static String paused(Pause pause) => switch (pause) {

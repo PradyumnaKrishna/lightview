@@ -358,7 +358,7 @@ fun joinLibrary(data: AppData, kept: BackupKey?, passphrase: Passphrase?, startW
  */
 private fun keyrings(data: AppData): List<Pair<AppDataFile, Keyring.Decoded>> =
     data
-        .list()
+        .list(Keyring.FILE)
         .filter { it.name == Keyring.FILE }
         .map { it to Keyring.decode(String(data.read(it.id))) }
         .sortedWith(

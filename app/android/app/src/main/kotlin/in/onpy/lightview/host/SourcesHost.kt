@@ -34,11 +34,13 @@ import `in`.onpy.lightview.host.sources.FolderOverlapsMessage
 import `in`.onpy.lightview.host.sources.FolderUnreadableMessage
 import `in`.onpy.lightview.host.sources.LibraryFolderMessage
 import `in`.onpy.lightview.host.sources.PickableFolderMessage
+import `in`.onpy.lightview.host.sources.RenameFolderMessage
 import `in`.onpy.lightview.host.sources.ScanCompleteMessage
 import `in`.onpy.lightview.host.sources.ScanFailedMessage
 import `in`.onpy.lightview.host.sources.ScanIncompleteMessage
 import `in`.onpy.lightview.host.sources.ScanListingMessage
 import `in`.onpy.lightview.host.sources.ScanMessage
+import `in`.onpy.lightview.host.sources.ShowSubfolderMessage
 import `in`.onpy.lightview.host.sources.SignInCancelledMessage
 import `in`.onpy.lightview.host.sources.SignInFailedMessage
 import `in`.onpy.lightview.host.sources.SignInMessage
@@ -115,14 +117,45 @@ internal class SourcesHost(
     override suspend fun removeFolder(id: Long): Boolean =
         io { engine().folders.remove(id) } == RemoveFolderResult.Removed
 
-    override suspend fun renameFolder(id: Long, name: String): Boolean =
-        name.isNotBlank() && io { engine().folders.rename(id, name) }
+    override suspend fun renameFolder(id: Long, name: String): RenameFolderMessage {
+        val trimmed = name.trim()
+        if (trimmed.length !in 1..MAX_FOLDER_NAME) return RenameFolderMessage.INVALID_NAME
+        return if (io {
+                engine().folders.rename(
+                    id,
+                    trimmed,
+                )
+            }
+        ) {
+            RenameFolderMessage.RENAMED
+        } else {
+            RenameFolderMessage.NOT_FOUND
+        }
+    }
 
     override suspend fun subfolders(folderId: Long): List<SubfolderMessage> =
         io { engine().folders.subfolders(folderId) }.map { SubfolderMessage(it.name, it.files, shown = !it.skipped) }
 
-    override suspend fun showSubfolder(folderId: Long, name: String, shown: Boolean) =
-        engine().skipFolder(folderId, name, skipped = !shown)
+    // Only a name the folder's subfolders list: one segment, never the root, never a path
+    // the app made up, so the scanner gets a folder that is there.
+    override suspend fun showSubfolder(folderId: Long, name: String, shown: Boolean): ShowSubfolderMessage =
+        io {
+            val engine = engine()
+            when {
+                !engine.folders.exists(folderId) -> {
+                    ShowSubfolderMessage.NOT_FOUND
+                }
+
+                engine.folders.subfolders(folderId).none { it.name == name } -> {
+                    ShowSubfolderMessage.NO_SUCH_SUBFOLDER
+                }
+
+                else -> {
+                    engine.skipFolder(folderId, name, skipped = !shown)
+                    ShowSubfolderMessage.DONE
+                }
+            }
+        }
 
     override suspend fun indexNow(): CauseMessage? =
         when (engine().indexNow()) {
@@ -174,6 +207,9 @@ internal class SourcesHost(
     private companion object {
         /** An rclone.conf is a few KB; anything far larger is not one. */
         const val MAX_CONFIG_BYTES = 1 shl 20
+
+        /** The longest name a folder takes on this phone, in characters. */
+        const val MAX_FOLDER_NAME = 100
     }
 }
 

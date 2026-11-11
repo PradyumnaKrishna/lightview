@@ -71,7 +71,7 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
       context,
       title: FoldersStrings.pasteLink,
       action: FoldersStrings.open,
-      label: FoldersStrings.link,
+      label: 'Drive folder link',
       keyboardType: TextInputType.url,
     );
     if (link == null || !mounted) return;
@@ -99,7 +99,7 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
         container
           ..invalidate(libraryFoldersProvider)
           ..invalidate(daysProvider);
-        showToast(context, FoldersStrings.added);
+        showToast(context, 'Added. Finding your photos…');
         context.go(Routes.photos);
       case FolderAlreadyAdded():
         showToast(context, 'That folder is already in your library');

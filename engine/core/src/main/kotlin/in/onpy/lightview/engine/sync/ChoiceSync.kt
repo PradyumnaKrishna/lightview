@@ -73,12 +73,17 @@ class ChoiceSync(
     /** Merges every file other devices wrote since the last run. */
     private fun pull(stream: String, progress: (done: Int, total: Int) -> Unit, stopped: () -> Boolean): Pulled {
         val state = user.syncState()
-        val (files, next) =
-            state.page_token?.let { token -> data.changes(token).let { it.changed to it.next } }
+        val changes =
+            state.page_token?.let { token -> data.changes(token) }
                 // The token first: a file written while listing shows again next time, never missed.
-                ?: data.startToken().let { token -> data.list() to token }
+                ?: data.startToken().let { token -> AppDataChanges(data.list(), emptyList(), token) }
         val own = ownNames(stream)
-        val toRead = files.filter { SEALED_NAME.matches(it.name) && it.name !in own }
+        val others = changes.changed.filter { it.name !in own }
+        val toRead = others.filter { SEALED_NAME.matches(it.name) }
+        // Packs are left to ContentSync, which reads them within the daily limit.
+        user.pendPacks(others.filter(ContentSync::isPack).map { UserData.PendingPack(it.id, it.name, it.size) })
+        user.dropPendingPacks(changes.removed)
+        val next = changes.next
         var merged = 0
         var damaged = 0
         var otherKey = 0
@@ -154,11 +159,16 @@ class ChoiceSync(
         user.setSyncDeviceFile(data.create("$DEVICE_PREFIX$stream.json", ByteArray(0), entry))
     }
 
-    /** The Drive names of the files this device wrote that are still there: since its last snapshot, and that one. */
+    /**
+     * The Drive names of the files this device wrote that are still there: batches since its
+     * last snapshot, that snapshot, and its packs.
+     */
     private fun ownNames(stream: String): Set<String> {
         val state = user.syncState()
         return (state.snapshot_seq..state.next_seq).map { key.nameOf("ops/$stream/$it") }.toSet() +
-            key.nameOf("snap/$stream/${state.snapshot_gen}")
+            key.nameOf("snap/$stream/${state.snapshot_gen}") +
+            // Up to the pack being sent now, which another run may list before it is counted.
+            (0..state.next_pack).map { ContentSync.driveName(key, ContentSync.packName(stream, it)) }
     }
 
     /** A batch or snapshot's content: the operations one device published. */
@@ -203,7 +213,7 @@ class ChoiceSync(
                 "version" to "$DEVICE_VERSION",
                 "readVersion" to "$DEVICE_VERSION",
                 "device" to stream,
-                "name" to name,
+                "name" to name.utf8Prefix(PROPERTY_BYTES - "name".length),
                 "lastSeen" to lastSeen.toString(),
             )
 
@@ -250,6 +260,23 @@ class ChoiceSync(
     }
 
     companion object {
+        /** Drive refuses an app property whose key and value take more than this, in UTF-8. */
+        private const val PROPERTY_BYTES = 124
+
+        /** The longest start of this string that takes at most [bytes] in UTF-8, cut between characters. */
+        private fun String.utf8Prefix(bytes: Int): String {
+            var used = 0
+            var end = 0
+            while (end < length) {
+                val code = codePointAt(end)
+                val size = String(Character.toChars(code)).toByteArray().size
+                if (used + size > bytes) break
+                used += size
+                end += Character.charCount(code)
+            }
+            return substring(0, end)
+        }
+
         const val FORMAT = "lightview-choice-batch"
         const val VERSION = 1
         const val DEVICE_FORMAT = "lightview-device"
@@ -261,7 +288,10 @@ class ChoiceSync(
         /** Batches since the last snapshot that make the next one due. */
         const val COMPACT_AFTER = 64L
 
-        /** Sealed files are named by a hex HMAC; the keyring and device entries by plain names. */
+        /**
+         * Sealed choice files are named by a hex HMAC; packs by `pack-` and one
+         * ([ContentSync.PACK_PREFIX]), the keyring and device entries by plain names.
+         */
         private val SEALED_NAME = Regex("[0-9a-f]{64}")
     }
 }

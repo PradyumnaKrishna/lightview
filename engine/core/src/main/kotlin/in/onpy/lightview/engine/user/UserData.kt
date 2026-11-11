@@ -7,6 +7,7 @@ import `in`.onpy.lightview.engine.catalog.db.User_album_item
 import `in`.onpy.lightview.engine.user.db.Album
 import `in`.onpy.lightview.engine.user.db.Choice_clock
 import `in`.onpy.lightview.engine.user.db.Choice_op
+import `in`.onpy.lightview.engine.user.db.Sync_pack_pending
 import `in`.onpy.lightview.engine.user.db.Sync_state
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.time.Clock
@@ -339,6 +340,38 @@ class UserData(
     /** Starts this device's stream of batches as [stream]: nothing published, everything read again. */
     fun startSyncStream(stream: String) = choices.startStream(stream)
 
+    /**
+     * Ties the sync state to the library whose keyring is [keyId]. Joining another library
+     * than the one the state was built against starts afresh, since what it says was
+     * published, read or already in Drive was about the other library's folder. A state
+     * kept before the library was recorded is taken as this library's, so
+     * an upgraded device doesn't read and send every pack again.
+     *
+     * @return the Drive file of this device's entry in the state started afresh, for the
+     *   caller to delete so the library's devices don't list one that no longer syncs; null
+     *   when the state was kept or had no entry.
+     */
+    fun joinedLibrary(keyId: String): String? =
+        choices.transactionWithResult {
+            val state = syncState()
+            when {
+                state.library == keyId -> {
+                    null
+                }
+
+                state.library == null && state.stream.isNotEmpty() -> {
+                    choices.setLibrary(keyId)
+                    null
+                }
+
+                else -> {
+                    choices.startStream("")
+                    choices.setLibrary(keyId)
+                    state.device_file
+                }
+            }
+        }
+
     /** This device's operations not published yet, with the log position each is at, oldest first. */
     fun unpublished(): List<Pair<Long, LoggedOp>> =
         choices.unpublished(syncState().published).executeAsList().map {
@@ -354,6 +387,35 @@ class UserData(
     fun snapshotted(gen: Long, seq: Long) = choices.snapshotted(gen, seq)
 
     fun setSyncDeviceFile(id: String?) = choices.setDeviceFile(id)
+
+    // Copies of kept data in Drive (ContentSync), beside the rest of sync's state.
+
+    /** Contents whose kept data is in a pack in Drive, each with whether a pack carries its preview. */
+    fun backedUp(): Map<Fingerprint, Boolean> =
+        choices.backedUp().executeAsList().associate { Fingerprint(it.fingerprint) to (it.preview != 0L) }
+
+    /**
+     * [contents] (each with whether its preview went too) are in a pack in Drive; with
+     * [nextPack], this device's pack just uploaded is counted, in the same transaction.
+     */
+    fun backedUp(contents: Collection<Pair<Fingerprint, Boolean>>, nextPack: Long? = null) =
+        user.transaction {
+            contents.forEach { (fingerprint, preview) -> choices.markBackedUp(fingerprint.hex, if (preview) 1 else 0) }
+            nextPack?.let(choices::setNextPack)
+        }
+
+    /** Another device's pack seen in Drive: its Drive [fileId], [name] and [size]. */
+    data class PendingPack(val fileId: String, val name: String, val size: Long)
+
+    /** Other devices' packs seen in Drive, to read as the daily limit allows. */
+    fun pendPacks(files: Collection<PendingPack>) =
+        user.transaction { files.forEach { choices.pendPack(it.fileId, it.name, it.size) } }
+
+    /** Packs waiting to be read, oldest first. */
+    fun pendingPacks(): List<Sync_pack_pending> = choices.pendingPacks().executeAsList()
+
+    /** Pack [fileIds] were read, or are gone from Drive. */
+    fun dropPendingPacks(fileIds: Collection<String>) = user.transaction { fileIds.forEach(choices::dropPendingPack) }
 
     /** When a sync last finished here; null before the first, or after the user cleared it. */
     var lastSynced: Instant?

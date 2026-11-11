@@ -3,9 +3,8 @@
 -- was killed". Rebuildable; only diagnostics are lost with it.
 CREATE TABLE run_log (
     id INTEGER PRIMARY KEY,
-    work TEXT NOT NULL,              -- 'index' | 'previews' | 'exit' (the process ended)
+    work TEXT NOT NULL,              -- 'index' | 'previews' | 'sync' | 'exit' (the process ended)
     trigger TEXT NOT NULL,           -- what started it: 'daily' | 'charger' | 'continue' | 'now' | 'resume' ...;
-                                     -- for 'exit', Android's reason (low memory, crash ...)
     started_at INTEGER NOT NULL,
     finished_at INTEGER,
     outcome TEXT,                    -- 'done' | 'more' | 'waiting' | 'stopped' | 'failed'; NULL: still running, or killed
@@ -33,16 +32,18 @@ INSERT INTO run_log(work, trigger, started_at, finished_at, detail) VALUES ('exi
 lastExitAt:
 SELECT max(started_at) AS at FROM run_log WHERE work = 'exit';
 
--- Keeps the newest runs only.
+-- Each kind keeps its own, so frequent syncs never push index runs out of the log.
 prune:
-DELETE FROM run_log WHERE id NOT IN (SELECT id FROM run_log ORDER BY id DESC LIMIT :keep);
+DELETE FROM run_log WHERE work = :work AND id NOT IN (SELECT id FROM run_log WHERE work = :work ORDER BY id DESC LIMIT :keep);
 
 recent:
 SELECT * FROM run_log ORDER BY started_at DESC LIMIT :limit;
 
--- When a background run last finished its work or was stopped by its own limit.
+-- When an index or preview run last finished its work or was stopped by its own limit:
+-- whether the library's background work runs. Syncs run on other terms (small, on
+-- open), so they say nothing about it.
 lastFinishedRun:
-SELECT max(finished_at) AS at FROM run_log WHERE work != 'exit' AND outcome IN ('done', 'more');
+SELECT max(finished_at) AS at FROM run_log WHERE work IN ('index', 'previews') AND outcome IN ('done', 'more');
 
 lastCompleteWalks:
 SELECT s.id, s.display_name, (SELECT max(finished_at) FROM scan_run r WHERE r.source_id = s.id AND r.status = 'complete') AS finished_at

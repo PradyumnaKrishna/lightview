@@ -19,8 +19,9 @@ import '../common_strings.dart';
 import 'backup_strings.dart';
 import 'settings_strings.dart';
 
-/// Settings › Library: the way to Backup, pausing, the daily limit and mobile data, and which photos get a preview ahead
-/// of being opened (with what each choice costs, as the engine reckons it).
+/// Settings › Library: the way to Backup, pausing, the daily limit
+/// and mobile data, and which photos get a preview ahead of being opened (with what each
+/// choice costs, as the engine reckons it).
 class LibrarySettingsPage extends ConsumerWidget {
   const LibrarySettingsPage({super.key});
 
@@ -72,7 +73,7 @@ class LibrarySettingsPage extends ConsumerWidget {
               const GroupTitle('Limits'),
               ListRow(
                 icon: paused ? Icons.play_arrow : Icons.pause,
-                title: paused ? SettingsStrings.resume : SettingsStrings.pause,
+                title: paused ? 'Resume' : 'Pause',
                 subtitle: paused
                     ? SettingsStrings.paused(s.pause)
                     : 'Stops checking Drive and downloading. Opening a photo still downloads it.',
@@ -103,7 +104,7 @@ class LibrarySettingsPage extends ConsumerWidget {
                   ],
                 ),
               ),
-              const GroupTitle(SettingsStrings.previews),
+              const GroupTitle('Previews'),
               RadioGroup<PreviewScope>(
                 groupValue: s.previewScope,
                 onChanged: (scope) async {

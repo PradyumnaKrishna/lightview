@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.library.CheckKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -44,6 +45,8 @@ import java.time.ZoneOffset
  *   default at the screen's width.
  * @property ignoredHealth checks the user chose not to be alerted about; the Background
  *   page still lists them.
+ * @property syncBackup what this device copies to Drive's app data beside its choices while
+ *   sync is on: nothing more ([BackupLevel.Data]), photo details, or details and previews.
  */
 data class EngineSettings(
     val dailyBudgetBytes: Long = 10_000_000_000,
@@ -57,6 +60,7 @@ data class EngineSettings(
     val groupByDate: Boolean = true,
     val timelineColumns: Int? = null,
     val ignoredHealth: Set<CheckKind> = emptySet(),
+    val syncBackup: BackupLevel = BackupLevel.Data,
 ) {
     init {
         require(dailyBudgetBytes > 0) { "Daily budget must be positive" }
@@ -122,6 +126,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             prefs[GROUP_BY_DATE] = updated.groupByDate
             updated.timelineColumns?.let { prefs[TIMELINE_COLUMNS] = it } ?: prefs.remove(TIMELINE_COLUMNS)
             prefs[IGNORED_HEALTH] = updated.ignoredHealth.map { it.name }.toSet()
+            prefs[SYNC_BACKUP] = updated.syncBackup.wire
         }
         return updated
     }
@@ -151,6 +156,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
                     .mapNotNull { name ->
                         CheckKind.entries.firstOrNull { it.name == name }
                     }.toSet(),
+            syncBackup = prefs[SYNC_BACKUP]?.let(BackupLevel::parse) ?: defaults.syncBackup,
         )
     }
 
@@ -166,5 +172,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         val GROUP_BY_DATE = booleanPreferencesKey("group_by_date")
         val TIMELINE_COLUMNS = intPreferencesKey("timeline_columns")
         val IGNORED_HEALTH = stringSetPreferencesKey("ignored_health")
+        val SYNC_BACKUP = stringPreferencesKey("sync_backup")
     }
 }

@@ -5,7 +5,6 @@ import '../../ui/format.dart';
 /// The repairs' wording: a name per kind, and its cost in words.
 abstract final class RepairStrings {
   static const repair = 'Repair';
-  static const nothing = 'Nothing to repair';
 
   static String name(RepairOffer offer) => switch (offer.kind) {
     RepairKind.rederive => 'Read details and remake thumbnail',

@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.sync
 import `in`.onpy.lightview.engine.source.DRIVE_API
 import `in`.onpy.lightview.engine.source.DrivePacer
 import `in`.onpy.lightview.engine.source.DriveSource
+import `in`.onpy.lightview.engine.source.REASON_BYTES
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.TokenProvider
@@ -28,20 +29,21 @@ data class AppDataFile(
     val properties: Map<String, String> = emptyMap(),
 )
 
+/** Classified here, not as a [SourceError], since nothing else Light View does with Drive writes. */
+class DriveFull : Exception("The user's Drive storage is full")
+
 /** What changed in app data since a page token: files added or rewritten, files removed, and the token to ask from next. */
 data class AppDataChanges(val changed: List<AppDataFile>, val removed: List<String>, val next: String)
 
 /**
- * Light View's own hidden folder in the user's Drive (Drive's `appDataFolder`): the only
- * place Light View ever writes. The user's files are out of its reach
- * by construction: the token it is given has only the `drive.appdata` scope, and every
- * request names the app-data space.
- *
- * Every failure is a [SourceException], classified as for the media source.
+ * The only place Light View ever writes: its token has only the `drive.appdata` scope, and every
+ * request names the app-data space. A full Drive is [DriveFull], which only app data can meet.
  */
 interface AppData {
-    /** Every file in app data. */
-    fun list(): List<AppDataFile>
+    fun list(prefix: String = ""): List<AppDataFile>
+
+    /** Whether app data holds no file at all, asked with one small request. */
+    fun isEmpty(): Boolean
 
     fun startToken(): String
 
@@ -55,7 +57,7 @@ interface AppData {
     /** Creates a file named [name] with [properties]; returns its ID. Names need not be unique in Drive. */
     fun create(name: String, bytes: ByteArray, properties: Map<String, String> = emptyMap()): String
 
-    /** Replaces file [id]'s app properties, uploading nothing. */
+    /** Drive merges them: keys not given keep their values. */
     fun setProperties(id: String, properties: Map<String, String>)
 
     fun update(id: String, bytes: ByteArray)
@@ -83,20 +85,26 @@ class DriveAppData(
 
     private val upload = api.replace("/drive/v3", "/upload/drive/v3")
 
-    override fun list(): List<AppDataFile> {
+    override fun list(prefix: String): List<AppDataFile> {
         val files = mutableListOf<AppDataFile>()
+        // Drive's `contains` matches names by prefix; checked again here, as it is loose.
+        val named = if (prefix.isEmpty()) "" else "&q=${encode("name contains '${prefix.replace("'", "\\'")}'")}"
         var page: String? = null
         do {
             val query =
-                "files?spaces=$SPACE&pageSize=1000&fields=nextPageToken,files(id,name,size,appProperties)" +
+                "files?spaces=$SPACE&pageSize=1000$named&fields=nextPageToken,files(id,name,size,appProperties)" +
                     (page?.let { "&pageToken=${encode(it)}" } ?: "")
             val answer = json(request("$api/$query"))
             val all = answer.optJSONArray("files")
             for (i in 0 until (all?.length() ?: 0)) files += fileOf(all!!.getJSONObject(i))
             page = answer.optString("nextPageToken").ifEmpty { null }
         } while (page != null)
-        return files
+        return files.filter { it.name.startsWith(prefix) }
     }
+
+    override fun isEmpty(): Boolean =
+        (json(request("$api/files?spaces=$SPACE&pageSize=1&fields=files(id)")).optJSONArray("files")?.length() ?: 0) ==
+            0
 
     override fun startToken(): String =
         json(request("$api/changes/startPageToken?spaces=$SPACE")).getString("startPageToken")
@@ -172,7 +180,13 @@ class DriveAppData(
         val request = method(Request.Builder().url(url).header("Authorization", "Bearer ${tokens.bearer()}")).build()
         try {
             val response = http.newCall(request).execute()
-            if (!response.isSuccessful) throw driveFailure(response)
+            if (!response.isSuccessful) {
+                if (response.code == 403 && STORAGE_FULL in response.peekBody(REASON_BYTES).string()) {
+                    response.close()
+                    throw DriveFull()
+                }
+                throw driveFailure(response)
+            }
             return response.use { it.body.bytes() }
         } catch (e: IOException) {
             throw SourceException(SourceError.Offline, e.message ?: "No connection", e)
@@ -197,6 +211,8 @@ class DriveAppData(
 
     private companion object {
         const val SPACE = "appDataFolder"
+
+        const val STORAGE_FULL = "storageQuotaExceeded"
         val JSON = "application/json; charset=UTF-8".toMediaType()
         val OCTETS = "application/octet-stream".toMediaType()
     }

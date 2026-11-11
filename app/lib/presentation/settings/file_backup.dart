@@ -52,12 +52,14 @@ Future<void> backUpToFile(
   if (saved != null && context.mounted) showToast(context, BackupStrings.saved(saved));
 }
 
+const _cantRestore = 'Couldn\'t restore';
+
 /// Restores, and says what went wrong when something unexpected did, rather than nothing.
 Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupClient backup) async {
   try {
     await _restoreFile(context, device, backup);
   } on Exception catch (e) {
-    if (context.mounted) await tell(context, title: 'Couldn\'t restore', message: BackupStrings.unexpected('$e'));
+    if (context.mounted) await tell(context, title: _cantRestore, message: BackupStrings.unexpected('$e'));
   }
 }
 
@@ -66,7 +68,7 @@ Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClien
   final picked = await backup.pickRestoreFile();
   if (picked is! Done<PickedFile>) {
     if (picked case Failed(:final cause) when context.mounted) {
-      await tell(context, title: 'Couldn\'t restore', message: BackupStrings.failed(cause));
+      await tell(context, title: _cantRestore, message: BackupStrings.failed(cause));
     }
     return;
   }
@@ -90,7 +92,7 @@ Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClien
     case LockedFile():
       return;
     case UnusableFile(:final reason, :final cause):
-      await tell(context, title: 'Couldn\'t restore', message: reason ?? BackupStrings.failed(cause));
+      await tell(context, title: _cantRestore, message: reason ?? BackupStrings.failed(cause));
     case final BackupFile described:
       if (!await _confirmRestore(context, described) || !context.mounted) return;
       final merging = backup.restore(file, passphrase: passphrase);
@@ -106,7 +108,7 @@ Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClien
       if (!context.mounted) return;
       await switch (restored) {
         Done(:final value) => tell(context, title: 'Restored', message: BackupStrings.report(value)),
-        Failed(:final cause) => tell(context, title: 'Couldn\'t restore', message: BackupStrings.failed(cause)),
+        Failed(:final cause) => tell(context, title: _cantRestore, message: BackupStrings.failed(cause)),
         Cancelled() => Future<void>.value(),
       };
   }
@@ -256,7 +258,7 @@ class _RestoreDialogState extends State<_RestoreDialog> {
   Widget build(BuildContext context) {
     final last = _last;
     return _ProgressDialog(
-      title: BackupStrings.restoring,
+      title: 'Restoring…',
       fraction: last != null && last.total > 0 ? last.read / last.total : null,
       line: last == null ? 'Reading the backup' : BackupStrings.restoringProgress(last.read, last.total),
     );

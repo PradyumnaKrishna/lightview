@@ -222,6 +222,8 @@ class LightViewEngine internal constructor(
             UnlockedSecretStore(context, File(context.noBackupFilesDir, "backup.passphrase.enc")),
         )
 
+    private val libraryBackup = LibraryBackup(database, kept, userData, files, clock)
+
     /** The user's choices kept in step with the library's other devices, through Drive's hidden folder. */
     val sync =
         LibrarySync(
@@ -235,12 +237,13 @@ class LightViewEngine internal constructor(
             onDemand,
             settings = { live.value },
             reliability = reliability,
+            backup = libraryBackup,
+            budget = { budget },
+            transfersAllowed = ::backgroundAllowed,
         )
 
     /** The user's marks and albums; each change is synced soon. */
     val choices = Choices(database, userData, sync::requestSoon)
-
-    private val libraryBackup = LibraryBackup(database, kept, userData, files, clock)
 
     /** Backups to a file, and restoring them by merging. */
     val backups =
@@ -276,7 +279,8 @@ class LightViewEngine internal constructor(
         onDemand.launch {
             val settings = settingsStore.current()
             IndexWork.schedulePeriodic(workManager, settings, ExistingPeriodicWorkPolicy.UPDATE)
-            if (sync.status.value.on) SyncWork.schedule(workManager, settings)
+            // UPDATE, so an install upgraded from an older request gets the current period and network.
+            if (sync.status.value.on) SyncWork.schedule(workManager, settings, ExistingPeriodicWorkPolicy.UPDATE)
             val until = settings.pausedUntil ?: return@launch
             // A timed pause whose resume job did not run (the app was closed, Doze) ends now.
             if (until.isAfter(clock.instant())) {
@@ -580,8 +584,8 @@ class LightViewEngine internal constructor(
     /**
      * Applies a settings change to the work: new network or charging rules reschedule the
      * periodic and waiting passes; a pause cancels downloads, and a resume queues index
-     * and preview work again; a wider preview scope queues previews; a timed pause
-     * schedules its resume. The resume job is cancelled last, as it may be the caller.
+     * and preview work again; a wider preview scope queues previews; more to back up in
+     * Drive syncs soon; a timed pause schedules its resume. The resume job is cancelled last, as it may be the caller.
      */
     private fun applySettingsChange(before: EngineSettings, after: EngineSettings) {
         val constraintsChanged =
@@ -591,6 +595,8 @@ class LightViewEngine internal constructor(
             IndexWork.updateWaiting(workManager, after)
             if (sync.status.value.on) SyncWork.schedule(workManager, after, ExistingPeriodicWorkPolicy.UPDATE)
         }
+        // More to back up: it starts with the next sync, soon.
+        if (after.syncBackup > before.syncBackup) sync.requestSoon()
         if (after.downloadsPaused) {
             if (!before.downloadsPaused) {
                 PreviewWork.cancel(workManager)
@@ -845,11 +851,18 @@ class LightViewEngine internal constructor(
                 ZoneId.systemDefault(),
                 storage = storage,
             )
+        // Download once: while sync is on and other devices' packs wait to be merged, a
+        // new device would read originals for details those packs carry. This pass leaves
+        // details alone; the run of copies that merges the packs queues the next pass.
         val metadata =
-            database.librarySourceQueries.all().executeAsList().map { source ->
-                processor.process(source.id, sourceOf(source.id), budget) {
-                    reads.awaitIdle()
-                    clock.instant() < deadline && backgroundAllowed()
+            if (sync.packsWaiting()) {
+                emptyList()
+            } else {
+                database.librarySourceQueries.all().executeAsList().map { source ->
+                    processor.process(source.id, sourceOf(source.id), budget) {
+                        reads.awaitIdle()
+                        clock.instant() < deadline && backgroundAllowed()
+                    }
                 }
             }
         // Local work only: place names from kept positions, and thumbnails from

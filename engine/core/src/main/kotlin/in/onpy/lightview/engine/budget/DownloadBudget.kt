@@ -79,6 +79,21 @@ class DownloadBudget(
         return Reservation(this, day, bytes)
     }
 
+    /**
+     * Counts a background transfer of a known size, [bytes], when it fits beside today's
+     * usage and the reservations: a pack of kept data to or from Drive's app data, which
+     * shares the one daily limit with reads of originals. The caller transfers only on
+     * true; a transfer that then fails stays counted.
+     */
+    @Synchronized
+    fun spend(bytes: Long): Boolean {
+        require(bytes >= 0) { "Negative transfer: $bytes" }
+        val day = today()
+        if (bytes > roomOn(day)) return false
+        count(day, bytes)
+        return true
+    }
+
     @Synchronized
     fun record(bytes: Long) {
         if (bytes > 0) count(today(), bytes)

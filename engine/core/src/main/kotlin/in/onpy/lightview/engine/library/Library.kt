@@ -10,9 +10,9 @@ import `in`.onpy.lightview.engine.source.MediaKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
@@ -67,7 +67,13 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
     /** Fetch on each emission: no change can fall between the fetch and the subscription. */
     fun changes(every: Duration = Duration.ofSeconds(1)): Flow<Unit> =
         flow {
-            merge(db.browseQueries.days("timeline", null, null, null).asFlow(), db.browseQueries.albums().asFlow())
+            // Once when both queries are listening, then once per change of either: each
+            // query's first emission is the library as it is, not a change, so a caller
+            // opening a page loads it once.
+            combine(
+                db.browseQueries.days("timeline", null, null, null).asFlow(),
+                db.browseQueries.albums().asFlow(),
+            ) { _, _ -> }
                 .conflate()
                 .collect {
                     emit(Unit)

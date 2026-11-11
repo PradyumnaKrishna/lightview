@@ -728,22 +728,28 @@ class _TileRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final selection = ref.watch(selectionProvider(scope));
-    final selecting = selection.isNotEmpty;
+    // Not selecting, a row rebuilds only when selecting starts; while it is, on every change.
+    final selecting = ref.watch(selectionProvider(scope).select((s) => s.isNotEmpty));
+    final selection = selecting ? ref.watch(selectionProvider(scope)) : const <String>{};
     final moving = _Moving.of(context);
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     final tiles = <Widget>[];
     // A row is within one segment, so its items walk forward through a few days at most.
     var (day, index) = layout.locate(first);
+    DayChunk? chunk;
+    Map<DateTime, List<MediaItem>>? loaded;
     for (var i = 0; i < count; i++, index++) {
       final number = first + i;
       while (index >= layout.days[day].count) {
         day++;
         index = 0;
       }
-      final chunk = layout.chunks[layout.chunkOfDay[day]];
-      final loaded = ref.watch(chunkProvider((scope, chunk))).value;
-      if (loaded != null) arrivals.see(chunk, loaded);
+      // Looked up once per month the row reaches, not per tile.
+      if (layout.chunks[layout.chunkOfDay[day]] case final at when at != chunk) {
+        chunk = at;
+        loaded = ref.watch(chunkProvider((scope, at))).value;
+        if (loaded != null) arrivals.see(at, loaded);
+      }
       final items = loaded?[layout.days[day].day];
       final item = items != null && index < items.length ? items[index] : null;
       if (tiles.isNotEmpty) tiles.add(const SizedBox(width: Space.gap));
@@ -757,7 +763,7 @@ class _TileRow extends ConsumerWidget {
                 )
               : _FadeIn(
                   key: ValueKey(item.id),
-                  fresh: arrivals.take(item.id),
+                  fresh: arrivals.take(chunk!, item.id),
                   child: Semantics(
                     // A screen reader's long press starts selecting, as a finger's does.
                     onLongPress: () => ref.read(selectionProvider(scope).notifier).toggle(item.id),
@@ -816,8 +822,10 @@ class _Arrivals {
   /// Each month's items as the grid last showed them.
   final _shown = <DayChunk, Map<DateTime, List<MediaItem>>>{};
 
-  /// Items that arrived and have not faded in yet.
-  final _fresh = <String>{};
+  /// Each month's items new in its latest load that have not faded in yet. Replaced on
+  /// the month's next load, so ones never shown (scrolled past) neither pile up nor fade
+  /// in long after they came.
+  final _fresh = <DayChunk, Set<String>>{};
 
   /// Notes [items], the month [chunk] as a row shows it; what is new since the last
   /// value shown becomes fresh. The same value again costs a comparison.
@@ -830,61 +838,35 @@ class _Arrivals {
       for (final day in before.values)
         for (final item in day) item.id,
     };
-    for (final day in items.values) {
-      for (final item in day) {
-        if (!had.contains(item.id)) _fresh.add(item.id);
-      }
-    }
+    _fresh[chunk] = {
+      for (final day in items.values)
+        for (final item in day)
+          if (!had.contains(item.id)) item.id,
+    };
   }
 
-  /// Whether item [id] arrived and has not faded in; asking takes it, so it fades once.
-  bool take(String id) => _fresh.remove(id);
+  /// Whether item [id] of month [chunk] arrived and has not faded in; asking takes it,
+  /// so it fades once.
+  bool take(DayChunk chunk, String id) => _fresh[chunk]?.remove(id) ?? false;
 }
 
 /// Fades [child] in when it first shows, if [fresh]; otherwise, and when animations are
-/// off, shows it as it is. Later builds keep what the first chose.
-class _FadeIn extends StatefulWidget {
+/// off, shows it as it is. Later builds keep what the first chose: the tween's start
+/// counts only when it begins.
+class _FadeIn extends StatelessWidget {
   const _FadeIn({super.key, required this.fresh, required this.child});
 
   final bool fresh;
   final Widget child;
 
   @override
-  State<_FadeIn> createState() => _FadeInState();
-}
-
-class _FadeInState extends State<_FadeIn> with SingleTickerProviderStateMixin {
-  late final AnimationController? _fade = widget.fresh
-      ? AnimationController(vsync: this, duration: Motion.normal)
-      : null;
-  late final Animation<double>? _opacity = switch (_fade) {
-    final fade? => CurvedAnimation(parent: fade, curve: Curves.easeOut),
-    null => null,
-  };
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final fade = _fade;
-    if (fade == null || fade.isAnimating || fade.isCompleted) return;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      fade.value = 1;
-    } else {
-      unawaited(fade.forward());
-    }
-  }
-
-  @override
-  void dispose() {
-    _fade?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => switch (_opacity) {
-    final opacity? => FadeTransition(opacity: opacity, child: widget.child),
-    null => widget.child,
-  };
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: fresh ? 0 : 1, end: 1),
+    duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Motion.normal,
+    curve: Curves.easeOut,
+    builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
+    child: child,
+  );
 }
 
 /// The timeline's menu, at the end of the date pill's row:

@@ -49,7 +49,7 @@ class _RepairSheetState extends State<_RepairSheet> {
       final offers = snapshot.data;
       if (snapshot.hasError) return const StateView.error(title: 'Couldn\'t check what to repair');
       if (offers == null) return const SizedBox(height: 160, child: StateView.loading());
-      if (offers.isEmpty) return const StateView.empty(icon: Icons.check_circle_outline, title: RepairStrings.nothing);
+      if (offers.isEmpty) return const StateView.empty(icon: Icons.check_circle_outline, title: 'Nothing to repair');
       final chosen = _chosen ??= {
         for (final o in offers)
           if (o.recommended) o.id,

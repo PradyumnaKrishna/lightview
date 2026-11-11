@@ -90,6 +90,10 @@ internal class SyncNotifications(private val context: Context) {
                     "${problem.files} files in your Drive were damaged and were skipped."
             }
 
+            SyncProblem.DriveFull -> {
+                "Your Google Drive is full" to "Your devices won't share changes or backups until there is space in it."
+            }
+
             is SyncProblem.Unreachable -> {
                 when (problem.error) {
                     SourceError.AuthExpired, SourceError.PermissionRevoked -> {

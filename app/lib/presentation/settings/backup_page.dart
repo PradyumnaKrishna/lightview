@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../domain/models/backup.dart';
+import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
@@ -12,6 +15,7 @@ import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/progress_line.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../common_strings.dart';
@@ -20,7 +24,8 @@ import 'file_backup.dart';
 import 'passphrase_flow.dart';
 
 /// Settings › Library › Backup: the same choices on all the user's
-/// devices through Google Drive, with its pushed status; backup files; and a link to the
+/// devices through Google Drive, with its pushed status, Sync now (with Cancel while a run
+/// goes) and what this device also backs up there; backup files; and a link to the
 /// backup passphrase. Turning sync on, backing up and restoring ask for the credential
 /// first, as they reach hidden items; a phone with no screen lock proceeds. Deleting Light
 /// View's data in Drive (also offered when a passphrase asked for is forgotten) is the way
@@ -37,16 +42,23 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   /// agrees: turning on returns before the first sync, so the switch flips at once.
   bool? _switched;
 
+  bool _toggling = false;
+
+  bool _starting = false;
+
   @override
   Widget build(BuildContext context) {
     final backup = ref.read(backupClientProvider);
     final device = ref.read(deviceClientProvider);
     final folder = ref.watch(backupFolderProvider).value;
-    // Watched so the sheet has them at once.
+    // Watched so the Also back up dialog and the backup sheet have them at once.
     final sizes = ref.watch(backupSizesProvider).value;
     final status = ref.watch(syncStatusProvider).value;
+    final alsoBackUp = ref.watch(settingsProvider).value?.syncBackup;
     // Once the pushed status agrees, it alone decides again.
-    if (status?.on == _switched) _switched = null;
+    ref.listen(syncStatusProvider.select((s) => s.value?.on), (_, on) {
+      if (on == _switched) setState(() => _switched = null);
+    });
     final on = _switched ?? status?.on ?? false;
     final progress = status?.progress;
     return PageScaffold(
@@ -56,7 +68,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           const GroupTitle('Google Drive', divider: false),
           SwitchListTile(
             value: on,
-            onChanged: status == null ? null : (turnOn) => turnOn ? _turnOn() : _turnOff(),
+            onChanged: status == null || _toggling ? null : _toggle,
             title: const Text('Sync this device'),
             subtitle: const Text('Favorites, albums, archive and hidden items. Photos aren\'t uploaded.'),
           ),
@@ -66,10 +78,13 @@ class _BackupPageState extends ConsumerState<BackupPage> {
               icon: status.problem == null || progress != null ? Icons.sync : Icons.error_outline,
               title: 'Sync now',
               subtitle: BackupStrings.syncState(status),
-              onTap: progress == null ? () => ref.read(syncClientProvider).syncNow() : null,
+              onTap: progress == null && !_starting ? _syncNow : null,
               // While it runs, Cancel stops it; there is no pause, the next sync goes on from there.
               trailing: progress != null
-                  ? TextButton(onPressed: ref.read(syncClientProvider).cancelSync, child: const Text('Cancel'))
+                  ? TextButton(
+                      onPressed: ref.read(syncClientProvider).cancelSync,
+                      child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+                    )
                   : status.problem == SyncProblem.passphraseChanged
                   ? TextButton(onPressed: () => _join(askFirst: true), child: const Text('Enter new key'))
                   : null,
@@ -78,6 +93,13 @@ class _BackupPageState extends ConsumerState<BackupPage> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: Space.l),
                 child: ProgressLine(value: progress.total > 0 ? progress.done / progress.total : null),
+              ),
+            if (alsoBackUp != null)
+              ListRow(
+                icon: Icons.cloud_upload_outlined,
+                title: 'Also back up',
+                subtitle: BackupStrings.alsoBackUp(alsoBackUp),
+                onTap: () => _pickAlsoBackUp(alsoBackUp, sizes),
               ),
           ],
           ListRow(
@@ -92,8 +114,9 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push(Routes.settingsBackground),
           ),
-          // Only when there is something in Drive to delete.
-          if (ref.watch(syncDriveDataProvider).value ?? false)
+          // Unless Drive is known to hold nothing: with no folder grant yet (a fresh install
+          // whose recovery key is lost) it can't be known, and this is the way out.
+          if (ref.watch(syncDriveDataProvider).value != false)
             ListRow(
               icon: Icons.delete_outline,
               title: BackupStrings.deleteDriveData,
@@ -131,6 +154,61 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     );
   }
 
+  /// Picks what this device copies to Drive beside its choices, each with what it takes
+  /// there (as a backup file at that level would; [sizes] are null until counted).
+  Future<void> _pickAlsoBackUp(BackupLevel current, Map<BackupLevel, int>? sizes) async {
+    final settings = ref.read(settingsClientProvider);
+    final level = await showDialog<BackupLevel>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Also back up'),
+        contentPadding: const EdgeInsets.symmetric(vertical: Space.l),
+        content: RadioGroup<BackupLevel>(
+          groupValue: current,
+          // Toggleable, so tapping the current option gives null rather than nothing: it closes too.
+          onChanged: (level) => Navigator.pop(context, level ?? current),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final level in BackupLevel.values)
+                RadioListTile(
+                  value: level,
+                  toggleable: true,
+                  title: Text(BackupStrings.alsoBackUp(level)),
+                  subtitle: switch (sizes?[level]) {
+                    final bytes? when level != BackupLevel.data => Text('About ${formatBytes(bytes)} in Drive'),
+                    _ => null,
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (level != null && level != current) await settings.updateSettings(SetSyncBackup(level));
+  }
+
+  Future<void> _toggle(bool turnOn) async {
+    setState(() => _toggling = true);
+    try {
+      await (turnOn ? _turnOn() : _turnOff());
+    } finally {
+      if (mounted) setState(() => _toggling = false);
+    }
+  }
+
+  /// Asks for a run now; its progress then comes with the pushed status.
+  Future<void> _syncNow() async {
+    setState(() => _starting = true);
+    try {
+      await ref.read(syncClientProvider).syncNow();
+    } on PlatformException {
+      if (mounted) showToast(context, 'Couldn\'t sync now', kind: ToastKind.error);
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
+  }
+
   /// The credential, then what is kept in Drive and what isn't, then joining or starting.
   Future<void> _turnOn() async {
     if (!await unlocked(ref.read(deviceClientProvider), 'Sync this device') ||
@@ -162,9 +240,9 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       if (!mounted) return;
       String? passphrase;
       switch (outcome) {
-        case TurnedOn(:final created):
-          setState(() => _switched = true);
-          showToast(context, askFirst ? 'Recovery key updated' : BackupStrings.turnedOn(created: created));
+        case TurnedOn():
+          _show(on: true);
+          showToast(context, askFirst ? 'Recovery key updated' : 'Sync is on');
           if (!askFirst) await _offerKnownPassphrase();
           return;
         case TurnOnCancelled():
@@ -247,7 +325,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       if (!mounted) return false;
       switch (outcome) {
         case DriveDataDeleted():
-          setState(() => _switched = false);
+          _show(on: false);
           ref.invalidate(syncDriveDataProvider);
           showToast(context, 'Sync data deleted', kind: ToastKind.success);
           return true;
@@ -294,6 +372,9 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       return;
     }
     await ref.read(syncClientProvider).turnOff();
-    if (mounted) setState(() => _switched = false);
+    if (mounted) _show(on: false);
   }
+
+  void _show({required bool on}) =>
+      setState(() => _switched = ref.read(syncStatusProvider).value?.on == on ? null : on);
 }

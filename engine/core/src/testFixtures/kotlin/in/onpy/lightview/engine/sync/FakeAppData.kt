@@ -19,10 +19,13 @@ class FakeAppData : AppData {
     val names: List<String> get() = synchronized(this) { files.values.map { it.first } }
 
     @Synchronized
-    override fun list() =
-        files.map { (id, f) ->
-            AppDataFile(id, f.first, f.second.size.toLong(), properties[id].orEmpty())
-        }
+    override fun list(prefix: String) =
+        files
+            .filter { it.value.first.startsWith(prefix) }
+            .map { (id, f) -> AppDataFile(id, f.first, f.second.size.toLong(), properties[id].orEmpty()) }
+
+    @Synchronized
+    override fun isEmpty() = files.isEmpty()
 
     @Synchronized
     override fun startToken() = log.size.toString()
@@ -61,7 +64,8 @@ class FakeAppData : AppData {
     @Synchronized
     override fun setProperties(id: String, properties: Map<String, String>) {
         if (id !in files) throw SourceException(SourceError.NotFound, "No file $id")
-        this.properties[id] = properties
+        // As Drive does: the keys given are set, the others keep their values.
+        this.properties[id] = this.properties[id].orEmpty() + properties
         log += id to false
     }
 

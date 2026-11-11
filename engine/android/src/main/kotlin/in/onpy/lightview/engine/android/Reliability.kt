@@ -53,7 +53,7 @@ class Reliability internal constructor(
         }
     }
 
-    /** Logs a run starting now, with the device's state; keeps the newest [KEEP_RUNS]. */
+    /** Logs a run starting now, with the device's state; keeps the newest [KEEP_RUNS] of its [work]. */
     fun begin(work: Work, trigger: String, foreground: Boolean): Run =
         db.transactionWithResult {
             db.runLogQueries.begin(
@@ -67,7 +67,7 @@ class Reliability internal constructor(
                 foreground.asLong(),
             )
             val id = db.runLogQueries.lastInsertedId().executeAsOne()
-            db.runLogQueries.prune(KEEP_RUNS)
+            db.runLogQueries.prune(work.dbValue, KEEP_RUNS)
             Run(id)
         }
 
@@ -87,6 +87,7 @@ class Reliability internal constructor(
             for (exit in exits.sortedBy { it.timestamp }) {
                 db.runLogQueries.exited(exitReason(exit.reason), exit.timestamp, exit.timestamp, exit.description)
             }
+            db.runLogQueries.prune(EXIT, KEEP_RUNS)
         }
     }
 
@@ -186,6 +187,7 @@ class Reliability internal constructor(
 
     companion object {
         private const val KEEP_RUNS = 300L
+        private const val EXIT = "exit"
         private const val MAX_EXITS = 20
 
         /**

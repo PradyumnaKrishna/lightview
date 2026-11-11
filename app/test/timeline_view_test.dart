@@ -12,6 +12,7 @@ import 'package:light_view/domain/models/settings.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/presentation/timeline/timeline_scrubber.dart';
 import 'package:light_view/presentation/timeline/timeline_view.dart';
+import 'package:light_view/presentation/viewer/viewer_page.dart';
 import 'package:light_view/providers/selection_provider.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 import 'package:light_view/ui/theme.dart';
@@ -206,6 +207,37 @@ void main() {
     answer.complete();
     await tester.pumpAndSettle();
     expect(tester.widget<MediaTile>(find.byType(MediaTile).first).label, first);
+  });
+
+  testWidgets('when a month loads again, only its new item fades in', (tester) async {
+    final engine = FakeEngine(itemCount: 2000);
+    final newest = await engine.itemsBetween(timelineScope, DateTime.utc(2026, 10), DateTime.utc(2026, 11));
+    final (stayed, back) = (newest[0].id, newest[1].id);
+    await engine.setMark({back}, Mark.archived, on: true);
+    await show(tester, engine);
+    await tester.pumpAndSettle();
+    Finder tile(String id) => find.byWidgetPredicate((w) => w is MediaTile && w.heroTag == ViewerPage.heroTag(id));
+    double opacity(String id) {
+      var opacity = 1.0;
+      tester.element(tile(id)).visitAncestorElements((e) {
+        final widget = e.widget;
+        if (widget is Opacity) opacity *= widget.opacity;
+        if (widget is FadeTransition) opacity *= widget.opacity.value;
+        return true;
+      });
+      return opacity;
+    }
+
+    await engine.setMark({back}, Mark.archived, on: false);
+    for (var i = 0; i < 10 && tile(back).evaluate().isEmpty; i++) {
+      await tester.pump();
+    }
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(opacity(back), lessThan(1));
+    expect(opacity(stayed), 1);
+    await tester.pumpAndSettle();
+    expect(opacity(back), 1);
   });
 
   testWidgets('an empty library says how to add photos', (tester) async {

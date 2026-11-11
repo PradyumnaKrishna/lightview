@@ -76,11 +76,7 @@ class LibraryPage extends ConsumerWidget {
         badge: needsOwner,
         onTap: () => context.push(Routes.health),
       ),
-      GridTileItem(
-        icon: Icons.settings_outlined,
-        label: LibraryStrings.settings,
-        onTap: () => context.push(Routes.settings),
-      ),
+      GridTileItem(icon: Icons.settings_outlined, label: 'Settings', onTap: () => context.push(Routes.settings)),
     ];
     return PageScaffold(
       body: ListView(
@@ -107,7 +103,7 @@ class LibraryPage extends ConsumerWidget {
         text: LibraryStrings.paused(settings.pause),
         action: TextButton(
           onPressed: () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running())),
-          child: const Text(LibraryStrings.resume),
+          child: const Text('Resume'),
         ),
       );
     }

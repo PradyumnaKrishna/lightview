@@ -226,6 +226,31 @@ enum class EncryptionMessage(val raw: Int) {
   }
 }
 
+enum class RenameFolderMessage(val raw: Int) {
+  RENAMED(0),
+  NOT_FOUND(1),
+  INVALID_NAME(2);
+
+  companion object {
+    fun ofRaw(raw: Int): RenameFolderMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+enum class ShowSubfolderMessage(val raw: Int) {
+  DONE(0),
+  NOT_FOUND(1),
+  /** The name isn't one of the folder's subfolders ([SourcesApi.subfolders]); nothing changed. */
+  NO_SUCH_SUBFOLDER(2);
+
+  companion object {
+    fun ofRaw(raw: Int): ShowSubfolderMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 /**
  * Generated class from Pigeon that represents data sent in messages.
  * This class should not be extended by any user class outside of the generated file.
@@ -1148,111 +1173,121 @@ private open class SourcesPigeonCodec : StandardMessageCodec() {
         }
       }
       131.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          SignedInMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          RenameFolderMessage.ofRaw(it.toInt())
         }
       }
       132.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          SignInCancelledMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          ShowSubfolderMessage.ofRaw(it.toInt())
         }
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SignInOtherAccountMessage.fromList(it)
+          SignedInMessage.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SignInFailedMessage.fromList(it)
+          SignInCancelledMessage.fromList(it)
         }
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PickableFolderMessage.fromList(it)
+          SignInOtherAccountMessage.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseAtMessage.fromList(it)
+          SignInFailedMessage.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseNotFoundMessage.fromList(it)
+          PickableFolderMessage.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseNoConfigMessage.fromList(it)
+          BrowseAtMessage.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseFailedMessage.fromList(it)
+          BrowseNotFoundMessage.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptImportedMessage.fromList(it)
+          BrowseNoConfigMessage.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptUnusableMessage.fromList(it)
+          BrowseFailedMessage.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptImportCancelledMessage.fromList(it)
+          CryptImportedMessage.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderAddedMessage.fromList(it)
+          CryptUnusableMessage.fromList(it)
         }
       }
       144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderAlreadyAddedMessage.fromList(it)
+          CryptImportCancelledMessage.fromList(it)
         }
       }
       145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderOverlapsMessage.fromList(it)
+          FolderAddedMessage.fromList(it)
         }
       }
       146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderUnreadableMessage.fromList(it)
+          FolderAlreadyAddedMessage.fromList(it)
         }
       }
       147.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanListingMessage.fromList(it)
+          FolderOverlapsMessage.fromList(it)
         }
       }
       148.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanCompleteMessage.fromList(it)
+          FolderUnreadableMessage.fromList(it)
         }
       }
       149.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanIncompleteMessage.fromList(it)
+          ScanListingMessage.fromList(it)
         }
       }
       150.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanFailedMessage.fromList(it)
+          ScanCompleteMessage.fromList(it)
         }
       }
       151.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          LibraryFolderMessage.fromList(it)
+          ScanIncompleteMessage.fromList(it)
         }
       }
       152.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          ScanFailedMessage.fromList(it)
+        }
+      }
+      153.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          LibraryFolderMessage.fromList(it)
+        }
+      }
+      154.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           SubfolderMessage.fromList(it)
         }
@@ -1270,92 +1305,100 @@ private open class SourcesPigeonCodec : StandardMessageCodec() {
         stream.write(130)
         writeValue(stream, value.raw.toLong())
       }
-      is SignedInMessage -> {
+      is RenameFolderMessage -> {
         stream.write(131)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is SignInCancelledMessage -> {
+      is ShowSubfolderMessage -> {
         stream.write(132)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is SignInOtherAccountMessage -> {
+      is SignedInMessage -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is SignInFailedMessage -> {
+      is SignInCancelledMessage -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is PickableFolderMessage -> {
+      is SignInOtherAccountMessage -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is BrowseAtMessage -> {
+      is SignInFailedMessage -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is BrowseNotFoundMessage -> {
+      is PickableFolderMessage -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is BrowseNoConfigMessage -> {
+      is BrowseAtMessage -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is BrowseFailedMessage -> {
+      is BrowseNotFoundMessage -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is CryptImportedMessage -> {
+      is BrowseNoConfigMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is CryptUnusableMessage -> {
+      is BrowseFailedMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is CryptImportCancelledMessage -> {
+      is CryptImportedMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is FolderAddedMessage -> {
+      is CryptUnusableMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is FolderAlreadyAddedMessage -> {
+      is CryptImportCancelledMessage -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is FolderOverlapsMessage -> {
+      is FolderAddedMessage -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is FolderUnreadableMessage -> {
+      is FolderAlreadyAddedMessage -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is ScanListingMessage -> {
+      is FolderOverlapsMessage -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is ScanCompleteMessage -> {
+      is FolderUnreadableMessage -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is ScanIncompleteMessage -> {
+      is ScanListingMessage -> {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is ScanFailedMessage -> {
+      is ScanCompleteMessage -> {
         stream.write(150)
         writeValue(stream, value.toList())
       }
-      is LibraryFolderMessage -> {
+      is ScanIncompleteMessage -> {
         stream.write(151)
         writeValue(stream, value.toList())
       }
-      is SubfolderMessage -> {
+      is ScanFailedMessage -> {
         stream.write(152)
+        writeValue(stream, value.toList())
+      }
+      is LibraryFolderMessage -> {
+        stream.write(153)
+        writeValue(stream, value.toList())
+      }
+      is SubfolderMessage -> {
+        stream.write(154)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1382,11 +1425,14 @@ interface SourcesApi {
   suspend fun libraryFolders(): List<LibraryFolderMessage>
   /** False when no such folder was in the library. */
   suspend fun removeFolder(id: Long): Boolean
-  /** Names library folder [id] [name] on this phone only; false when no such folder. */
-  suspend fun renameFolder(id: Long, name: String): Boolean
+  /** Names library folder [id] [name] (trimmed, 1 to 100 characters) on this phone only. */
+  suspend fun renameFolder(id: Long, name: String): RenameFolderMessage
   suspend fun subfolders(folderId: Long): List<SubfolderMessage>
-  /** Shows subfolder [name] of library folder [folderId] on this phone, or hides it. */
-  suspend fun showSubfolder(folderId: Long, name: String, shown: Boolean)
+  /**
+   * Shows subfolder [name] of library folder [folderId] on this phone, or hides it;
+   * [name] is one [subfolders] gave.
+   */
+  suspend fun showSubfolder(folderId: Long, name: String, shown: Boolean): ShowSubfolderMessage
   /** Walks every library folder again now; a failed start says why. */
   suspend fun indexNow(): CauseMessage?
   /** The user's answer to a held sweep: [hide] hides the files the walk didn't find. */
@@ -1671,8 +1717,7 @@ interface SourcesApi {
             val shownArg = args[2] as Boolean
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                api.showSubfolder(folderIdArg, nameArg, shownArg)
-                listOf(null)
+                listOf(api.showSubfolder(folderIdArg, nameArg, shownArg))
               } catch (exception: Throwable) {
                 SourcesPigeonUtils.wrapError(exception)
               }

@@ -86,6 +86,9 @@ SELECT
 madeMastersAmong:
 SELECT count(*) FROM master WHERE failure IS NULL AND content_key IN ?;
 
+madeMasterIds:
+SELECT content_key FROM master WHERE failure IS NULL AND content_key IN (SELECT content_id FROM content);
+
 -- One query per kind instead of per content.
 blocksOf:
 SELECT content_key, block_index, data FROM block WHERE content_key IN ? ORDER BY content_key, block_index;

@@ -347,8 +347,11 @@ class DriveSource(
 
                 403 -> {
                     when {
+                        // A full Drive refuses only writes, which only app data makes (sync's DriveFull).
                         FILE_REASONS.any { it in body } -> SourceError.ReadFailed
+
                         RATE_REASONS.any { it in body } -> SourceError.RateLimited
+
                         else -> SourceError.PermissionRevoked
                     }
                 }

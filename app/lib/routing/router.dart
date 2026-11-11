@@ -77,7 +77,7 @@ GoRouter appRouter() => GoRouter(
         GoRoute(path: 'add', builder: (_, _) => const AddFolderPage()),
         GoRoute(
           path: 'folder/:id',
-          builder: (_, state) => CloudFolderPage(id: int.parse(state.pathParameters['id']!)),
+          builder: (_, state) => CloudFolderPage(id: int.tryParse(state.pathParameters['id']!)),
         ),
         GoRoute(
           path: 'reconnect/:id',

@@ -94,6 +94,9 @@ enum PreviewScopeMessage { all, lastYear, openedOnly }
 
 enum PauseKind { running, until, indefinitely }
 
+/// Named like a backup's level; [data] is choices alone.
+enum SyncBackupMessage { data, details, complete }
+
 /// The user's settings as the engine holds them.
 class SettingsMessage {
   SettingsMessage({
@@ -107,6 +110,7 @@ class SettingsMessage {
     required this.originalCacheBytes,
     required this.groupByDate,
     this.timelineColumns,
+    required this.syncBackup,
   });
 
   int dailyBudgetBytes;
@@ -132,6 +136,8 @@ class SettingsMessage {
   /// Null for the default at the screen's width.
   int? timelineColumns;
 
+  SyncBackupMessage syncBackup;
+
   List<Object?> _toList() {
     return <Object?>[
       dailyBudgetBytes,
@@ -144,6 +150,7 @@ class SettingsMessage {
       originalCacheBytes,
       groupByDate,
       timelineColumns,
+      syncBackup,
     ];
   }
 
@@ -164,6 +171,7 @@ class SettingsMessage {
       originalCacheBytes: result[7]! as int,
       groupByDate: result[8]! as bool,
       timelineColumns: result[9] as int?,
+      syncBackup: result[10]! as SyncBackupMessage,
     );
   }
 
@@ -185,7 +193,8 @@ class SettingsMessage {
         _deepEquals(workInForeground, other.workInForeground) &&
         _deepEquals(originalCacheBytes, other.originalCacheBytes) &&
         _deepEquals(groupByDate, other.groupByDate) &&
-        _deepEquals(timelineColumns, other.timelineColumns);
+        _deepEquals(timelineColumns, other.timelineColumns) &&
+        _deepEquals(syncBackup, other.syncBackup);
   }
 
   @override
@@ -194,7 +203,7 @@ class SettingsMessage {
 
   @override
   String toString() {
-    return 'SettingsMessage(dailyBudgetBytes: $dailyBudgetBytes, mobileData: $mobileData, previewsWhileChargingOnly: $previewsWhileChargingOnly, previewScope: $previewScope, pause: $pause, pausedUntil: $pausedUntil, workInForeground: $workInForeground, originalCacheBytes: $originalCacheBytes, groupByDate: $groupByDate, timelineColumns: $timelineColumns)';
+    return 'SettingsMessage(dailyBudgetBytes: $dailyBudgetBytes, mobileData: $mobileData, previewsWhileChargingOnly: $previewsWhileChargingOnly, previewScope: $previewScope, pause: $pause, pausedUntil: $pausedUntil, workInForeground: $workInForeground, originalCacheBytes: $originalCacheBytes, groupByDate: $groupByDate, timelineColumns: $timelineColumns, syncBackup: $syncBackup)';
   }
 }
 
@@ -564,6 +573,46 @@ class SetTimelineColumnsMessage extends SettingChangeMessage {
   }
 }
 
+class SetSyncBackupMessage extends SettingChangeMessage {
+  SetSyncBackupMessage({required this.value});
+
+  SyncBackupMessage value;
+
+  List<Object?> _toList() {
+    return <Object?>[value];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static SetSyncBackupMessage decode(Object result) {
+    result as List<Object?>;
+    return SetSyncBackupMessage(value: result[0]! as SyncBackupMessage);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SetSyncBackupMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(value, other.value);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SetSyncBackupMessage(value: $value)';
+  }
+}
+
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -580,35 +629,41 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PauseKind) {
       buffer.putUint8(131);
       writeValue(buffer, value.index);
-    } else if (value is SettingsMessage) {
+    } else if (value is SyncBackupMessage) {
       buffer.putUint8(132);
-      writeValue(buffer, value.encode());
-    } else if (value is SetDailyBudgetMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is SettingsMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is SetMobileDataMessage) {
+    } else if (value is SetDailyBudgetMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is SetPreviewsWhileChargingOnlyMessage) {
+    } else if (value is SetMobileDataMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is SetPreviewScopeMessage) {
+    } else if (value is SetPreviewsWhileChargingOnlyMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is SetPauseMessage) {
+    } else if (value is SetPreviewScopeMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is SetWorkInForegroundMessage) {
+    } else if (value is SetPauseMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is SetOriginalCacheMessage) {
+    } else if (value is SetWorkInForegroundMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is SetGroupByDateMessage) {
+    } else if (value is SetOriginalCacheMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is SetTimelineColumnsMessage) {
+    } else if (value is SetGroupByDateMessage) {
       buffer.putUint8(141);
+      writeValue(buffer, value.encode());
+    } else if (value is SetTimelineColumnsMessage) {
+      buffer.putUint8(142);
+      writeValue(buffer, value.encode());
+    } else if (value is SetSyncBackupMessage) {
+      buffer.putUint8(143);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -628,25 +683,30 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : PauseKind.values[value];
       case 132:
-        return SettingsMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : SyncBackupMessage.values[value];
       case 133:
-        return SetDailyBudgetMessage.decode(readValue(buffer)!);
+        return SettingsMessage.decode(readValue(buffer)!);
       case 134:
-        return SetMobileDataMessage.decode(readValue(buffer)!);
+        return SetDailyBudgetMessage.decode(readValue(buffer)!);
       case 135:
-        return SetPreviewsWhileChargingOnlyMessage.decode(readValue(buffer)!);
+        return SetMobileDataMessage.decode(readValue(buffer)!);
       case 136:
-        return SetPreviewScopeMessage.decode(readValue(buffer)!);
+        return SetPreviewsWhileChargingOnlyMessage.decode(readValue(buffer)!);
       case 137:
-        return SetPauseMessage.decode(readValue(buffer)!);
+        return SetPreviewScopeMessage.decode(readValue(buffer)!);
       case 138:
-        return SetWorkInForegroundMessage.decode(readValue(buffer)!);
+        return SetPauseMessage.decode(readValue(buffer)!);
       case 139:
-        return SetOriginalCacheMessage.decode(readValue(buffer)!);
+        return SetWorkInForegroundMessage.decode(readValue(buffer)!);
       case 140:
-        return SetGroupByDateMessage.decode(readValue(buffer)!);
+        return SetOriginalCacheMessage.decode(readValue(buffer)!);
       case 141:
+        return SetGroupByDateMessage.decode(readValue(buffer)!);
+      case 142:
         return SetTimelineColumnsMessage.decode(readValue(buffer)!);
+      case 143:
+        return SetSyncBackupMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }

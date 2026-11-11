@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.android.EngineSettings
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.MobileData
 import `in`.onpy.lightview.engine.android.PreviewScope
+import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.host.settings.MobileDataMessage
 import `in`.onpy.lightview.host.settings.PauseKind
 import `in`.onpy.lightview.host.settings.PigeonEventSink
@@ -16,12 +17,14 @@ import `in`.onpy.lightview.host.settings.SetOriginalCacheMessage
 import `in`.onpy.lightview.host.settings.SetPauseMessage
 import `in`.onpy.lightview.host.settings.SetPreviewScopeMessage
 import `in`.onpy.lightview.host.settings.SetPreviewsWhileChargingOnlyMessage
+import `in`.onpy.lightview.host.settings.SetSyncBackupMessage
 import `in`.onpy.lightview.host.settings.SetTimelineColumnsMessage
 import `in`.onpy.lightview.host.settings.SetWorkInForegroundMessage
 import `in`.onpy.lightview.host.settings.SettingChangeMessage
 import `in`.onpy.lightview.host.settings.SettingsApi
 import `in`.onpy.lightview.host.settings.SettingsMessage
 import `in`.onpy.lightview.host.settings.SettingsStreamHandler
+import `in`.onpy.lightview.host.settings.SyncBackupMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
@@ -77,6 +80,17 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
                     is SetTimelineColumnsMessage -> {
                         s.copy(timelineColumns = change.columns.toInt())
                     }
+
+                    is SetSyncBackupMessage -> {
+                        s.copy(
+                            syncBackup =
+                                when (change.value) {
+                                    SyncBackupMessage.DATA -> BackupLevel.Data
+                                    SyncBackupMessage.DETAILS -> BackupLevel.Details
+                                    SyncBackupMessage.COMPLETE -> BackupLevel.Complete
+                                },
+                        )
+                    }
                 }
             }
         }
@@ -119,6 +133,12 @@ internal fun EngineSettings.toMessage() =
         originalCacheBytes = originalCacheBytes,
         groupByDate = groupByDate,
         timelineColumns = timelineColumns?.toLong(),
+        syncBackup =
+            when (syncBackup) {
+                BackupLevel.Data -> SyncBackupMessage.DATA
+                BackupLevel.Details -> SyncBackupMessage.DETAILS
+                BackupLevel.Complete -> SyncBackupMessage.COMPLETE
+            },
     )
 
 private fun MobileDataMessage.toEngine() =

@@ -143,8 +143,9 @@ internal class StatusFeed(
             id = id,
             kind = kind,
             displayName = display_name,
-            presentFiles = present,
-            videos = videos,
+            // A Live Photo's video is folded into its still, as the timeline shows it.
+            presentFiles = present - motion_clips,
+            videos = videos - motion_clips,
             missingFiles = missing_now,
             pendingMetadata = pending,
             unreadableFiles = unreadable,

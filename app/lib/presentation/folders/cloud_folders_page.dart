@@ -20,6 +20,7 @@ import '../../ui/tokens.dart';
 import '../common_strings.dart';
 import '../settings/settings_strings.dart';
 import 'add_folder_page.dart';
+import 'folder_scan_line.dart';
 import 'folders_strings.dart';
 
 /// Cloud folders: how reading Drive goes, with Check now and
@@ -122,7 +123,8 @@ class _ReadingHeader extends ConsumerWidget {
     final checking = status.state == SyncState.checking;
     final busy = checking || status.state == SyncState.readingDetails || status.state == SyncState.downloadingPreviews;
     return StatusHeader(
-      ok: true,
+      // Paused or waiting is how the user set it; signed out or short of space needs them.
+      ok: status.state != SyncState.signedOut && status.state != SyncState.storageLow,
       icon: switch (status.state) {
         SyncState.upToDate => Icons.cloud_done_outlined,
         SyncState.paused || SyncState.waiting => Icons.pause_circle_outline,
@@ -171,52 +173,40 @@ class _FolderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final (IconData icon, Color color) = folderStateIcon(folder.scan, palette);
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.xs),
       color: palette.surface,
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.s, Space.m),
-          child: Row(
-            spacing: Space.m,
-            children: [
-              Icon(Icons.folder, color: palette.accent),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: Space.xs,
-                  children: [
-                    Text(folder.name, style: Theme.of(context).textTheme.titleMedium),
-                    Text(FoldersStrings.counts(folder), style: TextStyle(color: palette.muted)),
-                    Row(
+      // One button for a screen reader, its texts read together, rather than a node each.
+      child: MergeSemantics(
+        child: Semantics(
+          button: true,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.s, Space.m),
+              child: Row(
+                spacing: Space.m,
+                children: [
+                  Icon(Icons.folder, color: palette.accent),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: Space.xs,
                       children: [
-                        Icon(icon, size: IconSizes.small, color: color),
-                        Expanded(child: Text(FoldersStrings.state(folder.scan))),
+                        Text(folder.name, style: Theme.of(context).textTheme.titleMedium),
+                        Text(FoldersStrings.counts(folder), style: TextStyle(color: palette.muted)),
+                        FolderScanLine(scan: folder.scan),
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                  Icon(Icons.chevron_right, color: palette.muted),
+                ],
               ),
-              Icon(Icons.chevron_right, color: palette.muted),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
 }
-
-/// The icon and its colour for how reading a folder goes: muted while it waits, the danger
-/// colour when the user must act.
-(IconData, Color) folderStateIcon(ScanState scan, Palette palette) => switch (scan) {
-  ScanListing(waitingFor: Cause.offline) => (Icons.cloud_off_outlined, palette.muted),
-  ScanListing(waitingFor: _?) => (Icons.link_off, palette.danger),
-  ScanListing() => (Icons.sync, palette.accent),
-  ScanComplete() => (Icons.check_circle_outline, palette.accent),
-  ScanIncomplete() => (Icons.warning_amber, palette.muted),
-  ScanFailed() => (Icons.error_outline, palette.danger),
-};

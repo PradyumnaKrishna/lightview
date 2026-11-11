@@ -27,9 +27,8 @@ data class FolderStatus(
     val id: Long,
     val kind: String,
     val displayName: String,
-    /** Files in the library: present, outside the subfolders skipped on this phone. */
+    /** Excludes skipped subfolders, and counts a Live Photo's video with its still, as the timeline does. */
     val presentFiles: Long,
-    /** Of [presentFiles], the videos. */
     val videos: Long,
     val missingFiles: Long,
     val pendingMetadata: Long,

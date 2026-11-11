@@ -288,12 +288,12 @@ class Scanner(
             db.scanRunQueries.addMoved(relinkMoves(sourceId, runId), runId)
             db.librarySourceQueries.relocated(sourceId)
         }
-        val candidates = db.sourceObjectQueries.sweepCandidates(sourceId, runId).executeAsList()
         // A folder shown again since the frontier emptied is listed first: its files
         // were left out of the sweep until now, and are not missing for being unlisted.
         if (db.walkQueries.nextPending(runId).executeAsOneOrNull() != null) {
             return report(runId, failedDirs = emptyList())
         }
+        val candidates = db.sourceObjectQueries.sweepCandidates(sourceId, runId).executeAsList()
         val held = sweepGuard.holds(candidates.size, db.sourceObjectQueries.presentCount(sourceId).executeAsOne())
         // A held sweep is not probed: hundreds of probes would only precede the user's
         // decision, and applying it needs none.
@@ -372,8 +372,10 @@ class Scanner(
      * Hides subfolder [path] of library folder [sourceId] on this phone ([skipped] true),
      * or shows it again. A skipped folder's files, and those of the folders inside it,
      * leave the library and are read no further; walks skip the folder, so its files are
-     * never swept or marked missing, and nothing is deleted. Shown again, its files come
-     * back as they were, and the walk in progress (or the next) lists the folder.
+     * never swept or marked missing, and nothing is deleted; a failure to list it no
+     * longer shows. Shown again, its files come back as they were, and the walk in
+     * progress (or the next) lists the folder. A sweep held from before is released then:
+     * its walk didn't list the folder, so applying it would hide the folder's files.
      *
      * @param path below the folder's root, as walks name it (`"2024"`, `"2024/Trip"`); not the root itself.
      */
@@ -383,9 +385,11 @@ class Scanner(
             if (skipped) {
                 db.librarySourceQueries.skip(sourceId, path)
                 db.walkQueries.skipDirs(path = path, sourceId = sourceId)
+                db.walkQueries.forgetFailedUnder(path = path, sourceId = sourceId)
             } else {
                 db.librarySourceQueries.unskip(sourceId, path)
                 db.walkQueries.unskipDirs(path = path, sourceId = sourceId)
+                db.scanRunQueries.releaseHolds(sourceId)
             }
         }
     }

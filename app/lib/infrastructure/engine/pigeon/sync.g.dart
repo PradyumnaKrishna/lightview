@@ -798,7 +798,7 @@ class SyncApi {
     return pigeonVar_replyValue! as SyncStatusMessage;
   }
 
-  /// Stops the sync under way before its next file; what it brought in stays.
+  /// Stops before the next file; what was brought in stays.
   Future<void> cancelSync() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.cancelSync$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(

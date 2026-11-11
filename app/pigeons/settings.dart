@@ -18,6 +18,9 @@ enum PreviewScopeMessage { all, lastYear, openedOnly }
 
 enum PauseKind { running, until, indefinitely }
 
+/// Named like a backup's level; [data] is choices alone.
+enum SyncBackupMessage { data, details, complete }
+
 /// The user's settings as the engine holds them.
 class SettingsMessage {
   SettingsMessage({
@@ -29,6 +32,7 @@ class SettingsMessage {
     required this.workInForeground,
     required this.originalCacheBytes,
     required this.groupByDate,
+    required this.syncBackup,
   });
 
   int dailyBudgetBytes;
@@ -47,6 +51,8 @@ class SettingsMessage {
 
   /// Null for the default at the screen's width.
   int? timelineColumns;
+
+  SyncBackupMessage syncBackup;
 }
 
 /// One setting changed, with its new value.
@@ -97,6 +103,11 @@ class SetGroupByDateMessage extends SettingChangeMessage {
 class SetTimelineColumnsMessage extends SettingChangeMessage {
   SetTimelineColumnsMessage({required this.columns});
   int columns;
+}
+
+class SetSyncBackupMessage extends SettingChangeMessage {
+  SetSyncBackupMessage({required this.value});
+  SyncBackupMessage value;
 }
 
 @HostApi()

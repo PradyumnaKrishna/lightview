@@ -106,7 +106,8 @@ abstract class SyncApi {
   @async
   SyncStatusMessage syncNow();
 
-  /// Stops the sync under way before its next file; what it brought in stays.
+  /// Stops before the next file; what was brought in stays.
+  @async
   void cancelSync();
 
   /// Every device of the library that keeps its choices in step.

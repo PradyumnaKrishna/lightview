@@ -113,7 +113,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 ),
                 FilterPill(
                   icon: Icons.photo_library_outlined,
-                  label: current.types.isEmpty ? SearchStrings.type : SearchStrings.types(current.types),
+                  label: current.types.isEmpty ? 'Type' : SearchStrings.types(current.types),
                   selected: current.types.isNotEmpty,
                   onSelected: (_) async {
                     final picked = await pickTypes(context, current.types);

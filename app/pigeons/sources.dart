@@ -162,6 +162,26 @@ class SubfolderMessage {
   bool shown;
 }
 
+/// What renaming a library folder did.
+enum RenameFolderMessage {
+  renamed,
+  notFound,
+
+  /// The name is empty or longer than 100 characters once trimmed; nothing changed.
+  invalidName,
+}
+
+/// What showing or hiding a subfolder did.
+enum ShowSubfolderMessage {
+  done,
+
+  /// No such library folder.
+  notFound,
+
+  /// The name isn't one of the folder's subfolders ([SourcesApi.subfolders]); nothing changed.
+  noSuchSubfolder,
+}
+
 @HostApi()
 abstract class SourcesApi {
   /// The signed-in account's email ("" when unknown), or null when signed out.
@@ -203,16 +223,17 @@ abstract class SourcesApi {
   @async
   bool removeFolder(int id);
 
-  /// Names library folder [id] [name] on this phone only; false when no such folder.
+  /// Names library folder [id] [name] (trimmed, 1 to 100 characters) on this phone only.
   @async
-  bool renameFolder(int id, String name);
+  RenameFolderMessage renameFolder(int id, String name);
 
   @async
   List<SubfolderMessage> subfolders(int folderId);
 
-  /// Shows subfolder [name] of library folder [folderId] on this phone, or hides it.
+  /// Shows subfolder [name] of library folder [folderId] on this phone, or hides it;
+  /// [name] is one [subfolders] gave.
   @async
-  void showSubfolder(int folderId, String name, bool shown);
+  ShowSubfolderMessage showSubfolder(int folderId, String name, bool shown);
 
   /// Walks every library folder again now; a failed start says why.
   @async

@@ -9,7 +9,6 @@ import '../../ui/format.dart';
 /// Backup and restore's wording shared by several places, and text computed from values.
 abstract final class BackupStrings {
   static const restore = 'Restore';
-  static const restoring = 'Restoring…';
   static const backingUp = 'Backing up…';
 
   /// The library folders a backup was made of, listed under its description.
@@ -19,7 +18,6 @@ abstract final class BackupStrings {
   static String restoringProgress(int read, int total) =>
       total > 0 ? '${formatBytes(read)} of ${formatBytes(total)} read' : '${formatBytes(read)} read';
   static String unexpected(String detail) => 'Something went wrong; nothing changed.\n\n$detail';
-  static const passphrase = 'Recovery key';
 
   static String level(BackupLevel l) => switch (l) {
     BackupLevel.data => 'Choices only',
@@ -84,12 +82,16 @@ abstract final class BackupStrings {
     SyncProblem.unknown => 'Couldn\'t sync · will try again',
   };
 
-  static String turnedOn({required bool created}) => 'Sync is on';
+  /// What this device copies to Drive beside its choices: on its row and in its picker.
+  static String alsoBackUp(BackupLevel l) => switch (l) {
+    BackupLevel.data => 'None',
+    BackupLevel.details => 'Photo details',
+    BackupLevel.complete => 'Photo details and previews',
+  };
 
-  // Turning on.
   static const turnOn = 'Turn on';
 
-  /// Asking for the recovery key of the library's data in Drive: on joining, or after it changed elsewhere.
+  /// Under the recovery key's field when the one entered doesn't open the library's data or a backup file.
   static const wrongPassphrase = 'Incorrect recovery key';
 
   // The way out when the recovery key is lost: deleting the sync data in Drive.
@@ -98,10 +100,7 @@ abstract final class BackupStrings {
   // Offered when this device joined with a key whose recovery key it never knew.
   static const makeNew = 'Make a new recovery key';
 
-  // Recovery key
   static const passphraseTitle = 'Recovery key';
-
-  // A new recovery key, shown once it is made.
 
   /// [passphrase] as the user writes it down: in groups of four, or of five for the 30
   /// digits of a passphrase made before letters were used.
@@ -111,6 +110,5 @@ abstract final class BackupStrings {
         .join(' ');
   }
 
-  // Devices
   static String lastUpdated(DateTime at) => 'Last synced ${formatWhen(at)}';
 }

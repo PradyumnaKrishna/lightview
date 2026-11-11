@@ -5,7 +5,6 @@ import '../../ui/format.dart';
 /// Search's wording shared by several places, and text computed from values.
 abstract final class SearchStrings {
   static const date = 'Date';
-  static const type = 'Type';
   static const noOptions = 'Nothing to choose yet';
 
   static String inYear(int year) => 'In $year';

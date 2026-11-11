@@ -77,7 +77,7 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
 
     override suspend fun syncNow(): SyncStatusMessage = io { engine().sync.syncNow() }.toMessage()
 
-    override fun cancelSync() = engine().sync.cancel()
+    override suspend fun cancelSync() = io { engine().sync.cancel() }
 
     override suspend fun devices(): DevicesMessage =
         when (val devices = io { engine().sync.devices() }) {
@@ -127,6 +127,7 @@ private fun SyncStatus.toMessage() =
                 SyncProblem.KeyChanged -> SyncProblemMessage.KEY_CHANGED
                 SyncProblem.PassphraseChanged -> SyncProblemMessage.PASSPHRASE_CHANGED
                 is SyncProblem.Damaged -> SyncProblemMessage.DAMAGED
+                SyncProblem.DriveFull -> SyncProblemMessage.NO_SPACE
             },
         done = progress?.done?.toLong(),
         total = progress?.total?.toLong(),

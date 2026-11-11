@@ -65,6 +65,22 @@ class ChoiceSyncTest {
     }
 
     @Test
+    fun `joining another library forgets what this phone knew of the last one's Drive folder`() {
+        val choices = UserData(testUser(), TestCatalog().db, clock)
+        // A state from before libraries were recorded is the library's it joins next.
+        choices.startSyncStream("stream")
+        choices.backedUp(listOf(a to false))
+        choices.joinedLibrary("library-1")
+        assertEquals(mapOf(a to false), choices.backedUp())
+
+        choices.joinedLibrary("library-1")
+        assertEquals(mapOf(a to false), choices.backedUp())
+
+        choices.joinedLibrary("library-2")
+        assertEquals(emptyMap(), choices.backedUp())
+    }
+
+    @Test
     fun `a cancelled sync publishes nothing, and the next one brings in what it didn't read`() {
         val phone = Device("phone")
         val tablet = Device("tablet")

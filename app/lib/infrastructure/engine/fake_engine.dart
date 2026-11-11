@@ -149,6 +149,7 @@ class FakeEngine
     workInForeground: true,
     originalCacheBytes: AppSettings.gb,
     groupByDate: true,
+    syncBackup: BackupLevel.data,
   );
   final _settingsChanges = StreamController<AppSettings>.broadcast();
   LibraryStatus _status = LibraryStatus(
@@ -206,6 +207,7 @@ class FakeEngine
       originalCacheBytes: change is SetOriginalCache ? change.bytes : s.originalCacheBytes,
       groupByDate: change is SetGroupByDate ? change.on : s.groupByDate,
       timelineColumns: change is SetTimelineColumns ? change.columns : s.timelineColumns,
+      syncBackup: change is SetSyncBackup ? change.level : s.syncBackup,
     );
     _settingsChanges.add(_settings);
   }
@@ -404,7 +406,7 @@ class FakeEngine
   @override
   Future<bool> renameFolder(int id, String name) async {
     final i = _folders.indexWhere((f) => f.id == id);
-    if (i < 0) return false;
+    if (i < 0 || name.trim().isEmpty) return false;
     final f = _folders[i];
     _folders[i] = (
       id: f.id,
@@ -421,15 +423,21 @@ class FakeEngine
   }
 
   /// Subfolders hidden on this phone, by library folder; tests may read it. The fake's
-  /// one tree is folder 1's, its years; hiding one leaves the items as they are.
+  /// one tree is folder 1's, its years.
   final Map<int, Set<String>> hiddenSubfolders = {};
+
+  /// The items of folder 1's hidden subfolders, out of the library as the engine leaves
+  /// them until shown again, by subfolder.
+  final Map<String, List<_Fake>> _inHiddenSubfolders = {};
+
+  static String _subfolderOf(_Fake f) => f.folder.split('/').first;
 
   @override
   Future<List<Subfolder>> subfolders(int folderId) async {
     if (folderId != 1) return const [];
     final files = <String, int>{};
-    for (final f in _items) {
-      final year = f.folder.split('/').first;
+    for (final f in [..._items, ..._inHiddenSubfolders.values.expand((away) => away)]) {
+      final year = _subfolderOf(f);
       files[year] = (files[year] ?? 0) + 1;
     }
     final hidden = hiddenSubfolders[folderId] ?? const {};
@@ -441,7 +449,38 @@ class FakeEngine
   @override
   Future<void> showSubfolder(int folderId, String name, {required bool shown}) async {
     final hidden = hiddenSubfolders.putIfAbsent(folderId, () => {});
-    shown ? hidden.remove(name) : hidden.add(name);
+    if (folderId != 1 || (shown ? !hidden.remove(name) : !hidden.add(name))) return;
+    // Its items leave the library, or come back as they were, and the folder's counts follow.
+    if (shown) {
+      _items
+        ..addAll(_inHiddenSubfolders.remove(name) ?? const [])
+        ..sort(
+          (a, b) => switch (b.item.capturedAt.compareTo(a.item.capturedAt)) {
+            0 => a.item.id.compareTo(b.item.id),
+            final order => order,
+          },
+        );
+    } else {
+      _inHiddenSubfolders[name] = [..._items.where((f) => _subfolderOf(f) == name)];
+      _items.removeWhere((f) => _subfolderOf(f) == name);
+    }
+    final i = _folders.indexWhere((f) => f.id == folderId);
+    if (i >= 0) {
+      final f = _folders[i];
+      final videos = _items.where((f) => f.item.kind == MediaKind.video).length;
+      _folders[i] = (
+        id: f.id,
+        name: f.name,
+        encryption: f.encryption,
+        photos: _items.length - videos,
+        videos: videos,
+        missing: f.missing,
+        unreadable: f.unreadable,
+        awaitingDetails: f.awaitingDetails,
+        scan: f.scan,
+      );
+    }
+    _libraryChanged();
   }
 
   @override
@@ -740,7 +779,8 @@ class FakeEngine
   }
 
   @override
-  Future<void> cancelSync() async => pushSyncStatus(SyncStatus(on: choiceSync.on, lastSynced: choiceSync.lastSynced));
+  Future<void> cancelSync() async =>
+      pushSyncStatus(SyncStatus(on: choiceSync.on, lastSynced: choiceSync.lastSynced, problem: choiceSync.problem));
 
   @override
   Future<Devices> devices() async => driveAccess
@@ -753,10 +793,10 @@ class FakeEngine
   /// Whether Light View's data in Drive was deleted, for tests.
   bool driveDataDeleted = false;
 
-  /// Deletes the library's data on Drive and turns sync off here; Google's consent always passes.
   @override
-  Future<bool?> driveDataExists() async => libraryPassphrase != null || choiceSync.on;
+  Future<bool?> driveDataExists() async => driveAccess ? libraryPassphrase != null || choiceSync.on : null;
 
+  /// Deletes the library's data on Drive and turns sync off here; Google's consent always passes.
   @override
   Future<DeleteDriveData> deleteDriveData() async {
     libraryPassphrase = null;

@@ -9,15 +9,12 @@ import '../../ui/format.dart';
 abstract final class SettingsStrings {
   static const library = 'Library';
   static const devices = 'Synced devices';
-  static const previews = 'Previews';
   static const storage = 'Storage';
   static const background = 'Background';
   static const about = 'About';
 
   // Library
   static const activity = 'Activity';
-  static const pause = 'Pause';
-  static const resume = 'Resume';
 
   static String syncState(LibraryStatus? s) => switch (s?.state) {
     null => '',
@@ -134,6 +131,4 @@ abstract final class SettingsStrings {
   }
 
   static String _took(Duration d) => d.inMinutes > 0 ? '${d.inMinutes} min' : '${d.inSeconds} s';
-
-  // About
 }

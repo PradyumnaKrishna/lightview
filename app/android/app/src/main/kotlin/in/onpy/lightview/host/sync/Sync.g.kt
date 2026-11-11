@@ -913,8 +913,8 @@ interface SyncApi {
   /** Stops syncing here; the data on Drive and this device's choices stay. */
   suspend fun turnOff()
   suspend fun syncNow(): SyncStatusMessage
-  /** Stops the sync under way before its next file; what it brought in stays. */
-  fun cancelSync()
+  /** Stops the sync under way, and its copies, before their next file; what they brought in stays. */
+  suspend fun cancelSync()
   /** Every device of the library that keeps its choices in step. */
   suspend fun devices(): DevicesMessage
   /** Whether there is sync data in Drive to delete (shown only then). */
@@ -992,13 +992,15 @@ interface SyncApi {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.cancelSync$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              api.cancelSync()
-              listOf(null)
-            } catch (exception: Throwable) {
-              SyncPigeonUtils.wrapError(exception)
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                api.cancelSync()
+                listOf(null)
+              } catch (exception: Throwable) {
+                SyncPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
             }
-            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)
