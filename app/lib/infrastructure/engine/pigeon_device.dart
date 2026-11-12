@@ -96,6 +96,7 @@ class PigeonDevice implements DeviceClient {
           pigeon.RunWorkMessage.indexing => RunWork.indexing,
           pigeon.RunWorkMessage.previews => RunWork.previews,
           pigeon.RunWorkMessage.sync => RunWork.sync,
+          pigeon.RunWorkMessage.pipeline => RunWork.pipeline,
         },
         trigger: r.trigger,
         outcome: switch (r.outcome) {
@@ -105,6 +106,7 @@ class PigeonDevice implements DeviceClient {
           pigeon.RunOutcomeMessage.stopped => RunOutcome.stopped,
           pigeon.RunOutcomeMessage.failed => RunOutcome.failed,
           pigeon.RunOutcomeMessage.running => RunOutcome.running,
+          pigeon.RunOutcomeMessage.paused => RunOutcome.paused,
         },
         started: DateTime.fromMillisecondsSinceEpoch(r.started),
         took: Duration(milliseconds: r.tookMs),

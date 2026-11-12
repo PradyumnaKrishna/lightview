@@ -95,9 +95,11 @@ enum AuthMessage { passed, failed, unavailable }
 
 enum PreviewScopeMessage { all, lastYear, openedOnly }
 
-enum RunWorkMessage { indexing, previews, sync }
+/// What a run did: the pipeline; indexing, previews and sync are runs of builds before it.
+enum RunWorkMessage { indexing, previews, sync, pipeline }
 
-enum RunOutcomeMessage { finished, timeUp, offline, stopped, failed, running }
+/// How a run ended; [paused] when the user paused background work, never a failure.
+enum RunOutcomeMessage { finished, timeUp, offline, stopped, failed, running, paused }
 
 enum WorkStageMessage { listing, readingDetails, downloadingPreview, opening }
 

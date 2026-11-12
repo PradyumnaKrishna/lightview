@@ -159,6 +159,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
                         RunWork.Indexing -> RunWorkMessage.INDEXING
                         RunWork.Previews -> RunWorkMessage.PREVIEWS
                         RunWork.Sync -> RunWorkMessage.SYNC
+                        RunWork.Pipeline -> RunWorkMessage.PIPELINE
                     },
                 trigger = it.trigger,
                 outcome =
@@ -169,6 +170,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
                         RunOutcome.Stopped -> RunOutcomeMessage.STOPPED
                         RunOutcome.Failed -> RunOutcomeMessage.FAILED
                         RunOutcome.Running -> RunOutcomeMessage.RUNNING
+                        RunOutcome.Paused -> RunOutcomeMessage.PAUSED
                     },
                 started = it.startedAt.toEpochMilli(),
                 tookMs = it.took.toMillis(),

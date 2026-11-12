@@ -8,8 +8,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import `in`.onpy.lightview.engine.android.LightViewEngine
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import `in`.onpy.lightview.engine.android.startedEngine
 import java.time.Duration
 
 /**
@@ -20,7 +19,7 @@ import java.time.Duration
 class ResumeWorker(context: Context, params: WorkerParameters, private val engine: () -> LightViewEngine) :
     CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        withContext(Dispatchers.IO) { engine() }.updateSettings { it.copy(downloadsPaused = false, pausedUntil = null) }
+        startedEngine(engine).updateSettings { it.copy(downloadsPaused = false, pausedUntil = null) }
         return Result.success()
     }
 }

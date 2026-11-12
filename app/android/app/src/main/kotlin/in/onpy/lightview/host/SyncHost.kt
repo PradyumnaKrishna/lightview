@@ -10,6 +10,7 @@ import `in`.onpy.lightview.engine.android.SyncProblem
 import `in`.onpy.lightview.engine.android.SyncStatus
 import `in`.onpy.lightview.engine.android.TurnOn
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.sync.Unlock
 import `in`.onpy.lightview.host.sync.DeleteDriveDataCancelledMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataFailedMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataMessage
@@ -29,6 +30,8 @@ import `in`.onpy.lightview.host.sync.TurnOnCancelledMessage
 import `in`.onpy.lightview.host.sync.TurnOnFailedMessage
 import `in`.onpy.lightview.host.sync.TurnOnMessage
 import `in`.onpy.lightview.host.sync.TurnOnNeedsPassphraseMessage
+import `in`.onpy.lightview.host.sync.TurnOnStartedMessage
+import `in`.onpy.lightview.host.sync.TurnOnWaitingMessage
 import `in`.onpy.lightview.host.sync.TurnOnWrongPassphraseMessage
 import `in`.onpy.lightview.host.sync.TurnedOnMessage
 import kotlinx.coroutines.CoroutineScope
@@ -43,15 +46,23 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
             is SignInResult.Failed -> return TurnOnFailedMessage(null, allowed.error.toMessage())
             is SignInResult.OtherAccount -> return TurnOnFailedMessage(null, SyncProblemMessage.SIGNED_OUT)
         }
+        // Only the form is checked here; whether it opens the library is the engine's, later.
         val given = typed(passphrase) ?: return TurnOnWrongPassphraseMessage()
-        return when (val on = io { engine().sync.turnOn(given.passphrase) }) {
-            is TurnOn.Done -> TurnedOnMessage(on.created)
-            is TurnOn.NeedsPassphrase -> TurnOnNeedsPassphraseMessage(on.libraryExists)
-            TurnOn.WrongPassphrase -> TurnOnWrongPassphraseMessage()
-            is TurnOn.Refused -> TurnOnFailedMessage(on.reason, SyncProblemMessage.UNKNOWN)
-            is TurnOn.Failed -> TurnOnFailedMessage(null, on.error.toMessage())
-        }
+        return io { engine().sync.turnOn(given.passphrase) }.toMessage()
     }
+
+    override suspend fun turnOnOutcome(): TurnOnMessage = engine().sync.turnOnOutcome().toMessage()
+
+    private fun TurnOn.toMessage() =
+        when (this) {
+            TurnOn.Started -> TurnOnStartedMessage()
+            is TurnOn.Waiting -> TurnOnWaitingMessage()
+            is TurnOn.Done -> TurnedOnMessage(created)
+            is TurnOn.NeedsPassphrase -> TurnOnNeedsPassphraseMessage(libraryExists)
+            TurnOn.WrongPassphrase -> TurnOnWrongPassphraseMessage()
+            is TurnOn.Refused -> TurnOnFailedMessage(reason, SyncProblemMessage.UNKNOWN)
+            is TurnOn.Failed -> TurnOnFailedMessage(null, error.toMessage())
+        }
 
     override suspend fun turnOff() = io { engine().sync.turnOff() }
 
@@ -140,8 +151,8 @@ private fun SyncStatus.toMessage() =
                 is SyncProblem.Damaged -> SyncProblemMessage.DAMAGED
                 SyncProblem.DriveFull -> SyncProblemMessage.NO_SPACE
             },
-        done = progress?.done?.toLong(),
-        total = progress?.total?.toLong(),
+        unlocking = turningOn == Unlock.State.Asked,
+        needsKey = turningOn is Unlock.State.NeedsKey,
     )
 
 // A translation only: core judges the errors, and Pigeon files can't share enums.

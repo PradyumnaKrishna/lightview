@@ -38,11 +38,9 @@ DELETE FROM run_log WHERE work = :work AND id NOT IN (SELECT id FROM run_log WHE
 recent:
 SELECT * FROM run_log ORDER BY started_at DESC LIMIT :limit;
 
--- When an index or preview run last finished its work or was stopped by its own limit:
--- whether the library's background work runs. Syncs run on other terms (small, on
--- open), so they say nothing about it.
+-- Syncs run on other terms (small, on open), so they say nothing about background work.
 lastFinishedRun:
-SELECT max(finished_at) AS at FROM run_log WHERE work IN ('index', 'previews') AND outcome IN ('done', 'more');
+SELECT max(finished_at) AS at FROM run_log WHERE work IN ('pipeline', 'index', 'previews') AND outcome IN ('done', 'more');
 
 lastCompleteWalks:
 SELECT s.id, s.display_name, (SELECT max(finished_at) FROM scan_run r WHERE r.source_id = s.id AND r.status = 'complete') AS finished_at

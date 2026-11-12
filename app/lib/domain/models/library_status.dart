@@ -17,6 +17,8 @@ class LibraryStatus {
     this.waitingFor,
     this.needsOwner = 0,
     this.libraryGeneration = 0,
+    this.running,
+    this.stages = const [],
   });
 
   final SyncState state;
@@ -39,6 +41,33 @@ class LibraryStatus {
 
   /// Moves whenever what the library shows may have changed: grids refetch on it.
   final int libraryGeneration;
+
+  /// The background stage running now, and how far its slice is; null between runs.
+  final ({Stage stage, int done, int total})? running;
+
+  /// In the order they run.
+  final List<StageStatus> stages;
 }
 
 enum WaitReason { charging, wifi, dailyLimit }
+
+/// The stages of background work, in the order they run.
+enum Stage {
+  unlock,
+  choices,
+  walk,
+  fetch,
+  details,
+  local,
+  previews,
+  upload;
+
+  /// The stages that are sync's: turning it on, choices, and copies both ways.
+  bool get isSync => this == unlock || this == choices || this == fetch || this == upload;
+}
+
+/// Why a stage with work waits.
+enum StageWait { paused, signedOut, storageLow, offline, wifi, charger, dailyLimit, needsPassphrase }
+
+/// [left] is null when uncounted.
+typedef StageStatus = ({Stage stage, int? left, StageWait? waiting});

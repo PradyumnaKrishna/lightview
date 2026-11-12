@@ -16,6 +16,20 @@ enum SyncStateMessage { signedOut, paused, storageLow, checking, readingDetails,
 
 enum WaitReasonMessage { charger, wifi, dailyLimit }
 
+/// The background pipeline's stages, in the order they run.
+enum StageMessage { unlock, choices, walk, fetch, details, local, previews, upload }
+
+/// Why a stage with work waits.
+enum WaitMessage { paused, signedOut, storageLow, offline, wifi, charger, dailyLimit, needsPassphrase }
+
+/// [left] null when uncounted.
+class StageStatusMessage {
+  StageStatusMessage({required this.stage, this.left, this.waiting});
+  StageMessage stage;
+  int? left;
+  WaitMessage? waiting;
+}
+
 class StatusMessage {
   StatusMessage({
     required this.state,
@@ -26,6 +40,10 @@ class StatusMessage {
     required this.usedTodayBytes,
     required this.needsOwner,
     required this.libraryGeneration,
+    this.running,
+    this.done,
+    this.total,
+    required this.stages,
   });
 
   SyncStateMessage state;
@@ -43,6 +61,14 @@ class StatusMessage {
 
   /// Bumped whenever what the library shows may have changed; pages refetch on it.
   int libraryGeneration;
+
+  /// The pipeline's stage running now, if any: [done] of [total] in its slice.
+  StageMessage? running;
+  int? done;
+  int? total;
+
+  /// Every stage with work, in order, with what holds it.
+  List<StageStatusMessage> stages;
 }
 
 @EventChannelApi()

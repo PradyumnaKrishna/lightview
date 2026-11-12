@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.pipeline
+
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * All background work as one loop: a run holds the pipeline, takes the first stage with work the
+ * [Gate] allows, runs it for at most [sliceLength] (stopping within one file when time is up, the
+ * gate closes, an earlier stage is asked for or another run takes its turn), then looks again from
+ * the first stage. Work lives in the stores, so a stopped or killed run leaves it for the next.
+ *
+ * - **One thing at a time:** a run holds the pipeline; a second caller returns
+ *   [RunOutcome.Busy] at once, and what it asked for ([request]) the running loop sees.
+ * - **Slices:** the loop takes the first stage that has work and that the [Gate] lets run,
+ *   runs it for at most [sliceLength], then starts again from the first stage. A slice's
+ *   `keepGoing`, asked before each file, turns false when the slice's time is up, the gate
+ *   no longer lets the stage run (a pause, Wi-Fi lost, unplugged), or an earlier stage was
+ *   asked for ([request]): the slice then stops within one file.
+ * - **Work lives in the data:** each stage's [Stage.pending] is computed from the stores,
+ *   so a run that stops (paused, out of time, killed) leaves its work where the next run
+ *   finds it; resuming is asking for a run.
+ *
+ * A stage that ends a slice with nothing more it can do now ([Slice.Done]), or that found
+ * a reason to wait or a problem, is not taken again in the same run unless it is asked for:
+ * its pending count may stay above zero (items waiting out a backoff), and running it again
+ * would only spin.
+ *
+ * @param stages one per [StageId] in use, in [StageId] order.
+ * @param rules the user's settings as the gate reads them, read at each step.
+ * @param conditions the phone's state, read at each step and before each file.
+ */
+class Pipeline(
+    private val stages: List<Stage>,
+    private val rules: () -> Rules,
+    private val conditions: () -> Conditions,
+    private val clock: Clock,
+    private val sliceLength: Duration = SLICE,
+) {
+    init {
+        require(stages.zipWithNext().all { (a, b) -> a.id < b.id }) { "Stages run in StageId order, each once" }
+    }
+
+    /** One stage's work: what is left of it, and doing a slice of it. */
+    interface Stage {
+        val id: StageId
+
+        /**
+         * The stage's work now, from the stores: null when there is none, else how much is
+         * left. Asked at every step of the loop, so it must be cheap.
+         */
+        suspend fun pending(): Pending?
+
+        /**
+         * Does some of the work: one file at a time, asking [keepGoing] before each and
+         * stopping (with [Slice.More]) once it gives false. [progress] reports files done of
+         * the slice's total, as it goes.
+         */
+        suspend fun slice(keepGoing: () -> Boolean, progress: (done: Int, total: Int) -> Unit): Slice
+    }
+
+    /** A stage's work left: [left] items, or null when it can't be counted (folders to list). */
+    data class Pending(val left: Int?)
+
+    /** How a slice ended. */
+    sealed interface Slice {
+        data object Done : Slice
+
+        /** Stopped with work left: its time ran out, or `keepGoing` gave false. */
+        data object More : Slice
+
+        data class Waiting(val why: Wait) : Slice
+
+        /** Stopped by a failure; [passes] when trying later may work (a dropped connection). */
+        data class Problem(val passes: Boolean, val note: String) : Slice
+    }
+
+    private val state = MutableStateFlow(PipelineStatus(running = null, stages = emptyList()))
+
+    /** What the pipeline does now and what each stage with work waits for; as of the last step of a run. */
+    val status: StateFlow<PipelineStatus> = state.asStateFlow()
+
+    private val lock = Mutex()
+
+    /** Stages asked for since the loop last looked. */
+    private val requested = AtomicReference<Set<StageId>>(emptySet())
+
+    /** Asked since the loop last looked: a run ending now runs again. */
+    private val asked = AtomicBoolean()
+
+    /**
+     * Asks for [stage]'s work to be looked at: its stores changed (choices made, a walk asked
+     * for, sync turned on). A running slice of a later stage yields to it within one file.
+     * Starting a run, if none runs, is the caller's.
+     */
+    fun request(stage: StageId) {
+        requested.updateAndGet { it + stage }
+        asked.set(true)
+    }
+
+    /**
+     * Runs the loop until nothing can run or [deadline]; [onSlice] hears how each slice ended
+     * (for the run log). Returns [RunOutcome.Busy] at once while another run holds the
+     * pipeline. Anything asked for while the loop was ending is looked at before returning.
+     */
+    suspend fun run(deadline: Instant, onSlice: (StageId, Slice) -> Unit = { _, _ -> }): RunOutcome {
+        var outcome: RunOutcome
+        do {
+            if (!lock.tryLock()) return RunOutcome.Busy
+            try {
+                outcome = loop(deadline, onSlice)
+            } finally {
+                state.update { it.copy(running = null) }
+                lock.unlock()
+            }
+        } while (asked.get() && outcome !is RunOutcome.More && clock.instant() < deadline)
+        return outcome
+    }
+
+    private suspend fun loop(deadline: Instant, onSlice: (StageId, Slice) -> Unit): RunOutcome {
+        // Stages not taken again this run (see the class), and the waits slices found.
+        val settled = mutableSetOf<StageId>()
+        val held = mutableMapOf<StageId, Wait>()
+        var retry = false
+        while (true) {
+            asked.set(false)
+            requested.getAndSet(emptySet()).forEach {
+                settled -= it
+                held -= it
+            }
+            val rules = rules()
+            val conditions = conditions()
+            val states = mutableListOf<StageState>()
+            var next: Stage? = null
+            for (stage in stages) {
+                val pending = stage.pending() ?: continue
+                val wait = Gate.waitFor(stage.id.needs, conditions, rules) ?: held[stage.id]
+                states += StageState(stage.id, pending.left, wait)
+                if (next == null && wait == null && stage.id !in settled) next = stage
+            }
+            state.value = PipelineStatus(running = null, stages = states)
+            if (next == null) {
+                val waits = states.mapNotNull { s -> s.waiting?.let { s.id to it } }.toMap()
+                return when {
+                    rules.paused && states.isNotEmpty() -> RunOutcome.Paused(rules.pausedUntil)
+                    retry -> RunOutcome.Retry
+                    waits.isNotEmpty() -> RunOutcome.WaitFor(waits)
+                    else -> RunOutcome.Idle
+                }
+            }
+            if (!clock.instant().isBefore(deadline)) return RunOutcome.More(next.id)
+            val stage = next
+            val sliceEnd = minOf(deadline, clock.instant().plus(sliceLength))
+            val job = currentCoroutineContext()[Job]
+            val keepGoing: () -> Boolean = {
+                job?.isActive != false &&
+                    clock.instant().isBefore(sliceEnd) &&
+                    requested.get().none { it < stage.id } &&
+                    Gate.waitFor(stage.id.needs, conditions(), rules()) == null
+            }
+            val slice =
+                stage.slice(keepGoing) { done, total ->
+                    state.update { it.copy(running = Running(stage.id, done, total)) }
+                }
+            onSlice(stage.id, slice)
+            when (slice) {
+                Slice.More -> {}
+
+                Slice.Done -> {
+                    settled += stage.id
+                }
+
+                is Slice.Waiting -> {
+                    settled += stage.id
+                    held[stage.id] = slice.why
+                }
+
+                is Slice.Problem -> {
+                    settled += stage.id
+                    if (slice.passes) retry = true
+                }
+            }
+        }
+    }
+
+    companion object {
+        /** A slice's longest run before the loop looks again from the first stage. */
+        val SLICE: Duration = Duration.ofSeconds(60)
+    }
+}
+
+/** How a [Pipeline.run] ended. */
+sealed interface RunOutcome {
+    data object Idle : RunOutcome
+
+    data class More(val next: StageId) : RunOutcome
+
+    /** Every stage with work waits: [waits] says for what, stage by stage. */
+    data class WaitFor(val waits: Map<StageId, Wait>) : RunOutcome
+
+    /** A stage failed for a reason that may pass: try again after a while. */
+    data object Retry : RunOutcome
+
+    /** The user paused background work, until [until] or until they resume. */
+    data class Paused(val until: Instant?) : RunOutcome
+
+    data object Busy : RunOutcome
+}
+
+/** The stage running now: [done] of [total] in its slice. */
+data class Running(val stage: StageId, val done: Int, val total: Int)
+
+/** A stage with work: [left] items (null when uncounted), and what it waits for, if anything. */
+data class StageState(val id: StageId, val left: Int?, val waiting: Wait?)
+
+/**
+ * What the pipeline is doing: the stage [running], if any, and every stage with work
+ * ([stages], in order) with what holds it.
+ */
+data class PipelineStatus(val running: Running?, val stages: List<StageState>)

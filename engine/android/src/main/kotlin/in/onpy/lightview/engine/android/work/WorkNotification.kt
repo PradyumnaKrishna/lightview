@@ -10,54 +10,52 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import `in`.onpy.lightview.engine.android.Notifications
-import `in`.onpy.lightview.engine.android.engine
+import `in`.onpy.lightview.engine.android.startedEngine
+import `in`.onpy.lightview.engine.pipeline.PipelineStatus
+import `in`.onpy.lightview.engine.pipeline.Running
+import `in`.onpy.lightview.engine.pipeline.StageId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.text.NumberFormat
 
 /**
- * The one notification for all background work: a line per kind of work in progress
- * (indexing, previews), a **Pause** action that pauses every background download
+ * The one notification for background work: titled by the pipeline's running stage
+ * ("Getting copies from Drive", "Reading details", "Backing up to Drive"), with its N of M
+ * and a bar, a **Pause** action that pauses all background work
  * ([PauseDownloadsReceiver]), and a tap that opens the app.
  *
- * Each pass, job or foreground service holds its own handle; the notification shows
- * while any handle is open and goes when the last is [dismiss]ed, so passes that
- * overlap (a background pass and an "Index now" job, say) share it instead of each
- * posting their own. Foreground services and user-initiated jobs show it under the
- * same ID ([build]).
+ * Each run (a worker, a job) holds its own handle; the notification shows while any handle
+ * is open and goes when the last is [dismiss]ed. Foreground services and user-initiated
+ * jobs show it under the same ID ([build]).
  *
- * Shown only if notifications are allowed, and updated at most once a second
- * (Android drops faster updates) unless which work is running changed.
+ * Shown only if notifications are allowed, and updated at most once a second (Android
+ * drops faster updates) unless the stage changed.
  */
-internal class WorkNotification(private val context: Context, private val part: Part) {
-    /** The kinds of work, in the order their lines are shown. */
-    enum class Part { Index, Previews }
-
+internal class WorkNotification(private val context: Context) {
     val id = ID
-
-    /** This handle's latest progress line; null until it has one. */
-    @Volatile private var line: String? = null
 
     init {
         synchronized(open) { open += this }
     }
 
-    /** Shows [progress] as this work's line. */
-    fun show(progress: String) {
-        line = progress
-        post(force = false)
+    /** Shows [status]: the running stage and how far it is. */
+    fun show(status: PipelineStatus) {
+        val running = status.running ?: return
+        val changed = synchronized(open) { (shown?.stage != running.stage).also { shown = running } }
+        post(force = changed)
     }
 
-    /** The notification with [progress] as this work's line, for a foreground service or a job to show. */
-    fun build(progress: String): Notification {
-        line = progress
-        return notification()
-    }
+    /** The notification as it shows now, for a foreground service or a job to show. */
+    fun build(): Notification = notification()
 
-    /** This work ended: its line goes, and the notification with it once no work is left. */
+    /** This run ended: the notification goes once no run is left. */
     fun dismiss() {
-        val last = synchronized(open) { open.remove(this) && open.isEmpty() }
-        if (last) manager().cancel(ID) else post(force = true)
+        val last =
+            synchronized(open) {
+                (open.remove(this) && open.isEmpty()).also { if (it) shown = null }
+            }
+        if (last) manager().cancel(ID)
     }
 
     private fun post(force: Boolean) {
@@ -73,21 +71,20 @@ internal class WorkNotification(private val context: Context, private val part: 
 
     private fun manager() = context.getSystemService(NotificationManager::class.java)
 
-    /** One line per kind of work in progress, the newest handle's line for each. */
     private fun notification(): Notification {
-        val lines =
-            synchronized(open) { open.toList() }
-                .groupBy { it.part }
-                .toSortedMap()
-                .mapNotNull { (_, handles) -> handles.lastOrNull { it.line != null }?.line }
-        return builder(context)
-            .setContentText(lines.joinToString(" · "))
-            .setStyle(Notification.BigTextStyle().bigText(lines.joinToString("\n")))
-            .build()
+        val running = synchronized(open) { shown }
+        val builder = builder(context).setContentTitle(running?.stage?.let(::title) ?: "Updating your library")
+        if (running != null && running.total > 0) {
+            val numbers = NumberFormat.getIntegerInstance()
+            builder
+                .setContentText("${numbers.format(running.done)} of ${numbers.format(running.total)}")
+                .setProgress(running.total, running.done.coerceAtMost(running.total), false)
+        }
+        return builder.build()
     }
 
     companion object {
-        /** The notification's ID, shared by every pass, job and foreground service. */
+        /** The notification's ID, shared by every run, job and foreground service. */
         const val ID = Notifications.WORK
 
         private const val CHANNEL = "lightview.work"
@@ -96,22 +93,33 @@ internal class WorkNotification(private val context: Context, private val part: 
         private val open = LinkedHashSet<WorkNotification>()
         private var lastShown = 0L
 
+        /** The stage shown, and how far it is. */
+        private var shown: Running? = null
+
         /** The tap and Pause intents, made with the channel on first use. */
         @Volatile private var intents: Pair<PendingIntent?, PendingIntent>? = null
 
-        /**
-         * A fresh builder for each notification: [Notification.Builder.build] hands out
-         * the builder's own notification, so one builder shared between threads let a
-         * pass change a notification while the foreground service was parcelling it
-         * ("Duplicate key in ArrayMap", a crash).
-         */
+        /** What the notification says while [stage] runs. */
+        fun title(stage: StageId): String =
+            when (stage) {
+                StageId.Unlock -> "Setting up sync"
+                StageId.Choices -> "Syncing your choices"
+                StageId.Walk -> "Checking your folders"
+                StageId.Fetch -> "Getting copies from Drive"
+                StageId.Details -> "Reading details"
+                StageId.Local -> "Making thumbnails"
+                StageId.Previews -> "Downloading previews"
+                StageId.Upload -> "Backing up to Drive"
+            }
+
+        // A fresh builder each time: build() hands out the builder's own notification, so a shared
+        // builder let a run change it while the foreground service parcelled it ("Duplicate key in ArrayMap").
         private fun builder(context: Context): Notification.Builder {
             val (open, pause) =
                 intents ?: synchronized(this) { intents ?: setUp(context.applicationContext).also { intents = it } }
             return Notification
                 .Builder(context.applicationContext, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("Updating your library")
                 .setContentIntent(open)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -156,18 +164,15 @@ object NotificationTap {
     const val BACKUP = "backup"
 }
 
-/**
- * The notifications' Pause action: pauses downloads through the engine, so the pause
- * has its effects (running work stops before its next file, previews are cancelled, a
- * timed pause's resume is dropped). A notification shows while the engine works, so it
- * is already open.
- */
+// Off the main thread: building the engine opens the databases.
 class PauseDownloadsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                context.applicationContext.engine.updateSettings { it.copy(downloadsPaused = true, pausedUntil = null) }
+                context.applicationContext.startedEngine().updateSettings {
+                    it.copy(downloadsPaused = true, pausedUntil = null)
+                }
             } finally {
                 pending.finish()
             }

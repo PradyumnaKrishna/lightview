@@ -46,8 +46,36 @@ class PigeonLibrary implements LibraryClient {
       },
       needsOwner: m.needsOwner,
       libraryGeneration: m.libraryGeneration,
+      running: switch (m.running) {
+        final stage? => (stage: _stage(stage), done: m.done ?? 0, total: m.total ?? 0),
+        null => null,
+      },
+      stages: [for (final s in m.stages) (stage: _stage(s.stage), left: s.left, waiting: _wait(s.waiting))],
     ),
   );
+
+  static Stage _stage(pigeon.StageMessage s) => switch (s) {
+    pigeon.StageMessage.unlock => Stage.unlock,
+    pigeon.StageMessage.choices => Stage.choices,
+    pigeon.StageMessage.walk => Stage.walk,
+    pigeon.StageMessage.fetch => Stage.fetch,
+    pigeon.StageMessage.details => Stage.details,
+    pigeon.StageMessage.local => Stage.local,
+    pigeon.StageMessage.previews => Stage.previews,
+    pigeon.StageMessage.upload => Stage.upload,
+  };
+
+  static StageWait? _wait(pigeon.WaitMessage? w) => switch (w) {
+    pigeon.WaitMessage.paused => StageWait.paused,
+    pigeon.WaitMessage.signedOut => StageWait.signedOut,
+    pigeon.WaitMessage.storageLow => StageWait.storageLow,
+    pigeon.WaitMessage.offline => StageWait.offline,
+    pigeon.WaitMessage.wifi => StageWait.wifi,
+    pigeon.WaitMessage.charger => StageWait.charger,
+    pigeon.WaitMessage.dailyLimit => StageWait.dailyLimit,
+    pigeon.WaitMessage.needsPassphrase => StageWait.needsPassphrase,
+    null => null,
+  };
 
   @override
   Future<List<LibraryDay>> days(Scope scope) async => [

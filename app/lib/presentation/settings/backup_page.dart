@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
@@ -53,13 +54,21 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     // Watched so the Also back up dialog and the backup sheet have them at once.
     final sizes = ref.watch(backupSizesProvider).value;
     final status = ref.watch(syncStatusProvider).value;
-    final alsoBackUp = ref.watch(settingsProvider).value?.syncBackup;
-    // Once the pushed status agrees, it alone decides again.
-    ref.listen(syncStatusProvider.select((s) => s.value?.on), (_, on) {
+    final settings = ref.watch(settingsProvider).value;
+    final alsoBackUp = settings?.syncBackup;
+    // Sync runs as stages of background work: the one running, and what they wait for.
+    final library = ref.watch(statusProvider).value;
+    final paused = settings != null && settings.pause is! Running;
+    final progress = switch (library?.running) {
+      final running? when running.stage.isSync => running,
+      _ => null,
+    };
+    // Once the pushed status agrees, it alone decides again. Turned on and still joining in
+    // the background (or waiting for the recovery key) shows as on.
+    ref.listen(syncStatusProvider.select((s) => _switchedOn(s.value)), (_, on) {
       if (on == _switched) setState(() => _switched = null);
     });
-    final on = _switched ?? status?.on ?? false;
-    final progress = status?.progress;
+    final on = _switched ?? _switchedOn(status) ?? false;
     return PageScaffold(
       title: 'Backup',
       body: ListView(
@@ -72,12 +81,21 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             subtitle: const Text('Favorites, albums, archive and hidden items. Photos aren\'t uploaded.'),
           ),
           if (on && status != null) ...[
-            // One row: tapping syncs, and its subtitle says when it last did, or how a run goes.
+            // One row: tapping syncs, and its subtitle says when it last did, how a run goes or
+            // why it waits. While paused it resumes instead: Sync now would only wait too.
             ListRow(
-              icon: status.problem == null || progress != null ? Icons.sync : Icons.error_outline,
-              title: 'Sync now',
-              subtitle: BackupStrings.syncState(status),
-              onTap: progress == null && !_starting ? _syncNow : null,
+              icon: paused
+                  ? Icons.play_arrow
+                  : status.problem == null || progress != null
+                  ? Icons.sync
+                  : Icons.error_outline,
+              title: paused ? 'Resume' : 'Sync now',
+              subtitle: BackupStrings.syncState(status, library, paused: paused),
+              onTap: paused
+                  ? () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running()))
+                  : progress == null && !_starting
+                  ? _syncNow
+                  : null,
               // While it runs, Cancel stops it; there is no pause, the next sync goes on from there.
               trailing: progress != null
                   ? TextButton(
@@ -86,6 +104,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                     )
                   : status.problem == SyncProblem.passphraseChanged
                   ? TextButton(onPressed: () => _join(askFirst: true), child: const Text('Enter new key'))
+                  : status.needsKey
+                  ? TextButton(onPressed: () => _join(askFirst: false), child: const Text('Enter key'))
                   : null,
             ),
             if (progress != null)
@@ -311,5 +331,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   }
 
   void _show({required bool on}) =>
-      setState(() => _switched = ref.read(syncStatusProvider).value?.on == on ? null : on);
+      setState(() => _switched = _switchedOn(ref.read(syncStatusProvider).value) == on ? null : on);
 }
+
+bool? _switchedOn(SyncStatus? s) => s == null ? null : s.on || s.unlocking || s.needsKey;

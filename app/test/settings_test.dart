@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/backup.dart';
+import 'package:light_view/domain/models/library_status.dart';
 import 'package:light_view/domain/models/outcome.dart';
 import 'package:light_view/domain/models/settings.dart';
 import 'package:light_view/domain/models/sync.dart';
@@ -259,10 +260,11 @@ void main() {
   });
 
   testWidgets('while a sync runs, Cancel stops it', (tester) async {
-    await openSettings(tester, backupPages, sync: const SyncStatus(on: true, progress: (done: 3, total: 10)));
+    await openSettings(tester, backupPages, sync: const SyncStatus(on: true));
+    engine.setStatus(const LibraryStatus(state: SyncState.upToDate, running: (stage: Stage.fetch, done: 3, total: 10)));
+    await tester.pumpAndSettle();
     await tap(tester, find.text('Cancel'));
 
-    expect(engine.choiceSync.progress, isNull);
     expect(find.text('Cancel'), findsNothing);
   });
 

@@ -117,6 +117,7 @@ abstract final class SettingsStrings {
 
   static String run(BackgroundRun r) {
     final work = switch (r.work) {
+      RunWork.pipeline => 'Background work',
       RunWork.indexing => 'Index',
       RunWork.previews => 'Previews',
       RunWork.sync => 'Sync',
@@ -132,6 +133,7 @@ abstract final class SettingsStrings {
       RunOutcome.offline => 'cloud unavailable',
       RunOutcome.stopped => 'stopped',
       RunOutcome.failed => 'failed',
+      RunOutcome.paused => 'paused',
       RunOutcome.running => 'running',
     };
     return '$outcome · ${formatWhen(r.started)} · took ${_took(r.took)}';

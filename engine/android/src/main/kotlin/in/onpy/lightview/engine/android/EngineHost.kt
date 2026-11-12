@@ -5,11 +5,10 @@ import android.content.Context
 import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
-import `in`.onpy.lightview.engine.android.work.CopyWorker
-import `in`.onpy.lightview.engine.android.work.IndexWorker
-import `in`.onpy.lightview.engine.android.work.PreviewWorker
+import `in`.onpy.lightview.engine.android.work.PipelineWorker
 import `in`.onpy.lightview.engine.android.work.ResumeWorker
-import `in`.onpy.lightview.engine.android.work.SyncWorker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Components Android instantiates itself reach the process's one engine through here.
@@ -36,11 +35,13 @@ class EngineWorkerFactory(private val engine: () -> LightViewEngine) : WorkerFac
         workerParameters: WorkerParameters,
     ): ListenableWorker? =
         when (workerClassName) {
-            IndexWorker::class.java.name -> IndexWorker(appContext, workerParameters, engine)
-            PreviewWorker::class.java.name -> PreviewWorker(appContext, workerParameters, engine)
+            PipelineWorker::class.java.name -> PipelineWorker(appContext, workerParameters, engine)
             ResumeWorker::class.java.name -> ResumeWorker(appContext, workerParameters, engine)
-            SyncWorker::class.java.name -> SyncWorker(appContext, workerParameters, engine)
-            CopyWorker::class.java.name -> CopyWorker(appContext, workerParameters, engine)
             else -> null
         }
 }
+
+internal suspend fun startedEngine(engine: () -> LightViewEngine): LightViewEngine =
+    withContext(Dispatchers.IO) { engine() }.also { it.start() }
+
+internal suspend fun Context.startedEngine(): LightViewEngine = startedEngine { engine }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android
 
+import `in`.onpy.lightview.engine.pipeline.PipelineStatus
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.SourceError
 import java.time.Instant
@@ -18,6 +19,7 @@ data class EngineStatus(
     val problemFiles: Long,
     val unlistedFolders: Long,
     val storagePaused: Boolean,
+    val pipeline: PipelineStatus,
 )
 
 data class FolderStatus(

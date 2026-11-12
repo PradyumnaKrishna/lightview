@@ -2,6 +2,7 @@
 import 'dart:math';
 
 import '../../domain/models/backup.dart';
+import '../../domain/models/library_status.dart';
 import '../../domain/models/outcome.dart';
 import '../../domain/models/sync.dart';
 import '../../ui/format.dart';
@@ -63,13 +64,38 @@ abstract final class BackupStrings {
   /// Under Backup in Settings › Library: whether sync is [on].
   static String sameChoicesState({required bool on}) => on ? 'Sync is on' : 'Sync is off';
 
-  /// Under Sync now: a run's progress, its problem, or when it last finished.
-  static String syncState(SyncStatus s) => switch ((s.progress, s.problem, s.lastSynced)) {
-    ((:final done, :final total)?, _, _) => 'Syncing · ${formatCount(done)} of ${formatCount(total)}',
-    (null, final problem?, _) => syncProblem(problem),
-    (null, null, final at?) => lastUpdated(at),
-    (null, null, null) => 'Not synced yet',
-  };
+  /// Under Sync now: paused; the sync stage running in the background ([library]) and how
+  /// far it is; a problem only the user can fix; why sync's work waits; or when it last
+  /// finished.
+  static String syncState(SyncStatus s, LibraryStatus? library, {required bool paused}) {
+    if (paused) return 'Paused';
+    if (library?.running case (:final stage, :final done, :final total) when stage.isSync) {
+      final what = switch (stage) {
+        Stage.unlock => 'Checking your recovery key',
+        Stage.fetch => 'Getting copies from Drive',
+        Stage.upload => 'Backing up to Drive',
+        _ => 'Syncing',
+      };
+      return total > 0 ? '$what · ${formatCount(done)} of ${formatCount(total)}' : what;
+    }
+    if (s.problem case final problem? when problem.needsOwner) return syncProblem(problem);
+    final waiting = library?.stages.where((st) => st.stage.isSync && st.waiting != null).firstOrNull?.waiting;
+    return switch ((waiting, s.problem, s.lastSynced)) {
+      (final wait?, _, _) => switch (wait) {
+        StageWait.paused => 'Paused',
+        StageWait.signedOut => 'Signed out of Google',
+        StageWait.storageLow => 'Waiting for storage space',
+        StageWait.offline => 'Waiting for a connection',
+        StageWait.wifi => 'Waiting for Wi-Fi',
+        StageWait.charger => 'Waiting for the charger',
+        StageWait.dailyLimit => 'Today\'s data limit reached',
+        StageWait.needsPassphrase => 'Needs your recovery key',
+      },
+      (null, final problem?, _) => syncProblem(problem),
+      (null, null, final at?) => lastUpdated(at),
+      (null, null, null) => 'Not synced yet',
+    };
+  }
 
   static String syncProblem(SyncProblem p) => switch (p) {
     SyncProblem.signedOut => 'Signed out of Google',

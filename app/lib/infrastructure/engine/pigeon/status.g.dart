@@ -84,6 +84,61 @@ enum SyncStateMessage {
 
 enum WaitReasonMessage { charger, wifi, dailyLimit }
 
+/// The background pipeline's stages, in the order they run.
+enum StageMessage { unlock, choices, walk, fetch, details, local, previews, upload }
+
+/// Why a stage with work waits.
+enum WaitMessage { paused, signedOut, storageLow, offline, wifi, charger, dailyLimit, needsPassphrase }
+
+/// [left] null when uncounted.
+class StageStatusMessage {
+  StageStatusMessage({required this.stage, this.left, this.waiting});
+
+  StageMessage stage;
+
+  int? left;
+
+  WaitMessage? waiting;
+
+  List<Object?> _toList() {
+    return <Object?>[stage, left, waiting];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static StageStatusMessage decode(Object result) {
+    result as List<Object?>;
+    return StageStatusMessage(
+      stage: result[0]! as StageMessage,
+      left: result[1] as int?,
+      waiting: result[2] as WaitMessage?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! StageStatusMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(stage, other.stage) && _deepEquals(left, other.left) && _deepEquals(waiting, other.waiting);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'StageStatusMessage(stage: $stage, left: $left, waiting: $waiting)';
+  }
+}
+
 class StatusMessage {
   StatusMessage({
     required this.state,
@@ -97,6 +152,10 @@ class StatusMessage {
     required this.usedTodayBytes,
     required this.needsOwner,
     required this.libraryGeneration,
+    this.running,
+    this.done,
+    this.total,
+    required this.stages,
   });
 
   SyncStateMessage state;
@@ -123,6 +182,15 @@ class StatusMessage {
   /// Bumped whenever what the library shows may have changed; pages refetch on it.
   int libraryGeneration;
 
+  /// The pipeline's stage running now, if any: [done] of [total] in its slice.
+  StageMessage? running;
+
+  int? done;
+
+  int? total;
+
+  List<StageStatusMessage> stages;
+
   List<Object?> _toList() {
     return <Object?>[
       state,
@@ -136,6 +204,10 @@ class StatusMessage {
       usedTodayBytes,
       needsOwner,
       libraryGeneration,
+      running,
+      done,
+      total,
+      stages,
     ];
   }
 
@@ -157,6 +229,10 @@ class StatusMessage {
       usedTodayBytes: result[8]! as int,
       needsOwner: result[9]! as int,
       libraryGeneration: result[10]! as int,
+      running: result[11] as StageMessage?,
+      done: result[12] as int?,
+      total: result[13] as int?,
+      stages: (result[14]! as List<Object?>).cast<StageStatusMessage>(),
     );
   }
 
@@ -179,7 +255,11 @@ class StatusMessage {
         _deepEquals(nextCheck, other.nextCheck) &&
         _deepEquals(usedTodayBytes, other.usedTodayBytes) &&
         _deepEquals(needsOwner, other.needsOwner) &&
-        _deepEquals(libraryGeneration, other.libraryGeneration);
+        _deepEquals(libraryGeneration, other.libraryGeneration) &&
+        _deepEquals(running, other.running) &&
+        _deepEquals(done, other.done) &&
+        _deepEquals(total, other.total) &&
+        _deepEquals(stages, other.stages);
   }
 
   @override
@@ -188,7 +268,7 @@ class StatusMessage {
 
   @override
   String toString() {
-    return 'StatusMessage(state: $state, waitingFor: $waitingFor, detailsLeft: $detailsLeft, previewsLeft: $previewsLeft, thumbnailsLeft: $thumbnailsLeft, tilesWaiting: $tilesWaiting, lastCheck: $lastCheck, nextCheck: $nextCheck, usedTodayBytes: $usedTodayBytes, needsOwner: $needsOwner, libraryGeneration: $libraryGeneration)';
+    return 'StatusMessage(state: $state, waitingFor: $waitingFor, detailsLeft: $detailsLeft, previewsLeft: $previewsLeft, thumbnailsLeft: $thumbnailsLeft, tilesWaiting: $tilesWaiting, lastCheck: $lastCheck, nextCheck: $nextCheck, usedTodayBytes: $usedTodayBytes, needsOwner: $needsOwner, libraryGeneration: $libraryGeneration, running: $running, done: $done, total: $total, stages: $stages)';
   }
 }
 
@@ -205,8 +285,17 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is WaitReasonMessage) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    } else if (value is StatusMessage) {
+    } else if (value is StageMessage) {
       buffer.putUint8(131);
+      writeValue(buffer, value.index);
+    } else if (value is WaitMessage) {
+      buffer.putUint8(132);
+      writeValue(buffer, value.index);
+    } else if (value is StageStatusMessage) {
+      buffer.putUint8(133);
+      writeValue(buffer, value.encode());
+    } else if (value is StatusMessage) {
+      buffer.putUint8(134);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -223,6 +312,14 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : WaitReasonMessage.values[value];
       case 131:
+        final value = readValue(buffer) as int?;
+        return value == null ? null : StageMessage.values[value];
+      case 132:
+        final value = readValue(buffer) as int?;
+        return value == null ? null : WaitMessage.values[value];
+      case 133:
+        return StageStatusMessage.decode(readValue(buffer)!);
+      case 134:
         return StatusMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

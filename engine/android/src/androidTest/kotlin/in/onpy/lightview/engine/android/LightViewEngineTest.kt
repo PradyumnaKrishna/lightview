@@ -19,13 +19,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.Instant
 import java.time.ZoneId
 import kotlin.test.assertEquals
 
@@ -54,9 +54,10 @@ class LightViewEngineTest {
                     ),
                 workManager = WorkManager.getInstance(context),
                 // Index now runs through WorkManager here; the test process hosts no engine for jobs.
-                userJobs = { _, _, _ -> false },
+                userJobs = { _, _ -> false },
                 sources = { _, _ -> source },
             )
+        runBlocking { engine.start() }
     }
 
     @Test
@@ -66,10 +67,10 @@ class LightViewEngineTest {
             source.put("2025/b.mp4")
             source.put("notes.txt")
             engine.addFolder("test", "root", "Test")
-            engine.indexAll()
+            walkEveryFolder()
 
             source.unreadableDirs += "2025"
-            engine.indexAll()
+            walkEveryFolder()
 
             val folder =
                 engine
@@ -82,25 +83,10 @@ class LightViewEngineTest {
             assertEquals(ScanStatus.Incomplete, folder.lastScan?.status)
         }
 
-    // Listing runs on the schedule or when asked, not every time the app opens.
-    @Test
-    fun theOpenAppDoesNotWalkFolders() =
-        runTest {
-            engine.addFolder("test", "root", "Test")
-            engine.indexAll()
-            source.put("2024/a.jpg")
-
-            engine.indexAll(walks = Walks.None)
-
-            statusWhere { it.folders.single().presentFiles == 0L }
-        }
-
-    /**
-     * The first status that [holds], in real time: status is sampled, so the latest one
-     * may still be from before the step the test just took.
-     */
-    private suspend fun statusWhere(holds: (EngineStatus) -> Boolean) =
-        withContext(Dispatchers.Default) { withTimeout(5_000) { engine.status().first(holds) } }
+    private suspend fun walkEveryFolder() {
+        engine.indexNow()
+        engine.pipeline.run(Instant.MAX)
+    }
 
     @Test
     fun aRemovedFolderLeavesTheLibrary() =

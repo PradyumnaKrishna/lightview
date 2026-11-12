@@ -187,6 +187,8 @@ class FakeEngine
     waitingFor: s.waitingFor,
     needsOwner: (_ignoredChecks.contains(CheckKind.batteryExempt) ? 0 : 1) + heldSweeps.length + unlisted.length,
     libraryGeneration: s.libraryGeneration,
+    running: s.running,
+    stages: s.stages,
   );
 
   @override
@@ -846,8 +848,9 @@ class FakeEngine
   }
 
   @override
-  Future<void> cancelSync() async =>
-      pushSyncStatus(SyncStatus(on: choiceSync.on, lastSynced: choiceSync.lastSynced, problem: choiceSync.problem));
+  Future<void> cancelSync() async => setStatus(
+    LibraryStatus(state: _status.state, lastCheck: _status.lastCheck, usedTodayBytes: _status.usedTodayBytes),
+  );
 
   @override
   Future<Devices> devices() async => driveAccess

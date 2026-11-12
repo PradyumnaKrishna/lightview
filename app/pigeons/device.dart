@@ -51,9 +51,11 @@ class PreviewEstimateMessage {
   int? days;
 }
 
-enum RunWorkMessage { indexing, previews, sync }
+/// What a run did: the pipeline; indexing, previews and sync are runs of builds before it.
+enum RunWorkMessage { indexing, previews, sync, pipeline }
 
-enum RunOutcomeMessage { finished, timeUp, offline, stopped, failed, running }
+/// How a run ended; [paused] when the user paused background work, never a failure.
+enum RunOutcomeMessage { finished, timeUp, offline, stopped, failed, running, paused }
 
 /// A background run, newest first; alike runs in a row collapsed into [times]. Epoch ms.
 class RunMessage {

@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android
 
-import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkQuery
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import app.cash.sqldelight.coroutines.mapToOne
-import `in`.onpy.lightview.engine.android.work.IndexWork
-import `in`.onpy.lightview.engine.android.work.PreviewWork
+import `in`.onpy.lightview.engine.android.work.Scheduler
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.pipeline.PipelineStatus
+import `in`.onpy.lightview.engine.pipeline.StageId
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.store.KeptStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import java.time.Instant
@@ -26,7 +27,8 @@ internal class StatusFeed(
     private val kept: KeptStore,
     private val settingsStore: SettingsStore,
     private val workManager: WorkManager,
-    /** The earliest capture time within the user's preview scope; see [PreviewScope.since]. */
+    /** What the pipeline is doing. */
+    private val pipeline: StateFlow<PipelineStatus>,
     private val previewsSince: (EngineSettings) -> Long,
     private val storagePaused: Flow<Boolean>,
 ) {
@@ -43,7 +45,7 @@ internal class StatusFeed(
                 .masterBytes()
                 .asFlow()
                 .mapToOne(Dispatchers.IO),
-            workManager.getWorkInfosFlow(WorkQuery.fromUniqueWorkNames(PreviewWork.PREVIEWS)),
+            pipeline,
             combine(
                 database.workQueries
                     .problemCount()
@@ -55,7 +57,7 @@ internal class StatusFeed(
                     .mapToOne(Dispatchers.IO),
                 ::Pair,
             ),
-        ) { status, previews, masterBytes, previewWork, (problems, unlisted) ->
+        ) { status, previews, masterBytes, pipeline, (problems, unlisted) ->
             val bySource = previews.associateBy { it.source_id }
             status.copy(
                 folders =
@@ -68,7 +70,9 @@ internal class StatusFeed(
                         )
                     },
                 keptMasterBytes = masterBytes,
-                downloadingPreviews = previewWork.any { it.state == WorkInfo.State.RUNNING },
+                indexing = pipeline.running?.stage in INDEXING,
+                downloadingPreviews = pipeline.running?.stage == StageId.Previews,
+                pipeline = pipeline,
                 problemFiles = problems,
                 unlistedFolders = unlisted,
             )
@@ -103,7 +107,7 @@ internal class StatusFeed(
                 .mapToList(Dispatchers.IO),
             settingsStore.settings,
             workManager.getWorkInfosFlow(
-                WorkQuery.fromUniqueWorkNames(IndexWork.DAILY, IndexWork.ON_CHARGER, IndexWork.NOW, IndexWork.CONTINUE),
+                WorkQuery.fromUniqueWorkNames(Scheduler.PERIODIC, Scheduler.CHARGING),
             ),
         ) { folders, usage, progress, settings, work ->
             // Read the zone now, not once per process, so "today" follows a zone change.
@@ -115,7 +119,6 @@ internal class StatusFeed(
                         val p = progressBySource[row.id]
                         row.toFolderStatus(pending = p?.pending ?: 0, unreadable = p?.unreadable ?: 0)
                     },
-                indexing = work.any { it.state == WorkInfo.State.RUNNING },
                 nextDailyRunAt =
                     work
                         .filter { it.periodicityInfo != null }
@@ -125,7 +128,9 @@ internal class StatusFeed(
                 settings = settings,
                 downloadedTodayBytes = usage.firstOrNull { it.day == today }?.bytes ?: 0,
                 keptMasterBytes = 0,
+                indexing = false,
                 downloadingPreviews = false,
+                pipeline = PipelineStatus(running = null, stages = emptyList()),
                 problemFiles = 0,
                 unlistedFolders = 0,
                 storagePaused = false,
@@ -167,5 +172,9 @@ internal class StatusFeed(
             ignored = ignored ?: 0,
             error = error,
         )
+    }
+
+    private companion object {
+        val INDEXING = setOf(StageId.Walk, StageId.Details, StageId.Local)
     }
 }

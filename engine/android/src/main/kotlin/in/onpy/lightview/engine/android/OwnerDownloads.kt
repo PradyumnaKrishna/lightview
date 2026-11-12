@@ -10,12 +10,15 @@ import android.content.Intent
 import android.os.SystemClock
 import android.text.format.Formatter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -203,13 +206,19 @@ class OwnerDownloads internal constructor(private val context: Context) {
     }
 }
 
-/** A download notification's Stop action. */
+// Off the main thread: a notification outlives the process, and building the engine again opens the databases.
 class StopDownloadReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra(OwnerDownloads.EXTRA_ID, -1)
-        if (id >= 0) {
-            context.applicationContext.engine.downloads
-                .stop(id)
+        if (id < 0) return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                context.applicationContext.engine.downloads
+                    .stop(id)
+            } finally {
+                pending.finish()
+            }
         }
     }
 }

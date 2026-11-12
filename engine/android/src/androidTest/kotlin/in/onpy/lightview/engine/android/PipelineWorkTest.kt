@@ -10,7 +10,7 @@ import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.FakeMediaSource
-import `in`.onpy.lightview.engine.android.work.IndexWorker
+import `in`.onpy.lightview.engine.android.work.PipelineWorker
 import `in`.onpy.lightview.engine.catalog.CatalogSchema
 import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
@@ -30,9 +30,8 @@ import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** What an index pass leaves for the next one: a retry after an outage, and follow-ups that skip recent walks. */
 @RunWith(AndroidJUnit4::class)
-class IndexWorkTest {
+class PipelineWorkTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val source = FakeMediaSource()
     private lateinit var engine: LightViewEngine
@@ -56,13 +55,14 @@ class IndexWorkTest {
                     ),
                 workManager = WorkManager.getInstance(context),
                 // Index now runs through WorkManager here; the test process hosts no engine for jobs.
-                userJobs = { _, _, _ -> false },
+                userJobs = { _, _ -> false },
                 sources = { _, _ -> source },
             )
+        runBlocking { engine.start() }
     }
 
     @Test
-    fun aPassCutShortByADroppedConnectionIsRetried() =
+    fun aRunCutShortByADroppedConnectionIsRetried() =
         runBlocking {
             source.put("2025/a.jpg")
             engine.addFolder("test", "root", "Test")
@@ -77,7 +77,7 @@ class IndexWorkTest {
         }
 
     @Test
-    fun aFollowUpPassDoesNotWalkAFolderWalkedRecently() =
+    fun aFollowUpRunDoesNotWalkAFolderWalkedRecently() =
         runBlocking {
             source.put("2025/a.jpg")
             val folder = (engine.addFolder("test", "root", "Test") as AddFolderResult.Added).sourceId
@@ -91,7 +91,7 @@ class IndexWorkTest {
         }
 
     @Test
-    fun aPassWhileDownloadsArePausedReadsNothingUntilResumed() =
+    fun aRunWhileDownloadsArePausedReadsNothingUntilResumed() =
         runBlocking {
             source.put("2025/a.jpg")
             engine.addFolder("test", "root", "Test")
@@ -107,7 +107,7 @@ class IndexWorkTest {
         }
 
     private suspend fun runPass(): ListenableWorker.Result =
-        TestListenableWorkerBuilder<IndexWorker>(context)
+        TestListenableWorkerBuilder<PipelineWorker>(context)
             .setWorkerFactory(EngineWorkerFactory { engine })
             .build()
             .doWork()

@@ -13,7 +13,7 @@ import `in`.onpy.lightview.engine.android.work.NotificationTap
  *
  * Channels, each named for what the user gets in it:
  * - Library updates: background work's progress (WorkNotification);
- * - Sync and backup ([syncChannel]): sync's and copies' progress, and backups to a file;
+ * - Sync and backup ([syncChannel]): backups to a file and restores;
  * - Transfers you start ([transfersChannel]): an original opened, shared or saved;
  * - Needs your attention ([problemsChannel]): what only the user can fix.
  */
@@ -22,14 +22,10 @@ internal object Notifications {
 
     const val ACCESS_ALERT = 2
 
-    /** A long sync's progress, and a sync problem (SyncNotifications). */
-    const val SYNC_PROGRESS = 3
+    // 3 and 6 were used by older builds.
     const val SYNC_PROBLEM = 4
 
     const val OWNER_TASK = 5
-
-    /** A long run of copies' progress (SyncNotifications). */
-    const val COPY_PROGRESS = 6
 
     const val FIRST_DOWNLOAD = 100
 

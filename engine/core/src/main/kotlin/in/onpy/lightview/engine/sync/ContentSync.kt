@@ -51,34 +51,19 @@ class ContentSync(
     )
 
     /**
-     * Reads the packs waiting from other devices, then uploads what Drive lacks at [level]:
-     * nothing at [BackupLevel.Data], details at Details, details and previews at Complete.
-     * Runs after [ChoiceSync.run], which starts this device's stream and finds the packs.
+     * Reads the packs waiting from other devices ([UserData.pendingPacks]), within the daily
+     * limit. Runs after [ChoiceSync.run], which starts this device's stream and finds the packs.
      *
      * @param previews whether this device keeps previews from packs it reads (its Previews setting).
-     * @param progress packs read of those waiting, then contents sent of those to send.
+     * @param progress packs read of those waiting.
      * @param stopped asked before each pack; true ends the run there, keeping what it did.
      */
-    fun run(
-        level: BackupLevel,
+    fun fetch(
         previews: Boolean,
         progress: (done: Int, total: Int) -> Unit = { _, _ -> },
         stopped: () -> Boolean = { false },
     ): Report {
-        val stream = user.syncState().stream
-        require(stream.isNotEmpty()) { "Choices sync first, which starts this device's stream" }
-        val read = download(stream, previews, progress, stopped)
-        if (read.stopped || read.budgetSpent || level == BackupLevel.Data) return read
-        val sent = upload(stream, level, progress, stopped)
-        return read.copy(sent = sent.contents, stopped = sent.stopped, budgetSpent = sent.budgetSpent)
-    }
-
-    private fun download(
-        stream: String,
-        previews: Boolean,
-        progress: (done: Int, total: Int) -> Unit,
-        stopped: () -> Boolean,
-    ): Report {
+        val stream = stream()
         val pending = user.pendingPacks()
         var received = 0
         var damaged = 0
@@ -129,45 +114,69 @@ class ContentSync(
         return report()
     }
 
-    /** What [upload] did: contents sent, and whether it stopped (cancelled) or reached the daily limit first. */
-    private class Uploaded(val contents: Int, val stopped: Boolean = false, val budgetSpent: Boolean = false)
+    /**
+     * Contents this device keeps at [level] that Drive lacks: their count is the Upload
+     * stage's work. Nothing at [BackupLevel.Data].
+     */
+    fun toUpload(level: BackupLevel): Int = if (level == BackupLevel.Data) 0 else packs(level).total
 
-    private fun upload(
-        stream: String,
+    /**
+     * Uploads what Drive lacks at [level], as packs within the daily limit: details at
+     * [BackupLevel.Details], details and previews at Complete. Runs after [ChoiceSync.run],
+     * which starts this device's stream.
+     *
+     * @param progress contents sent of those to send.
+     * @param stopped asked before each pack; true ends the run there, keeping what it did.
+     */
+    fun upload(
         level: BackupLevel,
-        progress: (done: Int, total: Int) -> Unit,
-        stopped: () -> Boolean,
-    ): Uploaded {
-        val inDrive = user.backedUp()
-        val packs =
-            backup.packs(level, packBytes) { fingerprint, previewMade ->
-                when (inDrive[fingerprint]) {
-                    null -> true
-
-                    // In Drive without its preview: sent again once this device has one to add.
-                    false -> previewMade
-
-                    true -> false
-                }
-            }
+        progress: (done: Int, total: Int) -> Unit = { _, _ -> },
+        stopped: () -> Boolean = { false },
+    ): Report {
+        require(level != BackupLevel.Data) { "Nothing to upload beside choices" }
+        val stream = stream()
+        val packs = packs(level)
         var sent = 0
+
+        fun report(stop: Boolean = false, spent: Boolean = false) =
+            Report(received = 0, sent = sent, damaged = 0, otherKey = 0, stopped = stop, budgetSpent = spent)
         progress(0, packs.total)
         while (sent < packs.total) {
-            if (stopped()) return Uploaded(sent, stopped = true)
+            if (stopped()) return report(stop = true)
             // Checked before building and sealing one: a pack that can't go today isn't made.
-            if (budget.roomToday() < minOf(packBytes, PACK_BYTES)) return Uploaded(sent, budgetSpent = true)
+            if (budget.roomToday() < minOf(packBytes, PACK_BYTES)) return report(spent = true)
             val pack = packs.next() ?: break
             val seq = user.syncState().next_pack
             val logical = packName(stream, seq)
             val sealed = key.seal(logical, pack.bytes)
-            if (!budget.spend(sealed.size.toLong())) return Uploaded(sent, budgetSpent = true)
+            if (!budget.spend(sealed.size.toLong())) return report(spent = true)
             data.create(driveName(key, logical), sealed, PROPERTIES)
             user.backedUp(pack.contents.map { it.fingerprint to it.preview }, nextPack = seq + 1)
             sent += pack.contents.size
             progress(sent, packs.total)
         }
-        return Uploaded(sent)
+        return report()
     }
+
+    /** Packs of this device's contents Drive lacks at [level]. */
+    private fun packs(level: BackupLevel): LibraryBackup.Packs {
+        val inDrive = user.backedUp()
+        return backup.packs(level, packBytes) { fingerprint, previewMade ->
+            when (inDrive[fingerprint]) {
+                null -> true
+
+                // In Drive without its preview: sent again once this device has one to add.
+                false -> previewMade
+
+                true -> false
+            }
+        }
+    }
+
+    private fun stream(): String =
+        user.syncState().stream.also {
+            require(it.isNotEmpty()) { "Choices sync first, which starts this device's stream" }
+        }
 
     companion object {
         /**

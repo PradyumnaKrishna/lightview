@@ -3,14 +3,15 @@ package `in`.onpy.lightview.engine.android
 
 import android.content.Context
 import android.os.Build
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.WorkManager
-import `in`.onpy.lightview.engine.android.work.CopyWork
-import `in`.onpy.lightview.engine.android.work.SyncWork
+import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.budget.DownloadBudget
+import `in`.onpy.lightview.engine.pipeline.Pipeline
+import `in`.onpy.lightview.engine.pipeline.PipelineStatus
+import `in`.onpy.lightview.engine.pipeline.StageId
+import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.sync.AppData
@@ -19,21 +20,21 @@ import `in`.onpy.lightview.engine.sync.ChoiceSync
 import `in`.onpy.lightview.engine.sync.ContentSync
 import `in`.onpy.lightview.engine.sync.DataKey
 import `in`.onpy.lightview.engine.sync.DriveFull
-import `in`.onpy.lightview.engine.sync.Joined
 import `in`.onpy.lightview.engine.sync.Keyring
 import `in`.onpy.lightview.engine.sync.KeyringStanding
-import `in`.onpy.lightview.engine.sync.joinLibrary
+import `in`.onpy.lightview.engine.sync.Unlock
+import `in`.onpy.lightview.engine.sync.UnlockKeys
 import `in`.onpy.lightview.engine.sync.readKeyring
 import `in`.onpy.lightview.engine.sync.standing
 import `in`.onpy.lightview.engine.user.UserData
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -44,7 +45,6 @@ import java.time.Duration
 import java.time.Instant
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Keeps the user's choices the same on every device of the library, through Light View's
@@ -63,59 +63,54 @@ import kotlin.coroutines.cancellation.CancellationException
  * - otherwise another device changed the passphrase: [SyncProblem.PassphraseChanged] on
  *   every run until the user enters the new one ([turnOn] with it). Never overwritten.
  *
- * Choices sync ([syncNow]) is light and runs inline: when the app opens, soon after each
- * change of choices and every few hours in background work ([SyncWork]), and on Sync now.
- * Each of those then queues copies ([copy]) in background work of their own
- * ([CopyWork]), when this device sends any or other devices' packs wait. Failures never
- * stop browsing; they show in [status] and, when only the user can fix them, as a
- * notification.
- *
- * Copies are bulk transfers, so they follow the rules for background downloads, even
- * after Sync now: none while paused or, unless Mobile data allows everything, on mobile
- * data, nor off the charger while Backups only while charging is on ([transfersAllowed],
- * asked before each pack), and both ways within the daily data limit. A run stops before a pass's time is up and queues the next for what is left.
+ * Its work runs as three of the pipeline's stages: [choices] (in and out, a few KB, not
+ * counted against the daily limit), [fetch] (other devices' packs) and [upload] (this
+ * device's). It asks the pipeline for them ([ask]): soon after each change of choices, at
+ * once on Sync now, when the app opens; choices are also due every few hours. Fetching and
+ * uploading are bulk transfers under the gate's rules and the daily limit, both ways;
+ * fetching never waits for the charger. Failures never stop browsing; they show in
+ * [status] and, when only the user can fix them, as a notification.
  *
  * @param appData Drive's app data, over the `drive.appdata` token only.
  */
 class LibrarySync internal constructor(
-    context: Context,
+    private val context: Context,
     private val appData: AppData,
     private val user: UserData,
     private val keys: BackupKeys,
     private val store: SecretStore,
-    private val workManager: WorkManager,
     private val clock: Clock,
-    /** Where the first sync after turning on runs, so turning on returns at once. */
-    private val scope: CoroutineScope,
-    /** The library's settings now: sync follows Pause and Mobile data as reading does. */
     private val settings: () -> EngineSettings,
-    /** Where each sync is logged beside index and preview runs (Settings › Background › Recent runs). */
-    private val reliability: Reliability,
-    /** Writes and merges packs of kept data. */
     private val backup: LibraryBackup,
     /** The daily limit, which packs share with reads of originals. */
     private val budget: () -> DownloadBudget,
-    /** Whether copies may run now: not paused, on a network the user allows, and charging if the user asks. */
-    private val transfersAllowed: () -> Boolean,
+    private val requests: PipelineRequests,
+    /** Asks the pipeline for a stage's work, and for a run; see [LightViewEngine]. */
+    private val ask: (StageId) -> Unit,
+    /** Asks the pipeline for choices once [Duration] has passed: a burst of changes goes in one batch. */
+    private val askLater: (Duration) -> Unit,
+    /** What the pipeline is doing, for how turning on goes. */
+    private val pipeline: () -> StateFlow<PipelineStatus>,
+    private val dailyLimit: () -> Wait.DailyLimit,
 ) {
     private val notifications = SyncNotifications(context)
 
-    /** One choices sync, turn-on or delete at a time. */
+    /** One sync slice, turn-on or delete at a time. */
     private val running = Mutex()
 
-    /** One run of copies at a time; beside a choices sync, which [copy] never waits for. */
-    private val copying = Mutex()
-
-    /** Each run's number, taken as it starts, choices and copies alike. */
     private val runs = AtomicLong()
 
-    /** Runs numbered up to this were cancelled ([cancel]): they stop before their next file; later ones run. */
+    /** Slices numbered up to this were cancelled ([cancel]): they stop before their next file; later ones run. */
     @Volatile private var cancelledUpTo = 0L
-    private val state = MutableStateFlow(load())
 
-    init {
+    /** Off until [start] reads what this phone keeps: building it does no I/O. */
+    private val state = MutableStateFlow(SyncStatus(on = false, lastSynced = null, problem = null))
+
+    /** Reads whether sync is on here and when it last finished; once, as the engine starts. Call on IO. */
+    internal fun start() {
         // Left by early builds, which kept sync's state there before user.db did.
         context.deleteSharedPreferences("library_sync")
+        state.value = load()
     }
 
     val status: StateFlow<SyncStatus> = state.asStateFlow()
@@ -161,80 +156,160 @@ class LibrarySync internal constructor(
         joined = joining
     }
 
-    /** Off here: the key forgotten, runs and work cancelled, nothing shown; [lastSynced] kept unless cleared. */
+    /** Off here: the key forgotten, slices cancelled, nothing shown; [lastSynced] kept unless cleared. */
     private fun switchOff(clearLastSynced: Boolean) {
         cancel()
         store.delete()
         joined = null
-        SyncWork.cancel(workManager)
-        CopyWork.cancel(workManager)
+        turningOn.cancel()
+        requests.update { it.copy(choicesAt = null, unlock = false) }
         state.update {
             SyncStatus(
                 on = false,
                 lastSynced = it.lastSynced.takeUnless { clearLastSynced },
                 problem = null,
-                progress = null,
             )
         }
         save()
-        SyncNotifications.Run.entries.forEach { notifications.progress(it, null) }
         notifications.problem(null)
     }
 
+    /** Turning on: asked for here, joined by the Unlock stage. */
+    private val turningOn =
+        Unlock(
+            appData,
+            object : UnlockKeys {
+                override fun kept() = keys.kept()
+
+                // Read after the app's credential prompt; locked or unknown, the user is asked instead.
+                override fun keptPassphrase() = (keys.passphrase() as? PassphraseRead.Known)?.passphrase
+
+                override fun passphraseKnown() = keys.passphraseKnown()
+
+                override fun adopt(passphrase: Passphrase, key: BackupKey) = keys.adopt(passphrase, key)
+            },
+        )
+
+    private fun showTurningOn() = state.update { it.copy(turningOn = turningOn.state.value) }
+
     /**
-     * Joins this device to the library's data on Drive, or starts it, then starts the first
-     * sync in the background ([status] shows its progress) and returns. Needs the user's
-     * leave for the hidden folder first ([DriveAccess.allowAppData]).
+     * Asks to join this device to the library's data on Drive, or to start it, and returns
+     * at once: the pipeline's Unlock stage ([unlock]) reads the keyring and derives the
+     * passphrase's key, which takes seconds, and [status] says how it goes
+     * ([SyncStatus.turningOn]); [turnOnOutcome] waits for it. Needs the user's leave for
+     * the hidden folder first ([DriveAccess.allowAppData]); the boundary checked the
+     * passphrase's form.
      *
      * A library is started only with a passphrase the user was shown and is kept here
-     * ([BackupKeys.passphrase]); otherwise [TurnOn.NeedsPassphrase] with `libraryExists`
-     * false asks the app to make one first. Joining uses this phone's key when the keyring
-     * was wrapped with it, else [passphrase] or the one kept here. The passphrase that
-     * opens the library becomes this phone's, kept with the library's salt, so it is the
-     * one shown and used for backups from now on.
+     * ([BackupKeys.passphrase]); otherwise the outcome asks the app to make one first.
+     * Joining uses this phone's key when the keyring was wrapped with it, else [passphrase]
+     * or the one kept here. The passphrase that opens the library becomes this phone's,
+     * kept with the library's salt, so it is the one shown and used for backups from now on.
      */
-    suspend fun turnOn(passphrase: Passphrase?): TurnOn =
-        withContext(Dispatchers.IO) {
-            running.withLock {
-                val kept = keys.kept()
-                // Read after the app's credential prompt; locked or unknown, the user is asked instead.
-                val keptPassphrase = (keys.passphrase() as? PassphraseRead.Known)?.passphrase
-                val tried = passphrase ?: keptPassphrase
-                val joined =
-                    try {
-                        joinLibrary(appData, kept, tried, startWith = kept?.takeIf { keys.passphraseKnown() })
-                    } catch (e: SourceException) {
-                        return@withLock TurnOn.Failed(e.error)
-                    }
-                when (joined) {
-                    is Joined.Ready -> {
-                        user.joinedLibrary(joined.key.id)?.let(::forgetEntry)
-                        keepJoining(Joining(joined.key, joined.keyring.id, joined.passphraseKey.salt))
-                        // Opened with a passphrase, not with the key kept here: it becomes this phone's.
-                        if (tried != null && (kept == null || !joined.passphraseKey.sameAs(kept))) {
-                            keys.adopt(tried, joined.passphraseKey)
-                        }
-                        SyncWork.schedule(workManager, settings(), ExistingPeriodicWorkPolicy.UPDATE)
-                        state.update { it.copy(on = true, problem = null) }
-                        save()
-                        scope.launch { syncNow() }
-                        TurnOn.Done(created = joined.created)
-                    }
+    fun turnOn(passphrase: Passphrase?): TurnOn {
+        turningOn.request(passphrase)
+        requests.update { it.copy(unlock = true) }
+        showTurningOn()
+        ask(StageId.Unlock)
+        return TurnOn.Started
+    }
 
-                    is Joined.NeedsPassphrase -> {
-                        TurnOn.NeedsPassphrase(joined.libraryExists)
-                    }
+    /**
+     * How the turning on asked last ([turnOn]) ended, once it has: joined, or the recovery
+     * key needed, or refused; or [TurnOn.Waiting] when the Unlock stage waits for the phone
+     * (a pause, Wi-Fi), as the Sync now row then says.
+     */
+    suspend fun turnOnOutcome(): TurnOn =
+        combine(turningOn.state, pipeline()) { asked, pipeline ->
+            when (asked) {
+                null -> {
+                    TurnOn.Failed(SourceError.Unknown)
+                }
 
-                    // This phone's own passphrase is another one: ask, rather than say the user typed it wrong.
-                    Joined.WrongPassphrase -> {
-                        if (passphrase == null) TurnOn.NeedsPassphrase(libraryExists = true) else TurnOn.WrongPassphrase
-                    }
+                Unlock.State.Asked -> {
+                    pipeline.stages.firstOrNull { it.id == StageId.Unlock }?.waiting?.let(
+                        TurnOn::Waiting,
+                    )
+                }
 
-                    is Joined.Invalid -> {
-                        TurnOn.Refused(joined.reason)
+                is Unlock.State.On -> {
+                    TurnOn.Done(asked.ready.created)
+                }
+
+                is Unlock.State.NeedsKey -> {
+                    if (asked.wrong) {
+                        TurnOn.WrongPassphrase
+                    } else {
+                        TurnOn.NeedsPassphrase(
+                            asked.libraryExists,
+                        )
                     }
                 }
+
+                is Unlock.State.Refused -> {
+                    TurnOn.Refused(asked.reason)
+                }
+
+                is Unlock.State.Failed -> {
+                    TurnOn.Failed(asked.error)
+                }
             }
+        }.filterNotNull().first()
+
+    /**
+     * Turning sync on ([turnOn]): the keyring read and the passphrase's key derived. A
+     * recovery key needed holds it ([Wait.NeedsPassphrase]) until the user gives one.
+     */
+    val unlock =
+        object : Pipeline.Stage {
+            override val id = StageId.Unlock
+
+            override suspend fun pending() = Pipeline.Pending(null).takeIf { requests.get().unlock }
+
+            override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
+                running.withLock {
+                    when (turningOn.state.value) {
+                        is Unlock.State.NeedsKey -> {
+                            return@withLock Pipeline.Slice.Waiting(Wait.NeedsPassphrase)
+                        }
+
+                        // Asked before the process ended: tried again with this phone's own key.
+                        null -> {
+                            turningOn.request(null)
+                        }
+
+                        else -> {}
+                    }
+                    val settled =
+                        try {
+                            turningOn.join()
+                        } catch (e: SourceException) {
+                            return@withLock Pipeline.Slice.Problem(passes = true, "unlock: ${e.error.name}")
+                        } finally {
+                            showTurningOn()
+                        }
+                    when (settled) {
+                        is Unlock.State.On -> {
+                            val joined = settled.ready
+                            user.joinedLibrary(joined.key.id)?.let(::forgetEntry)
+                            keepJoining(Joining(joined.key, joined.keyring.id, joined.passphraseKey.salt))
+                            state.update { it.copy(on = true, problem = null) }
+                            save()
+                            requests.update { it.copy(unlock = false) }
+                            askChoices(Duration.ZERO)
+                            Pipeline.Slice.Done
+                        }
+
+                        is Unlock.State.NeedsKey -> {
+                            Pipeline.Slice.Waiting(Wait.NeedsPassphrase)
+                        }
+
+                        else -> {
+                            requests.update { it.copy(unlock = false) }
+                            Pipeline.Slice.Done
+                        }
+                    }
+                }
         }
 
     /**
@@ -251,7 +326,7 @@ class LibrarySync internal constructor(
 
     /** After this phone's passphrase changed: a sync now wraps the keyring with it ([checkKeyring]). */
     fun passphraseChanged() {
-        if (joining() != null) scope.launch { syncNow() }
+        if (joining() != null) askChoices(Duration.ZERO)
     }
 
     /** Stops syncing here: forgets the key; the data on Drive and this device's choices stay. */
@@ -270,13 +345,10 @@ class LibrarySync internal constructor(
      */
     suspend fun deleteDriveData(): DeleteDriveData =
         withContext(Dispatchers.IO) {
-            // Runs under way stop before their next file, rather than this waiting for them.
+            // A slice under way stops before its next file, rather than this waiting for it.
             cancel()
-            CopyWork.cancel(workManager)
-            copying.withLock {
-                running.withLock {
-                    deleteAll()
-                }
+            running.withLock {
+                deleteAll()
             }
         }
 
@@ -298,26 +370,12 @@ class LibrarySync internal constructor(
             DeleteDriveData.Failed(e.error)
         }
 
-    /**
-     * A background sync ([SyncWork]): none while the library is paused, so Pause holds every
-     * transfer; null then. Sync now, which the user taps, always runs ([syncNow]).
-     */
-    suspend fun syncInBackground(): SyncStatus? =
-        if (settings().downloadsPaused) null else syncNow(trigger = "background")
-
-    /**
-     * The app was opened: brings in other devices' changes, unless a sync finished within
-     * [OPENED_AGAIN] (switching apps doesn't sync each time). It follows the library's
-     * settings as a background sync does: none while paused, or on mobile data ([metered])
-     * when Mobile data is Never.
-     */
-    suspend fun opened(metered: Boolean) {
+    /** Not within [OPENED_AGAIN] of the last sync, so switching apps doesn't sync each time. */
+    fun opened() {
         if (joining() == null) return
-        val settings = settings()
-        if (settings.downloadsPaused || (metered && settings.mobileData == MobileData.Never)) return
         val last = state.value.lastSynced
         if (last != null && Duration.between(last, clock.instant()) < OPENED_AGAIN) return
-        syncNow(trigger = "open")
+        askChoices(Duration.ZERO)
     }
 
     suspend fun driveData(): DriveData =
@@ -331,27 +389,57 @@ class LibrarySync internal constructor(
         }
 
     /**
-     * Syncs choices now when on; at most one run at a time, a second caller waits for the
-     * first. Then queues copies of kept data ([copy]) when there are any to make. Each run
-     * is logged ([reliability]) with [trigger]: "now" when the user asked, "open" when the
-     * app opened ([opened]), "background".
+     * Asks for a sync of choices now, then of copies, as the pipeline runs them (Sync now);
+     * returns at once with the status now, and [status] follows the run. While the library
+     * is paused nothing runs: the app offers Resume instead.
      */
-    suspend fun syncNow(trigger: String = "now"): SyncStatus =
-        withContext(Dispatchers.IO) {
-            running.withLock {
-                val joining = joining() ?: return@withLock state.value.copy(on = false)
-                val run = runs.incrementAndGet()
-                val log = reliability.begin(Reliability.Work.Sync, trigger, foreground = false)
-                var logged = false
-                try {
+    fun syncNow(): SyncStatus {
+        if (joining() != null) askChoices(Duration.ZERO)
+        return state.value
+    }
+
+    fun requestSoon() {
+        if (joining() != null) askChoices(SOON)
+    }
+
+    private fun askChoices(after: Duration) {
+        requests.update { it.copy(choicesAt = clock.instant().plus(after)) }
+        if (after.isZero) ask(StageId.Choices) else askLater(after)
+    }
+
+    /** Slices started after this aren't affected. */
+    fun cancel() {
+        cancelledUpTo = runs.get()
+    }
+
+    /** Whether choices are due: asked for and its time come, never synced, or not for [EVERY]. */
+    private fun choicesDue(): Boolean {
+        val now = clock.instant()
+        val asked = requests.get().choicesAt
+        val last = state.value.lastSynced
+        return (asked != null && !asked.isAfter(now)) || last == null || Duration.between(last, now) >= EVERY
+    }
+
+    /** Choices in and out: other devices' batches merged, this device's published. */
+    val choices =
+        object : Pipeline.Stage {
+            override val id = StageId.Choices
+
+            override suspend fun pending() = Pipeline.Pending(null).takeIf { joining() != null && choicesDue() }
+
+            override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
+                running.withLock {
+                    val joining = joining() ?: return@withLock Pipeline.Slice.Done
+                    val run = runs.incrementAndGet()
+                    val asked = requests.get().choicesAt
                     var report: ChoiceSync.Report? = null
                     val problem =
                         try {
                             val keyring = checkKeyring(joining)
                             ChoiceSync(appData, joining.key, user, Build.MODEL.orEmpty(), clock)
                                 .run(
-                                    { done, total -> showProgress(SyncNotifications.Run.Choices, done, total) },
-                                    stopped = { cancelledUpTo >= run },
+                                    progress,
+                                    stopped = { cancelledUpTo >= run || !keepGoing() },
                                 ).also { report = it }
                                 .let { keyring ?: problemOf(it.otherKey, it.damaged) }
                         } catch (e: SourceException) {
@@ -364,181 +452,121 @@ class LibrarySync internal constructor(
                     val on = joining() != null
                     state.update {
                         when {
-                            // Cancelled: it didn't finish, so when it last did stays as it was.
-                            stopped -> {
-                                it.copy(on = on, progress = null)
-                            }
+                            // Stopped: it didn't finish, so when it last did stays as it was.
+                            stopped -> it.copy(on = on)
 
-                            ran == null -> {
-                                it.copy(on = on, problem = problem, progress = null)
-                            }
+                            ran == null -> it.copy(on = on, problem = problem)
 
-                            else -> {
-                                SyncStatus(
-                                    on = on,
-                                    lastSynced = clock.instant(),
-                                    problem = problem,
-                                    progress = null,
-                                )
-                            }
+                            else -> SyncStatus(on, lastSynced = clock.instant(), problem)
                         }
                     }
                     save()
                     notifications.problem(state.value.problem)
-                    logRun(log, problem, ran?.let { "${it.merged} in, ${it.published} out" }, stopped)
-                    logged = true
-                    if (ran != null && !stopped && on) requestCopies()
-                    state.value
-                } catch (e: CancellationException) {
-                    if (!logged) log.finish(Reliability.Outcome.Stopped)
-                    throw e
-                } catch (e: Exception) {
-                    if (!logged) log.finish(Reliability.Outcome.Failed, e.toString())
-                    throw e
-                } finally {
-                    endProgress(SyncNotifications.Run.Choices)
+                    when {
+                        // Cancelled by the user: the next run goes on from there.
+                        stopped && cancelledUpTo >= run -> {
+                            Pipeline.Slice.Done
+                        }
+
+                        stopped -> {
+                            Pipeline.Slice.More
+                        }
+
+                        else -> {
+                            // This ask is answered; one made since stays.
+                            requests.update { if (it.choicesAt == asked) it.copy(choicesAt = null) else it }
+                            sliceOf(problem)
+                        }
+                    }
                 }
+        }
+
+    /**
+     * Other devices' packs, merged as a file restore merges contents: a new device takes
+     * details from them rather than from originals. Never waits for the charger.
+     */
+    val fetch =
+        object : Pipeline.Stage {
+            override val id = StageId.Fetch
+
+            override suspend fun pending(): Pipeline.Pending? {
+                if (joining() == null || user.syncState().stream.isEmpty() || !user.anyPendingPack()) return null
+                return Pipeline.Pending(user.pendingPacks().size)
             }
+
+            override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
+                copies(keepGoing) { contents, stopped ->
+                    contents.fetch(
+                        previews = settings().previewScope != PreviewScope.Opened,
+                        progress,
+                        stopped,
+                    )
+                }
         }
 
-    /**
-     * Queues a run of copies ([CopyWork]) when there are any to make: this device sends
-     * its kept data (Also back up above choices), or other devices' packs wait. One queued
-     * or running already is kept.
-     */
-    private fun requestCopies() {
-        val settings = settings()
-        if (settings.syncBackup != BackupLevel.Data || user.anyPendingPack()) {
-            CopyWork.request(workManager, settings)
-        }
-    }
+    val upload =
+        object : Pipeline.Stage {
+            override val id = StageId.Upload
 
-    /**
-     * One run of copies of kept data ([ContentSync]), from [CopyWork]: reads the packs other
-     * devices left, then sends what Drive lacks as Also back up says, until [deadline] (a
-     * background pass's), Cancel, the work being stopped, or background transfers no
-     * longer being allowed. Choices sync runs meanwhile; [status] shows this run's
-     * progress as it does a sync's.
-     *
-     * @return what is left: [Copied.Next.More] when time ran out with copies to make (not
-     *   when the daily limit stopped it, which a later day's run goes on from).
-     */
-    suspend fun copy(deadline: Instant): Copied =
-        withContext(Dispatchers.IO) {
-            val work = coroutineContext.job
-            copying.withLock {
-                val joining = joining() ?: return@withLock Copied(Copied.Next.Done, received = 0)
-                // Paused, off Wi-Fi or off the charger: a later sync queues it again.
-                if (!transfersAllowed()) return@withLock Copied(Copied.Next.Done, received = 0)
-                val run = runs.incrementAndGet()
-                val cancelled = { cancelledUpTo >= run || !work.isActive }
-                val timeUp = { !clock.instant().isBefore(deadline) }
-                val log = reliability.begin(Reliability.Work.Sync, "copies", foreground = false)
-                var logged = false
+            override suspend fun pending(): Pipeline.Pending? {
+                val level = settings().syncBackup
+                if (level == BackupLevel.Data || user.syncState().stream.isEmpty()) return null
+                val joining = joining() ?: return null
+                return contentSync(joining).toUpload(level).takeIf { it > 0 }?.let { Pipeline.Pending(it) }
+            }
+
+            override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
+                copies(keepGoing) { contents, stopped ->
+                    val level = settings().syncBackup
+                    if (level == BackupLevel.Data) {
+                        ContentSync.Report(0, 0, 0, 0)
+                    } else {
+                        contents.upload(
+                            level,
+                            progress,
+                            stopped,
+                        )
+                    }
+                }
+        }
+
+    private fun contentSync(joining: Joining) = ContentSync(appData, joining.key, user, backup, budget())
+
+    private suspend fun copies(
+        keepGoing: () -> Boolean,
+        copy: (ContentSync, stopped: () -> Boolean) -> ContentSync.Report,
+    ): Pipeline.Slice =
+        running.withLock {
+            val joining = joining() ?: return@withLock Pipeline.Slice.Done
+            val run = runs.incrementAndGet()
+            var report: ContentSync.Report? = null
+            val problem =
                 try {
-                    var report: ContentSync.Report? = null
-                    val problem =
-                        try {
-                            val settings = settings()
-                            ContentSync(appData, joining.key, user, backup, budget())
-                                .run(
-                                    settings.syncBackup,
-                                    previews = settings.previewScope != PreviewScope.Opened,
-                                    { done, total -> showProgress(SyncNotifications.Run.Copies, done, total) },
-                                    stopped = { cancelled() || timeUp() || !transfersAllowed() },
-                                ).also { report = it }
-                                .let { problemOf(it.otherKey, it.damaged) }
-                        } catch (e: SourceException) {
-                            SyncProblem.Unreachable(e.error)
-                        } catch (_: DriveFull) {
-                            SyncProblem.DriveFull
-                        }
-                    val copies = report
-                    // A problem found here stands until the next sync finds none.
-                    state.update { it.copy(on = joining() != null, problem = problem ?: it.problem, progress = null) }
-                    notifications.problem(state.value.problem)
-                    val counts =
-                        copies?.let {
-                            "copies ${it.received} in, ${it.sent} out" +
-                                if (it.budgetSpent) ", daily limit" else ""
-                        }
-                    val left = copies?.stopped == true && !cancelled() && timeUp()
-                    logRun(log, problem, counts, stopped = copies?.stopped == true && !left, timeUp = left)
-                    logged = true
-                    val next =
-                        when {
-                            (problem as? SyncProblem.Unreachable)?.passes == true -> Copied.Next.Retry
-                            left && transfersAllowed() -> Copied.Next.More
-                            else -> Copied.Next.Done
-                        }
-                    Copied(next, received = copies?.received ?: 0)
-                } catch (e: CancellationException) {
-                    if (!logged) log.finish(Reliability.Outcome.Stopped)
-                    throw e
-                } catch (e: Exception) {
-                    if (!logged) log.finish(Reliability.Outcome.Failed, e.toString())
-                    throw e
-                } finally {
-                    endProgress(SyncNotifications.Run.Copies)
+                    copy(contentSync(joining)) { cancelledUpTo >= run || !keepGoing() }
+                        .also { report = it }
+                        .let { problemOf(it.otherKey, it.damaged) }
+                } catch (e: SourceException) {
+                    SyncProblem.Unreachable(e.error)
+                } catch (_: DriveFull) {
+                    SyncProblem.DriveFull
                 }
+            // A problem found here stands until the next sync finds none.
+            state.update { it.copy(on = joining() != null, problem = problem ?: it.problem) }
+            notifications.problem(state.value.problem)
+            val copied = report
+            when {
+                copied?.stopped == true -> if (cancelledUpTo >= run) Pipeline.Slice.Done else Pipeline.Slice.More
+                copied?.budgetSpent == true -> Pipeline.Slice.Waiting(dailyLimit())
+                else -> sliceOf(problem)
             }
         }
 
-    /**
-     * Whether other devices' packs wait to be read while sync is on and Drive answers:
-     * then a new device takes details from them rather than from originals.
-     */
-    fun packsWaiting(): Boolean =
-        joining() != null && state.value.problem !is SyncProblem.Unreachable && user.pendingPacks().isNotEmpty()
-
-    private fun showProgress(run: SyncNotifications.Run, done: Int, total: Int) {
-        val progress = SyncProgress(done, total)
-        state.update { it.copy(progress = progress) }
-        notifications.progress(run, progress)
-    }
-
-    private fun endProgress(run: SyncNotifications.Run) {
-        state.update { it.copy(progress = null) }
-        notifications.progress(run, null)
-    }
-
-    /**
-     * Stops the runs under way, choices and copies, before their next file or pack; what
-     * they did stays. Runs started after this aren't affected.
-     */
-    fun cancel() {
-        cancelledUpTo = runs.get()
-    }
-
-    /** One line for Recent runs: what came in and went out ([counts]), or what stopped it. */
-    private fun logRun(
-        run: Reliability.Run,
-        problem: SyncProblem?,
-        counts: String?,
-        stopped: Boolean,
-        timeUp: Boolean = false,
-    ) {
-        if (stopped) return run.finish(Reliability.Outcome.Stopped, counts)
+    private fun sliceOf(problem: SyncProblem?): Pipeline.Slice =
         when (problem) {
-            null -> {
-                run.finish(if (timeUp) Reliability.Outcome.More else Reliability.Outcome.Done, counts)
-            }
-
-            is SyncProblem.Unreachable -> {
-                run.finish(
-                    if (problem.passes) Reliability.Outcome.Waiting else Reliability.Outcome.Failed,
-                    listOfNotNull(problem.error.name, counts).joinToString(" · "),
-                )
-            }
-
-            else -> {
-                run.finish(
-                    Reliability.Outcome.Failed,
-                    listOfNotNull(problem::class.simpleName, counts).joinToString(" · "),
-                )
-            }
+            null -> Pipeline.Slice.Done
+            is SyncProblem.Unreachable -> Pipeline.Slice.Problem(problem.passes, "sync: ${problem.error.name}")
+            else -> Pipeline.Slice.Problem(passes = false, "sync: ${problem::class.simpleName}")
         }
-    }
 
     /**
      * How the keyring stands to this phone's passphrase key (see the class): null when in
@@ -574,10 +602,6 @@ class LibrarySync internal constructor(
         appData.file(joining.keyringFile)
             ?: appData.list(Keyring.FILE).firstOrNull { it.name == Keyring.FILE }
             ?: throw SourceException(SourceError.NotFound, "The library's keyring is gone from Drive")
-
-    fun requestSoon() {
-        if (joining() != null) SyncWork.soon(workManager, settings())
-    }
 
     /**
      * Every device of the library that keeps its choices in step, as each last said. Only
@@ -615,7 +639,6 @@ class LibrarySync internal constructor(
             on = store.load() != null,
             lastSynced = user.lastSynced,
             problem = null,
-            progress = null,
         )
 
     private fun save() {
@@ -625,31 +648,23 @@ class LibrarySync internal constructor(
     private companion object {
         /** Opening the app again within this brings nothing new often enough to sync. */
         val OPENED_AGAIN: Duration = Duration.ofMinutes(5)
+
+        /** Other devices' changes arrive within this; the user's own go out within [SOON]. */
+        val EVERY: Duration = Duration.ofHours(6)
+        val SOON: Duration = Duration.ofSeconds(30)
     }
 }
 
 /**
  * Whether sync is [on], when it last finished ([lastSynced]), what went wrong in the last
- * run, and how far the run under way is ([progress], null when none runs).
+ * sync. The run under way and how far it is are the pipeline's ([LightViewEngine.pipeline]).
  */
-data class SyncStatus(val on: Boolean, val lastSynced: Instant?, val problem: SyncProblem?, val progress: SyncProgress?)
-
-/** What a run of copies ([LibrarySync.copy]) did: contents put back from other devices' packs, and what comes [next]. */
-data class Copied(val next: Next, val received: Int) {
-    enum class Next {
-        /** Nothing left now (or the daily limit reached): later syncs queue the next. */
-        Done,
-
-        /** Time ran out with copies left: a follow-up goes on. */
-        More,
-
-        /** Drive couldn't be reached for a reason that passes: retried with backoff. */
-        Retry,
-    }
-}
-
-/** How far a run is: choices files read from other devices, then packs read, then contents sent; [done] of [total]. */
-data class SyncProgress(val done: Int, val total: Int)
+data class SyncStatus(
+    val on: Boolean,
+    val lastSynced: Instant?,
+    val problem: SyncProblem?,
+    val turningOn: Unlock.State? = null,
+)
 
 sealed interface Devices {
     data class Listed(val devices: List<SyncDevice>) : Devices
@@ -682,7 +697,12 @@ sealed interface SyncProblem {
 }
 
 sealed interface TurnOn {
-    /** On; [created] when this device started the library's data on Drive. */
+    /** Asked for: the pipeline's Unlock stage joins; [LibrarySync.turnOnOutcome] says how it ended. */
+    data object Started : TurnOn
+
+    /** Asked for, and the Unlock stage waits for the phone ([why]): it joins once it may run. */
+    data class Waiting(val why: Wait) : TurnOn
+
     data class Done(val created: Boolean) : TurnOn
 
     data class NeedsPassphrase(val libraryExists: Boolean) : TurnOn

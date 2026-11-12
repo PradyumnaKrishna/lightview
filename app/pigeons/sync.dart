@@ -15,18 +15,31 @@ import 'package:pigeon/pigeon.dart';
 /// Why the last sync didn't finish cleanly.
 enum SyncProblemMessage { signedOut, offline, noSpace, keyChanged, passphraseChanged, damaged, unknown }
 
-/// Whether sync is [on], when it last finished ([lastSynced], epoch ms), its [problem], and
-/// while a run is under way, files read from other devices: [done] of [total].
+/// Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem].
+/// The run under way, and how far it is, come with the library's status (status.dart).
+/// While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
+/// user's recovery key.
 class SyncStatusMessage {
-  SyncStatusMessage({required this.on, this.lastSynced, this.problem, this.done, this.total});
+  SyncStatusMessage({
+    required this.on,
+    this.lastSynced,
+    this.problem,
+    required this.unlocking,
+    required this.needsKey,
+  });
   bool on;
   int? lastSynced;
   SyncProblemMessage? problem;
-  int? done;
-  int? total;
+  bool unlocking;
+  bool needsKey;
 }
 
 sealed class TurnOnMessage {}
+
+/// The engine joins in the background; [SyncApi.turnOnOutcome] says how it ended.
+class TurnOnStartedMessage extends TurnOnMessage {}
+
+class TurnOnWaitingMessage extends TurnOnMessage {}
 
 /// [created] when this device started the library's data on Drive.
 class TurnedOnMessage extends TurnOnMessage {
@@ -94,10 +107,16 @@ class DeleteDriveDataFailedMessage extends DeleteDriveDataMessage {
 @HostApi()
 abstract class SyncApi {
 
-  /// Asks for Google's leave to use the hidden folder (once), then joins or starts the
-  /// library's data with this device's passphrase key or [passphrase], then syncs.
+  /// Asks for Google's leave to use the hidden folder (once), checks [passphrase]'s form,
+  /// then asks the engine to join or start the library's data with this device's
+  /// passphrase key or [passphrase], and returns [TurnOnStartedMessage] at once: deriving
+  /// the key takes seconds, in the background. [turnOnOutcome] says how it ended.
   @async
   TurnOnMessage turnOn(String? passphrase);
+
+  /// [TurnOnWaitingMessage] while joining waits for the phone.
+  @async
+  TurnOnMessage turnOnOutcome();
 
   /// The data on Drive and this device's choices stay.
   @async

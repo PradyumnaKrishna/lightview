@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.android.work
+
+import android.app.job.JobScheduler
+import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.PowerManager
+import android.util.Log
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.android.Reliability
+import `in`.onpy.lightview.engine.android.startedEngine
+import `in`.onpy.lightview.engine.io.LocalStorage
+import `in`.onpy.lightview.engine.pipeline.FollowNetwork
+import `in`.onpy.lightview.engine.pipeline.Next
+import `in`.onpy.lightview.engine.pipeline.Rules
+import `in`.onpy.lightview.engine.pipeline.RunOutcome
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * Runs the pipeline as background work, stopping before JobScheduler's ten-minute limit
+ * ([JOB_PASS]), in the foreground too when allowed ([promoteIfAllowed]). The run logs itself
+ * ([Reliability]) and queues its own follow-up ([Scheduler.after]); a failure that may pass
+ * is retried with backoff. Removes its notification however it ends.
+ */
+class PipelineWorker(context: Context, params: WorkerParameters, private val engine: () -> LightViewEngine) :
+    CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val notification = WorkNotification(applicationContext)
+        var run: Reliability.Run? = null
+        return try {
+            val engine = startedEngine(engine)
+            val foreground = promoteIfAllowed(notification, engine.settings().workInForeground)
+            run =
+                withContext(
+                    Dispatchers.IO,
+                ) { engine.reliability.begin(Reliability.Work.Pipeline, triggerOf(tags), foreground) }
+            val outcome = engine.runInBackground(Instant.now().plus(JOB_PASS), run, notification, waitWhileBusy = false)
+            if (outcome == RunOutcome.Retry) Result.retry() else Result.success()
+        } catch (e: CancellationException) {
+            run?.let { stopped(it, Reliability.stopReason(stopReason)) }
+            throw e
+        } catch (e: Exception) {
+            failed(run, e)
+            Result.retry()
+        } finally {
+            notification.dismiss()
+        }
+    }
+
+    /** Stopped by the system: logged as a pause when the user paused, never as a failure. */
+    private suspend fun stopped(run: Reliability.Run, reason: String) {
+        val paused = runCatching { startedEngine(engine).settings().downloadsPaused }.getOrDefault(false)
+        run.finish(if (paused) Reliability.Outcome.Paused else Reliability.Outcome.Stopped, reason)
+    }
+}
+
+/** Logs a run that failed unexpectedly: a full disk waits for space, anything else is a failure. */
+internal fun failed(run: Reliability.Run?, e: Exception) {
+    val full = LocalStorage.fullIn(e)
+    if (full == null) Log.e("LightView", "pipeline run failed", e)
+    runCatching {
+        run?.finish(
+            if (full != null) Reliability.Outcome.Waiting else Reliability.Outcome.Failed,
+            full?.let { "Storage full: ${it.detail}" } ?: e.toString(),
+        )
+    }
+}
+
+/**
+ * The background schedule, all of it [PipelineWorker] runs: the only place that knows
+ * WorkManager's unique names. One-time runs share [PIPELINE]; two periodic runs keep work
+ * going with the app closed: every [EVERY], and every [EVERY] on the charger, when Android's
+ * job quotas are lifted (usually overnight).
+ */
+internal object Scheduler {
+    const val PIPELINE = "lightview.pipeline"
+    const val PERIODIC = "lightview.pipeline.periodic"
+    const val CHARGING = "lightview.pipeline.charging"
+
+    /** Waits before retrying a run a failure cut short, doubling each time. */
+    private const val RETRY_BACKOFF_MINUTES = 5L
+    private val EVERY: Duration = Duration.ofHours(6)
+    private val FLEX: Duration = Duration.ofHours(2)
+
+    /**
+     * Schedules the periodic runs with [rules]' network. [policy] UPDATE at start and when
+     * the rules change, so the requests follow the settings.
+     */
+    fun schedulePeriodic(workManager: WorkManager, rules: Rules, policy: ExistingPeriodicWorkPolicy) {
+        val periodic =
+            PeriodicWorkRequestBuilder<PipelineWorker>(EVERY.toHours(), TimeUnit.HOURS, FLEX.toHours(), TimeUnit.HOURS)
+                .addTag(trigger("periodic"))
+                .setConstraints(constraints(light(rules), charging = false, batteryNotLow = true))
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
+                .build()
+        workManager.enqueueUniquePeriodicWork(PERIODIC, policy, periodic)
+        val charging =
+            PeriodicWorkRequestBuilder<PipelineWorker>(EVERY.toHours(), TimeUnit.HOURS, FLEX.toHours(), TimeUnit.HOURS)
+                .addTag(trigger("charger"))
+                .setConstraints(
+                    constraints(
+                        if (rules.bulkOnMobile) FollowNetwork.Connected else FollowNetwork.Unmetered,
+                        charging = true,
+                        batteryNotLow = false,
+                    ),
+                ).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
+                .build()
+        workManager.enqueueUniquePeriodicWork(CHARGING, policy, charging)
+    }
+
+    /**
+     * A run as soon as a network the lightest stage may use allows, after [delay]; the run
+     * finds what is left and queues its own follow-ups. [expedited] when the user asked.
+     * Blocks; call on an IO thread.
+     */
+    fun runNow(workManager: WorkManager, rules: Rules, delay: Duration = Duration.ZERO, expedited: Boolean = false) {
+        val request =
+            OneTimeWorkRequestBuilder<PipelineWorker>()
+                .addTag(trigger(if (expedited) "now" else "asked"))
+                .setConstraints(constraints(light(rules), charging = false, batteryNotLow = false))
+                .apply {
+                    if (expedited) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    if (!delay.isZero) setInitialDelay(delay.toMillis(), TimeUnit.MILLISECONDS)
+                }.setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
+                .build()
+        enqueue(workManager, request)
+    }
+
+    /** Queues what [next] says after a run. Blocks; call on an IO thread. */
+    fun after(workManager: WorkManager, next: Next) {
+        if (next !is Next.FollowUp) return
+        val request =
+            OneTimeWorkRequestBuilder<PipelineWorker>()
+                .addTag(trigger("continue"))
+                .setConstraints(constraints(next.network, next.charging, batteryNotLow = true))
+                .apply { if (!next.delay.isZero) setInitialDelay(next.delay.toMillis(), TimeUnit.MILLISECONDS) }
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
+                .build()
+        enqueue(workManager, request)
+    }
+
+    /**
+     * Queues [request] as the next one-time run: after the run going now (replacing it would
+     * cancel it, maybe the caller), else in place of one waiting, whose constraints may be
+     * stricter than this one's (a follow-up waiting for the charger).
+     */
+    private fun enqueue(workManager: WorkManager, request: OneTimeWorkRequest) {
+        val running = workManager.getWorkInfosForUniqueWork(PIPELINE).get().any { it.state == WorkInfo.State.RUNNING }
+        val policy = if (running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
+        workManager.enqueueUniqueWork(PIPELINE, policy, request)
+    }
+
+    /**
+     * Cancels the work builds before the pipeline scheduled (separate index, preview, sync
+     * and copy work, and their user-initiated jobs); once, on the first start after upgrading.
+     */
+    fun cancelOldWork(context: Context, workManager: WorkManager) {
+        listOf(
+            "lightview.index.daily",
+            "lightview.index.charging",
+            "lightview.index.now",
+            "lightview.index.continue",
+            "lightview.previews",
+            "lightview.sync",
+            "lightview.sync.soon",
+            "lightview.sync.copies",
+        ).forEach(workManager::cancelUniqueWork)
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        TransferJobs.OLD_JOB_IDS.forEach(jobs::cancel)
+    }
+
+    private fun light(rules: Rules) = if (rules.lightOnMobile) FollowNetwork.Connected else FollowNetwork.Unmetered
+
+    private fun constraints(network: FollowNetwork, charging: Boolean, batteryNotLow: Boolean): Constraints =
+        Constraints
+            .Builder()
+            .setRequiredNetworkType(
+                when (network) {
+                    FollowNetwork.None -> NetworkType.NOT_REQUIRED
+                    FollowNetwork.Connected -> NetworkType.CONNECTED
+                    FollowNetwork.Unmetered -> NetworkType.UNMETERED
+                },
+            ).setRequiresCharging(charging)
+            .setRequiresBatteryNotLow(batteryNotLow)
+            .build()
+}
+
+/** Tags a request with what started it, for the run log. */
+internal fun trigger(name: String) = "$TRIGGER$name"
+
+private fun triggerOf(tags: Set<String>) = tags.firstOrNull { it.startsWith(TRIGGER) }?.removePrefix(TRIGGER) ?: "other"
+
+private const val TRIGGER = "trigger:"
+
+/**
+ * A WorkManager run stops itself before JobScheduler's ten-minute limit, in the
+ * foreground too: promoting a worker starts a foreground service, but its job keeps
+ * running under JobScheduler, which still times it out at ten minutes. Each timeout
+ * counts against the app (Android 16+ allows a few a day), and past that it treats
+ * the app as buggy and stops honouring its battery exemption, delaying every later
+ * run. Work left over goes to a follow-up instead.
+ */
+internal val JOB_PASS: Duration = Duration.ofMinutes(8)
+
+/** A run in a user-initiated data transfer job ([TransferJobs]), which no ten-minute limit applies to. */
+internal val TRANSFER_JOB_PASS: Duration = Duration.ofMinutes(30)
+
+/**
+ * Runs this worker as a `dataSync` foreground service with [notification], when the
+ * user allows it ([allowed]) and the app is exempt from battery optimisation: only
+ * then may background work start a foreground service (Android 12+), as Immich and
+ * Nextcloud do. A refusal (for example, Android 15's six hours a day of `dataSync`)
+ * leaves it a normal job.
+ *
+ * @return true when the run now goes on in the foreground.
+ */
+internal suspend fun CoroutineWorker.promoteIfAllowed(notification: WorkNotification, allowed: Boolean): Boolean {
+    val power = applicationContext.getSystemService(PowerManager::class.java)
+    if (!allowed || !power.isIgnoringBatteryOptimizations(applicationContext.packageName)) return false
+    return try {
+        setForeground(
+            ForegroundInfo(notification.id, notification.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC),
+        )
+        true
+    } catch (_: IllegalStateException) {
+        // ForegroundServiceStartNotAllowedException, or the type's daily time used up.
+        false
+    }
+}

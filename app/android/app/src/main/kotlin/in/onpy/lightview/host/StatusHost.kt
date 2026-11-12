@@ -5,10 +5,15 @@ import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.library.LibraryStatus
 import `in`.onpy.lightview.engine.library.SyncState
 import `in`.onpy.lightview.engine.library.WaitReason
+import `in`.onpy.lightview.engine.pipeline.StageId
+import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.host.status.PigeonEventSink
+import `in`.onpy.lightview.host.status.StageMessage
+import `in`.onpy.lightview.host.status.StageStatusMessage
 import `in`.onpy.lightview.host.status.StatusMessage
 import `in`.onpy.lightview.host.status.StatusStreamHandler
 import `in`.onpy.lightview.host.status.SyncStateMessage
+import `in`.onpy.lightview.host.status.WaitMessage
 import `in`.onpy.lightview.host.status.WaitReasonMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.map
@@ -55,4 +60,33 @@ private fun LibraryStatus.toMessage() =
         usedTodayBytes = usedTodayBytes,
         needsOwner = needsOwner.toLong(),
         libraryGeneration = libraryGeneration,
+        running = running?.stage?.toMessage(),
+        done = running?.done?.toLong(),
+        total = running?.total?.toLong(),
+        stages = stages.map { StageStatusMessage(it.id.toMessage(), it.left?.toLong(), it.waiting?.toMessage()) },
     )
+
+// Translations only: Pigeon files can't share the engine's types.
+private fun StageId.toMessage() =
+    when (this) {
+        StageId.Unlock -> StageMessage.UNLOCK
+        StageId.Choices -> StageMessage.CHOICES
+        StageId.Walk -> StageMessage.WALK
+        StageId.Fetch -> StageMessage.FETCH
+        StageId.Details -> StageMessage.DETAILS
+        StageId.Local -> StageMessage.LOCAL
+        StageId.Previews -> StageMessage.PREVIEWS
+        StageId.Upload -> StageMessage.UPLOAD
+    }
+
+private fun Wait.toMessage() =
+    when (this) {
+        is Wait.Paused -> WaitMessage.PAUSED
+        Wait.SignedOut -> WaitMessage.SIGNED_OUT
+        Wait.StorageLow -> WaitMessage.STORAGE_LOW
+        Wait.Offline -> WaitMessage.OFFLINE
+        Wait.Wifi -> WaitMessage.WIFI
+        Wait.Charger -> WaitMessage.CHARGER
+        is Wait.DailyLimit -> WaitMessage.DAILY_LIMIT
+        Wait.NeedsPassphrase -> WaitMessage.NEEDS_PASSPHRASE
+    }

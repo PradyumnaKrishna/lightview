@@ -120,7 +120,7 @@ class _RunsPage extends StatelessWidget {
             ListRow(
               icon: switch (r.outcome) {
                 RunOutcome.finished || RunOutcome.timeUp => Icons.check_circle_outline,
-                RunOutcome.offline || RunOutcome.stopped => Icons.pause_circle_outline,
+                RunOutcome.offline || RunOutcome.stopped || RunOutcome.paused => Icons.pause_circle_outline,
                 RunOutcome.failed => Icons.error_outline,
                 RunOutcome.running => Icons.sync,
               },

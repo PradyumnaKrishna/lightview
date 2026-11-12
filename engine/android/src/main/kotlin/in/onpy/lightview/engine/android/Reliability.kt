@@ -32,7 +32,8 @@ class Reliability internal constructor(
     private val db: CatalogDatabase,
     private val clock: Clock,
 ) {
-    enum class Work(val dbValue: String) { Index("index"), Previews("previews"), Sync("sync") }
+    // Index, previews and sync are runs logged by older builds.
+    enum class Work(val dbValue: String) { Pipeline("pipeline"), Index("index"), Previews("previews"), Sync("sync") }
 
     enum class Outcome(val dbValue: String) {
         Done("done"),
@@ -44,6 +45,8 @@ class Reliability internal constructor(
         Stopped("stopped"),
 
         Failed("failed"),
+
+        Paused("paused"),
     }
 
     /** A run being logged; [finish] it once. */
@@ -116,6 +119,7 @@ class Reliability internal constructor(
                 "index" -> RunWork.Indexing
                 "previews" -> RunWork.Previews
                 "sync" -> RunWork.Sync
+                "pipeline" -> RunWork.Pipeline
                 else -> return null
             }
         val outcome =
@@ -125,6 +129,7 @@ class Reliability internal constructor(
                 "waiting" -> RunOutcome.Offline
                 "stopped" -> RunOutcome.Stopped
                 "failed" -> RunOutcome.Failed
+                "paused" -> RunOutcome.Paused
                 else -> RunOutcome.Running
             }
         val started = Instant.ofEpochMilli(started_at)
@@ -217,10 +222,10 @@ class Reliability internal constructor(
     }
 }
 
-enum class RunWork { Indexing, Previews, Sync }
+enum class RunWork { Pipeline, Indexing, Previews, Sync }
 
 /** How a run ended; [Running] while it runs, or when the process was killed during it. */
-enum class RunOutcome { Finished, TimeUp, Offline, Stopped, Failed, Running }
+enum class RunOutcome { Finished, TimeUp, Offline, Stopped, Failed, Paused, Running }
 
 /** A background run, or [times] alike ones in a row; [startedAt] the earliest of them. */
 data class RunSummary(

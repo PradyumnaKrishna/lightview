@@ -7,6 +7,9 @@ import androidx.work.ExperimentalConfigurationApi
 import `in`.onpy.lightview.engine.android.EngineHost
 import `in`.onpy.lightview.engine.android.EngineWorkerFactory
 import `in`.onpy.lightview.engine.android.LightViewEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /** WorkManager's default initializer is removed in the manifest, so it initialises on first use with this. */
 class LightViewApplication :
@@ -15,6 +18,13 @@ class LightViewApplication :
     Configuration.Provider {
     /** Opens the databases on first access, which callers make off the main thread. */
     override val engine: LightViewEngine by lazy { LightViewEngine.create(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Built and started off the main thread as the process starts, so the app's first
+        // calls find it ready rather than opening the databases themselves.
+        CoroutineScope(Dispatchers.IO).launch { engine.start() }
+    }
 
     // Every pass runs under its JobScheduler job. The greedy scheduler would run it
     // in-process instead and cancel the job, so once the app leaves the screen the

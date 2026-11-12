@@ -13,8 +13,16 @@ class PigeonSync implements SyncClient {
   @override
   Stream<SyncStatus> syncStatus() => pigeon.syncStatus().map(_status);
 
+  /// The engine returns as soon as it has the ask; deriving the key runs in the background,
+  /// and this waits for how it ended. Waiting for the phone (a pause, Wi-Fi) counts as on.
   @override
-  Future<TurnOn> turnOn({String? passphrase}) async => switch (await _api.turnOn(passphrase)) {
+  Future<TurnOn> turnOn({String? passphrase}) async {
+    final started = await _api.turnOn(passphrase);
+    return _turnOn(started is pigeon.TurnOnStartedMessage ? await _api.turnOnOutcome() : started);
+  }
+
+  static TurnOn _turnOn(pigeon.TurnOnMessage m) => switch (m) {
+    pigeon.TurnOnStartedMessage() || pigeon.TurnOnWaitingMessage() => const TurnedOn(created: false),
     pigeon.TurnedOnMessage(:final created) => TurnedOn(created: created),
     pigeon.TurnOnNeedsPassphraseMessage(:final libraryExists) => TurnOnNeedsPassphrase(libraryExists: libraryExists),
     pigeon.TurnOnWrongPassphraseMessage() => const TurnOnWrongPassphrase(),
@@ -67,10 +75,8 @@ class PigeonSync implements SyncClient {
       final p? => _problem(p),
       null => null,
     },
-    progress: switch ((m.done, m.total)) {
-      (final done?, final total?) => (done: done, total: total),
-      _ => null,
-    },
+    unlocking: m.unlocking,
+    needsKey: m.needsKey,
   );
 
   static bool? _driveData(pigeon.DriveDataMessage m) => switch (m) {

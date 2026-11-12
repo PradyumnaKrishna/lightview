@@ -229,8 +229,10 @@ enum class DriveDataMessage(val raw: Int) {
 }
 
 /**
- * Whether sync is [on], when it last finished ([lastSynced], epoch ms), its [problem], and
- * while a run is under way, files read from other devices: [done] of [total].
+ * Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem].
+ * The run under way, and how far it is, come with the library's status (status.dart).
+ * While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
+ * user's recovery key.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -238,8 +240,8 @@ data class SyncStatusMessage (
   val on: Boolean,
   val lastSynced: Long? = null,
   val problem: SyncProblemMessage? = null,
-  val done: Long? = null,
-  val total: Long? = null
+  val unlocking: Boolean,
+  val needsKey: Boolean
 )
  {
   companion object {
@@ -247,9 +249,9 @@ data class SyncStatusMessage (
       val on = pigeonVar_list[0] as Boolean
       val lastSynced = pigeonVar_list[1] as Long?
       val problem = pigeonVar_list[2] as SyncProblemMessage?
-      val done = pigeonVar_list[3] as Long?
-      val total = pigeonVar_list[4] as Long?
-      return SyncStatusMessage(on, lastSynced, problem, done, total)
+      val unlocking = pigeonVar_list[3] as Boolean
+      val needsKey = pigeonVar_list[4] as Boolean
+      return SyncStatusMessage(on, lastSynced, problem, unlocking, needsKey)
     }
   }
   fun toList(): List<Any?> {
@@ -257,8 +259,8 @@ data class SyncStatusMessage (
       on,
       lastSynced,
       problem,
-      done,
-      total,
+      unlocking,
+      needsKey,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -269,7 +271,7 @@ data class SyncStatusMessage (
       return true
     }
     val other = other as SyncStatusMessage
-    return SyncPigeonUtils.deepEquals(this.on, other.on) && SyncPigeonUtils.deepEquals(this.lastSynced, other.lastSynced) && SyncPigeonUtils.deepEquals(this.problem, other.problem) && SyncPigeonUtils.deepEquals(this.done, other.done) && SyncPigeonUtils.deepEquals(this.total, other.total)
+    return SyncPigeonUtils.deepEquals(this.on, other.on) && SyncPigeonUtils.deepEquals(this.lastSynced, other.lastSynced) && SyncPigeonUtils.deepEquals(this.problem, other.problem) && SyncPigeonUtils.deepEquals(this.unlocking, other.unlocking) && SyncPigeonUtils.deepEquals(this.needsKey, other.needsKey)
   }
 
   override fun hashCode(): Int {
@@ -277,12 +279,12 @@ data class SyncStatusMessage (
     result = 31 * result + SyncPigeonUtils.deepHash(this.on)
     result = 31 * result + SyncPigeonUtils.deepHash(this.lastSynced)
     result = 31 * result + SyncPigeonUtils.deepHash(this.problem)
-    result = 31 * result + SyncPigeonUtils.deepHash(this.done)
-    result = 31 * result + SyncPigeonUtils.deepHash(this.total)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.unlocking)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.needsKey)
     return result
   }
   override fun toString(): String {
-    return "SyncStatusMessage(on=$on, lastSynced=$lastSynced, problem=$problem, done=$done, total=$total)"
+    return "SyncStatusMessage(on=$on, lastSynced=$lastSynced, problem=$problem, unlocking=$unlocking, needsKey=$needsKey)"
   }
 }
 
@@ -291,6 +293,70 @@ data class SyncStatusMessage (
  * This class should not be extended by any user class outside of the generated file.
  */
 sealed class TurnOnMessage 
+/**
+ * The engine joins in the background; [SyncApi.turnOnOutcome] says how it ended.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+class TurnOnStartedMessage  : TurnOnMessage() {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): TurnOnStartedMessage {
+      return TurnOnStartedMessage()
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    return true
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    return result
+  }
+  override fun toString(): String {
+    return "TurnOnStartedMessage()"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+class TurnOnWaitingMessage  : TurnOnMessage() {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): TurnOnWaitingMessage {
+      return TurnOnWaitingMessage()
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    return true
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    return result
+  }
+  override fun toString(): String {
+    return "TurnOnWaitingMessage()"
+  }
+}
+
 /**
  * [created] when this device started the library's data on Drive.
  *
@@ -772,60 +838,70 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
       }
       132.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnedOnMessage.fromList(it)
+          TurnOnStartedMessage.fromList(it)
         }
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnNeedsPassphraseMessage.fromList(it)
+          TurnOnWaitingMessage.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnWrongPassphraseMessage.fromList(it)
+          TurnedOnMessage.fromList(it)
         }
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnCancelledMessage.fromList(it)
+          TurnOnNeedsPassphraseMessage.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnFailedMessage.fromList(it)
+          TurnOnWrongPassphraseMessage.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SyncDeviceMessage.fromList(it)
+          TurnOnCancelledMessage.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DevicesListedMessage.fromList(it)
+          TurnOnFailedMessage.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DevicesNoAccessMessage.fromList(it)
+          SyncDeviceMessage.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DevicesUnreachableMessage.fromList(it)
+          DevicesListedMessage.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DriveDataDeletedMessage.fromList(it)
+          DevicesNoAccessMessage.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeleteDriveDataCancelledMessage.fromList(it)
+          DevicesUnreachableMessage.fromList(it)
         }
       }
       143.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DriveDataDeletedMessage.fromList(it)
+        }
+      }
+      144.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DeleteDriveDataCancelledMessage.fromList(it)
+        }
+      }
+      145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           DeleteDriveDataFailedMessage.fromList(it)
         }
@@ -847,52 +923,60 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
         stream.write(131)
         writeValue(stream, value.toList())
       }
-      is TurnedOnMessage -> {
+      is TurnOnStartedMessage -> {
         stream.write(132)
         writeValue(stream, value.toList())
       }
-      is TurnOnNeedsPassphraseMessage -> {
+      is TurnOnWaitingMessage -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is TurnOnWrongPassphraseMessage -> {
+      is TurnedOnMessage -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is TurnOnCancelledMessage -> {
+      is TurnOnNeedsPassphraseMessage -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is TurnOnFailedMessage -> {
+      is TurnOnWrongPassphraseMessage -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is SyncDeviceMessage -> {
+      is TurnOnCancelledMessage -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is DevicesListedMessage -> {
+      is TurnOnFailedMessage -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is DevicesNoAccessMessage -> {
+      is SyncDeviceMessage -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is DevicesUnreachableMessage -> {
+      is DevicesListedMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is DriveDataDeletedMessage -> {
+      is DevicesNoAccessMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataCancelledMessage -> {
+      is DevicesUnreachableMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataFailedMessage -> {
+      is DriveDataDeletedMessage -> {
         stream.write(143)
+        writeValue(stream, value.toList())
+      }
+      is DeleteDriveDataCancelledMessage -> {
+        stream.write(144)
+        writeValue(stream, value.toList())
+      }
+      is DeleteDriveDataFailedMessage -> {
+        stream.write(145)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -905,12 +989,11 @@ val SyncPigeonMethodCodec = StandardMethodCodec(SyncPigeonCodec())
 
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface SyncApi {
-  /**
-   * Asks for Google's leave to use the hidden folder (once), then joins or starts the
-   * library's data with this device's passphrase key or [passphrase], then syncs.
-   */
+  /** Returns at once: deriving the key takes seconds, in the background. [turnOnOutcome] says how it ended. */
   suspend fun turnOn(passphrase: String?): TurnOnMessage
-  /** Stops syncing here; the data on Drive and this device's choices stay. */
+  /** [TurnOnWaitingMessage] while joining waits for the phone. */
+  suspend fun turnOnOutcome(): TurnOnMessage
+  /** The data on Drive and this device's choices stay. */
   suspend fun turnOff()
   suspend fun syncNow(): SyncStatusMessage
   /** Stops the sync under way, and its copies, before their next file; what they brought in stays. */
@@ -948,6 +1031,23 @@ interface SyncApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.turnOn(passphraseArg))
+              } catch (exception: Throwable) {
+                SyncPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.turnOnOutcome$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.turnOnOutcome())
               } catch (exception: Throwable) {
                 SyncPigeonUtils.wrapError(exception)
               }

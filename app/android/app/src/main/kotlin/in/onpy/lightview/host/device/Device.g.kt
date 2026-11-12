@@ -240,10 +240,12 @@ enum class PreviewScopeMessage(val raw: Int) {
   }
 }
 
+/** What a run did: the pipeline; indexing, previews and sync are runs of builds before it. */
 enum class RunWorkMessage(val raw: Int) {
   INDEXING(0),
   PREVIEWS(1),
-  SYNC(2);
+  SYNC(2),
+  PIPELINE(3);
 
   companion object {
     fun ofRaw(raw: Int): RunWorkMessage? {
@@ -252,13 +254,15 @@ enum class RunWorkMessage(val raw: Int) {
   }
 }
 
+/** How a run ended; [paused] when the user paused background work, never a failure. */
 enum class RunOutcomeMessage(val raw: Int) {
   FINISHED(0),
   TIME_UP(1),
   OFFLINE(2),
   STOPPED(3),
   FAILED(4),
-  RUNNING(5);
+  RUNNING(5),
+  PAUSED(6);
 
   companion object {
     fun ofRaw(raw: Int): RunOutcomeMessage? {

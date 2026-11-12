@@ -24,17 +24,20 @@ enum SyncProblem {
 
 /// Whether this phone keeps its choices in step through Drive ([on]), when it last
 /// finished a sync ([lastSynced], null before the first), why the last one didn't
-/// finish cleanly ([problem], null when it did), and while a run is under way, how far
-/// it is ([progress]: files read from other devices, null between runs).
+/// finish cleanly ([problem], null when it did). The run under way, and how far it is,
+/// come with the library's status (`LibraryStatus.running`).
 final class SyncStatus {
-  const SyncStatus({required this.on, this.lastSynced, this.problem, this.progress});
+  const SyncStatus({required this.on, this.lastSynced, this.problem, this.unlocking = false, this.needsKey = false});
 
   static const off = SyncStatus(on: false);
 
   final bool on;
   final DateTime? lastSynced;
   final SyncProblem? problem;
-  final ({int done, int total})? progress;
+
+  final bool unlocking;
+
+  final bool needsKey;
 }
 
 sealed class TurnOn {

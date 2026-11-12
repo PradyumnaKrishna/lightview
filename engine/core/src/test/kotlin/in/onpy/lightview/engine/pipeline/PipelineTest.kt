@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.pipeline
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+import java.time.Clock
+import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+
+class PipelineTest {
+    private var rules =
+        Rules(
+            paused = false,
+            pausedUntil = null,
+            lightOnMobile = true,
+            bulkOnMobile = true,
+            previewsWhileCharging = false,
+            backupsWhileCharging = false,
+        )
+    private val conditions =
+        Conditions(
+            signedIn = true,
+            online = true,
+            metered = false,
+            onCharger = true,
+            storageLow = false,
+            budgetLeft = Long.MAX_VALUE,
+            budgetResetsAt = Instant.EPOCH,
+        )
+
+    private val events = mutableListOf<String>()
+
+    /** A stage with [items] to do one at a time; [onItem] runs as each is done. */
+    private inner class Items(override val id: StageId, var items: Int, val onItem: suspend (left: Int) -> Unit = {}) :
+        Pipeline.Stage {
+        override suspend fun pending() = Pipeline.Pending(items).takeIf { items > 0 }
+
+        override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice {
+            while (items > 0) {
+                if (!keepGoing()) return Pipeline.Slice.More
+                items--
+                events += "$id"
+                onItem(items)
+            }
+            return Pipeline.Slice.Done
+        }
+    }
+
+    private fun pipeline(vararg stages: Pipeline.Stage) =
+        Pipeline(stages.toList(), { rules }, { conditions }, Clock.systemUTC())
+
+    private val forever = Instant.MAX
+
+    @Test
+    fun `two runs never do slices at once`() =
+        runBlocking(Dispatchers.Default) {
+            val active = AtomicInteger()
+            val most = AtomicInteger()
+            val stage =
+                Items(StageId.Details, 200) {
+                    most.accumulateAndGet(active.incrementAndGet(), ::maxOf)
+                    yield()
+                    active.decrementAndGet()
+                }
+            val pipeline = pipeline(stage)
+
+            List(4) { async { pipeline.run(forever) } }.awaitAll()
+
+            assertEquals(1, most.get())
+            assertEquals(0, stage.items)
+        }
+
+    @Test
+    fun `a request for an earlier stage yields the running slice within one file`() =
+        runBlocking {
+            val choices = Items(StageId.Choices, 0)
+            lateinit var pipeline: Pipeline
+            val previews =
+                Items(StageId.Previews, 4) { left ->
+                    if (left == 2) {
+                        choices.items = 1
+                        pipeline.request(StageId.Choices)
+                    }
+                }
+            pipeline = pipeline(choices, previews)
+
+            pipeline.run(forever)
+
+            assertEquals(listOf("Previews", "Previews", "Choices", "Previews", "Previews"), events)
+        }
+
+    @Test
+    fun `a pause returns Paused, and a run after resuming finishes the work`() =
+        runBlocking {
+            val details = Items(StageId.Details, 3) { left -> if (left == 2) rules = rules.copy(paused = true) }
+            val pipeline = pipeline(details)
+
+            val paused = pipeline.run(forever)
+            rules = rules.copy(paused = false)
+            val resumed = pipeline.run(forever)
+
+            assertIs<RunOutcome.Paused>(paused)
+            assertEquals(RunOutcome.Idle, resumed)
+            assertEquals(0, details.items)
+        }
+}

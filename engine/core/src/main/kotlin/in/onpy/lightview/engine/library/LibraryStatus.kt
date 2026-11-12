@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library
 
+import `in`.onpy.lightview.engine.pipeline.PipelineStatus
+import `in`.onpy.lightview.engine.pipeline.Running
+import `in`.onpy.lightview.engine.pipeline.StageState
 import java.time.Instant
 
 /** In priority order: the first that holds wins. */
@@ -29,6 +32,8 @@ data class StatusFacts(
     val usedTodayBytes: Long,
     val needsOwner: Int,
     val libraryGeneration: Long,
+    /** What the pipeline is doing: the stage running, and what each stage with work waits for. */
+    val pipeline: PipelineStatus = PipelineStatus(running = null, stages = emptyList()),
 )
 
 /** Judged once here so every screen tells the same story. */
@@ -44,6 +49,10 @@ data class LibraryStatus(
     val usedTodayBytes: Long,
     val needsOwner: Int,
     val libraryGeneration: Long,
+    /** The pipeline's stage running now, with how far its slice is. */
+    val running: Running? = null,
+    /** Every stage with work, in order, with what holds it. */
+    val stages: List<StageState> = emptyList(),
 ) {
     companion object {
         fun of(f: StatusFacts): LibraryStatus {
@@ -91,6 +100,8 @@ data class LibraryStatus(
                 usedTodayBytes = f.usedTodayBytes,
                 needsOwner = f.needsOwner,
                 libraryGeneration = f.libraryGeneration,
+                running = f.pipeline.running,
+                stages = f.pipeline.stages,
             )
         }
     }

@@ -45,7 +45,8 @@ class ContentSyncTest {
             stopped: () -> Boolean = { false },
         ): ContentSync.Report {
             ChoiceSync(drive, key, user, "phone", library.clock).run()
-            return contents.run(level, previews = true, progress, stopped)
+            val fetched = contents.fetch(previews = true, progress, stopped)
+            return if (level == BackupLevel.Data) fetched else contents.upload(level, progress, stopped)
         }
     }
 
