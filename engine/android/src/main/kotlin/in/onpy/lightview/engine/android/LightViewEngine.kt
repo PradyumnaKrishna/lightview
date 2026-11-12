@@ -86,6 +86,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -210,7 +211,11 @@ class LightViewEngine internal constructor(
      * writes them: every change goes through [updateSettings].
      */
     private val live: StateFlow<EngineSettings> =
-        settingsStore.settings.stateIn(onDemand, SharingStarted.Eagerly, EngineSettings())
+        // Seeded with the saved settings, never the defaults: work that starts with the
+        // process (a sync on open, a restarted job) would otherwise queue copies needing the
+        // charger, or spend under the default limit, before the store's first value arrives.
+        // One small read; the engine is built off the main thread.
+        settingsStore.settings.stateIn(onDemand, SharingStarted.Eagerly, runBlocking { settingsStore.current() })
 
     private val settingsLock = Mutex()
 
