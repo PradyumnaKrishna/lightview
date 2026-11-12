@@ -414,6 +414,9 @@ class UserData(
     /** Packs waiting to be read, oldest first. */
     fun pendingPacks(): List<Sync_pack_pending> = choices.pendingPacks().executeAsList()
 
+    /** Whether any pack waits to be read; cheap enough to ask before every file. */
+    fun anyPendingPack(): Boolean = choices.anyPendingPack().executeAsOne()
+
     /** Pack [fileIds] were read, or are gone from Drive. */
     fun dropPendingPacks(fileIds: Collection<String>) = user.transaction { fileIds.forEach(choices::dropPendingPack) }
 

@@ -408,7 +408,7 @@ class LibrarySync internal constructor(
      */
     private fun requestCopies() {
         val settings = settings()
-        if (settings.syncBackup != BackupLevel.Data || user.pendingPacks().isNotEmpty()) {
+        if (settings.syncBackup != BackupLevel.Data || user.anyPendingPack()) {
             CopyWork.request(workManager, settings)
         }
     }

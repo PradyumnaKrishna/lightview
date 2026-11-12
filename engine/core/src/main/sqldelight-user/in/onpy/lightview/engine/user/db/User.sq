@@ -253,6 +253,9 @@ INSERT OR REPLACE INTO sync_pack_pending(file_id, name, size) VALUES (?, ?, ?);
 pendingPacks:
 SELECT * FROM sync_pack_pending ORDER BY rowid;
 
+anyPendingPack:
+SELECT EXISTS (SELECT 1 FROM sync_pack_pending);
+
 dropPendingPack:
 DELETE FROM sync_pack_pending WHERE file_id = ?;
 

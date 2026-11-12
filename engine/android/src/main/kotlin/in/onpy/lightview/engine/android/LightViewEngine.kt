@@ -882,7 +882,9 @@ class LightViewEngine internal constructor(
             )
         // Download once: while sync is on and other devices' packs wait to be merged, a
         // new device would read originals for details those packs carry. This pass leaves
-        // details alone; the run of copies that merges the packs queues the next pass.
+        // details alone, and one already reading stops before its next file once a sync
+        // finds packs (opening the app starts both at once); the run of copies that
+        // merges the packs queues the next pass.
         val metadata =
             if (sync.packsWaiting()) {
                 emptyList()
@@ -890,7 +892,7 @@ class LightViewEngine internal constructor(
                 database.librarySourceQueries.all().executeAsList().map { source ->
                     processor.process(source.id, sourceOf(source.id), budget) {
                         reads.awaitIdle()
-                        clock.instant() < deadline && backgroundAllowed()
+                        clock.instant() < deadline && backgroundAllowed() && !sync.packsWaiting()
                     }
                 }
             }
