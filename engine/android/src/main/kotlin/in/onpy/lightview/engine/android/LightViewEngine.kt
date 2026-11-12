@@ -283,6 +283,9 @@ class LightViewEngine internal constructor(
             IndexWork.schedulePeriodic(workManager, settings, ExistingPeriodicWorkPolicy.UPDATE)
             // UPDATE, so an install upgraded from an older request gets the current period and network.
             if (sync.status.value.on) SyncWork.schedule(workManager, settings, ExistingPeriodicWorkPolicy.UPDATE)
+            // A copies run interrupted with the process comes back with the rules it was queued
+            // under (such as "only while charging" turned off since): queue it with today's.
+            CopyWork.reschedule(workManager, settings)
             val until = settings.pausedUntil ?: return@launch
             // A timed pause whose resume job did not run (the app was closed, Doze) ends now.
             if (until.isAfter(clock.instant())) {

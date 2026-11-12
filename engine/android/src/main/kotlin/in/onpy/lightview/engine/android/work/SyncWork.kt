@@ -92,13 +92,16 @@ internal object CopyWork {
     }
 
     /**
-     * Gives a queued run the constraints of [settings] after they changed. A running one goes
-     * on: it stops before its next pack once the rules no longer allow it. Blocks; call on an
-     * IO thread.
+     * Gives a waiting run (queued, or chained behind one) the constraints of [settings]. A
+     * running one goes on: it stops before its next pack once the rules no longer allow it,
+     * and queues its follow-up with the settings then. WorkManager keeps the constraints a
+     * run was queued with, even when it restarts an interrupted run after the process died,
+     * so the engine calls this on start too (nothing runs then). Blocks; call on an IO thread.
      */
     fun reschedule(workManager: WorkManager, settings: EngineSettings) {
         val runs = workManager.getWorkInfosForUniqueWork(COPIES).get()
-        if (runs.none { it.state == WorkInfo.State.RUNNING } && runs.any { it.state == WorkInfo.State.ENQUEUED }) {
+        val waiting = runs.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }
+        if (waiting && runs.none { it.state == WorkInfo.State.RUNNING }) {
             workManager.enqueueUniqueWork(COPIES, ExistingWorkPolicy.REPLACE, request(settings))
         }
     }
