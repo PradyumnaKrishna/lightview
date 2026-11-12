@@ -117,6 +117,11 @@ abstract class SyncApi {
   @async
   DriveDataMessage driveData();
 
+  /// Asked without the consent screen: a device that synced gave leave already. [DriveDataMessage.none]
+  /// when leave was never given or the folder is empty.
+  @async
+  DriveDataMessage findDriveData();
+
   /// Deletes everything Light View keeps in Drive's hidden folder and turns sync off here:
   /// the way out when the passphrase is lost. Asks for Google's leave for the folder first.
   @async

@@ -7,8 +7,12 @@ import '../tokens.dart';
 enum _Kind { loading, empty, error }
 
 class StateView extends StatelessWidget {
-  /// A spinner, for content on its way.
-  const StateView.loading({super.key}) : _kind = _Kind.loading, icon = null, title = '', message = null, action = null;
+  /// A spinner, for content on its way, with [title] under it when the wait needs saying.
+  const StateView.loading({super.key, this.title = ''})
+    : _kind = _Kind.loading,
+      icon = null,
+      message = null,
+      action = null;
 
   const StateView.empty({super.key, required IconData this.icon, required this.title, this.message, this.action})
     : _kind = _Kind.empty;
@@ -25,7 +29,7 @@ class StateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (_kind == _Kind.loading) return const Center(child: CircularProgressIndicator());
+    if (_kind == _Kind.loading && title.isEmpty) return const Center(child: CircularProgressIndicator());
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
     final message = this.message;
@@ -36,7 +40,10 @@ class StateView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: IconSizes.large, color: _kind == _Kind.error ? palette.danger : palette.muted),
+            if (_kind == _Kind.loading)
+              const CircularProgressIndicator()
+            else
+              Icon(icon, size: IconSizes.large, color: _kind == _Kind.error ? palette.danger : palette.muted),
             const SizedBox(height: Space.l),
             Text(title, style: text.titleMedium, textAlign: TextAlign.center),
             if (message != null) ...[

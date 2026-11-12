@@ -14,6 +14,7 @@ import '../domain/models/library_status.dart';
 import '../domain/models/media_item.dart';
 import '../domain/models/opened.dart';
 import '../domain/models/scope.dart';
+import '../domain/models/sync.dart';
 import '../infrastructure/engine/clients.dart';
 import '../infrastructure/engine/pigeon_backup.dart';
 import '../infrastructure/engine/pigeon_choices.dart';
@@ -171,8 +172,22 @@ final backupFolderProvider = FutureProvider.autoDispose((ref) => ref.watch(backu
 final backupSizesProvider = FutureProvider.autoDispose((ref) => ref.watch(backupClientProvider).backupSizes());
 
 /// Whether this phone keeps its choices in step through Drive, as the engine pushes it
-/// (with a run's progress), while Backup watches it. The one listener of its channel.
+/// (with a run's progress), while Backup or the Library watches it. The one listener of its channel.
 final syncStatusProvider = StreamProvider.autoDispose((ref) => ref.watch(syncClientProvider).syncStatus());
+
+/// The sync problem only the user can end ([SyncProblem.needsOwner]), for the Library's
+/// card and Library health; null while sync is off or has none. Moves only as it changes,
+/// not with a run's progress.
+final syncProblemProvider = Provider.autoDispose<SyncProblem?>(
+  (ref) => ref.watch(
+    syncStatusProvider.select(
+      (s) => switch (s.value) {
+        SyncStatus(on: true, problem: final problem?) when problem.needsOwner => problem,
+        _ => null,
+      },
+    ),
+  ),
+);
 
 /// Whether there is sync data in Drive to delete; asked again when sync is turned on or off.
 final syncDriveDataProvider = FutureProvider.autoDispose((ref) {

@@ -849,6 +849,26 @@ class SyncApi {
     return pigeonVar_replyValue! as DriveDataMessage;
   }
 
+  /// Asked without the consent screen: a device that synced gave leave already. [DriveDataMessage.none]
+  /// when leave was never given or the folder is empty.
+  Future<DriveDataMessage> findDriveData() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.findDriveData$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as DriveDataMessage;
+  }
+
   /// Deletes everything Light View keeps in Drive's hidden folder and turns sync off here:
   /// the way out when the passphrase is lost. Asks for Google's leave for the folder first.
   Future<DeleteDriveDataMessage> deleteDriveData() async {

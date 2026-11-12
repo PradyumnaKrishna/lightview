@@ -18,10 +18,11 @@ import '../../ui/tokens.dart';
 import '../common_strings.dart';
 import '../folders/folders_strings.dart';
 import '../library/library_strings.dart';
+import '../settings/backup_strings.dart';
 import '../settings/settings_strings.dart';
 
 /// The Library tab: a card while something needs
-/// the user (paused, storage low, syncing), then the collections as one
+/// the user (paused, a sync problem, storage low, syncing), then the collections as one
 /// block of tiles.
 class LibraryPage extends ConsumerWidget {
   const LibraryPage({super.key});
@@ -46,7 +47,8 @@ class LibraryPage extends ConsumerWidget {
       );
     }
     final folders = ref.watch(libraryFoldersProvider).value;
-    final needsOwner = status.requireValue.needsOwner;
+    // A sync problem counts as one more, as Library health lists it with the rest.
+    final needsOwner = status.requireValue.needsOwner + (ref.watch(syncProblemProvider) == null ? 0 : 1);
     final tiles = [
       GridTileItem(
         icon: Icons.favorite_border,
@@ -105,6 +107,13 @@ class LibraryPage extends ConsumerWidget {
           onPressed: () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running())),
           child: const Text('Resume'),
         ),
+      );
+    }
+    if (ref.watch(syncProblemProvider) case final problem?) {
+      return StatusCard(
+        icon: Icons.sync_problem,
+        text: BackupStrings.syncProblem(problem),
+        onTap: () => context.push(Routes.settingsBackup),
       );
     }
     return switch (status.state) {

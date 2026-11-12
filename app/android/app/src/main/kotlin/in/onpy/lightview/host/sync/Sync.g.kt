@@ -920,6 +920,11 @@ interface SyncApi {
   /** Whether there is sync data in Drive to delete (shown only then). */
   suspend fun driveData(): DriveDataMessage
   /**
+   * Asked without the consent screen: a device that synced gave leave already. [DriveDataMessage.none]
+   * when leave was never given or the folder is empty.
+   */
+  suspend fun findDriveData(): DriveDataMessage
+  /**
    * Deletes everything Light View keeps in Drive's hidden folder and turns sync off here:
    * the way out when the passphrase is lost. Asks for Google's leave for the folder first.
    */
@@ -1030,6 +1035,23 @@ interface SyncApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.driveData())
+              } catch (exception: Throwable) {
+                SyncPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.findDriveData$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.findDriveData())
               } catch (exception: Throwable) {
                 SyncPigeonUtils.wrapError(exception)
               }

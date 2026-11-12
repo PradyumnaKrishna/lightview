@@ -4,8 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../domain/models/backup.dart';
-import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
@@ -15,13 +13,14 @@ import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/progress_line.dart';
 import '../../ui/components/toast.dart';
-import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../common_strings.dart';
+import 'also_back_up_dialog.dart';
 import 'backup_strings.dart';
 import 'file_backup.dart';
 import 'passphrase_flow.dart';
+import 'sync_join.dart';
 
 /// Settings › Library › Backup: the same choices on all the user's
 /// devices through Google Drive, with its pushed status, Sync now (with Cancel while a run
@@ -99,7 +98,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                 icon: Icons.cloud_upload_outlined,
                 title: 'Also back up',
                 subtitle: BackupStrings.alsoBackUp(alsoBackUp),
-                onTap: () => _pickAlsoBackUp(alsoBackUp, sizes),
+                onTap: () => chooseAlsoBackUp(context, ref),
               ),
           ],
           ListRow(
@@ -154,40 +153,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     );
   }
 
-  /// Picks what this device copies to Drive beside its choices, each with what it takes
-  /// there (as a backup file at that level would; [sizes] are null until counted).
-  Future<void> _pickAlsoBackUp(BackupLevel current, Map<BackupLevel, int>? sizes) async {
-    final settings = ref.read(settingsClientProvider);
-    final level = await showDialog<BackupLevel>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Also back up'),
-        contentPadding: const EdgeInsets.symmetric(vertical: Space.l),
-        content: RadioGroup<BackupLevel>(
-          groupValue: current,
-          // Toggleable, so tapping the current option gives null rather than nothing: it closes too.
-          onChanged: (level) => Navigator.pop(context, level ?? current),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final level in BackupLevel.values)
-                RadioListTile(
-                  value: level,
-                  toggleable: true,
-                  title: Text(BackupStrings.alsoBackUp(level)),
-                  subtitle: switch (sizes?[level]) {
-                    final bytes? when level != BackupLevel.data => Text('About ${formatBytes(bytes)} in Drive'),
-                    _ => null,
-                  },
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (level != null && level != current) await settings.updateSettings(SetSyncBackup(level));
-  }
-
   Future<void> _toggle(bool turnOn) async {
     setState(() => _toggling = true);
     try {
@@ -209,7 +174,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     }
   }
 
-  /// The credential, then what is kept in Drive and what isn't, then joining or starting.
+  /// The credential, then what is kept in Drive and what isn't, then what this device also
+  /// backs up there, then joining or starting.
   Future<void> _turnOn() async {
     if (!await unlocked(ref.read(deviceClientProvider), 'Sync this device') ||
         !mounted ||
@@ -220,59 +186,28 @@ class _BackupPageState extends ConsumerState<BackupPage> {
               'Favorites, albums, archive and hidden items are kept encrypted in a private folder in your Google '
               'Drive. Photos aren\'t uploaded.',
           action: 'Turn on',
-        )) {
+        ) ||
+        !mounted ||
+        await chooseAlsoBackUp(context, ref) == null) {
       return;
     }
     await _join(askFirst: false);
   }
 
-  /// Joins the library's data in Drive, or starts it: with this phone's passphrase, a new
-  /// one shown once when there is none, or the library's, asked until right or cancelled.
-  /// [askFirst] asks for the library's passphrase before trying: it was changed on
-  /// another device while sync is on, and joining with it makes it this phone's.
+  /// Joins the library's data in Drive, or starts it ([joinSync]); [askFirst] asks for the
+  /// library's passphrase first, as it was changed on another device.
   Future<void> _join({required bool askFirst}) async {
-    final sync = ref.read(syncClientProvider);
-    final backup = ref.read(backupClientProvider);
-    final device = ref.read(deviceClientProvider);
-    var outcome = askFirst ? const TurnOnNeedsPassphrase(libraryExists: true) : await sync.turnOn();
-    var made = false;
-    while (true) {
-      if (!mounted) return;
-      String? passphrase;
-      switch (outcome) {
-        case TurnedOn():
-          _show(on: true);
-          showToast(context, askFirst ? 'Recovery key updated' : 'Sync is on');
-          if (!askFirst) await _offerKnownPassphrase();
-          return;
-        case TurnOnCancelled():
-          return;
-        case TurnOnFailed(:final reason, :final problem):
-          await tell(context, title: 'Couldn\'t turn on sync', message: reason ?? BackupStrings.syncProblem(problem));
-          return;
-        // Asked again after a passphrase was made would loop; the engine is not expected to.
-        case TurnOnNeedsPassphrase(libraryExists: false) when made:
-          await tell(context, title: 'Couldn\'t turn on sync', message: BackupStrings.syncProblem(SyncProblem.unknown));
-          return;
-        case TurnOnNeedsPassphrase(libraryExists: false):
-          if (!await makePassphrase(context, device: device, backup: backup)) return;
-          made = true;
-        case TurnOnNeedsPassphrase() || TurnOnWrongPassphrase():
-          var forgot = false;
-          passphrase = await askPassphrase(
-            context,
-            device: device,
-            message: askFirst
-                ? 'It was changed on another device.'
-                : 'Find it on your other device, under Recovery key.',
-            error: outcome is TurnOnWrongPassphrase ? BackupStrings.wrongPassphrase : null,
-            action: 'Continue',
-            onForgot: () => forgot = true,
-          );
-          if (forgot) return _forgot();
-          if (passphrase == null) return;
-      }
-      outcome = await sync.turnOn(passphrase: passphrase);
+    final joined = await joinSync(context, ref, askFirst: askFirst);
+    if (!mounted) return;
+    switch (joined) {
+      case Joined.on:
+        _show(on: true);
+        showToast(context, askFirst ? 'Recovery key updated' : 'Sync is on');
+        if (!askFirst) await _offerKnownPassphrase();
+      case Joined.forgot:
+        await _forgot();
+      case Joined.stopped:
+        break;
     }
   }
 

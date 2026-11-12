@@ -3,9 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/health.dart';
+import 'package:light_view/domain/models/sync.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
+import 'package:light_view/presentation/settings/backup_page.dart';
+import 'package:light_view/presentation/settings/backup_strings.dart';
 import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
+import 'package:light_view/ui/components/status_card.dart';
 
 void main() {
   late FakeEngine engine;
@@ -65,5 +69,15 @@ void main() {
     final shared = engine.sharedTexts.single;
     expect(shared, startsWith('Library health'));
     expect(shared, contains(await engine.diagnostics()));
+  });
+
+  testWidgets('a sync problem shows as a Library card that opens Backup', (tester) async {
+    engine = FakeEngine(itemCount: 200)..choiceSync = const SyncStatus(on: true, problem: SyncProblem.noSpace);
+    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await tester.pumpAndSettle();
+    await tap(tester, find.bySemanticsLabel('Library'));
+    await tap(tester, find.widgetWithText(StatusCard, BackupStrings.syncProblem(SyncProblem.noSpace)));
+
+    expect(find.byType(BackupPage), findsOneWidget);
   });
 }

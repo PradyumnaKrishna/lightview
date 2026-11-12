@@ -297,6 +297,10 @@ abstract interface class SyncClient {
 
   /// Null when Drive can't be read (no access to the folder yet, or offline).
   Future<bool?> driveDataExists();
+
+  /// Never shows Google's consent screen: false when consent was never given, null when Drive
+  /// can't be reached.
+  Future<bool?> findDriveData();
 }
 
 /// Where the app is asked to go.

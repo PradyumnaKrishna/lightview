@@ -62,6 +62,17 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
             DriveData.Unknown -> DriveDataMessage.UNKNOWN
         }
 
+    override suspend fun findDriveData(): DriveDataMessage =
+        // No consent screen: a consent that would be needed reads as cancelled.
+        when (engine().drive.allowAppData { null }) {
+            is SignInResult.SignedIn -> driveData()
+
+            // Never given on this account: no device of it ever synced.
+            SignInResult.Cancelled -> DriveDataMessage.NONE
+
+            is SignInResult.Failed, is SignInResult.OtherAccount -> DriveDataMessage.UNKNOWN
+        }
+
     override suspend fun deleteDriveData(): DeleteDriveDataMessage {
         when (val allowed = engine().drive.allowAppData(requests::consent)) {
             is SignInResult.SignedIn -> Unit

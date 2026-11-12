@@ -203,19 +203,23 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
 }
 
 /// Signs in through the system account picker; a failure says why, a cancel says nothing.
-Future<void> signIn(BuildContext context) async {
+/// True once signed in.
+Future<bool> signIn(BuildContext context) async {
   final container = ProviderScope.containerOf(context);
   final outcome = await container.read(sourcesClientProvider).signIn();
   container.invalidate(accountProvider);
-  if (!context.mounted) return;
+  if (!context.mounted) return outcome is SignedIn;
   switch (outcome) {
-    case SignedIn() || SignInCancelled():
+    case SignedIn():
+      return true;
+    case SignInCancelled():
       break;
     case SignInOtherAccount(:final expected):
       await tell(context, title: 'Another account', message: FoldersStrings.otherAccount(expected));
     case SignInFailed(:final cause):
       showToast(context, FoldersStrings.cause(cause), kind: ToastKind.error);
   }
+  return false;
 }
 
 class _Folders extends StatelessWidget {

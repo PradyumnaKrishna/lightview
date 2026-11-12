@@ -9,6 +9,7 @@ import 'package:light_view/domain/models/sync.dart';
 import 'package:light_view/infrastructure/engine/clients.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
+import 'package:light_view/presentation/settings/backup_strings.dart';
 
 void main() {
   late FakeEngine engine;
@@ -38,6 +39,12 @@ void main() {
   }
 
   const backupPages = ['Library', 'Backup'];
+
+  /// Answers the Also back up dialog that turning on asks with: None, the default.
+  Future<void> keepAlsoBackUp(WidgetTester tester) => tap(
+    tester,
+    find.descendant(of: find.byType(AlertDialog), matching: find.byType(RadioListTile<BackupLevel>)).first,
+  );
   const sameChoices = 'Sync this device';
 
   testWidgets('pausing holds background downloads until resumed', (tester) async {
@@ -143,9 +150,21 @@ void main() {
     await openSettings(tester, backupPages);
     await tap(tester, find.text(sameChoices));
     await tap(tester, find.text('Turn on'));
+    await keepAlsoBackUp(tester);
     await tap(tester, find.text('Got it'));
     expect(engine.choiceSync.on, isTrue);
     expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
+  });
+
+  testWidgets('the level picked when turning sync on is the one kept', (tester) async {
+    await openSettings(tester, backupPages);
+    await tap(tester, find.text(sameChoices));
+    await tap(tester, find.text('Turn on'));
+    await tap(tester, find.widgetWithText(RadioListTile<BackupLevel>, BackupStrings.alsoBackUp(BackupLevel.details)));
+    await tap(tester, find.text('Got it'));
+
+    expect(engine.choiceSync.on, isTrue);
+    expect((await engine.settings().first).syncBackup, BackupLevel.details);
   });
 
   testWidgets('joining asks for the library\'s passphrase, again after a wrong one', (tester) async {
@@ -153,6 +172,7 @@ void main() {
     engine.libraryPassphrase = '111112222233333444445555566666';
     await tap(tester, find.text(sameChoices));
     await tap(tester, find.text('Turn on'));
+    await keepAlsoBackUp(tester);
     await tester.enterText(find.byType(TextField), '999999999999999999999999999999');
     await tap(tester, find.text('Continue'));
     expect(engine.choiceSync.on, isFalse);
@@ -167,6 +187,7 @@ void main() {
     engine.libraryPassphrase = 'K7M29QXAH4TB0WZ1R8CDNP3E';
     await tap(tester, find.text(sameChoices));
     await tap(tester, find.text('Turn on'));
+    await keepAlsoBackUp(tester);
     await tester.enterText(find.byType(TextField), 'k7m2-9qxa-h4tb-0wz1-r8cd-np3e');
     await tap(tester, find.text('Continue'));
     expect(engine.choiceSync.on, isTrue);

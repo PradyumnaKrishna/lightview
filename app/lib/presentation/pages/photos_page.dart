@@ -14,7 +14,7 @@ import '../folders/folders_strings.dart';
 import '../timeline/timeline_view.dart';
 
 /// The Photos tab: the timeline, which draws under the status bar and keeps its own
-/// insets. Before there is a library it leads to Sign in, then Add a folder; signed out with a library, the timeline stays, under a banner (timeline.md).
+/// insets. Before there is a library it leads to Sign in, the first run (the library's data in Drive), then Add a folder; signed out with a library, the timeline stays, under a banner (timeline.md).
 /// With no app bar, it picks status-bar icons that read on its background.
 class PhotosPage extends ConsumerWidget {
   const PhotosPage({super.key});
@@ -43,7 +43,13 @@ class PhotosPage extends ConsumerWidget {
           icon: Icons.cloud_outlined,
           title: FoldersStrings.signInTitle,
           message: FoldersStrings.signInMessage,
-          action: FilledButton(onPressed: () => signIn(context), child: const Text(FoldersStrings.signIn)),
+          // A first sign-in looks for the library in Drive before Add a folder (onboarding.md).
+          action: FilledButton(
+            onPressed: () async {
+              if (await signIn(context) && context.mounted) await context.push(Routes.firstRun);
+            },
+            child: const Text(FoldersStrings.signIn),
+          ),
         ),
         (true, false) => StateView.empty(
           icon: Icons.photo_library_outlined,

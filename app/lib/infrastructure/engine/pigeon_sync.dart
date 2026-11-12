@@ -45,11 +45,10 @@ class PigeonSync implements SyncClient {
   };
 
   @override
-  Future<bool?> driveDataExists() async => switch (await _api.driveData()) {
-    pigeon.DriveDataMessage.exists => true,
-    pigeon.DriveDataMessage.none => false,
-    pigeon.DriveDataMessage.unknown => null,
-  };
+  Future<bool?> driveDataExists() async => _driveData(await _api.driveData());
+
+  @override
+  Future<bool?> findDriveData() async => _driveData(await _api.findDriveData());
 
   @override
   Future<DeleteDriveData> deleteDriveData() async => switch (await _api.deleteDriveData()) {
@@ -73,6 +72,12 @@ class PigeonSync implements SyncClient {
       _ => null,
     },
   );
+
+  static bool? _driveData(pigeon.DriveDataMessage m) => switch (m) {
+    pigeon.DriveDataMessage.exists => true,
+    pigeon.DriveDataMessage.none => false,
+    pigeon.DriveDataMessage.unknown => null,
+  };
 
   static SyncProblem _problem(pigeon.SyncProblemMessage p) => switch (p) {
     pigeon.SyncProblemMessage.signedOut => SyncProblem.signedOut,

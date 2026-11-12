@@ -16,6 +16,7 @@ import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../common_strings.dart';
+import '../settings/backup_strings.dart';
 import 'health_strings.dart';
 
 class HealthPage extends ConsumerWidget {
@@ -27,7 +28,9 @@ class HealthPage extends ConsumerWidget {
     final sources = ref.read(sourcesClientProvider);
     final container = ProviderScope.containerOf(context);
     final health = ref.watch(healthProvider);
-    final needsOwner = ref.watch(statusProvider).value?.needsOwner ?? 0;
+    final syncProblem = ref.watch(syncProblemProvider);
+    // The engine's count, and a sync problem as one more.
+    final needsOwner = (ref.watch(statusProvider).value?.needsOwner ?? 0) + (syncProblem == null ? 0 : 1);
     Future<void> act(Future<Object?> action) async {
       final outcome = await action;
       container.invalidate(healthProvider);
@@ -58,7 +61,8 @@ class HealthPage extends ConsumerWidget {
           final failing = report.checks.where((c) => c.severity == Severity.needsYou && !c.ignored).toList();
           final groups = report.groups.entries.where((e) => e.value.files + e.value.hidden > 0).toList();
           final gone = report.gone.files + report.gone.hidden;
-          final needsYou = failing.isNotEmpty || report.heldSweeps.isNotEmpty || report.unlisted.isNotEmpty;
+          final needsYou =
+              syncProblem != null || failing.isNotEmpty || report.heldSweeps.isNotEmpty || report.unlisted.isNotEmpty;
           return ListView(
             children: [
               Padding(
@@ -82,6 +86,13 @@ class HealthPage extends ConsumerWidget {
               ),
               if (needsYou) ...[
                 const SectionHeader('Needs you'),
+                if (syncProblem != null)
+                  ListRow(
+                    icon: Icons.sync_problem,
+                    title: BackupStrings.syncProblem(syncProblem),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push(Routes.settingsBackup),
+                  ),
                 for (final c in failing)
                   ListRow(
                     icon: Icons.warning_amber,

@@ -13,6 +13,8 @@ abstract final class Routes {
   static const cloudFolders = '/cloud-folders';
   static const addFolder = '/cloud-folders/add';
 
+  static const firstRun = '/first-run';
+
   /// Library folder [id]'s page: its subfolders, This folder, its own photos.
   static String cloudFolder(int id) => '/cloud-folders/folder/$id';
 

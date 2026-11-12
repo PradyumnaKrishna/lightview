@@ -18,6 +18,7 @@ import '../presentation/library/albums_page.dart';
 import '../presentation/library/hidden_page.dart';
 import '../presentation/library/item_grid_page.dart';
 import '../presentation/library/library_strings.dart';
+import '../presentation/onboarding/first_run_page.dart';
 import '../presentation/pages/kit/kit_page.dart';
 import '../presentation/pages/library_page.dart';
 import '../presentation/pages/photos_page.dart';
@@ -70,6 +71,7 @@ GoRouter appRouter() => GoRouter(
     ),
     GoRoute(path: Routes.search, builder: (_, _) => const SearchPage()),
     GoRoute(path: Routes.activity, builder: (_, _) => const ActivityPage()),
+    GoRoute(path: Routes.firstRun, builder: (_, _) => const FirstRunPage()),
     GoRoute(
       path: Routes.cloudFolders,
       builder: (_, _) => const CloudFoldersPage(),

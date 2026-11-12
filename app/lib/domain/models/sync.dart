@@ -16,7 +16,10 @@ enum SyncProblem {
 
   damaged,
 
-  unknown,
+  unknown;
+
+  /// Offline and unknown pass on their own, as the next sync tries again.
+  bool get needsOwner => this != offline && this != unknown;
 }
 
 /// Whether this phone keeps its choices in step through Drive ([on]), when it last

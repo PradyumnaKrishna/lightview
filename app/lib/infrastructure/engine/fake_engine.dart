@@ -863,6 +863,16 @@ class FakeEngine
   @override
   Future<bool?> driveDataExists() async => driveAccess ? libraryPassphrase != null || choiceSync.on : null;
 
+  /// Whether Drive answers [findDriveData], for tests.
+  bool driveReachable = true;
+
+  @override
+  Future<bool?> findDriveData() async {
+    if (!driveReachable) return null;
+    if (libraryPassphrase != null) driveAccess = true;
+    return libraryPassphrase != null;
+  }
+
   /// Deletes the library's data on Drive and turns sync off here; Google's consent always passes.
   @override
   Future<DeleteDriveData> deleteDriveData() async {

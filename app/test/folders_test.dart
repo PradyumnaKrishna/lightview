@@ -28,13 +28,23 @@ void main() {
 
   testWidgets('a first run goes from Sign in to adding a folder', (tester) async {
     await start(tester, FakeEngine(itemCount: 0, signedIn: false));
+    // With no library in Drive, signing in goes straight on to Add a folder.
     await tap(tester, find.text('Sign in'));
-    await tap(tester, find.text('Add a folder'));
     await tap(tester, find.text('Library'));
     await tap(tester, find.text('Add this folder'));
 
     expect((await engine.libraryFolders()).map((f) => f.name), ['Library']);
     expect(find.text('Added. Finding your photos…'), findsOneWidget);
+  });
+
+  testWidgets('a library found in Drive after signing in asks for its recovery key, then syncs', (tester) async {
+    await start(tester, FakeEngine(itemCount: 0, signedIn: false)..libraryPassphrase = 'K7M29QXAH4TB0WZ1R8CDNP3E');
+    await tap(tester, find.text('Sign in'));
+    await tap(tester, find.text('Continue'));
+    await tester.enterText(find.byType(TextField), 'K7M29QXAH4TB0WZ1R8CDNP3E');
+    await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Continue')));
+
+    expect(engine.choiceSync.on, isTrue);
   });
 
   testWidgets('a crypt remote asks for rclone.conf once, then browses its folder', (tester) async {
