@@ -61,6 +61,58 @@ class ScannerTest {
         }
 
     @Test
+    fun `a reconnected folder of look-alike files keeps each at its place, and only a removed file is gone`() =
+        runTest {
+            // Copies in two folders: the same kind, size and modified time, so only their place tells them apart.
+            val sameTime = Instant.parse("2024-05-05T10:00:00Z")
+            source.put("2024/a.jpg", size = 100, modifiedAt = sameTime)
+            source.put("best/a.jpg", size = 100, modifiedAt = sameTime)
+            source.put("2024/b.jpg", size = 200)
+            scan()
+            val before = catalog.assetAt("2024/a.jpg")!!.id
+
+            val again =
+                FakeMediaSource(ids = "new:").apply {
+                    put("2024/a.jpg", size = 100, modifiedAt = sameTime)
+                    put("best/a.jpg", size = 100, modifiedAt = sameTime)
+                }
+            catalog.db.librarySourceQueries.reconnect("drive", "new-root", catalog.sourceId)
+            scanner.scan(catalog.sourceId, again)
+
+            assertEquals(before, catalog.assetAt("new:2024/a.jpg")?.id)
+            assertEquals(listOf("b.jpg"), gone())
+        }
+
+    @Test
+    fun `a gone twin of a present file is not counted, and the next walk removes it`() =
+        runTest {
+            source.put("2024/a.jpg", size = 100)
+            scan()
+            // A twin as walks before same-place matching left them: the file under a new
+            // locator, beside its old row marked missing.
+            val queries = catalog.db.sourceObjectQueries
+            val old = queries.knownForSource(catalog.sourceId).executeAsOne()
+            queries.markMissingById(1, old.id)
+            queries.insert(catalog.sourceId, "new:2024/a.jpg", "a.jpg", "2024", "image", 100, 0, scan = 0)
+            val reported = gone()
+
+            scanner.scan(catalog.sourceId, FakeMediaSource(ids = "new:").apply { put("2024/a.jpg", size = 100) })
+
+            assertEquals(emptyList(), reported)
+            assertEquals(
+                listOf("new:2024/a.jpg"),
+                queries.knownForSource(catalog.sourceId).executeAsList().map { it.locator },
+            )
+            assertEquals(1, catalog.visibleAssets())
+        }
+
+    private fun gone() =
+        catalog.db.sourceObjectQueries
+            .gone(catalog.sourceId)
+            .executeAsList()
+            .map { it.name }
+
+    @Test
     fun `catalogs media files and ignores everything else`() =
         runTest {
             source.put("2024/a.jpg")

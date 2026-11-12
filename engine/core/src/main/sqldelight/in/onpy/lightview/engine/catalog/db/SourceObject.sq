@@ -51,16 +51,33 @@ SELECT id, kind, size, modified_at FROM source_object
 WHERE source_id = ? AND last_seen_scan < ?;
 
 -- Two candidates mean it's ambiguous.
+samePlaceCandidates:
+SELECT id, locator, missing_since FROM source_object
+WHERE source_id = :sourceId AND parent_path = :parentPath AND name = :name AND kind = :kind AND size = :size
+  AND last_seen_scan < :scan
+LIMIT 2;
+
+-- Two candidates mean it's ambiguous.
 relocationCandidates:
-SELECT id FROM source_object
+SELECT id, locator, missing_since FROM source_object
 WHERE source_id = :sourceId AND kind = :kind AND size = :size AND modified_at = :modifiedAt AND last_seen_scan < :scan
 LIMIT 2;
 
--- The file at its new place: same object, so its asset, choices and processing stay.
+-- Same object, so its asset, choices and processing stay.
 relocate:
-UPDATE source_object SET locator = :locator, name = :name, parent_path = :parentPath,
+UPDATE source_object SET locator = :locator, name = :name, parent_path = :parentPath, modified_at = :modifiedAt,
     last_seen_scan = :scan, missing_since = NULL
 WHERE id = :id;
+
+-- Walks that did not match a file listed under a new locator to its old row left such pairs.
+-- The gone and missing counts leave stale twins out with this same predicate.
+staleTwins:
+SELECT stale.id AS stale_id, twin.id AS twin_id
+FROM source_object stale
+JOIN source_object twin ON twin.source_id = stale.source_id AND twin.parent_path = stale.parent_path
+    AND twin.name = stale.name AND twin.kind = stale.kind AND twin.size = stale.size AND twin.missing_since IS NULL
+WHERE stale.source_id = ? AND stale.missing_since IS NOT NULL
+ORDER BY stale.id, twin.id;
 
 delete:
 DELETE FROM source_object WHERE id = ?;
@@ -88,8 +105,7 @@ SELECT so.id, so.kind, so.modified_at
 FROM source_object so LEFT JOIN asset a ON a.source_object_id = so.id
 WHERE so.source_id = ? AND a.id IS NULL;
 
--- Files complete walks no longer find, hidden and never deleted, in library
--- folder :sourceId or in all, most recently gone first: every one folderStatus counts.
+-- Hidden, never deleted. A stale twin is not gone: its file is present under another locator.
 -- hidden: the user hid it, so it is counted, never named.
 gone:
 SELECT so.name, so.parent_path, so.size, so.missing_since,
@@ -98,4 +114,6 @@ FROM source_object so
 LEFT JOIN asset a ON a.source_object_id = so.id
 LEFT JOIN processing_state ps ON ps.asset_id = a.id
 WHERE so.missing_since IS NOT NULL AND (:sourceId IS NULL OR so.source_id = :sourceId)
+  AND NOT EXISTS (SELECT 1 FROM source_object t WHERE t.source_id = so.source_id AND t.parent_path = so.parent_path
+                  AND t.name = so.name AND t.kind = so.kind AND t.size = so.size AND t.missing_since IS NULL)
 ORDER BY so.missing_since DESC, so.parent_path, so.name;

@@ -1,13 +1,15 @@
 -- Aggregates for the diagnostics report. Nothing here selects a name or a path:
 -- the report must stay shareable.
 
--- Each library folder, by its order of adding: its kind, file counts, and how its
--- latest walk went.
+-- Missing leaves out stale twins: their files are present under another locator.
 folders:
 SELECT
     s.kind,
     (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NULL) AS present,
-    (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NOT NULL) AS missing,
+    (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM source_object t WHERE t.source_id = o.source_id AND t.parent_path = o.parent_path
+                        AND t.name = o.name AND t.kind = o.kind AND t.size = o.size AND t.missing_since IS NULL)
+    ) AS missing,
     r.status,
     r.cause,
     r.started_at,

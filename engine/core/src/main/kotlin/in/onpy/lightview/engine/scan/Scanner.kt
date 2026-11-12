@@ -136,14 +136,13 @@ class Scanner(
         source: MediaSource,
         shouldContinue: suspend () -> Boolean,
     ): ScanReport? {
-        // Loaded once so listing needs no per-file lookup query.
+        // A file taken over by a new locator leaves it: its old locator listed later is another file.
         val known =
             db.sourceObjectQueries
                 .knownForSource(sourceId)
                 .executeAsList()
-                .associateBy { it.locator }
-        // Files recorded by this call: a folder listed again (a retry) or a provider
-        // reporting a file twice must not insert it twice.
+                .associateByTo(HashMap()) { it.locator }
+        // A retried folder or a provider reporting a file twice must not insert it twice.
         val recorded = HashSet<String>()
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -195,7 +194,7 @@ class Scanner(
         runId: Long,
         dir: SourceDir,
         listing: Listing.Listed,
-        known: Map<String, KnownForSource>,
+        known: MutableMap<String, KnownForSource>,
         recorded: MutableSet<String>,
     ) {
         val tally = Tally()
@@ -204,6 +203,8 @@ class Scanner(
                 .byId(sourceId)
                 .executeAsOneOrNull()
                 ?.relocating == 1L
+        // Drive lets one folder hold two files of one name: those are never told apart by place.
+        val sameNamed = listing.files.groupingBy { it.name to it.size }.eachCount()
         db.transaction {
             for (entry in listing.files) {
                 val kind = MediaKind.fromName(entry.name)
@@ -214,9 +215,10 @@ class Scanner(
 
                     recorded.add(entry.locator) -> {
                         val existing = known[entry.locator]
-                        if (existing != null || !relocating || !relocate(sourceId, runId, entry, kind, tally)) {
-                            record(sourceId, runId, entry, kind, existing, tally)
-                        }
+                        val unique = sameNamed.getValue(entry.name to entry.size) == 1
+                        val taken =
+                            existing == null && takeOver(sourceId, runId, entry, kind, unique, relocating, known, tally)
+                        if (!taken) record(sourceId, runId, entry, kind, existing, tally)
                     }
                 }
             }
@@ -255,6 +257,7 @@ class Scanner(
         val complete = failed.isEmpty() && db.walkQueries.doneCount(runId).executeAsOne() > 0
         if (!complete) {
             db.transaction {
+                retireStaleTwins(sourceId)
                 createAssets(sourceId)
                 db.scanRunQueries.finish(
                     status = ScanStatus.Incomplete.dbValue,
@@ -285,6 +288,7 @@ class Scanner(
         db.transaction {
             db.scanRunQueries.releaseHolds(sourceId)
             if (held) db.scanRunQueries.hold(candidates.size.toLong(), runId)
+            retireStaleTwins(sourceId)
             createAssets(sourceId)
             db.scanRunQueries.finish(
                 ScanStatus.Complete.dbValue,
@@ -387,22 +391,72 @@ class Scanner(
     }
 
     /**
-     * In a reconnected folder, makes [entry] the old file it stands for, when exactly one
-     * unseen file has its kind, size and modified time: the object moves to its new
-     * locator, so its asset, choices and processing (keyed by size and time) stay, and
-     * nothing is read again. False when none or several match: then it is a new file.
+     * Moves the one old file [entry] clearly stands for to its new locator, so its asset and
+     * choices stay, instead of a new file beside an old one later swept as gone. Drive gives a
+     * file a new ID when it is uploaded again or its folder reconnected. A match is the one
+     * unseen file at the same place, kind and size, unless Drive's duplicate names make place
+     * prove nothing ([unique] false); in a reconnected folder, failing that, the one of the same
+     * kind, size and modified time anywhere.
+     *
+     * @return false when no old file, or more than one, matches: then [entry] is new.
      */
-    private fun relocate(sourceId: Long, runId: Long, entry: SourceEntry, kind: MediaKind, tally: Tally): Boolean {
+    private fun takeOver(
+        sourceId: Long,
+        runId: Long,
+        entry: SourceEntry,
+        kind: MediaKind,
+        unique: Boolean,
+        relocating: Boolean,
+        known: MutableMap<String, KnownForSource>,
+        tally: Tally,
+    ): Boolean {
         val modifiedAt = entry.modifiedAt.toEpochMilli()
-        val candidates =
-            db.sourceObjectQueries
-                .relocationCandidates(sourceId, kind.dbValue, entry.size, modifiedAt, runId)
-                .executeAsList()
-        val old = candidates.singleOrNull() ?: return false
-        db.sourceObjectQueries.relocate(entry.locator, entry.name, entry.parentPath, runId, old)
+        val samePlace =
+            if (unique) {
+                db.sourceObjectQueries
+                    .samePlaceCandidates(sourceId, entry.parentPath, entry.name, kind.dbValue, entry.size, runId)
+                    .executeAsList()
+                    .singleOrNull()
+                    ?.let { Taken(it.id, it.locator, it.missing_since) }
+            } else {
+                null
+            }
+        val sameTimes =
+            if (samePlace == null && relocating) {
+                db.sourceObjectQueries
+                    .relocationCandidates(sourceId, kind.dbValue, entry.size, modifiedAt, runId)
+                    .executeAsList()
+                    .singleOrNull()
+                    ?.let { Taken(it.id, it.locator, it.missing_since) }
+            } else {
+                null
+            }
+        val old = samePlace ?: sameTimes ?: return false
+        db.sourceObjectQueries.relocate(entry.locator, entry.name, entry.parentPath, modifiedAt, runId, old.id)
+        known.remove(old.locator)
         tally.seen++
         tally.moved++
+        if (old.missingSince != null) tally.reappeared++
         return true
+    }
+
+    private class Taken(val id: Long, val locator: String, val missingSince: Long?)
+
+    /**
+     * Stale twins are rows marked missing while their file is present under another locator.
+     * Deleting their assets loses no choice: choices are keyed by content fingerprint.
+     */
+    private fun retireStaleTwins(sourceId: Long) {
+        val pairs =
+            db.sourceObjectQueries
+                .staleTwins(sourceId)
+                .executeAsList()
+                .distinctBy { it.stale_id }
+        for (pair in pairs) {
+            db.assetQueries.relinkToTwin(twinId = pair.twin_id, staleId = pair.stale_id)
+            db.assetQueries.deleteOfObject(pair.stale_id)
+            db.sourceObjectQueries.delete(pair.stale_id)
+        }
     }
 
     private fun record(

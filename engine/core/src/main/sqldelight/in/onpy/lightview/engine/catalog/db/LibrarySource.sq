@@ -81,11 +81,8 @@ SELECT last_insert_rowid();
 all:
 SELECT * FROM library_source ORDER BY id;
 
--- One row per folder for the status screen: present files not hidden (skipped_object)
--- (and how many are videos), missing files, the sweep held for the user (at most one
--- per source), plus the latest scan. Re-emits whenever sources, files or scan runs change.
--- motion_clips: the videos of Live Photos whose still is in the library; the timeline
--- folds each into its still, so the counts leave them out (FolderStatus).
+-- motion_clips: Live Photo videos whose still is in the library; the timeline folds them into
+-- their stills, so the counts leave them out.
 folderStatus:
 SELECT
     s.id,
@@ -102,7 +99,10 @@ SELECT
           AND o.id NOT IN (SELECT id FROM skipped_object)
           AND EXISTS (SELECT 1 FROM asset_metadata still JOIN asset sa ON sa.id = still.asset_id
                       WHERE still.live_photo_id = m.live_photo_id AND sa.kind = 'image')) AS motion_clips,
-    (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NOT NULL) AS missing_now,
+    (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM source_object t WHERE t.source_id = o.source_id AND t.parent_path = o.parent_path
+                        AND t.name = o.name AND t.kind = o.kind AND t.size = o.size AND t.missing_since IS NULL)
+    ) AS missing_now,
     (SELECT h.held_missing FROM scan_run h WHERE h.source_id = s.id AND h.held_missing IS NOT NULL ORDER BY h.id DESC LIMIT 1) AS held_missing,
     r.status,
     r.started_at,

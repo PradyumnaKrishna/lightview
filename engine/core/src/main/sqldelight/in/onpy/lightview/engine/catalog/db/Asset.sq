@@ -18,6 +18,14 @@ INSERT INTO asset(id, source_object_id, kind, local_date_time) VALUES (?, ?, ?, 
 relink:
 UPDATE asset SET source_object_id = :newObjectId WHERE source_object_id = :oldObjectId;
 
+relinkToTwin:
+UPDATE asset SET source_object_id = :twinId
+WHERE source_object_id = :staleId AND NOT EXISTS (SELECT 1 FROM asset WHERE source_object_id = :twinId);
+
+-- A stale twin's asset left over: its metadata, place and work go with it (cascade).
+deleteOfObject:
+DELETE FROM asset WHERE source_object_id = ?;
+
 countVisible:
 SELECT count(*) FROM asset a JOIN source_object so ON so.id = a.source_object_id
 WHERE so.source_id = ? AND so.missing_since IS NULL AND so.id NOT IN (SELECT id FROM skipped_object);

@@ -153,10 +153,8 @@ class Folders internal constructor(
     }
 
     /**
-     * Points library folder [sourceId] at Drive folder [folderId], read as [encryption]
-     * says: for a folder whose place changed. Its photos stay: the next walk matches each file listed there to the
-     * old one of the same kind, size and modified time, keeping its choices and processing.
-     * Refused like [addDrive] when the new place can't be read or overlaps another folder.
+     * The next walk matches each file to the old one at the same path and size, or failing that
+     * the same kind, size and modified time, so its choices and processing stay.
      */
     fun reconnect(sourceId: Long, folderId: String, encryption: Encryption): AddFolderResult {
         val kind = if (encryption == Encryption.RcloneCrypt) KIND_CRYPT else KIND_DRIVE

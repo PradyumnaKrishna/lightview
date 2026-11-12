@@ -15,11 +15,8 @@ import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
-/**
- * In-memory [MediaSource] whose files and failures tests change between scans.
- * Locators are `/`-separated paths.
- */
-class FakeMediaSource : MediaSource {
+/** Another [ids] prefix gives the same files new locators, as Drive gives files uploaded again. */
+class FakeMediaSource(private val ids: String = "") : MediaSource {
     private val files = sortedMapOf<String, FakeFile>()
 
     /** Folders whose listing fails on their own while the rest of the source answers. */
@@ -99,7 +96,8 @@ class FakeMediaSource : MediaSource {
             if ('/' in rest) {
                 dirs += prefix + rest.substringBefore('/')
             } else {
-                entries += SourceEntry(locator, null, rest, dir.path, file.bytes.size.toLong(), file.modifiedAt, null)
+                entries +=
+                    SourceEntry(ids + locator, null, rest, dir.path, file.bytes.size.toLong(), file.modifiedAt, null)
             }
         }
         return Listing.Listed(entries, dirs.map { SourceDir(it, it) })
@@ -109,7 +107,7 @@ class FakeMediaSource : MediaSource {
 
     override fun open(locator: String, pattern: ReadPattern): SourceFile {
         step()
-        val file = files[locator] ?: throw SourceException(SourceError.NotFound, locator)
+        val file = fileAt(locator) ?: throw SourceException(SourceError.NotFound, locator)
         openCount.incrementAndGet()
         return object : SourceFile {
             override val size = file.bytes.size.toLong()
@@ -135,8 +133,11 @@ class FakeMediaSource : MediaSource {
     override fun probe(locator: String): Presence {
         step()
         (probesDown ?: down)?.let { return Presence.Unknown(it) }
-        return if (locator in files) Presence.Present else Presence.Gone
+        return if (fileAt(locator) != null) Presence.Present else Presence.Gone
     }
+
+    private fun fileAt(locator: String): FakeFile? =
+        if (locator.startsWith(ids)) files[locator.removePrefix(ids)] else null
 
     /** An [Error], so no parser or processor catches it. */
     class SimulatedCrash : Error("simulated crash")

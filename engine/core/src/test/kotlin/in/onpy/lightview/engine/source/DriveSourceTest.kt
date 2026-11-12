@@ -180,6 +180,28 @@ class DriveSourceTest {
     }
 
     @Test
+    fun `a file with several parents is present when any of them leads into the library folder`() {
+        val myDrive = Files.createTempDirectory("mydrive").toFile()
+        myDrive.resolve("Library/2024").mkdirs()
+        myDrive.resolve("Library/2024/a.jpg").writeBytes(ByteArray(10))
+        myDrive.resolve("Elsewhere").mkdirs()
+        FakeDrive(myDrive).use { drive ->
+            val tokens =
+                object : TokenProvider {
+                    override fun token() = Token.Granted(drive.token)
+
+                    override fun invalidate(token: String) = Unit
+                }
+            // An old Drive file in two folders, the one outside the library listed first.
+            drive.addParent("Library/2024/a.jpg", "Elsewhere")
+            val source = DriveSource(drive.id("Library"), tokens, drive.api, pacer = DrivePacer(sleep = {}))
+
+            assertEquals(Presence.Present, source.probe(drive.id("Library/2024/a.jpg")))
+        }
+        myDrive.deleteRecursively()
+    }
+
+    @Test
     fun `an expired token is replaced once, and a missing file is gone`() {
         tokens.current = "expired"
 

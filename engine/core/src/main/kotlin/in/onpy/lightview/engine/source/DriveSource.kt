@@ -154,23 +154,38 @@ class DriveSource(
         )
 
     /**
-     * Present only while the file is in this library folder: one moved elsewhere in the
-     * user's Drive is gone from the library, as one trashed or deleted is. Walks up the
-     * file's parents, a request per level, until it meets the library folder.
+     * A file moved elsewhere in Drive is gone from the library. Every parent is followed: files
+     * from before Drive's single-parent rule can have several.
      */
     override fun probe(locator: String): Presence =
         try {
-            var id = locator
+            var level = listOf(locator)
+            val asked = mutableSetOf(locator)
             repeat(MAX_DEPTH) {
-                val file = json("files/$id?fields=trashed,parents&supportsAllDrives=true")
-                val parents = file.optJSONArray("parents")
-                if (file.optBoolean("trashed") || parents == null || parents.length() == 0) return Presence.Gone
-                if ((0 until parents.length()).any { parents.optString(it) == rootId }) return Presence.Present
-                id = parents.optString(0)
+                val above = mutableListOf<String>()
+                for (id in level) {
+                    // A folder gone or trashed ends only the paths up through it.
+                    val file = parentsOf(id) ?: continue
+                    if (file.optBoolean("trashed")) continue
+                    val parents = file.optJSONArray("parents") ?: continue
+                    val ids = (0 until parents.length()).map { parents.optString(it) }
+                    if (rootId in ids) return Presence.Present
+                    ids.filterTo(above) { it.isNotEmpty() && asked.add(it) }
+                }
+                if (above.isEmpty()) return Presence.Gone
+                level = above
             }
             Presence.Gone
         } catch (e: SourceException) {
             if (e.error == SourceError.NotFound) Presence.Gone else Presence.Unknown(e.error)
+        }
+
+    /** File [id]'s trashed flag and parents; null when Drive has no such file. */
+    private fun parentsOf(id: String): JSONObject? =
+        try {
+            json("files/$id?fields=trashed,parents&supportsAllDrives=true")
+        } catch (e: SourceException) {
+            if (e.error == SourceError.NotFound) null else throw e
         }
 
     /**

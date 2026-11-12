@@ -24,6 +24,9 @@ class FakeDrive(
     address: InetSocketAddress = InetSocketAddress("127.0.0.1", 0),
 ) : AutoCloseable {
     private val ids = mutableMapOf<String, File>("root" to folder)
+
+    /** Extra parents, listed first, as files from before Drive's single-parent rule may have. */
+    private val extraParents = mutableMapOf<String, List<String>>()
     private val server = HttpServer.create(address, 0)
 
     val failures = ArrayDeque<Pair<Int, String>>()
@@ -73,6 +76,11 @@ class FakeDrive(
         ids[id] = target
     }
 
+    fun addParent(path: String, parent: String) {
+        val id = id(path)
+        extraParents[id] = extraParents[id].orEmpty() + id(parent)
+    }
+
     private fun serve(exchange: HttpExchange) {
         requests++
         if (exchange.requestHeaders.getFirst("Authorization") != "Bearer $token") return reply(exchange, 401, "{}")
@@ -91,7 +99,8 @@ class FakeDrive(
         if (id.isEmpty()) return list(exchange, params)
         val file = ids[id] ?: return reply(exchange, 404, "{}")
         if (params["alt"] == "media") return media(exchange, file)
-        val parents = if (file == folder) JSONArray() else JSONArray(listOf(idOf(file.parentFile)))
+        val parents =
+            if (file == folder) JSONArray() else JSONArray(extraParents[id].orEmpty() + idOf(file.parentFile))
         reply(
             exchange,
             200,
