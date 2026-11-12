@@ -1,5 +1,5 @@
--- Aggregates for the diagnostics report. Nothing here selects a name or a path:
--- the report must stay shareable.
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Nothing here selects a name or a path: the report must stay shareable.
 
 -- Missing leaves out stale twins: their files are present under another locator.
 folders:

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
 -- Kept schema 1 → 2: master previews.
 -- One master preview per content key: a ~1440 px WebP of a photo, or a video's poster
 -- frame, stored as a file named after the key (see MasterStore). The row is written

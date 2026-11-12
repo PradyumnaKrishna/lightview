@@ -8,7 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ChoiceLogMigrationTest {
-    /** A user.db as version 1 wrote it, as a backup from before the choice log holds it. */
+    /** A user.db as version 1 wrote it, as an older backup or one from before the choice log holds it. */
     private fun version1(): JdbcSqliteDriver {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         for (sql in listOf(

@@ -589,6 +589,22 @@ class FakeEngine
   Future<GoneDeletion> deleteGone(Set<int> ids) async {
     final before = _gone.length;
     _gone.removeWhere((f) => ids.contains(f.id));
+    // Folder 1 holds every gone file, so its count follows what is left.
+    final i = _folders.indexWhere((f) => f.id == 1);
+    if (i >= 0) {
+      final f = _folders[i];
+      _folders[i] = (
+        id: f.id,
+        name: f.name,
+        encryption: f.encryption,
+        photos: f.photos,
+        videos: f.videos,
+        missing: _gone.length,
+        unreadable: f.unreadable,
+        awaitingDetails: f.awaitingDetails,
+        scan: f.scan,
+      );
+    }
     return (outcome: GoneDeletionOutcome.deleted, deleted: before - _gone.length);
   }
 

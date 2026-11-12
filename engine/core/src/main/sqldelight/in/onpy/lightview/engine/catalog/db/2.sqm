@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
 -- Catalog 2 → 3: folders hidden on this phone (skipped_folder); the library and the
 -- pipeline's views leave out the files directly in them. Files are found by folder
 -- through source_object_folder.

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
 -- Kept schema 4 → 5: data a restore put back, until a listed file takes it or it is
 -- dropped after the library's next complete walk.
 CREATE TABLE restored (

@@ -91,7 +91,6 @@ internal class EngineStatusFlows(
                         usedTodayBytes = s.downloadedTodayBytes,
                         needsOwner = failingChecks + s.unlistedFolders.toInt() + s.folders.count { it.heldMissing > 0 },
                         libraryGeneration = generation,
-                        choicesGeneration = s.choicesGeneration,
                     ),
                 )
             }

@@ -29,15 +29,8 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 
 /**
- * Drives the pipeline as the engine does, for behaviour tests that must outlive its
- * restructuring (such as merging the processors into one stage runner).
- *
- * Tests say what happens (list, read details, fetch previews, derive thumbnails, open an
- * item) and assert outcomes and read counts, never which class did the work. When the
- * pipeline's classes change, only this file changes.
- *
- * The kept store, the user's choices and the preview files outlive [rebuilt], which
- * gives a fresh catalog over them, as a catalog rebuild does on a device.
+ * For behaviour tests that must outlive the pipeline's restructuring: when its classes
+ * change, only this file changes.
  */
 class PipelineHarness(
     val source: FakeMediaSource = FakeMediaSource(),

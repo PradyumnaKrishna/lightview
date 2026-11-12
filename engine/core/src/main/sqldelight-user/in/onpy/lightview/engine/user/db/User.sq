@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
 -- User data: what the user chose. Never rebuilt and never touched by scans; its
 -- schema only grows. Keyed by content fingerprint (see Fingerprint), not by catalog
 -- IDs, so it outlives moves, catalog rebuilds and reinstalls. A row may name a
@@ -142,8 +143,6 @@ hasChoices:
 SELECT EXISTS (SELECT 1 FROM mark WHERE fingerprint = :fingerprint)
     OR EXISTS (SELECT 1 FROM album_item WHERE fingerprint = :fingerprint)
     OR EXISTS (SELECT 1 FROM album WHERE cover = :fingerprint);
-
--- The log --
 
 putOp:
 INSERT OR IGNORE INTO choice_op VALUES ?;

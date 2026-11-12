@@ -1,4 +1,4 @@
--- Queries for backups (LibraryBackup); no tables of their own.
+-- SPDX-License-Identifier: GPL-3.0-or-later
 
 -- Exact copies share one key; any of their files will do.
 listedFiles:

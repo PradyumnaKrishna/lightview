@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
 -- A media file as last listed by the source. Rewritten by every scan; holds no
 -- user data, so scans may freely update or delete rows here.
 CREATE TABLE source_object (

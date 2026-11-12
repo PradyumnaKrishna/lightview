@@ -29,7 +29,6 @@ data class StatusFacts(
     val usedTodayBytes: Long,
     val needsOwner: Int,
     val libraryGeneration: Long,
-    val choicesGeneration: Long,
 )
 
 /** Judged once here so every screen tells the same story. */
@@ -45,7 +44,6 @@ data class LibraryStatus(
     val usedTodayBytes: Long,
     val needsOwner: Int,
     val libraryGeneration: Long,
-    val choicesGeneration: Long,
 ) {
     companion object {
         fun of(f: StatusFacts): LibraryStatus {
@@ -93,7 +91,6 @@ data class LibraryStatus(
                 usedTodayBytes = f.usedTodayBytes,
                 needsOwner = f.needsOwner,
                 libraryGeneration = f.libraryGeneration,
-                choicesGeneration = f.choicesGeneration,
             )
         }
     }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Platform-independent engine: source contract, catalog, scanner, download budget.
 // Plain JVM so it is tested on the development machine; Android-specific pieces
 // (WorkManager, decoders, the Keystore) live in a separate module that depends on it.

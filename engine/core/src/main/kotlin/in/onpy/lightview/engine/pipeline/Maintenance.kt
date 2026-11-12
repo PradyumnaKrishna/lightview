@@ -56,7 +56,9 @@ data class RepairOffer(
 )
 
 /**
- * Repairs the user starts (F7), and deleting files gone from Drive from this phone.
+ * The stages that own the data do a repair's work, so it stays within the budget and never drops
+ * kept data it has not replaced. Deleting gone files never drops the user's choices: they are kept
+ * by content, so they attach again if the content comes back.
  *
  * Each repair estimates what it costs and runs once confirmed; the stages that own the
  * data do the work, so a repair downloads only within the budget and never drops kept

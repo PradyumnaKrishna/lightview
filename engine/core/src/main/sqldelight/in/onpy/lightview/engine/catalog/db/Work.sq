@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
 -- What the pipeline's stages work towards, and what they tried and could not finish.
 -- Rebuildable: dropping it only forgets failed attempts, so set-aside files are
 -- tried again.

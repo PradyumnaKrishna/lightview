@@ -1,7 +1,6 @@
--- Kept stores: the only data that cost bandwidth. Keyed by content key
--- `locator|size|modified_at` (the file as first processed; a moved file keeps its
--- key through processing_state), never by catalog row IDs, so the catalog can be
--- dropped and rebuilt. This database is never rebuilt; its schema only grows.
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- The only data that cost bandwidth. Keyed by content key, never by catalog row IDs, so the
+-- catalog can be dropped and rebuilt. Never rebuilt; its schema only grows.
 
 -- Crypt-aligned 64 KiB blocks of originals read while extracting metadata.
 CREATE TABLE block (

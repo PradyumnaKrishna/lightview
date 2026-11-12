@@ -1,5 +1,5 @@
--- Bytes read from originals per local calendar day, for the daily download budget:
--- settled reads and the user's own reads. Reads in progress are held in memory (DownloadBudget).
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Reads in progress are held in memory (DownloadBudget).
 CREATE TABLE download_usage (
     day TEXT PRIMARY KEY,   -- ISO date in the device's time zone
     bytes INTEGER NOT NULL

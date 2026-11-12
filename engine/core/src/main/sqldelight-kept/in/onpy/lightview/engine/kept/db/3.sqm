@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
 -- Kept schema 3 → 4: the decoder version a master failure was recorded under, so a
 -- better decoder (Previews.DECODER_VERSION) tries those originals again once. Existing
 -- failures were recorded by version 1.

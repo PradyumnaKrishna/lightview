@@ -12,16 +12,8 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 
 /**
- * Files the pipeline is retrying, has set aside, or cannot use, and folders the latest
- * walk could not list, for the user to see and act on (the app's Sync issues page).
- *
- * Everything is read from the catalog's `problems` query over `work_attempt` and the
- * final failure records, the same rows that decide what the pipeline works on, so
- * this list never disagrees with the work or the status count.
- *
- * @param retryMasters makes the masters of these contents due again
- *   ([in.onpy.lightview.engine.preview.PreviewProcessor.retryMasters]).
- * @param afterRetry starts work for files tried again; called once that is recorded.
+ * Read from the same rows that decide what the pipeline works on, so this list never
+ * disagrees with the work or the status count.
  */
 class Issues(
     private val db: CatalogDatabase,

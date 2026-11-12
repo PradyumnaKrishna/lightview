@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
 -- One walk of one source. The run ID is the scan generation stamped on every
 -- source_object seen, so later runs always have larger IDs. A run still 'running'
 -- is a walk in progress, which the next pass resumes from its frontier (walk_dir);

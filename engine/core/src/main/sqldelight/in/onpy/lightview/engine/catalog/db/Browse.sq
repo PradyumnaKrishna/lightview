@@ -1,9 +1,5 @@
--- Read-only browsing over present files (see Library).
---
--- Where the user's marks show (user_mark, a copy of user.db):
--- - hidden items appear only on the Hidden page;
--- - archived items leave the timeline but stay in folders, albums and search;
--- - favorites appear everywhere they otherwise would, plus the Favorites page.
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Hidden items show only on the Hidden page; archived ones leave the timeline but stay elsewhere.
 
 -- live_video: the still's Live Photo video is present, so it can play. A still whose video was
 -- never added carries the ID but is a plain photo.

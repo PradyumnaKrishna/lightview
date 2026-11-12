@@ -1,6 +1,5 @@
--- Which content has a content key, and what preview work is done for it.
--- Rebuildable: it mirrors kept masters and derived thumbnails, so dropping it costs
--- local work only.
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Rebuildable: it mirrors kept masters and derived thumbnails.
 
 -- The key a file was first processed under while it is unchanged (so a moved file keeps it),
 -- otherwise `locator|size|modified_at`. The single definition of the content-key rule.

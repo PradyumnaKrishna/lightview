@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
 -- User schema 4 → 5: copies of kept data in Drive's app data (ContentSync): this device's
 -- next pack, what Drive holds, and other devices' packs not read yet; and which library
 -- (its keyring's keyId) the sync state belongs to.

@@ -55,5 +55,4 @@ private fun LibraryStatus.toMessage() =
         usedTodayBytes = usedTodayBytes,
         needsOwner = needsOwner.toLong(),
         libraryGeneration = libraryGeneration,
-        choicesGeneration = choicesGeneration,
     )

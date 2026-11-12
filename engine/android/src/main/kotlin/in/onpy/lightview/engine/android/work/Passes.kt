@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android.work
 
-import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.PowerManager
 import android.util.Log

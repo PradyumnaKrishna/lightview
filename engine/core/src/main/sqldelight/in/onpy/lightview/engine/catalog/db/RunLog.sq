@@ -1,6 +1,5 @@
--- Background runs and how they ended, newest kept, so the user (and a diagnostics
--- report) can tell "Android never ran it" from "it ran and was stopped" or "the app
--- was killed". Rebuildable; only diagnostics are lost with it.
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Lets the user tell "Android never ran it" from "it ran and was stopped" or "the app was killed".
 CREATE TABLE run_log (
     id INTEGER PRIMARY KEY,
     work TEXT NOT NULL,              -- 'index' | 'previews' | 'sync' | 'exit' (the process ended)

@@ -26,7 +26,6 @@ class StatusMessage {
     required this.usedTodayBytes,
     required this.needsOwner,
     required this.libraryGeneration,
-    required this.choicesGeneration,
   });
 
   SyncStateMessage state;
@@ -44,7 +43,6 @@ class StatusMessage {
 
   /// Bumped whenever what the library shows may have changed; pages refetch on it.
   int libraryGeneration;
-  int choicesGeneration;
 }
 
 @EventChannelApi()

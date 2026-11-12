@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the local test-media fixtures used by every phase. Nothing personal is
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds the local test-media fixtures the tests use. Nothing personal is
 # involved: public camera samples are downloaded, edge cases are generated with
 # ffmpeg and ExifTool, and ExifTool's reading of every file is recorded as
 # ground truth (ExifTool is the extractor Immich's server uses).

@@ -1,5 +1,5 @@
--- Fields derived by MediaRules from a file's kept tag dump. Rebuildable: written
--- only by metadata processing, never holds user data.
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Rebuildable: written only by metadata processing, never holds user data.
 CREATE TABLE asset_metadata (
     asset_id TEXT NOT NULL PRIMARY KEY REFERENCES asset(id) ON DELETE CASCADE,
     utc_offset_minutes INTEGER,

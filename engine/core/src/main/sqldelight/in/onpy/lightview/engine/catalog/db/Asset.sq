@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
 -- The stable identity users attach data to (favorites, albums, people). An asset
 -- outlives renames and moves of its file: a scan relinks it to the new
 -- source_object instead of creating a new asset.

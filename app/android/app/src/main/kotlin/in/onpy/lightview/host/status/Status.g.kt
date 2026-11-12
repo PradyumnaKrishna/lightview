@@ -217,8 +217,7 @@ data class StatusMessage (
   val usedTodayBytes: Long,
   val needsOwner: Long,
   /** Bumped whenever what the library shows may have changed; pages refetch on it. */
-  val libraryGeneration: Long,
-  val choicesGeneration: Long
+  val libraryGeneration: Long
 )
  {
   companion object {
@@ -234,8 +233,7 @@ data class StatusMessage (
       val usedTodayBytes = pigeonVar_list[8] as Long
       val needsOwner = pigeonVar_list[9] as Long
       val libraryGeneration = pigeonVar_list[10] as Long
-      val choicesGeneration = pigeonVar_list[11] as Long
-      return StatusMessage(state, waitingFor, detailsLeft, previewsLeft, thumbnailsLeft, tilesWaiting, lastCheck, nextCheck, usedTodayBytes, needsOwner, libraryGeneration, choicesGeneration)
+      return StatusMessage(state, waitingFor, detailsLeft, previewsLeft, thumbnailsLeft, tilesWaiting, lastCheck, nextCheck, usedTodayBytes, needsOwner, libraryGeneration)
     }
   }
   fun toList(): List<Any?> {
@@ -251,7 +249,6 @@ data class StatusMessage (
       usedTodayBytes,
       needsOwner,
       libraryGeneration,
-      choicesGeneration,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -262,7 +259,7 @@ data class StatusMessage (
       return true
     }
     val other = other as StatusMessage
-    return StatusPigeonUtils.deepEquals(this.state, other.state) && StatusPigeonUtils.deepEquals(this.waitingFor, other.waitingFor) && StatusPigeonUtils.deepEquals(this.detailsLeft, other.detailsLeft) && StatusPigeonUtils.deepEquals(this.previewsLeft, other.previewsLeft) && StatusPigeonUtils.deepEquals(this.thumbnailsLeft, other.thumbnailsLeft) && StatusPigeonUtils.deepEquals(this.tilesWaiting, other.tilesWaiting) && StatusPigeonUtils.deepEquals(this.lastCheck, other.lastCheck) && StatusPigeonUtils.deepEquals(this.nextCheck, other.nextCheck) && StatusPigeonUtils.deepEquals(this.usedTodayBytes, other.usedTodayBytes) && StatusPigeonUtils.deepEquals(this.needsOwner, other.needsOwner) && StatusPigeonUtils.deepEquals(this.libraryGeneration, other.libraryGeneration) && StatusPigeonUtils.deepEquals(this.choicesGeneration, other.choicesGeneration)
+    return StatusPigeonUtils.deepEquals(this.state, other.state) && StatusPigeonUtils.deepEquals(this.waitingFor, other.waitingFor) && StatusPigeonUtils.deepEquals(this.detailsLeft, other.detailsLeft) && StatusPigeonUtils.deepEquals(this.previewsLeft, other.previewsLeft) && StatusPigeonUtils.deepEquals(this.thumbnailsLeft, other.thumbnailsLeft) && StatusPigeonUtils.deepEquals(this.tilesWaiting, other.tilesWaiting) && StatusPigeonUtils.deepEquals(this.lastCheck, other.lastCheck) && StatusPigeonUtils.deepEquals(this.nextCheck, other.nextCheck) && StatusPigeonUtils.deepEquals(this.usedTodayBytes, other.usedTodayBytes) && StatusPigeonUtils.deepEquals(this.needsOwner, other.needsOwner) && StatusPigeonUtils.deepEquals(this.libraryGeneration, other.libraryGeneration)
   }
 
   override fun hashCode(): Int {
@@ -278,11 +275,10 @@ data class StatusMessage (
     result = 31 * result + StatusPigeonUtils.deepHash(this.usedTodayBytes)
     result = 31 * result + StatusPigeonUtils.deepHash(this.needsOwner)
     result = 31 * result + StatusPigeonUtils.deepHash(this.libraryGeneration)
-    result = 31 * result + StatusPigeonUtils.deepHash(this.choicesGeneration)
     return result
   }
   override fun toString(): String {
-    return "StatusMessage(state=$state, waitingFor=$waitingFor, detailsLeft=$detailsLeft, previewsLeft=$previewsLeft, thumbnailsLeft=$thumbnailsLeft, tilesWaiting=$tilesWaiting, lastCheck=$lastCheck, nextCheck=$nextCheck, usedTodayBytes=$usedTodayBytes, needsOwner=$needsOwner, libraryGeneration=$libraryGeneration, choicesGeneration=$choicesGeneration)"
+    return "StatusMessage(state=$state, waitingFor=$waitingFor, detailsLeft=$detailsLeft, previewsLeft=$previewsLeft, thumbnailsLeft=$thumbnailsLeft, tilesWaiting=$tilesWaiting, lastCheck=$lastCheck, nextCheck=$nextCheck, usedTodayBytes=$usedTodayBytes, needsOwner=$needsOwner, libraryGeneration=$libraryGeneration)"
   }
 }
 private open class StatusPigeonCodec : StandardMessageCodec() {

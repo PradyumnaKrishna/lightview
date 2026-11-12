@@ -26,7 +26,6 @@ class LibraryStatusTest {
             usedTodayBytes = 0,
             needsOwner = 0,
             libraryGeneration = 0,
-            choicesGeneration = 0,
         )
 
     private fun state(facts: StatusFacts) = LibraryStatus.of(facts).let { it.state to it.waitingFor }

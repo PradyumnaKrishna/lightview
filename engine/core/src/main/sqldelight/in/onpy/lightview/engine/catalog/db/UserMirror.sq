@@ -1,7 +1,6 @@
--- A rebuildable copy of user.db (see User.sq and UserData), so browsing queries can
--- join the user's marks and albums inside one database: SQLDelight cannot check
--- queries across attached databases, and SQLite views cannot refer to them. UserData
--- is the only writer; `generation` is the user.db generation last copied.
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- A copy of user.db so browsing can join the user's marks inside one database: SQLDelight cannot
+-- check queries across attached databases, and SQLite views cannot refer to them.
 
 CREATE TABLE user_mark (
     fingerprint TEXT NOT NULL,

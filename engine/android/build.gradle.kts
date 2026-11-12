@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Android side of the engine: document-tree source, Android catalog driver,
 // settings, and WorkManager scheduling. No Flutter dependency; the app module
 // adapts it to the UI.

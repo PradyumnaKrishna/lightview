@@ -1,6 +1,5 @@
--- Where each photo was taken, named offline from its GPS position (see Places).
--- Rebuildable: derived from asset_metadata and the bundled GeoNames table, so a new
--- table (Places.VERSION) names everything again with no downloads.
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Rebuildable: a new GeoNames table (Places.VERSION) names everything again with no downloads.
 CREATE TABLE asset_place (
     asset_id TEXT NOT NULL PRIMARY KEY REFERENCES asset(id) ON DELETE CASCADE,
     places_version INTEGER NOT NULL,

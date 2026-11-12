@@ -1,4 +1,5 @@
--- E6: choices become a log. The tables of current state stay, as the log's fold.
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Choices become a log. The tables of current state stay, as the log's fold.
 CREATE TABLE choice_op (
     id TEXT NOT NULL PRIMARY KEY,
     at INTEGER NOT NULL,

@@ -18,6 +18,8 @@ ktlint_standard_function-naming = disabled
 # Packages are in.onpy.lightview, and `in` is a Kotlin keyword written in backticks,
 # which this rule rejects (Spotless sets the same in build.gradle.kts).
 ktlint_standard_package-name = disabled
+# Off by default in ktlint 1.8; without it, unused imports pile up unnoticed.
+ktlint_standard_no-unused-imports = enabled
 
 [*.{yml,yaml,json,dart}]
 indent_size = 2
