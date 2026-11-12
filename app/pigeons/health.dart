@@ -80,10 +80,16 @@ class HealthReportMessage {
   int goneHidden;
 }
 
-/// A file complete walks no longer find, at [folder] below its library folder; [since]
-/// in epoch ms.
+/// [since] in epoch ms.
 class GoneFileMessage {
-  GoneFileMessage({required this.name, required this.folder, required this.bytes, required this.since});
+  GoneFileMessage({
+    required this.id,
+    required this.name,
+    required this.folder,
+    required this.bytes,
+    required this.since,
+  });
+  int id;
   String name;
   String folder;
   int bytes;
@@ -95,6 +101,14 @@ class GoneMessage {
   GoneMessage({required this.files, required this.hidden});
   List<GoneFileMessage> files;
   int hidden;
+}
+
+enum DeleteGoneOutcomeMessage { deleted, walkRunning, sweepHeld }
+
+class DeleteGoneMessage {
+  DeleteGoneMessage({required this.outcome, required this.deleted});
+  DeleteGoneOutcomeMessage outcome;
+  int deleted;
 }
 
 /// A problem file; times in epoch ms.
@@ -122,7 +136,7 @@ class ProblemMessage {
   String technical;
 }
 
-enum RepairKindMessage { rederive, previewAgain, goneFiles, extraPreviews }
+enum RepairKindMessage { rederive, previewAgain, extraPreviews }
 
 /// [id] stays the same across versions; [kind] is null for one this version doesn't name, shown by [label].
 class RepairOfferMessage {
@@ -156,6 +170,10 @@ abstract class HealthApi {
   /// All folders when [folderId] is null.
   @async
   GoneMessage gone(int? folderId);
+
+  /// Only from this phone, with kept data no present file uses: never Drive or the user's choices.
+  @async
+  DeleteGoneMessage deleteGone(List<int> ids);
 
   /// The whole group when [ids] is null. Returns how many were retried.
   @async

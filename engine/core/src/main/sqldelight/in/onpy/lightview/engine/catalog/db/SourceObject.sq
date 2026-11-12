@@ -82,6 +82,13 @@ ORDER BY stale.id, twin.id;
 delete:
 DELETE FROM source_object WHERE id = ?;
 
+-- Their assets go first.
+deleteAll:
+DELETE FROM source_object WHERE id IN ?;
+
+goneBefore:
+SELECT id FROM source_object WHERE missing_since <= :before;
+
 -- Files in hidden folders are never swept.
 sweepCandidates:
 SELECT id, locator FROM source_object
@@ -108,7 +115,7 @@ WHERE so.source_id = ? AND a.id IS NULL;
 -- Hidden, never deleted. A stale twin is not gone: its file is present under another locator.
 -- hidden: the user hid it, so it is counted, never named.
 gone:
-SELECT so.name, so.parent_path, so.size, so.missing_since,
+SELECT so.id, so.name, so.parent_path, so.size, so.missing_since,
        EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'hidden') AS hidden
 FROM source_object so
 LEFT JOIN asset a ON a.source_object_id = so.id

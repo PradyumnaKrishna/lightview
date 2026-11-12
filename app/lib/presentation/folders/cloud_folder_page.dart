@@ -83,7 +83,11 @@ class CloudFolderPage extends ConsumerWidget {
                       if (top) _ThisFolder(folder: folder, divider: subfolders.requireValue.isNotEmpty),
                     ],
                   ),
-                  _OwnPhotos(scope: folderScope('${folder.id}:$path'), hidden: hidden),
+                  _OwnPhotos(
+                    scope: folderScope('${folder.id}:$path'),
+                    hidden: hidden,
+                    divider: top || subfolders.requireValue.isNotEmpty,
+                  ),
                 ],
               ),
       ),
@@ -172,10 +176,13 @@ class _ThisFolder extends ConsumerWidget {
 /// few enough that dates, the scrubber and selection would add nothing. A tile opens the
 /// viewer within them. Nothing while there are none, unless the folder is [hidden].
 class _OwnPhotos extends ConsumerWidget {
-  const _OwnPhotos({required this.scope, required this.hidden});
+  const _OwnPhotos({required this.scope, required this.hidden, required this.divider});
 
   final Scope scope;
   final bool hidden;
+
+  /// Draws the divider above, when subfolders or This folder come before.
+  final bool divider;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -184,7 +191,7 @@ class _OwnPhotos extends ConsumerWidget {
     if (hidden) {
       return SliverList.list(
         children: [
-          const GroupTitle('Photos'),
+          GroupTitle('Photos', divider: divider),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Space.l),
             child: Text('Hidden on this phone', style: muted),
@@ -197,7 +204,7 @@ class _OwnPhotos extends ConsumerWidget {
     final thisYear = DateTime.now().year;
     return SliverMainAxisGroup(
       slivers: [
-        const SliverToBoxAdapter(child: GroupTitle('Photos')),
+        SliverToBoxAdapter(child: GroupTitle('Photos', divider: divider)),
         SliverGrid.builder(
           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: TimelineView.defaultTile,

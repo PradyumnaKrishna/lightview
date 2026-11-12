@@ -1,21 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-enum RepairKind {
-  rederive,
+enum RepairKind { rederive, previewAgain, extraPreviews, other }
 
-  /// The preview downloaded again.
-  previewAgain,
-
-  /// Kept data of files gone from Drive (after a complete walk) removed.
-  goneFiles,
-
-  /// Previews outside the preview setting removed.
-  extraPreviews,
-
-  other,
-}
-
-/// Where a repair applies: some items, or the whole library.
 sealed class RepairTarget {
   const RepairTarget();
 }

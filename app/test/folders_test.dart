@@ -170,4 +170,20 @@ void main() {
 
     expect(find.text('Can\'t open it in Drive · Reconnect'), findsOneWidget);
   });
+
+  testWidgets('gone files selected and deleted leave the list; the others stay', (tester) async {
+    await start(tester, FakeEngine(itemCount: 2000));
+    await tap(tester, find.bySemanticsLabel('Library'));
+    await tap(tester, find.text('Cloud folders'));
+    // Gone files are listed from their folder's page, not its row.
+    await tap(tester, find.text('Library').last);
+    await tap(tester, find.text('3 gone from Drive'));
+    await tester.longPress(find.text('IMG_0412.jpg'));
+    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('Delete from this phone'));
+    await tap(tester, find.text('Delete'));
+
+    expect(find.text('IMG_0412.jpg'), findsNothing);
+    expect(find.text('IMG_0413.jpg'), findsOneWidget);
+  });
 }

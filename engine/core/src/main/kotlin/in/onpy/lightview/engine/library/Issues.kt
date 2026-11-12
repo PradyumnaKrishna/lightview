@@ -98,12 +98,7 @@ class Issues(
             }
         }
 
-    /**
-     * Files complete walks no longer find, in library folder [sourceId] or in every one,
-     * most recently gone first: hidden, never deleted, and back as they were if
-     * a walk finds them again, so there is nothing to retry or ignore. Files the user
-     * hid are counted apart, never named.
-     */
+    /** Gone files come back as they were if a walk finds them, so there is nothing to retry or ignore. */
     suspend fun gone(sourceId: Long? = null): GoneFiles =
         withContext(Dispatchers.IO) {
             val rows = db.sourceObjectQueries.gone(sourceId).executeAsList()
@@ -111,7 +106,7 @@ class Issues(
                 files =
                     rows.filterNot { it.hidden }.map {
                         // The query keeps only rows with it set; SQLDelight types the column nullable.
-                        GoneFile(it.name, it.parent_path, it.size, Instant.ofEpochMilli(it.missing_since!!))
+                        GoneFile(it.id, it.name, it.parent_path, it.size, Instant.ofEpochMilli(it.missing_since!!))
                     },
                 hidden = rows.count { it.hidden },
             )
@@ -210,8 +205,7 @@ data class Issue(
             }
 }
 
-/** A file complete walks no longer find, at [folder] below its library folder, gone [since]. */
-data class GoneFile(val name: String, val folder: String, val size: Long, val since: Instant)
+data class GoneFile(val id: Long, val name: String, val folder: String, val size: Long, val since: Instant)
 
 data class GoneFiles(val files: List<GoneFile>, val hidden: Int)
 

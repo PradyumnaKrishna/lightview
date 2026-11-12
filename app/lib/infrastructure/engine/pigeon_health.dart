@@ -53,9 +53,28 @@ class PigeonHealth implements HealthClient {
     return (
       files: [
         for (final f in m.files)
-          (name: f.name, folder: f.folder, bytes: f.bytes, since: DateTime.fromMillisecondsSinceEpoch(f.since)),
+          (
+            id: f.id,
+            name: f.name,
+            folder: f.folder,
+            bytes: f.bytes,
+            since: DateTime.fromMillisecondsSinceEpoch(f.since),
+          ),
       ],
       hidden: m.hidden,
+    );
+  }
+
+  @override
+  Future<GoneDeletion> deleteGone(Set<int> ids) async {
+    final m = await _api.deleteGone(ids.toList());
+    return (
+      outcome: switch (m.outcome) {
+        pigeon.DeleteGoneOutcomeMessage.deleted => GoneDeletionOutcome.deleted,
+        pigeon.DeleteGoneOutcomeMessage.walkRunning => GoneDeletionOutcome.walkRunning,
+        pigeon.DeleteGoneOutcomeMessage.sweepHeld => GoneDeletionOutcome.sweepHeld,
+      },
+      deleted: m.deleted,
     );
   }
 
@@ -109,7 +128,6 @@ class PigeonHealth implements HealthClient {
         kind: switch (o.kind) {
           pigeon.RepairKindMessage.rederive => RepairKind.rederive,
           pigeon.RepairKindMessage.previewAgain => RepairKind.previewAgain,
-          pigeon.RepairKindMessage.goneFiles => RepairKind.goneFiles,
           pigeon.RepairKindMessage.extraPreviews => RepairKind.extraPreviews,
           null => RepairKind.other,
         },

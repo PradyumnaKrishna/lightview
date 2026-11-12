@@ -53,20 +53,20 @@ internal suspend fun CoroutineWorker.runPass(
             }
 
             result.moreWork -> {
-                run.finish(Reliability.Outcome.More)
+                run.finish(Reliability.Outcome.More, result.note)
                 continueLater(engine)
                 ListenableWorker.Result.success()
             }
 
             result.sourceFailed -> {
-                run.finish(Reliability.Outcome.Waiting)
+                run.finish(Reliability.Outcome.Waiting, result.note)
                 ListenableWorker.Result.retry()
             }
 
             // Every other outcome (lost access, unreadable files, a spent budget) is
             // recorded in the catalog and shown to the user, so the pass succeeded.
             else -> {
-                run.finish(Reliability.Outcome.Done)
+                run.finish(Reliability.Outcome.Done, result.note)
                 ListenableWorker.Result.success()
             }
         }

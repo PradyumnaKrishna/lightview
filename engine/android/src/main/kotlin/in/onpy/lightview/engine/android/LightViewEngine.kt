@@ -48,6 +48,7 @@ import `in`.onpy.lightview.engine.library.LibraryStatus
 import `in`.onpy.lightview.engine.metadata.GeoPoint
 import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.StopReason
+import `in`.onpy.lightview.engine.pipeline.GoneDeletion
 import `in`.onpy.lightview.engine.pipeline.Maintenance
 import `in`.onpy.lightview.engine.pipeline.RepairKind
 import `in`.onpy.lightview.engine.pipeline.RepairTarget
@@ -356,6 +357,9 @@ class LightViewEngine internal constructor(
         if (touched > 0 && !settings.downloadsPaused) withContext(Dispatchers.IO) { queueWorkAgain(settings) }
         return touched
     }
+
+    /** Never deletes anything in Drive, nor the user's choices. */
+    suspend fun deleteGone(ids: Set<Long>): GoneDeletion = maintenance.deleteGone(ids)
 
     suspend fun ignoreCheck(kind: CheckKind, ignored: Boolean) {
         updateSettings { it.copy(ignoredHealth = if (ignored) it.ignoredHealth + kind else it.ignoredHealth - kind) }
@@ -850,6 +854,8 @@ class LightViewEngine internal constructor(
                     clock.instant() < deadline
                 }
             }
+        // Files gone long enough leave the phone; nothing while a walk is still running.
+        val goneDeleted = maintenance.deleteLongGone()
 
         // Time zones and place names share one table, loaded only if a file needs it.
         val places = lazy(::loadPlaces)
@@ -893,7 +899,7 @@ class LightViewEngine internal constructor(
                 previews.deriveThumbnails(source.id) { clock.instant() < localDeadline }
             }
         enqueuePreviewsIfPending(settingsStore.current(), ExistingWorkPolicy.KEEP)
-        return IndexResult(scans, metadata, thumbnails)
+        return IndexResult(scans, metadata, thumbnails, goneDeleted)
     }
 
     /**

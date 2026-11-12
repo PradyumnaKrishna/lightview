@@ -21,6 +21,9 @@ interface PassResult {
 
     /** Set when the pass paused because the phone's storage is low or full; never more work then. */
     val storageFull: StorageFull?
+
+    /** What the run log records about a pass that ended well or left more work; null for nothing. */
+    val note: String? get() = null
 }
 
 /** Outcome of one [LightViewEngine.indexAll] pass, per library folder. */
@@ -28,6 +31,8 @@ data class IndexResult(
     val scans: List<ScanReport>,
     val metadata: List<ProcessReport>,
     val thumbnails: List<ThumbnailReport>,
+    /** Files gone from Drive for 30 days or more that the pass deleted from this phone (Maintenance.deleteLongGone). */
+    val goneDeleted: Int = 0,
     /** Set when the pass paused for storage before it began, or a write outside the processors found the disk full. */
     private val paused: StorageFull? = null,
 ) : PassResult {
@@ -51,6 +56,9 @@ data class IndexResult(
         get() =
             scans.any { it.status == ScanStatus.Running && it.cause?.mayPassOnItsOwn == true } ||
                 metadata.any { it.stop.isPassingSourceFailure }
+
+    override val note: String?
+        get() = if (goneDeleted > 0) "Deleted $goneDeleted files gone from Drive for 30 days" else null
 }
 
 /** Outcome of one [LightViewEngine.fetchMasters] pass, per library folder. */

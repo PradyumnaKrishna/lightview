@@ -29,11 +29,8 @@ SELECT DISTINCT content_key FROM asset_content WHERE content_key IN ?;
 forgetIgnored:
 DELETE FROM problem_ignored WHERE content_key IN ?;
 
--- Whether files listed since :since have all had the chance to take restored data:
--- every folder walked in full since then, and no file still waiting for its header read
--- (set-aside files aside). Unread files in skipped folders are read no further, so they
--- don't hold this back: restored data one of them may take is kept by size instead
--- (unreadSkippedSizes), as goneContent keeps content.
+-- Unread files in skipped folders don't hold this back: restored data they may take is kept by
+-- size instead (unreadSkippedSizes).
 settledSince:
 SELECT EXISTS (SELECT 1 FROM library_source)
    AND NOT EXISTS (SELECT 1 FROM library_source s

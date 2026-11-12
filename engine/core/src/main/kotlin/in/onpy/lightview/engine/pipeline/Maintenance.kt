@@ -25,9 +25,6 @@ enum class RepairKind(
     /** The preview downloaded again; the kept one stays until the new one is written. */
     PreviewAgain("preview-again"),
 
-    /** Kept data of content removed from Drive, after a complete walk. */
-    GoneFiles("gone-files"),
-
     ExtraPreviews("extra-previews"),
     ;
 
@@ -59,11 +56,18 @@ data class RepairOffer(
 )
 
 /**
- * Repairs the user starts (F7): each estimates what it costs and runs once confirmed;
- * the stages that own the data do the work, so a repair downloads only within the
- * budget and never drops kept data it has not replaced. Freeing space is the
- * one repair that drops kept data, only on the user's word, with what it would cost to
- * get back shown first: the engine never deletes kept data by itself.
+ * Repairs the user starts (F7), and deleting files gone from Drive from this phone.
+ *
+ * Each repair estimates what it costs and runs once confirmed; the stages that own the
+ * data do the work, so a repair downloads only within the budget and never drops kept
+ * data it has not replaced. Freeing space drops kept previews, only on the
+ * user's word, with what it would cost to get back shown first.
+ *
+ * Files a complete walk found gone leave the phone only when the user deletes
+ * them ([deleteGone]) or once gone for [GONE_FOR] ([deleteLongGone]): their catalog rows
+ * and the kept data no present file uses. Never anything in the source, and never the
+ * user's choices, kept by content fingerprint in user.db: they attach again if the
+ * content comes back.
  *
  * Freed rows leave their database files as large until SQLite reuses the pages.
  *
@@ -144,35 +148,20 @@ class Maintenance(
         )
     }
 
-    private fun libraryOffers(window: Long?): List<RepairOffer> =
-        buildList {
-            val gone = gone()
-            if (gone.isNotEmpty()) {
-                val usage = kept.usage(gone)
-                add(
-                    RepairOffer(
-                        RepairKind.GoneFiles,
-                        gone.size,
-                        true,
-                        freedBytes = usage.bytes,
-                        comesBackBytes = usage.cost,
-                    ),
-                )
-            }
-            val extra = extraPreviews(window)
-            if (extra.isNotEmpty()) {
-                val usage = kept.masterUsage(extra)
-                add(
-                    RepairOffer(
-                        RepairKind.ExtraPreviews,
-                        extra.size,
-                        false,
-                        freedBytes = usage.bytes,
-                        comesBackBytes = usage.cost,
-                    ),
-                )
-            }
-        }
+    private fun libraryOffers(window: Long?): List<RepairOffer> {
+        val extra = extraPreviews(window)
+        if (extra.isEmpty()) return emptyList()
+        val usage = kept.masterUsage(extra)
+        return listOf(
+            RepairOffer(
+                RepairKind.ExtraPreviews,
+                extra.size,
+                false,
+                freedBytes = usage.bytes,
+                comesBackBytes = usage.cost,
+            ),
+        )
+    }
 
     private fun repairItems(assetIds: Set<String>, kinds: Set<RepairKind>): Int {
         val keys = targets(assetIds).map { it.content_key }
@@ -187,24 +176,88 @@ class Maintenance(
     }
 
     private fun freeSpace(kinds: Set<RepairKind>, window: Long?): Int {
-        // Worked out again now: a walk may have found the files since the offer.
-        val gone = if (RepairKind.GoneFiles in kinds) gone() else emptyList()
+        // Worked out again now: the setting may have changed since the offer.
         val extra = if (RepairKind.ExtraPreviews in kinds) extraPreviews(window) else emptyList()
-        val thumbnails = gone.chunked(CHUNK).flatMap { db.previewQueries.thumbnailsOf(it).executeAsList() }
         // The catalog first: a crash after it leaves kept data a later offer finds again,
         // never a catalog naming kept data that is gone.
-        db.transaction {
-            gone.chunked(CHUNK).forEach { db.previewQueries.forgetPreviewState(it) }
-            extra.chunked(CHUNK).forEach { db.previewQueries.forgetKeptMastersOf(it) }
-        }
-        kept.forget(gone, files::master)
+        db.transaction { extra.chunked(CHUNK).forEach { db.previewQueries.forgetKeptMastersOf(it) } }
         kept.forgetMasters(extra, files::master)
-        thumbnails.forEach { files.thumbnail(it.content_key, it.thumb_tier!!, it.thumb_version!!).delete() }
-        return gone.size + extra.size
+        return extra.size
     }
 
-    private fun gone(): List<String> =
-        db.previewQueries.goneContent(clock.instant().minus(GONE_FOR).toEpochMilli()).executeAsList()
+    /**
+     * Deletes the gone files [objectIds] (as `Issues.gone` lists them) from this phone, on
+     * the user's word: their catalog rows, details and previews, and the kept data no
+     * present file holds. Kept data a present file holds, or may hold (one of the same
+     * size not read yet), stays. Files not gone (found again meanwhile) are left alone.
+     * If a file comes back to the source, it is read again, and the user's choices attach.
+     *
+     * @return [GoneDeletion.Deleted] with the files deleted, or why nothing was: while a
+     *   walk runs or a sweep is held, what is gone isn't settled.
+     */
+    suspend fun deleteGone(objectIds: Set<Long>): GoneDeletion =
+        withContext(Dispatchers.IO) { forgetGone(objectIds.toList(), waitForMaybe = false) }
+
+    /**
+     * Deletes from this phone, as [deleteGone] does, the files gone for [GONE_FOR] or
+     * longer: Drive's trash keeps files that long, and most that return do so within it.
+     * A file whose content a present file of the same size, not read yet, may hold waits
+     * until that is read. Nothing while a walk runs or a sweep is held.
+     *
+     * @return files deleted.
+     */
+    suspend fun deleteLongGone(): Int =
+        withContext(Dispatchers.IO) {
+            val ids = db.sourceObjectQueries.goneBefore(clock.instant().minus(GONE_FOR).toEpochMilli()).executeAsList()
+            if (ids.isEmpty()) 0 else (forgetGone(ids, waitForMaybe = true) as? GoneDeletion.Deleted)?.files ?: 0
+        }
+
+    /**
+     * Deletes the gone files among [ids] and the kept data no present file holds. With
+     * [waitForMaybe], a file whose content a present file not read yet may hold is left
+     * for later; without, it is deleted and its kept data stays.
+     */
+    private fun forgetGone(ids: List<Long>, waitForMaybe: Boolean): GoneDeletion {
+        // The catalog first, in one transaction with the check that no walk runs: a crash
+        // after it leaves only kept data no row names, never a row naming data that is gone.
+        val (outcome, freed, thumbnails) =
+            db.transactionWithResult {
+                val unsettled = db.previewQueries.goneUnsettled().executeAsOne()
+                if (unsettled.walking) {
+                    return@transactionWithResult Triple(
+                        GoneDeletion.WalkRunning,
+                        emptyList(),
+                        emptyList(),
+                    )
+                }
+                if (unsettled.held) {
+                    return@transactionWithResult Triple(
+                        GoneDeletion.SweepHeld,
+                        emptyList(),
+                        emptyList(),
+                    )
+                }
+                val rows =
+                    ids
+                        .chunked(CHUNK)
+                        .flatMap { db.previewQueries.goneContent(it).executeAsList() }
+                        .filterNot { waitForMaybe && it.may_be_in_use }
+                val freed = rows.filterNot { it.in_use || it.may_be_in_use }.map { it.content_key }.distinct()
+                val thumbnails = freed.chunked(CHUNK).flatMap { db.previewQueries.thumbnailsOf(it).executeAsList() }
+                rows.map { it.id }.chunked(CHUNK).forEach {
+                    db.assetQueries.deleteOfObjects(it)
+                    db.sourceObjectQueries.deleteAll(it)
+                }
+                freed.chunked(CHUNK).forEach {
+                    db.previewQueries.forgetPreviewState(it)
+                    db.backupQueries.forgetIgnored(it)
+                }
+                Triple(GoneDeletion.Deleted(rows.size), freed, thumbnails)
+            }
+        kept.forget(freed, files::master)
+        thumbnails.forEach { files.thumbnail(it.content_key, it.thumb_tier!!, it.thumb_version!!).delete() }
+        return outcome
+    }
 
     private fun extraPreviews(window: Long?): List<String> =
         window?.let { db.previewQueries.mastersBefore(it).executeAsList() } ?: emptyList()
@@ -222,4 +275,16 @@ class Maintenance(
         /** Drive's trash keeps files 30 days, and most that return do so within them. */
         val GONE_FOR: Duration = Duration.ofDays(30)
     }
+}
+
+/** What [Maintenance.deleteGone] did. */
+sealed interface GoneDeletion {
+    /** [files] deleted from this phone. */
+    data class Deleted(val files: Int) : GoneDeletion
+
+    /** Nothing: a walk is running, and may find the files again. */
+    data object WalkRunning : GoneDeletion
+
+    /** Nothing: a sweep waits for the user (Library health), so what is gone isn't settled. */
+    data object SweepHeld : GoneDeletion
 }

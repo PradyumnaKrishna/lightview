@@ -6,6 +6,8 @@ import '../tokens.dart';
 
 /// A plain row for settings and lists, after Signal: an optional [icon], a [title], an
 /// optional [subtitle] and [trailing] widget. [destructive] rows read in the danger colour.
+/// In a list whose rows can be selected, [onLongPress] starts selecting and [selected]
+/// marks a chosen row.
 class ListRow extends StatelessWidget {
   const ListRow({
     super.key,
@@ -15,6 +17,8 @@ class ListRow extends StatelessWidget {
     this.iconColor,
     this.trailing,
     this.onTap,
+    this.onLongPress,
+    this.selected = false,
     this.destructive = false,
   });
 
@@ -25,6 +29,8 @@ class ListRow extends StatelessWidget {
   final Color? iconColor;
   final Widget? trailing;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final bool selected;
   final bool destructive;
 
   @override
@@ -38,6 +44,8 @@ class ListRow extends StatelessWidget {
       subtitle: subtitle == null ? null : Text(subtitle, style: TextStyle(color: palette.muted)),
       trailing: trailing,
       onTap: onTap,
+      onLongPress: onLongPress,
+      selected: selected,
     );
   }
 }

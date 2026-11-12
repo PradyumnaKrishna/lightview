@@ -56,14 +56,17 @@ class HealthReport {
   /// Files per group, hidden ones counted apart so they are never named.
   final Map<ProblemGroup, ({int files, int hidden})> groups;
 
-  /// Files complete walks no longer find (hidden, never deleted), hidden ones
-  /// counted apart.
   final ({int files, int hidden}) gone;
 }
 
-/// A file complete walks no longer find, at [folder] below its library folder: gone from
-/// the library [since], back as it was if a walk finds it again.
-typedef GoneFile = ({String name, String folder, int bytes, DateTime since});
+/// Back as it was if a walk finds it again.
+typedef GoneFile = ({int id, String name, String folder, int bytes, DateTime since});
+
+/// What deleting gone files did: [GoneDeletion.deleted] files, or none while a walk is
+/// running ([walkRunning]) or a sweep waits for the user ([sweepHeld]).
+enum GoneDeletionOutcome { deleted, walkRunning, sweepHeld }
+
+typedef GoneDeletion = ({GoneDeletionOutcome outcome, int deleted});
 
 /// A file with a problem, as its group lists it: why ([cause], and the engine's
 /// optional [detail]), its tries, and the technical text to share.

@@ -67,13 +67,14 @@ void main() {
     expect((await engine.settings().first).dailyLimit, DailyLimit.notSet);
   });
 
-  testWidgets('Free space runs what the engine recommends, unless the user unticks it', (tester) async {
+  testWidgets('Free space runs what the user ticks', (tester) async {
     await openSettings(tester, ['Storage']);
+    await engine.updateSettings(const SetPreviewScope(PreviewScope.lastYear));
     await tap(tester, find.text('Free space'));
-    expect(find.text('Removed from Drive'), findsOneWidget);
+    await tap(tester, find.text('Previews outside your setting'));
 
     await tap(tester, find.text('Run'));
-    expect(engine.repaired, {'gone'});
+    expect(engine.repaired, {'extra'});
   });
 
   testWidgets('a backup that fails says why and saves nothing', (tester) async {

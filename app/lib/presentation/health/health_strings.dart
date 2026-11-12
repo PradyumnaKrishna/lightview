@@ -9,7 +9,7 @@ abstract final class HealthStrings {
   static const retry = 'Retry';
   static const ignore = 'Ignore';
 
-  /// Files complete checks no longer find: hidden on this phone, never deleted.
+  /// Files complete checks no longer find: hidden on this phone until deleted from it.
   static const gone = 'Gone from Drive';
 
   static String needCount(int n) => n == 1 ? '1 thing needs you' : '$n things need you';

@@ -454,7 +454,7 @@ class Scanner(
                 .distinctBy { it.stale_id }
         for (pair in pairs) {
             db.assetQueries.relinkToTwin(twinId = pair.twin_id, staleId = pair.stale_id)
-            db.assetQueries.deleteOfObject(pair.stale_id)
+            db.assetQueries.deleteOfObjects(listOf(pair.stale_id))
             db.sourceObjectQueries.delete(pair.stale_id)
         }
     }

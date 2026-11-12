@@ -577,13 +577,20 @@ class FakeEngine
   );
 
   final List<GoneFile> _gone = [
-    for (final name in ['IMG_0412.jpg', 'IMG_0413.jpg', 'VID_0414.mp4'])
-      (name: name, folder: '2019/Trip', bytes: 3200000, since: DateTime(2026, 10, 2)),
+    for (final (i, name) in ['IMG_0412.jpg', 'IMG_0413.jpg', 'VID_0414.mp4'].indexed)
+      (id: i + 1, name: name, folder: '2019/Trip', bytes: 3200000, since: DateTime(2026, 10, 2)),
   ];
 
   @override
   Future<({List<GoneFile> files, int hidden})> gone({int? folderId}) async =>
-      (files: folderId == null || folderId == 1 ? _gone : const <GoneFile>[], hidden: 0);
+      (files: folderId == null || folderId == 1 ? [..._gone] : const <GoneFile>[], hidden: 0);
+
+  @override
+  Future<GoneDeletion> deleteGone(Set<int> ids) async {
+    final before = _gone.length;
+    _gone.removeWhere((f) => ids.contains(f.id));
+    return (outcome: GoneDeletionOutcome.deleted, deleted: before - _gone.length);
+  }
 
   @override
   Future<List<ProblemFile>> problems(ProblemGroup group) async {
@@ -863,15 +870,6 @@ class FakeEngine
       ),
     ],
     LibraryTarget() => [
-      const RepairOffer(
-        id: 'gone',
-        kind: RepairKind.goneFiles,
-        label: 'Gone files',
-        files: 41,
-        recommended: true,
-        freedBytes: 96000000,
-        comesBackBytes: 310000000,
-      ),
       if (_settings.previewScope != PreviewScope.all)
         const RepairOffer(
           id: 'extra',

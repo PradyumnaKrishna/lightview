@@ -12,6 +12,7 @@ import `in`.onpy.lightview.engine.library.CheckKind
 import `in`.onpy.lightview.engine.library.Issue
 import `in`.onpy.lightview.engine.library.ProblemGroup
 import `in`.onpy.lightview.engine.library.Severity
+import `in`.onpy.lightview.engine.pipeline.GoneDeletion
 import `in`.onpy.lightview.engine.pipeline.RepairKind
 import `in`.onpy.lightview.engine.pipeline.RepairOffer
 import `in`.onpy.lightview.engine.pipeline.RepairTarget
@@ -21,6 +22,8 @@ import `in`.onpy.lightview.host.health.CauseMessage
 import `in`.onpy.lightview.host.health.CheckActionMessage
 import `in`.onpy.lightview.host.health.CheckKindMessage
 import `in`.onpy.lightview.host.health.CheckMessage
+import `in`.onpy.lightview.host.health.DeleteGoneMessage
+import `in`.onpy.lightview.host.health.DeleteGoneOutcomeMessage
 import `in`.onpy.lightview.host.health.GoneFileMessage
 import `in`.onpy.lightview.host.health.GoneMessage
 import `in`.onpy.lightview.host.health.GroupCountMessage
@@ -62,10 +65,17 @@ internal class HealthHost(
     override suspend fun gone(folderId: Long?): GoneMessage {
         val gone = engine().issues.gone(folderId)
         return GoneMessage(
-            files = gone.files.map { GoneFileMessage(it.name, it.folder, it.size, it.since.toEpochMilli()) },
+            files = gone.files.map { GoneFileMessage(it.id, it.name, it.folder, it.size, it.since.toEpochMilli()) },
             hidden = gone.hidden.toLong(),
         )
     }
+
+    override suspend fun deleteGone(ids: List<Long>): DeleteGoneMessage =
+        when (val outcome = engine().deleteGone(ids.toSet())) {
+            is GoneDeletion.Deleted -> DeleteGoneMessage(DeleteGoneOutcomeMessage.DELETED, outcome.files.toLong())
+            GoneDeletion.WalkRunning -> DeleteGoneMessage(DeleteGoneOutcomeMessage.WALK_RUNNING, 0)
+            GoneDeletion.SweepHeld -> DeleteGoneMessage(DeleteGoneOutcomeMessage.SWEEP_HELD, 0)
+        }
 
     override suspend fun problems(group: ProblemGroupMessage): List<ProblemMessage> =
         engine().issues.list(group.toEngine()).map { it.toMessage() }
@@ -171,7 +181,6 @@ internal class HealthHost(
                 when (kind) {
                     RepairKind.Rederive -> RepairKindMessage.REDERIVE
                     RepairKind.PreviewAgain -> RepairKindMessage.PREVIEW_AGAIN
-                    RepairKind.GoneFiles -> RepairKindMessage.GONE_FILES
                     RepairKind.ExtraPreviews -> RepairKindMessage.EXTRA_PREVIEWS
                 },
             label = kind.id,

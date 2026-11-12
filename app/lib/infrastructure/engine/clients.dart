@@ -161,6 +161,9 @@ abstract interface class HealthClient {
   /// The user's hidden files are only counted, in `hidden`.
   Future<({List<GoneFile> files, int hidden})> gone({int? folderId});
 
+  /// Never touches Drive or the user's choices.
+  Future<GoneDeletion> deleteGone(Set<int> ids);
+
   /// Tries [group]'s files again, or only [ids] among them; gives how many will be
   /// tried (ignored files are left out).
   Future<Outcome<int>> retryProblems(ProblemGroup group, {Set<String>? ids});

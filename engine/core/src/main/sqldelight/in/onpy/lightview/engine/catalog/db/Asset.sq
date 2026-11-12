@@ -22,9 +22,9 @@ relinkToTwin:
 UPDATE asset SET source_object_id = :twinId
 WHERE source_object_id = :staleId AND NOT EXISTS (SELECT 1 FROM asset WHERE source_object_id = :twinId);
 
--- A stale twin's asset left over: its metadata, place and work go with it (cascade).
-deleteOfObject:
-DELETE FROM asset WHERE source_object_id = ?;
+-- Their metadata, place and work go with them (cascade).
+deleteOfObjects:
+DELETE FROM asset WHERE source_object_id IN ?;
 
 countVisible:
 SELECT count(*) FROM asset a JOIN source_object so ON so.id = a.source_object_id

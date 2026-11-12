@@ -108,7 +108,9 @@ enum CheckActionMessage { allow, openSettings, indexNow, readNow }
 
 enum ProblemGroupMessage { waiting, setAside, unreadable, noPreview, ignored }
 
-enum RepairKindMessage { rederive, previewAgain, goneFiles, extraPreviews }
+enum DeleteGoneOutcomeMessage { deleted, walkRunning, sweepHeld }
+
+enum RepairKindMessage { rederive, previewAgain, extraPreviews }
 
 class CheckMessage {
   CheckMessage({required this.kind, required this.severity, required this.ignored, this.detail, this.action});
@@ -376,10 +378,17 @@ class HealthReportMessage {
   }
 }
 
-/// A file complete walks no longer find, at [folder] below its library folder; [since]
-/// in epoch ms.
+/// [since] in epoch ms.
 class GoneFileMessage {
-  GoneFileMessage({required this.name, required this.folder, required this.bytes, required this.since});
+  GoneFileMessage({
+    required this.id,
+    required this.name,
+    required this.folder,
+    required this.bytes,
+    required this.since,
+  });
+
+  int id;
 
   String name;
 
@@ -390,7 +399,7 @@ class GoneFileMessage {
   int since;
 
   List<Object?> _toList() {
-    return <Object?>[name, folder, bytes, since];
+    return <Object?>[id, name, folder, bytes, since];
   }
 
   Object encode() {
@@ -400,10 +409,11 @@ class GoneFileMessage {
   static GoneFileMessage decode(Object result) {
     result as List<Object?>;
     return GoneFileMessage(
-      name: result[0]! as String,
-      folder: result[1]! as String,
-      bytes: result[2]! as int,
-      since: result[3]! as int,
+      id: result[0]! as int,
+      name: result[1]! as String,
+      folder: result[2]! as String,
+      bytes: result[3]! as int,
+      since: result[4]! as int,
     );
   }
 
@@ -416,7 +426,8 @@ class GoneFileMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(name, other.name) &&
+    return _deepEquals(id, other.id) &&
+        _deepEquals(name, other.name) &&
         _deepEquals(folder, other.folder) &&
         _deepEquals(bytes, other.bytes) &&
         _deepEquals(since, other.since);
@@ -428,7 +439,7 @@ class GoneFileMessage {
 
   @override
   String toString() {
-    return 'GoneFileMessage(name: $name, folder: $folder, bytes: $bytes, since: $since)';
+    return 'GoneFileMessage(id: $id, name: $name, folder: $folder, bytes: $bytes, since: $since)';
   }
 }
 
@@ -472,6 +483,48 @@ class GoneMessage {
   @override
   String toString() {
     return 'GoneMessage(files: $files, hidden: $hidden)';
+  }
+}
+
+class DeleteGoneMessage {
+  DeleteGoneMessage({required this.outcome, required this.deleted});
+
+  DeleteGoneOutcomeMessage outcome;
+
+  int deleted;
+
+  List<Object?> _toList() {
+    return <Object?>[outcome, deleted];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static DeleteGoneMessage decode(Object result) {
+    result as List<Object?>;
+    return DeleteGoneMessage(outcome: result[0]! as DeleteGoneOutcomeMessage, deleted: result[1]! as int);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! DeleteGoneMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(outcome, other.outcome) && _deepEquals(deleted, other.deleted);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'DeleteGoneMessage(outcome: $outcome, deleted: $deleted)';
   }
 }
 
@@ -672,35 +725,41 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ProblemGroupMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.index);
-    } else if (value is RepairKindMessage) {
+    } else if (value is DeleteGoneOutcomeMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.index);
-    } else if (value is CheckMessage) {
+    } else if (value is RepairKindMessage) {
       buffer.putUint8(135);
-      writeValue(buffer, value.encode());
-    } else if (value is HeldSweepMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is CheckMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is UnlistedMessage) {
+    } else if (value is HeldSweepMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is GroupCountMessage) {
+    } else if (value is UnlistedMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is HealthReportMessage) {
+    } else if (value is GroupCountMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is GoneFileMessage) {
+    } else if (value is HealthReportMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is GoneMessage) {
+    } else if (value is GoneFileMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is ProblemMessage) {
+    } else if (value is GoneMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is RepairOfferMessage) {
+    } else if (value is DeleteGoneMessage) {
       buffer.putUint8(143);
+      writeValue(buffer, value.encode());
+    } else if (value is ProblemMessage) {
+      buffer.putUint8(144);
+      writeValue(buffer, value.encode());
+    } else if (value is RepairOfferMessage) {
+      buffer.putUint8(145);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -727,24 +786,29 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : ProblemGroupMessage.values[value];
       case 134:
         final value = readValue(buffer) as int?;
-        return value == null ? null : RepairKindMessage.values[value];
+        return value == null ? null : DeleteGoneOutcomeMessage.values[value];
       case 135:
-        return CheckMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : RepairKindMessage.values[value];
       case 136:
-        return HeldSweepMessage.decode(readValue(buffer)!);
+        return CheckMessage.decode(readValue(buffer)!);
       case 137:
-        return UnlistedMessage.decode(readValue(buffer)!);
+        return HeldSweepMessage.decode(readValue(buffer)!);
       case 138:
-        return GroupCountMessage.decode(readValue(buffer)!);
+        return UnlistedMessage.decode(readValue(buffer)!);
       case 139:
-        return HealthReportMessage.decode(readValue(buffer)!);
+        return GroupCountMessage.decode(readValue(buffer)!);
       case 140:
-        return GoneFileMessage.decode(readValue(buffer)!);
+        return HealthReportMessage.decode(readValue(buffer)!);
       case 141:
-        return GoneMessage.decode(readValue(buffer)!);
+        return GoneFileMessage.decode(readValue(buffer)!);
       case 142:
-        return ProblemMessage.decode(readValue(buffer)!);
+        return GoneMessage.decode(readValue(buffer)!);
       case 143:
+        return DeleteGoneMessage.decode(readValue(buffer)!);
+      case 144:
+        return ProblemMessage.decode(readValue(buffer)!);
+      case 145:
         return RepairOfferMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -818,6 +882,25 @@ class HealthApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as GoneMessage;
+  }
+
+  /// Only from this phone, with kept data no present file uses: never Drive or the user's choices.
+  Future<DeleteGoneMessage> deleteGone(List<int> ids) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.HealthApi.deleteGone$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as DeleteGoneMessage;
   }
 
   /// The whole group when [ids] is null. Returns how many were retried.
