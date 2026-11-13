@@ -7,11 +7,14 @@ import `in`.onpy.lightview.engine.android.MobileData
 import `in`.onpy.lightview.engine.android.PreviewScope
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.budget.DailyLimit
+import `in`.onpy.lightview.engine.sync.BackupEvery
+import `in`.onpy.lightview.host.settings.BackupEveryMessage
 import `in`.onpy.lightview.host.settings.DailyLimitMessage
 import `in`.onpy.lightview.host.settings.MobileDataMessage
 import `in`.onpy.lightview.host.settings.PauseKind
 import `in`.onpy.lightview.host.settings.PigeonEventSink
 import `in`.onpy.lightview.host.settings.PreviewScopeMessage
+import `in`.onpy.lightview.host.settings.SetBackupEveryMessage
 import `in`.onpy.lightview.host.settings.SetBackupsWhileChargingOnlyMessage
 import `in`.onpy.lightview.host.settings.SetDailyLimitMessage
 import `in`.onpy.lightview.host.settings.SetGroupByDateMessage
@@ -106,6 +109,16 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
                                 },
                         )
                     }
+
+                    is SetBackupEveryMessage -> {
+                        s.copy(
+                            backupEvery =
+                                when (change.value) {
+                                    BackupEveryMessage.DAILY -> BackupEvery.Daily
+                                    BackupEveryMessage.WEEKLY -> BackupEvery.Weekly
+                                },
+                        )
+                    }
                 }
             }
         }
@@ -160,6 +173,11 @@ internal fun EngineSettings.toMessage() =
                 BackupLevel.Data -> SyncBackupMessage.DATA
                 BackupLevel.Details -> SyncBackupMessage.DETAILS
                 BackupLevel.Complete -> SyncBackupMessage.COMPLETE
+            },
+        backupEvery =
+            when (backupEvery) {
+                BackupEvery.Daily -> BackupEveryMessage.DAILY
+                BackupEvery.Weekly -> BackupEveryMessage.WEEKLY
             },
     )
 

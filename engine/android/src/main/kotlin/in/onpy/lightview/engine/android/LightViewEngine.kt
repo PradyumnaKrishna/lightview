@@ -395,6 +395,7 @@ class LightViewEngine internal constructor(
                 stages.local,
                 stages.previews,
                 sync.upload,
+                sync.copy,
             ),
             rules = { rules(live.value) },
             conditions = ::conditions,

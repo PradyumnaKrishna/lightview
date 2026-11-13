@@ -205,6 +205,10 @@ startStream {
     DELETE FROM sync_file;
     DELETE FROM sync_index;
     DELETE FROM sync_item;
+    DELETE FROM sync_batch;
+    DELETE FROM sync_merged;
+    DELETE FROM sync_copy;
+    DELETE FROM sync_delete;
 }
 
 setLibrary:
@@ -228,6 +232,10 @@ UPDATE sync_state SET entry_seq = entry_seq + 1 WHERE id = 0;
 
 entryWritten:
 UPDATE sync_state SET entry_file = :file, entry_at = :at, entry_kept = :kept WHERE id = 0;
+
+-- This device's files of the layout before the pipeline (8 MiB packs, plain entry) are deleted.
+legacyGone:
+UPDATE sync_state SET next_pack = 0, device_file = NULL WHERE id = 0;
 
 setLastSynced:
 UPDATE sync_state SET last_synced = :at WHERE id = 0;

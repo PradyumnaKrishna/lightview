@@ -13,10 +13,10 @@ import 'package:pigeon/pigeon.dart';
   ),
 )
 /// Why the last sync didn't finish cleanly.
-enum SyncProblemMessage { signedOut, offline, noSpace, keyChanged, passphraseChanged, damaged, rollback, unknown }
+enum SyncProblemMessage { signedOut, offline, noSpace, keyChanged, passphraseChanged, damaged, rollback, needsUpdate, unknown }
 
 /// Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem],
-/// with the device it is about ([problemDevice], for a rollback).
+/// with the device it is about ([problemDevice], for a rollback or an update needed).
 /// The run under way, and how far it is, come with the library's status (status.dart).
 /// While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
 /// user's recovery key.
@@ -93,6 +93,26 @@ class DevicesListedMessage extends DevicesMessage {
 /// Device entries are sealed, so the recovery key comes first.
 class DevicesNeedKeyMessage extends DevicesMessage {}
 
+enum CopyLevelMessage { data, details, complete }
+
+/// [at] in epoch ms.
+class SyncCopyMessage {
+  SyncCopyMessage({
+    required this.id,
+    required this.at,
+    required this.device,
+    required this.level,
+    required this.bytes,
+    required this.thisDevice,
+  });
+  String id;
+  int at;
+  String device;
+  CopyLevelMessage level;
+  int bytes;
+  bool thisDevice;
+}
+
 enum DriveDataMessage { exists, none, unknown }
 
 sealed class DeleteDriveDataMessage {}
@@ -132,6 +152,9 @@ abstract class SyncApi {
   @async
   SyncStatusMessage syncNow();
 
+  @async
+  void backUpNow();
+
   /// Stops before the next file; what was brought in stays.
   @async
   void cancelSync();
@@ -144,6 +167,19 @@ abstract class SyncApi {
   /// deleted. Null once removed, else why not.
   @async
   SyncProblemMessage? removeDevice(String stream);
+
+  /// Newest first; none while sync is off here.
+  @async
+  List<SyncCopyMessage> copies();
+
+  /// Restores from copy [id]: its choices merged now, its items fetched for listed files
+  /// in the background. Null once started, else why not.
+  @async
+  SyncProblemMessage? restoreCopy(String id);
+
+  /// Makes the choices what copy [id] says, by new changes that sync. Null once done, else why not.
+  @async
+  SyncProblemMessage? revertChoices(String id);
 
   @async
   DriveDataMessage driveData();

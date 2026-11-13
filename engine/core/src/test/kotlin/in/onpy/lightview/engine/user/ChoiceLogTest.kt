@@ -130,4 +130,20 @@ class ChoiceLogTest {
         assertEquals(emptyList(), favorites())
         assertTrue(choices.log().none { it.value == "0" }, "another phone that still has the file keeps its choice")
     }
+
+    @Test
+    fun `reverting to a copy's choices brings them back with new operations`() {
+        choices.mark(setOf(a), Mark.Favorite, on = true)
+        val copy = choices.snapshotOps()
+        clock.advance(Duration.ofMinutes(1))
+        choices.mark(setOf(a), Mark.Favorite, on = false)
+        choices.mark(setOf(b), Mark.Favorite, on = true)
+        val before = ops()
+
+        clock.advance(Duration.ofMinutes(1))
+        choices.revertTo(copy)
+
+        assertEquals(listOf(a), favorites())
+        assertTrue(ops() > before)
+    }
 }

@@ -18,6 +18,9 @@ import java.time.Instant
  * @property previewsNow the user tapped Download previews now: previews run whatever the
  *   charging setting, until none is left.
  * @property unlock the user turned sync on, and it hasn't joined yet (LibrarySync.turnOn).
+ * @property backupNow the user tapped Back up now: a dated copy is due whatever the schedule.
+ * @property restoreCopy the copy the user asked to restore from (its logical name): its
+ *   choices are merged, then its items fetched for listed files.
  * @property oldWorkCancelled the scheduled work of builds before the pipeline was cancelled.
  */
 internal data class Asks(
@@ -26,6 +29,8 @@ internal data class Asks(
     val previewsNow: Boolean = false,
     val unlock: Boolean = false,
     val oldWorkCancelled: Boolean = false,
+    val backupNow: Boolean = false,
+    val restoreCopy: String? = null,
 )
 
 /** The pipeline's [Asks], in [file]; read on first use, so call it on an IO thread. */
@@ -54,6 +59,8 @@ internal class PipelineRequests(private val file: File) {
                 previewsNow = json.optBoolean("previewsNow"),
                 unlock = json.optBoolean("unlock"),
                 oldWorkCancelled = json.optBoolean("oldWorkCancelled"),
+                backupNow = json.optBoolean("backupNow"),
+                restoreCopy = json.optString("restoreCopy").ifEmpty { null },
             )
         } catch (_: IOException) {
             Asks() // none kept yet
@@ -69,6 +76,8 @@ internal class PipelineRequests(private val file: File) {
                 .put("previewsNow", asks.previewsNow)
                 .put("unlock", asks.unlock)
                 .put("oldWorkCancelled", asks.oldWorkCancelled)
+                .put("backupNow", asks.backupNow)
+                .putOpt("restoreCopy", asks.restoreCopy)
         val temp = File(file.path + ".tmp")
         temp.writeText(json.toString())
         temp.renameTo(file)

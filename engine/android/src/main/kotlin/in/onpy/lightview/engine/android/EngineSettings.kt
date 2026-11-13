@@ -14,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.budget.DailyLimit
 import `in`.onpy.lightview.engine.library.CheckKind
+import `in`.onpy.lightview.engine.sync.BackupEvery
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -50,6 +51,7 @@ import java.time.ZoneOffset
  *   page still lists them.
  * @property syncBackup what this device copies to Drive's app data beside its choices while
  *   sync is on: nothing more ([BackupLevel.Data]), photo details, or details and previews.
+ * @property backupEvery how often a dated copy of the library is saved to Drive while sync is on.
  */
 data class EngineSettings(
     val dailyLimit: DailyLimit = DailyLimit.TenGb,
@@ -65,6 +67,7 @@ data class EngineSettings(
     val timelineColumns: Int? = null,
     val ignoredHealth: Set<CheckKind> = emptySet(),
     val syncBackup: BackupLevel = BackupLevel.Data,
+    val backupEvery: BackupEvery = BackupEvery.Daily,
 ) {
     init {
         require(pausedUntil == null || downloadsPaused) { "Only a pause can end" }
@@ -132,6 +135,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             updated.timelineColumns?.let { prefs[TIMELINE_COLUMNS] = it } ?: prefs.remove(TIMELINE_COLUMNS)
             prefs[IGNORED_HEALTH] = updated.ignoredHealth.map { it.name }.toSet()
             prefs[SYNC_BACKUP] = updated.syncBackup.wire
+            prefs[BACKUP_EVERY] = updated.backupEvery.name
         }
         return updated
     }
@@ -167,6 +171,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
                         CheckKind.entries.firstOrNull { it.name == name }
                     }.toSet(),
             syncBackup = prefs[SYNC_BACKUP]?.let(BackupLevel::parse) ?: defaults.syncBackup,
+            backupEvery = BackupEvery.entries.firstOrNull { it.name == prefs[BACKUP_EVERY] } ?: defaults.backupEvery,
         )
     }
 
@@ -187,5 +192,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         val TIMELINE_COLUMNS = intPreferencesKey("timeline_columns")
         val IGNORED_HEALTH = stringSetPreferencesKey("ignored_health")
         val SYNC_BACKUP = stringPreferencesKey("sync_backup")
+        val BACKUP_EVERY = stringPreferencesKey("backup_every")
     }
 }

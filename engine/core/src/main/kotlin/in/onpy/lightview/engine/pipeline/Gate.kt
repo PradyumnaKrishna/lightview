@@ -37,6 +37,9 @@ enum class StageId(val needs: Needs) {
 
     /** This device's kept data sent to Drive. */
     Upload(Needs(Network.Bulk, Charger.Backups, budgeted = true)),
+
+    /** A dated copy of this device's library in Drive (the automatic backup), then what it lets go. */
+    Copy(Needs(Network.Bulk, Charger.Backups, budgeted = true)),
 }
 
 /**

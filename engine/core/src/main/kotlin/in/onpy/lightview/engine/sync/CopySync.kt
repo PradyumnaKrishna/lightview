@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.sync
+
+import `in`.onpy.lightview.engine.backup.BackupLevel
+import `in`.onpy.lightview.engine.backup.LibraryBackup
+import `in`.onpy.lightview.engine.budget.DownloadBudget
+import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.user.UserData
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+
+enum class BackupEvery(val period: Duration) {
+    Daily(Duration.ofDays(1)),
+    Weekly(Duration.ofDays(7)),
+}
+
+/**
+ * Dated copies of this device's library in Drive's app data:
+ * the automatic backup, and what lets its choice batches go.
+ *
+ * A copy is committed in order ([commit]): written, read back and opened, then listed in
+ * this device's entry; only then are its copies past [Retention] and the batches the copy
+ * covers deleted. Deletes go through a journal on the phone ([SyncStore.journal]), so a
+ * run stopped part-way finishes them next time; every delete is of this device's own files.
+ *
+ * Failures to reach Drive are [SourceException]s; what was done before one stays done.
+ */
+class CopySync(
+    private val data: AppData,
+    private val key: DataKey,
+    private val user: UserData,
+    private val store: SyncStore,
+    private val backup: LibraryBackup,
+    private val budget: DownloadBudget,
+    private val device: DeviceInfo,
+    private val clock: Clock,
+    private val zone: ZoneId = ZoneId.systemDefault(),
+) {
+    private val entries = DeviceEntries(data, key, user, store, device, clock)
+
+    fun copies(): List<CopySummary> =
+        store
+            .ownEntry()
+            .kept
+            ?.copies
+            .orEmpty()
+            .sortedBy { it.seq }
+
+    fun due(every: BackupEvery, asked: Boolean): Boolean {
+        if (asked) return true
+        val newest = copies().lastOrNull() ?: return true
+        return Duration.between(newest.at, clock.instant()) >= every.period.minus(SLACK)
+    }
+
+    sealed interface Outcome {
+        data class Committed(val copy: CopySummary) : Outcome
+
+        data object BudgetSpent : Outcome
+
+        data object Damaged : Outcome
+
+        /** [device], of an older build, is in use: no copy is written until it is updated ([SyncStore.holdingBack]). */
+        data class HeldBack(val device: String) : Outcome
+    }
+
+    /**
+     * Writes a copy at [level] and commits it: read back and opened, listed in this device's
+     * entry, then this device's copies [Retention] doesn't keep and the batches the copy
+     * covers are deleted. Runs after [ChoiceSync.run] and [ContentSync.upload], so the copy
+     * lists what this device just sent.
+     */
+    fun commit(level: BackupLevel): Outcome {
+        val stream = user.syncState().stream
+        check(stream.isNotEmpty()) { "Choices sync first, which starts this device's stream" }
+        val now = clock.instant()
+        store.holdingBack(now)?.let { return Outcome.HeldBack(it.name) }
+        // The seq its entry takes next: copies are numbered as entries are, so a newer one never has a lower number.
+        val logical = Logical.copy(stream, store.ownEntry().seq + 1)
+        val opsNext = user.syncState().next_seq
+        val items = itemsAt(level)
+        val copy =
+            CopyFile(
+                stream,
+                logical.n,
+                now,
+                device.appVersion,
+                level,
+                backup.folders(),
+                opsNext,
+                user.snapshotOps(),
+                items,
+            )
+        val name = key.nameOf(logical.name)
+        val sealed = key.seal(logical.name, copy.encode())
+        if (!budget.spend(sealed.size.toLong())) return Outcome.BudgetSpent
+        val fileId = data.create(name, sealed, key.propertiesOf(FileKind.Copy, name))
+        val file = AppDataFile(fileId, name, sealed.size.toLong())
+        val back = key.openAs(FileKind.Copy, file, data.read(fileId))?.let { (l, plain) -> CopyFile.decode(l, plain) }
+        if (back?.items != items || back.choices.size != copy.choices.size) {
+            data.delete(fileId)
+            return Outcome.Damaged
+        }
+        store.sawFile(file, FileKind.Copy)
+        store.sawCopy(logical.name, items)
+        val summary = CopySummary(logical.n, now, level, sealed.size.toLong(), opsNext)
+        val all = copies() + summary
+        val kept = Retention.keep(all, now, zone)
+        entries.write(force = true) { it.copy(copies = all.filter { c -> c.seq in kept }) }
+        expire(stream, all.filter { it.seq !in kept }, opsNext)
+        collect(stream, now)
+        finishDeletes()
+        return Outcome.Committed(summary)
+    }
+
+    /**
+     * Pack collection: an item lives while any device's kept
+     * copy lists it. This device's packs none of whose items live are condemned in its entry
+     * once [PackGc.CONDEMN_AFTER] old, and deleted (index first) only after [PackGc.WAIT] and
+     * when still dead. Nothing is decided when what some device keeps can't be known
+     * ([liveSet] null): absence is never evidence.
+     */
+    private fun collect(stream: String, now: Instant) {
+        val live = liveSet() ?: return
+        val own = store.packs().filter { it.name.stream == stream }
+        val condemned =
+            store
+                .ownEntry()
+                .kept
+                ?.condemned
+                .orEmpty()
+        val plan =
+            PackGc.plan(
+                own.map { pack ->
+                    PackGc.OwnPack(
+                        pack.name.name,
+                        store.itemsOf(pack.name.name).mapTo(mutableSetOf()) { it.id },
+                        pack.at,
+                    )
+                },
+                condemned,
+                live,
+                now,
+            )
+        for (name in plan.delete) {
+            val pack = own.first { it.name.name == name }
+            store.journal(pack.indexFile, key.nameOf(Logical.index(stream, pack.name.n).name))
+            store.fileNamed(key.nameOf(name))?.let { store.journal(it, key.nameOf(name)) }
+        }
+        if (plan.condemned != condemned) entries.write(force = true) { it.copy(condemned = plan.condemned) }
+    }
+
+    private fun liveSet(): Set<String>? {
+        if (store.anyUnreadable()) return null
+        val live = mutableSetOf<String>()
+        for (peer in store.peers()) {
+            // A plain entry of a build before this layout names no copies, nor items.
+            if (!peer.sealed) continue
+            val entry = peer.entry ?: return null
+            for (copy in entry.copies) {
+                val logical = Logical.copy(peer.stream, copy.seq)
+                live += store.copyItems(logical.name) ?: readItems(logical) ?: return null
+            }
+        }
+        return live
+    }
+
+    /** The items copy [logical] lists, read from Drive and kept; null when it can't be read. */
+    private fun readItems(logical: Logical): List<String>? {
+        val name = key.nameOf(logical.name)
+        val fileId = store.fileNamed(name) ?: return null
+        val bytes =
+            try {
+                data.file(fileId)?.takeIf { budget.spend(it.size) }?.let { data.read(fileId) }
+            } catch (e: SourceException) {
+                if (e.error != SourceError.NotFound) throw e
+                null
+            } ?: return null
+        val copy =
+            key.openAs(FileKind.Copy, AppDataFile(fileId, name, bytes.size.toLong()), bytes)?.let { (l, plain) ->
+                CopyFile.decode(l, plain)
+            }
+        if (copy == null) {
+            store.unreadable(fileId, FileKind.Copy)
+            return null
+        }
+        store.sawCopy(logical.name, copy.items)
+        return copy.items
+    }
+
+    /**
+     * Journals the deletes a committed copy allows: this device's [expired] copies, and its
+     * batches (and snapshots of builds before copies) the copy covers, below [opsNext]. With
+     * its first copy in this layout, its own files of the layout before go too: its 8 MiB
+     * packs (never read by this layout; its own kept data is the source) and its plain entry.
+     */
+    private fun expire(stream: String, expired: List<CopySummary>, opsNext: Long) {
+        val state = user.syncState()
+        val names =
+            expired.map { key.nameOf(Logical.copy(stream, it.seq).name) }.toSet() +
+                (state.snapshot_seq until opsNext).map { key.nameOf(Logical.ops(stream, it).name) } +
+                (1..state.snapshot_gen).map { key.nameOf("snap/$stream/$it") } +
+                (0 until state.next_pack).map { ChoiceSync.LEGACY_PACK_PREFIX + key.nameOf("packs/$stream/$it") } +
+                "${DeviceEntries.PLAIN_PREFIX}$stream.json"
+        data.list().filter { it.name in names }.forEach { store.journal(it.id, it.name) }
+        user.legacyGone()
+        expired.forEach { store.forgetCopy(Logical.copy(stream, it.seq).name) }
+        // Gone once deleted: snapshots, old packs and the plain entry aren't looked for again.
+        user.snapshotted(0, opsNext)
+    }
+
+    fun read(logical: Logical): CopyFile? {
+        val name = key.nameOf(logical.name)
+        val fileId = store.fileNamed(name) ?: data.list().firstOrNull { it.name == name }?.id ?: return null
+        val bytes =
+            try {
+                data.read(fileId)
+            } catch (e: SourceException) {
+                if (e.error != SourceError.NotFound) throw e
+                return null
+            }
+        return key.openAs(FileKind.Copy, AppDataFile(fileId, name, bytes.size.toLong()), bytes)?.let { (l, plain) ->
+            CopyFile.decode(l, plain)
+        }
+    }
+
+    fun finishDeletes() {
+        for ((fileId, _) in store.journaled()) {
+            try {
+                data.delete(fileId)
+            } catch (e: SourceException) {
+                if (e.error != SourceError.NotFound) throw e
+            }
+            store.deleted(fileId)
+        }
+    }
+
+    /** Items only in packs their writers condemned are left out (this device sends its own instead). */
+    private fun itemsAt(level: BackupLevel): List<String> {
+        if (level == BackupLevel.Data) return emptyList()
+        val kept =
+            backup
+                .holdings()
+                .kept.values
+                .mapTo(mutableSetOf()) { it.hex }
+        val condemned =
+            store.peers().flatMapTo(mutableSetOf()) { peer ->
+                peer.entry
+                    ?.condemned
+                    .orEmpty()
+                    .map { it.pack }
+            }
+        return store
+            .items()
+            .filter {
+                it.fingerprint in kept && !it.unreadable && it.pack !in condemned &&
+                    (it.kind == ItemKind.Details || level == BackupLevel.Complete)
+            }.map { it.id }
+            .distinct()
+            .sorted()
+    }
+
+    private companion object {
+        /** A copy is due this much before its period is up, so daily copies keep their hour. */
+        val SLACK: Duration = Duration.ofHours(2)
+    }
+}
+
+/** Pure, so the rule is tested alone. A pack with any live item is never condemned. */
+object PackGc {
+    data class OwnPack(val name: String, val items: Set<String>, val at: Instant)
+
+    data class Plan(val condemned: List<Condemned>, val delete: List<String>)
+
+    /** A dead pack is condemned once this old: a new one isn't yet in any copy. */
+    val CONDEMN_AFTER: Duration = Duration.ofDays(14)
+
+    /** A condemned pack is deleted this long after, if still dead: time for any device to stop counting on it. */
+    val WAIT: Duration = Duration.ofDays(7)
+
+    fun plan(packs: List<OwnPack>, condemned: List<Condemned>, live: Set<String>, now: Instant): Plan {
+        val since = condemned.associate { it.pack to it.since }
+        val still = mutableListOf<Condemned>()
+        val delete = mutableListOf<String>()
+        for (pack in packs) {
+            if (pack.items.any { it in live }) continue
+            val from = since[pack.name]
+            when {
+                from == null -> if (Duration.between(pack.at, now) >= CONDEMN_AFTER) still += Condemned(pack.name, now)
+                Duration.between(from, now) >= WAIT -> delete += pack.name
+                else -> still += Condemned(pack.name, from)
+            }
+        }
+        return Plan(still, delete)
+    }
+}

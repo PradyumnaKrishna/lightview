@@ -26,6 +26,7 @@ import '../presentation/search/search_page.dart';
 import '../presentation/settings/about_page.dart';
 import '../presentation/settings/background_page.dart';
 import '../presentation/settings/backup_page.dart';
+import '../presentation/settings/copies_page.dart';
 import '../presentation/settings/devices_page.dart';
 import '../presentation/settings/library_settings_page.dart';
 import '../presentation/settings/passphrase_page.dart';
@@ -125,7 +126,10 @@ GoRouter appRouter() => GoRouter(
             GoRoute(
               path: 'backup',
               builder: (_, _) => const BackupPage(),
-              routes: [GoRoute(path: 'passphrase', builder: (_, _) => const PassphrasePage())],
+              routes: [
+                GoRoute(path: 'passphrase', builder: (_, _) => const PassphrasePage()),
+                GoRoute(path: 'copies', builder: (_, _) => const CopiesPage()),
+              ],
             ),
           ],
         ),

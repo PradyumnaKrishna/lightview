@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import '../../domain/models/backup.dart';
 import '../../domain/models/sync.dart';
 import 'clients.dart';
 import 'pigeon/sync.g.dart' as pigeon;
@@ -43,6 +44,9 @@ class PigeonSync implements SyncClient {
   Future<void> cancelSync() => _api.cancelSync();
 
   @override
+  Future<void> backUpNow() => _api.backUpNow();
+
+  @override
   Future<Devices> devices() async => switch (await _api.devices()) {
     pigeon.DevicesListedMessage(:final devices) => DevicesListed([
       for (final d in devices)
@@ -58,10 +62,32 @@ class PigeonSync implements SyncClient {
   };
 
   @override
-  Future<SyncProblem?> removeDevice(String stream) async => switch (await _api.removeDevice(stream)) {
-    final p? => _problem(p),
-    null => null,
-  };
+  Future<SyncProblem?> removeDevice(String stream) async => _maybe(await _api.removeDevice(stream));
+
+  @override
+  Future<List<SyncCopy>> copies() async => [
+    for (final c in await _api.copies())
+      (
+        id: c.id,
+        at: DateTime.fromMillisecondsSinceEpoch(c.at),
+        device: c.device,
+        level: switch (c.level) {
+          pigeon.CopyLevelMessage.data => BackupLevel.data,
+          pigeon.CopyLevelMessage.details => BackupLevel.details,
+          pigeon.CopyLevelMessage.complete => BackupLevel.complete,
+        },
+        bytes: c.bytes,
+        thisDevice: c.thisDevice,
+      ),
+  ];
+
+  @override
+  Future<SyncProblem?> restoreCopy(String id) async => _maybe(await _api.restoreCopy(id));
+
+  @override
+  Future<SyncProblem?> revertChoices(String id) async => _maybe(await _api.revertChoices(id));
+
+  static SyncProblem? _maybe(pigeon.SyncProblemMessage? p) => p == null ? null : _problem(p);
 
   @override
   Future<bool?> driveDataExists() async => _driveData(await _api.driveData());
@@ -105,6 +131,7 @@ class PigeonSync implements SyncClient {
     pigeon.SyncProblemMessage.passphraseChanged => SyncProblem.passphraseChanged,
     pigeon.SyncProblemMessage.damaged => SyncProblem.damaged,
     pigeon.SyncProblemMessage.rollback => SyncProblem.rollback,
+    pigeon.SyncProblemMessage.needsUpdate => SyncProblem.needsUpdate,
     pigeon.SyncProblemMessage.unknown => SyncProblem.unknown,
   };
 }

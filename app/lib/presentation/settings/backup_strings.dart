@@ -74,6 +74,7 @@ abstract final class BackupStrings {
         Stage.unlock => 'Checking your recovery key',
         Stage.fetch => 'Getting copies from Drive',
         Stage.upload => 'Backing up to Drive',
+        Stage.copy => 'Saving a copy to Drive',
         _ => 'Syncing',
       };
       return total > 0 ? '$what · ${formatCount(done)} of ${formatCount(total)}' : what;
@@ -105,6 +106,7 @@ abstract final class BackupStrings {
     SyncProblem.keyChanged => 'Sync was reset on another device · turn it off and on',
     SyncProblem.passphraseChanged => 'Recovery key changed on another device',
     SyncProblem.damaged => 'Some sync data couldn\'t be read',
+    SyncProblem.needsUpdate => 'Update Light View on ${device ?? 'your other device'} to keep backing up',
     SyncProblem.rollback => 'Sync data from ${device ?? 'a device'} went back to an older state',
     SyncProblem.unknown => 'Couldn\'t sync · will try again',
   };

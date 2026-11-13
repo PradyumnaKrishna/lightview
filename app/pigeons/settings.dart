@@ -23,6 +23,8 @@ enum PauseKind { running, until, indefinitely }
 /// Named like a backup's level; [data] is choices alone.
 enum SyncBackupMessage { data, details, complete }
 
+enum BackupEveryMessage { daily, weekly }
+
 /// The user's settings as the engine holds them.
 class SettingsMessage {
   SettingsMessage({
@@ -36,6 +38,7 @@ class SettingsMessage {
     required this.originalCacheBytes,
     required this.groupByDate,
     required this.syncBackup,
+    required this.backupEvery,
   });
 
   DailyLimitMessage dailyLimit;
@@ -59,6 +62,7 @@ class SettingsMessage {
   int? timelineColumns;
 
   SyncBackupMessage syncBackup;
+  BackupEveryMessage backupEvery;
 }
 
 /// One setting changed, with its new value.
@@ -119,6 +123,11 @@ class SetTimelineColumnsMessage extends SettingChangeMessage {
 class SetSyncBackupMessage extends SettingChangeMessage {
   SetSyncBackupMessage({required this.value});
   SyncBackupMessage value;
+}
+
+class SetBackupEveryMessage extends SettingChangeMessage {
+  SetBackupEveryMessage({required this.value});
+  BackupEveryMessage value;
 }
 
 @HostApi()

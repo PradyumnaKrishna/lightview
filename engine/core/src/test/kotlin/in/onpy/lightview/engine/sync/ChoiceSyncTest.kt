@@ -102,32 +102,6 @@ class ChoiceSyncTest {
     }
 
     @Test
-    fun `after compaction a new device still gets every choice, from fewer files`() {
-        val phone = Device("phone")
-        val album = phone.choices.createAlbum(AlbumName.parse("Goa")!!)
-        phone.sync.run()
-        repeat(ChoiceSync.COMPACT_AFTER.toInt()) { i ->
-            clock.advance(Duration.ofSeconds(1))
-            phone.choices.mark(setOf(a), Mark.Favorite, on = i % 2 == 0)
-            phone.sync.run()
-        }
-
-        val tablet = Device("tablet")
-        tablet.sync.run()
-
-        assertEquals(phone.choices.snapshot(), tablet.choices.snapshot())
-        assertEquals(
-            album,
-            tablet.choices
-                .snapshot()
-                .albums
-                .single()
-                .id,
-        )
-        assertTrue(drive.names.size < 10, "${drive.names.size} files after compaction")
-    }
-
-    @Test
     fun `a file swapped for another is refused, not merged`() {
         val phone = Device("phone")
         phone.choices.mark(setOf(a), Mark.Favorite, on = true)

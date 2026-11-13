@@ -60,10 +60,11 @@ enum Stage {
   details,
   local,
   previews,
-  upload;
+  upload,
+  copy;
 
-  /// The stages that are sync's: turning it on, choices, and copies both ways.
-  bool get isSync => this == unlock || this == choices || this == fetch || this == upload;
+  /// The stages that are sync's: turning it on, choices, kept data both ways, and dated copies.
+  bool get isSync => this == unlock || this == choices || this == fetch || this == upload || this == copy;
 }
 
 /// Why a stage with work waits.

@@ -60,6 +60,10 @@ internal class SyncNotifications(private val context: Context) {
                 "Google Drive is full" to "Free up space to keep syncing."
             }
 
+            is SyncProblem.NeedsUpdate -> {
+                "Update Light View on ${problem.device}" to "Backups to Drive wait until it is updated."
+            }
+
             is SyncProblem.Rollback -> {
                 "Light View data from ${problem.device} went back" to
                     "Nothing was undone here; newer changes from that device may be missing."

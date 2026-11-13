@@ -212,7 +212,8 @@ enum class StageMessage(val raw: Int) {
   DETAILS(4),
   LOCAL(5),
   PREVIEWS(6),
-  UPLOAD(7);
+  UPLOAD(7),
+  COPY(8);
 
   companion object {
     fun ofRaw(raw: Int): StageMessage? {

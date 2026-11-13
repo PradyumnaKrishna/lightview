@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.host
 
+import `in`.onpy.lightview.engine.android.CopyAction
 import `in`.onpy.lightview.engine.android.DeleteDriveData
 import `in`.onpy.lightview.engine.android.Devices
 import `in`.onpy.lightview.engine.android.DriveData
@@ -10,8 +11,10 @@ import `in`.onpy.lightview.engine.android.SignInResult
 import `in`.onpy.lightview.engine.android.SyncProblem
 import `in`.onpy.lightview.engine.android.SyncStatus
 import `in`.onpy.lightview.engine.android.TurnOn
+import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.sync.Unlock
+import `in`.onpy.lightview.host.sync.CopyLevelMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataCancelledMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataFailedMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataMessage
@@ -22,6 +25,7 @@ import `in`.onpy.lightview.host.sync.DriveDataDeletedMessage
 import `in`.onpy.lightview.host.sync.DriveDataMessage
 import `in`.onpy.lightview.host.sync.PigeonEventSink
 import `in`.onpy.lightview.host.sync.SyncApi
+import `in`.onpy.lightview.host.sync.SyncCopyMessage
 import `in`.onpy.lightview.host.sync.SyncDeviceMessage
 import `in`.onpy.lightview.host.sync.SyncProblemMessage
 import `in`.onpy.lightview.host.sync.SyncStatusMessage
@@ -101,6 +105,8 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
 
     override suspend fun cancelSync() = io { engine().sync.cancel() }
 
+    override suspend fun backUpNow() = io { engine().sync.backUpNow() }
+
     override suspend fun devices(): DevicesMessage =
         when (val devices = io { engine().sync.devices() }) {
             is Devices.Listed -> {
@@ -114,6 +120,32 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
             Devices.NeedsKey -> {
                 DevicesNeedKeyMessage()
             }
+        }
+
+    override suspend fun copies(): List<SyncCopyMessage> =
+        io { engine().sync.copies() }.map {
+            SyncCopyMessage(
+                it.id,
+                it.at.toEpochMilli(),
+                it.device,
+                when (it.level) {
+                    BackupLevel.Data -> CopyLevelMessage.DATA
+                    BackupLevel.Details -> CopyLevelMessage.DETAILS
+                    BackupLevel.Complete -> CopyLevelMessage.COMPLETE
+                },
+                it.bytes,
+                it.thisDevice,
+            )
+        }
+
+    override suspend fun restoreCopy(id: String): SyncProblemMessage? = engine().sync.restoreCopy(id).toMessage()
+
+    override suspend fun revertChoices(id: String): SyncProblemMessage? = engine().sync.revertChoices(id).toMessage()
+
+    private fun CopyAction.toMessage() =
+        when (this) {
+            CopyAction.Done -> null
+            is CopyAction.Failed -> problem.toMessage()
         }
 
     override suspend fun removeDevice(stream: String): SyncProblemMessage? =
@@ -146,20 +178,27 @@ private fun SyncStatus.toMessage() =
     SyncStatusMessage(
         on = on,
         lastSynced = lastSynced?.toEpochMilli(),
-        problem =
+        problem = problem?.toMessage(),
+        problemDevice =
             when (val p = problem) {
-                null -> null
-                is SyncProblem.Unreachable -> p.error.toMessage()
-                SyncProblem.KeyChanged -> SyncProblemMessage.KEY_CHANGED
-                SyncProblem.PassphraseChanged -> SyncProblemMessage.PASSPHRASE_CHANGED
-                is SyncProblem.Damaged -> SyncProblemMessage.DAMAGED
-                SyncProblem.DriveFull -> SyncProblemMessage.NO_SPACE
-                is SyncProblem.Rollback -> SyncProblemMessage.ROLLBACK
+                is SyncProblem.Rollback -> p.device
+                is SyncProblem.NeedsUpdate -> p.device
+                else -> null
             },
-        problemDevice = (problem as? SyncProblem.Rollback)?.device,
         unlocking = turningOn == Unlock.State.Asked,
         needsKey = turningOn is Unlock.State.NeedsKey,
     )
+
+private fun SyncProblem.toMessage() =
+    when (this) {
+        is SyncProblem.Unreachable -> error.toMessage()
+        SyncProblem.KeyChanged -> SyncProblemMessage.KEY_CHANGED
+        SyncProblem.PassphraseChanged -> SyncProblemMessage.PASSPHRASE_CHANGED
+        is SyncProblem.Damaged -> SyncProblemMessage.DAMAGED
+        SyncProblem.DriveFull -> SyncProblemMessage.NO_SPACE
+        is SyncProblem.Rollback -> SyncProblemMessage.ROLLBACK
+        is SyncProblem.NeedsUpdate -> SyncProblemMessage.NEEDS_UPDATE
+    }
 
 // A translation only: core judges the errors, and Pigeon files can't share enums.
 private fun SourceError.toMessage() =

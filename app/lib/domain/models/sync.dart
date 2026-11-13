@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'backup.dart';
 
 /// Why the last sync of the user's choices didn't finish cleanly.
 enum SyncProblem {
@@ -18,6 +19,8 @@ enum SyncProblem {
 
   /// Nothing was undone here, but newer changes from [SyncStatus.problemDevice] may be missing.
   rollback,
+
+  needsUpdate,
 
   unknown;
 
@@ -45,7 +48,7 @@ final class SyncStatus {
   final DateTime? lastSynced;
   final SyncProblem? problem;
 
-  /// The device [problem] is about, when it is about one (a rollback).
+  /// The device [problem] is about, when it is about one (a rollback, an update needed).
   final String? problemDevice;
 
   final bool unlocking;
@@ -88,6 +91,11 @@ typedef SyncTrouble = ({SyncProblem problem, String? device});
 /// A device of the library: its ID ([stream]), [name], when it [lastSynced], whether it is
 /// [thisDevice], and whether it was not seen for months ([stale]: the user may remove it).
 typedef SyncDevice = ({String stream, String name, DateTime lastSynced, bool thisDevice, bool stale});
+
+/// A dated copy in Drive (the automatic backup): its [id], when it was made ([at], by the
+/// maker's clock), the [device] that made it, its [level] and size, and whether this device
+/// made it.
+typedef SyncCopy = ({String id, DateTime at, String device, BackupLevel level, int bytes, bool thisDevice});
 
 sealed class Devices {
   const Devices();

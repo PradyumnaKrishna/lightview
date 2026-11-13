@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.io.DocumentVersion
+import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.user.ChoiceLogFile
 import `in`.onpy.lightview.engine.user.UserData
@@ -16,18 +17,18 @@ import java.util.UUID
  * Keeps the user's choices the same on every device of the library, through Drive's app
  * data.
  *
- * Each device writes only its own files: batches of its operations (`ops/<stream>/<seq>`)
- * and, once they pile up, a snapshot of the whole state (`snap/<stream>/<gen>`), after
- * which it deletes its own older files. It reads every other device's files and merges
- * them; merging is idempotent and the newest operation per key wins, so files read
- * twice, out of order or after a snapshot change nothing. Nothing is ever inferred from a
- * missing file.
+ * Each device writes only its own files: batches of its operations (`ops/<stream>/<seq>`),
+ * deleted once one of its dated copies covers them ([CopySync]). It reads every other
+ * device's batches and merges them, and a device's newest copy when batches it covers
+ * were missed (gone before this device read them); merging is idempotent and the newest
+ * operation per key wins, so files read twice or out of order change nothing. Nothing is
+ * ever inferred from a missing file.
  *
  * A run reads what changed since the last ([UserData.syncState]'s page token; a first run
  * lists everything), classifying each file by its tag ([DataKey.kindOf]): device entries
- * are kept in [store] and checked for a rollback, batches merged. It then publishes this
- * device's unpublished operations as one batch, compacts when due, and writes this
- * device's entry when due ([DeviceEntries]). Failures to reach Drive are
+ * are kept in [store] and checked for a rollback, indexes kept, batches merged. It then
+ * publishes this device's unpublished operations as one batch, and writes this device's
+ * entry when due ([DeviceEntries]). Failures to reach Drive are
  * [in.onpy.lightview.engine.source.SourceException]s; what was done before one stays done.
  */
 class ChoiceSync(
@@ -43,7 +44,8 @@ class ChoiceSync(
     /**
      * What a run did: operations merged from other devices and published from this one, and
      * files refused; [stopped] when it was cancelled while reading, and nothing was published.
-     * [rolledBack] names a device whose entry went back to an older state.
+     * [rolledBack] names a device whose entry went back to an older state; [newerApp] when a
+     * device's entry was written by a newer app than this one, which can't read it.
      */
     data class Report(
         val merged: Int,
@@ -52,7 +54,11 @@ class ChoiceSync(
         val otherKey: Int,
         val stopped: Boolean = false,
         val rolledBack: String? = null,
+        val newerApp: Boolean = false,
     )
+
+    /** A newer app's entry was met in this run. */
+    private var newerApp = false
 
     /** What reading other devices' files gave. */
     private class Pulled(val merged: Int, val damaged: Int, val otherKey: Int, val stopped: Boolean)
@@ -66,6 +72,7 @@ class ChoiceSync(
     fun run(progress: (done: Int, total: Int) -> Unit = { _, _ -> }, stopped: () -> Boolean = { false }): Report {
         if (user.syncState().stream.isEmpty()) user.startSyncStream(UUID.randomUUID().toString())
         val stream = user.syncState().stream
+        newerApp = false
         val pulled = pull(stream, progress, stopped)
         val rolledBack = store.rolledBack()?.name
         if (pulled.stopped) {
@@ -75,9 +82,15 @@ class ChoiceSync(
         // this phone starts a stream of its own, so the two never write over each other.
         if (user.syncState().stream != stream) return run(progress, stopped)
         val published = push(stream)
-        compactIfDue(stream)
         entries.write()
-        return Report(pulled.merged, published, pulled.damaged, pulled.otherKey, rolledBack = rolledBack)
+        return Report(
+            pulled.merged,
+            published,
+            pulled.damaged,
+            pulled.otherKey,
+            rolledBack = rolledBack,
+            newerApp = newerApp,
+        )
     }
 
     /** Merges every file other devices wrote since the last run, and keeps every device's entry. */
@@ -160,6 +173,9 @@ class ChoiceSync(
                     }
                     user.mergeLog(batch.ops, synced = true)
                     merged += batch.ops.size
+                    Logical.parse(opened.logical)?.takeIf { it.kind == FileKind.Ops }?.let {
+                        store.batchMerged(it.stream, it.n)
+                    }
                 }
 
                 DataKey.Opened.OtherKey -> {
@@ -171,9 +187,41 @@ class ChoiceSync(
                 }
             }
         }
+        val fromCopies = mergeMissed(stream) ?: return Pulled(merged, damaged + 1, otherKey, stopped = false)
         user.setSyncPageToken(next)
         progress(toRead.size, toRead.size)
-        return Pulled(merged, damaged, otherKey, stopped = false)
+        return Pulled(merged + fromCopies, damaged, otherKey, stopped = false)
+    }
+
+    /**
+     * Merges the choices of each other device's newest copy whose batches this device missed
+     * (deleted once the copy covered them, before this device read them). Returns the
+     * operations merged; null when a copy needed couldn't be read, and the position in
+     * Drive's changes then stays, so the next run tries again.
+     */
+    private fun mergeMissed(stream: String): Int? {
+        var merged = 0
+        for (peer in store.peers()) {
+            val newest = peer.entry?.copies?.maxByOrNull { it.seq } ?: continue
+            if (peer.stream == stream || newest.opsNext <= store.mergedThrough(peer.stream)) continue
+            val logical = Logical.copy(peer.stream, newest.seq)
+            val name = key.nameOf(logical.name)
+            val fileId = store.fileNamed(name) ?: return null
+            val copy =
+                try {
+                    key.openAs(FileKind.Copy, AppDataFile(fileId, name, 0), data.read(fileId))?.let { (l, plain) ->
+                        CopyFile.decode(l, plain)
+                    }
+                } catch (e: SourceException) {
+                    if (e.error != SourceError.NotFound) throw e
+                    null
+                } ?: return null
+            user.mergeLog(copy.choices, synced = true)
+            store.sawCopy(logical.name, copy.items)
+            store.mergedUpTo(peer.stream, copy.opsNext)
+            merged += copy.choices.size
+        }
+        return merged
     }
 
     /**
@@ -182,13 +230,16 @@ class ChoiceSync(
      * was copied): this one then starts a new stream.
      */
     private fun readEntry(file: AppDataFile, stream: String): Boolean {
-        val entry =
+        val decoded =
             key.openAs(FileKind.Device, file, data.read(file.id))?.let { (logical, plain) ->
-                (DeviceEntry.decode(logical, plain) as? DeviceEntry.Decoded.Valid)?.entry
+                DeviceEntry.decode(logical, plain)
             }
+        val entry = (decoded as? DeviceEntry.Decoded.Valid)?.entry
         if (entry == null) {
             store.unreadable(file.id, FileKind.Device)
-            return false
+            // A newer app's entry is no damage: this app needs updating to read it.
+            if (decoded == DeviceEntry.Decoded.Newer) newerApp = true
+            return decoded == DeviceEntry.Decoded.Newer
         }
         store.read(file.id)
         if (entry.stream == stream && entry.seq > store.ownEntry().seq) {
@@ -206,26 +257,6 @@ class ChoiceSync(
         data.createSealed(key, Logical.ops(stream, seq), Batch(stream, pending.map { it.second }).encode())
         user.published(seq + 1, pending.last().first)
         return pending.size
-    }
-
-    /**
-     * Past [COMPACT_AFTER] batches since the last snapshot: uploads a snapshot of the whole
-     * state, reads it back, and only then deletes this device's batches and snapshots it
-     * replaces. Interrupted, nothing is lost: deletion comes last and repeats next run.
-     */
-    private fun compactIfDue(stream: String) {
-        val state = user.syncState()
-        if (state.next_seq - state.snapshot_seq < COMPACT_AFTER) return
-        val gen = state.snapshot_gen + 1
-        val logical = "snap/$stream/$gen"
-        val sealed = key.seal(logical, Batch(stream, user.snapshotOps()).encode())
-        val id = data.create(key.nameOf(logical), sealed, key.propertiesOf(FileKind.Ops, key.nameOf(logical)))
-        check(key.open(key.nameOf(logical), data.read(id)) is DataKey.Opened.Open) { "The snapshot did not read back" }
-        user.snapshotted(gen, state.next_seq)
-        val replaced =
-            (0 until state.next_seq).map { key.nameOf("ops/$stream/$it") }.toSet() +
-                (1 until gen).map { key.nameOf("snap/$stream/$it") }
-        data.list().filter { it.name in replaced }.forEach { data.delete(it.id) }
     }
 
     /**
@@ -295,9 +326,6 @@ class ChoiceSync(
     companion object {
         const val FORMAT = "lightview-choice-batch"
         const val VERSION = 1
-
-        /** Batches since the last snapshot that make the next one due. */
-        const val COMPACT_AFTER = 64L
 
         /** 8 MiB packs of builds before the pipeline are named `pack-` and a hex HMAC. */
         const val LEGACY_PACK_PREFIX = "pack-"

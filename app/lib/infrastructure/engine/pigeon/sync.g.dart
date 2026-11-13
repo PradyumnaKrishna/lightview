@@ -88,13 +88,24 @@ int _deepHash(Object? value) {
   return value.hashCode;
 }
 
-/// Why the last sync didn't finish cleanly.
-enum SyncProblemMessage { signedOut, offline, noSpace, keyChanged, passphraseChanged, damaged, rollback, unknown }
+enum SyncProblemMessage {
+  signedOut,
+  offline,
+  noSpace,
+  keyChanged,
+  passphraseChanged,
+  damaged,
+  rollback,
+  needsUpdate,
+  unknown,
+}
+
+enum CopyLevelMessage { data, details, complete }
 
 enum DriveDataMessage { exists, none, unknown }
 
 /// Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem],
-/// with the device it is about ([problemDevice], for a rollback).
+/// with the device it is about ([problemDevice], for a rollback or an update needed).
 /// The run under way, and how far it is, come with the library's status (status.dart).
 /// While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
 /// user's recovery key.
@@ -578,6 +589,76 @@ class DevicesNeedKeyMessage extends DevicesMessage {
   }
 }
 
+/// [at] in epoch ms.
+class SyncCopyMessage {
+  SyncCopyMessage({
+    required this.id,
+    required this.at,
+    required this.device,
+    required this.level,
+    required this.bytes,
+    required this.thisDevice,
+  });
+
+  String id;
+
+  int at;
+
+  String device;
+
+  CopyLevelMessage level;
+
+  int bytes;
+
+  bool thisDevice;
+
+  List<Object?> _toList() {
+    return <Object?>[id, at, device, level, bytes, thisDevice];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static SyncCopyMessage decode(Object result) {
+    result as List<Object?>;
+    return SyncCopyMessage(
+      id: result[0]! as String,
+      at: result[1]! as int,
+      device: result[2]! as String,
+      level: result[3]! as CopyLevelMessage,
+      bytes: result[4]! as int,
+      thisDevice: result[5]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SyncCopyMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) &&
+        _deepEquals(at, other.at) &&
+        _deepEquals(device, other.device) &&
+        _deepEquals(level, other.level) &&
+        _deepEquals(bytes, other.bytes) &&
+        _deepEquals(thisDevice, other.thisDevice);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SyncCopyMessage(id: $id, at: $at, device: $device, level: $level, bytes: $bytes, thisDevice: $thisDevice)';
+  }
+}
+
 sealed class DeleteDriveDataMessage {}
 
 /// Everything of Light View's in Drive is deleted ([files] files) and sync is off here.
@@ -707,50 +788,56 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is SyncProblemMessage) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    } else if (value is DriveDataMessage) {
+    } else if (value is CopyLevelMessage) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    } else if (value is SyncStatusMessage) {
+    } else if (value is DriveDataMessage) {
       buffer.putUint8(131);
-      writeValue(buffer, value.encode());
-    } else if (value is TurnOnStartedMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is SyncStatusMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is TurnOnWaitingMessage) {
+    } else if (value is TurnOnStartedMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is TurnedOnMessage) {
+    } else if (value is TurnOnWaitingMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is TurnOnNeedsPassphraseMessage) {
+    } else if (value is TurnedOnMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is TurnOnWrongPassphraseMessage) {
+    } else if (value is TurnOnNeedsPassphraseMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is TurnOnCancelledMessage) {
+    } else if (value is TurnOnWrongPassphraseMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is TurnOnFailedMessage) {
+    } else if (value is TurnOnCancelledMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is SyncDeviceMessage) {
+    } else if (value is TurnOnFailedMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is DevicesListedMessage) {
+    } else if (value is SyncDeviceMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is DevicesNeedKeyMessage) {
+    } else if (value is DevicesListedMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is DriveDataDeletedMessage) {
+    } else if (value is DevicesNeedKeyMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is DeleteDriveDataCancelledMessage) {
+    } else if (value is SyncCopyMessage) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is DeleteDriveDataFailedMessage) {
+    } else if (value is DriveDataDeletedMessage) {
       buffer.putUint8(144);
+      writeValue(buffer, value.encode());
+    } else if (value is DeleteDriveDataCancelledMessage) {
+      buffer.putUint8(145);
+      writeValue(buffer, value.encode());
+    } else if (value is DeleteDriveDataFailedMessage) {
+      buffer.putUint8(146);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -765,34 +852,39 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : SyncProblemMessage.values[value];
       case 130:
         final value = readValue(buffer) as int?;
-        return value == null ? null : DriveDataMessage.values[value];
+        return value == null ? null : CopyLevelMessage.values[value];
       case 131:
-        return SyncStatusMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : DriveDataMessage.values[value];
       case 132:
-        return TurnOnStartedMessage.decode(readValue(buffer)!);
+        return SyncStatusMessage.decode(readValue(buffer)!);
       case 133:
-        return TurnOnWaitingMessage.decode(readValue(buffer)!);
+        return TurnOnStartedMessage.decode(readValue(buffer)!);
       case 134:
-        return TurnedOnMessage.decode(readValue(buffer)!);
+        return TurnOnWaitingMessage.decode(readValue(buffer)!);
       case 135:
-        return TurnOnNeedsPassphraseMessage.decode(readValue(buffer)!);
+        return TurnedOnMessage.decode(readValue(buffer)!);
       case 136:
-        return TurnOnWrongPassphraseMessage.decode(readValue(buffer)!);
+        return TurnOnNeedsPassphraseMessage.decode(readValue(buffer)!);
       case 137:
-        return TurnOnCancelledMessage.decode(readValue(buffer)!);
+        return TurnOnWrongPassphraseMessage.decode(readValue(buffer)!);
       case 138:
-        return TurnOnFailedMessage.decode(readValue(buffer)!);
+        return TurnOnCancelledMessage.decode(readValue(buffer)!);
       case 139:
-        return SyncDeviceMessage.decode(readValue(buffer)!);
+        return TurnOnFailedMessage.decode(readValue(buffer)!);
       case 140:
-        return DevicesListedMessage.decode(readValue(buffer)!);
+        return SyncDeviceMessage.decode(readValue(buffer)!);
       case 141:
-        return DevicesNeedKeyMessage.decode(readValue(buffer)!);
+        return DevicesListedMessage.decode(readValue(buffer)!);
       case 142:
-        return DriveDataDeletedMessage.decode(readValue(buffer)!);
+        return DevicesNeedKeyMessage.decode(readValue(buffer)!);
       case 143:
-        return DeleteDriveDataCancelledMessage.decode(readValue(buffer)!);
+        return SyncCopyMessage.decode(readValue(buffer)!);
       case 144:
+        return DriveDataDeletedMessage.decode(readValue(buffer)!);
+      case 145:
+        return DeleteDriveDataCancelledMessage.decode(readValue(buffer)!);
+      case 146:
         return DeleteDriveDataFailedMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -885,6 +977,19 @@ class SyncApi {
     return pigeonVar_replyValue! as SyncStatusMessage;
   }
 
+  Future<void> backUpNow() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.backUpNow$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
   /// Stops before the next file; what was brought in stays.
   Future<void> cancelSync() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.cancelSync$pigeonVar_messageChannelSuffix';
@@ -928,6 +1033,64 @@ class SyncApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[stream]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as SyncProblemMessage?;
+  }
+
+  /// Newest first; none while sync is off here.
+  Future<List<SyncCopyMessage>> copies() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.copies$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<SyncCopyMessage>();
+  }
+
+  /// Restores from copy [id]: its choices merged now, its items fetched for listed files
+  /// in the background. Null once started, else why not.
+  Future<SyncProblemMessage?> restoreCopy(String id) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.restoreCopy$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as SyncProblemMessage?;
+  }
+
+  /// Makes the choices what copy [id] says, by new changes that sync. Null once done, else why not.
+  Future<SyncProblemMessage?> revertChoices(String id) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.revertChoices$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(

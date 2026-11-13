@@ -64,6 +64,30 @@ CREATE TABLE sync_item (
 
 CREATE INDEX sync_item_pack ON sync_item(pack);
 
+-- A device's batches go once a copy covers them, so one that missed some takes the copy instead.
+CREATE TABLE sync_batch (
+    stream TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    PRIMARY KEY (stream, seq)
+);
+
+CREATE TABLE sync_merged (
+    stream TEXT NOT NULL PRIMARY KEY,
+    upto INTEGER NOT NULL
+);
+
+-- 16 bytes each, sorted. Copies never change, so each is read once.
+CREATE TABLE sync_copy (
+    name TEXT NOT NULL PRIMARY KEY,
+    items BLOB NOT NULL
+);
+
+-- In order: a run stopped part-way finishes them next time.
+CREATE TABLE sync_delete (
+    file_id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL
+);
+
 peers:
 SELECT * FROM sync_peer;
 
@@ -137,3 +161,34 @@ nextPack {
     UPDATE sync_state SET pack_next = pack_next + 1 WHERE id = 0;
     SELECT pack_next FROM sync_state;
 }
+
+batchMerged:
+INSERT OR IGNORE INTO sync_batch(stream, seq) VALUES (?, ?);
+
+batchesFrom:
+SELECT seq FROM sync_batch WHERE stream = ? AND seq >= ? ORDER BY seq;
+
+mergedUpTo:
+SELECT upto FROM sync_merged WHERE stream = ?;
+
+setMergedUpTo:
+INSERT INTO sync_merged(stream, upto) VALUES (:stream, :upto)
+ON CONFLICT(stream) DO UPDATE SET upto = max(upto, excluded.upto);
+
+putCopy:
+INSERT OR REPLACE INTO sync_copy(name, items) VALUES (?, ?);
+
+copyItems:
+SELECT items FROM sync_copy WHERE name = ?;
+
+forgetCopy:
+DELETE FROM sync_copy WHERE name = ?;
+
+journal:
+INSERT OR IGNORE INTO sync_delete(file_id, name) VALUES (?, ?);
+
+journaled:
+SELECT * FROM sync_delete ORDER BY rowid;
+
+deleted:
+DELETE FROM sync_delete WHERE file_id = ?;

@@ -120,6 +120,20 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                 subtitle: BackupStrings.alsoBackUp(alsoBackUp),
                 onTap: () => chooseAlsoBackUp(context, ref),
               ),
+            if (settings != null)
+              ListRow(
+                icon: Icons.schedule,
+                title: 'How often',
+                subtitle: _every(settings.backupEvery),
+                onTap: () => _chooseEvery(settings.backupEvery),
+              ),
+            ListRow(icon: Icons.backup_outlined, title: 'Back up now', onTap: _backUpNow),
+            ListRow(
+              icon: Icons.history,
+              title: 'Copies',
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push(Routes.settingsCopies),
+            ),
           ],
           ListRow(
             icon: Icons.devices_outlined,
@@ -145,8 +159,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           const GroupTitle('To a file'),
           ListRow(icon: Icons.folder_outlined, title: 'Saved to', subtitle: folder),
           ListRow(
-            icon: Icons.backup_outlined,
-            title: 'Back up now',
+            icon: Icons.save_alt,
+            title: 'Save to a file…',
             onTap: sizes == null ? null : () => backUpToFile(context, device, backup, sizes),
           ),
           ListRow(
@@ -171,6 +185,41 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         ],
       ),
     );
+  }
+
+  static String _every(BackupEvery e) => switch (e) {
+    BackupEvery.daily => 'Daily',
+    BackupEvery.weekly => 'Weekly',
+  };
+
+  /// Asks how often a copy is saved to Drive, and keeps the answer.
+  Future<void> _chooseEvery(BackupEvery current) async {
+    final every = await showDialog<BackupEvery>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('How often'),
+        contentPadding: const EdgeInsets.symmetric(vertical: Space.l),
+        content: RadioGroup<BackupEvery>(
+          groupValue: current,
+          onChanged: (e) => Navigator.pop(context, e ?? current),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final e in BackupEvery.values) RadioListTile(value: e, toggleable: true, title: Text(_every(e))),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (every != null && every != current) {
+      await ref.read(settingsClientProvider).updateSettings(SetBackupEvery(every));
+    }
+  }
+
+  /// Asks for a copy in Drive now; the Sync now row then shows it going.
+  Future<void> _backUpNow() async {
+    await ref.read(syncClientProvider).backUpNow();
+    if (mounted) showToast(context, 'Backing up');
   }
 
   Future<void> _toggle(bool turnOn) async {

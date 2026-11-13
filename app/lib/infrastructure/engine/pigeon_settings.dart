@@ -46,6 +46,10 @@ class PigeonSettings implements SettingsClient {
         pigeon.SyncBackupMessage.details => BackupLevel.details,
         pigeon.SyncBackupMessage.complete => BackupLevel.complete,
       },
+      backupEvery: switch (m.backupEvery) {
+        pigeon.BackupEveryMessage.daily => BackupEvery.daily,
+        pigeon.BackupEveryMessage.weekly => BackupEvery.weekly,
+      },
     ),
   );
 
@@ -90,6 +94,12 @@ class PigeonSettings implements SettingsClient {
         BackupLevel.data => pigeon.SyncBackupMessage.data,
         BackupLevel.details => pigeon.SyncBackupMessage.details,
         BackupLevel.complete => pigeon.SyncBackupMessage.complete,
+      },
+    ),
+    SetBackupEvery(:final every) => pigeon.SetBackupEveryMessage(
+      value: switch (every) {
+        BackupEvery.daily => pigeon.BackupEveryMessage.daily,
+        BackupEvery.weekly => pigeon.BackupEveryMessage.weekly,
       },
     ),
   });

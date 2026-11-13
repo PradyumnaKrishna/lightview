@@ -212,6 +212,7 @@ class FakeEngine
       groupByDate: change is SetGroupByDate ? change.on : s.groupByDate,
       timelineColumns: change is SetTimelineColumns ? change.columns : s.timelineColumns,
       syncBackup: change is SetSyncBackup ? change.level : s.syncBackup,
+      backupEvery: change is SetBackupEvery ? change.every : s.backupEvery,
     );
     _settingsChanges.add(_settings);
   }
@@ -852,6 +853,12 @@ class FakeEngine
     LibraryStatus(state: _status.state, lastCheck: _status.lastCheck, usedTodayBytes: _status.usedTodayBytes),
   );
 
+  /// How many times a dated copy was asked for, for tests.
+  int backupsAsked = 0;
+
+  @override
+  Future<void> backUpNow() async => backupsAsked++;
+
   @override
   Future<Devices> devices() async => choiceSync.on
       ? DevicesListed([
@@ -868,6 +875,36 @@ class FakeEngine
 
   @override
   Future<SyncProblem?> removeDevice(String stream) async => null;
+
+  @override
+  Future<List<SyncCopy>> copies() async => choiceSync.on
+      ? [
+          (
+            id: 'copy/pixel/12',
+            at: syncedAt,
+            device: 'Pixel 9a',
+            level: BackupLevel.details,
+            bytes: 1200000,
+            thisDevice: true,
+          ),
+        ]
+      : const [];
+
+  /// The copies restored from and reverted to, for tests.
+  final restoredCopies = <String>[];
+  final revertedCopies = <String>[];
+
+  @override
+  Future<SyncProblem?> restoreCopy(String id) async {
+    restoredCopies.add(id);
+    return null;
+  }
+
+  @override
+  Future<SyncProblem?> revertChoices(String id) async {
+    revertedCopies.add(id);
+    return null;
+  }
 
   /// Whether Light View's data in Drive was deleted, for tests.
   bool driveDataDeleted = false;

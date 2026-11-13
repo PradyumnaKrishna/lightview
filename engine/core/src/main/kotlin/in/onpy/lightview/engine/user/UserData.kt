@@ -387,6 +387,9 @@ class UserData(
 
     fun setSyncDeviceFile(id: String?) = choices.setDeviceFile(id)
 
+    /** This device's files of the layout before the pipeline (its 8 MiB packs, its plain entry) are being deleted. */
+    fun legacyGone() = choices.legacyGone()
+
     /** When a sync last finished here; null before the first, or after the user cleared it. */
     var lastSynced: Instant?
         get() = syncState().last_synced?.let(Instant::ofEpochMilli)
@@ -398,6 +401,38 @@ class UserData(
     fun snapshotOps(): List<LoggedOp> =
         choices.snapshotOps().executeAsList().map {
             LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
+        }
+
+    /**
+     * Makes the choices what [target] (a copy's winning operations) says, by writing new
+     * operations: nothing is undone in the log, so the revert syncs like any change and can
+     * itself be reverted. A choice [target] doesn't hold (made after the copy) is cleared: a
+     * mark taken off, an album or album item removed; names and covers of such albums stay
+     * as they are, unseen while the album is gone. Returns the operations written.
+     */
+    fun revertTo(target: List<LoggedOp>): Int =
+        synchronized(lock) {
+            fun winners(ops: List<LoggedOp>) =
+                ops
+                    .filter { it.field in FIELDS }
+                    .groupBy { Triple(it.subject, it.field, it.item) }
+                    .mapValues { (_, same) -> same.maxWith(compareBy({ it.at }, { it.n }, { it.id })) }
+            val want = winners(target)
+            val now =
+                winners(
+                    choices.allOps().executeAsList().map {
+                        LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
+                    },
+                )
+            val ops =
+                want.filter { (key, op) -> now[key]?.value != op.value }.map { (key, op) ->
+                    Op(key.first, key.second, key.third, op.value)
+                } +
+                    now
+                        .filter { (key, op) -> key !in want && key.second in SWITCHED && op.value == ON }
+                        .map { (key, _) -> Op(key.first, key.second, key.third, OFF) }
+            write(ops, copy = ::copyAll)
+            ops.size
         }
 
     /** Folds the whole log into the tables of current state again: what each write keeps. */
@@ -577,6 +612,9 @@ class UserData(
         const val UNNAMED = "Album"
         val MARK_FIELDS = Mark.entries.map { it.dbValue }.toSet()
         val FIELDS = MARK_FIELDS + setOf(ALBUM, NAME, COVER, ITEM)
+
+        /** Fields that are on or off: what a revert clears when the copy doesn't hold them. */
+        val SWITCHED = MARK_FIELDS + setOf(ALBUM, ITEM)
 
         fun carried(from: Fingerprint, to: Fingerprint, what: String) = "carry:${from.hex}:${to.hex}:$what"
     }

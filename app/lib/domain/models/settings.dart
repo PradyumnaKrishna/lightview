@@ -51,6 +51,7 @@ class AppSettings {
     required this.originalCacheBytes,
     required this.groupByDate,
     required this.syncBackup,
+    this.backupEvery = BackupEvery.daily,
     this.timelineColumns,
   });
 
@@ -75,7 +76,12 @@ class AppSettings {
   final int? timelineColumns;
 
   final BackupLevel syncBackup;
+
+  /// How often a dated copy of the library is saved to Drive while sync is on.
+  final BackupEvery backupEvery;
 }
+
+enum BackupEvery { daily, weekly }
 
 /// One setting changed: sent alone, so two quick changes never undo each other and the
 /// engine's own changes (a pause ending) are never written back stale.
@@ -131,6 +137,11 @@ final class SetGroupByDate extends SettingChange {
 final class SetSyncBackup extends SettingChange {
   const SetSyncBackup(this.level);
   final BackupLevel level;
+}
+
+final class SetBackupEvery extends SettingChange {
+  const SetBackupEvery(this.every);
+  final BackupEvery every;
 }
 
 /// [columns] is positive.

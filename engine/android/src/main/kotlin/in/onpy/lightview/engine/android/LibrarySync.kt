@@ -17,12 +17,16 @@ import `in`.onpy.lightview.engine.sync.AppData
 import `in`.onpy.lightview.engine.sync.AppDataFile
 import `in`.onpy.lightview.engine.sync.ChoiceSync
 import `in`.onpy.lightview.engine.sync.ContentSync
+import `in`.onpy.lightview.engine.sync.CopyFile
+import `in`.onpy.lightview.engine.sync.CopySync
 import `in`.onpy.lightview.engine.sync.DataKey
 import `in`.onpy.lightview.engine.sync.DeviceEntries
 import `in`.onpy.lightview.engine.sync.DeviceInfo
 import `in`.onpy.lightview.engine.sync.DriveFull
+import `in`.onpy.lightview.engine.sync.FileKind
 import `in`.onpy.lightview.engine.sync.Keyring
 import `in`.onpy.lightview.engine.sync.KeyringStanding
+import `in`.onpy.lightview.engine.sync.Logical
 import `in`.onpy.lightview.engine.sync.SyncStore
 import `in`.onpy.lightview.engine.sync.Unlock
 import `in`.onpy.lightview.engine.sync.UnlockKeys
@@ -449,6 +453,7 @@ class LibrarySync internal constructor(
                                 ).also { report = it }
                                 .let {
                                     keyring ?: it.rolledBack?.let(SyncProblem::Rollback)
+                                        ?: SyncProblem.NeedsUpdate(device().name).takeIf { _ -> it.newerApp }
                                         ?: problemOf(it.otherKey, it.damaged)
                                 }
                         } catch (e: SourceException) {
@@ -502,17 +507,72 @@ class LibrarySync internal constructor(
             override suspend fun pending(): Pipeline.Pending? {
                 if (user.syncState().stream.isEmpty()) return null
                 val joining = joining() ?: return null
-                return contentSync(joining)
-                    .wanted(previewsSince())
-                    .size
-                    .takeIf { it > 0 }
-                    ?.let { Pipeline.Pending(it) }
+                val restoring = restoring()
+                val wanted = contentSync(joining).wanted(previewsSince(), restoring)
+                // A restore asked for is done once nothing of its copy is left to fetch.
+                if (requests.get().restoreCopy != null && wanted.none { it.id in restoring }) {
+                    requests.update { it.copy(restoreCopy = null) }
+                }
+                return wanted.size.takeIf { it > 0 }?.let { Pipeline.Pending(it) }
             }
 
             override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
                 copies(keepGoing) { contents, stopped ->
-                    contents.fetch(previewsSince(), progress = progress, stopped = stopped)
+                    contents.fetch(previewsSince(), restoring(), progress = progress, stopped = stopped)
                 }
+        }
+
+    /** The items of the copy a restore asked for ([restoreCopy]): fetched for listed files whatever the preview scope. */
+    private fun restoring(): Set<String> =
+        requests
+            .get()
+            .restoreCopy
+            ?.let(known::copyItems)
+            ?.toSet()
+            .orEmpty()
+
+    /**
+     * Restores from dated copy [id] ([SyncCopy.id]), merging as a file restore does: its
+     * choices now (the newest change per item wins, so nothing made since is undone), then
+     * the pipeline's Fetch takes its items for the files this device lists, within the daily
+     * limit, previews included whatever the preview scope.
+     */
+    suspend fun restoreCopy(id: String): CopyAction =
+        withCopy(id) { copy ->
+            user.mergeLog(copy.choices, synced = true)
+            requests.update { it.copy(restoreCopy = id) }
+            ask(StageId.Fetch)
+        }
+
+    /**
+     * Makes the choices what dated copy [id] says, by writing new operations
+     * ([UserData.revertTo]): they sync like any change, and can themselves be reverted.
+     */
+    suspend fun revertChoices(id: String): CopyAction =
+        withCopy(id) { copy ->
+            user.revertTo(copy.choices)
+            askChoices(SOON)
+        }
+
+    /** Reads copy [id] and does [act] with it, as one sync step; why not, when it can't. */
+    private suspend fun withCopy(id: String, act: (CopyFile) -> Unit): CopyAction =
+        withContext(Dispatchers.IO) {
+            val joining =
+                joining() ?: return@withContext CopyAction.Failed(SyncProblem.Unreachable(SourceError.Unknown))
+            val logical =
+                Logical.parse(id)?.takeIf { it.kind == FileKind.Copy }
+                    ?: return@withContext CopyAction.Failed(SyncProblem.Damaged(1))
+            running.withLock {
+                try {
+                    val copy =
+                        copySync(joining).read(logical) ?: return@withLock CopyAction.Failed(SyncProblem.Damaged(1))
+                    known.sawCopy(logical.name, copy.items)
+                    act(copy)
+                    CopyAction.Done
+                } catch (e: SourceException) {
+                    CopyAction.Failed(SyncProblem.Unreachable(e.error))
+                }
+            }
         }
 
     fun covered(): Set<String> {
@@ -548,6 +608,86 @@ class LibrarySync internal constructor(
 
     private fun contentSync(joining: Joining) = ContentSync(appData, joining.key, user, known, backup, budget(), clock)
 
+    private fun copySync(joining: Joining) =
+        CopySync(appData, joining.key, user, known, backup, budget(), device(), clock)
+
+    /** Last of the stages, as the copy is the commit point of what they did. */
+    val copy =
+        object : Pipeline.Stage {
+            override val id = StageId.Copy
+
+            override suspend fun pending(): Pipeline.Pending? {
+                if (user.syncState().stream.isEmpty()) return null
+                val joining = joining() ?: return null
+                val due = copySync(joining).due(settings().backupEvery, requests.get().backupNow)
+                return Pipeline.Pending(null).takeIf { due || known.journaled().isNotEmpty() }
+            }
+
+            override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
+                running.withLock {
+                    val joining = joining() ?: return@withLock Pipeline.Slice.Done
+                    val asked = requests.get().backupNow
+                    val problem =
+                        try {
+                            val copies = copySync(joining)
+                            copies.finishDeletes()
+                            if (!copies.due(settings().backupEvery, asked)) return@withLock Pipeline.Slice.Done
+                            when (val outcome = copies.commit(settings().syncBackup)) {
+                                is CopySync.Outcome.Committed -> {
+                                    requests.update { it.copy(backupNow = false) }
+                                    null
+                                }
+
+                                CopySync.Outcome.BudgetSpent -> {
+                                    return@withLock Pipeline.Slice.Waiting(dailyLimit())
+                                }
+
+                                CopySync.Outcome.Damaged -> {
+                                    SyncProblem.Damaged(1)
+                                }
+
+                                is CopySync.Outcome.HeldBack -> {
+                                    SyncProblem.NeedsUpdate(outcome.device)
+                                }
+                            }
+                        } catch (e: SourceException) {
+                            SyncProblem.Unreachable(e.error)
+                        } catch (_: DriveFull) {
+                            SyncProblem.DriveFull
+                        }
+                    state.update { it.copy(problem = problem ?: it.problem) }
+                    notifications.problem(state.value.problem)
+                    sliceOf(problem)
+                }
+        }
+
+    fun backUpNow() {
+        if (joining() == null) return
+        requests.update { it.copy(backupNow = true) }
+        ask(StageId.Copy)
+    }
+
+    fun copies(): List<SyncCopy> {
+        val own = user.syncState().stream
+        return known
+            .peers()
+            .flatMap { peer ->
+                peer.entry
+                    ?.copies
+                    .orEmpty()
+                    .map {
+                        SyncCopy(
+                            Logical.copy(peer.stream, it.seq).name,
+                            it.at,
+                            peer.name,
+                            it.level,
+                            it.bytes,
+                            peer.stream == own,
+                        )
+                    }
+            }.sortedByDescending { it.at }
+    }
+
     private suspend fun copies(
         keepGoing: () -> Boolean,
         copy: (ContentSync, stopped: () -> Boolean) -> ContentSync.Report,
@@ -560,7 +700,7 @@ class LibrarySync internal constructor(
                 try {
                     copy(contentSync(joining)) { cancelledUpTo >= run || !keepGoing() }
                         .also { report = it }
-                        .let { problemOf(0, it.damaged) }
+                        .let { it.heldBack?.let(SyncProblem::NeedsUpdate) ?: problemOf(0, it.damaged) }
                 } catch (e: SourceException) {
                     SyncProblem.Unreachable(e.error)
                 } catch (_: DriveFull) {
@@ -705,6 +845,21 @@ sealed interface Devices {
     data object NeedsKey : Devices
 }
 
+data class SyncCopy(
+    val id: String,
+    val at: Instant,
+    val device: String,
+    val level: BackupLevel,
+    val bytes: Long,
+    val thisDevice: Boolean,
+)
+
+sealed interface CopyAction {
+    data object Done : CopyAction
+
+    data class Failed(val problem: SyncProblem) : CopyAction
+}
+
 sealed interface RemoveDevice {
     data object Removed : RemoveDevice
 
@@ -736,6 +891,13 @@ sealed interface SyncProblem {
      * undone here, but newer changes from that device may be missing.
      */
     data class Rollback(val device: String) : SyncProblem
+
+    /**
+     * Light View on [device] must be updated to keep backing up: an older build there would
+     * download every pack, or (this device named) another device wrote what only a newer
+     * build reads.
+     */
+    data class NeedsUpdate(val device: String) : SyncProblem
 }
 
 sealed interface TurnOn {

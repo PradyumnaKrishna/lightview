@@ -208,10 +208,23 @@ enum class SyncProblemMessage(val raw: Int) {
   PASSPHRASE_CHANGED(4),
   DAMAGED(5),
   ROLLBACK(6),
-  UNKNOWN(7);
+  NEEDS_UPDATE(7),
+  UNKNOWN(8);
 
   companion object {
     fun ofRaw(raw: Int): SyncProblemMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+enum class CopyLevelMessage(val raw: Int) {
+  DATA(0),
+  DETAILS(1),
+  COMPLETE(2);
+
+  companion object {
+    fun ofRaw(raw: Int): CopyLevelMessage? {
       return values().firstOrNull { it.raw == raw }
     }
   }
@@ -231,7 +244,7 @@ enum class DriveDataMessage(val raw: Int) {
 
 /**
  * Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem],
- * with the device it is about ([problemDevice], for a rollback).
+ * with the device it is about ([problemDevice], for a rollback or an update needed).
  * The run under way, and how far it is, come with the library's status (status.dart).
  * While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
  * user's recovery key.
@@ -681,6 +694,67 @@ class DevicesNeedKeyMessage  : DevicesMessage() {
 }
 
 /**
+ * [at] in epoch ms.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class SyncCopyMessage (
+  val id: String,
+  val at: Long,
+  val device: String,
+  val level: CopyLevelMessage,
+  val bytes: Long,
+  val thisDevice: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): SyncCopyMessage {
+      val id = pigeonVar_list[0] as String
+      val at = pigeonVar_list[1] as Long
+      val device = pigeonVar_list[2] as String
+      val level = pigeonVar_list[3] as CopyLevelMessage
+      val bytes = pigeonVar_list[4] as Long
+      val thisDevice = pigeonVar_list[5] as Boolean
+      return SyncCopyMessage(id, at, device, level, bytes, thisDevice)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      id,
+      at,
+      device,
+      level,
+      bytes,
+      thisDevice,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as SyncCopyMessage
+    return SyncPigeonUtils.deepEquals(this.id, other.id) && SyncPigeonUtils.deepEquals(this.at, other.at) && SyncPigeonUtils.deepEquals(this.device, other.device) && SyncPigeonUtils.deepEquals(this.level, other.level) && SyncPigeonUtils.deepEquals(this.bytes, other.bytes) && SyncPigeonUtils.deepEquals(this.thisDevice, other.thisDevice)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SyncPigeonUtils.deepHash(this.id)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.at)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.device)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.level)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.bytes)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.thisDevice)
+    return result
+  }
+  override fun toString(): String {
+    return "SyncCopyMessage(id=$id, at=$at, device=$device, level=$level, bytes=$bytes, thisDevice=$thisDevice)"
+  }
+}
+
+/**
  * Generated class from Pigeon that represents data sent in messages.
  * This class should not be extended by any user class outside of the generated file.
  */
@@ -806,75 +880,85 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
       }
       130.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          DriveDataMessage.ofRaw(it.toInt())
+          CopyLevelMessage.ofRaw(it.toInt())
         }
       }
       131.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          SyncStatusMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          DriveDataMessage.ofRaw(it.toInt())
         }
       }
       132.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnStartedMessage.fromList(it)
+          SyncStatusMessage.fromList(it)
         }
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnWaitingMessage.fromList(it)
+          TurnOnStartedMessage.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnedOnMessage.fromList(it)
+          TurnOnWaitingMessage.fromList(it)
         }
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnNeedsPassphraseMessage.fromList(it)
+          TurnedOnMessage.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnWrongPassphraseMessage.fromList(it)
+          TurnOnNeedsPassphraseMessage.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnCancelledMessage.fromList(it)
+          TurnOnWrongPassphraseMessage.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnFailedMessage.fromList(it)
+          TurnOnCancelledMessage.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SyncDeviceMessage.fromList(it)
+          TurnOnFailedMessage.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DevicesListedMessage.fromList(it)
+          SyncDeviceMessage.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DevicesNeedKeyMessage.fromList(it)
+          DevicesListedMessage.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DriveDataDeletedMessage.fromList(it)
+          DevicesNeedKeyMessage.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeleteDriveDataCancelledMessage.fromList(it)
+          SyncCopyMessage.fromList(it)
         }
       }
       144.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DriveDataDeletedMessage.fromList(it)
+        }
+      }
+      145.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DeleteDriveDataCancelledMessage.fromList(it)
+        }
+      }
+      146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           DeleteDriveDataFailedMessage.fromList(it)
         }
@@ -888,64 +972,72 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is DriveDataMessage -> {
+      is CopyLevelMessage -> {
         stream.write(130)
         writeValue(stream, value.raw.toLong())
       }
-      is SyncStatusMessage -> {
+      is DriveDataMessage -> {
         stream.write(131)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is TurnOnStartedMessage -> {
+      is SyncStatusMessage -> {
         stream.write(132)
         writeValue(stream, value.toList())
       }
-      is TurnOnWaitingMessage -> {
+      is TurnOnStartedMessage -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is TurnedOnMessage -> {
+      is TurnOnWaitingMessage -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is TurnOnNeedsPassphraseMessage -> {
+      is TurnedOnMessage -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is TurnOnWrongPassphraseMessage -> {
+      is TurnOnNeedsPassphraseMessage -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is TurnOnCancelledMessage -> {
+      is TurnOnWrongPassphraseMessage -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is TurnOnFailedMessage -> {
+      is TurnOnCancelledMessage -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is SyncDeviceMessage -> {
+      is TurnOnFailedMessage -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is DevicesListedMessage -> {
+      is SyncDeviceMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is DevicesNeedKeyMessage -> {
+      is DevicesListedMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is DriveDataDeletedMessage -> {
+      is DevicesNeedKeyMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataCancelledMessage -> {
+      is SyncCopyMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataFailedMessage -> {
+      is DriveDataDeletedMessage -> {
         stream.write(144)
+        writeValue(stream, value.toList())
+      }
+      is DeleteDriveDataCancelledMessage -> {
+        stream.write(145)
+        writeValue(stream, value.toList())
+      }
+      is DeleteDriveDataFailedMessage -> {
+        stream.write(146)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -965,7 +1057,9 @@ interface SyncApi {
   /** The data on Drive and this device's choices stay. */
   suspend fun turnOff()
   suspend fun syncNow(): SyncStatusMessage
-  /** Stops the sync under way, and its copies, before their next file; what they brought in stays. */
+  /** Asks for a dated copy in Drive now, whatever the schedule. */
+  suspend fun backUpNow()
+  /** Stops before the next file; what was brought in stays. */
   suspend fun cancelSync()
   /** As each last said when this phone synced. */
   suspend fun devices(): DevicesMessage
@@ -974,6 +1068,15 @@ interface SyncApi {
    * deleted. Null once removed, else why not.
    */
   suspend fun removeDevice(stream: String): SyncProblemMessage?
+  /** Every device's dated copies in Drive, newest first; none while sync is off here. */
+  suspend fun copies(): List<SyncCopyMessage>
+  /**
+   * Restores from copy [id]: its choices merged now, its items fetched for listed files
+   * in the background. Null once started, else why not.
+   */
+  suspend fun restoreCopy(id: String): SyncProblemMessage?
+  /** Makes the choices what copy [id] says, by new changes that sync. Null once done, else why not. */
+  suspend fun revertChoices(id: String): SyncProblemMessage?
   /** Whether there is sync data in Drive to delete (shown only then). */
   suspend fun driveData(): DriveDataMessage
   /**
@@ -1068,6 +1171,24 @@ interface SyncApi {
         }
       }
       run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.backUpNow$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                api.backUpNow()
+                listOf(null)
+              } catch (exception: Throwable) {
+                SyncPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.cancelSync$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
@@ -1111,6 +1232,61 @@ interface SyncApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.removeDevice(streamArg))
+              } catch (exception: Throwable) {
+                SyncPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.copies$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.copies())
+              } catch (exception: Throwable) {
+                SyncPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.restoreCopy$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val idArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.restoreCopy(idArg))
+              } catch (exception: Throwable) {
+                SyncPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.revertChoices$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val idArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.revertChoices(idArg))
               } catch (exception: Throwable) {
                 SyncPigeonUtils.wrapError(exception)
               }

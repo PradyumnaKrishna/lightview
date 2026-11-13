@@ -77,6 +77,7 @@ private fun StageId.toMessage() =
         StageId.Local -> StageMessage.LOCAL
         StageId.Previews -> StageMessage.PREVIEWS
         StageId.Upload -> StageMessage.UPLOAD
+        StageId.Copy -> StageMessage.COPY
     }
 
 private fun Wait.toMessage() =

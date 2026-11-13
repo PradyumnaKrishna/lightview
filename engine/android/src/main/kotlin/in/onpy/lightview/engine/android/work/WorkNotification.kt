@@ -110,6 +110,7 @@ internal class WorkNotification(private val context: Context) {
                 StageId.Local -> "Making thumbnails"
                 StageId.Previews -> "Downloading previews"
                 StageId.Upload -> "Backing up to Drive"
+                StageId.Copy -> "Saving a copy to Drive"
             }
 
         // A fresh builder each time: build() hands out the builder's own notification, so a shared

@@ -202,6 +202,12 @@ final syncDevicesProvider = FutureProvider.autoDispose((ref) {
   return ref.watch(syncClientProvider).devices();
 });
 
+/// Every device's dated copies in Drive, for Backup › Copies.
+final syncCopiesProvider = FutureProvider.autoDispose((ref) {
+  ref.refreshOnSyncToggle();
+  return ref.watch(syncClientProvider).copies();
+});
+
 /// Whether the backup passphrase is set, and whether this phone knows it to show it:
 /// only that is kept, not the passphrase. Invalidated after the user makes one.
 final passphraseStateProvider = FutureProvider.autoDispose<PassphraseState>((ref) async {

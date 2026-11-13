@@ -63,6 +63,7 @@ class PigeonLibrary implements LibraryClient {
     pigeon.StageMessage.local => Stage.local,
     pigeon.StageMessage.previews => Stage.previews,
     pigeon.StageMessage.upload => Stage.upload,
+    pigeon.StageMessage.copy => Stage.copy,
   };
 
   static StageWait? _wait(pigeon.WaitMessage? w) => switch (w) {

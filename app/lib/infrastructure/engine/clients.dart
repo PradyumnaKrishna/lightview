@@ -286,11 +286,25 @@ abstract interface class SyncClient {
 
   Future<void> cancelSync();
 
+  /// Asks for a dated copy in Drive now, whatever the schedule; it is made after anything
+  /// waiting to go up.
+  Future<void> backUpNow();
+
   Future<Devices> devices();
 
   /// Removes device [stream] from the library: its entry and dated copies in Drive are
   /// deleted. Null once removed, else why not.
   Future<SyncProblem?> removeDevice(String stream);
+
+  /// Every device's dated copies in Drive, newest first; none while sync is off here.
+  Future<List<SyncCopy>> copies();
+
+  /// Restores from copy [id]: its choices merged now (nothing made since is undone), its
+  /// photo data fetched for listed files in the background. Null once started, else why not.
+  Future<SyncProblem?> restoreCopy(String id);
+
+  /// Makes the choices what copy [id] says, by new changes that sync. Null once done, else why not.
+  Future<SyncProblem?> revertChoices(String id);
 
   /// Asks for Google's leave for Light View's folder, then deletes everything Light View
   /// keeps in Drive (the choices and the device list) and turns sync off here: the way

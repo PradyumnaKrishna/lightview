@@ -545,7 +545,8 @@ class LibraryBackup(
             it.content_key to ContentRecord.File(sourceOf(it.kind), it.locator, it.name, it.parent_path, it.modified_at)
         }
 
-    private fun folders(): List<BackupFolder> =
+    /** The library's folders, as a backup names them. */
+    fun folders(): List<BackupFolder> =
         catalog.librarySourceQueries.all().executeAsList().map {
             BackupFolder(
                 source = sourceOf(it.kind),

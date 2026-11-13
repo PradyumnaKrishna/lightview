@@ -64,3 +64,31 @@ CREATE TABLE sync_item (
 );
 
 CREATE INDEX sync_item_pack ON sync_item(pack);
+
+-- Other devices' batches merged here (their logical seqs), and up to which batch each
+-- device's choices came in through a copy: a device's batches go once a copy covers them,
+-- so one that missed some takes the copy instead.
+CREATE TABLE sync_batch (
+    stream TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    PRIMARY KEY (stream, seq)
+);
+
+CREATE TABLE sync_merged (
+    stream TEXT NOT NULL PRIMARY KEY,
+    upto INTEGER NOT NULL
+);
+
+-- The item IDs of every copy read (16 bytes each, sorted), by its logical name: copies
+-- never change, so each is read once.
+CREATE TABLE sync_copy (
+    name TEXT NOT NULL PRIMARY KEY,
+    items BLOB NOT NULL
+);
+
+-- Deletes this device decided on and has yet to make, in order: a run stopped part-way
+-- finishes them next time.
+CREATE TABLE sync_delete (
+    file_id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL
+);

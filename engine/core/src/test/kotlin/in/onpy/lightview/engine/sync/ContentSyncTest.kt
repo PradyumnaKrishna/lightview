@@ -134,6 +134,33 @@ class ContentSyncTest {
             assertEquals(2, phone.sync().sent)
         }
 
+    // An older build reads every hex-named file as choices: it would download each pack past its limit.
+    @Test
+    fun `nothing is sent while a device of an older build is in use`() =
+        runTest {
+            val phone = Phone()
+            phone.library.indexed("a.jpg")
+            drive.create(
+                "device-tab.json",
+                ByteArray(0),
+                mapOf(
+                    "format" to "lightview-device",
+                    "version" to "2",
+                    "device" to "tab",
+                    "name" to "Galaxy Tab",
+                    "lastSeen" to
+                        phone.library.clock
+                            .instant()
+                            .toString(),
+                ),
+            )
+
+            val report = phone.sync()
+
+            assertEquals("Galaxy Tab", report.heldBack)
+            assertEquals(0, report.sent)
+        }
+
     @Test
     fun `uploads stop at the daily limit`() =
         runTest {

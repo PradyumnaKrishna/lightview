@@ -90,7 +90,7 @@ void main() {
     engine
       ..keptPassphrase = '1'
       ..backupEnd = const BackupFailed(Cause.noSpace);
-    await tap(tester, find.text('Back up now'));
+    await tap(tester, find.text('Save to a file…'));
     await tap(tester, find.text('Choices only'));
     expect(find.text('Backup failed'), findsOneWidget);
 
@@ -100,12 +100,12 @@ void main() {
 
   testWidgets('a new passphrase is kept only on Got it', (tester) async {
     await openSettings(tester, backupPages);
-    await tap(tester, find.text('Back up now'));
+    await tap(tester, find.text('Save to a file…'));
     await tap(tester, find.text('Choices only'));
     await tap(tester, find.text('Cancel'));
     expect(engine.keptPassphrase, isNull);
 
-    await tap(tester, find.text('Back up now'));
+    await tap(tester, find.text('Save to a file…'));
     await tap(tester, find.text('Choices only'));
     await tap(tester, find.text('Got it'));
     expect(engine.keptPassphrase, isNotNull);
@@ -114,7 +114,7 @@ void main() {
 
   testWidgets('an unencrypted backup needs no passphrase', (tester) async {
     await openSettings(tester, backupPages);
-    await tap(tester, find.text('Back up now'));
+    await tap(tester, find.text('Save to a file…'));
     await tap(tester, find.text('Encrypt with your recovery key'));
     await tap(tester, find.text('Choices only'));
     expect(engine.keptPassphrase, isNull);
@@ -228,6 +228,12 @@ void main() {
 
   testWidgets('deleting Light View\'s data in Drive asks first, then turns sync off', (tester) async {
     await openSettings(tester, backupPages, sync: const SyncStatus(on: true));
+    // Rows below the screen aren't built until scrolled to.
+    await tester.scrollUntilVisible(
+      find.text('Delete sync data in Drive'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tap(tester, find.text('Delete sync data in Drive'));
     expect(engine.driveDataDeleted, isFalse, reason: 'nothing changes before the user agrees');
 

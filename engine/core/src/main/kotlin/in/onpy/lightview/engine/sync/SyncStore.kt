@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.user.db.Sync_index
 import `in`.onpy.lightview.engine.user.db.Sync_item
 import `in`.onpy.lightview.engine.user.db.Sync_peer
 import `in`.onpy.lightview.engine.user.db.UserDatabase
+import java.time.Duration
 import java.time.Instant
 
 /**
@@ -74,6 +75,15 @@ class SyncStore(private val db: UserDatabase) {
     /** Records a plain entry of a build before this layout: who, and when it last synced. */
     fun sawPlainEntry(fileId: String, stream: String, name: String, lastSeen: Instant) =
         q.putPlainPeer(stream, fileId, name, lastSeen.toEpochMilli())
+
+    /**
+     * The device that holds back this layout's packs and copies, if any: one seen in the last
+     * [OLD_BUILD_WINDOW] whose entry is plain, written by a build before the pipeline. Such a
+     * build reads every hex-named file as a batch of choices, so it would download each pack
+     * past its daily limit; it must be updated first. Choices and entries go on meanwhile.
+     */
+    fun holdingBack(now: Instant): Peer? =
+        peers().firstOrNull { !it.sealed && Duration.between(it.lastSeen, now) < OLD_BUILD_WINDOW }
 
     fun rolledBack(): Peer? = peers().firstOrNull { it.rolledBack }
 
@@ -161,6 +171,47 @@ class SyncStore(private val db: UserDatabase) {
     /** It is read from elsewhere, or its file is read instead. */
     fun itemUnreadable(id: String, pack: String) = q.setItemState(UNREADABLE, id, pack)
 
+    fun batchMerged(stream: String, seq: Long) = q.batchMerged(stream, seq)
+
+    fun mergedUpTo(stream: String, upto: Long) = q.setMergedUpTo(stream, upto)
+
+    fun mergedThrough(stream: String): Long {
+        var next = q.mergedUpTo(stream).executeAsOneOrNull() ?: 0
+        for (seq in q.batchesFrom(stream, next).executeAsList()) {
+            if (seq != next) break
+            next++
+        }
+        return next
+    }
+
+    /** Kept, as copies never change. */
+    fun sawCopy(name: String, items: Collection<String>) =
+        q.putCopy(name, items.sorted().flatMap { hex -> hex.chunked(2).map { it.toInt(HEX).toByte() } }.toByteArray())
+
+    fun copyItems(name: String): List<String>? =
+        q.copyItems(name).executeAsOneOrNull()?.let { bytes ->
+            bytes.toList().chunked(ID_BYTES).map { id -> id.joinToString("") { "%02x".format(it) } }
+        }
+
+    fun forgetCopy(name: String) = q.forgetCopy(name)
+
+    fun journal(fileId: String, name: String) = q.journal(fileId, name)
+
+    fun journaled(): List<Pair<String, String>> = q.journaled().executeAsList().map { it.file_id to it.name }
+
+    fun deleted(fileId: String) =
+        db.transaction {
+            q.deleted(fileId)
+            q.forgetFile(fileId)
+            q.indexOfFile(fileId).executeAsOneOrNull()?.let(q::forgetIndex)
+        }
+
+    fun files(kind: FileKind): List<Pair<String, String>> =
+        q.filesOf(kind.wire).executeAsList().map {
+            it.file_id to
+                it.name
+        }
+
     /** Counted before the pack is uploaded, so no two share one. */
     fun nextPack(): Long = q.nextPack().executeAsOne() - 1
 
@@ -226,5 +277,10 @@ class SyncStore(private val db: UserDatabase) {
         const val IN_DRIVE = 0L
         const val HERE = 1L
         const val UNREADABLE = 2L
+
+        /** A device of an older build not seen for this long no longer holds back the layout. */
+        val OLD_BUILD_WINDOW: Duration = Duration.ofDays(30)
+        const val HEX = 16
+        const val ID_BYTES = 16
     }
 }
