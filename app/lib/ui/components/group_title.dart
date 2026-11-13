@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../palette.dart';
 import '../tokens.dart';
+import '../typography.dart';
 
 class GroupTitle extends StatelessWidget {
   const GroupTitle(this.title, {super.key, this.subtitle, this.divider = true});
@@ -26,7 +27,7 @@ class GroupTitle extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: Space.xs,
             children: [
-              Text(title, style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+              Text(title, style: text.titleMedium?.merge(context.textStyles.strong)),
               if (subtitle != null) Text(subtitle, style: text.bodyMedium?.copyWith(color: context.palette.muted)),
             ],
           ),

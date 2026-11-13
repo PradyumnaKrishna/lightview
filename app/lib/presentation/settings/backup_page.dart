@@ -10,15 +10,17 @@ import '../../domain/models/sync.dart';
 import '../../infrastructure/engine/clients.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/progress_line.dart';
+import '../../ui/components/switch_row.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../../ui/typography.dart';
 import '../common_strings.dart';
 import 'also_back_up_dialog.dart';
 import 'backup_strings.dart';
@@ -79,11 +81,11 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       body: ListView(
         children: [
           const GroupTitle('On Drive', divider: false),
-          SwitchListTile(
+          SwitchRow(
             value: on,
             onChanged: status == null || _toggling ? null : _toggle,
-            title: const Text('Back up to Drive'),
-            subtitle: const Text('Albums and favorites, the same on all your devices. Photos aren\'t uploaded.'),
+            title: 'Back up to Drive',
+            subtitle: 'Albums and favorites, the same on all your devices. Photos aren\'t uploaded.',
           ),
           if (on && status != null) ...[
             // One row: tapping updates, and its subtitle says when it last did, how a run goes or
@@ -103,14 +105,23 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                   : null,
               // While it runs, Cancel stops it; there is no pause, the next sync goes on from there.
               trailing: progress != null
-                  ? TextButton(
+                  ? AppButton(
+                      emphasis: ButtonEmphasis.plain,
                       onPressed: ref.read(syncClientProvider).cancelSync,
-                      child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+                      label: MaterialLocalizations.of(context).cancelButtonLabel,
                     )
                   : status.problem == SyncProblem.passphraseChanged
-                  ? TextButton(onPressed: () => _join(askFirst: true), child: const Text('Enter new key'))
+                  ? AppButton(
+                      emphasis: ButtonEmphasis.plain,
+                      onPressed: () => _join(askFirst: true),
+                      label: 'Enter new key',
+                    )
                   : status.needsKey
-                  ? TextButton(onPressed: () => _join(askFirst: false), child: const Text('Enter key'))
+                  ? AppButton(
+                      emphasis: ButtonEmphasis.plain,
+                      onPressed: () => _join(askFirst: false),
+                      label: 'Enter key',
+                    )
                   : null,
             ),
             if (progress != null)
@@ -149,7 +160,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             padding: const EdgeInsets.all(Space.l),
             child: Text(
               'Backups never hold photos, your sign-in or the crypt config.',
-              style: TextStyle(color: context.palette.muted),
+              style: context.textStyles.muted,
             ),
           ),
         ],
@@ -183,7 +194,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       ('Previews', s.previews),
       ('Backups', s.copies),
     ].where((p) => p.$2 > 0).toList();
-    final muted = TextStyle(color: context.palette.muted);
+    final muted = context.textStyles.muted;
     Widget line(String label, int bytes, {TextStyle? style}) => Row(
       children: [
         Expanded(child: Text(label, style: style)),

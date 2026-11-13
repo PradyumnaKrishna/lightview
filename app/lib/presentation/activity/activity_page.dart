@@ -8,6 +8,7 @@ import '../../domain/models/activity.dart';
 import '../../domain/models/library_status.dart';
 import '../../domain/models/settings.dart';
 import '../../providers/engine_providers.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
@@ -81,9 +82,10 @@ class _Body extends ConsumerWidget {
                     // Pausing is set in Settings › Library, which asks for how long; here only
                     // a pause already set can be lifted.
                     if (paused)
-                      TextButton(
+                      AppButton(
+                        emphasis: ButtonEmphasis.plain,
                         onPressed: () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running())),
-                        child: const Text('Resume'),
+                        label: 'Resume',
                       ),
                   ],
                 ),

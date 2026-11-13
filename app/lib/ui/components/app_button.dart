@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 
-/// How much a button stands out: the one main action, a secondary one, or plain text.
-enum ButtonEmphasis { primary, secondary, plain }
+enum ButtonEmphasis { primary, secondary, tonal, plain }
 
 class AppButton extends StatelessWidget {
   const AppButton({
@@ -25,6 +24,7 @@ class AppButton extends StatelessWidget {
     return switch (emphasis) {
       ButtonEmphasis.primary => FilledButton.icon(onPressed: onPressed, icon: icon, label: text),
       ButtonEmphasis.secondary => OutlinedButton.icon(onPressed: onPressed, icon: icon, label: text),
+      ButtonEmphasis.tonal => FilledButton.tonalIcon(onPressed: onPressed, icon: icon, label: text),
       ButtonEmphasis.plain => TextButton.icon(onPressed: onPressed, icon: icon, label: text),
     };
   }

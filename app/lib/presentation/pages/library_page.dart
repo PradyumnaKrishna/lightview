@@ -8,6 +8,7 @@ import '../../domain/models/library_status.dart';
 import '../../domain/models/settings.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
@@ -38,10 +39,7 @@ class LibraryPage extends ConsumerWidget {
             ? StateView.error(
                 title: 'Engine unavailable',
                 message: formatReason(status.error!),
-                action: FilledButton(
-                  onPressed: () => ref.invalidate(statusProvider),
-                  child: const Text(CommonStrings.tryAgain),
-                ),
+                action: AppButton(onPressed: () => ref.invalidate(statusProvider), label: CommonStrings.tryAgain),
               )
             : const StateView.loading(),
       );
@@ -103,9 +101,10 @@ class LibraryPage extends ConsumerWidget {
       return StatusCard(
         icon: Icons.pause_circle_outline,
         text: LibraryStrings.paused(settings.pause),
-        action: TextButton(
+        action: AppButton(
+          emphasis: ButtonEmphasis.plain,
           onPressed: () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running())),
-          child: const Text('Resume'),
+          label: 'Resume',
         ),
       );
     }

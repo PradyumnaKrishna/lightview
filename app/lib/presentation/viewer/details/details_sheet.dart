@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/item_details.dart';
 import '../../../providers/engine_providers.dart';
+import '../../../ui/components/app_button.dart';
 import '../../../ui/components/state_view.dart';
 import '../../../ui/format.dart';
 import '../../../ui/palette.dart';
@@ -44,9 +45,10 @@ class _DetailsBody extends ConsumerWidget {
     ),
     AsyncError() => StateView.error(
       title: CommonStrings.loadFailed,
-      action: TextButton(
+      action: AppButton(
+        emphasis: ButtonEmphasis.plain,
         onPressed: () => ref.invalidate(itemDetailsProvider(id)),
-        child: const Text(CommonStrings.tryAgain),
+        label: CommonStrings.tryAgain,
       ),
     ),
     _ => const StateView.loading(),

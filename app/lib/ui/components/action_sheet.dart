@@ -17,9 +17,13 @@ class ActionSheet extends StatelessWidget {
   /// Pages count this in their own inset; it grows with the text size.
   static double heightFor(TextScaler text) => _fixed + _textLines * 20 * text.scale(1).clamp(1.0, 2.0);
 
-  /// Handle (10 + 4 + 6), action padding and icon (10 + 24 + 8 + 10), the row's bottom
-  /// padding and the summary's (12 + 12).
-  static const double _fixed = 20 + 52 + 24;
+  static const double _fixed =
+      (Space.s + _handleHeight + Space.xs) + (Space.s + IconSizes.regular + Space.s + Space.s) + Space.m + Space.m;
+
+  static const double _handleHeight = 4;
+
+  /// The handle is a hint, fainter than muted text.
+  static const double _handleOpacity = 0.4;
 
   static const int _textLines = 2;
 
@@ -39,7 +43,7 @@ class ActionSheet extends StatelessWidget {
       decoration: BoxDecoration(
         color: palette.raised,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.xl)),
-        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8)],
+        boxShadow: Shadows.soft,
       ),
       padding: EdgeInsets.only(bottom: bottom),
       child: SizedBox(
@@ -47,12 +51,12 @@ class ActionSheet extends StatelessWidget {
         child: Column(
           children: [
             Container(
-              margin: const EdgeInsets.only(top: 10, bottom: 6),
-              width: 32,
-              height: 4,
+              margin: const EdgeInsets.only(top: Space.s, bottom: Space.xs),
+              width: Space.xxl,
+              height: ActionSheet._handleHeight,
               decoration: BoxDecoration(
-                color: palette.muted.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(2),
+                color: palette.muted.withValues(alpha: ActionSheet._handleOpacity),
+                borderRadius: BorderRadius.circular(Radii.pill),
               ),
             ),
             SingleChildScrollView(
@@ -92,7 +96,7 @@ class _Action extends StatelessWidget {
       onTap: action.onPressed,
       borderRadius: BorderRadius.circular(Radii.m),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.s),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

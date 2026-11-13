@@ -8,8 +8,10 @@ import '../../../domain/models/opened.dart';
 import '../../../domain/models/repair.dart';
 import '../../../providers/engine_providers.dart';
 import '../../../ui/components/icon_action.dart';
+import '../../../ui/components/progress_line.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
+import '../../../ui/typography.dart';
 import '../../choices/choice_actions.dart';
 import '../../repair/repair_sheet.dart';
 import '../../repair/repair_strings.dart';
@@ -65,11 +67,11 @@ class ViewerTopBar extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
               child: SizedBox(
-                height: 44,
+                height: ControlSizes.compact + Space.s,
                 child: NavigationToolbar(
                   leading: _Pill(
                     child: IconButton(
-                      icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded, size: IconSizes.compact),
                       tooltip: 'Back',
                       onPressed: () => Navigator.of(context).pop(),
                     ),
@@ -119,7 +121,9 @@ class _Downloading extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final id = item.id;
     final exporting = ref.watch(exportingProvider.select((exports) => exports.containsKey(id)));
-    return ref.watch(openedProvider(id)).isLoading && !exporting ? DownloadBar(itemId: id) : const SizedBox(height: 3);
+    return ref.watch(openedProvider(id)).isLoading && !exporting
+        ? DownloadBar(itemId: id)
+        : const SizedBox(height: ProgressLine.thinHeight);
   }
 }
 
@@ -141,12 +145,12 @@ class _Title extends ConsumerWidget {
       children: [
         Text(
           city ?? date,
-          style: text.titleSmall?.copyWith(fontWeight: FontWeight.w600, color: palette.onMedia),
+          style: text.titleSmall?.merge(context.textStyles.strong).copyWith(color: palette.onMedia),
           overflow: TextOverflow.ellipsis,
         ),
         Text(
           city == null ? time : '$date · $time',
-          style: text.labelSmall?.copyWith(color: palette.onMedia.withValues(alpha: 0.7)),
+          style: text.labelSmall?.copyWith(color: palette.onMediaMuted),
           overflow: TextOverflow.ellipsis,
         ),
       ],
@@ -190,7 +194,7 @@ class _More extends ConsumerWidget {
       onTap: onTap,
       child: Row(
         children: [
-          Icon(icon, size: 20),
+          Icon(icon, size: IconSizes.compact),
           const SizedBox(width: Space.m),
           Text(label),
         ],
@@ -313,8 +317,8 @@ class _Pill extends StatelessWidget {
     final palette = context.palette;
     return Material(
       color: palette.matte,
-      elevation: 2,
-      shadowColor: Colors.black,
+      elevation: Elevations.floating,
+      shadowColor: palette.mediaBackground,
       shape: const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
       child: IconButtonTheme(
@@ -322,7 +326,7 @@ class _Pill extends StatelessWidget {
         data: IconButtonThemeData(
           style: IconButton.styleFrom(
             foregroundColor: palette.onMedia,
-            disabledForegroundColor: palette.onMedia.withValues(alpha: 0.38),
+            disabledForegroundColor: palette.onMedia.withValues(alpha: Opacities.disabled),
           ),
         ),
         child: IconTheme.merge(

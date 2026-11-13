@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/album.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
@@ -54,10 +55,7 @@ class AlbumsPage extends ConsumerWidget {
       ),
       AsyncError() => StateView.error(
         title: CommonStrings.loadFailed,
-        action: FilledButton(
-          onPressed: () => ref.invalidate(albumsProvider),
-          child: const Text(CommonStrings.tryAgain),
-        ),
+        action: AppButton(onPressed: () => ref.invalidate(albumsProvider), label: CommonStrings.tryAgain),
       ),
       _ => const StateView.loading(),
     },

@@ -10,16 +10,19 @@ import '../../domain/models/library_status.dart';
 import '../../domain/models/outcome.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/progress_line.dart';
+import '../../ui/components/spinner.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../../ui/typography.dart';
 import '../common_strings.dart';
 import '../settings/settings_strings.dart';
 import 'add_folder_page.dart';
@@ -72,7 +75,8 @@ class CloudFoldersPage extends ConsumerWidget {
               final email => ListRow(
                 title: email,
                 subtitle: 'Read only',
-                trailing: TextButton(
+                trailing: AppButton(
+                  emphasis: ButtonEmphasis.plain,
                   onPressed: () async {
                     final sure = await confirm(
                       context,
@@ -84,14 +88,15 @@ class CloudFoldersPage extends ConsumerWidget {
                     await sources.signOut();
                     container.invalidate(accountProvider);
                   },
-                  child: const Text('Sign out'),
+                  label: 'Sign out',
                 ),
               ),
             },
             ListRow(
               title: 'rclone crypt config',
               subtitle: crypt ?? 'None loaded',
-              trailing: TextButton(
+              trailing: AppButton(
+                emphasis: ButtonEmphasis.plain,
                 onPressed: () async {
                   final result = await sources.importCrypt();
                   container.invalidate(cryptRemoteProvider);
@@ -99,7 +104,7 @@ class CloudFoldersPage extends ConsumerWidget {
                     showToast(context, reason, kind: ToastKind.error);
                   }
                 },
-                child: Text(crypt == null ? 'Import' : 'Update'),
+                label: crypt == null ? 'Import' : 'Update',
               ),
             ),
           ],
@@ -145,19 +150,14 @@ class _ReadingHeader extends ConsumerWidget {
             child: Text.rich(
               TextSpan(
                 children: [
-                  TextSpan(
-                    text: SettingsStrings.syncState(status),
-                    style: mustAct ? TextStyle(color: palette.danger) : null,
-                  ),
-                  TextSpan(
-                    text: ' · ${_checked(status.lastCheck)}',
-                    style: TextStyle(color: palette.muted),
-                  ),
+                  TextSpan(text: SettingsStrings.syncState(status), style: mustAct ? context.textStyles.danger : null),
+                  TextSpan(text: ' · ${_checked(status.lastCheck)}', style: context.textStyles.muted),
                 ],
               ),
             ),
           ),
-          TextButton(
+          AppButton(
+            emphasis: ButtonEmphasis.plain,
             onPressed: checking
                 ? null
                 : () async {
@@ -165,15 +165,13 @@ class _ReadingHeader extends ConsumerWidget {
                       showToast(context, CommonStrings.notNow, kind: ToastKind.error);
                     }
                   },
-            child: Text(checking ? 'Checking…' : 'Check now'),
+            label: checking ? 'Checking…' : 'Check now',
           ),
           // What work is doing, file by file: spinning while it works.
           IconButton(
             tooltip: 'Activity',
             onPressed: () => context.push(Routes.activity),
-            icon: busy
-                ? const SizedBox.square(dimension: IconSizes.small, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.timeline),
+            icon: busy ? const Spinner() : const Icon(Icons.timeline),
           ),
         ],
       ),
@@ -260,12 +258,12 @@ class _FolderEntry extends StatelessWidget {
         children: [
           // Listing knows no total yet: the bar moves without one.
           Expanded(child: ProgressLine(value: folder.scan is ScanComplete ? read / total : null)),
-          Text(said, style: TextStyle(color: palette.muted)),
+          Text(said, style: context.textStyles.muted),
         ],
       ),
-      _Reading.needsOwner => Text(said, style: TextStyle(color: palette.danger)),
+      _Reading.needsOwner => Text(said, style: context.textStyles.danger),
       _ when contents.isEmpty => null,
-      _ => Text(contents, style: TextStyle(color: palette.muted)),
+      _ => Text(contents, style: context.textStyles.muted),
     };
     void open() => context.push(Routes.cloudFolder(folder.id));
     return Semantics(
@@ -359,7 +357,7 @@ class _NotShownEntryState extends ConsumerState<_NotShownEntry> {
     icon: Icons.folder_outlined,
     title: widget.folder.name,
     subtitle: widget.folder.encryption == Encryption.crypt ? 'Encrypted' : null,
-    trailing: TextButton(onPressed: _busy ? null : _show, child: const Text('Show on this phone')),
+    trailing: AppButton(emphasis: ButtonEmphasis.plain, onPressed: _busy ? null : _show, label: 'Show on this phone'),
   );
 }
 
@@ -371,20 +369,18 @@ class _Badge extends StatelessWidget {
   final IconData icon;
   final Color color;
 
-  static const _size = 18.0;
-
   @override
   Widget build(BuildContext context) {
     final background = context.palette.background;
     return Container(
-      width: _size,
-      height: _size,
+      width: IconSizes.small,
+      height: IconSizes.small,
       decoration: BoxDecoration(
         color: color,
         shape: BoxShape.circle,
         border: Border.all(color: background, width: 2),
       ),
-      child: Icon(icon, size: 11, color: background),
+      child: Icon(icon, size: IconSizes.badge, color: background),
     );
   }
 }

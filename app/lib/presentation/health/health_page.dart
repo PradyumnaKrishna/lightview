@@ -7,6 +7,7 @@ import '../../domain/models/health.dart';
 import '../../domain/models/outcome.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
@@ -96,9 +97,10 @@ class HealthPage extends ConsumerWidget {
                     title: HealthStrings.check(c),
                     subtitle: c.detail,
                     trailing: switch (c.action) {
-                      final action? => TextButton(
+                      final action? => AppButton(
+                        emphasis: ButtonEmphasis.plain,
                         onPressed: () => act(healthClient.fixCheck(c.kind)),
-                        child: Text(HealthStrings.action(action)),
+                        label: HealthStrings.action(action),
                       ),
                       null => null,
                     },
@@ -112,21 +114,23 @@ class HealthPage extends ConsumerWidget {
                   ListRow(
                     title: HealthStrings.sweep(s.name, s.missing),
                     subtitle: 'Hide them? They come back if they turn up again.',
-                    trailing: TextButton(
+                    trailing: AppButton(
+                      emphasis: ButtonEmphasis.plain,
                       onPressed: () => _choose(context, HealthStrings.sweep(s.name, s.missing), {
                         'Hide': () => act(sources.resolveHeldSweep(s.folderId, hide: true)),
                         'Keep': () => act(sources.resolveHeldSweep(s.folderId, hide: false)),
                       }),
-                      child: const Text('Review'),
+                      label: 'Review',
                     ),
                   ),
                 for (final u in report.unlisted)
                   ListRow(
                     title: u.path,
                     subtitle: HealthStrings.cause(u.cause),
-                    trailing: TextButton(
+                    trailing: AppButton(
+                      emphasis: ButtonEmphasis.plain,
                       onPressed: () => act(sources.indexFolder(u.folderId)),
-                      child: const Text(HealthStrings.retry),
+                      label: HealthStrings.retry,
                     ),
                   ),
               ],

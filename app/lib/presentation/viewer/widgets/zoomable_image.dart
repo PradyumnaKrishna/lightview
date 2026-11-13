@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../../../ui/tokens.dart';
+
 /// The zoom carries over when [child] changes, so the original replacing the preview keeps
 /// the same part on screen. One finger pans only while zoomed; otherwise it belongs to the pages.
 class ZoomableImage extends StatefulWidget {
@@ -34,7 +36,7 @@ class ZoomableImage extends StatefulWidget {
 
 class _ZoomableImageState extends State<ZoomableImage> with SingleTickerProviderStateMixin {
   final _transform = TransformationController();
-  late final _zoom = AnimationController(vsync: this, duration: const Duration(milliseconds: 250));
+  late final _zoom = AnimationController(vsync: this, duration: Motion.normal);
   Animation<Matrix4>? _zoomTween;
   Offset _doubleTapAt = Offset.zero;
 
@@ -104,7 +106,7 @@ class _ZoomableImageState extends State<ZoomableImage> with SingleTickerProvider
     _zoomTween = Matrix4Tween(
       begin: _transform.value,
       end: target,
-    ).animate(CurvedAnimation(parent: _zoom, curve: Curves.easeOutCubic));
+    ).animate(CurvedAnimation(parent: _zoom, curve: Motion.enter));
     _zoom.forward(from: 0);
   }
 

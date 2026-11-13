@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/palette.dart';
 import '../common_strings.dart';
@@ -28,11 +29,11 @@ class PhotosPage extends ConsumerWidget {
     if ((account.hasError && !account.hasValue) || (folders.hasError && !folders.hasValue)) {
       body = StateView.error(
         title: CommonStrings.loadFailed,
-        action: FilledButton(
+        action: AppButton(
           onPressed: () => ref
             ..invalidate(accountProvider)
             ..invalidate(libraryFoldersProvider),
-          child: const Text(CommonStrings.tryAgain),
+          label: CommonStrings.tryAgain,
         ),
       );
     } else if (!account.hasValue || !folders.hasValue) {
@@ -44,21 +45,18 @@ class PhotosPage extends ConsumerWidget {
           title: FoldersStrings.signInTitle,
           message: FoldersStrings.signInMessage,
           // A first sign-in looks for the library in Drive before Add a folder (onboarding.md).
-          action: FilledButton(
+          action: AppButton(
             onPressed: () async {
               if (await signIn(context) && context.mounted) await context.push(Routes.firstRun);
             },
-            child: const Text(FoldersStrings.signIn),
+            label: FoldersStrings.signIn,
           ),
         ),
         (true, false) => StateView.empty(
           icon: Icons.photo_library_outlined,
           title: 'No photos yet',
           message: 'Choose the Drive folder that holds your photos.',
-          action: FilledButton(
-            onPressed: () => context.push(Routes.addFolder),
-            child: const Text(FoldersStrings.addFolder),
-          ),
+          action: AppButton(onPressed: () => context.push(Routes.addFolder), label: FoldersStrings.addFolder),
         ),
         (false, true) => Column(
           children: [
@@ -67,7 +65,13 @@ class PhotosPage extends ConsumerWidget {
               child: MaterialBanner(
                 content: const Text('Signed out of Drive: new photos and originals wait'),
                 backgroundColor: context.palette.raised,
-                actions: [TextButton(onPressed: () => signIn(context), child: const Text(FoldersStrings.signIn))],
+                actions: [
+                  AppButton(
+                    emphasis: ButtonEmphasis.plain,
+                    onPressed: () => signIn(context),
+                    label: FoldersStrings.signIn,
+                  ),
+                ],
               ),
             ),
             Expanded(

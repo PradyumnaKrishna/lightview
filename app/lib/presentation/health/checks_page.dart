@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/health.dart';
 import '../../providers/engine_providers.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
@@ -37,12 +38,13 @@ class ChecksPage extends ConsumerWidget {
                 title: HealthStrings.check(c),
                 subtitle: c.ignored ? 'Ignored' : (c.detail ?? HealthStrings.severity(c.severity)),
                 trailing: c.ignored
-                    ? TextButton(
+                    ? AppButton(
+                        emphasis: ButtonEmphasis.plain,
                         onPressed: () async {
                           await healthClient.ignoreCheck(c.kind, ignored: false);
                           container.invalidate(healthProvider);
                         },
-                        child: const Text('Alert again'),
+                        label: 'Alert again',
                       )
                     : null,
               ),

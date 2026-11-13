@@ -5,8 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/backup.dart';
 import '../../domain/models/settings.dart';
 import '../../providers/engine_providers.dart';
+import '../../ui/components/dialogs.dart';
 import '../../ui/format.dart';
-import '../../ui/tokens.dart';
 import 'backup_strings.dart';
 
 /// Asks what this device also backs up to Drive beside its choices, and keeps the answer
@@ -24,32 +24,16 @@ Future<BackupLevel?> chooseAlsoBackUp(BuildContext context, WidgetRef ref) async
   // Null while still counted: the levels show without their sizes.
   final sizes = ref.read(backupSizesProvider).value;
   if (!context.mounted) return null;
-  final level = await showDialog<BackupLevel>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Includes'),
-      contentPadding: const EdgeInsets.symmetric(vertical: Space.l),
-      content: RadioGroup<BackupLevel>(
-        groupValue: current,
-        // Toggleable, so tapping the current option gives null rather than nothing: it closes too.
-        onChanged: (level) => Navigator.pop(context, level ?? current),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final level in BackupLevel.values)
-              RadioListTile(
-                value: level,
-                toggleable: true,
-                title: Text(BackupStrings.level(level)),
-                subtitle: switch (sizes?[level]) {
-                  final bytes? when level != BackupLevel.data => Text('About ${formatBytes(bytes)} in Drive'),
-                  _ => null,
-                },
-              ),
-          ],
-        ),
-      ),
-    ),
+  final level = await chooseOne(
+    context,
+    title: 'Includes',
+    options: BackupLevel.values,
+    current: current,
+    label: BackupStrings.level,
+    detail: (level) => switch (sizes?[level]) {
+      final bytes? when level != BackupLevel.data => 'About ${formatBytes(bytes)} in Drive',
+      _ => null,
+    },
   );
   if (level != null && level != current) {
     await ref.read(settingsClientProvider).updateSettings(SetSyncBackup(level));

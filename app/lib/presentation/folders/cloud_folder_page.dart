@@ -19,6 +19,7 @@ import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../../ui/typography.dart';
 import '../common_strings.dart';
 import '../timeline/timeline_strings.dart';
 import '../timeline/timeline_thumbnails.dart';
@@ -184,7 +185,7 @@ class _OwnPhotos extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final muted = TextStyle(color: context.palette.muted);
+    final muted = context.textStyles.muted;
     // A hidden folder's files are out of the library, so its scope is empty.
     if (hidden case final hidden?) {
       return SliverList.list(
@@ -272,15 +273,11 @@ class _SubfolderTileState extends ConsumerState<_SubfolderTile> {
   Future<void> _show(bool shown) async {
     var everywhere = false;
     if (!shown && widget.subfolder.byId) {
-      final where = await showDialog<bool>(
-        context: context,
-        builder: (context) => SimpleDialog(
-          title: const Text('Hide this folder'),
-          children: [
-            SimpleDialogOption(onPressed: () => Navigator.pop(context, false), child: const Text('On this phone')),
-            SimpleDialogOption(onPressed: () => Navigator.pop(context, true), child: const Text('On all devices')),
-          ],
-        ),
+      final where = await chooseOne(
+        context,
+        title: 'Hide this folder',
+        options: const [false, true],
+        label: (everywhere) => everywhere ? 'On all devices' : 'On this phone',
       );
       if (where == null || !mounted) return;
       everywhere = where;
@@ -331,7 +328,7 @@ class _SubfolderTileState extends ConsumerState<_SubfolderTile> {
         onChanged: _busy ? null : (_) => _show(!shown),
       ),
       title: Text(s.name),
-      subtitle: contents.isEmpty ? null : Text(contents, style: TextStyle(color: context.palette.muted)),
+      subtitle: contents.isEmpty ? null : Text(contents, style: context.textStyles.muted),
       trailing: open == null ? null : Icon(Icons.chevron_right, color: context.palette.muted),
       onTap: open ?? (_busy ? null : () => _show(!shown)),
     );

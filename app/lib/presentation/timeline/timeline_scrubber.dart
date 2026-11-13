@@ -42,8 +42,8 @@ class TimelineScrubber extends StatefulWidget {
 
   /// The date pill's row, with [trailing] at its end; the thumb's track starts below it,
   /// so the thumb never covers what is there.
-  static const double topRow = Space.s + 36 + Space.s;
-  static const thumbHeight = 48.0;
+  static const double topRow = Space.s + ControlSizes.compact + Space.s;
+  static const thumbHeight = minTouchTarget;
 
   /// A thumb resting this long counts as stopped: rows there load. Long enough that a
   /// brief pause mid-drag starts no decodes thrown away a moment later; the rows show

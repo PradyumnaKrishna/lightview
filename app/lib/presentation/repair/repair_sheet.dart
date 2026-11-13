@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/outcome.dart';
 import '../../domain/models/repair.dart';
 import '../../providers/engine_providers.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
@@ -71,10 +72,7 @@ class _RepairSheetState extends State<_RepairSheet> {
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, 0),
-            child: FilledButton(
-              onPressed: chosen.isEmpty ? null : () => Navigator.pop(context, chosen),
-              child: const Text('Run'),
-            ),
+            child: AppButton(onPressed: chosen.isEmpty ? null : () => Navigator.pop(context, chosen), label: 'Run'),
           ),
         ],
       );

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/search_query.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/filter_pill.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/sheet.dart';
@@ -27,7 +28,11 @@ class _ClearRow extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.end,
       spacing: Space.s,
       children: [
-        TextButton(onPressed: () => Navigator.pop(context, const (null,)), child: const Text('Clear')),
+        AppButton(
+          emphasis: ButtonEmphasis.plain,
+          onPressed: () => Navigator.pop(context, const (null,)),
+          label: 'Clear',
+        ),
         ?trailing,
       ],
     ),
@@ -142,7 +147,7 @@ Future<(Set<SearchType>?,)?> pickTypes(BuildContext context, Set<SearchType> cur
             ),
           ),
           _ClearRow(
-            trailing: FilledButton(onPressed: () => Navigator.pop(context, (chosen,)), child: const Text('Apply')),
+            trailing: AppButton(onPressed: () => Navigator.pop(context, (chosen,)), label: 'Apply'),
           ),
         ],
       ),

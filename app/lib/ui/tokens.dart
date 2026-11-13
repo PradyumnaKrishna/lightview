@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'package:flutter/animation.dart';
+import 'package:flutter/painting.dart';
 
 abstract final class Space {
   static const double gap = 2;
@@ -21,18 +23,42 @@ abstract final class Radii {
   static const double pill = 999;
 }
 
-/// Icon sizes: small for badges and chips, regular for actions, large for empty and error states.
 abstract final class IconSizes {
+  static const double badge = 14;
   static const double small = 18;
+  static const double compact = 20;
   static const double regular = 24;
   static const double large = 48;
 }
 
+abstract final class ControlSizes {
+  /// Their touch area still reaches [minTouchTarget].
+  static const double compact = 36;
+}
+
+abstract final class Elevations {
+  static const double floating = 3;
+}
+
+/// Opacities with a meaning.
+abstract final class Opacities {
+  static const double disabled = 0.38;
+}
+
+abstract final class Shadows {
+  static const soft = [BoxShadow(color: Color(0x42000000), blurRadius: 8)];
+
+  static const tight = [BoxShadow(color: Color(0x42000000), blurRadius: 3)];
+}
+
 const double minTouchTarget = 48;
 
-/// Animation durations: quick for feedback, normal for changes of state, slow for page-level moves.
 abstract final class Motion {
   static const Duration fast = Duration(milliseconds: 120);
   static const Duration normal = Duration(milliseconds: 220);
   static const Duration slow = Duration(milliseconds: 360);
+
+  static const Curve standard = Curves.easeOut;
+  static const Curve enter = Curves.easeOutCubic;
+  static const Curve exit = Curves.easeInCubic;
 }

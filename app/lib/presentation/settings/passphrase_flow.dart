@@ -7,6 +7,7 @@ import '../../ui/components/dialogs.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../../ui/typography.dart';
 import 'backup_strings.dart';
 
 /// Asks for the phone's credential with [reason]; true once given, or when the phone has no
@@ -162,10 +163,7 @@ class PassphraseBlock extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: Space.m,
             children: [
-              Text(
-                BackupStrings.grouped(passphrase),
-                style: text.titleLarge?.copyWith(fontFamily: 'monospace', letterSpacing: 1.5, height: 1.5),
-              ),
+              Text(BackupStrings.grouped(passphrase), style: context.textStyles.code),
               Row(
                 spacing: Space.xs,
                 children: [

@@ -14,6 +14,7 @@ import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../../ui/typography.dart';
 import '../common_strings.dart';
 import 'health_strings.dart';
 
@@ -95,7 +96,7 @@ class _GonePageState extends ConsumerState<GonePage> {
                   child: Text(
                     'Hidden on this phone. They come back if Drive has them again, or are deleted from this phone '
                     'after 30 days. Touch and hold to delete them now.',
-                    style: TextStyle(color: context.palette.muted),
+                    style: context.textStyles.muted,
                   ),
                 ),
                 if (folder != null) GroupTitle(folder.name, divider: false),

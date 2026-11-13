@@ -15,6 +15,7 @@ import '../../infrastructure/engine/clients.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../choices/choice_strings.dart';
 import '../common_strings.dart';
@@ -204,7 +205,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     // The pages may have taken the first finger as a swipe before this one landed:
     // they go back to the photo being zoomed.
     if (_pages.hasClients && _pages.page != _current.toDouble()) {
-      unawaited(_pages.animateToPage(_current, duration: Motion.fast, curve: Curves.easeOut));
+      unawaited(_pages.animateToPage(_current, duration: Motion.fast, curve: Motion.standard));
     }
   }
 
@@ -313,7 +314,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     final pull = (_swipe == _Swipe.close ? math.max(0.0, _drag) : 0.0) / MediaQuery.sizeOf(context).height;
     final shrink = (pull * 2).clamp(0.0, 0.2);
     // Released short, the page and the black behind it spring back; following the finger, they don't lag.
-    final settle = _swipe == _Swipe.undecided ? const Duration(milliseconds: 200) : Duration.zero;
+    final settle = _swipe == _Swipe.undecided ? Motion.normal : Duration.zero;
     final bars = _bars && _drag == 0;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -325,8 +326,8 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
             Positioned.fill(
               child: AnimatedContainer(
                 duration: settle,
-                curve: Curves.easeOut,
-                color: Colors.black.withValues(alpha: 1 - shrink / 0.2),
+                curve: Motion.standard,
+                color: context.palette.mediaBackground.withValues(alpha: 1 - shrink / 0.2),
               ),
             ),
             Listener(
@@ -338,7 +339,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
                 onTap: _toggleBars,
                 child: AnimatedContainer(
                   duration: settle,
-                  curve: Curves.easeOut,
+                  curve: Motion.standard,
                   transformAlignment: Alignment.center,
                   // Pulled down, the page follows the finger and shrinks by up to a fifth.
                   transform: Matrix4.translationValues(0, _swipe == _Swipe.close ? math.max(0, _drag) : 0, 0)

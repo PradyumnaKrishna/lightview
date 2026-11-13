@@ -250,8 +250,8 @@ class _AssetPageState extends ConsumerState<AssetPage> {
         ? (frame != null ? child : const SizedBox.shrink())
         : AnimatedOpacity(
             opacity: frame == null ? 0 : 1,
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeOut,
+            duration: Motion.normal,
+            curve: Motion.standard,
             child: child,
           ),
     errorBuilder: (_, _, _) => const SizedBox.shrink(),

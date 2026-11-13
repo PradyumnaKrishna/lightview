@@ -7,6 +7,7 @@ import '../../domain/models/health.dart';
 import '../../domain/models/outcome.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
@@ -53,8 +54,12 @@ class ProblemGroupPage extends ConsumerWidget {
     return PageScaffold(
       title: HealthStrings.group(group),
       actions: [
-        if (!ignoredGroup) TextButton(onPressed: retry, child: const Text('Retry all')),
-        TextButton(onPressed: ignore, child: Text(ignoredGroup ? 'Stop ignoring' : 'Ignore all')),
+        if (!ignoredGroup) AppButton(emphasis: ButtonEmphasis.plain, onPressed: retry, label: 'Retry all'),
+        AppButton(
+          emphasis: ButtonEmphasis.plain,
+          onPressed: ignore,
+          label: ignoredGroup ? 'Stop ignoring' : 'Ignore all',
+        ),
       ],
       body: AsyncBody(
         values: [files],
@@ -110,27 +115,29 @@ class ProblemGroupPage extends ConsumerWidget {
           Wrap(
             spacing: Space.s,
             children: [
-              OutlinedButton(
+              AppButton(
+                emphasis: ButtonEmphasis.secondary,
                 onPressed: () {
                   Navigator.pop(sheet);
                   context.push(Routes.viewerOfItem(f.id));
                 },
-                child: const Text('Open'),
+                label: 'Open',
               ),
               if (!ignoredGroup)
-                FilledButton(
+                AppButton(
                   onPressed: () {
                     Navigator.pop(sheet);
                     retry(ids: {f.id});
                   },
-                  child: const Text(HealthStrings.retry),
+                  label: HealthStrings.retry,
                 ),
-              TextButton(
+              AppButton(
+                emphasis: ButtonEmphasis.plain,
                 onPressed: () {
                   Navigator.pop(sheet);
                   ignore(ids: {f.id});
                 },
-                child: Text(ignoredGroup ? 'Stop ignoring' : HealthStrings.ignore),
+                label: ignoredGroup ? 'Stop ignoring' : HealthStrings.ignore,
               ),
             ],
           ),

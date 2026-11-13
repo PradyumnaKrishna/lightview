@@ -6,8 +6,8 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/scope.dart';
 import '../../providers/selection_provider.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/floating_icon_button.dart';
 import '../../ui/components/nav_pill.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 
 class HomeShell extends ConsumerWidget {
@@ -52,7 +52,7 @@ class HomeShell extends ConsumerWidget {
             child: AnimatedSlide(
               offset: selecting ? const Offset(0, 2) : Offset.zero,
               duration: Motion.normal,
-              curve: Curves.easeOutCubic,
+              curve: Motion.enter,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 spacing: Space.s,
@@ -62,16 +62,10 @@ class HomeShell extends ConsumerWidget {
                     selected: shell.currentIndex,
                     onSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
                   ),
-                  // Search beside the pill, a page of its own.
-                  IconButton.filled(
-                    icon: const Icon(Icons.search),
+                  FloatingIconButton(
+                    icon: Icons.search,
                     tooltip: 'Search',
-                    style: IconButton.styleFrom(
-                      backgroundColor: context.palette.raised,
-                      foregroundColor: context.palette.text,
-                      elevation: 3,
-                      fixedSize: const Size.square(NavPill.height),
-                    ),
+                    size: NavPill.height,
                     onPressed: () => context.push(Routes.search),
                   ),
                 ],

@@ -20,6 +20,8 @@ import '../../providers/engine_providers.dart';
 import '../../providers/selection_provider.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/action_sheet.dart';
+import '../../ui/components/app_button.dart';
+import '../../ui/components/floating_icon_button.dart';
 import '../../ui/components/media_tile.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/format.dart';
@@ -414,9 +416,10 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     AsyncError(:final error) => StateView.error(
       title: scope == timelineScope ? 'Could not load the timeline' : 'Could not load this page',
       message: formatReason(error),
-      action: TextButton(
+      action: AppButton(
+        emphasis: ButtonEmphasis.plain,
         onPressed: () => ref.invalidate(daysProvider(scope)),
-        child: const Text(CommonStrings.tryAgain),
+        label: CommonStrings.tryAgain,
       ),
     ),
     _ => const StateView.loading(),
@@ -516,7 +519,7 @@ class _Header extends StatelessWidget {
     Widget line(String text, TextStyle? textStyle, double height) => SizedBox(
       height: height * layout.textScale,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(Space.m, 0, Space.m, 6),
+        padding: const EdgeInsets.fromLTRB(Space.m, 0, Space.m, Space.xs),
         child: Align(
           alignment: Alignment.bottomLeft,
           child: Semantics(header: true, child: Text(text, style: textStyle, maxLines: 1)),
@@ -585,7 +588,7 @@ class _SelectionCount extends ConsumerWidget {
 
   final Scope scope;
 
-  static const double height = 36;
+  static const double height = ControlSizes.compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -597,7 +600,7 @@ class _SelectionCount extends ConsumerWidget {
         child: Material(
           color: context.palette.raised,
           shape: const StadiumBorder(),
-          elevation: 2,
+          elevation: Elevations.floating,
           child: Tooltip(
             message: 'Clear selection',
             child: InkWell(
@@ -605,7 +608,7 @@ class _SelectionCount extends ConsumerWidget {
               onTap: ref.read(selectionProvider(scope).notifier).clear,
               child: Container(
                 height: height,
-                padding: const EdgeInsets.fromLTRB(10, 0, 14, 0),
+                padding: const EdgeInsets.symmetric(horizontal: Space.m),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   spacing: Space.s,
@@ -863,7 +866,7 @@ class _FadeIn extends StatelessWidget {
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
     tween: Tween(begin: fresh ? 0 : 1, end: 1),
     duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Motion.normal,
-    curve: Curves.easeOut,
+    curve: Motion.standard,
     builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
     child: child,
   );
@@ -877,8 +880,6 @@ class _TimelineMenu extends ConsumerWidget {
 
   final bool groupByDate;
 
-  static const double size = 36;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) => MenuAnchor(
     menuChildren: [
@@ -888,23 +889,10 @@ class _TimelineMenu extends ConsumerWidget {
         child: const Text('Group by date'),
       ),
     ],
-    builder: (context, controller, _) => Material(
-      color: context.palette.raised,
-      shape: const CircleBorder(),
-      elevation: 2,
-      child: IconButton(
-        tooltip: 'Timeline options',
-        iconSize: 22,
-        padding: EdgeInsets.zero,
-        // Shrink-wrapped: the default 48 px target made the circle larger than the pills.
-        style: IconButton.styleFrom(
-          minimumSize: const Size.square(size),
-          fixedSize: const Size.square(size),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        icon: const Icon(Icons.more_vert),
-        onPressed: () => controller.isOpen ? controller.close() : controller.open(),
-      ),
+    builder: (context, controller, _) => FloatingIconButton(
+      icon: Icons.more_vert,
+      tooltip: 'Timeline options',
+      onPressed: () => controller.isOpen ? controller.close() : controller.open(),
     ),
   );
 }
@@ -944,8 +932,8 @@ class _SlideIn extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedSwitcher(
     duration: Motion.normal,
-    switchInCurve: Curves.easeOutCubic,
-    switchOutCurve: Curves.easeInCubic,
+    switchInCurve: Motion.enter,
+    switchOutCurve: Motion.exit,
     transitionBuilder: (child, animation) => SlideTransition(
       position: Tween(begin: from, end: Offset.zero).animate(animation),
       child: child,

@@ -48,6 +48,63 @@ Future<void> tell(BuildContext context, {required String title, required String 
   ),
 );
 
+/// Asks the user to pick one of [options], each named by [label] with an optional
+/// [detail] under it; the pick, or null when dismissed.
+///
+/// With a [current] option, the options are radio rows with it marked, and tapping any
+/// one closes the dialog, the current one included (which gives [current] back). Without
+/// one, they are plain rows.
+Future<T?> chooseOne<T>(
+  BuildContext context, {
+  required String title,
+  required List<T> options,
+  T? current,
+  required String Function(T option) label,
+  String? Function(T option)? detail,
+}) => showDialog<T>(
+  context: context,
+  builder: (context) {
+    Widget? subtitle(T option) => switch (detail?.call(option)) {
+      final text? => Text(text),
+      null => null,
+    };
+    return AlertDialog(
+      title: Text(title),
+      contentPadding: const EdgeInsets.symmetric(vertical: Space.l),
+      content: current == null
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final option in options)
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl),
+                    title: Text(label(option)),
+                    subtitle: subtitle(option),
+                    onTap: () => Navigator.pop(context, option),
+                  ),
+              ],
+            )
+          : RadioGroup<T>(
+              groupValue: current,
+              // Toggleable, so tapping the current option gives null rather than nothing: it closes too.
+              onChanged: (option) => Navigator.pop(context, option ?? current),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final option in options)
+                    RadioListTile<T>(
+                      value: option,
+                      toggleable: true,
+                      title: Text(label(option)),
+                      subtitle: subtitle(option),
+                    ),
+                ],
+              ),
+            ),
+    );
+  },
+);
+
 /// [private] keeps the text out of the keyboard's suggestions, autocorrection and learning.
 Future<String?> askText(
   BuildContext context, {

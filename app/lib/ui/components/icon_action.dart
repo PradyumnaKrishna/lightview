@@ -17,7 +17,7 @@ class IconAction extends StatelessWidget {
     button: true,
     enabled: onPressed != null,
     child: Opacity(
-      opacity: onPressed == null ? 0.38 : 1,
+      opacity: onPressed == null ? Opacities.disabled : 1,
       child: InkResponse(
         onTap: onPressed,
         radius: Space.xxl,

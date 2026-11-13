@@ -9,6 +9,7 @@ import '../../domain/models/repair.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/storage_use.dart';
 import '../../providers/engine_providers.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
@@ -16,6 +17,7 @@ import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../../ui/typography.dart';
 import '../common_strings.dart';
 import '../repair/repair_sheet.dart';
 import 'settings_strings.dart';
@@ -53,12 +55,13 @@ class StoragePage extends ConsumerWidget {
                 child: Center(child: _Ring(use: use)),
               ),
               Center(
-                child: FilledButton.tonal(
+                child: AppButton(
+                  emphasis: ButtonEmphasis.tonal,
                   onPressed: () async {
                     await showRepairSheet(context, target: const LibraryTarget(), title: 'Free space');
                     container.invalidate(storageProvider);
                   },
-                  child: const Text('Free space'),
+                  label: 'Free space',
                 ),
               ),
               const SizedBox(height: Space.s),
@@ -69,7 +72,7 @@ class StoragePage extends ConsumerWidget {
                   leading: _Dot(color: _color(context, i)),
                   minLeadingWidth: Space.m,
                   title: Text(SettingsStrings.part(part)),
-                  subtitle: Text(SettingsStrings.partDetail(part), style: TextStyle(color: context.palette.muted)),
+                  subtitle: Text(SettingsStrings.partDetail(part), style: context.textStyles.muted),
                   trailing: Text(formatBytes(use[part] ?? 0), style: Theme.of(context).textTheme.bodyLarge),
                 ),
               ListRow(
@@ -139,7 +142,7 @@ class _Ring extends StatelessWidget {
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: 1),
           duration: Motion.slow * 2,
-          curve: Curves.easeOutCubic,
+          curve: Motion.enter,
           builder: (context, sweep, child) => CustomPaint(
             painter: _RingPainter(
               [
@@ -155,7 +158,7 @@ class _Ring extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(formatBytes(total), style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
+                Text(formatBytes(total), style: context.textStyles.figure),
                 Text('used by Light View', style: text.labelMedium?.copyWith(color: context.palette.muted)),
               ],
             ),

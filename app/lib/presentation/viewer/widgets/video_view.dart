@@ -7,6 +7,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
+import '../../../ui/typography.dart';
 import '../viewer_strings.dart';
 import 'viewer_notice.dart';
 
@@ -117,7 +118,7 @@ class _VideoControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final style = TextStyle(color: palette.onMedia);
+    final style = context.textStyles.onMedia;
     final length = value.duration.inMilliseconds;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: Space.m),

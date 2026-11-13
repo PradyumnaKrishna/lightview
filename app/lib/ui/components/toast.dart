@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 
 import '../palette.dart';
 import '../tokens.dart';
+import '../typography.dart';
+import 'spinner.dart';
 
 enum ToastKind { info, success, error }
 
@@ -106,22 +108,26 @@ class ToastBox extends StatelessWidget {
   final Widget? trailing;
   final VoidCallback? onTap;
 
+  /// A thin outline, half strength, so the box keeps an edge on a page of its own colour.
+  static const double _outlineOpacity = .5;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final trailing = this.trailing;
     return Material(
       color: colors.surfaceContainer,
       shape: RoundedRectangleBorder(
         borderRadius: const BorderRadius.all(Radius.circular(Space.l)),
-        side: BorderSide(color: colors.outline.withValues(alpha: .5)),
+        side: BorderSide(color: colors.outline.withValues(alpha: _outlineOpacity)),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(20, Space.m, trailing == null ? 20 : Space.s, Space.m),
+          padding: EdgeInsets.fromLTRB(Space.l, Space.m, trailing == null ? Space.l : Space.s, Space.m),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -129,7 +135,7 @@ class ToastBox extends StatelessWidget {
               const SizedBox(width: Space.m),
               Flexible(
                 child: DefaultTextStyle.merge(
-                  style: TextStyle(color: palette.accent, fontWeight: FontWeight.w600, fontSize: 14),
+                  style: theme.textTheme.labelLarge?.merge(context.textStyles.strong).copyWith(color: palette.accent),
                   child: child,
                 ),
               ),
@@ -167,7 +173,6 @@ class _Toast extends StatefulWidget {
 
 class _ToastState extends State<_Toast> {
   static const _shown = Duration(seconds: 3);
-  static const _fade = Duration(milliseconds: 200);
 
   bool _visible = false;
 
@@ -185,7 +190,7 @@ class _ToastState extends State<_Toast> {
     } else {
       _timer = Timer(Duration.zero, () {});
       until.whenComplete(() {
-        if (mounted) _timer = Timer(_fade, _hide);
+        if (mounted) _timer = Timer(Motion.normal, _hide);
       }).ignore();
     }
   }
@@ -194,7 +199,7 @@ class _ToastState extends State<_Toast> {
     _timer.cancel();
     if (!mounted) return;
     setState(() => _visible = false);
-    _timer = Timer(_fade, widget.onDone);
+    _timer = Timer(Motion.normal, widget.onDone);
   }
 
   @override
@@ -220,16 +225,14 @@ class _ToastState extends State<_Toast> {
         ignoring: action == null || !_visible,
         child: AnimatedOpacity(
           opacity: _visible ? 1 : 0,
-          duration: _fade,
+          duration: Motion.normal,
           child: Center(
             child: ToastBox(
               icon: switch (widget.kind) {
+                // In an icon's box, so the text doesn't move when the work ends.
                 _ when widget.until != null => SizedBox.square(
                   dimension: IconSizes.regular,
-                  child: Padding(
-                    padding: const EdgeInsets.all(3),
-                    child: CircularProgressIndicator(strokeWidth: 2.5, color: palette.accent),
-                  ),
+                  child: Center(child: Spinner(color: palette.accent)),
                 ),
                 ToastKind.info => Icon(Icons.info_outline_rounded, color: palette.accent),
                 ToastKind.success => Icon(Icons.check_circle_rounded, color: palette.success),

@@ -67,7 +67,7 @@ class MediaTile extends StatelessWidget {
                     child: AnimatedOpacity(
                       opacity: frame == null ? 0 : 1,
                       duration: Motion.fast,
-                      curve: Curves.easeOut,
+                      curve: Motion.standard,
                       child: child,
                     ),
                   ),
@@ -82,10 +82,10 @@ class MediaTile extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, constraints) => AnimatedPadding(
             duration: Motion.fast,
-            curve: Curves.easeOut,
+            curve: Motion.standard,
             padding: EdgeInsets.all(selected ? constraints.maxWidth * 0.08 : 0),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(selected ? 14 : 0),
+              borderRadius: BorderRadius.circular(selected ? Radii.m : 0),
               clipBehavior: selected ? Clip.antiAlias : Clip.none,
               child: content,
             ),
@@ -122,10 +122,15 @@ class MediaTile extends StatelessWidget {
                 Positioned(
                   bottom: Space.xs,
                   left: Space.xs,
-                  child: Icon(Icons.favorite, size: 16, color: palette.onMedia),
+                  child: Icon(Icons.favorite, size: IconSizes.badge, color: palette.onMedia),
                 ),
             ],
-            if (selecting) Positioned(left: 6, top: 6, child: _Tick(selected: selected)),
+            if (selecting)
+              Positioned(
+                left: Space.xs,
+                top: Space.xs,
+                child: _Tick(selected: selected),
+              ),
           ],
         ),
       ),
@@ -138,19 +143,22 @@ class _Tick extends StatelessWidget {
 
   final bool selected;
 
+  /// A little larger than a small icon, so the ring clears the check.
+  static const double _size = 22;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return Container(
-      width: 22,
-      height: 22,
+      width: _size,
+      height: _size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: selected ? palette.accent : Colors.black12,
+        color: selected ? palette.accent : palette.shade,
         border: Border.all(color: selected ? palette.surface : palette.onMedia, width: 1.5),
-        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 3)],
+        boxShadow: Shadows.tight,
       ),
-      child: selected ? Icon(Icons.check_rounded, size: 15, color: palette.onAccent) : null,
+      child: selected ? Icon(Icons.check_rounded, size: IconSizes.badge, color: palette.onAccent) : null,
     );
   }
 }
@@ -165,11 +173,11 @@ class _Chip extends StatelessWidget {
   Widget build(BuildContext context) {
     final onMedia = context.palette.onMedia;
     return DecoratedBox(
-      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(Space.xs)),
+      decoration: BoxDecoration(color: context.palette.scrim, borderRadius: BorderRadius.circular(Space.xs)),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: 1),
         child: icon != null
-            ? Icon(icon, size: 14, color: onMedia)
+            ? Icon(icon, size: IconSizes.badge, color: onMedia)
             : Text(text!, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: onMedia)),
       ),
     );

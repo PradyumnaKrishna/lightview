@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/scope.dart';
 import '../../infrastructure/engine/clients.dart';
 import '../../providers/engine_providers.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/state_view.dart';
 import '../timeline/timeline_view.dart';
 import 'library_strings.dart';
@@ -61,7 +62,7 @@ class _HiddenPageState extends ConsumerState<HiddenPage> {
         _ => StateView.empty(
           icon: Icons.lock_outline,
           title: 'Hidden items are locked',
-          action: FilledButton(onPressed: () => ref.invalidate(_unlockProvider), child: const Text('Unlock')),
+          action: AppButton(onPressed: () => ref.invalidate(_unlockProvider), label: 'Unlock'),
         ),
       },
     );

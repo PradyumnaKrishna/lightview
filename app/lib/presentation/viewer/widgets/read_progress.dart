@@ -4,9 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/export.dart';
 import '../../../providers/engine_providers.dart';
+import '../../../ui/components/progress_line.dart';
+import '../../../ui/components/spinner.dart';
 import '../../../ui/components/toast.dart';
 import '../../../ui/format.dart';
-import '../../../ui/tokens.dart';
 
 /// A thin bar under the top bar while the engine downloads something the user opened
 /// for [itemId] (its preview, its original, or a share); nothing otherwise. Only built
@@ -20,10 +21,10 @@ class DownloadBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final progress = ref.watch(readProgressProvider(itemId));
-    if (progress == null) return const SizedBox(height: 3);
+    if (progress == null) return const SizedBox(height: ProgressLine.thinHeight);
     return Semantics(
       label: 'Downloading ${_bytes(progress)}',
-      child: LinearProgressIndicator(minHeight: 3, value: _fraction(progress)),
+      child: ProgressLine(thin: true, value: _fraction(progress)),
     );
   }
 }
@@ -54,10 +55,7 @@ class DownloadPill extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final progress = ref.watch(readProgressProvider(itemId));
     return ViewerPill(
-      icon: SizedBox.square(
-        dimension: IconSizes.small - 2,
-        child: CircularProgressIndicator(strokeWidth: 2, value: progress == null ? null : _fraction(progress)),
-      ),
+      icon: Spinner(value: progress == null ? null : _fraction(progress)),
       label: label(progress),
       onTap: onTap,
     );

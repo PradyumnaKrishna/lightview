@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 
+import '../../../ui/components/app_button.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
+import '../../../ui/typography.dart';
 import '../../common_strings.dart';
 
 class ViewerNotice extends StatelessWidget {
@@ -25,18 +27,15 @@ class ViewerNotice extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: palette.onMedia),
-            ),
+            Text(message, textAlign: TextAlign.center, style: context.textStyles.onMedia),
             if (retry != null || info != null) ...[
               const SizedBox(height: Space.m),
               Wrap(
                 spacing: Space.s,
                 children: [
-                  if (info != null) TextButton(onPressed: info, child: const Text('Info')),
-                  if (retry != null) FilledButton.tonal(onPressed: retry, child: const Text(CommonStrings.tryAgain)),
+                  if (info != null) AppButton(emphasis: ButtonEmphasis.plain, onPressed: info, label: 'Info'),
+                  if (retry != null)
+                    AppButton(emphasis: ButtonEmphasis.tonal, onPressed: retry, label: CommonStrings.tryAgain),
                 ],
               ),
             ],

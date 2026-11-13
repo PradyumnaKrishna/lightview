@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/sync.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/list_row.dart';
@@ -13,8 +14,8 @@ import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../../ui/typography.dart';
 import '../common_strings.dart';
 import 'backup_strings.dart';
 import 'settings_strings.dart';
@@ -45,9 +46,13 @@ class DevicesPage extends ConsumerWidget {
                   title: d.name,
                   subtitle: d.stale ? 'Not seen since ${formatDay(d.lastSynced)}' : 'Seen ${formatWhen(d.lastSynced)}',
                   trailing: d.thisDevice
-                      ? Text('This device', style: TextStyle(color: context.palette.muted))
+                      ? Text('This device', style: context.textStyles.muted)
                       : d.stale
-                      ? TextButton(onPressed: () => _remove(context, ref, d), child: const Text('Remove'))
+                      ? AppButton(
+                          emphasis: ButtonEmphasis.plain,
+                          onPressed: () => _remove(context, ref, d),
+                          label: 'Remove',
+                        )
                       : null,
                 ),
             ],
@@ -55,9 +60,10 @@ class DevicesPage extends ConsumerWidget {
           DevicesNeedKey() => StateView.empty(
             icon: Icons.devices_outlined,
             title: 'Enter your recovery key to see your devices.',
-            action: FilledButton.tonal(
+            action: AppButton(
+              emphasis: ButtonEmphasis.tonal,
               onPressed: () => context.push(Routes.settingsBackup),
-              child: const Text('Open Backup'),
+              label: 'Open Backup',
             ),
           ),
         },

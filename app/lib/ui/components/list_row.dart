@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../palette.dart';
 import '../tokens.dart';
+import '../typography.dart';
 
 /// A plain row for settings and lists, after Signal: an optional [icon], a [title], an
 /// optional [subtitle] and [trailing] widget. [destructive] rows read in the danger colour.
@@ -40,8 +41,8 @@ class ListRow extends StatelessWidget {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: Space.l),
       leading: icon == null ? null : Icon(icon, color: iconColor ?? (destructive ? palette.danger : palette.muted)),
-      title: Text(title, style: TextStyle(color: destructive ? palette.danger : palette.text)),
-      subtitle: subtitle == null ? null : Text(subtitle, style: TextStyle(color: palette.muted)),
+      title: Text(title, style: destructive ? context.textStyles.danger : TextStyle(color: palette.text)),
+      subtitle: subtitle == null ? null : Text(subtitle, style: context.textStyles.muted),
       trailing: trailing,
       onTap: onTap,
       onLongPress: onLongPress,

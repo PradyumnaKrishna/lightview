@@ -7,6 +7,7 @@ import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/async_body.dart';
+import '../../ui/components/dialogs.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
@@ -68,23 +69,12 @@ class CopiesPage extends ConsumerWidget {
 
   /// Asks how often a backup is saved to Drive, and keeps the answer.
   Future<void> _chooseEvery(BuildContext context, WidgetRef ref, BackupEvery current) async {
-    final every = await showDialog<BackupEvery>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('How often'),
-        contentPadding: const EdgeInsets.symmetric(vertical: Space.l),
-        content: RadioGroup<BackupEvery>(
-          groupValue: current,
-          onChanged: (e) => Navigator.pop(context, e ?? current),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final e in BackupEvery.values)
-                RadioListTile(value: e, toggleable: true, title: Text(BackupStrings.every(e))),
-            ],
-          ),
-        ),
-      ),
+    final every = await chooseOne(
+      context,
+      title: 'How often',
+      options: BackupEvery.values,
+      current: current,
+      label: BackupStrings.every,
     );
     if (every != null && every != current) {
       await ref.read(settingsClientProvider).updateSettings(SetBackupEvery(every));

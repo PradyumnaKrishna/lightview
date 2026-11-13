@@ -10,6 +10,7 @@ import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/status_header.dart';
+import '../../ui/components/switch_row.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../common_strings.dart';
@@ -53,23 +54,23 @@ class BackgroundPage extends ConsumerWidget {
             children: [
               StatusHeader(ok: latest?.outcome != RunOutcome.failed, title: SettingsStrings.backgroundState(latest)),
               const GroupTitle('With the app closed'),
-              SwitchListTile(
+              SwitchRow(
                 value: s.previewsWhileChargingOnly,
                 onChanged: (on) => settingsClient.updateSettings(SetPreviewsWhileChargingOnly(on)),
-                title: const Text('Previews only while charging'),
-                subtitle: const Text('A full battery on its charger counts.'),
+                title: 'Previews only while charging',
+                subtitle: 'A full battery on its charger counts.',
               ),
-              SwitchListTile(
+              SwitchRow(
                 value: s.backupsWhileChargingOnly,
                 onChanged: (on) => settingsClient.updateSettings(SetBackupsWhileChargingOnly(on)),
-                title: const Text('Back up only while charging'),
-                subtitle: const Text('Uploads to Drive wait for the charger. Albums and favorites still go at once.'),
+                title: 'Back up only while charging',
+                subtitle: 'Uploads to Drive wait for the charger. Albums and favorites still go at once.',
               ),
-              SwitchListTile(
+              SwitchRow(
                 value: s.workInForeground,
                 onChanged: (on) => settingsClient.updateSettings(SetWorkInForeground(on)),
-                title: const Text('Keep working with the app closed'),
-                subtitle: const Text('Shows a notification while it works.'),
+                title: 'Keep working with the app closed',
+                subtitle: 'Shows a notification while it works.',
               ),
               const GroupTitle('Recent runs'),
               if (all.isEmpty) const ListRow(title: 'None yet'),

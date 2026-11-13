@@ -20,7 +20,7 @@ class NavPill extends StatelessWidget {
     final palette = context.palette;
     return Material(
       color: palette.raised,
-      elevation: 3,
+      elevation: Elevations.floating,
       shape: const StadiumBorder(),
       child: Padding(
         padding: const EdgeInsets.all(Space.xs),
@@ -60,7 +60,7 @@ class _Item extends StatelessWidget {
           customBorder: const StadiumBorder(),
           child: AnimatedSize(
             duration: Motion.normal,
-            curve: Curves.easeOut,
+            curve: Motion.standard,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: minTouchTarget),
               child: Padding(
@@ -68,7 +68,10 @@ class _Item extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (selected) ...[Icon(destination.icon, size: 22, color: color), const SizedBox(width: Space.s)],
+                    if (selected) ...[
+                      Icon(destination.icon, size: IconSizes.compact, color: color),
+                      const SizedBox(width: Space.s),
+                    ],
                     ExcludeSemantics(
                       child: Text(destination.label, style: theme.textTheme.titleSmall?.copyWith(color: color)),
                     ),

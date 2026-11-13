@@ -4,6 +4,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../../ui/components/progress_line.dart';
+import '../../../ui/components/spinner.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 
@@ -74,20 +76,16 @@ class _MotionClipState extends State<MotionClip> {
               Center(
                 child: Semantics(
                   label: 'Loading motion',
-                  child: SizedBox.square(
-                    dimension: IconSizes.regular,
-                    child: CircularProgressIndicator(strokeWidth: 2.5, color: palette.onMedia),
-                  ),
+                  child: Spinner(size: IconSizes.regular, color: palette.onMedia),
                 ),
               ),
             if (value.isInitialized && length > 0)
               Align(
                 alignment: Alignment.bottomCenter,
-                child: LinearProgressIndicator(
-                  minHeight: 3,
+                child: ProgressLine(
+                  thin: true,
+                  onMedia: true,
                   value: (value.position.inMilliseconds / length).clamp(0.0, 1.0),
-                  color: palette.onMedia,
-                  backgroundColor: palette.onMedia.withValues(alpha: 0.25),
                 ),
               ),
           ],

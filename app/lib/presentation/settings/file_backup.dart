@@ -8,10 +8,10 @@ import '../../domain/models/outcome.dart';
 import '../../infrastructure/engine/clients.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/list_row.dart';
-import '../../ui/components/progress_line.dart';
+import '../../ui/components/progress_dialog.dart';
 import '../../ui/components/sheet.dart';
+import '../../ui/components/switch_row.dart';
 import '../../ui/components/toast.dart';
-import '../../ui/tokens.dart';
 import 'backup_strings.dart';
 import 'passphrase_flow.dart';
 
@@ -147,11 +147,11 @@ class _LevelSheetState extends State<_LevelSheet> {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SwitchListTile(
+        SwitchRow(
           value: _encrypt,
           onChanged: (on) => setState(() => _encrypt = on),
-          title: const Text('Encrypt with your recovery key'),
-          subtitle: const Text('Without it, anyone with the file can see your hidden items.'),
+          title: 'Encrypt with your recovery key',
+          subtitle: 'Without it, anyone with the file can see your hidden items.',
         ),
         const Divider(),
         for (final level in BackupLevel.values)
@@ -212,12 +212,12 @@ class _BackupDialogState extends State<_BackupDialog> {
       content: Text(BackupStrings.failed(cause)),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
     ),
-    BackupWriting(:final done, :final total) && final last when total > 0 => _ProgressDialog(
+    BackupWriting(:final done, :final total) && final last when total > 0 => ProgressDialog(
       title: 'Backing up…',
       fraction: done / total,
       line: BackupStrings.progress(last),
     ),
-    _ => const _ProgressDialog(title: 'Backing up…'),
+    _ => const ProgressDialog(title: 'Backing up…'),
   };
 }
 
@@ -257,34 +257,10 @@ class _RestoreDialogState extends State<_RestoreDialog> {
   @override
   Widget build(BuildContext context) {
     final last = _last;
-    return _ProgressDialog(
+    return ProgressDialog(
       title: 'Restoring…',
       fraction: last != null && last.total > 0 ? last.read / last.total : null,
       line: last == null ? 'Reading the backup' : BackupStrings.restoringProgress(last.read, last.total),
     );
   }
-}
-
-/// A backup or restore under way: [title], a progress line ([fraction] of it done, or
-/// moving while unknown), and an optional [line] saying how far.
-class _ProgressDialog extends StatelessWidget {
-  const _ProgressDialog({required this.title, this.fraction, this.line});
-
-  final String title;
-  final double? fraction;
-  final String? line;
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(title),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: Space.s,
-      children: [
-        ProgressLine(value: fraction),
-        if (line case final line?) Text(line),
-      ],
-    ),
-  );
 }

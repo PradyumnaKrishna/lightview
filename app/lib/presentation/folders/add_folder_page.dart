@@ -7,13 +7,14 @@ import '../../domain/models/drive_folders.dart';
 import '../../domain/models/outcome.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../../ui/typography.dart';
 import 'folders_strings.dart';
 
 class AddFolderPage extends ConsumerStatefulWidget {
@@ -132,7 +133,7 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
               icon: Icons.cloud_outlined,
               title: FoldersStrings.signInTitle,
               message: FoldersStrings.signInMessage,
-              action: FilledButton(onPressed: () => signIn(context), child: const Text(FoldersStrings.signIn)),
+              action: AppButton(onPressed: () => signIn(context), label: FoldersStrings.signIn),
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -159,24 +160,24 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
                     builder: (context, snapshot) => switch (snapshot.data) {
                       null when snapshot.hasError => StateView.error(
                         title: FoldersStrings.cause(Cause.unknown),
-                        action: FilledButton(onPressed: _restart, child: const Text('Open')),
+                        action: AppButton(onPressed: _restart, label: 'Open'),
                       ),
                       null => const StateView.loading(),
                       BrowseNoConfig() => StateView.empty(
                         icon: Icons.key_outlined,
                         title: 'Import rclone.conf',
                         message: 'Light View keeps only its crypt section, to read your encrypted folder.',
-                        action: FilledButton(onPressed: _import, child: const Text('Import rclone.conf')),
+                        action: AppButton(onPressed: _import, label: 'Import rclone.conf'),
                       ),
                       BrowseNotFound() => StateView.empty(
                         icon: Icons.link,
                         title: 'Paste a folder link',
                         message: 'The encrypted folder isn\'t where the config says. Paste its Drive link instead.',
-                        action: FilledButton(onPressed: _pasteLink, child: const Text('Paste a folder link')),
+                        action: AppButton(onPressed: _pasteLink, label: 'Paste a folder link'),
                       ),
                       BrowseFailed(:final cause) => StateView.error(
                         title: FoldersStrings.cause(cause),
-                        action: FilledButton(onPressed: _restart, child: const Text('Open')),
+                        action: AppButton(onPressed: _restart, label: 'Open'),
                       ),
                       BrowseAt(:final folders) => _Folders(
                         crumbs: [for (final f in _path) f.name],
@@ -254,7 +255,11 @@ class _Folders extends StatelessWidget {
           children: [
             for (final (i, name) in crumbs.indexed) ...[
               if (i > 0) const Icon(Icons.chevron_right, size: IconSizes.small),
-              TextButton(onPressed: i == crumbs.length - 1 ? null : () => onCrumb(i), child: Text(name)),
+              AppButton(
+                emphasis: ButtonEmphasis.plain,
+                onPressed: i == crumbs.length - 1 ? null : () => onCrumb(i),
+                label: name,
+              ),
             ],
           ],
         ),
@@ -276,13 +281,8 @@ class _Folders extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: Space.s,
             children: [
-              if (note case final note?)
-                Text(
-                  note,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: context.palette.muted),
-                ),
-              FilledButton(onPressed: onAdd, child: Text(addLabel)),
+              if (note case final note?) Text(note, textAlign: TextAlign.center, style: context.textStyles.muted),
+              AppButton(onPressed: onAdd, label: addLabel),
             ],
           ),
         ),

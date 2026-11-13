@@ -7,6 +7,7 @@ import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../../ui/typography.dart';
 import 'settings_strings.dart';
 
 class AboutPage extends ConsumerWidget {
@@ -28,7 +29,7 @@ class AboutPage extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(Space.l, Space.xl, Space.l, Space.l),
             child: Column(
               children: [
-                Text(name, style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
+                Text(name, style: context.textStyles.figure),
                 const SizedBox(height: Space.m),
                 Text(
                   'A gallery built on your phone, for memories kept in the cloud.',

@@ -18,7 +18,10 @@ class Palette extends ThemeExtension<Palette> {
     required this.divider,
     required this.placeholder,
     required this.onMedia,
+    required this.onMediaMuted,
+    required this.mediaBackground,
     required this.scrim,
+    required this.shade,
     required this.matte,
   });
 
@@ -46,7 +49,14 @@ class Palette extends ThemeExtension<Palette> {
 
   final Color onMedia;
 
+  /// Secondary text over media, such as the viewer's date under its title.
+  final Color onMediaMuted;
+
+  final Color mediaBackground;
+
   final Color scrim;
+
+  final Color shade;
 
   /// The viewer's round buttons over a photo: a solid charcoal, readable over a bright
   /// photo and still visible over black.
@@ -105,7 +115,10 @@ class Palette extends ThemeExtension<Palette> {
       // shape on the page.
       placeholder: dark ? const Color(0xFF333333) : const Color(0xFFE0E0E0),
       onMedia: Colors.white,
+      onMediaMuted: const Color(0xB3FFFFFF),
+      mediaBackground: Colors.black,
       scrim: const Color(0x8A000000),
+      shade: const Color(0x1F000000),
       matte: const Color(0xFF333333),
     );
   }
@@ -128,6 +141,9 @@ class Palette extends ThemeExtension<Palette> {
     scrim,
     success,
     matte,
+    onMediaMuted,
+    mediaBackground,
+    shade,
   ];
 
   static Palette _from(List<Color> c) => Palette(
@@ -145,6 +161,9 @@ class Palette extends ThemeExtension<Palette> {
     scrim: c[11],
     success: c[12],
     matte: c[13],
+    onMediaMuted: c[14],
+    mediaBackground: c[15],
+    shade: c[16],
   );
 
   @override
