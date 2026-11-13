@@ -23,6 +23,7 @@ import `in`.onpy.lightview.host.sync.DevicesMessage
 import `in`.onpy.lightview.host.sync.DevicesNeedKeyMessage
 import `in`.onpy.lightview.host.sync.DriveDataDeletedMessage
 import `in`.onpy.lightview.host.sync.DriveDataMessage
+import `in`.onpy.lightview.host.sync.DriveSpaceMessage
 import `in`.onpy.lightview.host.sync.PigeonEventSink
 import `in`.onpy.lightview.host.sync.SyncApi
 import `in`.onpy.lightview.host.sync.SyncCopyMessage
@@ -75,6 +76,11 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
             DriveData.Exists -> DriveDataMessage.EXISTS
             DriveData.None -> DriveDataMessage.NONE
             DriveData.Unknown -> DriveDataMessage.UNKNOWN
+        }
+
+    override suspend fun driveSpace(): DriveSpaceMessage? =
+        engine().driveSpace()?.let {
+            DriveSpaceMessage(it.total, it.choices, it.details, it.previews, it.copies, it.free)
         }
 
     override suspend fun findDriveData(): DriveDataMessage =

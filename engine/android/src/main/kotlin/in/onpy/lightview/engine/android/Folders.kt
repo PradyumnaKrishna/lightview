@@ -7,6 +7,7 @@ import `in`.onpy.lightview.engine.crypt.CryptConfig
 import `in`.onpy.lightview.engine.crypt.CryptKeys
 import `in`.onpy.lightview.engine.crypt.CryptSource
 import `in`.onpy.lightview.engine.crypt.NameCipher
+import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.Browse
 import `in`.onpy.lightview.engine.source.DRIVE_API
 import `in`.onpy.lightview.engine.source.DriveFolders
@@ -23,17 +24,19 @@ import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.source.TokenProvider
 import `in`.onpy.lightview.engine.source.check
+import `in`.onpy.lightview.engine.user.AlbumName
+import `in`.onpy.lightview.engine.user.LibraryFolder
+import `in`.onpy.lightview.engine.user.UserData
+import `in`.onpy.lightview.engine.user.folderKey
 
 /**
- * The library's folders and what each reads through: a plain Drive folder
- * ([KIND_DRIVE]) with [DriveSource], an rclone crypt one ([KIND_CRYPT]) decrypted with
- * [CryptSource] as well, using the one crypt config the user imported, kept in
- * [secrets]. Tests add folders of their own kinds through [sources].
- *
- * @param sources a source for a folder of another kind, or null; tests' fakes.
+ * The folder list is synced with the user's choices; which folders this phone shows, and what it
+ * hides inside them, are its own. The catalog holds only the folders shown here.
  */
 class Folders internal constructor(
     private val database: CatalogDatabase,
+    private val userData: UserData,
+    private val changed: () -> Unit,
     private val secrets: SecretStore,
     private val tokens: TokenProvider,
     private val sources: (kind: String, root: String) -> MediaSource? = { _, _ -> null },
@@ -43,46 +46,60 @@ class Folders internal constructor(
     private var crypt: Pair<CryptConfig, CryptKeys>? = null
 
     /**
-     * Keeps the crypt section of an `rclone.conf` the user imported, encrypted, when
-     * Light View can read it and it opens the library's encrypted folders: a config with
-     * other passwords would make every file in them read as unreadable, so it is refused
-     * with the reason and the kept one stays. Only that section is kept: Drive access
-     * comes from sign-in. Blocks on the network when encrypted folders exist.
+     * Kept only when it opens the library's encrypted folders: a config with other passwords
+     * would make every file read as unreadable. Blocks on the network.
      */
     @Synchronized
     fun importCrypt(text: String): CryptConfig.Parsed {
         val parsed = CryptConfig.parse(text)
         if (parsed !is CryptConfig.Parsed.Valid) return parsed
-        refusal(parsed.config)?.let { return CryptConfig.Parsed.Invalid(it) }
+        val keys = CryptKeys.derive(parsed.config)
+        refusal(parsed.config, keys)?.let { return CryptConfig.Parsed.Invalid(it) }
         secrets.save(parsed.section)
-        crypt = null
+        crypt = parsed.config to keys
+        recordCryptChecks()
         return parsed
     }
 
-    /** Why [config] can't be the library's, or null when it opens each encrypted folder ([ConfigCheck]). */
-    private fun refusal(config: CryptConfig): String? {
-        val keys = CryptKeys.derive(config)
-        for (folder in database.librarySourceQueries
-            .all()
-            .executeAsList()
-            .filter { it.kind == KIND_CRYPT }) {
-            when (val check = ConfigCheck.of(config, DriveSource(folder.root, tokens, driveApi), keys)) {
-                ConfigCheck.Opens -> {
-                    Unit
+    /**
+     * Why [config] can't be this phone's, or null when it opens each encrypted folder shown
+     * here; showing none, it must fit one of the library's when the library holds checks.
+     */
+    private fun refusal(config: CryptConfig, keys: CryptKeys): String? {
+        val encrypted = userData.libraryFolders().filter { it.kind == KIND_CRYPT }
+        val fits = { folder: LibraryFolder ->
+            folder.cryptCheck?.let { ConfigCheck.fits(config, keys, folder.root, it) }
+        }
+        for (folder in encrypted.filter { it.shown }) {
+            val check =
+                fits(folder) ?: ConfigCheck.of(config, DriveSource(folder.root, tokens, driveApi), keys).let {
+                    if (it is ConfigCheck.CantCheck) {
+                        return "Couldn't check this config against ${folder.name} (${it.error.name}). " +
+                            "Try again when online."
+                    }
+                    it == ConfigCheck.Opens
                 }
-
-                ConfigCheck.DoesNotOpen -> {
-                    return "This config doesn't open the files in ${folder.display_name}: " +
-                        "its passwords or name settings are not the ones they were encrypted with."
-                }
-
-                is ConfigCheck.CantCheck -> {
-                    return "Couldn't check this config against ${folder.display_name} (${check.error.name}). " +
-                        "Try again when online."
-                }
+            if (!check) {
+                return "This config doesn't open the files in ${folder.name}: " +
+                    "its passwords or name settings are not the ones they were encrypted with."
             }
         }
+        if (encrypted.none { it.shown } && encrypted.any { it.cryptCheck != null } &&
+            encrypted.none { fits(it) == true }
+        ) {
+            return "This config doesn't open your library's encrypted folders: " +
+                "its passwords or name settings are not the ones they were encrypted with."
+        }
         return null
+    }
+
+    /** Folders added before crypt checks were kept have none, and other devices need one. */
+    fun recordCryptChecks() {
+        val missing = userData.libraryFolders().filter { it.kind == KIND_CRYPT && it.shown && it.cryptCheck == null }
+        if (missing.isEmpty()) return
+        val (config, keys) = cryptKeys() ?: return
+        missing.forEach { userData.setCryptCheck(it.key, ConfigCheck.value(config, keys, it.root)) }
+        changed()
     }
 
     /** Blocks on the network, as do the other browse calls. */
@@ -149,8 +166,17 @@ class Folders internal constructor(
 
             Nesting.Apart -> Unit
         }
-        return add(kind, folderId, name)
+        return add(kind, folderId, name, cryptCheckOf(kind, folderId))
     }
+
+    private fun cryptCheckOf(kind: String, folderId: String): String? =
+        if (kind ==
+            KIND_CRYPT
+        ) {
+            cryptKeys()?.let { (config, keys) -> ConfigCheck.value(config, keys, folderId) }
+        } else {
+            null
+        }
 
     /**
      * The next walk matches each file to the old one at the same path and size, or failing that
@@ -185,37 +211,38 @@ class Folders internal constructor(
 
             Nesting.Apart -> Unit
         }
-        database.librarySourceQueries.reconnect(kind, folderId, sourceId)
+        val row =
+            database.librarySourceQueries.byId(sourceId).executeAsOneOrNull()
+                ?: return AddFolderResult.FolderUnreadable(SourceError.NotFound)
+        // The library holds the new place in the old one's stead, on every device.
+        userData.reconnectFolder(folderKey(row.kind, row.root), kind, folderId, cryptCheckOf(kind, folderId)) {
+            database.librarySourceQueries.reconnect(kind, folderId, sourceId)
+        }
+        changed()
         return AddFolderResult.Added(sourceId)
     }
 
-    /**
-     * Names library folder [sourceId] [name] on this phone; the folder in Drive keeps its
-     * own name. False when no such folder is in the library.
-     *
-     * @param name trimmed and not empty; the host checks it.
-     */
-    fun rename(sourceId: Long, name: String): Boolean = database.librarySourceQueries.rename(name, sourceId).value > 0
+    fun rename(sourceId: Long, name: AlbumName): Boolean {
+        val key = keyOf(sourceId) ?: return false
+        return userData.renameFolder(key, name).also { if (it) changed() }
+    }
+
+    private fun keyOf(sourceId: Long): String? =
+        database.librarySourceQueries
+            .byId(sourceId)
+            .executeAsOneOrNull()
+            ?.let { folderKey(it.kind, it.root) }
 
     fun exists(sourceId: Long): Boolean = database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() != null
 
-    /**
-     * The folders directly inside folder [path] of library folder [sourceId] ("" for the
-     * library folder itself), by name. A folder is known from the files a walk found in it
-     * or below it, and from being hidden on this phone (Scanner.skipFolder), so a hidden
-     * folder left with no files can still be shown again. Empty for a folder with none,
-     * or no such library folder.
-     */
+    /** Hidden folders are listed even with no files, so they can be shown again. */
     fun subfolders(sourceId: Long, path: String): List<Subfolder> {
         val prefix = if (path.isEmpty()) "" else "$path/"
-        val hidden =
-            database.librarySourceQueries
-                .skippedPaths(sourceId)
-                .executeAsList()
-                .toSet()
-        // Paths below [path] with their own photos and videos; a hidden one may hold none.
+        val queries = database.librarySourceQueries
+        val everywhere = queries.excludedPaths(sourceId).executeAsList().toSet()
+        val hidden = queries.skippedPaths(sourceId).executeAsList().toSet() + everywhere
         val below =
-            database.librarySourceQueries.filesBelow(sourceId, path).executeAsList().map {
+            queries.filesBelow(sourceId, path).executeAsList().map {
                 // Every group has a row, so its sums are never null; SQLDelight types them nullable.
                 Triple(it.parent_path.removePrefix(prefix), it.photos ?: 0, it.videos ?: 0)
             } + hidden.filter { it.startsWith(prefix) && it != path }.map { Triple(it.removePrefix(prefix), 0L, 0L) }
@@ -240,41 +267,90 @@ class Folders internal constructor(
                 videos = own[1],
                 folders = inside[name]?.size ?: 0,
                 hidden = at in hidden,
+                everywhere = at in everywhere,
+                byId = queries.dirAt(sourceId, at).executeAsOneOrNull() != null,
                 hiddenBelow = hidden.any { it.startsWith("$at/") },
             )
         }
     }
 
-    /** Adds a folder of [kind] at [root]; tests add their own kinds this way. */
-    internal fun add(kind: String, root: String, name: String): AddFolderResult =
-        database.transactionWithResult {
-            database.librarySourceQueries.byRoot(kind, root).executeAsOneOrNull()?.let {
-                return@transactionWithResult AddFolderResult.AlreadyAdded(it)
+    /** Hiding [everywhere] needs the folder's ID ([Subfolder.byId]); false without one. */
+    fun showSubfolder(sourceId: Long, path: String, shown: Boolean, everywhere: Boolean): Boolean {
+        val key = keyOf(sourceId) ?: return false
+        val dir = database.librarySourceQueries.dirAt(sourceId, path).executeAsOneOrNull()
+        when {
+            shown -> {
+                userData.skipHere(key, path, skipped = false)
+                if (dir != null && path in database.librarySourceQueries.excludedPaths(sourceId).executeAsList()) {
+                    userData.excludeEverywhere(key, dir, excluded = false)
+                    changed()
+                }
+                Scanner(database).folderShown(sourceId)
             }
-            database.librarySourceQueries.insert(kind, root, name)
-            AddFolderResult.Added(database.librarySourceQueries.lastInsertedId().executeAsOne())
+
+            everywhere -> {
+                userData.excludeEverywhere(key, dir ?: return false, excluded = true)
+                changed()
+            }
+
+            else -> {
+                userData.skipHere(key, path, skipped = true)
+            }
         }
+        return true
+    }
 
     /**
-     * Removes a folder and its catalog entries; the crypt config goes with the last crypt
-     * folder. Choices are kept, keyed by content. A running pass skips removed folders.
+     * Adds a folder of [kind] at [root] to the library as [name], or shows it here when the
+     * library has it; tests add their own kinds this way.
      */
+    internal fun add(kind: String, root: String, name: String, cryptCheck: String? = null): AddFolderResult {
+        database.librarySourceQueries.byRoot(kind, root).executeAsOneOrNull()?.let {
+            return AddFolderResult.AlreadyAdded(it)
+        }
+        userData.addFolder(kind, root, name, cryptCheck)
+        changed()
+        return database.librarySourceQueries
+            .byRoot(kind, root)
+            .executeAsOneOrNull()
+            ?.let(AddFolderResult::Added) ?: AddFolderResult.FolderUnreadable(SourceError.Unknown)
+    }
+
+    fun notShown(): List<LibraryFolder> = userData.libraryFolders().filter { !it.shown }
+
+    fun show(key: String): ShowFolderResult {
+        val folder = userData.libraryFolders().firstOrNull { it.key == key } ?: return ShowFolderResult.NotFound
+        if (folder.kind == KIND_CRYPT) {
+            val (config, keys) = cryptKeys() ?: return ShowFolderResult.NeedsConfig
+            val check = folder.cryptCheck
+            if (check != null &&
+                !ConfigCheck.fits(config, keys, folder.root, check)
+            ) {
+                return ShowFolderResult.ConfigDoesNotFit
+            }
+        }
+        userData.showFolder(key)
+        return database.librarySourceQueries
+            .byRoot(folder.kind, folder.root)
+            .executeAsOneOrNull()
+            ?.let(ShowFolderResult::Shown) ?: ShowFolderResult.NotFound
+    }
+
+    /** Choices and backed-up data stay, keyed by content. A running pass skips removed folders. */
     @Synchronized
-    fun remove(sourceId: Long): RemoveFolderResult {
-        val lastDrive =
-            database.transactionWithResult<Boolean?> {
-                val folder =
-                    database.librarySourceQueries.byId(sourceId).executeAsOneOrNull()
-                        ?: return@transactionWithResult null
-                database.librarySourceQueries.deleteAssetsOf(sourceId)
-                database.librarySourceQueries.delete(sourceId)
-                folder.kind == KIND_CRYPT &&
-                    database.librarySourceQueries
-                        .all()
-                        .executeAsList()
-                        .none { it.kind == KIND_CRYPT }
-            } ?: return RemoveFolderResult.NotFound
-        if (lastDrive) {
+    fun remove(sourceId: Long, fromLibrary: Boolean): RemoveFolderResult {
+        val folder =
+            database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() ?: return RemoveFolderResult.NotFound
+        val key = folderKey(folder.kind, folder.root)
+        if (!userData.removeFolder(key, fromLibrary)) return RemoveFolderResult.NotFound
+        if (fromLibrary) changed()
+        val lastCrypt =
+            folder.kind == KIND_CRYPT &&
+                database.librarySourceQueries
+                    .all()
+                    .executeAsList()
+                    .none { it.kind == KIND_CRYPT }
+        if (lastCrypt) {
             secrets.delete()
             crypt = null
         }
@@ -342,15 +418,7 @@ sealed interface AddFolderResult {
     data class FolderUnreadable(val error: SourceError) : AddFolderResult
 }
 
-/**
- * A folder inside a library folder, at [path] below its root (as walks name it).
- *
- * @property photos the present photos directly in it, counted as the timeline counts them.
- * @property videos the present videos directly in it, Live Photos' videos left out.
- * @property folders how many folders directly inside it are known ([Folders.subfolders] lists them).
- * @property hidden hidden on this phone: the files directly in it are out of the library and read no further.
- * @property hiddenBelow whether a folder anywhere inside it is hidden.
- */
+/** @property videos Live Photos' videos left out. */
 data class Subfolder(
     val name: String,
     val path: String,
@@ -358,8 +426,20 @@ data class Subfolder(
     val videos: Long,
     val folders: Int,
     val hidden: Boolean,
+    val everywhere: Boolean,
+    val byId: Boolean,
     val hiddenBelow: Boolean,
 )
+
+sealed interface ShowFolderResult {
+    data class Shown(val sourceId: Long) : ShowFolderResult
+
+    data object NotFound : ShowFolderResult
+
+    data object NeedsConfig : ShowFolderResult
+
+    data object ConfigDoesNotFit : ShowFolderResult
+}
 
 sealed interface RemoveFolderResult {
     data object Removed : RemoveFolderResult

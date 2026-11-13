@@ -275,7 +275,7 @@ class ChoiceSync(
             JSONObject()
                 .put("format", FORMAT)
                 .put("version", VERSION)
-                .put("readVersion", VERSION)
+                .put("readVersion", READ_VERSION)
                 .put("stream", stream)
                 .put("ops", ChoiceLogFile.opsToJson(ops))
                 .toString()
@@ -286,7 +286,7 @@ class ChoiceSync(
                 try {
                     val root = JSONObject(String(plain))
                     if (root.optString("format") != FORMAT ||
-                        DocumentVersion.of(root, VERSION, oldest = VERSION) != DocumentVersion.Readable
+                        DocumentVersion.of(root, VERSION, oldest = READ_VERSION) != DocumentVersion.Readable
                     ) {
                         null
                     } else {
@@ -325,7 +325,10 @@ class ChoiceSync(
 
     companion object {
         const val FORMAT = "lightview-choice-batch"
-        const val VERSION = 1
+
+        /** 2 carries the library's folders' fields, which version 1 readers skip. */
+        const val VERSION = 2
+        const val READ_VERSION = 1
 
         /** 8 MiB packs of builds before the pipeline are named `pack-` and a hex HMAC. */
         const val LEGACY_PACK_PREFIX = "pack-"

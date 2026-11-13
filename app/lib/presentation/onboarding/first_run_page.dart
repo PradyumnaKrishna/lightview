@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -16,9 +18,10 @@ import '../settings/sync_join.dart';
 
 /// The first run on a new device, right after signing in with no
 /// library on the phone: looks in Drive for the library's sync data and, when it is there,
-/// offers to join it (the credential, the recovery key, then Also back up) before Add a
-/// folder. Without it, or when Drive can't be reached, it goes straight on to Add a folder.
-/// Every step can be skipped, and sync stays off until joined here or turned on in Backup.
+/// offers to join it (the credential, the recovery key, then Also back up). Joined, it waits
+/// for the first sync to bring in the library's folders, then goes on to Cloud folders to
+/// pick which this phone shows; with none, or not joined, to Add a folder. Every step can
+/// be skipped, and sync stays off until joined here or turned on in Backup.
 class FirstRunPage extends ConsumerStatefulWidget {
   const FirstRunPage({super.key});
 
@@ -30,6 +33,11 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
   bool _looking = true;
 
   bool _joining = false;
+
+  bool _gathering = false;
+
+  /// The library's folders still come after this, in Cloud folders.
+  static const _syncWait = Duration(seconds: 20);
 
   @override
   void initState() {
@@ -63,9 +71,28 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
       await chooseAlsoBackUp(context, ref);
       if (!mounted) return;
       showToast(context, 'Sync is on');
-      _toFolders();
+      setState(() => _gathering = true);
+      await _firstSync();
+      final notShown = await ref.read(sourcesClientProvider).notShownFolders();
+      if (!mounted) return;
+      context.pushReplacement(notShown.isEmpty ? Routes.addFolder : Routes.cloudFolders);
     } finally {
       if (mounted) setState(() => _joining = false);
+    }
+  }
+
+  Future<void> _firstSync() async {
+    final done = Completer<void>();
+    final listening = ref.listenManual(syncStatusProvider, (_, status) {
+      final s = status.value;
+      if (s != null && (s.lastSynced != null || s.problem != null) && !done.isCompleted) done.complete();
+    }, fireImmediately: true);
+    try {
+      await done.future.timeout(_syncWait);
+    } on TimeoutException {
+      // Gone on without them: Cloud folders lists them once they come.
+    } finally {
+      listening.close();
     }
   }
 
@@ -80,6 +107,8 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
     return PageScaffold(
       body: _looking
           ? const StateView.loading(title: 'Looking for your library')
+          : _gathering
+          ? const StateView.loading(title: 'Getting your folders')
           : StateView.empty(
               icon: Icons.cloud_done_outlined,
               title: 'Your library is in Drive',

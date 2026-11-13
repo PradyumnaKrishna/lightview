@@ -71,6 +71,9 @@ interface AppData {
 
     fun delete(id: String)
 
+    /** Null when the account has no limit. */
+    fun freeSpace(): Long?
+
     companion object {
         /** The chunk of a resumable upload: Drive asks for multiples of 256 KiB. */
         const val CHUNK = 8 shl 20
@@ -279,6 +282,13 @@ class DriveAppData(
 
     override fun delete(id: String) {
         request("$api/files/${encode(id)}") { it.delete() }
+    }
+
+    override fun freeSpace(): Long? {
+        val quota = json(request("$api/about?fields=storageQuota")).optJSONObject("storageQuota")
+        // Drive gives no limit for an account without one; sizes come as decimal strings.
+        val limit = quota?.optString("limit")?.toLongOrNull() ?: return null
+        return (limit - (quota.optString("usage").toLongOrNull() ?: 0)).coerceAtLeast(0)
     }
 
     /** One request with the app-data token; the answer's body, or a classified [SourceException]. */

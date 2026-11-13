@@ -148,9 +148,22 @@ typedef LibraryFolder = ({
   ScanState scan,
 });
 
-/// A folder inside a library folder, at [path] below its root, with the [photos] and
-/// [videos] directly in it. Not [shown], it is hidden on this phone: the files directly in
-/// it are out of the library and read no further, and nothing is deleted; the folders
-/// inside keep their own choice. [folders] counts the folders known directly inside it;
-/// [hiddenBelow] says one of them, at any depth, is hidden.
-typedef Subfolder = ({String name, String path, int photos, int videos, int folders, bool shown, bool hiddenBelow});
+/// Hiding takes only the files directly in it out of the library; nothing is deleted and the
+/// folders inside keep their own choice. [byId]: a walk found its Drive ID, so it can be hidden everywhere.
+typedef Subfolder = ({
+  String name,
+  String path,
+  int photos,
+  int videos,
+  int folders,
+  bool shown,
+  bool everywhere,
+  bool byId,
+  bool hiddenBelow,
+});
+
+/// A folder of the library another device added that this phone doesn't show, by its
+/// [key] in the library: Show on this phone reads it here too.
+typedef LibraryOnlyFolder = ({String key, String name, Encryption encryption});
+
+enum ShowFolderResult { shown, notFound, needsConfig, configDoesNotFit }

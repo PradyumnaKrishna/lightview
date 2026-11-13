@@ -38,11 +38,11 @@ sealed interface Presence {
     data class Unknown(val error: SourceError) : Presence
 }
 
-/**
- * A folder of a source: [id] is the source's own handle for it (a path, or a document
- * ID over SAF), [path] the folder's path below the root, `""` for the root.
- */
-data class SourceDir(val id: String, val path: String)
+/** [path] is `""` for the root. */
+data class SourceDir(val id: String, val path: String) {
+    /** A crypt folder's handle adds the inner path on further lines. */
+    val folderId: String get() = id.substringBefore('\n')
+}
 
 data class SourceEntry(
     val locator: String,

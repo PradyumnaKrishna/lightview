@@ -60,6 +60,7 @@ import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.sync.DeviceInfo
 import `in`.onpy.lightview.engine.sync.DriveAppData
+import `in`.onpy.lightview.engine.sync.DriveSpace
 import `in`.onpy.lightview.engine.sync.SyncStore
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
@@ -262,7 +263,8 @@ class LightViewEngine internal constructor(
     private fun recover() {
         // The catalog's copy of the user's choices, which a rebuild or a restore leaves behind.
         userData.syncMirror()
-        // Attempts and download reservations still open died with the previous process.
+        // Checks for crypt folders kept before the library held them, for other devices' configs.
+        onDemand.launch { folders.recordCryptChecks() }
         attempts.closeInterrupted()
         // The stages' current versions, so status counts are right before any run.
         Derivations().record(database)
@@ -352,6 +354,8 @@ class LightViewEngine internal constructor(
     val folders =
         Folders(
             database,
+            userData,
+            sync::requestSoon,
             SecretStore(File(context.noBackupFilesDir, "crypt.conf.enc")),
             drive,
             sources,
@@ -517,14 +521,11 @@ class LightViewEngine internal constructor(
     suspend fun resolveHeldSweep(sourceId: Long, hide: Boolean): Long =
         withContext(Dispatchers.IO) { Scanner(database, clock).resolveHeldSweep(sourceId, hide) }
 
-    /**
-     * Hides the files directly in folder [path] of library folder [sourceId] on this
-     * phone, or with [skipped] false shows them again ([Scanner.skipFolder]); the folders
-     * inside keep their own choice. Nothing is deleted or marked missing; files shown
-     * again are read on the next run.
-     */
-    suspend fun skipFolder(sourceId: Long, path: String, skipped: Boolean) =
-        withContext(Dispatchers.IO) { Scanner(database, clock).skipFolder(sourceId, path, skipped) }
+    suspend fun showFolder(key: String): ShowFolderResult =
+        withContext(Dispatchers.IO) { folders.show(key) }
+            .also { if (it is ShowFolderResult.Shown) walkNow() }
+
+    suspend fun driveSpace(): DriveSpace? = sync.driveSpace()
 
     /**
      * Starts indexing now, as the user's job, which runs until the library is indexed

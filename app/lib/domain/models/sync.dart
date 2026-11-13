@@ -131,3 +131,7 @@ final class DeleteDriveDataFailed extends DeleteDriveData {
   const DeleteDriveDataFailed(this.problem);
   final SyncProblem problem;
 }
+
+/// In bytes; all but [total] are 0 before this device has joined. [free] is null when Drive
+/// gives no limit or won't say.
+typedef DriveSpace = ({int total, int choices, int details, int previews, int copies, int? free});

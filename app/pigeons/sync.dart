@@ -131,6 +131,25 @@ class DeleteDriveDataFailedMessage extends DeleteDriveDataMessage {
   SyncProblemMessage problem;
 }
 
+/// In bytes; all but [total] are 0 before this device has joined. [free] null when Drive gives no limit
+/// or won't say.
+class DriveSpaceMessage {
+  DriveSpaceMessage({
+    required this.total,
+    required this.choices,
+    required this.details,
+    required this.previews,
+    required this.copies,
+    this.free,
+  });
+  int total;
+  int choices;
+  int details;
+  int previews;
+  int copies;
+  int? free;
+}
+
 @HostApi()
 abstract class SyncApi {
 
@@ -180,6 +199,10 @@ abstract class SyncApi {
   /// Makes the choices what copy [id] says, by new changes that sync. Null once done, else why not.
   @async
   SyncProblemMessage? revertChoices(String id);
+
+  /// Null when Drive can't be asked now (offline, or no leave for the folder yet).
+  @async
+  DriveSpaceMessage? driveSpace();
 
   @async
   DriveDataMessage driveData();

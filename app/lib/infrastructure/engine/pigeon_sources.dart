@@ -101,8 +101,29 @@ class PigeonSources implements SourcesClient {
   ];
 
   @override
-  Future<RemoveFolderResult> removeFolder(int id) async =>
-      await _api.removeFolder(id) ? RemoveFolderResult.removed : RemoveFolderResult.notFound;
+  Future<RemoveFolderResult> removeFolder(int id, {required bool fromLibrary}) async =>
+      await _api.removeFolder(id, fromLibrary) ? RemoveFolderResult.removed : RemoveFolderResult.notFound;
+
+  @override
+  Future<List<LibraryOnlyFolder>> notShownFolders() async => [
+    for (final f in await _api.notShownFolders())
+      (
+        key: f.key,
+        name: f.name,
+        encryption: switch (f.encryption) {
+          pigeon.EncryptionMessage.plain => Encryption.plain,
+          pigeon.EncryptionMessage.crypt => Encryption.crypt,
+        },
+      ),
+  ];
+
+  @override
+  Future<ShowFolderResult> showFolder(String key) async => switch (await _api.showFolder(key)) {
+    pigeon.ShowFolderMessage.shown => ShowFolderResult.shown,
+    pigeon.ShowFolderMessage.notFound => ShowFolderResult.notFound,
+    pigeon.ShowFolderMessage.needsConfig => ShowFolderResult.needsConfig,
+    pigeon.ShowFolderMessage.configDoesNotFit => ShowFolderResult.configDoesNotFit,
+  };
 
   @override
   Future<bool> renameFolder(int id, String name) async =>
@@ -118,14 +139,16 @@ class PigeonSources implements SourcesClient {
         videos: f.videos,
         folders: f.folders,
         shown: f.shown,
+        everywhere: f.everywhere,
+        byId: f.byId,
         hiddenBelow: f.hiddenBelow,
       ),
   ];
 
   @override
   // A folder or path gone since the page listed them changes nothing; the page lists again.
-  Future<void> showSubfolder(int folderId, String path, {required bool shown}) async {
-    await _api.showSubfolder(folderId, path, shown);
+  Future<void> showSubfolder(int folderId, String path, {required bool shown, bool everywhere = false}) async {
+    await _api.showSubfolder(folderId, path, shown, everywhere);
   }
 
   @override

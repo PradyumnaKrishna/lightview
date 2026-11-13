@@ -6,6 +6,9 @@ import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import java.nio.ByteBuffer
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 sealed interface ConfigCheck {
     data object Opens : ConfigCheck
@@ -45,6 +48,30 @@ sealed interface ConfigCheck {
                 is Listing.Listed -> if (raw.files.isEmpty() && raw.dirs.isEmpty()) Opens else DoesNotOpen
             }
         }
+
+        /**
+         * Synced with the folder, so a device tells whether its config opens it without reading anything. Not a
+         * secret: testing passwords against it costs rclone's scrypt per guess, as the folder's own files do.
+         */
+        fun value(config: CryptConfig, keys: CryptKeys, folderId: String): String {
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(keys.dataKey + keys.nameKey + keys.nameTweak, "HmacSHA256"))
+            val input =
+                listOf(
+                    "lightview-crypt-check",
+                    folderId,
+                    config.names.name,
+                    config.encoding.name,
+                    config.directoryNames.toString(),
+                    config.suffix,
+                ).joinToString("\u0000")
+            return mac.doFinal(input.toByteArray()).copyOf(CHECK_BYTES).joinToString("") { "%02x".format(it) }
+        }
+
+        fun fits(config: CryptConfig, keys: CryptKeys, folderId: String, check: String): Boolean =
+            MessageDigest.isEqual(value(config, keys, folderId).toByteArray(), check.toByteArray())
+
+        const val CHECK_BYTES = 16
 
         private fun read(source: MediaSource, locator: String): ConfigCheck =
             try {

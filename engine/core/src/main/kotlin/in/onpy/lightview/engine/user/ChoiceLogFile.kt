@@ -10,14 +10,16 @@ import org.json.JSONObject
  * A backup's `choices.json`. Restoring merges logs, so restoring twice adds nothing and the newest change wins.
  *
  * ```
- * {"format": "lightview-choices", "version": 2, "readVersion": 2,
+ * {"format": "lightview-choices", "version": 3, "readVersion": 2,
  *  "ops": [{"id": "…", "at": 1761559200000, "n": 0, "origin": "…", "subject": "<fingerprint or album ID>",
  *           "field": "favorite", "item": "", "value": "1"}]}
  * ```
  */
 object ChoiceLogFile {
     const val FORMAT = "lightview-choices"
-    const val VERSION = 2
+
+    /** 3 added the library's folders' fields; version 2 readers skip them. */
+    const val VERSION = 3
     const val READ_VERSION = 2
 
     fun encode(ops: List<UserData.LoggedOp>): String =
@@ -85,7 +87,7 @@ object ChoiceLogFile {
                 return Decoded.Invalid("The backup's choices are damaged")
             }
         if (root.optString("format") != FORMAT) return Decoded.Invalid("The backup's choices are damaged")
-        when (DocumentVersion.of(root, VERSION, oldest = VERSION)) {
+        when (DocumentVersion.of(root, VERSION, oldest = READ_VERSION)) {
             DocumentVersion.Readable -> Unit
             DocumentVersion.Newer -> return Decoded.Invalid(DocumentVersion.NEWER)
             DocumentVersion.Older -> return Decoded.Invalid("The backup's choices are damaged")

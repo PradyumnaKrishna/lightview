@@ -129,21 +129,25 @@ abstract interface class SourcesClient {
   /// The library folders, as added.
   Future<List<LibraryFolder>> libraryFolders();
 
-  /// Names library folder [id] [name] on this phone; the folder in Drive keeps its name.
+  /// Names library folder [id] [name] on every device; the folder in Drive keeps its name.
   /// False when no such folder is in the library.
   Future<bool> renameFolder(int id, String name);
+
+  Future<List<LibraryOnlyFolder>> notShownFolders();
+
+  Future<ShowFolderResult> showFolder(String key);
 
   /// [path] is "" for the library folder itself.
   Future<List<Subfolder>> subfolders(int folderId, String path);
 
-  /// Shows folder [path] of library folder [folderId] on this phone, or hides it: the
-  /// files directly in it leave the library and are read no further until shown again,
+  /// Shows folder [path] of library folder [folderId], here and everywhere it was hidden,
+  /// or hides it on this phone, or with [everywhere] on every device ([Subfolder.byId]):
+  /// the files directly in it leave the library and are read no further until shown again,
   /// and the folders inside keep their own choice. Nothing is deleted or marked missing.
-  Future<void> showSubfolder(int folderId, String path, {required bool shown});
+  Future<void> showSubfolder(int folderId, String path, {required bool shown, bool everywhere = false});
 
-  /// Removes library folder [id]'s catalog entries from this phone; nothing in Drive
-  /// changes, and favorites and albums come back if it is added again.
-  Future<RemoveFolderResult> removeFolder(int id);
+  /// With [fromLibrary], removes it on every device. Nothing in Drive changes.
+  Future<RemoveFolderResult> removeFolder(int id, {required bool fromLibrary});
 
   Future<int> resolveHeldSweep(int folderId, {required bool hide});
 
@@ -311,6 +315,9 @@ abstract interface class SyncClient {
   /// out when the passphrase is lost. Nothing else in Drive and no choice on this phone
   /// changes. After [DeleteDriveDataFailed], calling again deletes what is left.
   Future<DeleteDriveData> deleteDriveData();
+
+  /// Null when Drive can't be asked now.
+  Future<DriveSpace?> driveSpace();
 
   /// Null when Drive can't be read (no access to the folder yet, or offline).
   Future<bool?> driveDataExists();

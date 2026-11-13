@@ -39,10 +39,11 @@ INSERT INTO generation VALUES (0, 0);
 -- The user's choices as operations: never deleted, so export, import, sync and
 -- undo all come from one place. For each (subject, field, item) the operation with
 -- the largest (at, n, id) wins; the tables above hold the winners, written in the same
--- transaction. subject: a fingerprint (marks) or an album ID. field: 'favorite',
--- 'archived', 'hidden', 'album', 'name', 'cover' or 'item' (validated in UserData, so
--- later fields need no migration). item: an album item's fingerprint, else ''. value: '1' or
--- '0', a name, a cover fingerprint, or NULL.
+-- transaction. subject: a fingerprint (marks), an album ID or a folder's key. field:
+-- 'favorite', 'archived', 'hidden', 'album', 'name', 'cover', 'item' (albums), 'folder',
+-- 'folderName', 'cryptCheck', 'excluded' (folders) (validated in UserData, so later fields
+-- need no migration). item: an album item's fingerprint, an excluded folder's Drive ID,
+-- else ''. value: '1' or '0', a name, a cover fingerprint, a folder's kind, a check, or NULL.
 CREATE TABLE choice_op (
     id TEXT NOT NULL PRIMARY KEY,
     at INTEGER NOT NULL,               -- hybrid logical clock: wall millis
@@ -101,6 +102,41 @@ INSERT INTO sync_state VALUES (0, '', 0, 0, NULL, 0, 0, NULL, NULL, 0, NULL, 0, 
 CREATE TABLE sync_received (
     op_id TEXT NOT NULL PRIMARY KEY
 );
+
+-- A folder removed from the library has no row; its operations stay.
+CREATE TABLE library_folder (
+    folder TEXT NOT NULL PRIMARY KEY,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    crypt_check TEXT
+);
+
+CREATE TABLE folder_excluded (
+    folder TEXT NOT NULL,
+    dir TEXT NOT NULL,
+    PRIMARY KEY (folder, dir)
+);
+
+-- This device's own choices, never synced: the library folders it shows, and the folders
+-- inside them it hides, by path below the folder (as walks name it, never '').
+CREATE TABLE folder_shown (
+    folder TEXT NOT NULL PRIMARY KEY
+);
+
+CREATE TABLE folder_skipped (
+    folder TEXT NOT NULL,
+    path TEXT NOT NULL CHECK (path != ''),
+    PRIMARY KEY (folder, path)
+);
+
+-- Whether the catalog's folders were taken in (UserData.adoptFolders): a store made before
+-- folders were kept here starts at 0 and adopts once; a new one has nothing to adopt.
+CREATE TABLE folder_adoption (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
+    adopted INTEGER NOT NULL
+);
+
+INSERT INTO folder_adoption VALUES (0, 1);
 
 generation:
 SELECT value FROM generation;
@@ -258,3 +294,60 @@ WHERE o.origin != 'local'
        OR (o.field = 'album' AND NOT EXISTS (SELECT 1 FROM choice_op p
                    WHERE p.subject = o.subject AND p.field = 'album'
                      AND (p.at < o.at OR (p.at = o.at AND (p.n < o.n OR (p.n = o.n AND p.id < o.id)))))));
+
+libraryFolders:
+SELECT f.*, f.folder IN (SELECT folder FROM folder_shown) AS shown FROM library_folder f ORDER BY f.name;
+
+libraryFolder:
+SELECT * FROM library_folder WHERE folder = ?;
+
+putLibraryFolder:
+INSERT OR REPLACE INTO library_folder VALUES ?;
+
+removeLibraryFolder {
+    DELETE FROM library_folder WHERE folder = :folder;
+    DELETE FROM folder_excluded WHERE folder = :folder;
+    DELETE FROM folder_shown WHERE folder = :folder;
+}
+
+-- Every folder the log names, in the library or removed from it.
+folderKeys:
+SELECT DISTINCT subject FROM choice_op WHERE field = 'folder';
+
+-- The winning operation for each folder excluded inside a library folder.
+exclusionWinners:
+SELECT o.* FROM choice_op o
+WHERE o.subject = :folder AND o.field = 'excluded'
+  AND NOT EXISTS (SELECT 1 FROM choice_op p
+                  WHERE p.subject = o.subject AND p.field = 'excluded' AND p.item = o.item
+                    AND (p.at > o.at OR (p.at = o.at AND (p.n > o.n OR (p.n = o.n AND p.id > o.id)))));
+
+clearExcluded:
+DELETE FROM folder_excluded WHERE folder = ?;
+
+putExcluded:
+INSERT OR IGNORE INTO folder_excluded(folder, dir) VALUES (?, ?);
+
+excluded:
+SELECT * FROM folder_excluded;
+
+show:
+INSERT OR IGNORE INTO folder_shown(folder) VALUES (?);
+
+unshow:
+DELETE FROM folder_shown WHERE folder = ?;
+
+skipHere:
+INSERT OR IGNORE INTO folder_skipped(folder, path) VALUES (?, ?);
+
+unskipHere:
+DELETE FROM folder_skipped WHERE folder = ? AND path = ?;
+
+skippedHere:
+SELECT * FROM folder_skipped;
+
+adopted:
+SELECT adopted FROM folder_adoption;
+
+setAdopted:
+UPDATE folder_adoption SET adopted = 1;

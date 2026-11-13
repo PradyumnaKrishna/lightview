@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- A folder the user selected as a library root.
+-- A copy of user.db's library_folder and folder_shown, so a rebuilt catalog gets its folders back.
 CREATE TABLE library_source (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL,          -- today 'drive' | 'drive-crypt'; more sources later
@@ -12,24 +12,38 @@ CREATE TABLE library_source (
 -- A folder can be in the library once; duplicates would share one grant and list every file twice.
 CREATE UNIQUE INDEX library_source_root ON library_source(kind, root);
 
--- Folders below the root the user hid on this phone, by their path (as
--- source_object.parent_path has it, never ''). Each hides only the files directly in
--- it: the folders inside keep their own choice. Its files leave the library and their
--- content is read no further, but walks still list the folder, for the folders inside
--- and to keep its files current; they are never swept or marked missing, and
--- showing the folder again brings them back as they were. This phone's choice: never
--- written to the source.
+-- Walks still list these folders, for the folders inside and to keep their files current;
+-- their files are never swept. Each hides only the files directly in it.
 CREATE TABLE skipped_folder (
     source_id INTEGER NOT NULL REFERENCES library_source(id) ON DELETE CASCADE,
     path TEXT NOT NULL CHECK (path != ''),
     PRIMARY KEY (source_id, path)
 );
 
--- Files directly in a skipped folder. Driven from skipped_folder, so it costs nothing
--- while none is, and found through source_object_folder.
+-- A moved folder keeps its ID. Folders gone stay until another takes their path.
+CREATE TABLE source_dir (
+    source_id INTEGER NOT NULL REFERENCES library_source(id) ON DELETE CASCADE,
+    dir_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    PRIMARY KEY (source_id, dir_id)
+);
+
+CREATE INDEX source_dir_path ON source_dir(source_id, path);
+
+CREATE TABLE excluded_dir (
+    source_id INTEGER NOT NULL REFERENCES library_source(id) ON DELETE CASCADE,
+    dir_id TEXT NOT NULL,
+    PRIMARY KEY (source_id, dir_id)
+);
+
+-- Driven from skipped_folder and excluded_dir, so it costs nothing while none is.
 CREATE VIEW skipped_object AS
 SELECT so.id FROM skipped_folder f
-JOIN source_object so ON so.source_id = f.source_id AND so.parent_path = f.path;
+JOIN source_object so ON so.source_id = f.source_id AND so.parent_path = f.path
+UNION
+SELECT so.id FROM excluded_dir e
+JOIN source_dir d ON d.source_id = e.source_id AND d.dir_id = e.dir_id
+JOIN source_object so ON so.source_id = d.source_id AND so.parent_path = d.path;
 
 byRoot:
 SELECT id FROM library_source WHERE kind = ? AND root = ?;
@@ -46,10 +60,6 @@ UPDATE library_source SET relocating = 0 WHERE id = ?;
 insert:
 INSERT INTO library_source(kind, root, display_name) VALUES (?, ?, ?);
 
--- The name this phone shows; the folder in the source keeps its own.
-rename:
-UPDATE library_source SET display_name = :name WHERE id = :id;
-
 skip:
 INSERT OR IGNORE INTO skipped_folder(source_id, path) VALUES (?, ?);
 
@@ -58,6 +68,31 @@ DELETE FROM skipped_folder WHERE source_id = ? AND path = ?;
 
 skippedPaths:
 SELECT path FROM skipped_folder WHERE source_id = ?;
+
+clearSkipped:
+DELETE FROM skipped_folder WHERE source_id = ?;
+
+clearExcluded:
+DELETE FROM excluded_dir WHERE source_id = ?;
+
+exclude:
+INSERT OR IGNORE INTO excluded_dir(source_id, dir_id) VALUES (?, ?);
+
+excludedPaths:
+SELECT d.path FROM excluded_dir e JOIN source_dir d ON d.source_id = e.source_id AND d.dir_id = e.dir_id
+WHERE e.source_id = ?;
+
+-- Another folder at that path before it is gone.
+putDir {
+    DELETE FROM source_dir WHERE source_id = :sourceId AND path = :path AND dir_id != :dirId;
+    INSERT OR REPLACE INTO source_dir(source_id, dir_id, path) VALUES (:sourceId, :dirId, :path);
+}
+
+dirAt:
+SELECT dir_id FROM source_dir WHERE source_id = ? AND path = ?;
+
+update:
+UPDATE library_source SET kind = :kind, display_name = :name WHERE id = :id;
 
 -- Paths below a folder sort from path || '/' to just before path || '0'; not LIKE, as '_' and '%'
 -- are common in names.

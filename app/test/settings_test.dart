@@ -11,6 +11,7 @@ import 'package:light_view/infrastructure/engine/clients.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
 import 'package:light_view/presentation/settings/backup_strings.dart';
+import 'package:light_view/ui/format.dart';
 
 void main() {
   late FakeEngine engine;
@@ -123,7 +124,7 @@ void main() {
 
   testWidgets('a restore merges only once the user agrees, then says what it added', (tester) async {
     await openSettings(tester, backupPages);
-    await tap(tester, find.text('Restore'));
+    await open(tester, 'Restore');
     expect(find.text('Restore this backup?'), findsOneWidget);
     expect(engine.restored, isFalse, reason: 'nothing changes before the user agrees');
 
@@ -135,7 +136,7 @@ void main() {
   testWidgets('an unusable file says the engine\'s reason and changes nothing', (tester) async {
     await openSettings(tester, backupPages);
     engine.restoreFile = const UnusableFile(reason: 'Made by a newer version of Light View; update the app first');
-    await tap(tester, find.text('Restore'));
+    await open(tester, 'Restore');
     expect(find.text('Made by a newer version of Light View; update the app first'), findsOneWidget);
     expect(engine.restored, isFalse);
   });
@@ -143,7 +144,7 @@ void main() {
   testWidgets('a failed credential stops a restore before any file is read', (tester) async {
     await openSettings(tester, backupPages);
     engine.auth = AuthOutcome.failed;
-    await tap(tester, find.text('Restore'));
+    await open(tester, 'Restore');
     expect(find.byType(AlertDialog), findsNothing);
   });
 
@@ -255,6 +256,20 @@ void main() {
     await tap(tester, find.byTooltip('Back'));
     await open(tester, 'Backup');
     expect(find.text('Delete sync data in Drive'), findsNothing);
+  });
+
+  testWidgets('Space in Drive shows what Light View takes there, and its parts when tapped', (tester) async {
+    await openSettings(tester, backupPages);
+    final space = engine.driveSpaceGives;
+    final row = find.widgetWithText(ListTile, 'Space in Drive');
+    await tester.scrollUntilVisible(row, 300, scrollable: find.byType(Scrollable).last);
+    expect(find.descendant(of: row, matching: find.textContaining(formatBytes(space.total))), findsOneWidget);
+
+    await tap(tester, row);
+    expect(
+      find.descendant(of: find.byType(AlertDialog), matching: find.text(formatBytes(space.details))),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Also back up keeps the level picked in its dialog', (tester) async {

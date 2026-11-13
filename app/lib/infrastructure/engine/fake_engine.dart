@@ -446,6 +446,39 @@ class FakeEngine
 
   final Map<int, Set<String>> hiddenSubfolders = {};
 
+  /// Folders hidden on every device, by library folder, as paths; tests may read it.
+  final Map<int, Set<String>> hiddenEverywhere = {};
+
+  final List<LibraryOnlyFolder> notShown = [];
+
+  /// Whether the crypt config imported here opens the library's encrypted folders, for tests.
+  bool cryptFits = true;
+
+  @override
+  Future<List<LibraryOnlyFolder>> notShownFolders() async => List.unmodifiable(notShown);
+
+  @override
+  Future<ShowFolderResult> showFolder(String key) async {
+    final folder = notShown.where((f) => f.key == key).firstOrNull;
+    if (folder == null) return ShowFolderResult.notFound;
+    if (folder.encryption == Encryption.crypt && _crypt == null) return ShowFolderResult.needsConfig;
+    if (folder.encryption == Encryption.crypt && !cryptFits) return ShowFolderResult.configDoesNotFit;
+    notShown.remove(folder);
+    _folders.add((
+      id: _folders.fold(0, (top, f) => max(top, f.id)) + 1,
+      name: folder.name,
+      encryption: folder.encryption,
+      photos: 0,
+      videos: 0,
+      missing: 0,
+      unreadable: 0,
+      awaitingDetails: 0,
+      // Read at once: a listing's bar would keep tests from settling.
+      scan: ScanComplete(DateTime.now(), added: 0, changed: 0, missing: 0),
+    ));
+    return ShowFolderResult.shown;
+  }
+
   final Map<String, List<_Fake>> _inHiddenFolders = {};
 
   @override
@@ -469,6 +502,8 @@ class FakeEngine
       }
     }
     final hidden = hiddenSubfolders[folderId] ?? const {};
+    final everywhere = hiddenEverywhere[folderId] ?? const {};
+    bool hides(String path) => hidden.contains(path) || everywhere.contains(path);
     return [
       for (final name in own.keys.toList()..sort())
         (
@@ -477,16 +512,26 @@ class FakeEngine
           photos: own[name]!.photos,
           videos: own[name]!.videos,
           folders: inside[name]?.length ?? 0,
-          shown: !hidden.contains('$prefix$name'),
-          hiddenBelow: hidden.any((h) => h.startsWith('$prefix$name/')),
+          shown: !hides('$prefix$name'),
+          everywhere: everywhere.contains('$prefix$name'),
+          byId: true,
+          hiddenBelow: [...hidden, ...everywhere].any((h) => h.startsWith('$prefix$name/')),
         ),
     ];
   }
 
   @override
-  Future<void> showSubfolder(int folderId, String path, {required bool shown}) async {
+  Future<void> showSubfolder(int folderId, String path, {required bool shown, bool everywhere = false}) async {
     final hidden = hiddenSubfolders.putIfAbsent(folderId, () => {});
-    if (folderId != 1 || (shown ? !hidden.remove(path) : !hidden.add(path))) return;
+    final hiddenAll = hiddenEverywhere.putIfAbsent(folderId, () => {});
+    final wasHidden = hidden.contains(path) || hiddenAll.contains(path);
+    if (shown) {
+      hidden.remove(path);
+      hiddenAll.remove(path);
+    } else {
+      (everywhere ? hiddenAll : hidden).add(path);
+    }
+    if (folderId != 1 || shown != wasHidden) return;
     // The items directly in it leave the library, or come back as they were, and the folder's counts follow.
     if (shown) {
       _items
@@ -521,10 +566,12 @@ class FakeEngine
   }
 
   @override
-  Future<RemoveFolderResult> removeFolder(int id) async {
-    final before = _folders.length;
-    _folders.removeWhere((f) => f.id == id);
-    return _folders.length < before ? RemoveFolderResult.removed : RemoveFolderResult.notFound;
+  Future<RemoveFolderResult> removeFolder(int id, {required bool fromLibrary}) async {
+    final folder = _folders.where((f) => f.id == id).firstOrNull;
+    if (folder == null) return RemoveFolderResult.notFound;
+    _folders.remove(folder);
+    if (!fromLibrary) notShown.add((key: 'drive:$id', name: folder.name, encryption: folder.encryption));
+    return RemoveFolderResult.removed;
   }
 
   /// Library health's state, changed by the user's answers; tests may read it.
@@ -914,6 +961,22 @@ class FakeEngine
 
   /// Whether Drive answers [findDriveData], for tests.
   bool driveReachable = true;
+
+  /// As the engine answers: the leave for Light View's Drive folder comes without asking
+  /// once a device started the library's data there; null while Drive can't be reached.
+  /// What Light View's data in Drive takes, as [driveSpace] gives it while Drive is
+  /// reachable ([driveReachable]); tests may change it.
+  DriveSpace driveSpaceGives = (
+    total: 412 << 20,
+    choices: 2 << 20,
+    details: 310 << 20,
+    previews: 0,
+    copies: 100 << 20,
+    free: 9 << 30,
+  );
+
+  @override
+  Future<DriveSpace?> driveSpace() async => driveReachable ? driveSpaceGives : null;
 
   @override
   Future<bool?> findDriveData() async {

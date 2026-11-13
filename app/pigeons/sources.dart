@@ -160,6 +160,8 @@ class SubfolderMessage {
     required this.videos,
     required this.folders,
     required this.shown,
+    required this.everywhere,
+    required this.byId,
     required this.hiddenBelow,
   });
   String name;
@@ -170,31 +172,45 @@ class SubfolderMessage {
   int videos;
   int folders;
 
-  /// False when hidden on this phone: the files directly in it are out of the library
-  /// and read no further. The folders inside keep their own choice.
+  /// False when hidden here: its own files leave the library and are read no further. Folders inside keep
+  /// their own choice.
   bool shown;
 
-  /// Whether a folder anywhere inside it is hidden.
+  /// Hidden by Drive folder ID on every device ([shown] is false too).
+  bool everywhere;
+  bool byId;
   bool hiddenBelow;
 }
 
-/// What renaming a library folder did.
+class LibraryOnlyFolderMessage {
+  LibraryOnlyFolderMessage({required this.key, required this.name, required this.encryption});
+  String key;
+  String name;
+  EncryptionMessage encryption;
+}
+
+enum ShowFolderMessage {
+  shown,
+
+  notFound,
+
+  needsConfig,
+
+  configDoesNotFit,
+}
+
 enum RenameFolderMessage {
   renamed,
   notFound,
 
-  /// The name is empty or longer than 100 characters once trimmed; nothing changed.
   invalidName,
 }
 
-/// What showing or hiding a subfolder did.
 enum ShowSubfolderMessage {
   done,
 
-  /// No such library folder.
   notFound,
 
-  /// The path isn't one [SourcesApi.subfolders] lists; nothing changed.
   noSuchSubfolder,
 }
 
@@ -235,11 +251,17 @@ abstract class SourcesApi {
   @async
   List<LibraryFolderMessage> libraryFolders();
 
-  /// False when no such folder was in the library.
+  /// With [fromLibrary], removes it on every device; choices and backups stay. False when not shown.
   @async
-  bool removeFolder(int id);
+  bool removeFolder(int id, bool fromLibrary);
 
-  /// Names library folder [id] [name] (trimmed, 1 to 100 characters) on this phone only.
+  @async
+  List<LibraryOnlyFolderMessage> notShownFolders();
+
+  @async
+  ShowFolderMessage showFolder(String key);
+
+  /// Trimmed, 1 to 100 characters; applies on every device.
   @async
   RenameFolderMessage renameFolder(int id, String name);
 
@@ -247,10 +269,10 @@ abstract class SourcesApi {
   @async
   List<SubfolderMessage> subfolders(int folderId, String path);
 
-  /// Shows the files directly in folder [path] of library folder [folderId] on this
-  /// phone, or hides them; [path] is one [subfolders] gave.
+  /// Showing applies everywhere; hiding applies here, or with [everywhere] on every device
+  /// (a [SubfolderMessage.byId] folder). [path] must be one [subfolders] gave.
   @async
-  ShowSubfolderMessage showSubfolder(int folderId, String path, bool shown);
+  ShowSubfolderMessage showSubfolder(int folderId, String path, bool shown, bool everywhere);
 
   /// Walks every library folder again now; a failed start says why.
   @async

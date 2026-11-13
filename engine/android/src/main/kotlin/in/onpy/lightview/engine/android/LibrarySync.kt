@@ -23,6 +23,7 @@ import `in`.onpy.lightview.engine.sync.DataKey
 import `in`.onpy.lightview.engine.sync.DeviceEntries
 import `in`.onpy.lightview.engine.sync.DeviceInfo
 import `in`.onpy.lightview.engine.sync.DriveFull
+import `in`.onpy.lightview.engine.sync.DriveSpace
 import `in`.onpy.lightview.engine.sync.FileKind
 import `in`.onpy.lightview.engine.sync.Keyring
 import `in`.onpy.lightview.engine.sync.KeyringStanding
@@ -395,6 +396,15 @@ class LibrarySync internal constructor(
                 if (appData.isEmpty()) DriveData.None else DriveData.Exists
             } catch (_: SourceException) {
                 DriveData.Unknown
+            }
+        }
+
+    suspend fun driveSpace(): DriveSpace? =
+        withContext(Dispatchers.IO) {
+            try {
+                DriveSpace.measure(appData, joining()?.key, known)
+            } catch (_: SourceException) {
+                null
             }
         }
 

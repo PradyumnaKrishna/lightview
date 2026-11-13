@@ -93,7 +93,7 @@ class LightViewEngineTest {
         runTest {
             val id = (engine.addFolder("test", "root", "Test") as AddFolderResult.Added).sourceId
 
-            engine.folders.remove(id)
+            engine.folders.remove(id, fromLibrary = false)
 
             assertEquals(emptyList(), engine.status().first().folders)
         }

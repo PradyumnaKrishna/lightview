@@ -5,8 +5,10 @@ import android.content.ContentResolver
 import `in`.onpy.lightview.engine.android.AddFolderResult
 import `in`.onpy.lightview.engine.android.Encryption
 import `in`.onpy.lightview.engine.android.FolderStatus
+import `in`.onpy.lightview.engine.android.Folders
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.RemoveFolderResult
+import `in`.onpy.lightview.engine.android.ShowFolderResult
 import `in`.onpy.lightview.engine.android.SignInResult
 import `in`.onpy.lightview.engine.android.Start
 import `in`.onpy.lightview.engine.crypt.CryptConfig
@@ -16,6 +18,7 @@ import `in`.onpy.lightview.engine.source.Browse
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.cause
+import `in`.onpy.lightview.engine.user.AlbumName
 import `in`.onpy.lightview.host.sources.AddFolderMessage
 import `in`.onpy.lightview.host.sources.BrowseAtMessage
 import `in`.onpy.lightview.host.sources.BrowseFailedMessage
@@ -33,6 +36,7 @@ import `in`.onpy.lightview.host.sources.FolderAlreadyAddedMessage
 import `in`.onpy.lightview.host.sources.FolderOverlapsMessage
 import `in`.onpy.lightview.host.sources.FolderUnreadableMessage
 import `in`.onpy.lightview.host.sources.LibraryFolderMessage
+import `in`.onpy.lightview.host.sources.LibraryOnlyFolderMessage
 import `in`.onpy.lightview.host.sources.PickableFolderMessage
 import `in`.onpy.lightview.host.sources.RenameFolderMessage
 import `in`.onpy.lightview.host.sources.ScanCompleteMessage
@@ -40,6 +44,7 @@ import `in`.onpy.lightview.host.sources.ScanFailedMessage
 import `in`.onpy.lightview.host.sources.ScanIncompleteMessage
 import `in`.onpy.lightview.host.sources.ScanListingMessage
 import `in`.onpy.lightview.host.sources.ScanMessage
+import `in`.onpy.lightview.host.sources.ShowFolderMessage
 import `in`.onpy.lightview.host.sources.ShowSubfolderMessage
 import `in`.onpy.lightview.host.sources.SignInCancelledMessage
 import `in`.onpy.lightview.host.sources.SignInFailedMessage
@@ -114,16 +119,33 @@ internal class SourcesHost(
 
     override suspend fun libraryFolders(): List<LibraryFolderMessage> = engine().libraryFolders().map { it.toMessage() }
 
-    override suspend fun removeFolder(id: Long): Boolean =
-        io { engine().folders.remove(id) } == RemoveFolderResult.Removed
+    override suspend fun removeFolder(id: Long, fromLibrary: Boolean): Boolean =
+        io { engine().folders.remove(id, fromLibrary) } == RemoveFolderResult.Removed
+
+    override suspend fun notShownFolders(): List<LibraryOnlyFolderMessage> =
+        io { engine().folders.notShown() }.map {
+            LibraryOnlyFolderMessage(
+                it.key,
+                it.name,
+                if (it.kind == Folders.KIND_CRYPT) EncryptionMessage.CRYPT else EncryptionMessage.PLAIN,
+            )
+        }
+
+    override suspend fun showFolder(key: String): ShowFolderMessage =
+        when (engine().showFolder(key)) {
+            is ShowFolderResult.Shown -> ShowFolderMessage.SHOWN
+            ShowFolderResult.NotFound -> ShowFolderMessage.NOT_FOUND
+            ShowFolderResult.NeedsConfig -> ShowFolderMessage.NEEDS_CONFIG
+            ShowFolderResult.ConfigDoesNotFit -> ShowFolderMessage.CONFIG_DOES_NOT_FIT
+        }
 
     override suspend fun renameFolder(id: Long, name: String): RenameFolderMessage {
-        val trimmed = name.trim()
-        if (trimmed.length !in 1..MAX_FOLDER_NAME) return RenameFolderMessage.INVALID_NAME
+        // Folder names follow album names' rule: trimmed, 1 to 100 characters.
+        val valid = AlbumName.parse(name) ?: return RenameFolderMessage.INVALID_NAME
         return if (io {
                 engine().folders.rename(
                     id,
-                    trimmed,
+                    valid,
                 )
             }
         ) {
@@ -142,13 +164,20 @@ internal class SourcesHost(
                 videos = it.videos,
                 folders = it.folders.toLong(),
                 shown = !it.hidden,
+                everywhere = it.everywhere,
+                byId = it.byId,
                 hiddenBelow = it.hiddenBelow,
             )
         }
 
     // Only a path the folder's subfolders list, asked of its parent: never the root, never
     // a path the app made up, so the scanner gets a folder that is there.
-    override suspend fun showSubfolder(folderId: Long, path: String, shown: Boolean): ShowSubfolderMessage =
+    override suspend fun showSubfolder(
+        folderId: Long,
+        path: String,
+        shown: Boolean,
+        everywhere: Boolean,
+    ): ShowSubfolderMessage =
         io {
             val engine = engine()
             when {
@@ -160,9 +189,12 @@ internal class SourcesHost(
                     ShowSubfolderMessage.NO_SUCH_SUBFOLDER
                 }
 
-                else -> {
-                    engine.skipFolder(folderId, path, skipped = !shown)
+                engine.folders.showSubfolder(folderId, path, shown, everywhere) -> {
                     ShowSubfolderMessage.DONE
+                }
+
+                else -> {
+                    ShowSubfolderMessage.NO_SUCH_SUBFOLDER
                 }
             }
         }
@@ -217,9 +249,6 @@ internal class SourcesHost(
     private companion object {
         /** An rclone.conf is a few KB; anything far larger is not one. */
         const val MAX_CONFIG_BYTES = 1 shl 20
-
-        /** The longest name a folder takes on this phone, in characters. */
-        const val MAX_FOLDER_NAME = 100
     }
 }
 

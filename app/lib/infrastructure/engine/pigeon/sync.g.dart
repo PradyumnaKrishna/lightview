@@ -778,6 +778,77 @@ class DeleteDriveDataFailedMessage extends DeleteDriveDataMessage {
   }
 }
 
+/// In bytes; all but [total] are 0 before this device has joined. [free] null when Drive gives no limit
+/// or won't say.
+class DriveSpaceMessage {
+  DriveSpaceMessage({
+    required this.total,
+    required this.choices,
+    required this.details,
+    required this.previews,
+    required this.copies,
+    this.free,
+  });
+
+  int total;
+
+  int choices;
+
+  int details;
+
+  int previews;
+
+  int copies;
+
+  int? free;
+
+  List<Object?> _toList() {
+    return <Object?>[total, choices, details, previews, copies, free];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static DriveSpaceMessage decode(Object result) {
+    result as List<Object?>;
+    return DriveSpaceMessage(
+      total: result[0]! as int,
+      choices: result[1]! as int,
+      details: result[2]! as int,
+      previews: result[3]! as int,
+      copies: result[4]! as int,
+      free: result[5] as int?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! DriveSpaceMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(total, other.total) &&
+        _deepEquals(choices, other.choices) &&
+        _deepEquals(details, other.details) &&
+        _deepEquals(previews, other.previews) &&
+        _deepEquals(copies, other.copies) &&
+        _deepEquals(free, other.free);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'DriveSpaceMessage(total: $total, choices: $choices, details: $details, previews: $previews, copies: $copies, free: $free)';
+  }
+}
+
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -839,6 +910,9 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is DeleteDriveDataFailedMessage) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
+    } else if (value is DriveSpaceMessage) {
+      buffer.putUint8(147);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -886,6 +960,8 @@ class _PigeonCodec extends StandardMessageCodec {
         return DeleteDriveDataCancelledMessage.decode(readValue(buffer)!);
       case 146:
         return DeleteDriveDataFailedMessage.decode(readValue(buffer)!);
+      case 147:
+        return DriveSpaceMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -1099,6 +1175,25 @@ class SyncApi {
       isNullValid: true,
     );
     return pigeonVar_replyValue as SyncProblemMessage?;
+  }
+
+  /// Null when Drive can't be asked now (offline, or no leave for the folder yet).
+  Future<DriveSpaceMessage?> driveSpace() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.driveSpace$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as DriveSpaceMessage?;
   }
 
   Future<DriveDataMessage> driveData() async {

@@ -14,6 +14,7 @@ import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/progress_line.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../common_strings.dart';
@@ -26,7 +27,8 @@ import 'sync_join.dart';
 /// Settings › Library › Backup: the same choices on all the user's
 /// devices through Google Drive, with its pushed status, Sync now (with Cancel while a run
 /// goes) and what this device also backs up there; backup files; and a link to the
-/// backup passphrase. Turning sync on, backing up and restoring ask for the credential
+/// backup passphrase; and how much space Light View's data takes in Drive, with the
+/// account's free space. Turning sync on, backing up and restoring ask for the credential
 /// first, as they reach hidden items; a phone with no screen lock proceeds. Deleting Light
 /// View's data in Drive (also offered when a passphrase asked for is forgotten) is the way
 /// out when the passphrase is lost.
@@ -147,6 +149,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push(Routes.settingsBackground),
           ),
+          _driveSpace(ref.watch(driveSpaceProvider)),
           // Unless Drive is known to hold nothing: with no folder grant yet (a fresh install
           // whose recovery key is lost) it can't be known, and this is the way out.
           if (ref.watch(syncDriveDataProvider).value != false)
@@ -181,6 +184,63 @@ class _BackupPageState extends ConsumerState<BackupPage> {
               'Backups never include photos, your sign-in or the crypt config.',
               style: TextStyle(color: context.palette.muted),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// One row: Light View's data in Drive and the account's free space; tapping shows what
+  /// it holds. While Drive can't be asked, it says so.
+  Widget _driveSpace(AsyncValue<DriveSpace?> asked) {
+    final space = asked.value;
+    return ListRow(
+      icon: Icons.cloud_outlined,
+      title: 'Space in Drive',
+      subtitle: switch (asked) {
+        AsyncData(value: final s?) => [
+          '${formatBytes(s.total)} used',
+          if (s.free case final free?) '${formatBytes(free)} free',
+        ].join(' · '),
+        AsyncData() || AsyncError() => 'Can\'t tell now',
+        _ => null,
+      },
+      onTap: space == null ? null : () => _showSpace(space),
+    );
+  }
+
+  /// What Light View's data in Drive holds, part by part when this device can tell them apart.
+  Future<void> _showSpace(DriveSpace s) {
+    final parts = [
+      ('Favorites, albums and folders', s.choices),
+      ('Photo details', s.details),
+      ('Previews', s.previews),
+      ('Copies', s.copies),
+    ].where((p) => p.$2 > 0).toList();
+    final muted = TextStyle(color: context.palette.muted);
+    Widget line(String label, int bytes, {TextStyle? style}) => Row(
+      children: [
+        Expanded(child: Text(label, style: style)),
+        Text(formatBytes(bytes), style: style),
+      ],
+    );
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Space in Drive'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: Space.s,
+          children: [
+            for (final (label, bytes) in parts) line(label, bytes, style: muted),
+            line('Light View', s.total),
+            if (s.free case final free?) line('Free in Drive', free),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(MaterialLocalizations.of(context).okButtonLabel),
           ),
         ],
       ),

@@ -7,6 +7,7 @@ import `in`.onpy.lightview.engine.catalog.db.User_album_item
 import `in`.onpy.lightview.engine.user.db.Album
 import `in`.onpy.lightview.engine.user.db.Choice_clock
 import `in`.onpy.lightview.engine.user.db.Choice_op
+import `in`.onpy.lightview.engine.user.db.Library_folder
 import `in`.onpy.lightview.engine.user.db.Sync_state
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.time.Clock
@@ -30,6 +31,20 @@ value class AlbumName private constructor(val value: String) {
 }
 
 enum class AlbumResult { Done, NotFound }
+
+/** [cryptCheck] tells whether a crypt config opens the folder; [shown] is this device's own choice. */
+data class LibraryFolder(
+    val key: String,
+    val kind: String,
+    val name: String,
+    val cryptCheck: String?,
+    val shown: Boolean,
+) {
+    val root: String get() = key.substringAfter(':')
+}
+
+/** `drive:<Drive folder ID>`, alike whether the folder is read plain or through crypt. */
+fun folderKey(kind: String, root: String): String = "${kind.substringBefore('-')}:$root"
 
 /**
  * The only writer of `user.db` and of its copy in the catalog.
@@ -72,6 +87,7 @@ class UserData(
     /** Makes the catalog's copy match `user.db`; run when the engine opens. */
     fun syncMirror(): MirrorSync =
         synchronized(lock) {
+            adoptFolders()
             if (mirror.generation().executeAsOne() == choices.generation().executeAsOne()) return MirrorSync.Unchanged
             refill()
             MirrorSync.Refilled
@@ -281,7 +297,7 @@ class UserData(
                     )
                 },
                 valid
-                    .filter { it.field in FIELDS }
+                    .filter { it.field in CHOICE_FIELDS }
                     .mapNotNull {
                         if (it.field in
                             MARK_FIELDS
@@ -303,6 +319,10 @@ class UserData(
             NAME -> item.isEmpty() && value != null && AlbumName.parse(value) != null
             COVER -> item.isEmpty() && (value == null || Fingerprint.isValid(value))
             ITEM -> Fingerprint.isValid(item) && value in SWITCH
+            FOLDER -> ':' in subject && item.isEmpty() && value?.isEmpty() != true
+            FOLDER_NAME -> item.isEmpty() && value != null && AlbumName.parse(value)?.value == value
+            CRYPT_CHECK -> item.isEmpty() && (value == null || value.matches(CHECK))
+            EXCLUDED -> item.isNotEmpty() && value in SWITCH
             else -> false
         }
 
@@ -406,15 +426,16 @@ class UserData(
     /**
      * Makes the choices what [target] (a copy's winning operations) says, by writing new
      * operations: nothing is undone in the log, so the revert syncs like any change and can
-     * itself be reverted. A choice [target] doesn't hold (made after the copy) is cleared: a
+     * itself be reverted. The library's folders stay as they are. A choice [target] doesn't hold (made after the copy) is cleared: a
      * mark taken off, an album or album item removed; names and covers of such albums stay
      * as they are, unseen while the album is gone. Returns the operations written.
      */
     fun revertTo(target: List<LoggedOp>): Int =
         synchronized(lock) {
+            // The folder list is left as it is: a revert is about marks and albums.
             fun winners(ops: List<LoggedOp>) =
                 ops
-                    .filter { it.field in FIELDS }
+                    .filter { it.field in CHOICE_FIELDS }
                     .groupBy { Triple(it.subject, it.field, it.item) }
                     .mapValues { (_, same) -> same.maxWith(compareBy({ it.at }, { it.n }, { it.id })) }
             val want = winners(target)
@@ -457,15 +478,13 @@ class UserData(
             AlbumResult.Done
         }
 
-    /**
-     * Logs [ops] and folds the keys they touch, in one `user.db` transaction, then copies to
-     * the catalog. [synced] ops are marked received in the same transaction.
-     */
-    private fun write(ops: List<Op>, copy: () -> Unit, synced: Boolean = false) =
+    /** [local] changes this device's unlogged state in the same `user.db` transaction, before the fold. */
+    private fun write(ops: List<Op>, copy: () -> Unit, synced: Boolean = false, local: (() -> Unit)? = null) =
         synchronized(lock) {
-            if (ops.isEmpty()) return@synchronized
+            if (ops.isEmpty() && local == null) return@synchronized
             val generation =
                 user.transactionWithResult {
+                    local?.invoke()
                     val stamp = Stamp(choices.clock().executeAsOne())
                     for (op in ops) {
                         // An operation from elsewhere keeps its own time under its ID, so every
@@ -527,14 +546,43 @@ class UserData(
         fun save() = choices.setClock(at, n, origin)
     }
 
-    /** Folds the keys touched, each mark once and each album once; unknown fields stay unfolded. */
+    /** Unknown fields stay unfolded, for a newer build to fold. */
     private fun fold(keys: List<Pair<String, String>>) {
         keys.filter { it.second in MARK_FIELDS }.toSet().forEach { (subject, field) -> foldMark(subject, field) }
         keys
-            .filter { it.second in FIELDS && it.second !in MARK_FIELDS }
+            .filter { it.second in ALBUM_FIELDS }
             .map { it.first }
             .toSet()
             .forEach(::foldAlbum)
+        keys
+            .filter { it.second in FOLDER_FIELDS }
+            .map { it.first }
+            .toSet()
+            .forEach(::foldFolder)
+    }
+
+    /**
+     * A folder's row as its winning operations have it. One removed from the library goes,
+     * and so does showing it here: every device stops showing it. Its operations stay.
+     */
+    private fun foldFolder(key: String) {
+        val kind = choices.winner(key, FOLDER, "").executeAsOneOrNull()?.value_
+        if (kind == null) {
+            choices.removeLibraryFolder(key)
+            return
+        }
+        choices.putLibraryFolder(
+            Library_folder(
+                folder = key,
+                kind = kind,
+                name = choices.winner(key, FOLDER_NAME, "").executeAsOneOrNull()?.value_ ?: key.substringAfter(':'),
+                crypt_check = choices.winner(key, CRYPT_CHECK, "").executeAsOneOrNull()?.value_,
+            ),
+        )
+        choices.clearExcluded(key)
+        choices.exclusionWinners(key).executeAsList().filter { it.value_ == ON }.forEach {
+            choices.putExcluded(key, it.item)
+        }
     }
 
     private fun foldMark(fingerprint: String, kind: String) {
@@ -574,6 +622,7 @@ class UserData(
     }
 
     private fun copyAll() {
+        copyFolders()
         mirror.clearMarks()
         mirror.clearAlbums()
         mirror.clearAlbumItems()
@@ -595,6 +644,201 @@ class UserData(
 
     private fun Album.toMirror() = User_album(id, name, cover, updated_at)
 
+    // The folder list, names, crypt checks and everywhere-exclusions are operations, so they sync and
+    // survive a catalog rebuild; what this device shows or hides inside stays here. library_source is a copy.
+
+    /** Every folder of the library, by name, with whether this device shows it. */
+    fun libraryFolders(): List<LibraryFolder> =
+        choices.libraryFolders().executeAsList().map {
+            LibraryFolder(it.folder, it.kind, it.name, it.crypt_check, it.shown)
+        }
+
+    /** Also shows the folder here; one already in the library keeps its name. */
+    fun addFolder(kind: String, root: String, name: String, cryptCheck: String?) =
+        synchronized(lock) {
+            val key = folderKey(kind, root)
+            val now = choices.libraryFolder(key).executeAsOneOrNull()
+            val ops =
+                listOfNotNull(
+                    Op(key, FOLDER, value = kind).takeIf { now?.kind != kind },
+                    Op(key, FOLDER_NAME, value = folderName(name, root)).takeIf { now == null },
+                    cryptCheck?.let { Op(key, CRYPT_CHECK, value = it) }?.takeIf { now?.crypt_check != cryptCheck },
+                )
+            write(ops, copy = ::copyFolders, local = { choices.show(key) })
+        }
+
+    /** False when [key] is not in the library, as for every folder write. */
+    fun renameFolder(key: String, name: AlbumName): Boolean =
+        folderWrite(key) { listOf(Op(key, FOLDER_NAME, value = name.value)) }
+
+    /**
+     * Stops showing folder [key] here; [fromLibrary] also removes it from the library, so no
+     * device shows it. Choices and backed-up data stay. False when it is not in the library.
+     */
+    fun removeFolder(key: String, fromLibrary: Boolean): Boolean =
+        synchronized(lock) {
+            if (choices.libraryFolder(key).executeAsOneOrNull() == null) return@synchronized false
+            write(
+                listOfNotNull(Op(key, FOLDER, value = null).takeIf { fromLibrary }),
+                copy = ::copyFolders,
+                local = { choices.unshow(key) },
+            )
+            true
+        }
+
+    fun showFolder(key: String): Boolean =
+        synchronized(lock) {
+            if (choices.libraryFolder(key).executeAsOneOrNull() == null) return@synchronized false
+            write(emptyList(), copy = ::copyFolders, local = { choices.show(key) })
+            true
+        }
+
+    fun setCryptCheck(key: String, check: String) {
+        folderWrite(key) { listOf(Op(key, CRYPT_CHECK, value = check)) }
+    }
+
+    /** Only files directly in [dir]; folders inside it keep their own choice. */
+    fun excludeEverywhere(key: String, dir: String, excluded: Boolean): Boolean =
+        folderWrite(key) { listOf(Op(key, EXCLUDED, dir, if (excluded) ON else OFF)) }
+
+    /**
+     * Hides the files directly in folder [path] (below the root, as walks name it) of library
+     * folder [key] on this device ([skipped]), or shows them; the folders inside keep their own.
+     */
+    fun skipHere(key: String, path: String, skipped: Boolean) {
+        require(path.isNotEmpty()) { "The library folder itself can't be skipped" }
+        write(
+            emptyList(),
+            copy = ::copyFolders,
+            local = { if (skipped) choices.skipHere(key, path) else choices.unskipHere(key, path) },
+        )
+    }
+
+    /**
+     * Folder [from] moved in its backend to [root], read as [kind]: the library holds the
+     * new place in its stead, with its name, and this device shows it with what it hid there.
+     * [moveCatalog] points the catalog's folder at the new place first, in the catalog's
+     * transaction, so its files stay to be matched by the next walk.
+     */
+    fun reconnectFolder(from: String, kind: String, root: String, cryptCheck: String?, moveCatalog: () -> Unit) =
+        synchronized(lock) {
+            val old = choices.libraryFolder(from).executeAsOneOrNull() ?: return@synchronized
+            val key = folderKey(kind, root)
+            val skipped =
+                choices
+                    .skippedHere()
+                    .executeAsList()
+                    .filter { it.folder == from }
+                    .map { it.path }
+            val ops =
+                listOfNotNull(
+                    Op(from, FOLDER, value = null).takeIf { key != from },
+                    Op(key, FOLDER, value = kind),
+                    Op(key, FOLDER_NAME, value = old.name),
+                    cryptCheck?.let { Op(key, CRYPT_CHECK, value = it) },
+                )
+            write(
+                ops,
+                copy = {
+                    moveCatalog()
+                    copyFolders()
+                },
+                local = {
+                    choices.show(key)
+                    skipped.forEach { choices.skipHere(key, it) }
+                },
+            )
+        }
+
+    private fun folderWrite(key: String, ops: () -> List<Op>): Boolean =
+        synchronized(lock) {
+            if (choices.libraryFolder(key).executeAsOneOrNull() == null) return@synchronized false
+            write(ops(), copy = ::copyFolders)
+            true
+        }
+
+    /**
+     * Takes in, once, the folders of a catalog kept before the library's folders were kept
+     * here, with their names and the folders hidden in them: an upgraded device keeps its
+     * library as it was, and sync then shares the list.
+     */
+    private fun adoptFolders() {
+        if (choices.adopted().executeAsOne() == 1L) return
+        val folders = catalog.librarySourceQueries
+        val rows = folders.all().executeAsList()
+        val known = choices.folderKeys().executeAsList().toSet()
+        val skipped = rows.associate { it.id to folders.skippedPaths(it.id).executeAsList() }
+        val ops =
+            rows.filter { folderKey(it.kind, it.root) !in known }.flatMap {
+                val key = folderKey(it.kind, it.root)
+                listOf(
+                    Op(key, FOLDER, value = it.kind),
+                    Op(key, FOLDER_NAME, value = folderName(it.display_name, it.root)),
+                )
+            }
+        write(
+            ops,
+            copy = ::copyFolders,
+            local = {
+                rows.forEach { row ->
+                    val key = folderKey(row.kind, row.root)
+                    choices.show(key)
+                    skipped[row.id].orEmpty().forEach { choices.skipHere(key, it) }
+                }
+                choices.setAdopted()
+            },
+        )
+    }
+
+    /**
+     * Makes the catalog's folders the ones shown here, with their names, kinds and hidden
+     * folders. A catalog folder the log names but this device doesn't show (removed here or
+     * from the library) goes, with its files; one the log never named (a test's own) stays.
+     */
+    private fun copyFolders() {
+        val folders = catalog.librarySourceQueries
+        val wanted =
+            choices
+                .libraryFolders()
+                .executeAsList()
+                .filter { it.shown }
+                .associateBy { it.folder }
+        val known = choices.folderKeys().executeAsList().toSet()
+        val rows = folders.all().executeAsList().associateBy { folderKey(it.kind, it.root) }
+        for ((key, row) in rows) {
+            if (key in known && key !in wanted) {
+                folders.deleteAssetsOf(row.id)
+                folders.delete(row.id)
+            }
+        }
+        val skipped = choices.skippedHere().executeAsList().groupBy({ it.folder }, { it.path })
+        val excluded = choices.excluded().executeAsList().groupBy({ it.folder }, { it.dir })
+        for ((key, folder) in wanted) {
+            val row = rows[key]
+            val id =
+                if (row == null) {
+                    folders.insert(folder.kind, key.substringAfter(':'), folder.name)
+                    folders.lastInsertedId().executeAsOne()
+                } else {
+                    if (row.kind != folder.kind || row.display_name != folder.name) {
+                        folders.update(folder.kind, folder.name, row.id)
+                    }
+                    row.id
+                }
+            folders.clearSkipped(id)
+            skipped[key].orEmpty().forEach { folders.skip(id, it) }
+            folders.clearExcluded(id)
+            excluded[key].orEmpty().forEach { folders.exclude(id, it) }
+        }
+    }
+
+    private fun folderName(raw: String, root: String): String =
+        raw
+            .trim()
+            .take(AlbumName.MAX_LENGTH)
+            .trim()
+            .ifEmpty { root.take(AlbumName.MAX_LENGTH) }
+
     private companion object {
         /** Stays well under SQLite's bound-parameter limit. */
         const val CHUNK = 500
@@ -604,6 +848,12 @@ class UserData(
         const val NAME = "name"
         const val COVER = "cover"
         const val ITEM = "item"
+        const val FOLDER = "folder"
+        const val FOLDER_NAME = "folderName"
+        const val CRYPT_CHECK = "cryptCheck"
+        const val EXCLUDED = "excluded"
+
+        val CHECK = Regex("[0-9a-f]{32}")
 
         /** This phone's clean-up; never exported. */
         const val LOCAL = "local"
@@ -611,7 +861,11 @@ class UserData(
 
         const val UNNAMED = "Album"
         val MARK_FIELDS = Mark.entries.map { it.dbValue }.toSet()
-        val FIELDS = MARK_FIELDS + setOf(ALBUM, NAME, COVER, ITEM)
+        val ALBUM_FIELDS = setOf(ALBUM, NAME, COVER, ITEM)
+        val FOLDER_FIELDS = setOf(FOLDER, FOLDER_NAME, CRYPT_CHECK, EXCLUDED)
+
+        val CHOICE_FIELDS = MARK_FIELDS + ALBUM_FIELDS
+        val FIELDS = CHOICE_FIELDS + FOLDER_FIELDS
 
         /** Fields that are on or off: what a revert clears when the copy doesn't hold them. */
         val SWITCHED = MARK_FIELDS + setOf(ALBUM, ITEM)

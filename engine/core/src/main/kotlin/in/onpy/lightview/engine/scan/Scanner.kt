@@ -222,7 +222,11 @@ class Scanner(
                     }
                 }
             }
-            for (sub in listing.dirs) db.walkQueries.addDir(runId, sub.id, sub.path)
+            for (sub in listing.dirs) {
+                db.walkQueries.addDir(runId, sub.id, sub.path)
+                // By ID, so a folder hidden everywhere (excluded_dir) is found wherever it is now.
+                db.librarySourceQueries.putDir(sourceId, sub.folderId, sub.path)
+            }
             if (listing.complete) {
                 db.walkQueries.markDone(runId, dir.id)
             } else {
@@ -357,7 +361,7 @@ class Scanner(
      * Showing it again releases a held sweep: that left the folder's files out, so applying it
      * now could hide more than it said.
      *
-     * @param path below the folder's root, as walks name it (`"2024"`, `"2024/Trip"`); not the root itself.
+     * @param path below the folder's root, as walks name it (`"2024/Trip"`); not the root itself.
      */
     fun skipFolder(sourceId: Long, path: String, skipped: Boolean) {
         require(path.isNotEmpty()) { "The library folder itself can't be skipped" }
@@ -369,6 +373,11 @@ class Scanner(
                 db.scanRunQueries.releaseHolds(sourceId)
             }
         }
+    }
+
+    /** A held sweep is released for the reason [skipFolder] gives. */
+    fun folderShown(sourceId: Long) {
+        db.scanRunQueries.releaseHolds(sourceId)
     }
 
     private fun report(runId: Long, failedDirs: List<String>): ScanReport {

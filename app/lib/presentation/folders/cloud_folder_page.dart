@@ -26,11 +26,6 @@ import '../timeline/timeline_view.dart';
 import '../viewer/viewer_page.dart';
 import 'folders_strings.dart';
 
-/// A folder of the library, the one folder browser: library
-/// folder [id] itself when [path] is "", or the folder at [path] inside it. It lists the
-/// folders directly inside, each with its tick, then, for the library folder only, what
-/// this phone keeps of it (This folder), then the photos directly in it. Nothing here
-/// changes Drive.
 class CloudFolderPage extends ConsumerWidget {
   const CloudFolderPage({super.key, required this.id, this.path = ''});
 
@@ -50,19 +45,31 @@ class CloudFolderPage extends ConsumerWidget {
     final subfolders = id == null ? const AsyncData(<Subfolder>[]) : ref.watch(subfoldersProvider(at));
     // Whether this folder is hidden is its parent's to say; the library folder never is.
     final parent = (folderId: at.folderId, path: path.contains('/') ? path.substring(0, path.lastIndexOf('/')) : '');
-    final hidden =
-        !top &&
-        id != null &&
-        ref.watch(subfoldersProvider(parent)).value?.where((s) => s.path == path).firstOrNull?.shown == false;
+    final self = top || id == null
+        ? null
+        : ref.watch(subfoldersProvider(parent)).value?.where((s) => s.path == path).firstOrNull;
+    final hidden = self == null || self.shown
+        ? null
+        : self.everywhere
+        ? 'Hidden on all devices'
+        : 'Hidden on this phone';
     return PageScaffold(
       title: top ? folder?.name ?? '' : path.split('/').last,
       actions: [
-        if (top && folder != null)
+        if (top && folder != null) ...[
           IconButton(
             icon: const Icon(Icons.edit_outlined),
             tooltip: 'Rename',
             onPressed: () => _rename(context, folder),
           ),
+          PopupMenuButton<bool>(
+            onSelected: (fromLibrary) => _remove(context, folder, fromLibrary: fromLibrary),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: false, child: Text('Remove from this phone')),
+              PopupMenuItem(value: true, child: Text('Remove from library')),
+            ],
+          ),
+        ],
       ],
       body: AsyncBody(
         values: [folders, subfolders],
@@ -99,7 +106,7 @@ class CloudFolderPage extends ConsumerWidget {
     final name = await askText(
       context,
       title: 'Rename folder',
-      message: 'Only on this phone. Drive keeps its name.',
+      message: 'On all your devices. Drive keeps its own name.',
       action: 'Rename',
       initial: folder.name,
       // Limited without a counter: a folder's name is rarely near it.
@@ -111,10 +118,29 @@ class CloudFolderPage extends ConsumerWidget {
     container.invalidate(libraryFoldersProvider);
     if (!renamed && context.mounted) showToast(context, 'Couldn\'t rename this folder', kind: ToastKind.error);
   }
+
+  Future<void> _remove(BuildContext context, LibraryFolder folder, {required bool fromLibrary}) async {
+    final container = ProviderScope.containerOf(context);
+    final sure = await confirm(
+      context,
+      title: fromLibrary ? 'Remove from library?' : 'Remove from this phone?',
+      message: fromLibrary
+          ? 'No device will show it. Favorites, albums and backups stay; Drive doesn\'t change.'
+          : 'Your other devices keep it. Favorites, albums and backups stay.',
+      action: 'Remove',
+      destructive: true,
+    );
+    if (!sure) return;
+    await container.read(sourcesClientProvider).removeFolder(folder.id, fromLibrary: fromLibrary);
+    container
+      ..invalidate(libraryFoldersProvider)
+      ..invalidate(notShownFoldersProvider);
+    if (context.mounted) context.pop();
+  }
 }
 
 /// What this phone keeps of a library folder: the crypt config it reads through, its
-/// files gone from Drive, Reconnect and Remove.
+/// files gone from Drive, and Reconnect.
 class _ThisFolder extends ConsumerWidget {
   const _ThisFolder({required this.folder, required this.divider});
 
@@ -124,7 +150,6 @@ class _ThisFolder extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final container = ProviderScope.containerOf(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -149,24 +174,6 @@ class _ThisFolder extends ConsumerWidget {
           subtitle: 'If it moved in Drive. Its photos stay.',
           onTap: () => context.push(Routes.reconnectFolder(folder.id, folder.name)),
         ),
-        ListRow(
-          icon: Icons.remove_circle_outline,
-          title: 'Remove from this phone',
-          destructive: true,
-          onTap: () async {
-            final sure = await confirm(
-              context,
-              title: 'Remove from this phone?',
-              message: 'Drive doesn\'t change. Favorites and albums come back if you add it again.',
-              action: 'Remove',
-              destructive: true,
-            );
-            if (!sure) return;
-            await container.read(sourcesClientProvider).removeFolder(folder.id);
-            container.invalidate(libraryFoldersProvider);
-            if (context.mounted) context.pop();
-          },
-        ),
       ],
     );
   }
@@ -179,7 +186,9 @@ class _OwnPhotos extends ConsumerWidget {
   const _OwnPhotos({required this.scope, required this.hidden, required this.divider});
 
   final Scope scope;
-  final bool hidden;
+
+  /// Where the folder is hidden, said in place of its photos; null while shown.
+  final String? hidden;
 
   /// Draws the divider above, when subfolders or This folder come before.
   final bool divider;
@@ -188,13 +197,13 @@ class _OwnPhotos extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final muted = TextStyle(color: context.palette.muted);
     // A hidden folder's files are out of the library, so its scope is empty.
-    if (hidden) {
+    if (hidden case final hidden?) {
       return SliverList.list(
         children: [
           GroupTitle('Photos', divider: divider),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Space.l),
-            child: Text('Hidden on this phone', style: muted),
+            child: Text(hidden, style: muted),
           ),
         ],
       );
@@ -243,11 +252,13 @@ class _OwnPhotos extends ConsumerWidget {
   }
 }
 
-/// A folder with its tick: shown or hidden on this phone, filled in part while shown
-/// with a folder somewhere inside it hidden. Tapping the tick moves only this folder's own:
-/// a shown folder (filled or in part) hides, a hidden one shows. The tick moves at once and
-/// takes no tap until the engine answers; if that fails, it goes back and says so. A
-/// folder holding anything, folders or files, opens its page; an empty one only ticks.
+/// A folder with its tick: shown, or hidden here or on every device, filled in part while
+/// shown with a folder somewhere inside it hidden. Tapping the tick moves only this
+/// folder's own: a shown folder (filled or in part) hides, asking first whether on this
+/// phone or on all devices when it can be either; a hidden one shows, everywhere. The tick
+/// moves at once and takes no tap until the engine answers; if that fails, it goes back and
+/// says so. A folder holding anything, folders or files, opens its page; an empty one only
+/// ticks.
 class _SubfolderTile extends ConsumerStatefulWidget {
   const _SubfolderTile({super.key, required this.folderId, required this.subfolder});
 
@@ -270,13 +281,30 @@ class _SubfolderTileState extends ConsumerState<_SubfolderTile> {
   }
 
   Future<void> _show(bool shown) async {
+    var everywhere = false;
+    if (!shown && widget.subfolder.byId) {
+      final where = await showDialog<bool>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('Hide this folder'),
+          children: [
+            SimpleDialogOption(onPressed: () => Navigator.pop(context, false), child: const Text('On this phone')),
+            SimpleDialogOption(onPressed: () => Navigator.pop(context, true), child: const Text('On all devices')),
+          ],
+        ),
+      );
+      if (where == null || !mounted) return;
+      everywhere = where;
+    }
     setState(() {
       _asked = shown;
       _busy = true;
     });
     final container = ProviderScope.containerOf(context);
     try {
-      await ref.read(sourcesClientProvider).showSubfolder(widget.folderId, widget.subfolder.path, shown: shown);
+      await ref
+          .read(sourcesClientProvider)
+          .showSubfolder(widget.folderId, widget.subfolder.path, shown: shown, everywhere: everywhere);
     } on PlatformException {
       if (!mounted) return;
       setState(() {
@@ -298,7 +326,10 @@ class _SubfolderTileState extends ConsumerState<_SubfolderTile> {
   Widget build(BuildContext context) {
     final s = widget.subfolder;
     final shown = _asked ?? s.shown;
-    final contents = FoldersStrings.contents(photos: s.photos, videos: s.videos, folders: s.folders);
+    final contents = [
+      FoldersStrings.contents(photos: s.photos, videos: s.videos, folders: s.folders),
+      if (s.everywhere && _asked == null) 'Hidden on all devices',
+    ].where((part) => part.isNotEmpty).join(' · ');
     final open = s.folders + s.photos + s.videos > 0
         ? () => context.push(Routes.cloudSubfolder(widget.folderId, s.path))
         : null;

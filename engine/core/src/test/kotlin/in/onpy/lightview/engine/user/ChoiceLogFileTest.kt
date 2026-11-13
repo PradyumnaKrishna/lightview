@@ -55,7 +55,7 @@ class ChoiceLogFileTest {
 
     @Test
     fun `a log from a newer version is refused, not half read`() {
-        val text = """{"format": "lightview-choices", "version": 3, "readVersion": 3, "ops": []}"""
+        val text = """{"format": "lightview-choices", "version": 4, "readVersion": 4, "ops": []}"""
 
         assertIs<ChoiceLogFile.Decoded.Invalid>(ChoiceLogFile.decode(text))
     }

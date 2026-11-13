@@ -25,9 +25,6 @@ import '../settings/settings_strings.dart';
 import 'add_folder_page.dart';
 import 'folders_strings.dart';
 
-/// Cloud folders: how reading Drive goes in one row, with Check
-/// now and Activity; the library folders, each opening its page; and the Drive account with the
-/// crypt config kept.
 class CloudFoldersPage extends ConsumerWidget {
   const CloudFoldersPage({super.key});
 
@@ -39,6 +36,8 @@ class CloudFoldersPage extends ConsumerWidget {
     final folders = ref.watch(libraryFoldersProvider);
     final account = ref.watch(accountProvider);
     final crypt = ref.watch(cryptRemoteProvider).value;
+    // The library's other folders follow once they load; the page never waits for them.
+    final notShown = ref.watch(notShownFoldersProvider).value ?? const <LibraryOnlyFolder>[];
     return PageScaffold(
       title: 'Cloud folders',
       actions: [
@@ -63,6 +62,10 @@ class CloudFoldersPage extends ConsumerWidget {
             if (folders.requireValue.isEmpty)
               ListRow(icon: Icons.add, title: FoldersStrings.addFolder, onTap: () => context.push(Routes.addFolder)),
             for (final f in folders.requireValue) _FolderEntry(folder: f),
+            if (notShown.isNotEmpty) ...[
+              const GroupTitle('In your library'),
+              for (final f in notShown) _NotShownEntry(folder: f),
+            ],
             const GroupTitle('Drive'),
             switch (account.requireValue) {
               null => ListRow(
@@ -322,6 +325,48 @@ class _FolderEntry extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A folder of the library this phone doesn't show, with Show on this phone. An encrypted
+/// one needs the crypt config imported here first, and it must open the folder.
+class _NotShownEntry extends ConsumerStatefulWidget {
+  const _NotShownEntry({required this.folder});
+
+  final LibraryOnlyFolder folder;
+
+  @override
+  ConsumerState<_NotShownEntry> createState() => _NotShownEntryState();
+}
+
+class _NotShownEntryState extends ConsumerState<_NotShownEntry> {
+  /// Showing is under way: the button takes no tap meanwhile.
+  bool _busy = false;
+
+  Future<void> _show() async {
+    setState(() => _busy = true);
+    final container = ProviderScope.containerOf(context);
+    final result = await ref.read(sourcesClientProvider).showFolder(widget.folder.key);
+    container
+      ..invalidate(libraryFoldersProvider)
+      ..invalidate(notShownFoldersProvider);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    final problem = switch (result) {
+      ShowFolderResult.shown => null,
+      ShowFolderResult.notFound => 'This folder is no longer in your library',
+      ShowFolderResult.needsConfig => 'Import the rclone crypt config first',
+      ShowFolderResult.configDoesNotFit => 'The crypt config on this phone doesn\'t open this folder',
+    };
+    if (problem != null) showToast(context, problem, kind: ToastKind.error);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListRow(
+    icon: Icons.folder_outlined,
+    title: widget.folder.name,
+    subtitle: widget.folder.encryption == Encryption.crypt ? 'Encrypted' : null,
+    trailing: TextButton(onPressed: _busy ? null : _show, child: const Text('Show on this phone')),
+  );
 }
 
 /// A folder's state on its icon: [icon] on a dot of [color], ringed in the page's

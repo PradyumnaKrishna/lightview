@@ -47,6 +47,22 @@ void main() {
     expect(engine.choiceSync.on, isTrue);
   });
 
+  testWidgets('joining a library with folders lands on them, to pick which this phone shows', (tester) async {
+    final fake = FakeEngine(itemCount: 0, signedIn: false)
+      ..libraryPassphrase = 'K7M29QXAH4TB0WZ1R8CDNP3E'
+      ..notShown.add((key: 'drive:tablet', name: 'Tablet photos', encryption: Encryption.plain));
+    await start(tester, fake);
+    await tap(tester, find.text('Sign in'));
+    await tap(tester, find.text('Continue'));
+    await tester.enterText(find.byType(TextField), 'K7M29QXAH4TB0WZ1R8CDNP3E');
+    await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Continue')));
+    // Also back up: any choice closes it.
+    await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.byType(ListTile)).first);
+    await tap(tester, find.text('Show on this phone'));
+
+    expect((await engine.libraryFolders()).map((f) => f.name), ['Tablet photos']);
+  });
+
   testWidgets('a crypt remote asks for rclone.conf once, then browses its folder', (tester) async {
     await start(tester, FakeEngine(itemCount: 0));
     await tap(tester, find.text('Add a folder'));
@@ -82,14 +98,38 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
-  testWidgets('removing a folder asks first, then takes it off the phone', (tester) async {
+  testWidgets('removing a folder from this phone asks first, and keeps it in the library', (tester) async {
     await start(tester, FakeEngine(itemCount: 2000));
     await openFolder(tester);
-    await tester.scrollUntilVisible(find.text('Remove from this phone'), 200);
+    await tap(tester, find.byIcon(Icons.more_vert));
     await tap(tester, find.text('Remove from this phone'));
     expect(await engine.libraryFolders(), isNotEmpty, reason: 'nothing changes before the user agrees');
 
     await tap(tester, find.widgetWithText(FilledButton, 'Remove'));
+    expect(await engine.libraryFolders(), isEmpty);
+    expect(find.text('Show on this phone'), findsOneWidget, reason: 'still in the library');
+  });
+
+  testWidgets('removing a folder from the library leaves it nowhere to show again', (tester) async {
+    await start(tester, FakeEngine(itemCount: 2000));
+    await openFolder(tester);
+    await tap(tester, find.byIcon(Icons.more_vert));
+    await tap(tester, find.text('Remove from library'));
+    await tap(tester, find.widgetWithText(FilledButton, 'Remove'));
+
+    expect(await engine.libraryFolders(), isEmpty);
+    expect(await engine.notShownFolders(), isEmpty);
+  });
+
+  testWidgets('an encrypted library folder needs this phone\'s crypt config to show', (tester) async {
+    final fake = FakeEngine(itemCount: 0)
+      ..notShown.add((key: 'drive:vault', name: 'Vault', encryption: Encryption.crypt))
+      ..cryptFits = false;
+    await start(tester, fake);
+    await tap(tester, find.bySemanticsLabel('Library'));
+    await tap(tester, find.text('Cloud folders'));
+    await tap(tester, find.text('Show on this phone'));
+
     expect(await engine.libraryFolders(), isEmpty);
   });
 
@@ -111,10 +151,22 @@ void main() {
     await start(tester, FakeEngine(itemCount: 2000));
     await openFolder(tester);
     await tap(tester, tick('2026'));
+    await tap(tester, find.text('On this phone'));
     expect(engine.hiddenSubfolders[1], {'2026'});
 
     await tap(tester, tick('2026'));
     expect(engine.hiddenSubfolders[1], isEmpty);
+  });
+
+  testWidgets('a folder can be hidden on all devices, and ticking shows it everywhere again', (tester) async {
+    await start(tester, FakeEngine(itemCount: 2000));
+    await openFolder(tester);
+    await tap(tester, tick('2026'));
+    await tap(tester, find.text('On all devices'));
+    expect(engine.hiddenEverywhere[1], {'2026'});
+
+    await tap(tester, tick('2026'));
+    expect(engine.hiddenEverywhere[1], isEmpty);
   });
 
   Future<int> own(String path) async => (await engine.days(folderScope('1:$path'))).fold<int>(0, (n, d) => n + d.count);
@@ -146,6 +198,7 @@ void main() {
     await tap(tester, find.text('2026'));
     final month = (await engine.subfolders(1, '2026')).first.name;
     await tap(tester, tick(month));
+    await tap(tester, find.text('On this phone'));
     expect(engine.hiddenSubfolders[1], {'2026/$month'});
 
     await tap(tester, find.byTooltip('Back'));

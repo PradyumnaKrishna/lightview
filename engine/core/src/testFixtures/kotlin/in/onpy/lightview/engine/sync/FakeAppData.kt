@@ -99,6 +99,10 @@ class FakeAppData : AppData {
         log += id to true
     }
 
+    @Volatile var free: Long? = 15L shl 30
+
+    override fun freeSpace() = free
+
     /** Swaps two files' contents behind the devices' backs, as an attacker with the account could. */
     @Synchronized
     fun swap(a: String, b: String) {

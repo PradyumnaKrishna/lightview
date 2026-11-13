@@ -870,6 +870,68 @@ data class DeleteDriveDataFailedMessage (
     return "DeleteDriveDataFailedMessage(problem=$problem)"
   }
 }
+
+/**
+ * In bytes; all but [total] are 0 before this device has joined. [free] null when Drive gives no limit
+ * or won't say.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class DriveSpaceMessage (
+  val total: Long,
+  val choices: Long,
+  val details: Long,
+  val previews: Long,
+  val copies: Long,
+  val free: Long? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): DriveSpaceMessage {
+      val total = pigeonVar_list[0] as Long
+      val choices = pigeonVar_list[1] as Long
+      val details = pigeonVar_list[2] as Long
+      val previews = pigeonVar_list[3] as Long
+      val copies = pigeonVar_list[4] as Long
+      val free = pigeonVar_list[5] as Long?
+      return DriveSpaceMessage(total, choices, details, previews, copies, free)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      total,
+      choices,
+      details,
+      previews,
+      copies,
+      free,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as DriveSpaceMessage
+    return SyncPigeonUtils.deepEquals(this.total, other.total) && SyncPigeonUtils.deepEquals(this.choices, other.choices) && SyncPigeonUtils.deepEquals(this.details, other.details) && SyncPigeonUtils.deepEquals(this.previews, other.previews) && SyncPigeonUtils.deepEquals(this.copies, other.copies) && SyncPigeonUtils.deepEquals(this.free, other.free)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SyncPigeonUtils.deepHash(this.total)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.choices)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.details)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.previews)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.copies)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.free)
+    return result
+  }
+  override fun toString(): String {
+    return "DriveSpaceMessage(total=$total, choices=$choices, details=$details, previews=$previews, copies=$copies, free=$free)"
+  }
+}
 private open class SyncPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -963,6 +1025,11 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
           DeleteDriveDataFailedMessage.fromList(it)
         }
       }
+      147.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DriveSpaceMessage.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -1040,6 +1107,10 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
         stream.write(146)
         writeValue(stream, value.toList())
       }
+      is DriveSpaceMessage -> {
+        stream.write(147)
+        writeValue(stream, value.toList())
+      }
       else -> super.writeValue(stream, value)
     }
   }
@@ -1077,7 +1148,11 @@ interface SyncApi {
   suspend fun restoreCopy(id: String): SyncProblemMessage?
   /** Makes the choices what copy [id] says, by new changes that sync. Null once done, else why not. */
   suspend fun revertChoices(id: String): SyncProblemMessage?
-  /** Whether there is sync data in Drive to delete (shown only then). */
+  /**
+   * What Light View's data in Drive takes, and the account's free space; read only. Null
+   * when Drive can't be asked now (offline, or no leave for the folder yet).
+   */
+  suspend fun driveSpace(): DriveSpaceMessage?
   suspend fun driveData(): DriveDataMessage
   /**
    * Asked without the consent screen: a device that synced gave leave already. [DriveDataMessage.none]
@@ -1287,6 +1362,23 @@ interface SyncApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.revertChoices(idArg))
+              } catch (exception: Throwable) {
+                SyncPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.driveSpace$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.driveSpace())
               } catch (exception: Throwable) {
                 SyncPigeonUtils.wrapError(exception)
               }

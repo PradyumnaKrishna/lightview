@@ -196,6 +196,13 @@ final syncDriveDataProvider = FutureProvider.autoDispose((ref) {
   return ref.watch(syncClientProvider).driveDataExists();
 });
 
+/// What Light View's data in Drive takes, and the account's free space, for Backup; null
+/// when Drive can't be asked now. Asked again when sync is turned on or off.
+final driveSpaceProvider = FutureProvider.autoDispose((ref) {
+  ref.refreshOnSyncToggle();
+  return ref.watch(syncClientProvider).driveSpace();
+});
+
 /// The library's devices, for Settings › Devices; asked again when sync is turned on or off.
 final syncDevicesProvider = FutureProvider.autoDispose((ref) {
   ref.refreshOnSyncToggle();
@@ -244,6 +251,14 @@ final libraryFoldersProvider = FutureProvider((ref) {
   return ref.watch(sourcesClientProvider).libraryFolders();
 });
 final cryptRemoteProvider = FutureProvider.autoDispose((ref) => ref.watch(sourcesClientProvider).cryptRemote());
+
+/// The library's folders this phone doesn't show; asked again as syncs bring in another
+/// device's folders, and as this phone's change.
+final notShownFoldersProvider = FutureProvider.autoDispose((ref) {
+  ref.watch(syncStatusProvider.select((s) => s.value?.lastSynced));
+  ref.watch(libraryGenerationProvider);
+  return ref.watch(sourcesClientProvider).notShownFolders();
+});
 
 /// The folders directly inside folder `path` of library folder `folderId` ("" for the
 /// library folder itself); invalidated, every one, after showing or hiding one.
