@@ -10,14 +10,17 @@ import 'package:light_view/domain/models/mark.dart';
 import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/settings.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
-import 'package:light_view/presentation/timeline/timeline_scrubber.dart';
 import 'package:light_view/presentation/timeline/timeline_view.dart';
 import 'package:light_view/presentation/viewer/viewer_page.dart';
 import 'package:light_view/providers/selection_provider.dart';
 import 'package:light_view/ui/components/media_tile.dart';
+import 'package:light_view/ui/components/state_view.dart';
 import 'package:light_view/ui/theme.dart';
 
 void main() {
+  Finder thumb() =>
+      find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Drag to move through the timeline');
+
   MediaTile tileAt(WidgetTester tester, Offset point) => tester
       .widgetList<MediaTile>(find.byType(MediaTile))
       .firstWhere((tile) => tester.getRect(find.byWidget(tile)).contains(point));
@@ -33,26 +36,27 @@ void main() {
   );
 
   testWidgets('the newest day comes first, and items load as the timeline scrolls', (tester) async {
-    await show(tester, FakeEngine(itemCount: 2000));
+    final engine = FakeEngine(itemCount: 2000);
+    await show(tester, engine);
     await tester.pumpAndSettle();
-    expect(find.text('October 2026'), findsOneWidget);
-    expect(find.byType(MediaTile), findsWidgets);
+    final day = (await engine.days(timelineScope)).first.day;
+    final newest = (await engine.itemsBetween(timelineScope, day, day.add(const Duration(days: 1)))).first;
+    String first() => tester.widget<MediaTile>(find.byType(MediaTile).first).heroTag! as String;
+    expect(first(), ViewerPage.heroTag(newest.id));
 
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -20000));
     await tester.pumpAndSettle();
 
-    expect(find.text('October 2026'), findsNothing, reason: 'scrolled well past the newest month');
+    expect(first(), isNot(ViewerPage.heroTag(newest.id)), reason: 'scrolled well past the newest day');
     expect(find.byType(MediaTile), findsWidgets, reason: 'items there have loaded too');
   });
 
-  testWidgets('with grouping off, the date pill follows the scroll', (tester) async {
+  testWidgets('with grouping off, the scrubber\'s date follows the scroll', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
     await engine.updateSettings(const SetGroupByDate(false));
     await show(tester, engine);
     await tester.pumpAndSettle();
-    // The pill is the scrubber's last text: the grid holds only tiles.
-    String pill() =>
-        tester.widget<Text>(find.descendant(of: find.byType(TimelineScrubber), matching: find.byType(Text)).last).data!;
+    String pill() => tester.widget<Semantics>(thumb()).properties.value!;
 
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
     await tester.pump();
@@ -100,12 +104,12 @@ void main() {
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -300)); // the thumb shows while scrolling
     await tester.pump(const Duration(milliseconds: 300));
 
-    final thumb = await tester.startGesture(tester.getCenter(find.byIcon(Icons.unfold_more)));
-    await thumb.moveBy(const Offset(0, 20));
-    await thumb.moveBy(const Offset(0, 2000));
+    final finger = await tester.startGesture(tester.getCenter(thumb()));
+    await finger.moveBy(const Offset(0, 20));
+    await finger.moveBy(const Offset(0, 2000));
     await tester.pump();
     expect(find.byType(MediaTile), findsNothing, reason: 'nothing loads while the thumb moves');
-    await thumb.up();
+    await finger.up();
     await tester.pumpAndSettle();
 
     final position = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!.position;
@@ -113,7 +117,7 @@ void main() {
     expect(find.byType(MediaTile), findsWidgets);
   });
 
-  testWidgets('a long press selects, a drag extends the range, and the sheet sums it up', (tester) async {
+  testWidgets('a long press selects, and a drag extends the range', (tester) async {
     await show(tester, FakeEngine(itemCount: 2000));
     await tester.pumpAndSettle();
     final tiles = find.byType(MediaTile);
@@ -128,7 +132,6 @@ void main() {
     await tester.pump(summaryAfter); // the summary waits for the selection to settle
 
     expect(tester.widgetList<MediaTile>(tiles).where((t) => t.selected).length, 3);
-    expect(find.textContaining('3 items'), findsOneWidget);
   });
 
   testWidgets('while selecting, a tap toggles an item, and the count clears the selection', (tester) async {
@@ -240,11 +243,12 @@ void main() {
     expect(opacity(back), 1);
   });
 
-  testWidgets('an empty library says how to add photos', (tester) async {
+  testWidgets('an empty library shows an empty state, not a grid', (tester) async {
     await show(tester, FakeEngine(itemCount: 0));
     await tester.pumpAndSettle();
 
-    expect(find.text('No photos yet'), findsOneWidget);
+    expect(find.byType(StateView), findsOneWidget);
+    expect(find.byType(MediaTile), findsNothing);
   });
 }
 

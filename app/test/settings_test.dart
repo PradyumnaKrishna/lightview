@@ -10,7 +10,9 @@ import 'package:light_view/domain/models/sync.dart';
 import 'package:light_view/infrastructure/engine/clients.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
+import 'package:light_view/presentation/settings/backup_page.dart';
 import 'package:light_view/presentation/settings/backup_strings.dart';
+import 'package:light_view/ui/components/state_view.dart';
 import 'package:light_view/ui/format.dart';
 
 void main() {
@@ -53,10 +55,10 @@ void main() {
     await openSettings(tester, ['Library']);
     await tap(tester, find.text('Pause'));
     await tap(tester, find.text('Until I resume'));
-    expect(find.text('Paused until you resume'), findsOneWidget);
+    expect((await engine.settings().first).pause, isA<PausedIndefinitely>());
 
     await tap(tester, find.text('Resume'));
-    expect(find.text('Pause'), findsOneWidget);
+    expect((await engine.settings().first).pause, isA<Running>());
   });
 
   testWidgets('Share diagnostics shares the engine\'s diagnostics report', (tester) async {
@@ -65,14 +67,10 @@ void main() {
     expect(engine.sharedTexts, [await engine.diagnostics()]);
   });
 
-  testWidgets('the daily data limit is 1, 5 or 10 GB, or not set', (tester) async {
+  testWidgets('the picked daily limit is kept', (tester) async {
     await openSettings(tester, ['Library']);
     await tap(tester, find.text('Daily data limit'));
-    for (final option in ['1 GB', '5 GB', '10 GB']) {
-      expect(find.widgetWithText(RadioListTile<DailyLimit>, option), findsOneWidget);
-    }
-
-    await tap(tester, find.widgetWithText(RadioListTile<DailyLimit>, 'Not set'));
+    await tap(tester, find.text('Not set'));
     expect((await engine.settings().first).dailyLimit, DailyLimit.notSet);
   });
 
@@ -86,17 +84,15 @@ void main() {
     expect(engine.repaired, {'extra'});
   });
 
-  testWidgets('a backup that fails says why and saves nothing', (tester) async {
+  testWidgets('a backup that fails leaves the user on Backup', (tester) async {
     await openSettings(tester, backupPages);
     engine
       ..keptPassphrase = '1'
       ..backupEnd = const BackupFailed(Cause.noSpace);
     await tap(tester, find.text('Save to a file…'));
     await tap(tester, find.text('Albums and favorites'));
-    expect(find.text('Backup failed'), findsOneWidget);
-
     await tap(tester, find.text('Close'));
-    expect(find.text('To a file'), findsOneWidget, reason: 'back on the page, not popped past it');
+    expect(find.byType(BackupPage), findsOneWidget, reason: 'back on the page, not popped past it');
   });
 
   testWidgets('a new passphrase is kept only on Got it', (tester) async {
@@ -122,22 +118,22 @@ void main() {
     expect(engine.encrypted, isFalse);
   });
 
-  testWidgets('a restore merges only once the user agrees, then says what it added', (tester) async {
+  testWidgets('a restore merges only once the user agrees', (tester) async {
     await openSettings(tester, backupPages);
     await open(tester, 'Restore');
-    expect(find.text('Restore this backup?'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsOneWidget);
     expect(engine.restored, isFalse, reason: 'nothing changes before the user agrees');
 
-    await tap(tester, find.widgetWithText(FilledButton, 'Restore'));
+    await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Restore')));
     expect(engine.restored, isTrue);
-    expect(find.text('Restored'), findsOneWidget);
   });
 
   testWidgets('an unusable file says the engine\'s reason and changes nothing', (tester) async {
     await openSettings(tester, backupPages);
-    engine.restoreFile = const UnusableFile(reason: 'Made by a newer version of Light View; update the app first');
+    const reason = 'Made by a newer version of Light View; update the app first';
+    engine.restoreFile = const UnusableFile(reason: reason);
     await open(tester, 'Restore');
-    expect(find.text('Made by a newer version of Light View; update the app first'), findsOneWidget);
+    expect(find.text(reason), findsOneWidget);
     expect(engine.restored, isFalse);
   });
 
@@ -155,7 +151,6 @@ void main() {
     await keepAlsoBackUp(tester);
     await tap(tester, find.text('Got it'));
     expect(engine.choiceSync.on, isTrue);
-    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
   });
 
   testWidgets('the level picked when turning sync on is the one kept', (tester) async {
@@ -240,10 +235,9 @@ void main() {
     await tap(tester, find.text('Delete Light View data in Drive'));
     expect(engine.driveDataDeleted, isFalse, reason: 'nothing changes before the user agrees');
 
-    await tap(tester, find.widgetWithText(FilledButton, 'Delete'));
+    await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Delete')));
     expect(engine.driveDataDeleted, isTrue);
-    await tester.scrollUntilVisible(find.byType(SwitchListTile), -300, scrollable: find.byType(Scrollable).last);
-    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
+    expect(engine.choiceSync.on, isFalse);
   });
 
   /// Scrolls to the end of the page, where Delete Light View data in Drive is when offered.
@@ -296,11 +290,13 @@ void main() {
     await tester.pumpAndSettle();
     await tap(tester, find.text('Cancel'));
 
-    expect(find.text('Cancel'), findsNothing);
+    expect(engine.syncCancelled, isTrue);
   });
 
-  testWidgets('Devices asks for the recovery key while sync is off here', (tester) async {
+  testWidgets('Devices asks for the recovery key while sync is off here, and leads to Backup', (tester) async {
     await openSettings(tester, ['Devices']);
-    expect(find.text('Enter your recovery key to see your devices.'), findsOneWidget);
+    expect(find.byType(StateView), findsOneWidget);
+    await tap(tester, find.text('Open Backup'));
+    expect(find.byType(BackupPage), findsOneWidget);
   });
 }

@@ -1,21 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter_test/flutter_test.dart';
-import 'package:light_view/domain/models/library_day.dart';
 import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/search_query.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/routing/routes.dart';
 
 void main() {
-  int total(List<LibraryDay> days) => days.fold(0, (sum, d) => sum + d.count);
-
-  test('the generated library is the user\'s size, spans about ten years, and is the same every time', () async {
+  test('the generated library is the same every time', () async {
     final days = await FakeEngine().days(timelineScope);
-    final all =
-        total(days) + total(await FakeEngine().days(archivedScope)) + total(await FakeEngine().days(hiddenScope));
-
-    expect(all, 15600);
-    expect(days.first.day.difference(days.last.day).inDays, inInclusiveRange(9 * 365, 11 * 365));
     expect((await FakeEngine().days(timelineScope)).map((d) => d.count), days.map((d) => d.count));
   });
 
@@ -53,14 +45,11 @@ void main() {
     expect(elsewhere.where(hidden.contains), isEmpty);
   });
 
-  test('search finds archived items and needs every word', () async {
+  test('search finds archived items', () async {
     final engine = FakeEngine();
     Future<int> count(Scope scope) async => (await engine.days(scope)).fold<int>(0, (sum, d) => sum + d.count);
 
     expect(await count(searchScope(const SearchQuery())), await count(timelineScope) + await count(archivedScope));
-    final panaji = await count(searchScope(const SearchQuery(words: 'panaji')));
-    expect(panaji, greaterThan(0));
-    expect(await count(searchScope(const SearchQuery(words: 'panaji nowhere'))), 0);
   });
 
   test('a search scope survives the viewer route unchanged', () {

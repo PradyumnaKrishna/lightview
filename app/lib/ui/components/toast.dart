@@ -31,6 +31,13 @@ void showToast(
       onDone: () {
         if (_showing == entry) _remove();
       },
+      // Torn down with its overlay (the app closing, or a test ending) rather than
+      // removed: forget it after this frame, so the pill doesn't keep stepping aside.
+      onDisposed: () {
+        if (_showing != entry) return;
+        _showing = null;
+        scheduleMicrotask(() => _toastShowing.value = _showing != null);
+      },
     ),
   );
   _showing = entry;
@@ -143,6 +150,7 @@ class _Toast extends StatefulWidget {
     required this.until,
     required this.live,
     required this.onDone,
+    required this.onDisposed,
   });
 
   final String message;
@@ -151,6 +159,7 @@ class _Toast extends StatefulWidget {
   final (String, VoidCallback)? action;
   final Future<void>? until;
   final VoidCallback onDone;
+  final VoidCallback onDisposed;
 
   @override
   State<_Toast> createState() => _ToastState();
@@ -191,6 +200,7 @@ class _ToastState extends State<_Toast> {
   @override
   void dispose() {
     _timer.cancel();
+    widget.onDisposed();
     super.dispose();
   }
 

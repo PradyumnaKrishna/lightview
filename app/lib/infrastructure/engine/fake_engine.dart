@@ -353,8 +353,12 @@ class FakeEngine
   @override
   Future<String?> cryptRemote() async => _crypt;
 
+  /// How many times a config was imported, for tests.
+  int cryptImports = 0;
+
   @override
   Future<CryptImport> importCrypt() async {
+    cryptImports++;
     if (importGives case CryptImported(:final remote)) _crypt = remote;
     return importGives;
   }
@@ -900,10 +904,16 @@ class FakeEngine
     return choiceSync;
   }
 
+  /// Whether [cancelSync] was called, for tests.
+  bool syncCancelled = false;
+
   @override
-  Future<void> cancelSync() async => setStatus(
-    LibraryStatus(state: _status.state, lastCheck: _status.lastCheck, usedTodayBytes: _status.usedTodayBytes),
-  );
+  Future<void> cancelSync() async {
+    syncCancelled = true;
+    setStatus(
+      LibraryStatus(state: _status.state, lastCheck: _status.lastCheck, usedTodayBytes: _status.usedTodayBytes),
+    );
+  }
 
   /// How many times a dated copy was asked for, for tests.
   int backupsAsked = 0;
@@ -1091,8 +1101,14 @@ class FakeEngine
   @override
   Stream<Destination> navigation() => const Stream.empty();
 
+  /// The items whose originals [viewOriginal] was asked for, for tests.
+  final List<String> originalsAsked = [];
+
   @override
-  Future<Opened> viewOriginal(String itemId) => Completer<Opened>().future;
+  Future<Opened> viewOriginal(String itemId) {
+    originalsAsked.add(itemId);
+    return Completer<Opened>().future;
+  }
 
   /// While set, saves and shares wait for it, as a download does, for tests.
   Completer<void>? holdExports;

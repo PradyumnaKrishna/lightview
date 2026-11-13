@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
 import 'package:light_view/ui/components/media_tile.dart';
+import 'package:light_view/ui/components/state_view.dart';
 
 void main() {
   Future<void> openSearch(WidgetTester tester) async {
@@ -18,18 +19,17 @@ void main() {
 
   testWidgets('a search shows what matches every word, or says nothing does', (tester) async {
     await openSearch(tester);
-    expect(find.text('Recently taken'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'panaji');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
-    expect(find.textContaining('result'), findsOneWidget);
     expect(find.byType(MediaTile), findsWidgets);
 
     await tester.enterText(find.byType(TextField), 'panaji nowhere');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
-    expect(find.text('Nothing matches'), findsOneWidget);
+    expect(find.byType(MediaTile), findsNothing);
+    expect(find.byType(StateView), findsOneWidget);
   });
 
   testWidgets('a filter narrows the search, and its sheet\'s Clear goes back to the quick links', (tester) async {
@@ -45,6 +45,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Clear'));
     await tester.pumpAndSettle();
-    expect(find.text('Recently taken'), findsOneWidget);
+    expect(find.text('Panaji'), findsNothing);
+    expect(find.byType(MediaTile), findsNothing);
   });
 }

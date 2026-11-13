@@ -31,25 +31,24 @@ void main() {
 
   testWidgets('missing files stay shown until the user hides them', (tester) async {
     await openHealth(tester);
-    final sweep = find.text('3 files not found in Library');
-    expect(sweep, findsOneWidget);
+    expect(engine.heldSweeps, isNotEmpty);
 
     await tap(tester, find.text('Review'));
     await tap(tester, find.text('Hide'));
-    expect(sweep, findsNothing);
     expect(engine.heldSweeps, isEmpty);
   });
 
   testWidgets('a file retried from its sheet leaves the group; the others stay', (tester) async {
     await openHealth(tester);
+    final before = await engine.problems(ProblemGroup.waiting);
+    expect(before.length, greaterThan(1));
     await tap(tester, find.text('Waiting to retry'));
-    final rows = find.byIcon(Icons.insert_drive_file_outlined);
-    final before = tester.widgetList(rows).length;
-    expect(before, greaterThan(1));
+    await tap(tester, find.text(before.first.name));
+    await tap(tester, find.descendant(of: find.byType(BottomSheet), matching: find.text('Retry')));
 
-    await tap(tester, rows.first);
-    await tap(tester, find.widgetWithText(FilledButton, 'Retry'));
-    expect(tester.widgetList(rows).length, before - 1);
+    final after = await engine.problems(ProblemGroup.waiting);
+    expect(after.map((f) => f.id), [for (final f in before.skip(1)) f.id]);
+    expect(find.text(before.first.name), findsNothing);
   });
 
   testWidgets('Open in a problem file\'s sheet shows that file in the viewer', (tester) async {
@@ -66,9 +65,7 @@ void main() {
     await openHealth(tester);
     await tap(tester, find.byTooltip('Share report'));
 
-    final shared = engine.sharedTexts.single;
-    expect(shared, startsWith('Library health'));
-    expect(shared, contains(await engine.diagnostics()));
+    expect(engine.sharedTexts.single, contains(await engine.diagnostics()));
   });
 
   testWidgets('a sync problem shows as a Library card that opens Backup', (tester) async {

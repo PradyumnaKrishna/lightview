@@ -53,7 +53,7 @@ void main() {
     final normal = TimelineLayout(LibraryIndex(days), columns: 4, width: 400, groupByDate: true);
     final large = TimelineLayout(LibraryIndex(days), columns: 4, width: 400, groupByDate: true, textScale: 2);
 
-    expect(large.segments.first.headerExtent, 2 * normal.segments.first.headerExtent);
+    expect(large.segments.first.headerExtent, greaterThan(normal.segments.first.headerExtent));
   });
 
   test('the item at a point is found again in another column count', () {

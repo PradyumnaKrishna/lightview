@@ -8,8 +8,12 @@ import 'package:light_view/domain/models/opened.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
 import 'package:light_view/presentation/viewer/viewer_page.dart';
+import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
+import 'package:light_view/presentation/viewer/widgets/read_progress.dart';
 import 'package:light_view/presentation/viewer/widgets/zoomable_image.dart';
 import 'package:light_view/ui/components/media_tile.dart';
+import 'package:light_view/ui/components/toast.dart';
+import 'package:light_view/ui/format.dart';
 
 void main() {
   testWidgets('a tile opens the viewer there; it pages sideways and closes on a swipe down', (tester) async {
@@ -17,18 +21,15 @@ void main() {
       ProviderScope(overrides: FakeEngine(itemCount: 2000).overrides, child: const LightViewApp()),
     );
     await tester.pumpAndSettle();
-    final tile = tester.widget<MediaTile>(find.byType(MediaTile).at(1));
+    final id = _idAt(tester, 1);
 
     await tester.tap(find.byType(MediaTile).at(1));
     await tester.pumpAndSettle();
-    expect(find.byType(ViewerPage), findsOneWidget);
-    // The title shows the tile's time, as the tile's label has it.
-    final time = RegExp(r'\d\d:\d\d$').firstMatch(tile.label)!.group(0)!;
-    expect(find.descendant(of: find.byType(ViewerPage), matching: find.textContaining(time)), findsOneWidget);
+    expect(_shown(tester), id);
 
     await tester.fling(find.byType(PageView), const Offset(-400, 0), 1500);
     await tester.pumpAndSettle();
-    expect(tester.widget<PageView>(find.byType(PageView)).controller!.page, 2);
+    expect(_shown(tester), isNot(id));
 
     await tester.drag(find.byType(PageView), const Offset(0, 300));
     await tester.pumpAndSettle();
@@ -40,6 +41,7 @@ void main() {
       ProviderScope(overrides: FakeEngine(itemCount: 2000).overrides, child: const LightViewApp()),
     );
     await tester.pumpAndSettle();
+    final id = _idAt(tester, 1);
     await tester.tap(find.byType(MediaTile).at(1));
     await tester.pumpAndSettle();
     final centre = tester.getCenter(find.byType(PageView));
@@ -48,12 +50,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     await tester.tapAt(centre);
     await tester.pumpAndSettle();
-    Matrix4 transform() => tester
-        .widget<Transform>(
-          find.descendant(of: find.byType(ZoomableImage).hitTestable().first, matching: find.byType(Transform)).first,
-        )
-        .transform;
-    final before = transform();
+    Offset photo() => tester.getTopLeft(
+      find.byWidget(tester.widget<ZoomableImage>(find.byType(ZoomableImage).hitTestable().first).child),
+    );
+    final before = photo();
     final finger = await tester.startGesture(centre);
     for (var i = 0; i < 10; i++) {
       await finger.moveBy(const Offset(-20, 0));
@@ -62,8 +62,8 @@ void main() {
     await finger.up();
     await tester.pumpAndSettle();
 
-    expect(transform(), isNot(before), reason: 'the photo moved');
-    expect(tester.widget<PageView>(find.byType(PageView)).controller!.page, 1, reason: 'still on the same page');
+    expect(photo(), isNot(before), reason: 'the photo moved');
+    expect(_shown(tester), id, reason: 'still on the same page');
   });
 
   testWidgets('Repair runs the free repair, leaving the download to the user', (tester) async {
@@ -82,24 +82,29 @@ void main() {
     expect(engine.repaired, {'rederive'});
   });
 
-  testWidgets('a favorite set in the viewer shows at once, and Undo takes it back', (tester) async {
+  testWidgets('a favorite set in the viewer is kept when it closes, unless Undo took it back', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
     await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(MediaTile).first);
-    await tester.pumpAndSettle();
-    // The heart on the viewer's own button, not the tiles' badges under it.
-    Finder heart(IconData icon) => find.descendant(of: find.byTooltip('Favorite'), matching: find.byIcon(icon));
-    final wasFavorite = heart(Icons.favorite_rounded).evaluate().isNotEmpty;
+    final id = _firstId(tester);
+    Future<bool> favorite() async => (await engine.details(id))!.isFavorite;
+    final was = await favorite();
+    Future<void> favoriteThenClose({required bool undo}) async {
+      await tester.tap(find.byType(MediaTile).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Favorite'));
+      await tester.pumpAndSettle();
+      // Shown by the shell's scaffold too, under the viewer; the viewer's is on top.
+      if (undo) await tester.tap(find.text('Undo').last);
+      await tester.drag(find.byType(PageView), const Offset(0, 300));
+      await tester.pumpAndSettle();
+    }
 
-    await tester.tap(find.byTooltip('Favorite'));
-    await tester.pumpAndSettle();
-    expect(heart(wasFavorite ? Icons.favorite_border_rounded : Icons.favorite_rounded), findsOneWidget);
+    await favoriteThenClose(undo: true);
+    expect(await favorite(), was);
 
-    // Shown by the shell's scaffold too, under the viewer; the viewer's is on top.
-    await tester.tap(find.text('Undo').last);
-    await tester.pumpAndSettle();
-    expect(heart(wasFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded), findsOneWidget);
+    await favoriteThenClose(undo: false);
+    expect(await favorite(), !was);
   });
 
   test('a photo zooms on to 1.5 screen pixels per image pixel, and at least 2.5×', () {
@@ -109,18 +114,17 @@ void main() {
   });
 
   testWidgets('a swipe up shows what is known about the item', (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(overrides: FakeEngine(itemCount: 2000).overrides, child: const LightViewApp()),
-    );
+    final engine = FakeEngine(itemCount: 2000);
+    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
+    final details = (await engine.details(_firstId(tester)))!;
     await tester.tap(find.byType(MediaTile).first);
     await tester.pumpAndSettle();
 
     await tester.drag(find.byType(PageView), const Offset(0, -300));
     await tester.pumpAndSettle();
 
-    expect(find.text('Taken'), findsOneWidget);
-    expect(find.textContaining('UTC+05:30'), findsOneWidget);
+    expect(find.descendant(of: find.byType(BottomSheet), matching: find.text(details.name)), findsOneWidget);
   });
 
   testWidgets('zoomed in all the way, the original is offered with its size, and asking downloads it', (tester) async {
@@ -131,24 +135,26 @@ void main() {
     engine.opened[id] = const OpenedPhoto(path: '/none.jpg', width: 1440, height: 1080, originalBytes: 6200000);
     await tester.tap(find.byType(MediaTile).first);
     await tester.pumpAndSettle();
-    expect(find.textContaining('View original'), findsNothing);
+    final offer = find.textContaining(formatBytes(6200000));
+    expect(offer, findsNothing);
 
     final centre = tester.getCenter(find.byType(PageView));
     await tester.tapAt(centre);
     await tester.pump(const Duration(milliseconds: 50));
     await tester.tapAt(centre);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('View original · 6.2 MB'));
+    await tester.tap(offer);
     await tester.pump();
 
-    expect(find.text('Preparing original…'), findsOneWidget);
+    expect(engine.originalsAsked, [id]);
   });
 
   testWidgets('an item still being indexed can\'t be marked yet, and says so', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
     await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
-    engine.unread(_firstId(tester));
+    final id = _firstId(tester);
+    engine.unread(id);
     // Afresh, so the timeline loads the item as it is now.
     await tester.pumpWidget(ProviderScope(key: UniqueKey(), overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
@@ -158,8 +164,8 @@ void main() {
     await tester.tap(find.text('Archive'));
     await tester.pump();
 
-    expect(find.text('This item is still being indexed; try again soon'), findsOneWidget);
-    expect(find.text('Archive'), findsOneWidget, reason: 'not marked');
+    expect(find.byType(ToastBox), findsOneWidget);
+    expect((await engine.details(id))!.isArchived, isFalse);
   });
 
   testWidgets('sharing an original from the viewer shows its download in one place, the pill', (tester) async {
@@ -175,11 +181,11 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.textContaining('Tap to stop'), findsOneWidget);
-    expect(find.text('Sharing the original…'), findsNothing, reason: 'no second toast over the pill');
+    expect(find.byType(DownloadPill), findsOneWidget);
+    expect(find.byType(ToastBox), findsOneWidget, reason: 'the pill\'s own, no second toast over it');
     engine.holdExports!.complete();
     await tester.pumpAndSettle();
-    expect(find.textContaining('Tap to stop'), findsNothing);
+    expect(find.byType(DownloadPill), findsNothing);
   });
 
   testWidgets('sharing a selection\'s originals shows the download, and Stop ends it', (tester) async {
@@ -197,14 +203,18 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
-    expect(find.textContaining('Sharing ·'), findsOneWidget, reason: 'the engine\'s progress, not a fixed line');
+    expect(find.byType(ToastBox), findsOneWidget);
     await tester.tap(find.text('Stop'));
     await tester.pumpAndSettle();
     expect(engine.exportCancelled, isTrue);
-    expect(find.textContaining('Sharing'), findsNothing);
+    expect(find.byType(ToastBox), findsNothing);
   });
 }
 
-/// The first tile's item, from the tag it flies into the viewer with.
-String _firstId(WidgetTester tester) =>
-    (tester.widget<MediaTile>(find.byType(MediaTile).first).heroTag! as String).substring('item:'.length);
+String _idAt(WidgetTester tester, int index) =>
+    (tester.widget<MediaTile>(find.byType(MediaTile).at(index)).heroTag! as String).substring('item:'.length);
+
+String _firstId(WidgetTester tester) => _idAt(tester, 0);
+
+/// The item on the viewer's page in front.
+String _shown(WidgetTester tester) => tester.widget<AssetPage>(find.byType(AssetPage).hitTestable().first).item.id;

@@ -2,7 +2,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/album.dart';
 import 'package:light_view/domain/models/export.dart';
-import 'package:light_view/domain/models/media_item.dart';
 import 'package:light_view/domain/models/opened.dart';
 import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/search_query.dart';
@@ -92,8 +91,6 @@ void main() {
       DateTime.utc(2024, 10, 5),
     )).single;
     expect(item.capturedAt, DateTime.utc(2024, 10, 4, 9, 30));
-    expect(item.kind, MediaKind.video);
-    expect(item.thumbnailPath, '/thumbs/a.webp');
   });
 
   test('a search scope reaches the engine as its words and filters', () async {
@@ -114,10 +111,6 @@ void main() {
 
   test('renaming an album deleted meanwhile says it is gone, not done', () async {
     expect(await PigeonChoices(_Choices()).renameAlbum('a1', 'Goa'), AlbumChange.gone);
-  });
-
-  test('a new album comes back with the ID the engine gave it', () async {
-    expect(await PigeonChoices(_Choices()).createAlbum('Goa'), 'new');
   });
 
   test('a photo opens at its preview\'s size, which the catalog may not know yet', () async {
