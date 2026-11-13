@@ -286,8 +286,11 @@ abstract interface class SyncClient {
 
   Future<void> cancelSync();
 
-  /// Every device of the library that keeps its choices in step, or why they can't be listed.
   Future<Devices> devices();
+
+  /// Removes device [stream] from the library: its entry and dated copies in Drive are
+  /// deleted. Null once removed, else why not.
+  Future<SyncProblem?> removeDevice(String stream);
 
   /// Asks for Google's leave for Light View's folder, then deletes everything Light View
   /// keeps in Drive (the choices and the device list) and turns sync off here: the way

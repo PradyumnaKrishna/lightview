@@ -6,7 +6,9 @@ import `in`.onpy.lightview.engine.source.SourceException
 
 /**
  * Drive's app data in memory, shared by the devices of one test as one Google account's
- * would be: names need not be unique, and every write is a change [changes] reports.
+ * would be: names need not be unique, and every write is a change [changes] reports. Files
+ * list with their MD5, as Drive computes it; range reads give the part asked for, and every
+ * byte read is counted ([bytesRead]).
  */
 class FakeAppData : AppData {
     private val files = linkedMapOf<String, Pair<String, ByteArray>>()
@@ -18,11 +20,17 @@ class FakeAppData : AppData {
 
     val names: List<String> get() = synchronized(this) { files.values.map { it.first } }
 
+    @Volatile var bytesRead = 0L
+        private set
+
+    private fun fileOf(id: String, f: Pair<String, ByteArray>) =
+        AppDataFile(id, f.first, f.second.size.toLong(), properties[id].orEmpty(), md5(f.second))
+
     @Synchronized
     override fun list(prefix: String) =
         files
             .filter { it.value.first.startsWith(prefix) }
-            .map { (id, f) -> AppDataFile(id, f.first, f.second.size.toLong(), properties[id].orEmpty()) }
+            .map { (id, f) -> fileOf(id, f) }
 
     @Synchronized
     override fun isEmpty() = files.isEmpty()
@@ -40,17 +48,26 @@ class FakeAppData : AppData {
                 .map { it.first }
                 .distinct()
                 .mapNotNull { id ->
-                    files[id]?.let { AppDataFile(id, it.first, it.second.size.toLong(), properties[id].orEmpty()) }
+                    files[id]?.let { fileOf(id, it) }
                 }
         return AppDataChanges(changed, removed.toList(), log.size.toString())
     }
 
     @Synchronized
-    override fun file(id: String) =
-        files[id]?.let { AppDataFile(id, it.first, it.second.size.toLong(), properties[id].orEmpty()) }
+    override fun file(id: String) = files[id]?.let { fileOf(id, it) }
 
     @Synchronized
-    override fun read(id: String) = files[id]?.second ?: throw SourceException(SourceError.NotFound, "No file $id")
+    override fun read(id: String) =
+        (files[id]?.second ?: throw SourceException(SourceError.NotFound, "No file $id")).also { bytesRead += it.size }
+
+    @Synchronized
+    override fun read(id: String, range: LongRange): ByteArray {
+        val bytes = files[id]?.second ?: throw SourceException(SourceError.NotFound, "No file $id")
+        return bytes.copyOfRange(range.first.toInt(), minOf(range.last.toInt() + 1, bytes.size)).also {
+            bytesRead +=
+                it.size
+        }
+    }
 
     @Synchronized
     override fun create(name: String, bytes: ByteArray, properties: Map<String, String>): String {
@@ -93,3 +110,9 @@ class FakeAppData : AppData {
         log += b to false
     }
 }
+
+private fun md5(bytes: ByteArray): String =
+    java.security.MessageDigest
+        .getInstance("MD5")
+        .digest(bytes)
+        .joinToString("") { "%02x".format(it) }

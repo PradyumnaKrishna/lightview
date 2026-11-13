@@ -110,14 +110,14 @@ class MetadataProcessor(
      * budget runs out, the source fails, local storage runs low, or [shouldContinue]
      * returns false. A null [budget] reads without limit or count (tests).
      *
-     * Up to [parallelReads] files are read at once on [readDispatcher]; everything
-     * else (kept stores, catalog, budget checks) happens on the caller's coroutine,
-     * in the files' order, so outcomes are the same as one at a time (see [StageRunner]).
+     * @param budget null reads without limit or count (tests).
+     * @param leave content keys whose details come from Drive's app data instead.
      */
     suspend fun process(
         sourceId: Long,
         source: MediaSource,
         budget: DownloadBudget?,
+        leave: Set<String> = emptySet(),
         shouldContinue: suspend () -> Boolean = { true },
     ): ProcessReport {
         derivations.record(catalog)
@@ -125,7 +125,7 @@ class MetadataProcessor(
             runner.run(
                 stage,
                 // Files read in this run are deferred by their attempt, so a batch never repeats them.
-                due = { catalog.assetMetadataQueries.pending(sourceId, clock.millis(), batchSize).executeAsList() },
+                due = { due(sourceId, leave) },
                 sourceOf = { source },
                 budget = budget,
                 keepGoing = shouldContinue,
@@ -137,6 +137,18 @@ class MetadataProcessor(
             skipped = report.failed,
             stop = report.stop,
         )
+    }
+
+    /** Asks in growing pages, since items in [leave] stay due. */
+    private fun due(sourceId: Long, leave: Set<String>): List<Pending> {
+        var limit = batchSize
+        while (true) {
+            val rows = catalog.assetMetadataQueries.pending(sourceId, clock.millis(), limit).executeAsList()
+            if (leave.isEmpty()) return rows
+            val open = rows.filter { it.content_key !in leave }
+            if (open.size >= batchSize || rows.size < limit) return open.take(batchSize.toInt())
+            limit *= 4
+        }
     }
 
     private val stage =

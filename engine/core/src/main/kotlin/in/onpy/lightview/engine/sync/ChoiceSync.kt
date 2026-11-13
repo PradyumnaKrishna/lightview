@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.io.DocumentVersion
-import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.user.ChoiceLogFile
 import `in`.onpy.lightview.engine.user.UserData
@@ -25,22 +24,26 @@ import java.util.UUID
  * missing file.
  *
  * A run reads what changed since the last ([UserData.syncState]'s page token; a first run
- * lists everything), publishes this device's unpublished operations as one batch,
- * compacts when due, and refreshes this device's entry. Failures to reach Drive are
+ * lists everything), classifying each file by its tag ([DataKey.kindOf]): device entries
+ * are kept in [store] and checked for a rollback, batches merged. It then publishes this
+ * device's unpublished operations as one batch, compacts when due, and writes this
+ * device's entry when due ([DeviceEntries]). Failures to reach Drive are
  * [in.onpy.lightview.engine.source.SourceException]s; what was done before one stays done.
- *
- * @param device this device's model, shown in other devices' Settings › Devices.
  */
 class ChoiceSync(
     private val data: AppData,
     private val key: DataKey,
     private val user: UserData,
-    private val device: String,
+    private val store: SyncStore,
+    device: DeviceInfo,
     private val clock: Clock,
 ) {
+    private val entries = DeviceEntries(data, key, user, store, device, clock)
+
     /**
      * What a run did: operations merged from other devices and published from this one, and
      * files refused; [stopped] when it was cancelled while reading, and nothing was published.
+     * [rolledBack] names a device whose entry went back to an older state.
      */
     data class Report(
         val merged: Int,
@@ -48,6 +51,7 @@ class ChoiceSync(
         val damaged: Int,
         val otherKey: Int,
         val stopped: Boolean = false,
+        val rolledBack: String? = null,
     )
 
     /** What reading other devices' files gave. */
@@ -63,14 +67,20 @@ class ChoiceSync(
         if (user.syncState().stream.isEmpty()) user.startSyncStream(UUID.randomUUID().toString())
         val stream = user.syncState().stream
         val pulled = pull(stream, progress, stopped)
-        if (pulled.stopped) return Report(pulled.merged, 0, pulled.damaged, pulled.otherKey, stopped = true)
+        val rolledBack = store.rolledBack()?.name
+        if (pulled.stopped) {
+            return Report(pulled.merged, 0, pulled.damaged, pulled.otherKey, stopped = true, rolledBack = rolledBack)
+        }
+        // A copy of this install elsewhere wrote this stream's entry past this phone's count:
+        // this phone starts a stream of its own, so the two never write over each other.
+        if (user.syncState().stream != stream) return run(progress, stopped)
         val published = push(stream)
         compactIfDue(stream)
-        heartbeat(stream)
-        return Report(pulled.merged, published, pulled.damaged, pulled.otherKey)
+        entries.write()
+        return Report(pulled.merged, published, pulled.damaged, pulled.otherKey, rolledBack = rolledBack)
     }
 
-    /** Merges every file other devices wrote since the last run. */
+    /** Merges every file other devices wrote since the last run, and keeps every device's entry. */
     private fun pull(stream: String, progress: (done: Int, total: Int) -> Unit, stopped: () -> Boolean): Pulled {
         val state = user.syncState()
         val changes =
@@ -79,18 +89,68 @@ class ChoiceSync(
                 ?: data.startToken().let { token -> AppDataChanges(data.list(), emptyList(), token) }
         val own = ownNames(stream)
         val others = changes.changed.filter { it.name !in own }
-        val toRead = others.filter { SEALED_NAME.matches(it.name) }
-        // Packs are left to ContentSync, which reads them within the daily limit.
-        user.pendPacks(others.filter(ContentSync::isPack).map { UserData.PendingPack(it.id, it.name, it.size) })
-        user.dropPendingPacks(changes.removed)
-        val next = changes.next
-        var merged = 0
         var damaged = 0
         var otherKey = 0
+        val toRead = mutableListOf<Pair<AppDataFile, FileKind?>>()
+        for (file in others) {
+            val kind = key.kindOf(file)
+            when {
+                file.name == Keyring.FILE -> {}
+
+                file.name.startsWith(DeviceEntries.PLAIN_PREFIX) -> {
+                    PlainEntry
+                        .of(
+                            file.properties,
+                        )?.let { store.sawPlainEntry(file.id, it.stream, it.name, it.lastSeen) }
+                }
+
+                // 8 MiB packs of the layout before the pipeline: never read, each device's own data is the source.
+                file.name.startsWith(LEGACY_PACK_PREFIX) -> {}
+
+                kind == FileKind.Pack || kind == FileKind.Copy -> {
+                    store.sawFile(file, kind)
+                }
+
+                kind == FileKind.Index -> {
+                    store.sawFile(file, kind)
+                    if (!store.knowsIndex(file.id)) toRead += file to kind
+                }
+
+                kind != null -> {
+                    toRead += file to kind
+                }
+
+                // Tagged, but not by this library's key: another key's, or forged.
+                file.properties.containsKey(DataKey.TAG) -> {
+                    otherKey++
+                }
+
+                // An untagged batch or snapshot of a build before tags.
+                SEALED_NAME.matches(file.name) -> {
+                    toRead += file to null
+                }
+            }
+        }
+        store.forgetFiles(changes.removed)
+        val next = changes.next
+        var merged = 0
         progress(0, toRead.size)
-        for ((i, file) in toRead.withIndex()) {
+        for ((i, pair) in toRead.withIndex()) {
             if (stopped()) return Pulled(merged, damaged, otherKey, stopped = true)
             progress(i, toRead.size)
+            val (file, kind) = pair
+            if (kind == FileKind.Device) {
+                if (!readEntry(file, stream)) damaged++
+                continue
+            }
+            if (kind == FileKind.Index) {
+                val index =
+                    key.openAs(FileKind.Index, file, data.read(file.id))?.let { (logical, plain) ->
+                        PackIndex.decode(logical, plain)
+                    }
+                if (index == null) damaged++ else store.sawIndex(file.id, index)
+                continue
+            }
             when (val opened = key.open(file.name, data.read(file.id))) {
                 is DataKey.Opened.Open -> {
                     val batch = Batch.decode(opened.plain)
@@ -116,12 +176,34 @@ class ChoiceSync(
         return Pulled(merged, damaged, otherKey, stopped = false)
     }
 
+    /**
+     * Reads a device's entry into [store]; false when it couldn't be read. This device's
+     * own entry ahead of its count means another install writes the same stream (this one
+     * was copied): this one then starts a new stream.
+     */
+    private fun readEntry(file: AppDataFile, stream: String): Boolean {
+        val entry =
+            key.openAs(FileKind.Device, file, data.read(file.id))?.let { (logical, plain) ->
+                (DeviceEntry.decode(logical, plain) as? DeviceEntry.Decoded.Valid)?.entry
+            }
+        if (entry == null) {
+            store.unreadable(file.id, FileKind.Device)
+            return false
+        }
+        store.read(file.id)
+        if (entry.stream == stream && entry.seq > store.ownEntry().seq) {
+            user.startSyncStream(UUID.randomUUID().toString())
+            return true
+        }
+        store.sawEntry(file.id, entry)
+        return true
+    }
+
     private fun push(stream: String): Int {
         val pending = user.unpublished()
         if (pending.isEmpty()) return 0
         val seq = user.syncState().next_seq
-        val logical = "ops/$stream/$seq"
-        data.create(key.nameOf(logical), key.seal(logical, Batch(stream, pending.map { it.second }).encode()))
+        data.createSealed(key, Logical.ops(stream, seq), Batch(stream, pending.map { it.second }).encode())
         user.published(seq + 1, pending.last().first)
         return pending.size
     }
@@ -137,7 +219,7 @@ class ChoiceSync(
         val gen = state.snapshot_gen + 1
         val logical = "snap/$stream/$gen"
         val sealed = key.seal(logical, Batch(stream, user.snapshotOps()).encode())
-        val id = data.create(key.nameOf(logical), sealed)
+        val id = data.create(key.nameOf(logical), sealed, key.propertiesOf(FileKind.Ops, key.nameOf(logical)))
         check(key.open(key.nameOf(logical), data.read(id)) is DataKey.Opened.Open) { "The snapshot did not read back" }
         user.snapshotted(gen, state.next_seq)
         val replaced =
@@ -146,29 +228,14 @@ class ChoiceSync(
         data.list().filter { it.name in replaced }.forEach { data.delete(it.id) }
     }
 
-    /** This device's entry, so other devices list it with when it was last seen; not secret. */
-    private fun heartbeat(stream: String) {
-        val entry = DeviceEntry(stream, device, clock.instant()).properties()
-        val file = user.syncState().device_file
-        try {
-            if (file != null) return data.setProperties(file, entry)
-        } catch (e: SourceException) {
-            // Gone (the user deleted Light View's data on Drive): written afresh below.
-            if (e.error != SourceError.NotFound) throw e
-        }
-        user.setSyncDeviceFile(data.create("$DEVICE_PREFIX$stream.json", ByteArray(0), entry))
-    }
-
     /**
-     * The Drive names of the files this device wrote that are still there: batches since its
-     * last snapshot, that snapshot, and its packs.
+     * The Drive names of the choice files this device wrote that are still there: batches
+     * since its last snapshot, and that snapshot.
      */
     private fun ownNames(stream: String): Set<String> {
         val state = user.syncState()
         return (state.snapshot_seq..state.next_seq).map { key.nameOf("ops/$stream/$it") }.toSet() +
-            key.nameOf("snap/$stream/${state.snapshot_gen}") +
-            // Up to the pack being sent now, which another run may list before it is counted.
-            (0..state.next_pack).map { ContentSync.driveName(key, ContentSync.packName(stream, it)) }
+            key.nameOf("snap/$stream/${state.snapshot_gen}")
     }
 
     /** A batch or snapshot's content: the operations one device published. */
@@ -201,34 +268,19 @@ class ChoiceSync(
     }
 
     /**
-     * A device's entry, `device-<stream>.json`: an empty file
-     * whose Drive app properties say who it is and when it last synced, so all of them list
-     * in one request and a sync updates them without uploading anything. Not sealed, so a
-     * device can be listed before the recovery key is entered.
+     * A plain entry of a build before this layout, `device-<stream>.json` (format version 2):
+     * an empty file whose app properties say who it is and when it last synced. Read only to
+     * know such a device is still in use, as it holds back the new layout.
+     *
+     * Deprecated: goes once every device writes sealed entries.
      */
-    data class DeviceEntry(val stream: String, val name: String, val lastSeen: Instant) {
-        fun properties(): Map<String, String> =
-            mapOf(
-                "format" to DEVICE_FORMAT,
-                "version" to "$DEVICE_VERSION",
-                "readVersion" to "$DEVICE_VERSION",
-                "device" to stream,
-                "name" to name.utf8Prefix(PROPERTY_BYTES - "name".length),
-                "lastSeen" to lastSeen.toString(),
-            )
-
+    data class PlainEntry(val stream: String, val name: String, val lastSeen: Instant) {
         companion object {
-            /** The entry in a file's app [properties], or null when they aren't one this app reads. */
-            fun of(properties: Map<String, String>): DeviceEntry? {
-                if (properties["format"] != DEVICE_FORMAT) return null
-                val root = JSONObject(properties)
-                if (DocumentVersion.of(root, DEVICE_VERSION, oldest = DEVICE_VERSION) !=
-                    DocumentVersion.Readable
-                ) {
-                    return null
-                }
+            /** The entry in a file's app [properties], or null when they aren't one. */
+            fun of(properties: Map<String, String>): PlainEntry? {
+                if (properties["format"] != DeviceEntry.FORMAT) return null
                 return try {
-                    DeviceEntry(
+                    PlainEntry(
                         properties["device"] ?: return null,
                         properties["name"] ?: return null,
                         Instant.parse(properties["lastSeen"] ?: return null),
@@ -237,61 +289,20 @@ class ChoiceSync(
                     null
                 }
             }
-
-            /**
-             * An entry written by early builds, in the file's content (format version 1).
-             *
-             * Deprecated: rewritten as properties by each device's next sync.
-             */
-            fun fromContent(bytes: ByteArray): DeviceEntry? =
-                try {
-                    val o = JSONObject(String(bytes))
-                    if (o.optString("format") != DEVICE_FORMAT || o.optInt("version") != 1) {
-                        null
-                    } else {
-                        DeviceEntry(o.getString("device"), o.getString("name"), Instant.parse(o.getString("lastSeen")))
-                    }
-                } catch (_: JSONException) {
-                    null
-                } catch (_: DateTimeParseException) {
-                    null
-                }
         }
     }
 
     companion object {
-        /** Drive refuses an app property whose key and value take more than this, in UTF-8. */
-        private const val PROPERTY_BYTES = 124
-
-        /** The longest start of this string that takes at most [bytes] in UTF-8, cut between characters. */
-        private fun String.utf8Prefix(bytes: Int): String {
-            var used = 0
-            var end = 0
-            while (end < length) {
-                val code = codePointAt(end)
-                val size = String(Character.toChars(code)).toByteArray().size
-                if (used + size > bytes) break
-                used += size
-                end += Character.charCount(code)
-            }
-            return substring(0, end)
-        }
-
         const val FORMAT = "lightview-choice-batch"
         const val VERSION = 1
-        const val DEVICE_FORMAT = "lightview-device"
-        private const val DEVICE_VERSION = 2
-
-        /** Device entries are named `device-<stream>.json`. */
-        const val DEVICE_PREFIX = "device-"
 
         /** Batches since the last snapshot that make the next one due. */
         const val COMPACT_AFTER = 64L
 
-        /**
-         * Sealed choice files are named by a hex HMAC; packs by `pack-` and one
-         * ([ContentSync.PACK_PREFIX]), the keyring and device entries by plain names.
-         */
+        /** 8 MiB packs of builds before the pipeline are named `pack-` and a hex HMAC. */
+        const val LEGACY_PACK_PREFIX = "pack-"
+
+        /** Untagged batches of builds before tags are named by a bare hex HMAC. */
         private val SEALED_NAME = Regex("[0-9a-f]{64}")
     }
 }

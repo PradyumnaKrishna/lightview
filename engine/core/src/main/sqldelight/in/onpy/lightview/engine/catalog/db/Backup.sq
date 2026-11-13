@@ -9,6 +9,9 @@ JOIN source_object so ON so.id = a.source_object_id
 JOIN library_source s ON s.id = so.source_id
 WHERE so.missing_since IS NULL AND ps.fingerprint IS NOT NULL;
 
+listedContents:
+SELECT content_key, min(local_date_time) AS taken FROM asset_content GROUP BY content_key;
+
 ignoredProblems:
 SELECT stage, content_key FROM problem_ignored;
 

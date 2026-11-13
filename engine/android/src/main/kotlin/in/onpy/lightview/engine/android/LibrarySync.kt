@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.android
 
 import android.content.Context
-import android.os.Build
 import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.backup.LibraryBackup
@@ -19,9 +18,12 @@ import `in`.onpy.lightview.engine.sync.AppDataFile
 import `in`.onpy.lightview.engine.sync.ChoiceSync
 import `in`.onpy.lightview.engine.sync.ContentSync
 import `in`.onpy.lightview.engine.sync.DataKey
+import `in`.onpy.lightview.engine.sync.DeviceEntries
+import `in`.onpy.lightview.engine.sync.DeviceInfo
 import `in`.onpy.lightview.engine.sync.DriveFull
 import `in`.onpy.lightview.engine.sync.Keyring
 import `in`.onpy.lightview.engine.sync.KeyringStanding
+import `in`.onpy.lightview.engine.sync.SyncStore
 import `in`.onpy.lightview.engine.sync.Unlock
 import `in`.onpy.lightview.engine.sync.UnlockKeys
 import `in`.onpy.lightview.engine.sync.readKeyring
@@ -77,6 +79,8 @@ class LibrarySync internal constructor(
     private val context: Context,
     private val appData: AppData,
     private val user: UserData,
+    private val known: SyncStore,
+    private val device: () -> DeviceInfo,
     private val keys: BackupKeys,
     private val store: SecretStore,
     private val clock: Clock,
@@ -84,6 +88,8 @@ class LibrarySync internal constructor(
     private val backup: LibraryBackup,
     /** The daily limit, which packs share with reads of originals. */
     private val budget: () -> DownloadBudget,
+    /** The earliest capture time in the preview scope; [Long.MAX_VALUE] for none. */
+    private val previewsSince: () -> Long,
     private val requests: PipelineRequests,
     /** Asks the pipeline for a stage's work, and for a run; see [LightViewEngine]. */
     private val ask: (StageId) -> Unit,
@@ -436,12 +442,15 @@ class LibrarySync internal constructor(
                     val problem =
                         try {
                             val keyring = checkKeyring(joining)
-                            ChoiceSync(appData, joining.key, user, Build.MODEL.orEmpty(), clock)
+                            ChoiceSync(appData, joining.key, user, known, device(), clock)
                                 .run(
                                     progress,
                                     stopped = { cancelledUpTo >= run || !keepGoing() },
                                 ).also { report = it }
-                                .let { keyring ?: problemOf(it.otherKey, it.damaged) }
+                                .let {
+                                    keyring ?: it.rolledBack?.let(SyncProblem::Rollback)
+                                        ?: problemOf(it.otherKey, it.damaged)
+                                }
                         } catch (e: SourceException) {
                             SyncProblem.Unreachable(e.error)
                         } catch (_: DriveFull) {
@@ -482,27 +491,34 @@ class LibrarySync internal constructor(
         }
 
     /**
-     * Other devices' packs, merged as a file restore merges contents: a new device takes
-     * details from them rather than from originals. Never waits for the charger.
+     * What this device keeps that Drive carries and it lacks, by range reads of packs: a new
+     * device takes details (and previews in its scope) from Drive rather than from
+     * originals. Never waits for the charger.
      */
     val fetch =
         object : Pipeline.Stage {
             override val id = StageId.Fetch
 
             override suspend fun pending(): Pipeline.Pending? {
-                if (joining() == null || user.syncState().stream.isEmpty() || !user.anyPendingPack()) return null
-                return Pipeline.Pending(user.pendingPacks().size)
+                if (user.syncState().stream.isEmpty()) return null
+                val joining = joining() ?: return null
+                return contentSync(joining)
+                    .wanted(previewsSince())
+                    .size
+                    .takeIf { it > 0 }
+                    ?.let { Pipeline.Pending(it) }
             }
 
             override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
                 copies(keepGoing) { contents, stopped ->
-                    contents.fetch(
-                        previews = settings().previewScope != PreviewScope.Opened,
-                        progress,
-                        stopped,
-                    )
+                    contents.fetch(previewsSince(), progress = progress, stopped = stopped)
                 }
         }
+
+    fun covered(): Set<String> {
+        if (user.syncState().stream.isEmpty()) return emptySet()
+        return joining()?.let { contentSync(it).covered() }.orEmpty()
+    }
 
     val upload =
         object : Pipeline.Stage {
@@ -519,7 +535,7 @@ class LibrarySync internal constructor(
                 copies(keepGoing) { contents, stopped ->
                     val level = settings().syncBackup
                     if (level == BackupLevel.Data) {
-                        ContentSync.Report(0, 0, 0, 0)
+                        ContentSync.Report()
                     } else {
                         contents.upload(
                             level,
@@ -530,7 +546,7 @@ class LibrarySync internal constructor(
                 }
         }
 
-    private fun contentSync(joining: Joining) = ContentSync(appData, joining.key, user, backup, budget())
+    private fun contentSync(joining: Joining) = ContentSync(appData, joining.key, user, known, backup, budget(), clock)
 
     private suspend fun copies(
         keepGoing: () -> Boolean,
@@ -544,7 +560,7 @@ class LibrarySync internal constructor(
                 try {
                     copy(contentSync(joining)) { cancelledUpTo >= run || !keepGoing() }
                         .also { report = it }
-                        .let { problemOf(it.otherKey, it.damaged) }
+                        .let { problemOf(0, it.damaged) }
                 } catch (e: SourceException) {
                     SyncProblem.Unreachable(e.error)
                 } catch (_: DriveFull) {
@@ -603,29 +619,44 @@ class LibrarySync internal constructor(
             ?: appData.list(Keyring.FILE).firstOrNull { it.name == Keyring.FILE }
             ?: throw SourceException(SourceError.NotFound, "The library's keyring is gone from Drive")
 
-    /**
-     * Every device of the library that keeps its choices in step, as each last said. Only
-     * readable once this phone has the user's leave for the hidden folder.
-     */
     suspend fun devices(): Devices =
         withContext(Dispatchers.IO) {
+            if (joining() == null) return@withContext Devices.NeedsKey
             val own = user.syncState().stream
-            try {
-                Devices.Listed(
-                    appData
-                        .list(ChoiceSync.DEVICE_PREFIX)
-                        .mapNotNull { file -> deviceOf(file, own) }
-                        .sortedByDescending { it.lastSeen },
-                )
-            } catch (e: SourceException) {
-                if (e.error == SourceError.AuthExpired) Devices.NoAccess else Devices.Unreachable(e.error)
-            }
+            val now = clock.instant()
+            Devices.Listed(
+                known
+                    .peers()
+                    .map {
+                        SyncDevice(
+                            stream = it.stream,
+                            name = it.name,
+                            lastSeen = it.lastSeen,
+                            thisDevice = it.stream == own,
+                            stale = it.stream != own && Duration.between(it.lastSeen, now) >= STALE,
+                        )
+                    }.sortedByDescending { it.lastSeen },
+            )
         }
 
-    /** The device a listed entry names: from its properties, read in the listing, or from an older entry's content. */
-    private fun deviceOf(file: AppDataFile, own: String): SyncDevice? =
-        (ChoiceSync.DeviceEntry.of(file.properties) ?: ChoiceSync.DeviceEntry.fromContent(appData.read(file.id)))
-            ?.let { SyncDevice(it.name, it.lastSeen, thisDevice = it.stream == own) }
+    /**
+     * Removes device [stream] from the library, as the user asked from Devices: its entry
+     * and its dated copies are deleted from Drive, so what only it kept is no longer kept.
+     * Never this device (turning sync off is that).
+     */
+    suspend fun removeDevice(stream: String): RemoveDevice =
+        withContext(Dispatchers.IO) {
+            val joining = joining() ?: return@withContext RemoveDevice.Failed(SourceError.Unknown)
+            if (stream == user.syncState().stream) return@withContext RemoveDevice.Failed(SourceError.Unknown)
+            running.withLock {
+                try {
+                    DeviceEntries(appData, joining.key, user, known, device(), clock).remove(stream)
+                    RemoveDevice.Removed
+                } catch (e: SourceException) {
+                    RemoveDevice.Failed(e.error)
+                }
+            }
+        }
 
     private fun problemOf(otherKey: Int, damaged: Int): SyncProblem? =
         when {
@@ -652,6 +683,8 @@ class LibrarySync internal constructor(
         /** Other devices' changes arrive within this; the user's own go out within [SOON]. */
         val EVERY: Duration = Duration.ofHours(6)
         val SOON: Duration = Duration.ofSeconds(30)
+
+        val STALE: Duration = Duration.ofDays(90)
     }
 }
 
@@ -669,10 +702,13 @@ data class SyncStatus(
 sealed interface Devices {
     data class Listed(val devices: List<SyncDevice>) : Devices
 
-    /** This phone has no leave for the hidden folder yet: it comes with turning sync on. */
-    data object NoAccess : Devices
+    data object NeedsKey : Devices
+}
 
-    data class Unreachable(val error: SourceError) : Devices
+sealed interface RemoveDevice {
+    data object Removed : RemoveDevice
+
+    data class Failed(val error: SourceError) : RemoveDevice
 }
 
 /** Why the last sync did not finish cleanly. */
@@ -694,6 +730,12 @@ sealed interface SyncProblem {
 
     /** [files] files on Drive were damaged or altered, and were left out. */
     data class Damaged(val files: Int) : SyncProblem
+
+    /**
+     * Light View's data in Drive from [device] went back to an older state: nothing was
+     * undone here, but newer changes from that device may be missing.
+     */
+    data class Rollback(val device: String) : SyncProblem
 }
 
 sealed interface TurnOn {
@@ -726,5 +768,14 @@ sealed interface DeleteDriveData {
     data class Failed(val error: SourceError) : DeleteDriveData
 }
 
-/** A device of the library: its model, when it last synced, and whether it is this one. */
-data class SyncDevice(val name: String, val lastSeen: Instant, val thisDevice: Boolean)
+/**
+ * A device of the library: its [stream] (its ID), [name], when it was [lastSeen], whether
+ * it is [thisDevice], and whether it is [stale] (not seen for months; the user may remove it).
+ */
+data class SyncDevice(
+    val stream: String,
+    val name: String,
+    val lastSeen: Instant,
+    val thisDevice: Boolean,
+    val stale: Boolean,
+)

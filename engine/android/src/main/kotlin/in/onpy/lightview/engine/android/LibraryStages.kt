@@ -53,6 +53,7 @@ internal class LibraryStages(
     private val loadPlaces: () -> Places,
     private val previewsSince: () -> Long,
     private val dailyLimit: () -> Wait.DailyLimit,
+    private val covered: () -> Set<String>,
     /** Records that work stopped because a write found storage full; cleared once the gate finds space. */
     private val storagePaused: (StorageFull) -> Unit,
     private val alert: suspend () -> Unit,
@@ -112,20 +113,32 @@ internal class LibraryStages(
         }
 
     /**
-     * Reading details from originals. It no longer waits for other devices' packs: Fetch
-     * comes first in the pipeline and needs no more than Details does, so when packs wait
-     * and Fetch can run, it runs first; when it can't, neither can Details.
+     * Reading details from originals, but for files whose details an index in Drive lists
+     * ([covered]): Fetch takes those, so nothing is downloaded twice, and the rest go on.
      */
     val details =
         object : Pipeline.Stage {
             override val id = StageId.Details
 
-            private fun left() =
-                database.assetMetadataQueries
-                    .progress()
-                    .executeAsList()
-                    .sumOf { it.pending ?: 0 }
-                    .toInt()
+            private fun left(): Int {
+                val due =
+                    database.assetMetadataQueries
+                        .progress()
+                        .executeAsList()
+                        .sumOf { it.pending ?: 0 }
+                        .toInt()
+                val leave = covered()
+                if (due == 0 || leave.isEmpty()) return due
+                return (
+                    due -
+                        database.assetMetadataQueries
+                            .dueKeys()
+                            .executeAsList()
+                            .count { it in leave }
+                ).coerceAtLeast(
+                    0,
+                )
+            }
 
             override suspend fun pending() = left().takeIf { it > 0 }?.let { Pipeline.Pending(it) }
 
@@ -143,12 +156,13 @@ internal class LibraryStages(
                         storage = storage,
                     )
                 val total = left()
+                val leave = covered()
                 var done = 0
                 var failed: SourceError? = null
                 try {
                     for (source in sources()) {
                         val report =
-                            processor.process(source.id, sourceOf(source.id), budget()) {
+                            processor.process(source.id, sourceOf(source.id), budget(), leave) {
                                 reads.awaitIdle()
                                 progress(done++, total)
                                 keepGoing()

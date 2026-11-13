@@ -207,7 +207,8 @@ enum class SyncProblemMessage(val raw: Int) {
   KEY_CHANGED(3),
   PASSPHRASE_CHANGED(4),
   DAMAGED(5),
-  UNKNOWN(6);
+  ROLLBACK(6),
+  UNKNOWN(7);
 
   companion object {
     fun ofRaw(raw: Int): SyncProblemMessage? {
@@ -229,7 +230,8 @@ enum class DriveDataMessage(val raw: Int) {
 }
 
 /**
- * Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem].
+ * Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem],
+ * with the device it is about ([problemDevice], for a rollback).
  * The run under way, and how far it is, come with the library's status (status.dart).
  * While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
  * user's recovery key.
@@ -240,6 +242,7 @@ data class SyncStatusMessage (
   val on: Boolean,
   val lastSynced: Long? = null,
   val problem: SyncProblemMessage? = null,
+  val problemDevice: String? = null,
   val unlocking: Boolean,
   val needsKey: Boolean
 )
@@ -249,9 +252,10 @@ data class SyncStatusMessage (
       val on = pigeonVar_list[0] as Boolean
       val lastSynced = pigeonVar_list[1] as Long?
       val problem = pigeonVar_list[2] as SyncProblemMessage?
-      val unlocking = pigeonVar_list[3] as Boolean
-      val needsKey = pigeonVar_list[4] as Boolean
-      return SyncStatusMessage(on, lastSynced, problem, unlocking, needsKey)
+      val problemDevice = pigeonVar_list[3] as String?
+      val unlocking = pigeonVar_list[4] as Boolean
+      val needsKey = pigeonVar_list[5] as Boolean
+      return SyncStatusMessage(on, lastSynced, problem, problemDevice, unlocking, needsKey)
     }
   }
   fun toList(): List<Any?> {
@@ -259,6 +263,7 @@ data class SyncStatusMessage (
       on,
       lastSynced,
       problem,
+      problemDevice,
       unlocking,
       needsKey,
     )
@@ -271,7 +276,7 @@ data class SyncStatusMessage (
       return true
     }
     val other = other as SyncStatusMessage
-    return SyncPigeonUtils.deepEquals(this.on, other.on) && SyncPigeonUtils.deepEquals(this.lastSynced, other.lastSynced) && SyncPigeonUtils.deepEquals(this.problem, other.problem) && SyncPigeonUtils.deepEquals(this.unlocking, other.unlocking) && SyncPigeonUtils.deepEquals(this.needsKey, other.needsKey)
+    return SyncPigeonUtils.deepEquals(this.on, other.on) && SyncPigeonUtils.deepEquals(this.lastSynced, other.lastSynced) && SyncPigeonUtils.deepEquals(this.problem, other.problem) && SyncPigeonUtils.deepEquals(this.problemDevice, other.problemDevice) && SyncPigeonUtils.deepEquals(this.unlocking, other.unlocking) && SyncPigeonUtils.deepEquals(this.needsKey, other.needsKey)
   }
 
   override fun hashCode(): Int {
@@ -279,12 +284,13 @@ data class SyncStatusMessage (
     result = 31 * result + SyncPigeonUtils.deepHash(this.on)
     result = 31 * result + SyncPigeonUtils.deepHash(this.lastSynced)
     result = 31 * result + SyncPigeonUtils.deepHash(this.problem)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.problemDevice)
     result = 31 * result + SyncPigeonUtils.deepHash(this.unlocking)
     result = 31 * result + SyncPigeonUtils.deepHash(this.needsKey)
     return result
   }
   override fun toString(): String {
-    return "SyncStatusMessage(on=$on, lastSynced=$lastSynced, problem=$problem, unlocking=$unlocking, needsKey=$needsKey)"
+    return "SyncStatusMessage(on=$on, lastSynced=$lastSynced, problem=$problem, problemDevice=$problemDevice, unlocking=$unlocking, needsKey=$needsKey)"
   }
 }
 
@@ -541,29 +547,36 @@ data class TurnOnFailedMessage (
 }
 
 /**
- * A device of the library: its model, when it last synced (epoch ms), whether it is this one.
+ * A device of the library: its ID ([stream]), name, when it was last seen (epoch ms),
+ * whether it is this one, and whether it was not seen for months ([stale]).
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class SyncDeviceMessage (
+  val stream: String,
   val name: String,
   val lastSeen: Long,
-  val thisDevice: Boolean
+  val thisDevice: Boolean,
+  val stale: Boolean
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): SyncDeviceMessage {
-      val name = pigeonVar_list[0] as String
-      val lastSeen = pigeonVar_list[1] as Long
-      val thisDevice = pigeonVar_list[2] as Boolean
-      return SyncDeviceMessage(name, lastSeen, thisDevice)
+      val stream = pigeonVar_list[0] as String
+      val name = pigeonVar_list[1] as String
+      val lastSeen = pigeonVar_list[2] as Long
+      val thisDevice = pigeonVar_list[3] as Boolean
+      val stale = pigeonVar_list[4] as Boolean
+      return SyncDeviceMessage(stream, name, lastSeen, thisDevice, stale)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
+      stream,
       name,
       lastSeen,
       thisDevice,
+      stale,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -574,18 +587,20 @@ data class SyncDeviceMessage (
       return true
     }
     val other = other as SyncDeviceMessage
-    return SyncPigeonUtils.deepEquals(this.name, other.name) && SyncPigeonUtils.deepEquals(this.lastSeen, other.lastSeen) && SyncPigeonUtils.deepEquals(this.thisDevice, other.thisDevice)
+    return SyncPigeonUtils.deepEquals(this.stream, other.stream) && SyncPigeonUtils.deepEquals(this.name, other.name) && SyncPigeonUtils.deepEquals(this.lastSeen, other.lastSeen) && SyncPigeonUtils.deepEquals(this.thisDevice, other.thisDevice) && SyncPigeonUtils.deepEquals(this.stale, other.stale)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
+    result = 31 * result + SyncPigeonUtils.deepHash(this.stream)
     result = 31 * result + SyncPigeonUtils.deepHash(this.name)
     result = 31 * result + SyncPigeonUtils.deepHash(this.lastSeen)
     result = 31 * result + SyncPigeonUtils.deepHash(this.thisDevice)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.stale)
     return result
   }
   override fun toString(): String {
-    return "SyncDeviceMessage(name=$name, lastSeen=$lastSeen, thisDevice=$thisDevice)"
+    return "SyncDeviceMessage(stream=$stream, name=$name, lastSeen=$lastSeen, thisDevice=$thisDevice, stale=$stale)"
   }
 }
 
@@ -632,14 +647,14 @@ data class DevicesListedMessage (
 }
 
 /**
- * This phone has no leave for Light View's Drive folder yet: it comes with turning sync on.
+ * Device entries are sealed, so the recovery key comes first.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
-class DevicesNoAccessMessage  : DevicesMessage() {
+class DevicesNeedKeyMessage  : DevicesMessage() {
   companion object {
-    fun fromList(pigeonVar_list: List<Any?>): DevicesNoAccessMessage {
-      return DevicesNoAccessMessage()
+    fun fromList(pigeonVar_list: List<Any?>): DevicesNeedKeyMessage {
+      return DevicesNeedKeyMessage()
     }
   }
   fun toList(): List<Any?> {
@@ -661,44 +676,7 @@ class DevicesNoAccessMessage  : DevicesMessage() {
     return result
   }
   override fun toString(): String {
-    return "DevicesNoAccessMessage()"
-  }
-}
-
-/** Generated class from Pigeon that represents data sent in messages. */
-data class DevicesUnreachableMessage (
-  val problem: SyncProblemMessage
-) : DevicesMessage()
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): DevicesUnreachableMessage {
-      val problem = pigeonVar_list[0] as SyncProblemMessage
-      return DevicesUnreachableMessage(problem)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      problem,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as DevicesUnreachableMessage
-    return SyncPigeonUtils.deepEquals(this.problem, other.problem)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + SyncPigeonUtils.deepHash(this.problem)
-    return result
-  }
-  override fun toString(): String {
-    return "DevicesUnreachableMessage(problem=$problem)"
+    return "DevicesNeedKeyMessage()"
   }
 }
 
@@ -883,25 +861,20 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DevicesNoAccessMessage.fromList(it)
+          DevicesNeedKeyMessage.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DevicesUnreachableMessage.fromList(it)
+          DriveDataDeletedMessage.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DriveDataDeletedMessage.fromList(it)
-        }
-      }
-      144.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
           DeleteDriveDataCancelledMessage.fromList(it)
         }
       }
-      145.toByte() -> {
+      144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           DeleteDriveDataFailedMessage.fromList(it)
         }
@@ -959,24 +932,20 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is DevicesNoAccessMessage -> {
+      is DevicesNeedKeyMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is DevicesUnreachableMessage -> {
+      is DriveDataDeletedMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is DriveDataDeletedMessage -> {
+      is DeleteDriveDataCancelledMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataCancelledMessage -> {
-        stream.write(144)
-        writeValue(stream, value.toList())
-      }
       is DeleteDriveDataFailedMessage -> {
-        stream.write(145)
+        stream.write(144)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -998,8 +967,13 @@ interface SyncApi {
   suspend fun syncNow(): SyncStatusMessage
   /** Stops the sync under way, and its copies, before their next file; what they brought in stays. */
   suspend fun cancelSync()
-  /** Every device of the library that keeps its choices in step. */
+  /** As each last said when this phone synced. */
   suspend fun devices(): DevicesMessage
+  /**
+   * Removes device [stream] from the library: its entry and dated copies in Drive are
+   * deleted. Null once removed, else why not.
+   */
+  suspend fun removeDevice(stream: String): SyncProblemMessage?
   /** Whether there is sync data in Drive to delete (shown only then). */
   suspend fun driveData(): DriveDataMessage
   /**
@@ -1118,6 +1092,25 @@ interface SyncApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.devices())
+              } catch (exception: Throwable) {
+                SyncPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.removeDevice$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val streamArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.removeDevice(streamArg))
               } catch (exception: Throwable) {
                 SyncPigeonUtils.wrapError(exception)
               }

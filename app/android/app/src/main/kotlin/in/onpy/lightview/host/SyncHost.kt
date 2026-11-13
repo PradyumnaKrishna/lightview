@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.android.DeleteDriveData
 import `in`.onpy.lightview.engine.android.Devices
 import `in`.onpy.lightview.engine.android.DriveData
 import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.android.RemoveDevice
 import `in`.onpy.lightview.engine.android.SignInResult
 import `in`.onpy.lightview.engine.android.SyncProblem
 import `in`.onpy.lightview.engine.android.SyncStatus
@@ -16,8 +17,7 @@ import `in`.onpy.lightview.host.sync.DeleteDriveDataFailedMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataMessage
 import `in`.onpy.lightview.host.sync.DevicesListedMessage
 import `in`.onpy.lightview.host.sync.DevicesMessage
-import `in`.onpy.lightview.host.sync.DevicesNoAccessMessage
-import `in`.onpy.lightview.host.sync.DevicesUnreachableMessage
+import `in`.onpy.lightview.host.sync.DevicesNeedKeyMessage
 import `in`.onpy.lightview.host.sync.DriveDataDeletedMessage
 import `in`.onpy.lightview.host.sync.DriveDataMessage
 import `in`.onpy.lightview.host.sync.PigeonEventSink
@@ -105,17 +105,21 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
         when (val devices = io { engine().sync.devices() }) {
             is Devices.Listed -> {
                 DevicesListedMessage(
-                    devices.devices.map { SyncDeviceMessage(it.name, it.lastSeen.toEpochMilli(), it.thisDevice) },
+                    devices.devices.map {
+                        SyncDeviceMessage(it.stream, it.name, it.lastSeen.toEpochMilli(), it.thisDevice, it.stale)
+                    },
                 )
             }
 
-            Devices.NoAccess -> {
-                DevicesNoAccessMessage()
+            Devices.NeedsKey -> {
+                DevicesNeedKeyMessage()
             }
+        }
 
-            is Devices.Unreachable -> {
-                DevicesUnreachableMessage(devices.error.toMessage())
-            }
+    override suspend fun removeDevice(stream: String): SyncProblemMessage? =
+        when (val removed = engine().sync.removeDevice(stream)) {
+            RemoveDevice.Removed -> null
+            is RemoveDevice.Failed -> removed.error.toMessage()
         }
 }
 
@@ -150,7 +154,9 @@ private fun SyncStatus.toMessage() =
                 SyncProblem.PassphraseChanged -> SyncProblemMessage.PASSPHRASE_CHANGED
                 is SyncProblem.Damaged -> SyncProblemMessage.DAMAGED
                 SyncProblem.DriveFull -> SyncProblemMessage.NO_SPACE
+                is SyncProblem.Rollback -> SyncProblemMessage.ROLLBACK
             },
+        problemDevice = (problem as? SyncProblem.Rollback)?.device,
         unlocking = turningOn == Unlock.State.Asked,
         needsKey = turningOn is Unlock.State.NeedsKey,
     )

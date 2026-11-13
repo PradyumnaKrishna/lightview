@@ -7,8 +7,10 @@ import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.ApplicationInfo
 import android.net.ConnectivityManager
+import android.os.Build
 import android.os.StatFs
 import android.os.storage.StorageManager
+import android.provider.Settings
 import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -56,7 +58,9 @@ import `in`.onpy.lightview.engine.source.DRIVE_API
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.store.KeptStore
+import `in`.onpy.lightview.engine.sync.DeviceInfo
 import `in`.onpy.lightview.engine.sync.DriveAppData
+import `in`.onpy.lightview.engine.sync.SyncStore
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
@@ -201,12 +205,15 @@ class LightViewEngine internal constructor(
             context,
             DriveAppData(drive.appData, driveApi),
             userData,
+            SyncStore(user),
+            device = { deviceInfo(context) },
             backupKeys,
             SecretStore(File(context.noBackupFilesDir, "sync.key.enc")),
             clock,
             settings = { live.value },
             backup = libraryBackup,
             budget = { budget },
+            previewsSince = { previewsSince(live.value) },
             requests = requests,
             ask = ::ask,
             askLater = ::askLater,
@@ -371,6 +378,7 @@ class LightViewEngine internal constructor(
             loadPlaces = { context.bundledPlaces() },
             previewsSince = { previewsSince(live.value) },
             dailyLimit = ::dailyLimit,
+            covered = sync::covered,
             storagePaused = { storagePause.value = it },
             alert = { alerts.check() },
         )
@@ -869,3 +877,10 @@ private fun appVersion(context: Context): String =
         .getPackageInfo(context.packageName, 0)
         .versionName
         .orEmpty()
+
+/** Who this device is, as its entry in Drive tells the library's other devices: the name the user gave it, else its model. */
+private fun deviceInfo(context: Context): DeviceInfo {
+    val model = Build.MODEL.orEmpty()
+    val name = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
+    return DeviceInfo(name?.takeIf { it.isNotBlank() } ?: model, model, appVersion(context))
+}

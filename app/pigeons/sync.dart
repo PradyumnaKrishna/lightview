@@ -13,9 +13,10 @@ import 'package:pigeon/pigeon.dart';
   ),
 )
 /// Why the last sync didn't finish cleanly.
-enum SyncProblemMessage { signedOut, offline, noSpace, keyChanged, passphraseChanged, damaged, unknown }
+enum SyncProblemMessage { signedOut, offline, noSpace, keyChanged, passphraseChanged, damaged, rollback, unknown }
 
-/// Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem].
+/// Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem],
+/// with the device it is about ([problemDevice], for a rollback).
 /// The run under way, and how far it is, come with the library's status (status.dart).
 /// While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
 /// user's recovery key.
@@ -24,12 +25,14 @@ class SyncStatusMessage {
     required this.on,
     this.lastSynced,
     this.problem,
+    this.problemDevice,
     required this.unlocking,
     required this.needsKey,
   });
   bool on;
   int? lastSynced;
   SyncProblemMessage? problem;
+  String? problemDevice;
   bool unlocking;
   bool needsKey;
 }
@@ -63,12 +66,21 @@ class TurnOnFailedMessage extends TurnOnMessage {
   SyncProblemMessage problem;
 }
 
-/// A device of the library: its model, when it last synced (epoch ms), whether it is this one.
+/// A device of the library: its ID ([stream]), name, when it was last seen (epoch ms),
+/// whether it is this one, and whether it was not seen for months ([stale]).
 class SyncDeviceMessage {
-  SyncDeviceMessage({required this.name, required this.lastSeen, required this.thisDevice});
+  SyncDeviceMessage({
+    required this.stream,
+    required this.name,
+    required this.lastSeen,
+    required this.thisDevice,
+    required this.stale,
+  });
+  String stream;
   String name;
   int lastSeen;
   bool thisDevice;
+  bool stale;
 }
 
 sealed class DevicesMessage {}
@@ -78,13 +90,8 @@ class DevicesListedMessage extends DevicesMessage {
   List<SyncDeviceMessage> devices;
 }
 
-/// This phone has no leave for Light View's Drive folder yet: it comes with turning sync on.
-class DevicesNoAccessMessage extends DevicesMessage {}
-
-class DevicesUnreachableMessage extends DevicesMessage {
-  DevicesUnreachableMessage({required this.problem});
-  SyncProblemMessage problem;
-}
+/// Device entries are sealed, so the recovery key comes first.
+class DevicesNeedKeyMessage extends DevicesMessage {}
 
 enum DriveDataMessage { exists, none, unknown }
 
@@ -129,9 +136,14 @@ abstract class SyncApi {
   @async
   void cancelSync();
 
-  /// Every device of the library that keeps its choices in step.
+  /// As each last said when this phone synced.
   @async
   DevicesMessage devices();
+
+  /// Removes device [stream] from the library: its entry and dated copies in Drive are
+  /// deleted. Null once removed, else why not.
+  @async
+  SyncProblemMessage? removeDevice(String stream);
 
   @async
   DriveDataMessage driveData();

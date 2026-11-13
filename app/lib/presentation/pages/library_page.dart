@@ -112,7 +112,7 @@ class LibraryPage extends ConsumerWidget {
     if (ref.watch(syncProblemProvider) case final problem?) {
       return StatusCard(
         icon: Icons.sync_problem,
-        text: BackupStrings.syncProblem(problem),
+        text: BackupStrings.syncProblem(problem.problem, problem.device),
         onTap: () => context.push(Routes.settingsBackup),
       );
     }

@@ -30,6 +30,7 @@ import javax.crypto.spec.SecretKeySpec
 class DataKey internal constructor(val id: String, internal val bytes: ByteArray) {
     private val sealKey = SecretKeySpec(derive("lightview-sync seal"), "AES")
     private val nameKey = derive("lightview-sync names")
+    private val tagKey = derive("lightview-sync tags")
 
     /**
      * The opaque Drive file name for [logical] (`ops/<stream>/<seq>`, `snap/<stream>/<gen>`):
@@ -37,6 +38,60 @@ class DataKey internal constructor(val id: String, internal val bytes: ByteArray
      * tell which file is which.
      */
     fun nameOf(logical: String): String = hmac(nameKey, logical.toByteArray()).toHex()
+
+    /**
+     * The app property `t` of a file of [kind] whose Drive name is [driveName]: 16 hex
+     * characters of HMAC-SHA256 under a key of its own. Every file but the keyring carries
+     * one, the same shape on each, so a key holder classifies a whole listing without
+     * reading a file, and Google or a stolen token learns nothing from it.
+     */
+    fun tagOf(kind: FileKind, driveName: String): String =
+        hmac(tagKey, kind.wire.toByteArray() + 0.toByte() + driveName.toByteArray()).toHex().take(TAG_HEX)
+
+    fun kindOf(file: AppDataFile): FileKind? =
+        file.properties[TAG]?.let { tag -> FileKind.entries.firstOrNull { tagOf(it, file.name) == tag } }
+
+    fun propertiesOf(kind: FileKind, driveName: String): Map<String, String> = mapOf(TAG to tagOf(kind, driveName))
+
+    /**
+     * The pack's name and the item's ID are associated data, so an item moved or swapped is
+     * refused. Not compressed: items are already (gzip, WebP), and each is read on its own by
+     * range.
+     */
+    fun sealItem(pack: String, itemId: String, plain: ByteArray): ByteArray {
+        val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes)
+        return nonce + itemCipher(Cipher.ENCRYPT_MODE, nonce, pack, itemId).doFinal(plain)
+    }
+
+    /** The item [sealItem] sealed, or null when [sealed] is not that item of that pack (damaged, moved, another key). */
+    fun openItem(pack: String, itemId: String, sealed: ByteArray): ByteArray? =
+        try {
+            if (sealed.size < NONCE_BYTES + TAG_BITS / 8) {
+                null
+            } else {
+                itemCipher(Cipher.DECRYPT_MODE, sealed.copyOf(NONCE_BYTES), pack, itemId)
+                    .doFinal(sealed, NONCE_BYTES, sealed.size - NONCE_BYTES)
+            }
+        } catch (_: AEADBadTagException) {
+            null
+        }
+
+    private fun itemCipher(mode: Int, nonce: ByteArray, pack: String, itemId: String) =
+        Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(mode, sealKey, GCMParameterSpec(TAG_BITS, nonce))
+            updateAAD(
+                ITEM_MAGIC + id.toByteArray() + 0.toByte() + pack.toByteArray() + 0.toByte() + itemId.toByteArray(),
+            )
+        }
+
+    /**
+     * The same on every device of the library, so a device tells what Drive already carries;
+     * nothing to anyone else.
+     */
+    fun itemId(fingerprint: String, kind: String, version: Long): String =
+        hmac(itemKey, "$fingerprint\u0000$kind\u0000$version".toByteArray()).toHex().take(ITEM_HEX)
+
+    private val itemKey = derive("lightview-sync items")
 
     /**
      * Seals [plain] for a file named [logical]: gzip, padded to a power of two of at least
@@ -129,6 +184,12 @@ class DataKey internal constructor(val id: String, internal val bytes: ByteArray
 
         private val random = SecureRandom()
         private val MAGIC = "LVSYNC".toByteArray()
+        private val ITEM_MAGIC = "LVITEM".toByteArray()
+
+        /** The app property every file but the keyring carries; see [tagOf]. */
+        const val TAG = "t"
+        private const val TAG_HEX = 16
+        private const val ITEM_HEX = 32
         private const val VERSION: Byte = 1
         private const val KEY_BYTES = 32
         private const val NONCE_BYTES = 12

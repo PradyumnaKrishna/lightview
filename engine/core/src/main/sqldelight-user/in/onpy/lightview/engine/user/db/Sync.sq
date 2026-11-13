@@ -1,0 +1,139 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- A cache of Drive's app data: starting a stream afresh empties it and the next sync lists
+-- everything.
+
+-- Every device of the library, from its entry: sealed (1) as this app writes them, or
+-- plain (0) as builds before the pipeline did, which can say only who and when. entry: the
+-- sealed entry's JSON as last read. top_*: the highest seq, next batch and newest copy any
+-- of its entries said, never lowered; rolled_back: its entry now says less (a rollback).
+CREATE TABLE sync_peer (
+    stream TEXT NOT NULL PRIMARY KEY,
+    file_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    app_version TEXT NOT NULL,
+    last_seen INTEGER NOT NULL,
+    sealed INTEGER NOT NULL,
+    entry TEXT,
+    top_seq INTEGER NOT NULL,
+    top_ops INTEGER NOT NULL,
+    top_copy INTEGER NOT NULL,
+    rolled_back INTEGER NOT NULL
+);
+
+-- While any file here can't be opened, nothing is expired, as what it says can't be known.
+CREATE TABLE sync_unreadable (
+    file_id TEXT NOT NULL PRIMARY KEY,
+    kind TEXT NOT NULL
+);
+
+-- Files of the layout seen in app data that are read by ID later: packs, indexes, copies.
+CREATE TABLE sync_file (
+    file_id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    size INTEGER NOT NULL
+);
+
+CREATE INDEX sync_file_name ON sync_file(name);
+
+-- at: epoch millis on the writer's clock.
+CREATE TABLE sync_index (
+    pack TEXT NOT NULL PRIMARY KEY,
+    file_id TEXT NOT NULL,
+    stream TEXT NOT NULL,
+    n INTEGER NOT NULL,
+    bytes INTEGER NOT NULL,
+    md5 TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+
+-- state: 0 in Drive, 1 here (fetched, or this device's own), 2 unreadable.
+CREATE TABLE sync_item (
+    id TEXT NOT NULL,
+    pack TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    start INTEGER NOT NULL,
+    length INTEGER NOT NULL,
+    month TEXT NOT NULL,
+    hint TEXT,
+    state INTEGER NOT NULL,
+    PRIMARY KEY (id, pack)
+);
+
+CREATE INDEX sync_item_pack ON sync_item(pack);
+
+peers:
+SELECT * FROM sync_peer;
+
+peer:
+SELECT * FROM sync_peer WHERE stream = ?;
+
+putPeer:
+INSERT OR REPLACE INTO sync_peer VALUES ?;
+
+-- A plain entry of an older build, unless the device's sealed one is known.
+putPlainPeer:
+INSERT INTO sync_peer(stream, file_id, name, app_version, last_seen, sealed, entry, top_seq, top_ops, top_copy, rolled_back)
+VALUES (:stream, :file, :name, '', :lastSeen, 0, NULL, 0, 0, -1, 0)
+ON CONFLICT(stream) DO UPDATE SET file_id = excluded.file_id, name = excluded.name, last_seen = excluded.last_seen
+WHERE sealed = 0;
+
+forgetPeerFile:
+DELETE FROM sync_peer WHERE file_id = ?;
+
+forgetPeer:
+DELETE FROM sync_peer WHERE stream = ?;
+
+putUnreadable:
+INSERT OR REPLACE INTO sync_unreadable(file_id, kind) VALUES (?, ?);
+
+forgetUnreadable:
+DELETE FROM sync_unreadable WHERE file_id = ?;
+
+unreadable:
+SELECT * FROM sync_unreadable;
+
+putFile:
+INSERT OR REPLACE INTO sync_file(file_id, name, kind, size) VALUES (?, ?, ?, ?);
+
+forgetFile:
+DELETE FROM sync_file WHERE file_id = ?;
+
+fileNamed:
+SELECT * FROM sync_file WHERE name = ? LIMIT 1;
+
+filesOf:
+SELECT * FROM sync_file WHERE kind = ?;
+
+putIndex:
+INSERT OR REPLACE INTO sync_index VALUES ?;
+
+putItem:
+INSERT OR IGNORE INTO sync_item VALUES ?;
+
+indexes:
+SELECT * FROM sync_index;
+
+indexOfFile:
+SELECT pack FROM sync_index WHERE file_id = ?;
+
+forgetIndex {
+    DELETE FROM sync_item WHERE pack = :pack;
+    DELETE FROM sync_index WHERE pack = :pack;
+}
+
+items:
+SELECT * FROM sync_item;
+
+itemsOf:
+SELECT * FROM sync_item WHERE pack = ?;
+
+setItemState:
+UPDATE sync_item SET state = :state WHERE id = :id AND (:pack IS NULL OR pack = :pack);
+
+nextPack {
+    UPDATE sync_state SET pack_next = pack_next + 1 WHERE id = 0;
+    SELECT pack_next FROM sync_state;
+}

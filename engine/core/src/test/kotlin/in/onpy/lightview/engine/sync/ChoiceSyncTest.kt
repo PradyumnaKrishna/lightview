@@ -24,12 +24,14 @@ class ChoiceSyncTest {
 
     /** One install of the library: its own choices, joined to [drive] with the passphrase. */
     private inner class Device(name: String) {
-        val choices = UserData(testUser(), TestCatalog().db, clock).also { it.syncMirror() }
+        val db = testUser()
+        val choices = UserData(db, TestCatalog().db, clock).also { it.syncMirror() }
+        val store = SyncStore(db)
         val joined =
             assertIs<Joined.Ready>(
                 joinLibrary(drive, kept = null, passphrase = passphrase, startWith = BackupKey.derive(passphrase)),
             )
-        val sync = ChoiceSync(drive, joined.key, choices, name, clock)
+        val sync = ChoiceSync(drive, joined.key, choices, store, DeviceInfo(name, name, "test"), clock)
 
         fun favorites() = choices.marked(setOf(a), Mark.Favorite)
     }
@@ -66,18 +68,21 @@ class ChoiceSyncTest {
 
     @Test
     fun `joining another library forgets what this phone knew of the last one's Drive folder`() {
-        val choices = UserData(testUser(), TestCatalog().db, clock)
+        val db = testUser()
+        val choices = UserData(db, TestCatalog().db, clock)
+        val store = SyncStore(db)
+        val devices = { store.peers().map { it.name } }
         // A state from before libraries were recorded is the library's it joins next.
         choices.startSyncStream("stream")
-        choices.backedUp(listOf(a to false))
+        store.sawPlainEntry("file", "tablet", "Galaxy Tab", clock.instant())
         choices.joinedLibrary("library-1")
-        assertEquals(mapOf(a to false), choices.backedUp())
+        assertEquals(listOf("Galaxy Tab"), devices())
 
         choices.joinedLibrary("library-1")
-        assertEquals(mapOf(a to false), choices.backedUp())
+        assertEquals(listOf("Galaxy Tab"), devices())
 
         choices.joinedLibrary("library-2")
-        assertEquals(emptyMap(), choices.backedUp())
+        assertEquals(emptyList(), devices())
     }
 
     @Test
@@ -130,7 +135,7 @@ class ChoiceSyncTest {
         clock.advance(Duration.ofMinutes(1))
         phone.choices.mark(setOf(a), Mark.Hidden, on = true)
         phone.sync.run()
-        val batches = drive.list().filter { Regex("[0-9a-f]{64}").matches(it.name) }.map { it.id }
+        val batches = drive.list().filter { phone.joined.key.kindOf(it) == FileKind.Ops }.map { it.id }
         drive.swap(batches[0], batches[1])
 
         val report = Device("tablet").sync.run()
@@ -190,12 +195,34 @@ class ChoiceSyncTest {
     }
 
     @Test
-    fun `a sync leaves this device's entry in the listing itself, with nothing to download`() {
-        Device("Pixel 9a").sync.run()
+    fun `an entry gone back to an older state is reported as a rollback, naming the device`() {
+        val phone = Device("Pixel 9a")
+        val tablet = Device("Galaxy Tab")
+        phone.sync.run()
+        val entry = drive.list().single { phone.joined.key.kindOf(it) == FileKind.Device }
+        val older = drive.read(entry.id)
+        clock.advance(Duration.ofHours(7))
+        phone.sync.run()
+        tablet.sync.run()
 
-        val entry = drive.list().single { it.name.startsWith(ChoiceSync.DEVICE_PREFIX) }
+        drive.update(entry.id, older)
 
-        assertEquals("Pixel 9a", ChoiceSync.DeviceEntry.of(entry.properties)?.name)
-        assertEquals(0, entry.size)
+        assertEquals("Pixel 9a", tablet.sync.run().rolledBack)
+    }
+
+    @Test
+    fun `an entry under another device's name is refused`() {
+        val phone = Device("Pixel 9a")
+        val tablet = Device("Galaxy Tab")
+        phone.sync.run()
+        tablet.sync.run()
+        val entries = drive.list().filter { phone.joined.key.kindOf(it) == FileKind.Device }.map { it.id }
+
+        drive.swap(entries[0], entries[1])
+        val laptop = Device("Laptop")
+        val report = laptop.sync.run()
+
+        assertEquals(2, report.damaged)
+        assertEquals(listOf("Laptop"), laptop.store.peers().map { it.name })
     }
 }

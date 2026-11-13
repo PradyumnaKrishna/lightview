@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.backup
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.io.DocumentVersion
 import `in`.onpy.lightview.engine.io.readBytesUpTo
 import `in`.onpy.lightview.engine.kept.db.Master
 import `in`.onpy.lightview.engine.preview.PreviewFiles
@@ -11,8 +10,6 @@ import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.ChoiceLogFile
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.UserData
-import org.json.JSONException
-import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
@@ -39,8 +36,8 @@ import java.util.zip.ZipOutputStream
  * its first-block read (MetadataProcessor). Restored data no listed file takes is
  * dropped once the library has been walked in full ([dropUnmatched]).
  *
- * Packs, the copies devices keep in Drive's app data (§10.5), carry the same content
- * records and merge the same way ([packs], [mergePack]).
+ * Items, the copies devices keep in Drive's app data (§10.5), carry the same content
+ * records and merge the same way ([items], [mergeItems]).
  *
  * None of this touches the cloud: the caller supplies the streams and moves the packs.
  */
@@ -250,196 +247,177 @@ class LibraryBackup(
                         }
                     }
                 }
-            val merged = mergeContents(zip, withPreviews = true)
+            val merged = mergeContents(listOf(zip).iterator(), withPreviews = true)
             return Restored.Merged(manifest, choices, merged.restored, merged.skipped)
         } catch (e: ZipException) {
             return Restored.Invalid("The file is damaged: ${e.message}")
         }
     }
 
-    /** What [mergeContents] did: contents put back, damaged records left out, and every content read. */
-    private class MergedContents(val restored: Int, val skipped: Int, val read: List<Packed>)
+    private class MergedContents(val restored: Int, val skipped: Int)
 
-    /**
-     * Merges the `content/` entries left in [zip], streaming, one content at a time, in
-     * batches of at most [BATCH] contents or [BATCH_BYTES] per transaction; previews only
-     * when [withPreviews] (others are skipped unread, but still counted as carried).
-     */
-    private fun mergeContents(zip: ZipInputStream, withPreviews: Boolean): MergedContents {
+    private fun mergeContents(zips: Iterator<ZipInputStream>, withPreviews: Boolean): MergedContents {
         var restored = 0
         var skipped = 0
-        val read = mutableListOf<Packed>()
         val batch = mutableListOf<Content>()
         var batchBytes = 0L
 
         fun flush() {
-            batch.mapTo(read) { Packed(it.record.fingerprint, it.carriesPreview) }
             restored += merge(batch)
             batch.clear()
             batchBytes = 0
         }
         var current: Content? = null
-        while (true) {
-            val entry = zip.nextEntry ?: break
-            val name = entry.name
-            if (!name.startsWith(CONTENT)) continue
-            val (hex, part) =
-                name
-                    .removePrefix(CONTENT)
-                    .split('/', limit = 2)
-                    .let { it[0] to it.getOrElse(1) { "" } }
-            if (part == RECORD) {
-                current?.let(batch::add)
-                if (batch.size >= BATCH || batchBytes >= BATCH_BYTES) flush()
-                current =
-                    ContentRecord
-                        .decode(zip.readBytes().decodeToString())
-                        ?.takeIf { it.fingerprint.hex == hex }
-                        ?.let(::Content)
-                if (current == null) skipped++
-                continue
-            }
-            val content = current?.takeIf { it.record.fingerprint.hex == hex } ?: continue
-            when (part) {
-                HEADER -> {
-                    content.header = zip.readBytes().also { batchBytes += it.size }
+        for (zip in zips) {
+            current?.let(batch::add)
+            current = null
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val name = entry.name
+                if (!name.startsWith(CONTENT)) continue
+                val (hex, part) =
+                    name
+                        .removePrefix(CONTENT)
+                        .split('/', limit = 2)
+                        .let { it[0] to it.getOrElse(1) { "" } }
+                if (part == RECORD) {
+                    current?.let(batch::add)
+                    if (batch.size >= BATCH || batchBytes >= BATCH_BYTES) flush()
+                    current =
+                        ContentRecord
+                            .decode(zip.readBytes().decodeToString())
+                            ?.takeIf { it.fingerprint.hex == hex }
+                            ?.let(::Content)
+                    if (current == null) skipped++
+                    continue
                 }
+                val content = current?.takeIf { it.record.fingerprint.hex == hex } ?: continue
+                when (part) {
+                    HEADER -> {
+                        content.header = zip.readBytes().also { batchBytes += it.size }
+                    }
 
-                TAGS -> {
-                    content.tags = zip.readBytes().also { batchBytes += it.size }
-                }
+                    TAGS -> {
+                        content.tags = zip.readBytes().also { batchBytes += it.size }
+                    }
 
-                THUMBNAIL -> {
-                    content.thumbnail = zip.readBytes().also { batchBytes += it.size }
-                }
+                    THUMBNAIL -> {
+                        content.thumbnail = zip.readBytes().also { batchBytes += it.size }
+                    }
 
-                PREVIEW -> {
-                    content.carriesPreview = true
-                    if (withPreviews) content.preview = zip.readBytes().also { batchBytes += it.size }
+                    PREVIEW -> {
+                        if (withPreviews) content.preview = zip.readBytes().also { batchBytes += it.size }
+                    }
                 }
             }
         }
         current?.let(batch::add)
         flush()
-        return MergedContents(restored, skipped, read)
+        return MergedContents(restored, skipped)
     }
-
-    /** A content in a pack, and whether its preview is in it too. */
-    data class Packed(val fingerprint: Fingerprint, val preview: Boolean)
-
-    /** A pack: a small ZIP of contents in the file's layout, and what it carries. */
-    class Pack(val bytes: ByteArray, val contents: List<Packed>)
 
     /**
-     * This phone's kept contents that [wanted] picks, as packs at [level] (Details or
-     * Complete) of at most about [packBytes] each, written one at a time by [Packs.next].
-     * [wanted] is told whether this phone has a made preview of the content.
-     *
-     * The catalog's view of the library (listed files, ignored problems, thumbnails) is
-     * read once here, so a run writes many packs for the price of one.
+     * @property month `yyyy-MM`, or `unknown` without a date.
+     * @property hint the content key a device listing the same file gives it; null when no listed file has it.
      */
-    fun packs(level: BackupLevel, packBytes: Long, wanted: (Fingerprint, previewMade: Boolean) -> Boolean): Packs {
-        require(level != BackupLevel.Data) { "A pack carries kept data" }
-        val made = if (level == BackupLevel.Complete) kept.madeMasterIds() else emptySet()
-        val picked = kept.contents().filter { (id, fingerprint) -> wanted(fingerprint, id in made) }
-        // Built with the first pack, so a run with nothing to send reads no more of the catalog.
-        return Packs(lazy { plan(level) }, picked, packBytes)
-    }
+    data class ItemSource(
+        val key: String,
+        val fingerprint: Fingerprint,
+        val month: String,
+        val hint: String?,
+        val previewMade: Boolean,
+    )
 
-    /** Packs of chosen contents; see [packs]. */
-    inner class Packs internal constructor(
-        plan: Lazy<Plan>,
-        contents: List<Pair<String, Fingerprint>>,
-        private val packBytes: Long,
-    ) {
-        private val plan by plan
+    fun items(): Items = Items()
 
-        /** Contents to pack in all. */
-        val total = contents.size
-        private val left = ArrayDeque(contents)
+    /** See [items]. */
+    inner class Items internal constructor() {
+        // Thumbnails made from a preview always go with the details: a device that takes no
+        // previews could not make them.
+        private val plan = plan(BackupLevel.Details).let { Plan(it.level, it.files, it.ignored, masterThumbnails()) }
 
-        /**
-         * Read ahead a few contents at a time while what is read stays under a pack's
-         * bound, so memory holds about one pack's data; a content that didn't fit the
-         * last pack starts the next.
-         */
-        private val ready = ArrayDeque<Pair<Pair<String, Fingerprint>, KeptStore.Kept>>()
-
-        /**
-         * The next pack: contents in order until the next would take it past the bound (a
-         * content larger than the bound goes alone); null when none are left.
-         */
-        fun next(): Pack? {
-            if (ready.isEmpty() && left.isEmpty()) return null
-            // Sized for a full pack, so the ZIP is written without the buffer growing.
-            val out = ByteArrayOutputStream(minOf(packBytes, MAX_PRESIZE).toInt())
-            val zip = ZipOutputStream(out)
-            zip.deflated(PACK, packHeader())
-            val packed = mutableListOf<Packed>()
-            var bytes = 0L
-            while (true) {
-                if (ready.isEmpty()) {
-                    val chunk = List(minOf(PACK_READ_BATCH, left.size)) { left.removeFirst() }
-                    if (chunk.isEmpty()) break
-                    val read = kept.keptOf(chunk.map { it.first })
-                    chunk.forEach { ready.addLast(it to read.getValue(it.first)) }
+        val sources: List<ItemSource> =
+            run {
+                val taken = listedContents()
+                val made = kept.madeMasterIds()
+                kept.contents().map { (key, fingerprint) ->
+                    ItemSource(
+                        key,
+                        fingerprint,
+                        monthOf(taken[key]),
+                        plan.files[key]?.let { "${it.id}|${sizeOf(key)}|${it.modifiedAt}" },
+                        key in made,
+                    )
                 }
-                val (content, data) = ready.first()
-                val (id, fingerprint) = content
-                val size = estimate(id, data)
-                if (packed.isNotEmpty() && bytes + size > packBytes) break
-                ready.removeFirst()
-                packed += Packed(fingerprint, writeContent(zip, id, fingerprint, data, plan))
-                bytes += size
             }
-            zip.finish()
-            return Pack(out.toByteArray(), packed)
+
+        /**
+         * [source]'s details item: its record, header blocks, tag dump and, when it was made
+         * from a preview, its thumbnail, as a ZIP in the backup's content layout (§4).
+         */
+        fun details(source: ItemSource): ByteArray {
+            val data = kept.keptOf(listOf(source.key)).getValue(source.key)
+            return zipOf { writeContent(it, source.key, source.fingerprint, data, plan) }
         }
 
-        /** About what [id] takes in a pack, before writing it. */
-        private fun estimate(id: String, data: KeptStore.Kept): Long {
-            val thumbnail = plan.thumbnails[id]?.let { previews.thumbnail(id, TIER, it).length() } ?: 0
-            val preview =
-                data.master
-                    ?.takeIf { it.failure == null && plan.level == BackupLevel.Complete }
-                    ?.let { previews.master(id).length() } ?: 0
-            return RECORD_BYTES + data.blocks.values.sumOf { it.size.toLong() } + (data.dump?.tags?.size ?: 0) +
-                thumbnail + preview
+        /** Null when the preview file is gone. */
+        fun preview(source: ItemSource): ByteArray? {
+            val master = kept.master(source.key)?.takeIf { it.failure == null } ?: return null
+            val bytes = readOrNull(previews.master(source.key)) ?: return null
+            val record =
+                ContentRecord(
+                    fingerprint = source.fingerprint,
+                    size = sizeOf(source.key),
+                    file = plan.files[source.key],
+                    preview =
+                        ContentRecord.Preview(
+                            master.master_version,
+                            master.decoder_version,
+                            master.width,
+                            master.height,
+                            null,
+                        ),
+                )
+            val dir = "$CONTENT${source.fingerprint.hex}/"
+            return zipOf { zip ->
+                zip.deflated("$dir$RECORD", record.encode().toByteArray())
+                zip.stored("$dir$PREVIEW", bytes)
+            }
         }
     }
 
-    /** What [mergePack] did: contents put back, and every content the pack carries. */
-    class PackMerged(val contents: Int, val carried: List<Packed>)
-
-    /**
-     * Merges a pack read from Drive as [restore] merges a file's contents: contents this
-     * phone doesn't keep, under the file each record names, and previews of contents it
-     * keeps without one; previews only when [withPreviews]. Null when [bytes] are not a
-     * pack this app reads (damaged, or made by a newer app); nothing changed then.
-     */
-    fun mergePack(bytes: ByteArray, withPreviews: Boolean): PackMerged? =
+    /** Items that aren't readable ZIPs change nothing. */
+    fun mergeItems(items: List<ByteArray>): Int =
         try {
-            val zip = ZipInputStream(bytes.inputStream())
-            if (zip.nextEntry?.name != PACK || !packReadable(zip.readBytesUpTo(MAX_MANIFEST_BYTES))) {
-                null
-            } else {
-                val merged = mergeContents(zip, withPreviews)
-                PackMerged(merged.restored, merged.read)
-            }
+            mergeContents(items.map { ZipInputStream(it.inputStream()) }.iterator(), withPreviews = true).restored
         } catch (_: ZipException) {
-            null
+            0
         } catch (_: EOFException) {
-            null
+            0
         }
+
+    class Holdings(val kept: Map<String, Fingerprint>, val previews: Set<String>)
+
+    fun holdings(): Holdings = Holdings(kept.contents().toMap(), kept.madeMasterIds())
+
+    /** Taken times are epoch millis of the wall clock read as UTC. */
+    fun listedContents(): Map<String, Long?> =
+        catalog.backupQueries
+            .listedContents()
+            .executeAsList()
+            .associate { it.content_key to it.taken }
+
+    private fun zipOf(write: (ZipOutputStream) -> Unit): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use(write)
+        return out.toByteArray()
+    }
 
     private class Content(val record: ContentRecord) {
         var header: ByteArray? = null
         var tags: ByteArray? = null
         var thumbnail: ByteArray? = null
         var preview: ByteArray? = null
-
-        /** Whether the file carries its preview, read or not ([preview] is null when not wanted). */
-        var carriesPreview = false
     }
 
     /** Files first, then rows, so a row always names a complete file. */
@@ -447,7 +425,11 @@ class LibraryBackup(
         if (batch.isEmpty()) return 0
         val now = clock.millis()
         val keptAs = batch.associateWith { kept.idFor(it.record.fingerprint) }
-        val keyed = batch.filter { keptAs[it] == null }.map { keyFor(it.record) to it }
+        // A preview item alone (no header, no tags) only adds to content kept already.
+        val keyed =
+            batch
+                .filter { keptAs[it] == null && (it.record.blocks.isNotEmpty() || it.record.tags != null) }
+                .map { keyFor(it.record) to it }
         for ((key, content) in keyed) {
             content.preview?.let { previews.write(previews.master(key), it) }
             content.thumbnail?.let { bytes ->
@@ -589,13 +571,6 @@ class LibraryBackup(
         const val TAGS = "tags.gz"
         const val THUMBNAIL = "thumbnail.webp"
         const val PREVIEW = "preview.webp"
-        const val PACK = "pack.json"
-        const val PACK_FORMAT = "lightview-pack"
-        const val PACK_VERSION = 1
-
-        /** About what a content's record and ZIP entries take in a pack besides its data. */
-        const val RECORD_BYTES = 1024L
-
         const val TIER = PreviewProcessor.TIER_MASTER
         const val CRYPT_KIND = "drive-crypt"
         const val BUFFER = 64 * 1024
@@ -603,12 +578,6 @@ class LibraryBackup(
 
         /** What a merge batch holds in memory at most, about: a few preview-sized contents past it. */
         const val BATCH_BYTES = 16L shl 20
-
-        /** Contents a pack reads ahead at once, so what it holds stays near one pack. */
-        const val PACK_READ_BATCH = 8
-
-        /** The largest buffer a pack is written into up front. */
-        const val MAX_PRESIZE = 16L shl 20
 
         const val READ_BATCH = 64
         const val CHUNK = 500
@@ -626,23 +595,6 @@ class LibraryBackup(
             if (bytes.size > MAX_MANIFEST_BYTES) return BackupManifest.Decoded.Invalid("Not a Light View backup")
             return BackupManifest.decode(bytes.decodeToString())
         }
-
-        fun packHeader(): ByteArray =
-            JSONObject()
-                .put("format", PACK_FORMAT)
-                .put("version", PACK_VERSION)
-                .put("readVersion", PACK_VERSION)
-                .toString()
-                .toByteArray()
-
-        fun packReadable(header: ByteArray): Boolean =
-            try {
-                val root = JSONObject(header.decodeToString())
-                root.optString("format") == PACK_FORMAT &&
-                    DocumentVersion.of(root, PACK_VERSION, oldest = PACK_VERSION) == DocumentVersion.Readable
-            } catch (_: JSONException) {
-                false
-            }
 
         fun ZipOutputStream.deflated(name: String, bytes: ByteArray) {
             putNextEntry(ZipEntry(name))
@@ -663,6 +615,16 @@ class LibraryBackup(
             write(bytes)
             closeEntry()
         }
+
+        fun monthOf(taken: Long?): String =
+            taken?.let {
+                java.time.Instant
+                    .ofEpochMilli(it)
+                    .toString()
+                    .take(MONTH_CHARS)
+            } ?: "unknown"
+
+        const val MONTH_CHARS = 7
 
         fun readOrNull(file: File): ByteArray? =
             try {

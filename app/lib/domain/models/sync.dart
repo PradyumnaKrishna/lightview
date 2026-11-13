@@ -16,6 +16,9 @@ enum SyncProblem {
 
   damaged,
 
+  /// Nothing was undone here, but newer changes from [SyncStatus.problemDevice] may be missing.
+  rollback,
+
   unknown;
 
   /// Offline and unknown pass on their own, as the next sync tries again.
@@ -27,13 +30,23 @@ enum SyncProblem {
 /// finish cleanly ([problem], null when it did). The run under way, and how far it is,
 /// come with the library's status (`LibraryStatus.running`).
 final class SyncStatus {
-  const SyncStatus({required this.on, this.lastSynced, this.problem, this.unlocking = false, this.needsKey = false});
+  const SyncStatus({
+    required this.on,
+    this.lastSynced,
+    this.problem,
+    this.problemDevice,
+    this.unlocking = false,
+    this.needsKey = false,
+  });
 
   static const off = SyncStatus(on: false);
 
   final bool on;
   final DateTime? lastSynced;
   final SyncProblem? problem;
+
+  /// The device [problem] is about, when it is about one (a rollback).
+  final String? problemDevice;
 
   final bool unlocking;
 
@@ -69,9 +82,12 @@ final class TurnOnFailed extends TurnOn {
   final SyncProblem problem;
 }
 
-/// A device of the library: its [name] (the model), when it [lastSynced], and whether it
-/// is [thisDevice].
-typedef SyncDevice = ({String name, DateTime lastSynced, bool thisDevice});
+/// A sync problem the user must see, with the device it is about, if any.
+typedef SyncTrouble = ({SyncProblem problem, String? device});
+
+/// A device of the library: its ID ([stream]), [name], when it [lastSynced], whether it is
+/// [thisDevice], and whether it was not seen for months ([stale]: the user may remove it).
+typedef SyncDevice = ({String stream, String name, DateTime lastSynced, bool thisDevice, bool stale});
 
 sealed class Devices {
   const Devices();
@@ -82,15 +98,9 @@ final class DevicesListed extends Devices {
   final List<SyncDevice> devices;
 }
 
-/// This phone has no leave for Light View's folder in Drive yet: turning sync on asks for it.
-final class DevicesNoAccess extends Devices {
-  const DevicesNoAccess();
-}
-
-/// Drive couldn't be asked, for [problem].
-final class DevicesUnreachable extends Devices {
-  const DevicesUnreachable(this.problem);
-  final SyncProblem problem;
+/// Devices are sealed in Drive, so the recovery key comes first.
+final class DevicesNeedKey extends Devices {
+  const DevicesNeedKey();
 }
 
 /// The way out when the passphrase is lost.

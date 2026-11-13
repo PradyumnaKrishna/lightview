@@ -853,12 +853,21 @@ class FakeEngine
   );
 
   @override
-  Future<Devices> devices() async => driveAccess
+  Future<Devices> devices() async => choiceSync.on
       ? DevicesListed([
-          (name: 'Pixel 9a', lastSynced: syncedAt, thisDevice: true),
-          (name: 'Galaxy Tab S9', lastSynced: DateTime(2026, 11, 9, 21, 5), thisDevice: false),
+          (stream: 'pixel', name: 'Pixel 9a', lastSynced: syncedAt, thisDevice: true, stale: false),
+          (
+            stream: 'tab',
+            name: 'Galaxy Tab S9',
+            lastSynced: DateTime(2026, 11, 9, 21, 5),
+            thisDevice: false,
+            stale: false,
+          ),
         ])
-      : const DevicesNoAccess();
+      : const DevicesNeedKey();
+
+  @override
+  Future<SyncProblem?> removeDevice(String stream) async => null;
 
   /// Whether Light View's data in Drive was deleted, for tests.
   bool driveDataDeleted = false;

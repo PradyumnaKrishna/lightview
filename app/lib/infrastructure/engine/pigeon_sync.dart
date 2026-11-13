@@ -46,10 +46,21 @@ class PigeonSync implements SyncClient {
   Future<Devices> devices() async => switch (await _api.devices()) {
     pigeon.DevicesListedMessage(:final devices) => DevicesListed([
       for (final d in devices)
-        (name: d.name, lastSynced: DateTime.fromMillisecondsSinceEpoch(d.lastSeen), thisDevice: d.thisDevice),
+        (
+          stream: d.stream,
+          name: d.name,
+          lastSynced: DateTime.fromMillisecondsSinceEpoch(d.lastSeen),
+          thisDevice: d.thisDevice,
+          stale: d.stale,
+        ),
     ]),
-    pigeon.DevicesNoAccessMessage() => const DevicesNoAccess(),
-    pigeon.DevicesUnreachableMessage(:final problem) => DevicesUnreachable(_problem(problem)),
+    pigeon.DevicesNeedKeyMessage() => const DevicesNeedKey(),
+  };
+
+  @override
+  Future<SyncProblem?> removeDevice(String stream) async => switch (await _api.removeDevice(stream)) {
+    final p? => _problem(p),
+    null => null,
   };
 
   @override
@@ -75,6 +86,7 @@ class PigeonSync implements SyncClient {
       final p? => _problem(p),
       null => null,
     },
+    problemDevice: m.problemDevice,
     unlocking: m.unlocking,
     needsKey: m.needsKey,
   );
@@ -92,6 +104,7 @@ class PigeonSync implements SyncClient {
     pigeon.SyncProblemMessage.keyChanged => SyncProblem.keyChanged,
     pigeon.SyncProblemMessage.passphraseChanged => SyncProblem.passphraseChanged,
     pigeon.SyncProblemMessage.damaged => SyncProblem.damaged,
+    pigeon.SyncProblemMessage.rollback => SyncProblem.rollback,
     pigeon.SyncProblemMessage.unknown => SyncProblem.unknown,
   };
 }

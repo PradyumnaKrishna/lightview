@@ -80,32 +80,26 @@ CREATE TABLE sync_state (
     device_file TEXT,
     -- When a sync last finished here, in epoch milliseconds; NULL before the first.
     last_synced INTEGER,
-    -- The sequence number of this device's next pack of kept data (ContentSync).
+    -- How many 8 MiB packs of the layout before the pipeline (packs/<stream>/<n>) this
+    -- device sent: its own, deleted once it has moved to the new layout.
     next_pack INTEGER NOT NULL DEFAULT 0,
     -- The library this state belongs to: its keyring's keyId; NULL before the first join.
-    library TEXT
+    library TEXT,
+    -- This device's sealed entry (DeviceEntry): its seq, counted up before each upload, its
+    -- Drive file, when it was last written (epoch ms), and what it said then (JSON).
+    entry_seq INTEGER NOT NULL DEFAULT 0,
+    entry_file TEXT,
+    entry_at INTEGER,
+    entry_kept TEXT,
+    -- The number of this device's next pack in the Drive layout (ContentSync).
+    pack_next INTEGER NOT NULL DEFAULT 0
 );
 
-INSERT INTO sync_state VALUES (0, '', 0, 0, NULL, 0, 0, NULL, NULL, 0, NULL);
+INSERT INTO sync_state VALUES (0, '', 0, 0, NULL, 0, 0, NULL, NULL, 0, NULL, 0, NULL, NULL, NULL, 0);
 
 -- Operations merged from other devices through sync: never published again from here.
 CREATE TABLE sync_received (
     op_id TEXT NOT NULL PRIMARY KEY
-);
-
--- Contents whose kept data is in a pack in Drive (ContentSync), by fingerprint: from this
--- device's uploads and from every pack it read. preview: 1 when a pack carries its preview.
-CREATE TABLE sync_backed_up (
-    fingerprint TEXT NOT NULL PRIMARY KEY,
-    preview INTEGER NOT NULL
-);
-
--- Other devices' packs seen in app data's changes and not read yet (they wait for the
--- daily limit): Drive's file ID, name and size.
-CREATE TABLE sync_pack_pending (
-    file_id TEXT NOT NULL PRIMARY KEY,
-    name TEXT NOT NULL,
-    size INTEGER NOT NULL
 );
 
 generation:
@@ -204,9 +198,13 @@ SELECT * FROM sync_state;
 -- A new stream starts from nothing published: everything goes out again and Drive is listed again.
 startStream {
     UPDATE sync_state SET stream = :stream, next_seq = 0, published = 0, page_token = NULL, snapshot_gen = 0,
-        snapshot_seq = 0, device_file = NULL, next_pack = 0 WHERE id = 0;
-    DELETE FROM sync_backed_up;
-    DELETE FROM sync_pack_pending;
+        snapshot_seq = 0, device_file = NULL, next_pack = 0, entry_seq = 0, entry_file = NULL, entry_at = NULL,
+        entry_kept = NULL, pack_next = 0 WHERE id = 0;
+    DELETE FROM sync_peer;
+    DELETE FROM sync_unreadable;
+    DELETE FROM sync_file;
+    DELETE FROM sync_index;
+    DELETE FROM sync_item;
 }
 
 setLibrary:
@@ -224,6 +222,13 @@ UPDATE sync_state SET snapshot_gen = :gen, snapshot_seq = :seq WHERE id = 0;
 setDeviceFile:
 UPDATE sync_state SET device_file = :file WHERE id = 0;
 
+-- Counts this device's entry up before it is uploaded; the count is then read back.
+nextEntrySeq:
+UPDATE sync_state SET entry_seq = entry_seq + 1 WHERE id = 0;
+
+entryWritten:
+UPDATE sync_state SET entry_file = :file, entry_at = :at, entry_kept = :kept WHERE id = 0;
+
 setLastSynced:
 UPDATE sync_state SET last_synced = :at WHERE id = 0;
 
@@ -234,29 +239,6 @@ ORDER BY rowid;
 
 markReceived:
 INSERT OR IGNORE INTO sync_received(op_id) VALUES (?);
-
-backedUp:
-SELECT * FROM sync_backed_up;
-
--- A content once in Drive with its preview stays so.
-markBackedUp:
-INSERT INTO sync_backed_up(fingerprint, preview) VALUES (?, ?)
-ON CONFLICT(fingerprint) DO UPDATE SET preview = max(preview, excluded.preview);
-
-setNextPack:
-UPDATE sync_state SET next_pack = :next WHERE id = 0;
-
-pendPack:
-INSERT OR REPLACE INTO sync_pack_pending(file_id, name, size) VALUES (?, ?, ?);
-
-pendingPacks:
-SELECT * FROM sync_pack_pending ORDER BY rowid;
-
-anyPendingPack:
-SELECT EXISTS (SELECT 1 FROM sync_pack_pending);
-
-dropPendingPack:
-DELETE FROM sync_pack_pending WHERE file_id = ?;
 
 -- Tombstones included, and each album's first 'album' operation for its creation time.
 snapshotOps:

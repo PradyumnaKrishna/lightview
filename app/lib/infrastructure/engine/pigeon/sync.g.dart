@@ -89,16 +89,24 @@ int _deepHash(Object? value) {
 }
 
 /// Why the last sync didn't finish cleanly.
-enum SyncProblemMessage { signedOut, offline, noSpace, keyChanged, passphraseChanged, damaged, unknown }
+enum SyncProblemMessage { signedOut, offline, noSpace, keyChanged, passphraseChanged, damaged, rollback, unknown }
 
 enum DriveDataMessage { exists, none, unknown }
 
-/// Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem].
+/// Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem],
+/// with the device it is about ([problemDevice], for a rollback).
 /// The run under way, and how far it is, come with the library's status (status.dart).
 /// While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
 /// user's recovery key.
 class SyncStatusMessage {
-  SyncStatusMessage({required this.on, this.lastSynced, this.problem, required this.unlocking, required this.needsKey});
+  SyncStatusMessage({
+    required this.on,
+    this.lastSynced,
+    this.problem,
+    this.problemDevice,
+    required this.unlocking,
+    required this.needsKey,
+  });
 
   bool on;
 
@@ -106,12 +114,14 @@ class SyncStatusMessage {
 
   SyncProblemMessage? problem;
 
+  String? problemDevice;
+
   bool unlocking;
 
   bool needsKey;
 
   List<Object?> _toList() {
-    return <Object?>[on, lastSynced, problem, unlocking, needsKey];
+    return <Object?>[on, lastSynced, problem, problemDevice, unlocking, needsKey];
   }
 
   Object encode() {
@@ -124,8 +134,9 @@ class SyncStatusMessage {
       on: result[0]! as bool,
       lastSynced: result[1] as int?,
       problem: result[2] as SyncProblemMessage?,
-      unlocking: result[3]! as bool,
-      needsKey: result[4]! as bool,
+      problemDevice: result[3] as String?,
+      unlocking: result[4]! as bool,
+      needsKey: result[5]! as bool,
     );
   }
 
@@ -141,6 +152,7 @@ class SyncStatusMessage {
     return _deepEquals(on, other.on) &&
         _deepEquals(lastSynced, other.lastSynced) &&
         _deepEquals(problem, other.problem) &&
+        _deepEquals(problemDevice, other.problemDevice) &&
         _deepEquals(unlocking, other.unlocking) &&
         _deepEquals(needsKey, other.needsKey);
   }
@@ -151,7 +163,7 @@ class SyncStatusMessage {
 
   @override
   String toString() {
-    return 'SyncStatusMessage(on: $on, lastSynced: $lastSynced, problem: $problem, unlocking: $unlocking, needsKey: $needsKey)';
+    return 'SyncStatusMessage(on: $on, lastSynced: $lastSynced, problem: $problem, problemDevice: $problemDevice, unlocking: $unlocking, needsKey: $needsKey)';
   }
 }
 
@@ -422,9 +434,18 @@ class TurnOnFailedMessage extends TurnOnMessage {
   }
 }
 
-/// A device of the library: its model, when it last synced (epoch ms), whether it is this one.
+/// A device of the library: its ID ([stream]), name, when it was last seen (epoch ms),
+/// whether it is this one, and whether it was not seen for months ([stale]).
 class SyncDeviceMessage {
-  SyncDeviceMessage({required this.name, required this.lastSeen, required this.thisDevice});
+  SyncDeviceMessage({
+    required this.stream,
+    required this.name,
+    required this.lastSeen,
+    required this.thisDevice,
+    required this.stale,
+  });
+
+  String stream;
 
   String name;
 
@@ -432,8 +453,10 @@ class SyncDeviceMessage {
 
   bool thisDevice;
 
+  bool stale;
+
   List<Object?> _toList() {
-    return <Object?>[name, lastSeen, thisDevice];
+    return <Object?>[stream, name, lastSeen, thisDevice, stale];
   }
 
   Object encode() {
@@ -442,7 +465,13 @@ class SyncDeviceMessage {
 
   static SyncDeviceMessage decode(Object result) {
     result as List<Object?>;
-    return SyncDeviceMessage(name: result[0]! as String, lastSeen: result[1]! as int, thisDevice: result[2]! as bool);
+    return SyncDeviceMessage(
+      stream: result[0]! as String,
+      name: result[1]! as String,
+      lastSeen: result[2]! as int,
+      thisDevice: result[3]! as bool,
+      stale: result[4]! as bool,
+    );
   }
 
   @override
@@ -454,9 +483,11 @@ class SyncDeviceMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(name, other.name) &&
+    return _deepEquals(stream, other.stream) &&
+        _deepEquals(name, other.name) &&
         _deepEquals(lastSeen, other.lastSeen) &&
-        _deepEquals(thisDevice, other.thisDevice);
+        _deepEquals(thisDevice, other.thisDevice) &&
+        _deepEquals(stale, other.stale);
   }
 
   @override
@@ -465,7 +496,7 @@ class SyncDeviceMessage {
 
   @override
   String toString() {
-    return 'SyncDeviceMessage(name: $name, lastSeen: $lastSeen, thisDevice: $thisDevice)';
+    return 'SyncDeviceMessage(stream: $stream, name: $name, lastSeen: $lastSeen, thisDevice: $thisDevice, stale: $stale)';
   }
 }
 
@@ -511,9 +542,9 @@ class DevicesListedMessage extends DevicesMessage {
   }
 }
 
-/// This phone has no leave for Light View's Drive folder yet: it comes with turning sync on.
-class DevicesNoAccessMessage extends DevicesMessage {
-  DevicesNoAccessMessage();
+/// Device entries are sealed, so the recovery key comes first.
+class DevicesNeedKeyMessage extends DevicesMessage {
+  DevicesNeedKeyMessage();
 
   List<Object?> _toList() {
     return <Object?>[];
@@ -523,15 +554,15 @@ class DevicesNoAccessMessage extends DevicesMessage {
     return _toList();
   }
 
-  static DevicesNoAccessMessage decode(Object result) {
+  static DevicesNeedKeyMessage decode(Object result) {
     result as List<Object?>;
-    return DevicesNoAccessMessage();
+    return DevicesNeedKeyMessage();
   }
 
   @override
   // ignore: avoid_equals_and_hash_code_on_mutable_classes
   bool operator ==(Object other) {
-    if (other is! DevicesNoAccessMessage || other.runtimeType != runtimeType) {
+    if (other is! DevicesNeedKeyMessage || other.runtimeType != runtimeType) {
       return false;
     }
     return true;
@@ -543,47 +574,7 @@ class DevicesNoAccessMessage extends DevicesMessage {
 
   @override
   String toString() {
-    return 'DevicesNoAccessMessage()';
-  }
-}
-
-class DevicesUnreachableMessage extends DevicesMessage {
-  DevicesUnreachableMessage({required this.problem});
-
-  SyncProblemMessage problem;
-
-  List<Object?> _toList() {
-    return <Object?>[problem];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static DevicesUnreachableMessage decode(Object result) {
-    result as List<Object?>;
-    return DevicesUnreachableMessage(problem: result[0]! as SyncProblemMessage);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! DevicesUnreachableMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(problem, other.problem);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'DevicesUnreachableMessage(problem: $problem)';
+    return 'DevicesNeedKeyMessage()';
   }
 }
 
@@ -749,20 +740,17 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is DevicesListedMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is DevicesNoAccessMessage) {
+    } else if (value is DevicesNeedKeyMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is DevicesUnreachableMessage) {
+    } else if (value is DriveDataDeletedMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is DriveDataDeletedMessage) {
+    } else if (value is DeleteDriveDataCancelledMessage) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is DeleteDriveDataCancelledMessage) {
-      buffer.putUint8(144);
-      writeValue(buffer, value.encode());
     } else if (value is DeleteDriveDataFailedMessage) {
-      buffer.putUint8(145);
+      buffer.putUint8(144);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -799,14 +787,12 @@ class _PigeonCodec extends StandardMessageCodec {
       case 140:
         return DevicesListedMessage.decode(readValue(buffer)!);
       case 141:
-        return DevicesNoAccessMessage.decode(readValue(buffer)!);
+        return DevicesNeedKeyMessage.decode(readValue(buffer)!);
       case 142:
-        return DevicesUnreachableMessage.decode(readValue(buffer)!);
-      case 143:
         return DriveDataDeletedMessage.decode(readValue(buffer)!);
-      case 144:
+      case 143:
         return DeleteDriveDataCancelledMessage.decode(readValue(buffer)!);
-      case 145:
+      case 144:
         return DeleteDriveDataFailedMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -913,7 +899,7 @@ class SyncApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  /// Every device of the library that keeps its choices in step.
+  /// As each last said when this phone synced.
   Future<DevicesMessage> devices() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.devices$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -930,6 +916,26 @@ class SyncApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as DevicesMessage;
+  }
+
+  /// Removes device [stream] from the library: its entry and dated copies in Drive are
+  /// deleted. Null once removed, else why not.
+  Future<SyncProblemMessage?> removeDevice(String stream) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.removeDevice$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[stream]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as SyncProblemMessage?;
   }
 
   Future<DriveDataMessage> driveData() async {

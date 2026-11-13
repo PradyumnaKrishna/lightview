@@ -50,6 +50,10 @@ WHERE d.source_id = :sourceId AND (w.content_key IS NULL OR (w.parked = 0 AND w.
 ORDER BY d.modified_at DESC
 LIMIT :limit;
 
+-- The content keys of every asset awaiting metadata.
+dueKeys:
+SELECT content_key FROM metadata_due;
+
 -- Per folder: assets awaiting metadata, and those whose file could not be parsed,
 -- outside skipped folders.
 progress:

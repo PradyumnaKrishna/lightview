@@ -175,14 +175,15 @@ final backupSizesProvider = FutureProvider.autoDispose((ref) => ref.watch(backup
 /// (with a run's progress), while Backup or the Library watches it. The one listener of its channel.
 final syncStatusProvider = StreamProvider.autoDispose((ref) => ref.watch(syncClientProvider).syncStatus());
 
-/// The sync problem only the user can end ([SyncProblem.needsOwner]), for the Library's
-/// card and Library health; null while sync is off or has none. Moves only as it changes,
-/// not with a run's progress.
-final syncProblemProvider = Provider.autoDispose<SyncProblem?>(
+/// Moves only as the problem changes, not with a run's progress.
+final syncProblemProvider = Provider.autoDispose<SyncTrouble?>(
   (ref) => ref.watch(
     syncStatusProvider.select(
       (s) => switch (s.value) {
-        SyncStatus(on: true, problem: final problem?) when problem.needsOwner => problem,
+        SyncStatus(on: true, problem: final problem?, :final problemDevice) when problem.needsOwner => (
+          problem: problem,
+          device: problemDevice,
+        ),
         _ => null,
       },
     ),

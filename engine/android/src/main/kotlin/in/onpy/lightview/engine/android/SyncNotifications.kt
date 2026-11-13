@@ -60,6 +60,11 @@ internal class SyncNotifications(private val context: Context) {
                 "Google Drive is full" to "Free up space to keep syncing."
             }
 
+            is SyncProblem.Rollback -> {
+                "Light View data from ${problem.device} went back" to
+                    "Nothing was undone here; newer changes from that device may be missing."
+            }
+
             is SyncProblem.Unreachable -> {
                 when (problem.error) {
                     // An expired sign-in is the library's too: its access alert asks once for both.

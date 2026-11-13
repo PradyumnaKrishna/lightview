@@ -78,7 +78,7 @@ abstract final class BackupStrings {
       };
       return total > 0 ? '$what · ${formatCount(done)} of ${formatCount(total)}' : what;
     }
-    if (s.problem case final problem? when problem.needsOwner) return syncProblem(problem);
+    if (s.problem case final problem? when problem.needsOwner) return syncProblem(problem, s.problemDevice);
     final waiting = library?.stages.where((st) => st.stage.isSync && st.waiting != null).firstOrNull?.waiting;
     return switch ((waiting, s.problem, s.lastSynced)) {
       (final wait?, _, _) => switch (wait) {
@@ -91,19 +91,21 @@ abstract final class BackupStrings {
         StageWait.dailyLimit => 'Today\'s data limit reached',
         StageWait.needsPassphrase => 'Needs your recovery key',
       },
-      (null, final problem?, _) => syncProblem(problem),
+      (null, final problem?, _) => syncProblem(problem, s.problemDevice),
       (null, null, final at?) => lastUpdated(at),
       (null, null, null) => 'Not synced yet',
     };
   }
 
-  static String syncProblem(SyncProblem p) => switch (p) {
+  /// The user's words for [p]; [device] names the device it is about, when it is about one.
+  static String syncProblem(SyncProblem p, [String? device]) => switch (p) {
     SyncProblem.signedOut => 'Signed out of Google',
     SyncProblem.offline => 'Waiting for a connection',
     SyncProblem.noSpace => 'Google Drive is full',
     SyncProblem.keyChanged => 'Sync was reset on another device · turn it off and on',
     SyncProblem.passphraseChanged => 'Recovery key changed on another device',
     SyncProblem.damaged => 'Some sync data couldn\'t be read',
+    SyncProblem.rollback => 'Sync data from ${device ?? 'a device'} went back to an older state',
     SyncProblem.unknown => 'Couldn\'t sync · will try again',
   };
 

@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.sync
+
+import `in`.onpy.lightview.engine.user.db.Sync_index
+import `in`.onpy.lightview.engine.user.db.Sync_item
+import `in`.onpy.lightview.engine.user.db.Sync_peer
+import `in`.onpy.lightview.engine.user.db.UserDatabase
+import java.time.Instant
+
+/**
+ * What this device knows of Light View's app data in Drive, kept in `user.db` beside the
+ * choices: a cache of Drive, filled as app data's changes come in ([ChoiceSync]), so each
+ * stage asks it rather than Drive. Starting a stream afresh empties it, and the next sync
+ * lists everything again.
+ *
+ * It owns the rollback rule: each device's highest entry values are kept and never
+ * lowered, and an entry saying less is a rollback ([sawEntry]).
+ */
+class SyncStore(private val db: UserDatabase) {
+    private val q = db.syncQueries
+    private val state = db.userQueries
+
+    /**
+     * A device of the library as its entry says: [sealed] when written by a build of this
+     * layout, which alone says [entry]; [rolledBack] when its entry went back to an older
+     * state since it was last read.
+     */
+    data class Peer(
+        val stream: String,
+        val fileId: String,
+        val name: String,
+        val appVersion: String,
+        val lastSeen: Instant,
+        val sealed: Boolean,
+        val entry: DeviceEntry?,
+        val rolledBack: Boolean,
+    )
+
+    fun peers(): List<Peer> = q.peers().executeAsList().map(::peerOf)
+
+    /**
+     * Records [entry], read from Drive file [fileId]; true when it went back from the
+     * highest values seen of its device (a rollback): then only that is recorded, never
+     * its older values, so nothing is undone on its word.
+     */
+    fun sawEntry(fileId: String, entry: DeviceEntry): Boolean =
+        db.transactionWithResult {
+            val known = q.peer(entry.stream).executeAsOneOrNull()
+            val top = known?.takeIf { it.sealed_ != 0L }?.let { DeviceEntry.Top(it.top_seq, it.top_ops, it.top_copy) }
+            val back = top != null && entry.wentBack(top)
+            if (back) {
+                q.putPeer(known!!.copy(rolled_back = 1))
+            } else {
+                val highest = (top ?: DeviceEntry.Top(-1, -1, -1)).max(entry)
+                q.putPeer(
+                    Sync_peer(
+                        stream = entry.stream,
+                        file_id = fileId,
+                        name = entry.info.name,
+                        app_version = entry.info.appVersion,
+                        last_seen = entry.lastSeen.toEpochMilli(),
+                        sealed_ = 1,
+                        entry = String(entry.encode()),
+                        top_seq = highest.seq,
+                        top_ops = highest.opsNext,
+                        top_copy = highest.newestCopy,
+                        rolled_back = 0,
+                    ),
+                )
+            }
+            back
+        }
+
+    /** Records a plain entry of a build before this layout: who, and when it last synced. */
+    fun sawPlainEntry(fileId: String, stream: String, name: String, lastSeen: Instant) =
+        q.putPlainPeer(stream, fileId, name, lastSeen.toEpochMilli())
+
+    fun rolledBack(): Peer? = peers().firstOrNull { it.rolledBack }
+
+    fun forgetFiles(ids: Collection<String>) =
+        db.transaction {
+            ids.forEach {
+                q.forgetPeerFile(it)
+                q.forgetUnreadable(it)
+                q.forgetFile(it)
+                q.indexOfFile(it).executeAsOneOrNull()?.let(q::forgetIndex)
+            }
+        }
+
+    /** A file of the layout read by ID later (a pack, an index, a copy), seen in Drive. */
+    fun sawFile(file: AppDataFile, kind: FileKind) = q.putFile(file.id, file.name, kind.wire, file.size)
+
+    fun knowsIndex(fileId: String): Boolean = q.indexOfFile(fileId).executeAsOneOrNull() != null
+
+    fun fileNamed(name: String): String? = q.fileNamed(name).executeAsOneOrNull()?.file_id
+
+    fun sawIndex(fileId: String, index: PackIndex, here: Boolean = false) =
+        db.transaction {
+            q.putIndex(
+                Sync_index(
+                    index.pack.name,
+                    fileId,
+                    index.pack.stream,
+                    index.pack.n,
+                    index.bytes,
+                    index.md5,
+                    index.at.toEpochMilli(),
+                ),
+            )
+            index.items.forEach {
+                q.putItem(
+                    Sync_item(
+                        it.id,
+                        index.pack.name,
+                        it.fingerprint,
+                        it.kind.wire,
+                        it.version,
+                        it.offset,
+                        it.length,
+                        it.month,
+                        it.hint,
+                        if (here) HERE else IN_DRIVE,
+                    ),
+                )
+            }
+        }
+
+    /** A pack as its index described it: its logical name and Drive index file, size, and when it was written. */
+    data class Pack(val name: Logical, val indexFile: String, val bytes: Long, val at: Instant)
+
+    fun packs(): List<Pack> =
+        q.indexes().executeAsList().map {
+            Pack(
+                Logical.parse(it.pack)!!,
+                it.file_id,
+                it.bytes,
+                Instant.ofEpochMilli(it.at),
+            )
+        }
+
+    data class Item(
+        val id: String,
+        val pack: String,
+        val fingerprint: String,
+        val kind: ItemKind,
+        val start: Long,
+        val length: Long,
+        val month: String,
+        val hint: String?,
+        val here: Boolean,
+        val unreadable: Boolean,
+    )
+
+    /** An item in two packs is listed twice. */
+    fun items(): List<Item> = q.items().executeAsList().mapNotNull(::itemOf)
+
+    fun itemsOf(pack: String): List<Item> = q.itemsOf(pack).executeAsList().mapNotNull(::itemOf)
+
+    fun itemHere(id: String) = q.setItemState(HERE, id, null)
+
+    /** It is read from elsewhere, or its file is read instead. */
+    fun itemUnreadable(id: String, pack: String) = q.setItemState(UNREADABLE, id, pack)
+
+    /** Counted before the pack is uploaded, so no two share one. */
+    fun nextPack(): Long = q.nextPack().executeAsOne() - 1
+
+    private fun itemOf(i: Sync_item): Item? =
+        ItemKind.entries.firstOrNull { it.wire == i.kind }?.let { kind ->
+            Item(
+                i.id,
+                i.pack,
+                i.fingerprint,
+                kind,
+                i.start,
+                i.length,
+                i.month,
+                i.hint,
+                i.state == HERE,
+                i.state == UNREADABLE,
+            )
+        }
+
+    fun forgetPeer(stream: String) = q.forgetPeer(stream)
+
+    fun unreadable(fileId: String, kind: FileKind) = q.putUnreadable(fileId, kind.wire)
+
+    fun read(fileId: String) = q.forgetUnreadable(fileId)
+
+    fun anyUnreadable(): Boolean = q.unreadable().executeAsList().isNotEmpty()
+
+    data class OwnEntry(val seq: Long, val fileId: String?, val at: Instant?, val kept: DeviceEntry?)
+
+    fun ownEntry(): OwnEntry =
+        state.syncState().executeAsOne().let { s ->
+            OwnEntry(
+                s.entry_seq,
+                s.entry_file,
+                s.entry_at?.let(Instant::ofEpochMilli),
+                s.entry_kept?.let(DeviceEntry::ofKept),
+            )
+        }
+
+    /** Counted before the entry is uploaded, so no two writes share a seq. */
+    fun nextEntrySeq(): Long =
+        db.transactionWithResult {
+            state.nextEntrySeq()
+            state.syncState().executeAsOne().entry_seq
+        }
+
+    fun entryWritten(fileId: String, entry: DeviceEntry) =
+        state.entryWritten(fileId, entry.lastSeen.toEpochMilli(), String(entry.encode()))
+
+    private fun peerOf(p: Sync_peer) =
+        Peer(
+            stream = p.stream,
+            fileId = p.file_id,
+            name = p.name,
+            appVersion = p.app_version,
+            lastSeen = Instant.ofEpochMilli(p.last_seen),
+            sealed = p.sealed_ != 0L,
+            entry = p.entry?.let(DeviceEntry::ofKept),
+            rolledBack = p.rolled_back != 0L,
+        )
+
+    private companion object {
+        const val IN_DRIVE = 0L
+        const val HERE = 1L
+        const val UNREADABLE = 2L
+    }
+}

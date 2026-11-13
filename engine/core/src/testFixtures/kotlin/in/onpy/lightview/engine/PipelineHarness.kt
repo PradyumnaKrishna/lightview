@@ -70,13 +70,22 @@ class PipelineHarness(
 
     suspend fun list(from: MediaSource = source): ScanReport = Scanner(catalog.db, clock).scan(catalog.sourceId, from)
 
-    /** Reads the details of every file that needs them. */
     suspend fun readDetails(
         from: MediaSource = source,
         budget: DownloadBudget? = null,
         tuning: Tuning = Tuning(),
+        leave: Set<String> = emptySet(),
     ): PassResult =
-        readDetails(catalog, from, kept, catalog.userData(user), budget = budget, clock = clock, tuning = tuning)
+        readDetails(
+            catalog,
+            from,
+            kept,
+            catalog.userData(user),
+            budget = budget,
+            clock = clock,
+            tuning = tuning,
+            leave = leave,
+        )
 
     suspend fun fetchPreviews(
         from: MediaSource = source,
@@ -155,6 +164,7 @@ suspend fun readDetails(
     clock: Clock = Clock.systemUTC(),
     deviceZone: ZoneId = ZoneOffset.UTC,
     tuning: PipelineHarness.Tuning = PipelineHarness.Tuning(),
+    leave: Set<String> = emptySet(),
 ): PipelineHarness.PassResult {
     val report =
         MetadataProcessor(
@@ -166,7 +176,7 @@ suspend fun readDetails(
             deviceZone = deviceZone,
             derivations = tuning.derivations,
             parallelReads = tuning.parallel ?: 4,
-        ).process(sourceId, from, budget)
+        ).process(sourceId, from, budget, leave)
     return PipelineHarness.PassResult(
         done = report.processed,
         failed = report.skipped,

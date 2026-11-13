@@ -268,8 +268,8 @@ void main() {
     expect(find.text('Cancel'), findsNothing);
   });
 
-  testWidgets('Devices says to turn sync on while this phone has no access', (tester) async {
+  testWidgets('Devices asks for the recovery key while sync is off here', (tester) async {
     await openSettings(tester, ['Synced devices']);
-    expect(find.text('Turn on sync to see your devices here.'), findsOneWidget);
+    expect(find.text('Enter your recovery key to see your devices.'), findsOneWidget);
   });
 }

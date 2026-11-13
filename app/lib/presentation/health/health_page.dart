@@ -89,7 +89,7 @@ class HealthPage extends ConsumerWidget {
                 if (syncProblem != null)
                   ListRow(
                     icon: Icons.sync_problem,
-                    title: BackupStrings.syncProblem(syncProblem),
+                    title: BackupStrings.syncProblem(syncProblem.problem, syncProblem.device),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => context.push(Routes.settingsBackup),
                   ),

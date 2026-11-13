@@ -25,27 +25,32 @@ class ContentSyncTest {
         var limit = Long.MAX_VALUE
         val budget = DownloadBudget(library.catalog.db, { limit }, library.clock)
         private val user = library.catalog.userData(library.user)
+        val store = SyncStore(library.user)
         private val key =
             assertIs<Joined.Ready>(
                 joinLibrary(drive, kept = null, passphrase = passphrase, startWith = BackupKey.derive(passphrase)),
             ).key
-        private val contents =
+        val contents =
             ContentSync(
                 drive,
                 key,
                 user,
+                store,
                 LibraryBackup(library.catalog.db, library.kept, user, library.files, library.clock),
                 budget,
+                library.clock,
                 packBytes,
             )
+
+        fun choices() = ChoiceSync(drive, key, user, store, DeviceInfo("phone", "phone", "test"), library.clock).run()
 
         fun sync(
             level: BackupLevel = BackupLevel.Details,
             progress: (Int, Int) -> Unit = { _, _ -> },
             stopped: () -> Boolean = { false },
         ): ContentSync.Report {
-            ChoiceSync(drive, key, user, "phone", library.clock).run()
-            val fetched = contents.fetch(previews = true, progress, stopped)
+            choices()
+            val fetched = contents.fetch(Long.MIN_VALUE, progress = progress, stopped = stopped)
             return if (level == BackupLevel.Data) fetched else contents.upload(level, progress, stopped)
         }
     }
@@ -58,25 +63,49 @@ class ContentSyncTest {
             phone.sync()
 
             val tablet = Phone()
-            tablet.sync(BackupLevel.Data)
             tablet.library.list()
+            tablet.sync(BackupLevel.Data)
             val opens = source.opens
             tablet.library.readDetails()
 
             assertEquals(opens, source.opens)
         }
 
-    // An early build reads every file named like a choice file, packs included, past the daily limit.
     @Test
-    fun `packs are not named like choice files`() =
+    fun `details an index lists are not read from originals while they wait to be fetched`() =
         runTest {
             val phone = Phone()
             phone.library.indexed("a.jpg")
             phone.sync()
 
-            val packs = drive.list().filter(ContentSync::isPack)
-            assertTrue(packs.isNotEmpty())
-            assertTrue(packs.none { Regex("[0-9a-f]{64}").matches(it.name) })
+            val tablet = Phone()
+            tablet.library.list()
+            tablet.choices()
+            val opens = source.opens
+            tablet.library.readDetails(leave = tablet.contents.covered())
+
+            assertEquals(opens, source.opens)
+        }
+
+    @Test
+    fun `a device that takes previews only when opened downloads none`() =
+        runTest {
+            val phone = Phone()
+            phone.library.indexed("a.jpg", "b.jpg")
+            phone.sync(BackupLevel.Complete)
+
+            val tablet = Phone()
+            tablet.library.list()
+            tablet.choices()
+            val details =
+                tablet.store
+                    .items()
+                    .filter { it.kind == ItemKind.Details }
+                    .sumOf { it.length }
+            val before = drive.bytesRead
+            tablet.contents.fetch(previewsSince = Long.MAX_VALUE)
+
+            assertEquals(details, drive.bytesRead - before)
         }
 
     @Test
