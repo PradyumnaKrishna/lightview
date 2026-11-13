@@ -29,7 +29,6 @@ import '../presentation/settings/backup_page.dart';
 import '../presentation/settings/copies_page.dart';
 import '../presentation/settings/devices_page.dart';
 import '../presentation/settings/library_settings_page.dart';
-import '../presentation/settings/passphrase_page.dart';
 import '../presentation/settings/settings_page.dart';
 import '../presentation/settings/storage_page.dart';
 import '../presentation/shell/home_shell.dart';
@@ -126,10 +125,7 @@ GoRouter appRouter() => GoRouter(
             GoRoute(
               path: 'backup',
               builder: (_, _) => const BackupPage(),
-              routes: [
-                GoRoute(path: 'passphrase', builder: (_, _) => const PassphrasePage()),
-                GoRoute(path: 'copies', builder: (_, _) => const CopiesPage()),
-              ],
+              routes: [GoRoute(path: 'copies', builder: (_, _) => const CopiesPage())],
             ),
           ],
         ),

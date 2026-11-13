@@ -68,13 +68,8 @@ class CloudFoldersPage extends ConsumerWidget {
             ],
             const GroupTitle('Drive'),
             switch (account.requireValue) {
-              null => ListRow(
-                icon: Icons.account_circle_outlined,
-                title: FoldersStrings.signIn,
-                onTap: () => signIn(context),
-              ),
+              null => ListRow(title: FoldersStrings.signIn, onTap: () => signIn(context)),
               final email => ListRow(
-                icon: Icons.account_circle_outlined,
                 title: email,
                 subtitle: 'Read only',
                 trailing: TextButton(
@@ -94,9 +89,8 @@ class CloudFoldersPage extends ConsumerWidget {
               ),
             },
             ListRow(
-              icon: Icons.key_outlined,
-              title: FoldersStrings.cryptConfig,
-              subtitle: crypt ?? FoldersStrings.noCrypt,
+              title: 'rclone crypt config',
+              subtitle: crypt ?? 'None loaded',
               trailing: TextButton(
                 onPressed: () async {
                   final result = await sources.importCrypt();
@@ -175,7 +169,7 @@ class _ReadingHeader extends ConsumerWidget {
           ),
           // What work is doing, file by file: spinning while it works.
           IconButton(
-            tooltip: SettingsStrings.activity,
+            tooltip: 'Activity',
             onPressed: () => context.push(Routes.activity),
             icon: busy
                 ? const SizedBox.square(dimension: IconSizes.small, child: CircularProgressIndicator(strokeWidth: 2))

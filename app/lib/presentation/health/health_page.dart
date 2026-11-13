@@ -88,14 +88,11 @@ class HealthPage extends ConsumerWidget {
                 const SectionHeader('Needs you'),
                 if (syncProblem != null)
                   ListRow(
-                    icon: Icons.sync_problem,
                     title: BackupStrings.syncProblem(syncProblem.problem, syncProblem.device),
-                    trailing: const Icon(Icons.chevron_right),
                     onTap: () => context.push(Routes.settingsBackup),
                   ),
                 for (final c in failing)
                   ListRow(
-                    icon: Icons.warning_amber,
                     title: HealthStrings.check(c),
                     subtitle: c.detail,
                     trailing: switch (c.action) {
@@ -113,7 +110,6 @@ class HealthPage extends ConsumerWidget {
                   ),
                 for (final s in report.heldSweeps)
                   ListRow(
-                    icon: Icons.search_off,
                     title: HealthStrings.sweep(s.name, s.missing),
                     subtitle: 'Hide them? They come back if they turn up again.',
                     trailing: TextButton(
@@ -126,7 +122,6 @@ class HealthPage extends ConsumerWidget {
                   ),
                 for (final u in report.unlisted)
                   ListRow(
-                    icon: Icons.folder_off_outlined,
                     title: u.path,
                     subtitle: HealthStrings.cause(u.cause),
                     trailing: TextButton(
@@ -141,32 +136,24 @@ class HealthPage extends ConsumerWidget {
                   ListRow(
                     icon: _icon(e.key),
                     title: HealthStrings.group(e.key),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [Text('${e.value.files + e.value.hidden}'), const Icon(Icons.chevron_right)],
-                    ),
+                    trailing: Text('${e.value.files + e.value.hidden}'),
                     onTap: () => context.push(Routes.healthGroup(e.key)),
                   ),
                 if (gone > 0)
                   ListRow(
                     icon: Icons.cloud_off_outlined,
                     title: HealthStrings.gone,
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [Text('$gone'), const Icon(Icons.chevron_right)],
-                    ),
+                    trailing: Text('$gone'),
                     onTap: () => context.push(Routes.gone()),
                   ),
               ],
               const Divider(),
               ListRow(
-                icon: Icons.fact_check_outlined,
                 title: HealthStrings.checks,
                 subtitle: HealthStrings.checksFine(
                   report.checks.where((c) => c.severity == Severity.fine).length,
                   report.checks.length,
                 ),
-                trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push(Routes.healthChecks),
               ),
             ],

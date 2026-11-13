@@ -139,9 +139,7 @@ class CloudFolderPage extends ConsumerWidget {
   }
 }
 
-/// What this phone keeps of a library folder: the crypt config it reads through, its
-/// files gone from Drive, and Reconnect.
-class _ThisFolder extends ConsumerWidget {
+class _ThisFolder extends StatelessWidget {
   const _ThisFolder({required this.folder, required this.divider});
 
   final LibraryFolder folder;
@@ -149,27 +147,18 @@ class _ThisFolder extends ConsumerWidget {
   final bool divider;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         GroupTitle('This folder', divider: divider),
-        // The one config the library keeps: the engine doesn't record one per folder.
-        if (folder.encryption == Encryption.crypt)
-          ListRow(
-            icon: Icons.key_outlined,
-            title: FoldersStrings.cryptConfig,
-            subtitle: ref.watch(cryptRemoteProvider).value ?? FoldersStrings.noCrypt,
-          ),
         if (folder.missing > 0)
           ListRow(
-            icon: Icons.cloud_off_outlined,
             title: FoldersStrings.gone(folder.missing),
             trailing: Icon(Icons.chevron_right, color: context.palette.muted),
             onTap: () => context.push(Routes.gone(folderId: folder.id)),
           ),
         ListRow(
-          icon: Icons.link,
           title: 'Reconnect',
           subtitle: 'If it moved in Drive. Its photos stay.',
           onTap: () => context.push(Routes.reconnectFolder(folder.id, folder.name)),

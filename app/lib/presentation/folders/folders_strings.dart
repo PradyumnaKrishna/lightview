@@ -24,10 +24,6 @@ abstract final class FoldersStrings {
     Cause.noSpace || Cause.unknown => 'Something went wrong; nothing was added.',
   };
 
-  /// The rclone crypt config's row, on Cloud folders and an encrypted folder's page.
-  static const cryptConfig = 'rclone crypt config';
-  static const noCrypt = 'None loaded';
-
   /// "1,204 photos · 87 videos".
   /// "12 photos · 3 folders": what a folder holds directly, leaving out what it has none of.
   static String contents({required int photos, required int videos, required int folders}) => [

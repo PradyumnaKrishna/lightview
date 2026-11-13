@@ -42,12 +42,12 @@ void main() {
 
   const backupPages = ['Library', 'Backup'];
 
-  /// Answers the Also back up dialog that turning on asks with: None, the default.
+  /// Answers the Includes dialog that turning on asks with: the default level.
   Future<void> keepAlsoBackUp(WidgetTester tester) => tap(
     tester,
     find.descendant(of: find.byType(AlertDialog), matching: find.byType(RadioListTile<BackupLevel>)).first,
   );
-  const sameChoices = 'Sync this device';
+  const sameChoices = 'Back up to Drive';
 
   testWidgets('pausing holds background downloads until resumed', (tester) async {
     await openSettings(tester, ['Library']);
@@ -92,7 +92,7 @@ void main() {
       ..keptPassphrase = '1'
       ..backupEnd = const BackupFailed(Cause.noSpace);
     await tap(tester, find.text('Save to a file…'));
-    await tap(tester, find.text('Choices only'));
+    await tap(tester, find.text('Albums and favorites'));
     expect(find.text('Backup failed'), findsOneWidget);
 
     await tap(tester, find.text('Close'));
@@ -102,12 +102,12 @@ void main() {
   testWidgets('a new passphrase is kept only on Got it', (tester) async {
     await openSettings(tester, backupPages);
     await tap(tester, find.text('Save to a file…'));
-    await tap(tester, find.text('Choices only'));
+    await tap(tester, find.text('Albums and favorites'));
     await tap(tester, find.text('Cancel'));
     expect(engine.keptPassphrase, isNull);
 
     await tap(tester, find.text('Save to a file…'));
-    await tap(tester, find.text('Choices only'));
+    await tap(tester, find.text('Albums and favorites'));
     await tap(tester, find.text('Got it'));
     expect(engine.keptPassphrase, isNotNull);
     expect(engine.encrypted, isTrue, reason: 'then on to the backup itself');
@@ -117,7 +117,7 @@ void main() {
     await openSettings(tester, backupPages);
     await tap(tester, find.text('Save to a file…'));
     await tap(tester, find.text('Encrypt with your recovery key'));
-    await tap(tester, find.text('Choices only'));
+    await tap(tester, find.text('Albums and favorites'));
     expect(engine.keptPassphrase, isNull);
     expect(engine.encrypted, isFalse);
   });
@@ -162,7 +162,7 @@ void main() {
     await openSettings(tester, backupPages);
     await tap(tester, find.text(sameChoices));
     await tap(tester, find.text('Turn on'));
-    await tap(tester, find.widgetWithText(RadioListTile<BackupLevel>, BackupStrings.alsoBackUp(BackupLevel.details)));
+    await tap(tester, find.widgetWithText(RadioListTile<BackupLevel>, BackupStrings.level(BackupLevel.details)));
     await tap(tester, find.text('Got it'));
 
     expect(engine.choiceSync.on, isTrue);
@@ -205,12 +205,13 @@ void main() {
   });
 
   testWidgets('Show passphrase asks for the credential first', (tester) async {
-    await openSettings(tester, backupPages);
+    // Set before Backup opens, which reads whether one is kept.
+    await openSettings(tester, ['Library']);
     engine
       ..keptPassphrase = 'K7M29QXAH4TB0WZ1R8CDNP3E'
       ..auth = AuthOutcome.failed;
-    await open(tester, 'Recovery key');
-    await tap(tester, find.text('Show recovery key'));
+    await open(tester, 'Backup');
+    await open(tester, 'Show recovery key');
     expect(find.text('K7M2 9QXA H4TB 0WZ1 R8CD NP3E'), findsNothing);
 
     engine.auth = AuthOutcome.passed;
@@ -219,10 +220,11 @@ void main() {
   });
 
   testWidgets('tapping a shown passphrase copies it', (tester) async {
-    await openSettings(tester, backupPages);
+    // Set before Backup opens, which reads whether one is kept.
+    await openSettings(tester, ['Library']);
     engine.keptPassphrase = 'K7M29QXAH4TB0WZ1R8CDNP3E';
-    await open(tester, 'Recovery key');
-    await tap(tester, find.text('Show recovery key'));
+    await open(tester, 'Backup');
+    await open(tester, 'Show recovery key');
     await tap(tester, find.text('Tap to copy'));
     expect(engine.copied, 'K7M29QXAH4TB0WZ1R8CDNP3E');
   });
@@ -231,11 +233,11 @@ void main() {
     await openSettings(tester, backupPages, sync: const SyncStatus(on: true));
     // Rows below the screen aren't built until scrolled to.
     await tester.scrollUntilVisible(
-      find.text('Delete sync data in Drive'),
+      find.text('Delete Light View data in Drive'),
       300,
       scrollable: find.byType(Scrollable).last,
     );
-    await tap(tester, find.text('Delete sync data in Drive'));
+    await tap(tester, find.text('Delete Light View data in Drive'));
     expect(engine.driveDataDeleted, isFalse, reason: 'nothing changes before the user agrees');
 
     await tap(tester, find.widgetWithText(FilledButton, 'Delete'));
@@ -244,10 +246,17 @@ void main() {
     expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
   });
 
-  testWidgets('Delete sync data in Drive hides only once Drive is known to hold none', (tester) async {
+  /// Scrolls to the end of the page, where Delete Light View data in Drive is when offered.
+  Future<void> scrollToEnd(WidgetTester tester) async {
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, -3000));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Delete Light View data in Drive hides only once Drive is known to hold none', (tester) async {
     await openSettings(tester, backupPages);
+    await scrollToEnd(tester);
     expect(
-      find.text('Delete sync data in Drive'),
+      find.text('Delete Light View data in Drive'),
       findsOneWidget,
       reason: 'without access to Drive it can\'t be known',
     );
@@ -255,7 +264,8 @@ void main() {
     engine.driveAccess = true;
     await tap(tester, find.byTooltip('Back'));
     await open(tester, 'Backup');
-    expect(find.text('Delete sync data in Drive'), findsNothing);
+    await scrollToEnd(tester);
+    expect(find.text('Delete Light View data in Drive'), findsNothing);
   });
 
   testWidgets('Space in Drive shows what Light View takes there, and its parts when tapped', (tester) async {
@@ -272,10 +282,10 @@ void main() {
     );
   });
 
-  testWidgets('Also back up keeps the level picked in its dialog', (tester) async {
+  testWidgets('Includes keeps the level picked in its dialog', (tester) async {
     await openSettings(tester, backupPages, sync: const SyncStatus(on: true));
-    await tap(tester, find.text('Also back up'));
-    await tap(tester, find.text('Photo details'));
+    await tap(tester, find.text('Includes'));
+    await tap(tester, find.text('With photo details'));
 
     expect((await engine.settings().first).syncBackup, BackupLevel.details);
   });
@@ -290,7 +300,7 @@ void main() {
   });
 
   testWidgets('Devices asks for the recovery key while sync is off here', (tester) async {
-    await openSettings(tester, ['Synced devices']);
+    await openSettings(tester, ['Devices']);
     expect(find.text('Enter your recovery key to see your devices.'), findsOneWidget);
   });
 }

@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../domain/models/background_run.dart';
 import '../../domain/models/settings.dart';
 import '../../providers/engine_providers.dart';
-import '../../routing/routes.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
@@ -17,9 +15,10 @@ import '../../ui/tokens.dart';
 import '../common_strings.dart';
 import 'settings_strings.dart';
 
-/// Settings › Background: the answer at a glance,
-/// how work runs with the app closed, then Activity, the checks (kept in Library
-/// health) and the recent runs, each a page of its own. Share diagnostics is in the app bar.
+/// Settings › Background: the answer at a glance, how work runs with the app closed, and
+/// the recent runs, newest first, alike runs in a row collapsed into one. What work does
+/// now is on Activity and the checks are in Library health. Share diagnostics is in the
+/// app bar.
 class BackgroundPage extends ConsumerWidget {
   const BackgroundPage({super.key});
 
@@ -48,14 +47,11 @@ class BackgroundPage extends ConsumerWidget {
           final s = settings.requireValue;
           final all = runs.requireValue;
           final latest = all.firstOrNull;
+          final palette = context.palette;
           return ListView(
             padding: const EdgeInsets.only(bottom: Space.xxl),
             children: [
-              StatusHeader(
-                ok: latest?.outcome != RunOutcome.failed,
-                title: SettingsStrings.backgroundState(latest),
-                lines: [SettingsStrings.latestRun(latest)],
-              ),
+              StatusHeader(ok: latest?.outcome != RunOutcome.failed, title: SettingsStrings.backgroundState(latest)),
               const GroupTitle('With the app closed'),
               SwitchListTile(
                 value: s.previewsWhileChargingOnly,
@@ -66,8 +62,8 @@ class BackgroundPage extends ConsumerWidget {
               SwitchListTile(
                 value: s.backupsWhileChargingOnly,
                 onChanged: (on) => settingsClient.updateSettings(SetBackupsWhileChargingOnly(on)),
-                title: const Text('Backups only while charging'),
-                subtitle: const Text('Copies to and from Drive. Your choices still sync.'),
+                title: const Text('Back up only while charging'),
+                subtitle: const Text('Uploads to Drive wait for the charger. Albums and favorites still go at once.'),
               ),
               SwitchListTile(
                 value: s.workInForeground,
@@ -75,64 +71,27 @@ class BackgroundPage extends ConsumerWidget {
                 title: const Text('Keep working with the app closed'),
                 subtitle: const Text('Shows a notification while it works.'),
               ),
-              const Divider(height: Space.xxl),
-              ListRow(
-                title: SettingsStrings.activity,
-                subtitle: 'What is being listed, read and downloaded now',
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push(Routes.activity),
-              ),
-              ListRow(
-                title: 'Checks',
-                subtitle: 'What may hold background work back',
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push(Routes.healthChecks),
-              ),
-              ListRow(
-                title: 'Recent runs',
-                subtitle: SettingsStrings.latestRun(latest),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _RunsPage(runs: all))),
-              ),
+              const GroupTitle('Recent runs'),
+              if (all.isEmpty) const ListRow(title: 'None yet'),
+              for (final r in all)
+                ListRow(
+                  icon: switch (r.outcome) {
+                    RunOutcome.finished || RunOutcome.timeUp => Icons.check_circle_outline,
+                    RunOutcome.offline || RunOutcome.stopped || RunOutcome.paused => Icons.pause_circle_outline,
+                    RunOutcome.failed => Icons.error_outline,
+                    RunOutcome.running => Icons.sync,
+                  },
+                  iconColor: switch (r.outcome) {
+                    RunOutcome.failed => palette.danger,
+                    RunOutcome.finished || RunOutcome.timeUp => palette.accent,
+                    _ => palette.muted,
+                  },
+                  title: SettingsStrings.run(r),
+                  subtitle: SettingsStrings.runDetail(r),
+                ),
             ],
           );
         },
-      ),
-    );
-  }
-}
-
-/// Every recent run, newest first, alike runs in a row collapsed into one.
-class _RunsPage extends StatelessWidget {
-  const _RunsPage({required this.runs});
-
-  final List<BackgroundRun> runs;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return PageScaffold(
-      title: 'Recent runs',
-      body: ListView(
-        children: [
-          if (runs.isEmpty) const ListRow(title: 'None yet'),
-          for (final r in runs)
-            ListRow(
-              icon: switch (r.outcome) {
-                RunOutcome.finished || RunOutcome.timeUp => Icons.check_circle_outline,
-                RunOutcome.offline || RunOutcome.stopped || RunOutcome.paused => Icons.pause_circle_outline,
-                RunOutcome.failed => Icons.error_outline,
-                RunOutcome.running => Icons.sync,
-              },
-              iconColor: switch (r.outcome) {
-                RunOutcome.failed => palette.danger,
-                RunOutcome.finished || RunOutcome.timeUp => palette.accent,
-                _ => palette.muted,
-              },
-              title: SettingsStrings.run(r),
-              subtitle: SettingsStrings.runDetail(r),
-            ),
-        ],
       ),
     );
   }

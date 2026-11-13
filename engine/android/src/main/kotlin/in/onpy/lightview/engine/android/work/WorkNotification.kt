@@ -21,7 +21,7 @@ import java.text.NumberFormat
 
 /**
  * The one notification for background work: titled by the pipeline's running stage
- * ("Getting copies from Drive", "Reading details", "Backing up to Drive"), with its N of M
+ * ("Downloading from your backup", "Reading details", "Backing up to Drive"), with its N of M
  * and a bar, a **Pause** action that pauses all background work
  * ([PauseDownloadsReceiver]), and a tap that opens the app.
  *
@@ -102,15 +102,15 @@ internal class WorkNotification(private val context: Context) {
         /** What the notification says while [stage] runs. */
         fun title(stage: StageId): String =
             when (stage) {
-                StageId.Unlock -> "Setting up sync"
-                StageId.Choices -> "Syncing your choices"
+                StageId.Unlock -> "Checking your recovery key"
+                StageId.Choices -> "Updating albums and favorites"
                 StageId.Walk -> "Checking your folders"
-                StageId.Fetch -> "Getting copies from Drive"
+                StageId.Fetch -> "Downloading from your backup"
                 StageId.Details -> "Reading details"
                 StageId.Local -> "Making thumbnails"
                 StageId.Previews -> "Downloading previews"
                 StageId.Upload -> "Backing up to Drive"
-                StageId.Copy -> "Saving a copy to Drive"
+                StageId.Copy -> "Saving today's backup"
             }
 
         // A fresh builder each time: build() hands out the builder's own notification, so a shared

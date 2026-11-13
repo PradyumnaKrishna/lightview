@@ -9,9 +9,6 @@ import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import 'backup_strings.dart';
 
-// The recovery key's dialogs (the backup passphrase), shared by Backup and Recovery key: making a new
-// one, showing the one kept, and asking for an existing one; and the credential they start with.
-
 /// Asks for the phone's credential with [reason]; true once given, or when the phone has no
 /// screen lock (the user chose none, so nothing is guarded).
 Future<bool> unlocked(DeviceClient device, String reason) async =>
@@ -33,7 +30,7 @@ bool isPassphrase(String text) {
 
 /// Makes a new backup passphrase and shows it, out of screenshots, with Cancel and Got it;
 /// only Got it keeps it ([BackupClient.setPassphrase]). True once kept; false when the
-/// user cancelled, and then nothing changed. It can be seen again under Recovery key,
+/// user cancelled, and then nothing changed. It can be seen again on Backup,
 /// so it isn't typed back.
 Future<bool> makePassphrase(BuildContext context, {required DeviceClient device, required BackupClient backup}) async {
   final passphrase = await backup.newPassphrase();

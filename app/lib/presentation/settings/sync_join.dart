@@ -41,11 +41,11 @@ Future<Joined> joinSync(BuildContext context, WidgetRef ref, {required bool askF
       case TurnOnCancelled():
         return Joined.stopped;
       case TurnOnFailed(:final reason, :final problem):
-        await tell(context, title: 'Couldn\'t turn on sync', message: reason ?? BackupStrings.syncProblem(problem));
+        await tell(context, title: 'Couldn\'t turn on backup', message: reason ?? BackupStrings.syncProblem(problem));
         return Joined.stopped;
       // Asked again after a passphrase was made would loop; the engine is not expected to.
       case TurnOnNeedsPassphrase(libraryExists: false) when made:
-        await tell(context, title: 'Couldn\'t turn on sync', message: BackupStrings.syncProblem(SyncProblem.unknown));
+        await tell(context, title: 'Couldn\'t turn on backup', message: BackupStrings.syncProblem(SyncProblem.unknown));
         return Joined.stopped;
       case TurnOnNeedsPassphrase(libraryExists: false):
         if (!await makePassphrase(context, device: device, backup: backup)) return Joined.stopped;
@@ -55,7 +55,9 @@ Future<Joined> joinSync(BuildContext context, WidgetRef ref, {required bool askF
         passphrase = await askPassphrase(
           context,
           device: device,
-          message: askFirst ? 'It was changed on another device.' : 'Find it on your other device, under Recovery key.',
+          message: askFirst
+              ? 'It was changed on another device.'
+              : 'Find it on your other device, in Settings › Library › Backup.',
           error: outcome is TurnOnWrongPassphrase ? BackupStrings.wrongPassphrase : null,
           action: 'Continue',
           onForgot: offerForgot ? () => forgot = true : null,

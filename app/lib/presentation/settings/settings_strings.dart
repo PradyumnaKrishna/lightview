@@ -8,13 +8,10 @@ import '../../ui/format.dart';
 /// Settings' wording shared by several places, and text computed from values.
 abstract final class SettingsStrings {
   static const library = 'Library';
-  static const devices = 'Synced devices';
+  static const devices = 'Devices';
   static const storage = 'Storage';
   static const background = 'Background';
   static const about = 'About';
-
-  // Library
-  static const activity = 'Activity';
 
   static String syncState(LibraryStatus? s) => switch (s?.state) {
     null => '',
@@ -103,7 +100,7 @@ abstract final class SettingsStrings {
     StoragePart.details => 'Dates, places and cameras, kept so nothing downloads again',
     StoragePart.catalog => 'The library\'s index; rebuilt from the rest',
     StoragePart.originalCache => 'Originals kept after viewing',
-    StoragePart.other => 'Albums, choices and settings: yours alone, so back them up',
+    StoragePart.other => 'Albums, favorites and settings: yours alone, so back them up',
   };
 
   // Background
@@ -113,14 +110,12 @@ abstract final class SettingsStrings {
     _ => 'Background work is running well',
   };
 
-  static String latestRun(BackgroundRun? r) => r == null ? 'None yet' : 'Latest: ${run(r)} · ${formatWhen(r.started)}';
-
   static String run(BackgroundRun r) {
     final work = switch (r.work) {
       RunWork.pipeline => 'Background work',
       RunWork.indexing => 'Index',
       RunWork.previews => 'Previews',
-      RunWork.sync => 'Sync',
+      RunWork.sync => 'Backup',
     };
     final times = r.times > 1 ? ' ×${r.times}' : '';
     return '$work$times · ${r.trigger}';

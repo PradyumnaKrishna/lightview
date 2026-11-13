@@ -4,8 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../domain/models/backup.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
+import '../../infrastructure/engine/clients.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/dialogs.dart';
@@ -24,11 +26,11 @@ import 'file_backup.dart';
 import 'passphrase_flow.dart';
 import 'sync_join.dart';
 
-/// Settings › Library › Backup: the same choices on all the user's
-/// devices through Google Drive, with its pushed status, Sync now (with Cancel while a run
-/// goes) and what this device also backs up there; backup files; and a link to the
-/// backup passphrase; and how much space Light View's data takes in Drive, with the
-/// account's free space. Turning sync on, backing up and restoring ask for the credential
+/// Settings › Library › Backup: albums and favorites the same on all the user's
+/// devices through Google Drive, with its pushed status, Update now (with Cancel while a run
+/// goes), what this device's backups include and a link to the backups in Drive; how much
+/// space Light View's data takes in Drive, with the account's free space; backup files;
+/// and the recovery key. Turning sync on, backing up and restoring ask for the credential
 /// first, as they reach hidden items; a phone with no screen lock proceeds. Deleting Light
 /// View's data in Drive (also offered when a passphrase asked for is forgotten) is the way
 /// out when the passphrase is lost.
@@ -46,6 +48,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 
   bool _toggling = false;
 
+  /// Update now was tapped and the engine has not answered: no second run is asked for.
   bool _starting = false;
 
   @override
@@ -75,23 +78,23 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       title: 'Backup',
       body: ListView(
         children: [
-          const GroupTitle('Google Drive', divider: false),
+          const GroupTitle('On Drive', divider: false),
           SwitchListTile(
             value: on,
             onChanged: status == null || _toggling ? null : _toggle,
-            title: const Text('Sync this device'),
-            subtitle: const Text('Favorites, albums, archive and hidden items. Photos aren\'t uploaded.'),
+            title: const Text('Back up to Drive'),
+            subtitle: const Text('Albums and favorites, the same on all your devices. Photos aren\'t uploaded.'),
           ),
           if (on && status != null) ...[
-            // One row: tapping syncs, and its subtitle says when it last did, how a run goes or
-            // why it waits. While paused it resumes instead: Sync now would only wait too.
+            // One row: tapping updates, and its subtitle says when it last did, how a run goes or
+            // why it waits. While paused it resumes instead: Update now would only wait too.
             ListRow(
               icon: paused
                   ? Icons.play_arrow
                   : status.problem == null || progress != null
                   ? Icons.sync
                   : Icons.error_outline,
-              title: paused ? 'Resume' : 'Sync now',
+              title: paused ? 'Resume' : 'Update now',
               subtitle: BackupStrings.syncState(status, library, paused: paused),
               onTap: paused
                   ? () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running()))
@@ -117,71 +120,35 @@ class _BackupPageState extends ConsumerState<BackupPage> {
               ),
             if (alsoBackUp != null)
               ListRow(
-                icon: Icons.cloud_upload_outlined,
-                title: 'Also back up',
-                subtitle: BackupStrings.alsoBackUp(alsoBackUp),
+                title: 'Includes',
+                subtitle: BackupStrings.level(alsoBackUp),
                 onTap: () => chooseAlsoBackUp(context, ref),
               ),
-            if (settings != null)
-              ListRow(
-                icon: Icons.schedule,
-                title: 'How often',
-                subtitle: _every(settings.backupEvery),
-                onTap: () => _chooseEvery(settings.backupEvery),
-              ),
-            ListRow(icon: Icons.backup_outlined, title: 'Back up now', onTap: _backUpNow),
             ListRow(
-              icon: Icons.history,
-              title: 'Copies',
-              trailing: const Icon(Icons.chevron_right),
+              title: 'Backups in Drive',
+              subtitle: _copies(settings?.backupEvery, ref.watch(syncCopiesProvider).value),
               onTap: () => context.push(Routes.settingsCopies),
             ),
           ],
-          ListRow(
-            icon: Icons.devices_outlined,
-            title: 'Synced devices',
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push(Routes.settingsDevices),
-          ),
-          ListRow(
-            icon: Icons.history,
-            title: 'Sync activity',
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push(Routes.settingsBackground),
-          ),
           _driveSpace(ref.watch(driveSpaceProvider)),
-          // Unless Drive is known to hold nothing: with no folder grant yet (a fresh install
-          // whose recovery key is lost) it can't be known, and this is the way out.
-          if (ref.watch(syncDriveDataProvider).value != false)
-            ListRow(
-              icon: Icons.delete_outline,
-              title: 'Delete sync data in Drive',
-              destructive: true,
-              onTap: _deleteDriveData,
-            ),
           const GroupTitle('To a file'),
-          ListRow(icon: Icons.folder_outlined, title: 'Saved to', subtitle: folder),
           ListRow(
-            icon: Icons.save_alt,
             title: 'Save to a file…',
+            subtitle: folder,
             onTap: sizes == null ? null : () => backUpToFile(context, device, backup, sizes),
           ),
-          ListRow(
-            icon: Icons.restore,
-            title: BackupStrings.restore,
-            onTap: () => restoreFromFile(context, device, backup),
-          ),
-          const Divider(height: Space.xxl),
-          ListRow(
-            icon: Icons.key_outlined,
-            title: BackupStrings.passphraseTitle,
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push(Routes.settingsPassphrase),
-          ),
+          ListRow(title: BackupStrings.restore, onTap: () => restoreFromFile(context, device, backup)),
+          const _RecoveryKey(),
+          // Unless Drive is known to hold nothing: with no folder grant yet (a fresh install
+          // whose recovery key is lost) it can't be known, and this is the way out.
+          if (ref.watch(syncDriveDataProvider).value != false) ...[
+            const Divider(height: Space.xxl),
+            ListRow(title: 'Delete Light View data in Drive', destructive: true, onTap: _deleteDriveData),
+          ],
           Padding(
             padding: const EdgeInsets.all(Space.l),
             child: Text(
-              'Backups never include photos, your sign-in or the crypt config.',
+              'Backups never hold photos, your sign-in or the crypt config.',
               style: TextStyle(color: context.palette.muted),
             ),
           ),
@@ -195,7 +162,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   Widget _driveSpace(AsyncValue<DriveSpace?> asked) {
     final space = asked.value;
     return ListRow(
-      icon: Icons.cloud_outlined,
       title: 'Space in Drive',
       subtitle: switch (asked) {
         AsyncData(value: final s?) => [
@@ -215,7 +181,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       ('Favorites, albums and folders', s.choices),
       ('Photo details', s.details),
       ('Previews', s.previews),
-      ('Copies', s.copies),
+      ('Backups', s.copies),
     ].where((p) => p.$2 > 0).toList();
     final muted = TextStyle(color: context.palette.muted);
     Widget line(String label, int bytes, {TextStyle? style}) => Row(
@@ -247,39 +213,11 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     );
   }
 
-  static String _every(BackupEvery e) => switch (e) {
-    BackupEvery.daily => 'Daily',
-    BackupEvery.weekly => 'Weekly',
-  };
-
-  /// Asks how often a copy is saved to Drive, and keeps the answer.
-  Future<void> _chooseEvery(BackupEvery current) async {
-    final every = await showDialog<BackupEvery>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('How often'),
-        contentPadding: const EdgeInsets.symmetric(vertical: Space.l),
-        content: RadioGroup<BackupEvery>(
-          groupValue: current,
-          onChanged: (e) => Navigator.pop(context, e ?? current),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final e in BackupEvery.values) RadioListTile(value: e, toggleable: true, title: Text(_every(e))),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (every != null && every != current) {
-      await ref.read(settingsClientProvider).updateSettings(SetBackupEvery(every));
-    }
-  }
-
-  /// Asks for a copy in Drive now; the Sync now row then shows it going.
-  Future<void> _backUpNow() async {
-    await ref.read(syncClientProvider).backUpNow();
-    if (mounted) showToast(context, 'Backing up');
+  /// Under Backups in Drive: how often one is saved, and when the newest was.
+  static String? _copies(BackupEvery? every, List<SyncCopy>? copies) {
+    final latest = copies?.firstOrNull?.at;
+    final parts = [if (every != null) BackupStrings.every(every), if (latest != null) 'latest ${formatWhen(latest)}'];
+    return parts.isEmpty ? null : parts.join(' · ');
   }
 
   Future<void> _toggle(bool turnOn) async {
@@ -297,7 +235,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     try {
       await ref.read(syncClientProvider).syncNow();
     } on PlatformException {
-      if (mounted) showToast(context, 'Couldn\'t sync now', kind: ToastKind.error);
+      if (mounted) showToast(context, 'Couldn\'t start now', kind: ToastKind.error);
     } finally {
       if (mounted) setState(() => _starting = false);
     }
@@ -306,14 +244,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   /// The credential, then what is kept in Drive and what isn't, then what this device also
   /// backs up there, then joining or starting.
   Future<void> _turnOn() async {
-    if (!await unlocked(ref.read(deviceClientProvider), 'Sync this device') ||
+    if (!await unlocked(ref.read(deviceClientProvider), 'Back up to Drive') ||
         !mounted ||
         !await confirm(
           context,
-          title: 'Sync this device?',
+          title: 'Back up to Drive?',
           message:
-              'Favorites, albums, archive and hidden items are kept encrypted in a private folder in your Google '
-              'Drive. Photos aren\'t uploaded.',
+              'Favorites, albums, archive and hidden are kept encrypted in a private folder in your Drive, and your '
+              'other devices get them. Photos aren\'t uploaded.',
           action: 'Turn on',
         ) ||
         !mounted ||
@@ -331,7 +269,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     switch (joined) {
       case Joined.on:
         _show(on: true);
-        showToast(context, askFirst ? 'Recovery key updated' : 'Sync is on');
+        showToast(context, askFirst ? 'Recovery key updated' : 'Backup is on');
         if (!askFirst) await _offerKnownPassphrase();
       case Joined.forgot:
         await _forgot();
@@ -346,14 +284,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     if (!await confirm(
           context,
           title: 'Forgot your recovery key?',
-          message: 'It can\'t be recovered. Delete the sync data in Drive to start again with a new key.',
+          message: 'It can\'t be recovered. Delete Light View data in Drive to start again with a new key.',
           action: 'Continue',
         ) ||
         !await _deleteDriveData() ||
         !mounted ||
         !await confirm(
           context,
-          title: 'Turn on sync again?',
+          title: 'Turn on backup again?',
           message: 'A new recovery key will be made.',
           action: 'Turn on',
         ) ||
@@ -372,13 +310,12 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   /// The credential, then what is deleted and what isn't, then deleting; asked to try again
   /// while it stops part-way. True once deleted, and sync is off here.
   Future<bool> _deleteDriveData() async {
-    if (!await unlocked(ref.read(deviceClientProvider), 'Delete sync data in Drive') ||
+    if (!await unlocked(ref.read(deviceClientProvider), 'Delete Light View data in Drive') ||
         !mounted ||
         !await confirm(
           context,
-          title: 'Delete sync data in Drive?',
-          message:
-              'Removes Light View\'s sync data from your Drive and turns off sync. Your choices on this device stay.',
+          title: 'Delete Light View data in Drive?',
+          message: 'Deletes every backup in Drive and turns off backup here. Albums and favorites on this device stay.',
           action: 'Delete',
           destructive: true,
         )) {
@@ -391,14 +328,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         case DriveDataDeleted():
           _show(on: false);
           ref.invalidate(syncDriveDataProvider);
-          showToast(context, 'Sync data deleted', kind: ToastKind.success);
+          showToast(context, 'Deleted', kind: ToastKind.success);
           return true;
         case DeleteDriveDataCancelled():
           return false;
         case DeleteDriveDataFailed(:final problem):
           if (!await confirm(
                 context,
-                title: 'Couldn\'t delete all sync data',
+                title: 'Couldn\'t delete everything',
                 message: BackupStrings.syncProblem(problem),
                 action: CommonStrings.tryAgain,
               ) ||
@@ -417,8 +354,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     if (await confirm(
           context,
           title: 'Make a new recovery key?',
-          message: 'This device can\'t show the current one. Your other devices keep syncing.',
-          action: BackupStrings.makeNew,
+          message: 'This device can\'t show the current one. Your other devices aren\'t affected.',
+          action: _makeNew,
         ) &&
         mounted) {
       await makePassphrase(context, device: ref.read(deviceClientProvider), backup: backup);
@@ -428,8 +365,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   Future<void> _turnOff() async {
     if (!await confirm(
           context,
-          title: 'Stop syncing this device?',
-          message: 'Your choices stay on this device and in Drive.',
+          title: 'Turn off backup here?',
+          message: 'Albums and favorites stay here and in Drive.',
           action: 'Turn off',
         ) ||
         !mounted) {
@@ -444,3 +381,87 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 }
 
 bool? _switchedOn(SyncStatus? s) => s == null ? null : s.on || s.unlocking || s.needsKey;
+
+// Offered when this device joined with a key whose recovery key it never knew, and in the
+// recovery key's group while this device can't show the current one.
+const _makeNew = 'Make a new recovery key';
+
+/// Backup's recovery key group: showing it in a dialog after the credential (out of
+/// screenshots while it shows) and changing it, or making one when there is none or this
+/// phone doesn't know its own. Nothing shows until its state is known.
+class _RecoveryKey extends ConsumerStatefulWidget {
+  const _RecoveryKey();
+
+  @override
+  ConsumerState<_RecoveryKey> createState() => _RecoveryKeyState();
+}
+
+class _RecoveryKeyState extends ConsumerState<_RecoveryKey> {
+  late final DeviceClient _device = ref.read(deviceClientProvider);
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(passphraseStateProvider).value;
+    if (state == null) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const GroupTitle('Recovery key', subtitle: 'Needed to add a device or restore an encrypted backup.'),
+        ...switch (state) {
+          PassphraseState.none => [
+            ListRow(
+              title: 'Make a recovery key',
+              subtitle: 'Made when you turn on backup or encrypt a backup file.',
+              onTap: _make,
+            ),
+          ],
+          PassphraseState.unknown => [
+            ListRow(title: _makeNew, subtitle: 'This device can\'t show the current one.', onTap: _change),
+          ],
+          PassphraseState.known => [
+            ListRow(title: 'Show recovery key', onTap: _show),
+            ListRow(title: 'Change recovery key', onTap: _change),
+          ],
+        },
+      ],
+    );
+  }
+
+  /// The credential first; then the passphrase in a dialog, out of screenshots while it shows.
+  Future<void> _show() async {
+    if (!await unlocked(_device, 'Show your recovery key')) return;
+    final read = await ref.read(backupClientProvider).passphrase();
+    if (!mounted) return;
+    switch (read) {
+      case PassphraseShown(:final text):
+        await showPassphrase(context, device: _device, passphrase: text);
+      // The unlock expired before it was read (it lasts two minutes): ask again.
+      case PassphraseLocked():
+        showToast(context, 'Unlock again to show your recovery key');
+      // Forgotten since the page loaded (the screen lock was removed): say so as on a fresh load.
+      case PassphraseUnknown():
+        ref.invalidate(passphraseStateProvider);
+    }
+  }
+
+  /// Explains what changing does, then the credential and a new passphrase.
+  Future<void> _change() async {
+    if (!await confirm(
+          context,
+          title: 'Change your recovery key?',
+          message: 'Your other devices will ask for the new key. Older backup files still need the old one.',
+          action: 'Change',
+        ) ||
+        !mounted) {
+      return;
+    }
+    if (!await unlocked(_device, 'Change your recovery key') || !mounted) return;
+    await _make();
+  }
+
+  Future<void> _make() async {
+    if (await makePassphrase(context, device: _device, backup: ref.read(backupClientProvider)) && mounted) {
+      ref.invalidate(passphraseStateProvider);
+    }
+  }
+}

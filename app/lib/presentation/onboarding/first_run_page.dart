@@ -18,7 +18,7 @@ import '../settings/sync_join.dart';
 
 /// The first run on a new device, right after signing in with no
 /// library on the phone: looks in Drive for the library's sync data and, when it is there,
-/// offers to join it (the credential, the recovery key, then Also back up). Joined, it waits
+/// offers to join it (the credential, the recovery key, then Includes). Joined, it waits
 /// for the first sync to bring in the library's folders, then goes on to Cloud folders to
 /// pick which this phone shows; with none, or not joined, to Add a folder. Every step can
 /// be skipped, and sync stays off until joined here or turned on in Backup.
@@ -59,18 +59,18 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
     }
   }
 
-  /// Joins the library's data, then asks what this device also backs up, then goes on to
+  /// Joins the library's data, then asks what this device's backups include, then goes on to
   /// the folders; a step cancelled stays here, to try again or skip.
   Future<void> _join() async {
     setState(() => _joining = true);
     try {
-      if (!await unlocked(ref.read(deviceClientProvider), 'Sync this device') || !mounted) return;
+      if (!await unlocked(ref.read(deviceClientProvider), 'Back up to Drive') || !mounted) return;
       // No "Forgot recovery key?" here: its way out deletes the library's data, which
       // belongs in Backup, not in a first run.
       if (await joinSync(context, ref, askFirst: false, offerForgot: false) != Joined.on || !mounted) return;
       await chooseAlsoBackUp(context, ref);
       if (!mounted) return;
-      showToast(context, 'Sync is on');
+      showToast(context, 'Backup is on');
       setState(() => _gathering = true);
       await _firstSync();
       final notShown = await ref.read(sourcesClientProvider).notShownFolders();
@@ -100,7 +100,7 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
 
   @override
   Widget build(BuildContext context) {
-    // Watched so the Also back up dialog has them at once.
+    // Watched so the Includes dialog has them at once.
     ref
       ..watch(settingsProvider)
       ..watch(backupSizesProvider);
@@ -111,8 +111,8 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
           ? const StateView.loading(title: 'Getting your folders')
           : StateView.empty(
               icon: Icons.cloud_done_outlined,
-              title: 'Your library is in Drive',
-              message: 'Enter your recovery key to bring back your favorites, albums and hidden items.',
+              title: 'Light View data found in Drive',
+              message: 'Enter your recovery key to bring your albums and favorites here.',
               action: Column(
                 mainAxisSize: MainAxisSize.min,
                 spacing: Space.s,

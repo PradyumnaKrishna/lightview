@@ -13,7 +13,7 @@ import `in`.onpy.lightview.engine.android.work.NotificationTap
  *
  * Channels, each named for what the user gets in it:
  * - Library updates: background work's progress (WorkNotification);
- * - Sync and backup ([syncChannel]): backups to a file and restores;
+ * - Backup and restore ([syncChannel]): backups to a file and restores;
  * - Transfers you start ([transfersChannel]): an original opened, shared or saved;
  * - Needs your attention ([problemsChannel]): what only the user can fix.
  */
@@ -41,7 +41,7 @@ internal object Notifications {
             context.getSystemService(NotificationManager::class.java).deleteNotificationChannel(OLD_BACKUPS)
             backupsMerged = true
         }
-        return channel(context, SYNC, "Sync and backup", NotificationManager.IMPORTANCE_LOW)
+        return channel(context, SYNC, "Backup and restore", NotificationManager.IMPORTANCE_LOW)
     }
 
     @Volatile private var backupsMerged = false

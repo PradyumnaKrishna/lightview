@@ -64,7 +64,7 @@ class _KitPageState extends State<KitPage> {
           ],
         ),
         const SectionHeader('Rows'),
-        const ListRow(title: 'Daily data limit', subtitle: '10 GB', icon: Icons.data_usage),
+        const ListRow(title: 'Daily data limit', subtitle: '10 GB'),
         ListRow(
           title: 'Library health',
           icon: Icons.report_outlined,
@@ -77,7 +77,7 @@ class _KitPageState extends State<KitPage> {
           spacing: Space.s,
           alignment: WrapAlignment.center,
           children: [
-            AppButton(label: 'Sync now', icon: Icons.sync, onPressed: () {}),
+            AppButton(label: 'Update now', icon: Icons.sync, onPressed: () {}),
             AppButton(label: 'Pause', emphasis: ButtonEmphasis.secondary, onPressed: () {}),
             AppButton(label: 'Later', emphasis: ButtonEmphasis.plain, onPressed: () {}),
           ],

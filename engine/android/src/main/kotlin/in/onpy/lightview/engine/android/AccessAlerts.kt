@@ -45,7 +45,7 @@ internal class AccessAlerts(
         val (title, text) =
             when (alert) {
                 AccessAlert.SignedOut -> {
-                    "Sign in to Google Drive" to "Your library and sync wait until you do."
+                    "Sign in to Google Drive" to "New photos and backups wait until you do."
                 }
 
                 is AccessAlert.AccessLost -> {

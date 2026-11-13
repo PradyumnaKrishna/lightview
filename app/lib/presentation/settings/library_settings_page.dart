@@ -13,8 +13,8 @@ import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/format.dart';
 import '../common_strings.dart';
-import 'backup_strings.dart';
 import 'settings_strings.dart';
 
 /// Settings › Library: the way to Backup, pausing, the daily limit
@@ -30,8 +30,9 @@ class LibrarySettingsPage extends ConsumerWidget {
     final status = ref.watch(statusProvider);
     final settings = ref.watch(settingsProvider);
     final estimates = ref.watch(previewEstimatesProvider);
-    // Only whether sync is on: its progress pushes would rebuild the whole page.
-    final syncOn = ref.watch(syncStatusProvider.select((s) => s.value?.on));
+    // Only whether backup is on and when it last ran: its progress pushes would rebuild the
+    // whole page.
+    final backup = ref.watch(syncStatusProvider.select((s) => (on: s.value?.on, last: s.value?.lastSynced)));
     return PageScaffold(
       title: SettingsStrings.library,
       body: AsyncBody(
@@ -50,18 +51,17 @@ class LibrarySettingsPage extends ConsumerWidget {
           return ListView(
             children: [
               ListRow(
-                icon: Icons.settings_backup_restore,
                 title: 'Backup',
-                subtitle: switch (syncOn) {
-                  final on? => BackupStrings.sameChoicesState(on: on),
-                  null => null,
+                subtitle: switch (backup) {
+                  (on: true, last: final last?) => 'On · last ${formatWhen(last)}',
+                  (on: true, last: null) => 'On',
+                  (on: false, last: _) => 'Off',
+                  (on: null, last: _) => null,
                 },
-                trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push(Routes.settingsBackup),
               ),
               const GroupTitle('Limits'),
               ListRow(
-                icon: paused ? Icons.play_arrow : Icons.pause,
                 title: paused ? 'Resume' : 'Pause',
                 subtitle: paused
                     ? SettingsStrings.paused(s.pause)
@@ -71,7 +71,6 @@ class LibrarySettingsPage extends ConsumerWidget {
                     : () => _pause(context, ref),
               ),
               ListRow(
-                icon: Icons.data_usage,
                 title: 'Daily data limit',
                 subtitle: switch (s.dailyLimit) {
                   DailyLimit.notSet =>
@@ -81,7 +80,7 @@ class LibrarySettingsPage extends ConsumerWidget {
                 },
                 onTap: () => _limit(context, ref, s.dailyLimit),
               ),
-              const GroupTitle('Network'),
+              const GroupTitle('Mobile data'),
               RadioGroup<MobileData>(
                 groupValue: s.mobileData,
                 onChanged: (m) => settingsClient.updateSettings(SetMobileData(m!)),
@@ -116,7 +115,6 @@ class LibrarySettingsPage extends ConsumerWidget {
               ),
               if (pending > 0)
                 ListRow(
-                  icon: Icons.download_outlined,
                   title: SettingsStrings.downloadNow(pending),
                   subtitle: 'Ignores the charging rule; keeps the daily data limit.',
                   onTap: () async {

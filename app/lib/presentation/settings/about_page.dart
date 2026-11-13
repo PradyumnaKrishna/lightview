@@ -39,11 +39,10 @@ class AboutPage extends ConsumerWidget {
             ),
           ),
           // Its row kept while the version loads, so nothing below jumps.
-          ListRow(icon: Icons.info_outline, title: 'Version', subtitle: version ?? ' '),
-          const ListRow(icon: Icons.person_outline, title: 'Developed by', subtitle: 'Pradyumna Krishna'),
+          ListRow(title: 'Version', subtitle: version ?? ' '),
+          const ListRow(title: 'Developed by', subtitle: 'Pradyumna Krishna'),
           // Opens the licences of what Light View builds on: GeoNames asks to be credited.
           ListRow(
-            icon: Icons.gavel_outlined,
             title: 'Licence',
             subtitle: 'GNU GPL v3.0 or later',
             onTap: () => showLicensePage(context: context, applicationName: name, applicationVersion: version),

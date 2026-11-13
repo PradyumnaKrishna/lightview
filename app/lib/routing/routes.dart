@@ -34,7 +34,6 @@ abstract final class Routes {
   static const settings = '/settings';
   static const settingsLibrary = '/settings/library';
   static const settingsBackup = '/settings/library/backup';
-  static const settingsPassphrase = '/settings/library/backup/passphrase';
   static const settingsCopies = '/settings/library/backup/copies';
   static const settingsDevices = '/settings/devices';
   static const settingsStorage = '/settings/storage';

@@ -44,20 +44,20 @@ internal class SyncNotifications(private val context: Context) {
     private fun words(problem: SyncProblem): Pair<String, String>? =
         when (problem) {
             SyncProblem.PassphraseChanged -> {
-                "Recovery key changed on another device" to "Enter it here to keep backing up."
+                "Recovery key changed on another device" to "Enter the new key here."
             }
 
             SyncProblem.KeyChanged -> {
-                "Sync key replaced on another device" to "Turn Sync this device off and on to keep syncing."
+                "Backup was restarted on another device" to "Turn Back up to Drive off and on."
             }
 
             is SyncProblem.Damaged -> {
-                "Some synced data couldn't be read" to
+                "Some backup data couldn't be read" to
                     "${problem.files} damaged ${if (problem.files == 1) "file was" else "files were"} skipped."
             }
 
             SyncProblem.DriveFull -> {
-                "Google Drive is full" to "Free up space to keep syncing."
+                "Google Drive is full" to "Free up space to keep backing up."
             }
 
             is SyncProblem.NeedsUpdate -> {
@@ -65,7 +65,7 @@ internal class SyncNotifications(private val context: Context) {
             }
 
             is SyncProblem.Rollback -> {
-                "Light View data from ${problem.device} went back" to
+                "${problem.device}'s backup went back" to
                     "Nothing was undone here; newer changes from that device may be missing."
             }
 
@@ -77,7 +77,7 @@ internal class SyncNotifications(private val context: Context) {
                     }
 
                     SourceError.PermissionRevoked -> {
-                        "Sync can't reach Drive" to "Turn Sync this device off and on to allow it again."
+                        "Backup can't reach Drive" to "Turn Back up to Drive off and on to allow it."
                     }
 
                     else -> {

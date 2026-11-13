@@ -10,7 +10,7 @@ import '../../ui/tokens.dart';
 import 'backup_strings.dart';
 
 /// Asks what this device also backs up to Drive beside its choices, and keeps the answer
-/// (`SetSyncBackup`): Backup's Also back up row, turning sync on, and the first run on a
+/// (`SetSyncBackup`): Backup's Includes row, turning sync on, and the first run on a
 /// new device all ask with it. A dialog of the three levels with what each takes in Drive
 /// (as a backup file at that level would), the current setting picked; tapping any one,
 /// the current one included, closes it.
@@ -27,7 +27,7 @@ Future<BackupLevel?> chooseAlsoBackUp(BuildContext context, WidgetRef ref) async
   final level = await showDialog<BackupLevel>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Also back up'),
+      title: const Text('Includes'),
       contentPadding: const EdgeInsets.symmetric(vertical: Space.l),
       content: RadioGroup<BackupLevel>(
         groupValue: current,
@@ -40,7 +40,7 @@ Future<BackupLevel?> chooseAlsoBackUp(BuildContext context, WidgetRef ref) async
               RadioListTile(
                 value: level,
                 toggleable: true,
-                title: Text(BackupStrings.alsoBackUp(level)),
+                title: Text(BackupStrings.level(level)),
                 subtitle: switch (sizes?[level]) {
                   final bytes? when level != BackupLevel.data => Text('About ${formatBytes(bytes)} in Drive'),
                   _ => null,

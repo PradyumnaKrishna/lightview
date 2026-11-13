@@ -42,11 +42,8 @@ class DevicesPage extends ConsumerWidget {
             children: [
               for (final d in devices)
                 ListRow(
-                  icon: Icons.smartphone_outlined,
                   title: d.name,
-                  subtitle: d.stale
-                      ? 'Not seen since ${formatDay(d.lastSynced)}'
-                      : BackupStrings.lastUpdated(d.lastSynced),
+                  subtitle: d.stale ? 'Not seen since ${formatDay(d.lastSynced)}' : 'Seen ${formatWhen(d.lastSynced)}',
                   trailing: d.thisDevice
                       ? Text('This device', style: TextStyle(color: context.palette.muted))
                       : d.stale
@@ -73,7 +70,8 @@ class DevicesPage extends ConsumerWidget {
     if (!await confirm(
           context,
           title: 'Remove ${device.name}?',
-          message: 'Its copies in Drive are deleted. Photos and your choices stay.',
+          message:
+              'Its backups in Drive are deleted. It comes back if it\'s still signed in. Albums and favorites stay.',
           action: 'Remove',
           destructive: true,
         ) ||

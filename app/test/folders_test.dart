@@ -56,7 +56,7 @@ void main() {
     await tap(tester, find.text('Continue'));
     await tester.enterText(find.byType(TextField), 'K7M29QXAH4TB0WZ1R8CDNP3E');
     await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Continue')));
-    // Also back up: any choice closes it.
+    // Includes: any choice closes it.
     await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.byType(ListTile)).first);
     await tap(tester, find.text('Show on this phone'));
 

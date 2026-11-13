@@ -78,12 +78,12 @@ class _Body extends ConsumerWidget {
                 Row(
                   children: [
                     Expanded(child: Text(SettingsStrings.syncState(status), style: text.titleMedium)),
-                    if (status.state != SyncState.signedOut)
+                    // Pausing is set in Settings › Library, which asks for how long; here only
+                    // a pause already set can be lifted.
+                    if (paused)
                       TextButton(
-                        onPressed: () => ref
-                            .read(settingsClientProvider)
-                            .updateSettings(SetPause(paused ? const Running() : const PausedIndefinitely())),
-                        child: Text(paused ? 'Resume' : 'Pause'),
+                        onPressed: () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running())),
+                        child: const Text('Resume'),
                       ),
                   ],
                 ),

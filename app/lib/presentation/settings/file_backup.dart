@@ -27,7 +27,7 @@ Future<void> backUpToFile(
   BackupClient backup,
   Map<BackupLevel, int> sizes,
 ) async {
-  if (!await unlocked(device, 'Back up your library') || !context.mounted) return;
+  if (!await unlocked(device, 'Save a backup') || !context.mounted) return;
   final choice = await showSheet<({BackupLevel level, bool encrypt})>(
     context,
     builder: (context) => _LevelSheet(sizes: sizes),
