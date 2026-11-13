@@ -28,6 +28,8 @@ import `in`.onpy.lightview.engine.sync.FileKind
 import `in`.onpy.lightview.engine.sync.Keyring
 import `in`.onpy.lightview.engine.sync.KeyringStanding
 import `in`.onpy.lightview.engine.sync.Logical
+import `in`.onpy.lightview.engine.sync.PackView
+import `in`.onpy.lightview.engine.sync.RecordedAppData
 import `in`.onpy.lightview.engine.sync.SyncStore
 import `in`.onpy.lightview.engine.sync.Unlock
 import `in`.onpy.lightview.engine.sync.UnlockKeys
@@ -105,6 +107,12 @@ class LibrarySync internal constructor(
     private val dailyLimit: () -> Wait.DailyLimit,
 ) {
     private val notifications = SyncNotifications(context)
+
+    /**
+     * [appData] for what the Unlock and Choices stages read: not counted against the daily
+     * limit, but recorded in today's use, as every download is.
+     */
+    private val recorded = RecordedAppData(appData) { budget().record(it) }
 
     /** One sync slice, turn-on or delete at a time. */
     private val running = Mutex()
@@ -188,7 +196,7 @@ class LibrarySync internal constructor(
     /** Turning on: asked for here, joined by the Unlock stage. */
     private val turningOn =
         Unlock(
-            appData,
+            recorded,
             object : UnlockKeys {
                 override fun kept() = keys.kept()
 
@@ -456,7 +464,7 @@ class LibrarySync internal constructor(
                     val problem =
                         try {
                             val keyring = checkKeyring(joining)
-                            ChoiceSync(appData, joining.key, user, known, device(), clock)
+                            ChoiceSync(recorded, joining.key, user, known, device(), clock)
                                 .run(
                                     progress,
                                     stopped = { cancelledUpTo >= run || !keepGoing() },
@@ -517,20 +525,27 @@ class LibrarySync internal constructor(
             override suspend fun pending(): Pipeline.Pending? {
                 if (user.syncState().stream.isEmpty()) return null
                 val joining = joining() ?: return null
-                val restoring = restoring()
-                val wanted = contentSync(joining).wanted(previewsSince(), restoring)
-                // A restore asked for is done once nothing of its copy is left to fetch.
-                if (requests.get().restoreCopy != null && wanted.none { it.id in restoring }) {
-                    requests.update { it.copy(restoreCopy = null) }
-                }
+                val wanted = contentSync(joining).wanted(previewsSince(), restoring())
                 return wanted.size.takeIf { it > 0 }?.let { Pipeline.Pending(it) }
             }
 
             override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
                 copies(keepGoing) { contents, stopped ->
-                    contents.fetch(previewsSince(), restoring(), progress = progress, stopped = stopped)
+                    contents.fetch(previewsSince(), restoring(), progress = progress, stopped = stopped).also {
+                        restoreFetched(contents)
+                    }
                 }
         }
+
+    /** Ends the restore asked for ([restoreCopy]) once nothing of its copy is left to fetch. */
+    private fun restoreFetched(contents: ContentSync) {
+        val restoring = restoring()
+        if (requests.get().restoreCopy != null &&
+            contents.wanted(previewsSince(), restoring).none { it.id in restoring }
+        ) {
+            requests.update { it.copy(restoreCopy = null) }
+        }
+    }
 
     /** The items of the copy a restore asked for ([restoreCopy]): fetched for listed files whatever the preview scope. */
     private fun restoring(): Set<String> =
@@ -551,6 +566,8 @@ class LibrarySync internal constructor(
         withCopy(id) { copy ->
             user.mergeLog(copy.choices, synced = true)
             requests.update { it.copy(restoreCopy = id) }
+            // Nothing of it to fetch: done already, as Fetch would find.
+            joining()?.let { restoreFetched(contentSync(it)) }
             ask(StageId.Fetch)
         }
 
@@ -567,11 +584,9 @@ class LibrarySync internal constructor(
     /** Reads copy [id] and does [act] with it, as one sync step; why not, when it can't. */
     private suspend fun withCopy(id: String, act: (CopyFile) -> Unit): CopyAction =
         withContext(Dispatchers.IO) {
-            val joining =
-                joining() ?: return@withContext CopyAction.Failed(SyncProblem.Unreachable(SourceError.Unknown))
+            val joining = joining() ?: return@withContext CopyAction.NotJoined
             val logical =
-                Logical.parse(id)?.takeIf { it.kind == FileKind.Copy }
-                    ?: return@withContext CopyAction.Failed(SyncProblem.Damaged(1))
+                Logical.parse(id)?.takeIf { it.kind == FileKind.Copy } ?: return@withContext CopyAction.NoSuchCopy
             running.withLock {
                 try {
                     val copy =
@@ -616,7 +631,10 @@ class LibrarySync internal constructor(
                 }
         }
 
-    private fun contentSync(joining: Joining) = ContentSync(appData, joining.key, user, known, backup, budget(), clock)
+    private fun contentSync(joining: Joining) =
+        ContentSync(appData, joining.key, user, known, backup, budget(), clock, view = packView)
+
+    private val packView = PackView(known, backup)
 
     private fun copySync(joining: Joining) =
         CopySync(appData, joining.key, user, known, backup, budget(), device(), clock)
@@ -744,11 +762,19 @@ class LibrarySync internal constructor(
      */
     private fun checkKeyring(joining: Joining): SyncProblem? {
         val file = keyringFile(joining)
-        val keyring = (readKeyring(appData, file) as? Keyring.Decoded.Valid)?.keyring ?: return SyncProblem.Damaged(1)
+        val keyring = (readKeyring(recorded, file) as? Keyring.Decoded.Valid)?.keyring ?: return SyncProblem.Damaged(1)
         val kept = keys.kept() ?: return SyncProblem.PassphraseChanged
-        return when (standing(keyring, kept, joining.salt)) {
+        return when (standing(keyring, kept, joining.salt, joining.key)) {
             KeyringStanding.InStep -> {
                 null
+            }
+
+            KeyringStanding.Damaged -> {
+                SyncProblem.Damaged(1)
+            }
+
+            KeyringStanding.OtherKey -> {
+                SyncProblem.KeyChanged
             }
 
             KeyringStanding.ChangedHere -> {
@@ -796,8 +822,8 @@ class LibrarySync internal constructor(
      */
     suspend fun removeDevice(stream: String): RemoveDevice =
         withContext(Dispatchers.IO) {
-            val joining = joining() ?: return@withContext RemoveDevice.Failed(SourceError.Unknown)
-            if (stream == user.syncState().stream) return@withContext RemoveDevice.Failed(SourceError.Unknown)
+            val joining = joining() ?: return@withContext RemoveDevice.NotJoined
+            if (stream == user.syncState().stream) return@withContext RemoveDevice.ThisDevice
             running.withLock {
                 try {
                     DeviceEntries(appData, joining.key, user, known, device(), clock).remove(stream)
@@ -867,11 +893,19 @@ data class SyncCopy(
 sealed interface CopyAction {
     data object Done : CopyAction
 
+    data object NotJoined : CopyAction
+
+    data object NoSuchCopy : CopyAction
+
     data class Failed(val problem: SyncProblem) : CopyAction
 }
 
 sealed interface RemoveDevice {
     data object Removed : RemoveDevice
+
+    data object NotJoined : RemoveDevice
+
+    data object ThisDevice : RemoveDevice
 
     data class Failed(val error: SourceError) : RemoveDevice
 }

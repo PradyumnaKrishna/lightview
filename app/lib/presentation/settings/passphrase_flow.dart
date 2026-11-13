@@ -44,7 +44,7 @@ Future<bool> makePassphrase(BuildContext context, {required DeviceClient device,
     cancellable: true,
   );
   if (!keep) return false;
-  await backup.setPassphrase(passphrase);
+  await backup.setPassphrase();
   return true;
 }
 

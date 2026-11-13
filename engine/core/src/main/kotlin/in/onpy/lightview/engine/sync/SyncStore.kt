@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.sync
 
+import `in`.onpy.lightview.engine.store.TableChanges
 import `in`.onpy.lightview.engine.user.db.Sync_index
 import `in`.onpy.lightview.engine.user.db.Sync_item
 import `in`.onpy.lightview.engine.user.db.Sync_peer
@@ -20,6 +21,8 @@ import java.time.Instant
 class SyncStore(private val db: UserDatabase) {
     private val q = db.syncQueries
     private val state = db.userQueries
+
+    val changes = TableChanges(q.items(), q.indexes(), q.peers(), q.filesOf(""))
 
     /**
      * A device of the library as its entry says: [sealed] when written by a build of this
@@ -42,39 +45,61 @@ class SyncStore(private val db: UserDatabase) {
     /**
      * Records [entry], read from Drive file [fileId]; true when it went back from the
      * highest values seen of its device (a rollback): then only that is recorded, never
-     * its older values, so nothing is undone on its word.
+     * its older values, so nothing is undone on its word. The highest values outlive the
+     * entry's file ([forgetFiles]), so an older entry put back after it was deleted is
+     * caught too.
      */
     fun sawEntry(fileId: String, entry: DeviceEntry): Boolean =
         db.transactionWithResult {
             val known = q.peer(entry.stream).executeAsOneOrNull()
-            val top = known?.takeIf { it.sealed_ != 0L }?.let { DeviceEntry.Top(it.top_seq, it.top_ops, it.top_copy) }
+            val top = q.top(entry.stream).executeAsOneOrNull()?.let { DeviceEntry.Top(it.seq, it.ops, it.copy) }
             val back = top != null && entry.wentBack(top)
             if (back) {
-                q.putPeer(known!!.copy(rolled_back = 1))
+                // Known here, or only by its highest values once its file went.
+                q.putPeer(
+                    known?.copy(rolled_back = 1) ?: peerRow(fileId, entry, top!!).copy(rolled_back = 1, entry = null),
+                )
             } else {
                 val highest = (top ?: DeviceEntry.Top(-1, -1, -1)).max(entry)
-                q.putPeer(
-                    Sync_peer(
-                        stream = entry.stream,
-                        file_id = fileId,
-                        name = entry.info.name,
-                        app_version = entry.info.appVersion,
-                        last_seen = entry.lastSeen.toEpochMilli(),
-                        sealed_ = 1,
-                        entry = String(entry.encode()),
-                        top_seq = highest.seq,
-                        top_ops = highest.opsNext,
-                        top_copy = highest.newestCopy,
-                        rolled_back = 0,
-                    ),
-                )
+                q.putTop(entry.stream, highest.seq, highest.opsNext, highest.newestCopy)
+                q.putPeer(peerRow(fileId, entry, highest))
             }
             back
         }
 
-    /** Records a plain entry of a build before this layout: who, and when it last synced. */
-    fun sawPlainEntry(fileId: String, stream: String, name: String, lastSeen: Instant) =
-        q.putPlainPeer(stream, fileId, name, lastSeen.toEpochMilli())
+    private fun peerRow(fileId: String, entry: DeviceEntry, top: DeviceEntry.Top) =
+        Sync_peer(
+            stream = entry.stream,
+            file_id = fileId,
+            name = entry.info.name,
+            app_version = entry.info.appVersion,
+            last_seen = entry.lastSeen.toEpochMilli(),
+            sealed_ = 1,
+            entry = String(entry.encode()),
+            top_seq = top.seq,
+            top_ops = top.opsNext,
+            top_copy = top.newestCopy,
+            rolled_back = 0,
+        )
+
+    /**
+     * Records a plain entry of a build before this layout: who, and when it last synced.
+     * Anyone holding the app-data token can write one without the key, and one holds back
+     * packs and copies ([holdingBack]) and names a device to the user, so only one of a
+     * device this phone merged sealed batches from, that never wrote a sealed entry, is
+     * taken; its name is cut to [PLAIN_NAME] characters, and a [lastSeen] past [now] counts
+     * as now, so it holds back for [OLD_BUILD_WINDOW] at most.
+     *
+     * @return whether it was taken.
+     */
+    fun sawPlainEntry(fileId: String, stream: String, name: String, lastSeen: Instant, now: Instant): Boolean {
+        val batches =
+            q.batchesFrom(stream, 0).executeAsList().isNotEmpty() || q.mergedUpTo(stream).executeAsOneOrNull() != null
+        if (!batches || q.top(stream).executeAsOneOrNull() != null) return false
+        val shown = name.filter { !it.isISOControl() }.take(PLAIN_NAME)
+        q.putPlainPeer(stream, fileId, shown, minOf(lastSeen, now).toEpochMilli())
+        return true
+    }
 
     /**
      * The device that holds back this layout's packs and copies, if any: one seen in the last
@@ -153,6 +178,7 @@ class SyncStore(private val db: UserDatabase) {
         val pack: String,
         val fingerprint: String,
         val kind: ItemKind,
+        val version: Long,
         val start: Long,
         val length: Long,
         val month: String,
@@ -222,6 +248,7 @@ class SyncStore(private val db: UserDatabase) {
                 i.pack,
                 i.fingerprint,
                 kind,
+                i.version,
                 i.start,
                 i.length,
                 i.month,
@@ -280,6 +307,9 @@ class SyncStore(private val db: UserDatabase) {
 
         /** A device of an older build not seen for this long no longer holds back the layout. */
         val OLD_BUILD_WINDOW: Duration = Duration.ofDays(30)
+
+        /** The most of a plain entry's name kept, and so shown. */
+        const val PLAIN_NAME = 40
         const val HEX = 16
         const val ID_BYTES = 16
     }

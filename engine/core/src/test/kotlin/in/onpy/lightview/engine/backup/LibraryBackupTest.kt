@@ -6,15 +6,27 @@ import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import kotlinx.coroutines.test.runTest
 import java.io.ByteArrayOutputStream
+import java.util.zip.ZipInputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class LibraryBackupTest {
     private fun PipelineHarness.backup() = LibraryBackup(catalog.db, kept, catalog.userData(user), files, clock)
 
     private fun PipelineHarness.write(level: BackupLevel): ByteArray =
-        ByteArrayOutputStream().also { backup().write(it, level, "test", "test") { _, _ -> } }.toByteArray()
+        ByteArrayOutputStream()
+            .also {
+                backup().write(
+                    it,
+                    level,
+                    "test",
+                    "test",
+                    encrypted = true,
+                ) { _, _ -> }
+            }.toByteArray()
 
     private fun PipelineHarness.restore(file: ByteArray) =
         assertIs<LibraryBackup.Restored.Merged>(backup().restore(file.inputStream()))
@@ -84,4 +96,21 @@ class LibraryBackupTest {
             assertEquals(1, new.kept.contents().size)
             assertEquals(setOf(b), new.catalog.userData(new.user).marked(setOf(b), Mark.Favorite))
         }
+
+    @Test
+    fun `an unencrypted backup leaves out folders' crypt checks, an encrypted one keeps them`() {
+        val phone = PipelineHarness()
+        val check = "0123456789abcdef".repeat(2)
+        phone.catalog.userData(phone.user).addFolder("drive-crypt", "root", "Library", cryptCheck = check)
+        val text = { encrypted: Boolean ->
+            val file = ByteArrayOutputStream()
+            phone.backup().write(file, BackupLevel.Data, "test", "test", encrypted) { _, _ -> }
+            ZipInputStream(file.toByteArray().inputStream()).use { zip ->
+                generateSequence { zip.nextEntry }.joinToString { String(zip.readBytes()) }
+            }
+        }
+
+        assertFalse(check in text(false))
+        assertTrue(check in text(true))
+    }
 }

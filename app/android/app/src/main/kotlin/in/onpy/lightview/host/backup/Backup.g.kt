@@ -1009,10 +1009,11 @@ interface BackupApi {
   /** A new recovery key (24 characters) to show; nothing is kept until [setPassphrase]. */
   fun newPassphrase(): String
   /**
-   * Makes [passphrase] the backup passphrase, kept on this phone; Drive's keyring is
-   * wrapped with it when sync is on.
+   * Makes the recovery key [newPassphrase] gave last the backup passphrase, kept on this
+   * phone; Drive's keyring is wrapped with it when sync is on. Only a key the engine made
+   * is ever set; nothing changes when none was given since.
    */
-  suspend fun setPassphrase(passphrase: String)
+  suspend fun setPassphrase()
   /** Whether this device knows its recovery key, without reading it (no unlock needed). */
   suspend fun passphraseKnown(): Boolean
   /** Readable only for two minutes after the user unlocked with the screen lock. */
@@ -1085,12 +1086,10 @@ interface BackupApi {
       run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.BackupApi.setPassphrase$separatedMessageChannelSuffix", codec)
         if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val passphraseArg = args[0] as String
+          channel.setMessageHandler { _, reply ->
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                api.setPassphrase(passphraseArg)
+                api.setPassphrase()
                 listOf(null)
               } catch (exception: Throwable) {
                 BackupPigeonUtils.wrapError(exception)

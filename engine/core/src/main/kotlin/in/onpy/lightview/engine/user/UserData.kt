@@ -6,11 +6,13 @@ import `in`.onpy.lightview.engine.catalog.db.User_album
 import `in`.onpy.lightview.engine.catalog.db.User_album_item
 import `in`.onpy.lightview.engine.user.db.Album
 import `in`.onpy.lightview.engine.user.db.Choice_clock
+import `in`.onpy.lightview.engine.user.db.Choice_held
 import `in`.onpy.lightview.engine.user.db.Choice_op
 import `in`.onpy.lightview.engine.user.db.Library_folder
 import `in`.onpy.lightview.engine.user.db.Sync_state
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -257,11 +259,19 @@ class UserData(
         val value: String?,
     )
 
-    /** The log, oldest first, but this phone's own clean-up: what a backup's choices carry. */
-    fun log(): List<LoggedOp> =
-        choices.allOps().executeAsList().filter { it.origin != LOCAL }.map {
-            LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
-        }
+    /**
+     * Oldest first, without this phone's clean-up. Without [cryptChecks], crypt checks are left out: a check
+     * lets whoever holds it test rclone passwords offline.
+     */
+    fun log(cryptChecks: Boolean = true): List<LoggedOp> =
+        choices
+            .allOps()
+            .executeAsList()
+            .filter {
+                it.origin != LOCAL && (cryptChecks || it.field_ != CRYPT_CHECK)
+            }.map {
+                LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
+            }
 
     data class FileCounts(val marks: Int, val albums: Int)
 
@@ -277,40 +287,77 @@ class UserData(
      * out and counted in [MergeReport.skipped]; ones on fields this version doesn't know
      * are kept in the log, unfolded, so a newer version's choices survive a round trip.
      *
-     * @param synced the operations came from another device through Drive sync: this one
-     *   never publishes them again.
+     * @param synced came through Drive sync, so this device never publishes them again.
      */
     fun mergeLog(ops: List<LoggedOp>, synced: Boolean = false): MergeReport {
+        releaseHeld()
         val (valid, malformed) = ops.partition { it.field !in FIELDS || it.isWellFormed() }
-        val report =
-            merged(
-                valid.map {
-                    Op(
+        val until = clock.millis() + AHEAD.toMillis()
+        val (due, ahead) = valid.partition { it.at <= until }
+        if (ahead.isNotEmpty()) hold(ahead, synced)
+        return mergeValid(due, synced).copy(skipped = malformed.size)
+    }
+
+    fun releaseHeld(): Int {
+        val due = choices.heldUntil(clock.millis() + AHEAD.toMillis()).executeAsList()
+        if (due.isEmpty()) return 0
+        due.groupBy { it.synced != 0L }.forEach { (synced, held) ->
+            mergeValid(
+                held.map { LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_) },
+                synced,
+            )
+        }
+        due.map { it.id }.chunked(CHUNK).forEach(choices::released)
+        return due.size
+    }
+
+    private fun hold(ops: List<LoggedOp>, synced: Boolean) =
+        user.transaction {
+            ops.forEach {
+                choices.hold(
+                    Choice_held(
+                        it.id,
+                        it.at,
+                        it.n,
+                        it.origin,
                         it.subject,
                         it.field,
                         it.item,
                         it.value,
-                        id = it.id,
-                        at = it.at,
-                        n = it.n,
-                        origin = it.origin,
-                    )
-                },
-                valid
-                    .filter { it.field in CHOICE_FIELDS }
-                    .mapNotNull {
-                        if (it.field in
-                            MARK_FIELDS
-                        ) {
-                            it.subject
-                        } else {
-                            it.item.ifEmpty { null }
-                        }
-                    }.distinct(),
-                synced,
-            )
-        return report.copy(skipped = malformed.size)
-    }
+                        if (synced) 1 else 0,
+                    ),
+                )
+            }
+        }
+
+    /** Merges well-formed operations [valid] now. */
+    private fun mergeValid(valid: List<LoggedOp>, synced: Boolean): MergeReport =
+        merged(
+            valid.map {
+                Op(
+                    it.subject,
+                    it.field,
+                    it.item,
+                    it.value,
+                    id = it.id,
+                    at = it.at,
+                    n = it.n,
+                    origin = it.origin,
+                )
+            },
+            valid
+                .filter { it.field in CHOICE_FIELDS }
+                .mapNotNull {
+                    if (it.field in
+                        MARK_FIELDS
+                    ) {
+                        it.subject
+                    } else {
+                        it.item.ifEmpty { null }
+                    }
+                }.distinct(),
+            synced,
+        )
 
     private fun LoggedOp.isWellFormed(): Boolean =
         when (field) {
@@ -842,6 +889,8 @@ class UserData(
     private companion object {
         /** Stays well under SQLite's bound-parameter limit. */
         const val CHUNK = 500
+
+        val AHEAD: Duration = Duration.ofDays(1)
         const val ON = "1"
         const val OFF = "0"
         const val ALBUM = "album"

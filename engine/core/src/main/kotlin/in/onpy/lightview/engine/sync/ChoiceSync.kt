@@ -73,6 +73,8 @@ class ChoiceSync(
         if (user.syncState().stream.isEmpty()) user.startSyncStream(UUID.randomUUID().toString())
         val stream = user.syncState().stream
         newerApp = false
+        // Choices held back as dated ahead whose time came, from earlier runs.
+        user.releaseHeld()
         val pulled = pull(stream, progress, stopped)
         val rolledBack = store.rolledBack()?.name
         if (pulled.stopped) {
@@ -105,16 +107,15 @@ class ChoiceSync(
         var damaged = 0
         var otherKey = 0
         val toRead = mutableListOf<Pair<AppDataFile, FileKind?>>()
+        val plain = mutableListOf<Pair<AppDataFile, PlainEntry>>()
         for (file in others) {
             val kind = key.kindOf(file)
             when {
                 file.name == Keyring.FILE -> {}
 
+                // Taken once this run's batches are merged ([SyncStore.sawPlainEntry]).
                 file.name.startsWith(DeviceEntries.PLAIN_PREFIX) -> {
-                    PlainEntry
-                        .of(
-                            file.properties,
-                        )?.let { store.sawPlainEntry(file.id, it.stream, it.name, it.lastSeen) }
+                    PlainEntry.of(file.properties)?.let { plain += file to it }
                 }
 
                 // 8 MiB packs of the layout before the pipeline: never read, each device's own data is the source.
@@ -158,13 +159,20 @@ class ChoiceSync(
             }
             if (kind == FileKind.Index) {
                 val index =
-                    key.openAs(FileKind.Index, file, data.read(file.id))?.let { (logical, plain) ->
-                        PackIndex.decode(logical, plain)
+                    data.read(file.id, FileKind.Index.most)?.let { bytes ->
+                        key.openAs(FileKind.Index, file, bytes)?.let { (logical, plain) ->
+                            PackIndex.decode(logical, plain)
+                        }
                     }
                 if (index == null) damaged++ else store.sawIndex(file.id, index)
                 continue
             }
-            when (val opened = key.open(file.name, data.read(file.id))) {
+            val bytes = data.read(file.id, kind?.most ?: FileKind.LEGACY_MOST)
+            if (bytes == null) {
+                damaged++
+                continue
+            }
+            when (val opened = key.open(file.name, bytes)) {
                 is DataKey.Opened.Open -> {
                     val batch = Batch.decode(opened.plain)
                     if (batch == null || batch.stream == stream) {
@@ -186,6 +194,9 @@ class ChoiceSync(
                     damaged++
                 }
             }
+        }
+        plain.forEach { (file, entry) ->
+            store.sawPlainEntry(file.id, entry.stream, entry.name, entry.lastSeen, clock.instant())
         }
         val fromCopies = mergeMissed(stream) ?: return Pulled(merged, damaged + 1, otherKey, stopped = false)
         user.setSyncPageToken(next)
@@ -209,8 +220,10 @@ class ChoiceSync(
             val fileId = store.fileNamed(name) ?: return null
             val copy =
                 try {
-                    key.openAs(FileKind.Copy, AppDataFile(fileId, name, 0), data.read(fileId))?.let { (l, plain) ->
-                        CopyFile.decode(l, plain)
+                    data.read(fileId, FileKind.Copy.most)?.let { bytes ->
+                        key.openAs(FileKind.Copy, AppDataFile(fileId, name, 0), bytes)?.let { (l, plain) ->
+                            CopyFile.decode(l, plain)
+                        }
                     }
                 } catch (e: SourceException) {
                     if (e.error != SourceError.NotFound) throw e
@@ -231,8 +244,8 @@ class ChoiceSync(
      */
     private fun readEntry(file: AppDataFile, stream: String): Boolean {
         val decoded =
-            key.openAs(FileKind.Device, file, data.read(file.id))?.let { (logical, plain) ->
-                DeviceEntry.decode(logical, plain)
+            data.read(file.id, FileKind.Device.most)?.let { bytes ->
+                key.openAs(FileKind.Device, file, bytes)?.let { (logical, plain) -> DeviceEntry.decode(logical, plain) }
             }
         val entry = (decoded as? DeviceEntry.Decoded.Valid)?.entry
         if (entry == null) {

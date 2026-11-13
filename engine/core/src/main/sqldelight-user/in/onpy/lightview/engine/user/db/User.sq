@@ -103,6 +103,20 @@ CREATE TABLE sync_received (
     op_id TEXT NOT NULL PRIMARY KEY
 );
 
+-- Operations dated well ahead of this phone's clock wait here, out of the log and its clock,
+-- until their time is near.
+CREATE TABLE choice_held (
+    id TEXT NOT NULL PRIMARY KEY,
+    at INTEGER NOT NULL,
+    n INTEGER NOT NULL,
+    origin TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    field TEXT NOT NULL,
+    item TEXT NOT NULL,
+    value TEXT,
+    synced INTEGER NOT NULL
+);
+
 -- A folder removed from the library has no row; its operations stay.
 CREATE TABLE library_folder (
     folder TEXT NOT NULL PRIMARY KEY,
@@ -237,6 +251,7 @@ startStream {
         snapshot_seq = 0, device_file = NULL, next_pack = 0, entry_seq = 0, entry_file = NULL, entry_at = NULL,
         entry_kept = NULL, pack_next = 0 WHERE id = 0;
     DELETE FROM sync_peer;
+    DELETE FROM sync_top;
     DELETE FROM sync_unreadable;
     DELETE FROM sync_file;
     DELETE FROM sync_index;
@@ -283,6 +298,15 @@ ORDER BY rowid;
 
 markReceived:
 INSERT OR IGNORE INTO sync_received(op_id) VALUES (?);
+
+hold:
+INSERT OR IGNORE INTO choice_held VALUES ?;
+
+heldUntil:
+SELECT * FROM choice_held WHERE at <= :until ORDER BY at, n;
+
+released:
+DELETE FROM choice_held WHERE id IN ?;
 
 -- Tombstones included, and each album's first 'album' operation for its creation time.
 snapshotOps:

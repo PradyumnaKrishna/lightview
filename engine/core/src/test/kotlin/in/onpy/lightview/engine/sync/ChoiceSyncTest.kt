@@ -74,7 +74,8 @@ class ChoiceSyncTest {
         val devices = { store.peers().map { it.name } }
         // A state from before libraries were recorded is the library's it joins next.
         choices.startSyncStream("stream")
-        store.sawPlainEntry("file", "tablet", "Galaxy Tab", clock.instant())
+        store.batchMerged("tablet", 0)
+        store.sawPlainEntry("file", "tablet", "Galaxy Tab", clock.instant(), clock.instant())
         choices.joinedLibrary("library-1")
         assertEquals(listOf("Galaxy Tab"), devices())
 
@@ -147,7 +148,10 @@ class ChoiceSyncTest {
         val newPassphrase = Passphrase.random()
         val newKey = BackupKey.derive(newPassphrase)
         val keyring = { (readKeyring(drive, keyringFile) as Keyring.Decoded.Valid).keyring }
-        assertEquals(KeyringStanding.ChangedHere, standing(keyring(), newKey, phone.joined.passphraseKey.salt))
+        assertEquals(
+            KeyringStanding.ChangedHere,
+            standing(keyring(), newKey, phone.joined.passphraseKey.salt, phone.joined.key),
+        )
         drive.update(keyringFile.id, Keyring.wrap(phone.joined.key, newKey).encode().toByteArray())
 
         val laptop =
@@ -156,9 +160,25 @@ class ChoiceSyncTest {
         assertEquals(phone.joined.key.id, laptop.key.id)
         assertEquals(
             KeyringStanding.ChangedElsewhere,
-            standing(keyring(), tablet.joined.passphraseKey, tablet.joined.passphraseKey.salt),
+            standing(keyring(), tablet.joined.passphraseKey, tablet.joined.passphraseKey.salt, tablet.joined.key),
         )
         tablet.sync.run()
+    }
+
+    @Test
+    fun `a keyring damaged under the library's salt is damaged to the devices joined, not in step`() {
+        val phone = Device("phone")
+        val keyring = (readKeyring(drive, phone.joined.keyring) as Keyring.Decoded.Valid).keyring
+        val text = keyring.encode()
+        val wrapped = org.json.JSONObject(text).getString("wrapped")
+        val damaged = text.replace(wrapped, wrapped.reversed())
+
+        val read = (Keyring.decode(damaged) as Keyring.Decoded.Valid).keyring
+
+        assertEquals(
+            KeyringStanding.Damaged,
+            standing(read, phone.joined.passphraseKey, phone.joined.passphraseKey.salt, phone.joined.key),
+        )
     }
 
     @Test
@@ -174,12 +194,30 @@ class ChoiceSyncTest {
         val tablet = Device("Galaxy Tab")
         phone.sync.run()
         val entry = drive.list().single { phone.joined.key.kindOf(it) == FileKind.Device }
-        val older = drive.read(entry.id)
+        val older = drive.read(entry.id, Long.MAX_VALUE)!!
         clock.advance(Duration.ofHours(7))
         phone.sync.run()
         tablet.sync.run()
 
         drive.update(entry.id, older)
+
+        assertEquals("Pixel 9a", tablet.sync.run().rolledBack)
+    }
+
+    @Test
+    fun `an older entry put back after its file was deleted is still a rollback`() {
+        val phone = Device("Pixel 9a")
+        val tablet = Device("Galaxy Tab")
+        phone.sync.run()
+        val entry = drive.list().single { phone.joined.key.kindOf(it) == FileKind.Device }
+        val older = drive.read(entry.id, Long.MAX_VALUE)!!
+        clock.advance(Duration.ofHours(7))
+        phone.sync.run()
+        tablet.sync.run()
+
+        drive.delete(entry.id)
+        tablet.sync.run()
+        drive.create(entry.name, older, entry.properties)
 
         assertEquals("Pixel 9a", tablet.sync.run().rolledBack)
     }
@@ -198,5 +236,17 @@ class ChoiceSyncTest {
 
         assertEquals(2, report.damaged)
         assertEquals(listOf("Laptop"), laptop.store.peers().map { it.name })
+    }
+
+    @Test
+    fun `a file planted larger than its kind holds is refused unread, and the sync goes on`() {
+        val phone = Device("phone")
+        val planted = (FileKind.LEGACY_MOST + 1).toInt()
+        drive.create("f".repeat(64), ByteArray(planted))
+
+        val report = phone.sync.run()
+
+        assertEquals(1, report.damaged)
+        assertTrue(drive.bytesRead < planted)
     }
 }

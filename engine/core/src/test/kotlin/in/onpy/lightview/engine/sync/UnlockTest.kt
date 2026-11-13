@@ -16,7 +16,7 @@ class UnlockTest {
 
         override fun list(prefix: String): List<AppDataFile> = drive.list(prefix).also { reads++ }
 
-        override fun read(id: String): ByteArray = drive.read(id).also { reads++ }
+        override fun read(id: String, most: Long): ByteArray? = drive.read(id, most).also { reads++ }
     }
 
     /** A new device's keys: none kept yet. */

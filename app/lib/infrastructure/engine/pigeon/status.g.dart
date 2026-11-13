@@ -79,39 +79,16 @@ enum SyncStateMessage {
   readingDetails,
   downloadingPreviews,
   waiting,
-  upToDate;
+  upToDate,
 }
 
-enum WaitReasonMessage {
-  charger,
-  wifi,
-  dailyLimit;
-}
+enum WaitReasonMessage { charger, wifi, dailyLimit }
 
 /// The background pipeline's stages, in the order they run.
-enum StageMessage {
-  unlock,
-  choices,
-  walk,
-  fetch,
-  details,
-  local,
-  previews,
-  upload,
-  copy;
-}
+enum StageMessage { unlock, choices, walk, fetch, details, local, previews, upload, copy }
 
-enum WaitMessage {
-  paused,
-  signedOut,
-  storageLow,
-  offline,
-  wifi,
-  charger,
-  dailyLimit,
-  needsPassphrase,
-  batteryLow;
-}
+/// Why a stage with work waits.
+enum WaitMessage { paused, signedOut, storageLow, offline, wifi, charger, dailyLimit, needsPassphrase, batteryLow }
 
 /// [left] null when uncounted.
 class StageStatusMessage {
@@ -128,7 +105,8 @@ class StageStatusMessage {
   }
 
   Object encode() {
-    return _toList();  }
+    return _toList();
+  }
 
   static StageStatusMessage decode(Object result) {
     result as List<Object?>;
@@ -234,7 +212,8 @@ class StatusMessage {
   }
 
   Object encode() {
-    return _toList();  }
+    return _toList();
+  }
 
   static StatusMessage decode(Object result) {
     result as List<Object?>;
@@ -266,7 +245,21 @@ class StatusMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(state, other.state) && _deepEquals(waitingFor, other.waitingFor) && _deepEquals(detailsLeft, other.detailsLeft) && _deepEquals(previewsLeft, other.previewsLeft) && _deepEquals(thumbnailsLeft, other.thumbnailsLeft) && _deepEquals(tilesWaiting, other.tilesWaiting) && _deepEquals(lastCheck, other.lastCheck) && _deepEquals(nextCheck, other.nextCheck) && _deepEquals(usedTodayBytes, other.usedTodayBytes) && _deepEquals(needsOwner, other.needsOwner) && _deepEquals(libraryGeneration, other.libraryGeneration) && _deepEquals(running, other.running) && _deepEquals(done, other.done) && _deepEquals(total, other.total) && _deepEquals(stages, other.stages);
+    return _deepEquals(state, other.state) &&
+        _deepEquals(waitingFor, other.waitingFor) &&
+        _deepEquals(detailsLeft, other.detailsLeft) &&
+        _deepEquals(previewsLeft, other.previewsLeft) &&
+        _deepEquals(thumbnailsLeft, other.thumbnailsLeft) &&
+        _deepEquals(tilesWaiting, other.tilesWaiting) &&
+        _deepEquals(lastCheck, other.lastCheck) &&
+        _deepEquals(nextCheck, other.nextCheck) &&
+        _deepEquals(usedTodayBytes, other.usedTodayBytes) &&
+        _deepEquals(needsOwner, other.needsOwner) &&
+        _deepEquals(libraryGeneration, other.libraryGeneration) &&
+        _deepEquals(running, other.running) &&
+        _deepEquals(done, other.done) &&
+        _deepEquals(total, other.total) &&
+        _deepEquals(stages, other.stages);
   }
 
   @override
@@ -286,22 +279,22 @@ class _PigeonCodec extends StandardMessageCodec {
     if (value is int) {
       buffer.putUint8(4);
       buffer.putInt64(value);
-    }    else if (value is SyncStateMessage) {
+    } else if (value is SyncStateMessage) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    }    else if (value is WaitReasonMessage) {
+    } else if (value is WaitReasonMessage) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    }    else if (value is StageMessage) {
+    } else if (value is StageMessage) {
       buffer.putUint8(131);
       writeValue(buffer, value.index);
-    }    else if (value is WaitMessage) {
+    } else if (value is WaitMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.index);
-    }    else if (value is StageStatusMessage) {
+    } else if (value is StageStatusMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    }    else if (value is StatusMessage) {
+    } else if (value is StatusMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
     } else {
@@ -342,12 +335,14 @@ const StandardMethodCodec pigeonMethodCodec = StandardMethodCodec(_PigeonCodec()
 /// not be called multiple times for the same `instanceName`. To deliver
 /// events to multiple listeners, call this method once and listen to the
 /// returned broadcast stream multiple times instead.
-Stream<StatusMessage> status( {String instanceName = ''}) {
+Stream<StatusMessage> status({String instanceName = ''}) {
   if (instanceName.isNotEmpty) {
     instanceName = '.$instanceName';
   }
-  final EventChannel statusChannel =
-      EventChannel('dev.flutter.pigeon.light_view.StatusEvents.status$instanceName', pigeonMethodCodec);
+  final EventChannel statusChannel = EventChannel(
+    'dev.flutter.pigeon.light_view.StatusEvents.status$instanceName',
+    pigeonMethodCodec,
+  );
   return statusChannel.receiveBroadcastStream().map((dynamic event) {
     return event as StatusMessage;
   });

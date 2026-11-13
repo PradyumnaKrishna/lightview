@@ -42,7 +42,7 @@ class ChoiceLogTest {
 
     @Test
     fun `a change made after merging a log dated ahead still wins`() {
-        choices.mergeLog(otherLog(a, at = clock.millis() + Duration.ofDays(365).toMillis()))
+        choices.mergeLog(otherLog(a, at = clock.millis() + Duration.ofHours(12).toMillis()))
 
         choices.mark(setOf(a), Mark.Favorite, on = false)
 
@@ -51,11 +51,23 @@ class ChoiceLogTest {
 
     @Test
     fun `a merged operation keeps its own time, so every phone ranks it alike`() {
-        val ahead = clock.millis() + Duration.ofDays(365).toMillis()
+        val ahead = clock.millis() + Duration.ofHours(12).toMillis()
 
         choices.mergeLog(otherLog(a, at = ahead))
 
         assertEquals(ahead, choices.log().single().at)
+    }
+
+    @Test
+    fun `an operation dated a year ahead waits until its time is near`() {
+        choices.mergeLog(otherLog(a, at = clock.millis() + Duration.ofDays(365).toMillis()))
+        val before = favorites()
+
+        clock.advance(Duration.ofDays(365))
+        choices.releaseHeld()
+
+        assertEquals(emptyList(), before)
+        assertEquals(listOf(a), favorites())
     }
 
     @Test

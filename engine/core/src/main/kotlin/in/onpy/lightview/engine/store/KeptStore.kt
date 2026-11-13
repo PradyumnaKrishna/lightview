@@ -18,6 +18,8 @@ import java.io.File
 class KeptStore(private val database: KeptDatabase) {
     private val q = database.keptQueries
 
+    val changes = TableChanges(q.contents(), q.madeMasterIds())
+
     fun dump(key: String): Tag_dump? = q.dumpFor(key).executeAsOneOrNull()
 
     fun blocks(key: String, first: Long = 0, last: Long = Long.MAX_VALUE): Map<Long, ByteArray> =

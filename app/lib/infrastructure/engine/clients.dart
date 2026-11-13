@@ -237,9 +237,10 @@ abstract interface class BackupClient {
   /// Kept only once [setPassphrase] is called.
   Future<String> newPassphrase();
 
-  /// Makes [passphrase] the backup passphrase, kept on this phone, once the user saw it;
-  /// while sync is on, Drive's key is wrapped with it too, so new devices join with it.
-  Future<void> setPassphrase(String passphrase);
+  /// Makes the passphrase [newPassphrase] gave last the backup passphrase, kept on this
+  /// phone, once the user saw it; while sync is on, Drive's key is wrapped with it too, so
+  /// new devices join with it. Only a passphrase the engine made is ever set.
+  Future<void> setPassphrase();
 
   /// Whether this device knows its recovery key, without reading it (no unlock needed).
   Future<bool> passphraseKnown();

@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.android
 import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.catalog.db.PipelineCounts
 import `in`.onpy.lightview.engine.io.LocalStorage
 import `in`.onpy.lightview.engine.io.StorageFull
 import `in`.onpy.lightview.engine.metadata.GeoPoint
@@ -21,6 +22,8 @@ import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.store.KeptStore
+import `in`.onpy.lightview.engine.store.Memo
+import `in`.onpy.lightview.engine.store.TableChanges
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.WorkAttempts
@@ -66,6 +69,31 @@ internal class LibraryStages(
     private fun places(): Places = placeTable?.get() ?: loadPlaces().also { placeTable = SoftReference(it) }
 
     private fun sources() = database.librarySourceQueries.all().executeAsList()
+
+    private val catalogChanges =
+        TableChanges(database.workQueries.pipelineCounts(0), database.workQueries.workableDetailKeys())
+
+    private val counts =
+        Memo<Pair<Long, Long>, PipelineCounts> { (_, since) ->
+            database.workQueries.pipelineCounts(since).executeAsOne()
+        }
+
+    /** Asked at every step, so memoised. */
+    private fun counts(): PipelineCounts = counts[catalogChanges.count to previewsSince()]
+
+    /** Details due, less those an index in Drive covers (the set's identity changes when it does). */
+    private val detailsLeft =
+        Memo<Pair<Long, Set<String>>, Int> { (_, leave) ->
+            val due = counts().details.toInt()
+            if (due == 0 || leave.isEmpty()) {
+                due
+            } else {
+                database.workQueries
+                    .workableDetailKeys()
+                    .executeAsList()
+                    .count { it !in leave }
+            }
+        }
 
     /** A folder may be removed while a slice runs; removing it does not wait for the slice. */
     private fun stillPresent(sourceId: Long) = database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() != null
@@ -120,25 +148,7 @@ internal class LibraryStages(
         object : Pipeline.Stage {
             override val id = StageId.Details
 
-            private fun left(): Int {
-                val due =
-                    database.assetMetadataQueries
-                        .progress()
-                        .executeAsList()
-                        .sumOf { it.pending ?: 0 }
-                        .toInt()
-                val leave = covered()
-                if (due == 0 || leave.isEmpty()) return due
-                return (
-                    due -
-                        database.assetMetadataQueries
-                            .dueKeys()
-                            .executeAsList()
-                            .count { it in leave }
-                ).coerceAtLeast(
-                    0,
-                )
-            }
+            private fun left(): Int = detailsLeft[catalogChanges.count to covered()]
 
             override suspend fun pending() = left().takeIf { it > 0 }?.let { Pipeline.Pending(it) }
 
@@ -200,12 +210,7 @@ internal class LibraryStages(
         object : Pipeline.Stage {
             override val id = StageId.Local
 
-            private fun thumbnailsLeft() =
-                database.previewQueries
-                    .progress(previewsSince())
-                    .executeAsList()
-                    .sumOf { it.pending_thumbnails }
-                    .toInt()
+            private fun thumbnailsLeft() = counts().thumbnails.toInt()
 
             override suspend fun pending(): Pipeline.Pending? {
                 val left = thumbnailsLeft()
@@ -234,20 +239,8 @@ internal class LibraryStages(
         object : Pipeline.Stage {
             override val id = StageId.Previews
 
-            override suspend fun pending(): Pipeline.Pending? {
-                val since = previewsSince()
-                if (!database.previewQueries.anyPendingMaster(since).executeAsOne()) {
-                    // Download previews now is done once nothing is left to download.
-                    requests.update { it.copy(previewsNow = false) }
-                    return null
-                }
-                val left =
-                    database.previewQueries
-                        .progress(since)
-                        .executeAsList()
-                        .sumOf { it.pending_masters }
-                return Pipeline.Pending(left.toInt())
-            }
+            override suspend fun pending(): Pipeline.Pending? =
+                counts().masters.takeIf { it > 0 }?.let { Pipeline.Pending(it.toInt()) }
 
             override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice {
                 val since = previewsSince()
@@ -289,8 +282,10 @@ internal class LibraryStages(
                         }
                     }
                 }
-                return failed?.let { Pipeline.Slice.Problem(it.mayPassOnItsOwn, "previews: ${it.name}") }
-                    ?: Pipeline.Slice.Done
+                failed?.let { return Pipeline.Slice.Problem(it.mayPassOnItsOwn, "previews: ${it.name}") }
+                // Download previews now is done once nothing is left to download.
+                if (counts().masters == 0L) requests.update { it.copy(previewsNow = false) }
+                return Pipeline.Slice.Done
             }
         }
 

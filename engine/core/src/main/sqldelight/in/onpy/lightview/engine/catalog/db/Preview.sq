@@ -72,10 +72,6 @@ SELECT s.id AS source_id,
         WHERE m.source_id = s.id AND p.thumb_tier IS NULL) AS tiles_waiting
 FROM library_source s;
 
--- Whether a background preview pass has work within the preview scope, in any folder.
-anyPendingMaster:
-SELECT EXISTS (SELECT 1 FROM master_due WHERE local_date_time >= :since OR content_key IN (SELECT content_key FROM master_again));
-
 -- A photo is read whole; a video only for one frame.
 masterEstimate:
 SELECT CAST(count(*) AS INTEGER) AS items,

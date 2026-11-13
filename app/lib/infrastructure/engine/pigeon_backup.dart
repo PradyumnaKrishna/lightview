@@ -24,7 +24,7 @@ class PigeonBackup implements BackupClient {
   Future<String> newPassphrase() => _api.newPassphrase();
 
   @override
-  Future<void> setPassphrase(String passphrase) => _api.setPassphrase(passphrase);
+  Future<void> setPassphrase() => _api.setPassphrase();
 
   @override
   Future<bool> passphraseKnown() => _api.passphraseKnown();

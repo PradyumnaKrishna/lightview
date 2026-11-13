@@ -122,6 +122,48 @@ class CopySyncTest {
         }
 
     @Test
+    fun `a copy and a pack an upload cut short are swept by their writer, never another device's`() {
+        val phone = Phone("phone")
+        val tablet = Phone("tablet")
+        phone.backUp()
+        tablet.backUp()
+        // Uploads Drive took whose next step never came: a copy no entry lists, packs with no index.
+        val phoneStream = phone.user.syncState().stream
+        val tabletStream = tablet.user.syncState().stream
+        val orphans =
+            listOf(
+                drive.createSealed(phone.key, Logical.copy(phoneStream, phone.store.nextEntrySeq()), ByteArray(1)),
+                drive.createSealed(phone.key, Logical.pack(phoneStream, phone.store.nextPack()), ByteArray(1)),
+            )
+        val others = drive.createSealed(tablet.key, Logical.pack(tabletStream, tablet.store.nextPack()), ByteArray(1))
+
+        clock.advance(Duration.ofDays(1))
+        phone.backUp()
+
+        assertTrue(orphans.none { drive.file(it) != null })
+        assertTrue(drive.file(others) != null)
+    }
+
+    @Test
+    fun `a removed device that comes back doesn't keep packs from being collected`() =
+        runTest {
+            val phone = Phone("phone")
+            val tablet = Phone("tablet")
+            tablet.backUp()
+            phone.choices()
+            DeviceEntries(drive, phone.key, phone.user, phone.store, DeviceInfo("phone", "phone", "test"), clock)
+                .remove(tablet.user.syncState().stream)
+            // Still in use: its entry is written again, its copies gone.
+            clock.advance(Duration.ofHours(7))
+            tablet.choices()
+
+            phone.sendAndForget("a.jpg")
+            phone.days(22)
+
+            assertEquals(0, phone.packs())
+        }
+
+    @Test
     fun `retention keeps the newest of the last 7 days and of the 4 weeks before, and always the newest copy`() {
         val start = Instant.parse("2026-01-01T10:00:00Z")
         val daily = (0L until 60).map { CopySummary(it, start.plus(Duration.ofDays(it)), BackupLevel.Data, 0, 0) }

@@ -3,6 +3,8 @@ package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
+import java.io.File
+import java.io.InputStream
 
 /**
  * Drive's app data in memory, shared by the devices of one test as one Google account's
@@ -57,20 +59,30 @@ class FakeAppData : AppData {
     override fun file(id: String) = files[id]?.let { fileOf(id, it) }
 
     @Synchronized
-    override fun read(id: String) =
-        (files[id]?.second ?: throw SourceException(SourceError.NotFound, "No file $id")).also { bytesRead += it.size }
-
-    @Synchronized
-    override fun read(id: String, range: LongRange): ByteArray {
+    override fun read(id: String, most: Long): ByteArray? {
         val bytes = files[id]?.second ?: throw SourceException(SourceError.NotFound, "No file $id")
-        return bytes.copyOfRange(range.first.toInt(), minOf(range.last.toInt() + 1, bytes.size)).also {
-            bytesRead +=
-                it.size
-        }
+        if (bytes.size > most) return null
+        bytesRead += bytes.size
+        return bytes
     }
 
     @Synchronized
-    override fun create(name: String, bytes: ByteArray, properties: Map<String, String>): String {
+    override fun open(id: String, range: LongRange): InputStream {
+        val bytes = files[id]?.second ?: throw SourceException(SourceError.NotFound, "No file $id")
+        val part = bytes.copyOfRange(range.first.toInt(), minOf(range.last.toInt() + 1, bytes.size))
+        bytesRead += part.size
+        return part.inputStream()
+    }
+
+    @Synchronized
+    override fun create(name: String, bytes: ByteArray, properties: Map<String, String>): String =
+        put(name, bytes, properties)
+
+    @Synchronized
+    override fun create(name: String, content: File, properties: Map<String, String>): String =
+        put(name, content.readBytes(), properties)
+
+    private fun put(name: String, bytes: ByteArray, properties: Map<String, String>): String {
         val id = "f${nextId++}"
         files[id] = name to bytes
         this.properties[id] = properties

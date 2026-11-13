@@ -57,8 +57,8 @@ class Backups internal constructor(
      * Makes [passphrase] the backup passphrase: kept with its key, and Drive's keyring
      * wrapped with it when sync is on. Backup files made before still need the old one.
      */
-    suspend fun setPassphrase(passphrase: Passphrase) {
-        keys.setPassphrase(passphrase)
+    suspend fun setPassphrase() {
+        keys.setPassphrase() ?: return
         passphraseChanged()
     }
 
@@ -100,7 +100,7 @@ class Backups internal constructor(
             resolver.saveToDownloads(name, "application/octet-stream") { out ->
                 val sink = key?.let { BackupCipher.encrypting(out, it) } ?: out
                 backup
-                    .write(sink, level, appVersion, Build.MODEL.orEmpty()) { done, total ->
+                    .write(sink, level, appVersion, Build.MODEL.orEmpty(), encrypted = key != null) { done, total ->
                         writingProgress.value = BackupProgress(done.toLong(), total.toLong())
                     }.also { if (key != null) sink.close() }
             }

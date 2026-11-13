@@ -794,11 +794,16 @@ class FakeEngine
     _ => const PassphraseUnknown(),
   };
 
-  @override
-  Future<String> newPassphrase() async => 'K7M29QXAH4TB0WZ1R8CDNP3E';
+  String? _offered;
 
   @override
-  Future<void> setPassphrase(String passphrase) async {
+  Future<String> newPassphrase() async => _offered = 'K7M29QXAH4TB0WZ1R8CDNP3E';
+
+  @override
+  Future<void> setPassphrase() async {
+    final passphrase = _offered;
+    if (passphrase == null) return;
+    _offered = null;
     keptPassphrase = passphrase;
     knowsPassphrase = true;
     // Drive's key is wrapped with it while sync is on, as the engine does.

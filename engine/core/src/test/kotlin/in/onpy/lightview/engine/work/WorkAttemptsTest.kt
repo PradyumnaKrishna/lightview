@@ -58,4 +58,24 @@ class WorkAttemptsTest {
 
             assertEquals(0, problems())
         }
+
+    @Test
+    fun `details set aside are no work left for the pipeline`() =
+        runTest {
+            source.put("a.jpg")
+            source.put("b.jpg")
+            Scanner(catalog.db).scan(catalog.sourceId, source)
+            repeat(attempts.maxAttempts) {
+                attempts.begin(WorkAttempts.Stage.Metadata, contentKey(), catalog.assetAt("a.jpg")!!.id)
+                attempts.fail(WorkAttempts.Stage.Metadata, contentKey(), SourceError.ReadFailed, "Connection reset")
+            }
+
+            assertEquals(
+                1,
+                catalog.db.workQueries
+                    .pipelineCounts(0)
+                    .executeAsOne()
+                    .details,
+            )
+        }
 }

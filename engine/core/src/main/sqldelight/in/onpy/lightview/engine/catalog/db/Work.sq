@@ -218,3 +218,25 @@ FROM problem GROUP BY grp;
 -- Files, not problems: one file can have a problem in each stage.
 problemCount:
 SELECT count(DISTINCT asset_id) FROM problem WHERE ignored = 0;
+
+-- What the pipeline's library stages have left, in one pass: details due but for those set
+-- aside (they wait for the user, not for a run), thumbnails to make, and masters within
+-- the preview scope (taken from :since, or asked for again) but for those set aside.
+pipelineCounts:
+SELECT
+    (SELECT count(*) FROM metadata_due d WHERE NOT EXISTS (
+        SELECT 1 FROM work_attempt w WHERE w.stage = 'metadata' AND w.content_key = d.content_key AND w.parked
+    )) AS details,
+    (SELECT count(*) FROM thumbnail_due) AS thumbnails,
+    (SELECT count(*) FROM master_due m
+     WHERE (m.local_date_time >= :since OR m.content_key IN (SELECT content_key FROM master_again))
+       AND NOT EXISTS (
+           SELECT 1 FROM work_attempt w WHERE w.stage = 'master' AND w.content_key = m.content_key AND w.parked
+       )) AS masters;
+
+-- The content keys of details due but not set aside: Details leaves those an index in Drive
+-- covers to Fetch.
+workableDetailKeys:
+SELECT d.content_key FROM metadata_due d WHERE NOT EXISTS (
+    SELECT 1 FROM work_attempt w WHERE w.stage = 'metadata' AND w.content_key = d.content_key AND w.parked
+);

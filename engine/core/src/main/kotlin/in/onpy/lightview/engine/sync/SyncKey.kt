@@ -262,6 +262,9 @@ class Keyring(val salt: ByteArray, val logN: Int, val keyId: String, private val
         /** The file's name in app data: fixed, so a joining device finds it. */
         const val FILE = "keyring.json"
 
+        /** A keyring is a few hundred bytes; one larger is damaged, and not read. */
+        const val MOST = 4L shl 10
+
         /** Wraps [key] with [passphraseKey], whose salt and cost the keyring records. */
         fun wrap(key: DataKey, passphraseKey: BackupKey): Keyring {
             val nonce = ByteArray(NONCE_BYTES).also(SecureRandom()::nextBytes)
@@ -421,7 +424,7 @@ private fun keyrings(data: AppData): List<Pair<AppDataFile, Keyring.Decoded>> =
     data
         .list(Keyring.FILE)
         .filter { it.name == Keyring.FILE }
-        .map { it to Keyring.decode(String(data.read(it.id))) }
+        .map { it to readKeyring(data, it) }
         .sortedWith(
             compareBy({
                 it.second !is Keyring.Decoded.Valid
@@ -429,12 +432,20 @@ private fun keyrings(data: AppData): List<Pair<AppDataFile, Keyring.Decoded>> =
         )
 
 /** The keyring in [file], read and checked; Drive failures are [in.onpy.lightview.engine.source.SourceException]s. */
-fun readKeyring(data: AppData, file: AppDataFile): Keyring.Decoded = Keyring.decode(String(data.read(file.id)))
+fun readKeyring(data: AppData, file: AppDataFile): Keyring.Decoded =
+    data.read(file.id, Keyring.MOST)?.let { Keyring.decode(String(it)) }
+        ?: Keyring.Decoded.Invalid("Light View's data on Drive is damaged")
 
 /** How the library's keyring stands to this device's passphrase key. */
 enum class KeyringStanding {
-    /** Wrapped with this device's key. */
+    /** Wrapped with this device's key, and holding the library's data key this device has. */
     InStep,
+
+    /** Its salt and cost are this device's, but it doesn't open with this device's key: damaged or altered. */
+    Damaged,
+
+    /** It opens with this device's key but holds another data key: the library's key was replaced. */
+    OtherKey,
 
     /** Unchanged since this device last joined or wrapped it, but this device's passphrase changed since: wrap it again. */
     ChangedHere,
@@ -444,13 +455,28 @@ enum class KeyringStanding {
 }
 
 /**
- * Judges [keyring] against [kept], this device's passphrase key, and [joinedSalt], the
- * keyring's salt when this device last joined or wrapped it. One salt per library: a
- * device keeps the key derived with the keyring's salt, so this needs no scrypt.
+ * Judges [keyring] against [kept], this device's passphrase key, [joinedSalt], the
+ * keyring's salt when this device last joined or wrapped it, and [joined], the library's
+ * data key as this device holds it. One salt per library: a device keeps the key derived
+ * with the keyring's salt, so this needs no scrypt, only unwrapping, which also tells a
+ * damaged keyring from one in step (the salt alone would not).
  */
-fun standing(keyring: Keyring, kept: BackupKey, joinedSalt: ByteArray): KeyringStanding =
+fun standing(keyring: Keyring, kept: BackupKey, joinedSalt: ByteArray, joined: DataKey): KeyringStanding =
     when {
-        keyring.wrappedWith(kept) -> KeyringStanding.InStep
-        keyring.salt.contentEquals(joinedSalt) -> KeyringStanding.ChangedHere
-        else -> KeyringStanding.ChangedElsewhere
+        keyring.wrappedWith(kept) -> {
+            val inside = keyring.unwrap(kept)
+            when {
+                inside == null -> KeyringStanding.Damaged
+                inside.id != joined.id || !inside.bytes.contentEquals(joined.bytes) -> KeyringStanding.OtherKey
+                else -> KeyringStanding.InStep
+            }
+        }
+
+        keyring.salt.contentEquals(joinedSalt) -> {
+            KeyringStanding.ChangedHere
+        }
+
+        else -> {
+            KeyringStanding.ChangedElsewhere
+        }
     }

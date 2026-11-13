@@ -77,8 +77,10 @@ class CopySync(
         check(stream.isNotEmpty()) { "Choices sync first, which starts this device's stream" }
         val now = clock.instant()
         store.holdingBack(now)?.let { return Outcome.HeldBack(it.name) }
-        // The seq its entry takes next: copies are numbered as entries are, so a newer one never has a lower number.
-        val logical = Logical.copy(stream, store.ownEntry().seq + 1)
+        // Numbered from the entry's count, taken before the upload as the entry's own seq is:
+        // a newer copy never has a lower number, and no two uploads share a name, even when
+        // one failed after Drive made its file (swept by [expire] as unlisted).
+        val logical = Logical.copy(stream, store.nextEntrySeq())
         val opsNext = user.syncState().next_seq
         val items = itemsAt(level)
         val copy =
@@ -98,7 +100,12 @@ class CopySync(
         if (!budget.spend(sealed.size.toLong())) return Outcome.BudgetSpent
         val fileId = data.create(name, sealed, key.propertiesOf(FileKind.Copy, name))
         val file = AppDataFile(fileId, name, sealed.size.toLong())
-        val back = key.openAs(FileKind.Copy, file, data.read(fileId))?.let { (l, plain) -> CopyFile.decode(l, plain) }
+        val back =
+            data
+                .read(fileId, FileKind.Copy.most)
+                ?.also { budget.record(it.size.toLong()) }
+                ?.let { key.openAs(FileKind.Copy, file, it) }
+                ?.let { (l, plain) -> CopyFile.decode(l, plain) }
         if (back?.items != items || back.choices.size != copy.choices.size) {
             data.delete(fileId)
             return Outcome.Damaged
@@ -108,8 +115,8 @@ class CopySync(
         val summary = CopySummary(logical.n, now, level, sealed.size.toLong(), opsNext)
         val all = copies() + summary
         val kept = Retention.keep(all, now, zone)
-        entries.write(force = true) { it.copy(copies = all.filter { c -> c.seq in kept }) }
-        expire(stream, all.filter { it.seq !in kept }, opsNext)
+        val entry = entries.write(force = true) { it.copy(copies = all.filter { c -> c.seq in kept }) }
+        expire(stream, entry, all.filter { it.seq !in kept }, opsNext)
         collect(stream, now)
         finishDeletes()
         return Outcome.Committed(summary)
@@ -173,7 +180,10 @@ class CopySync(
         val fileId = store.fileNamed(name) ?: return null
         val bytes =
             try {
-                data.file(fileId)?.takeIf { budget.spend(it.size) }?.let { data.read(fileId) }
+                data
+                    .file(fileId)
+                    ?.takeIf { it.size <= FileKind.Copy.most && budget.spend(it.size) }
+                    ?.let { data.read(fileId, FileKind.Copy.most) }
             } catch (e: SourceException) {
                 if (e.error != SourceError.NotFound) throw e
                 null
@@ -195,16 +205,31 @@ class CopySync(
      * batches (and snapshots of builds before copies) the copy covers, below [opsNext]. With
      * its first copy in this layout, its own files of the layout before go too: its 8 MiB
      * packs (never read by this layout; its own kept data is the source) and its plain entry.
+     *
+     * It also sweeps this device's own orphans, files an upload cut short left that nothing
+     * lists: copies numbered up to [entry]'s seq that it doesn't list, and packs whose index
+     * never went up. Only names this device's stream makes are looked for, so another
+     * device's file is never touched.
      */
-    private fun expire(stream: String, expired: List<CopySummary>, opsNext: Long) {
+    private fun expire(stream: String, entry: DeviceEntry, expired: List<CopySummary>, opsNext: Long) {
         val state = user.syncState()
-        val names =
+        val listed = entry.copies.mapTo(mutableSetOf()) { it.seq }
+        val packs = store.packs().mapTo(mutableSetOf()) { it.name.name }
+        val listing = data.list()
+        val names = listing.mapTo(mutableSetOf()) { it.name }
+        val unindexed =
+            (0 until state.pack_next)
+                .map { Logical.pack(stream, it) }
+                .filter { it.name !in packs && key.nameOf(Logical.index(stream, it.n).name) !in names }
+        val gone =
             expired.map { key.nameOf(Logical.copy(stream, it.seq).name) }.toSet() +
+                (1..entry.seq).filter { it !in listed }.map { key.nameOf(Logical.copy(stream, it).name) } +
+                unindexed.map { key.nameOf(it.name) } +
                 (state.snapshot_seq until opsNext).map { key.nameOf(Logical.ops(stream, it).name) } +
                 (1..state.snapshot_gen).map { key.nameOf("snap/$stream/$it") } +
                 (0 until state.next_pack).map { ChoiceSync.LEGACY_PACK_PREFIX + key.nameOf("packs/$stream/$it") } +
                 "${DeviceEntries.PLAIN_PREFIX}$stream.json"
-        data.list().filter { it.name in names }.forEach { store.journal(it.id, it.name) }
+        listing.filter { it.name in gone }.forEach { store.journal(it.id, it.name) }
         user.legacyGone()
         expired.forEach { store.forgetCopy(Logical.copy(stream, it.seq).name) }
         // Gone once deleted: snapshots, old packs and the plain entry aren't looked for again.
@@ -216,7 +241,7 @@ class CopySync(
         val fileId = store.fileNamed(name) ?: data.list().firstOrNull { it.name == name }?.id ?: return null
         val bytes =
             try {
-                data.read(fileId)
+                data.read(fileId, FileKind.Copy.most)?.also { budget.record(it.size.toLong()) } ?: return null
             } catch (e: SourceException) {
                 if (e.error != SourceError.NotFound) throw e
                 return null

@@ -7,6 +7,7 @@ import `in`.onpy.lightview.engine.kept.db.Master
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.preview.PreviewProcessor
 import `in`.onpy.lightview.engine.store.KeptStore
+import `in`.onpy.lightview.engine.store.TableChanges
 import `in`.onpy.lightview.engine.user.ChoiceLogFile
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.UserData
@@ -63,23 +64,19 @@ class LibraryBackup(
     }
 
     /**
-     * Writes a backup at [level] to [out], streaming: memory does not grow with its size.
-     * The engine keeps working meanwhile; a preview or thumbnail whose file disappears
-     * halfway is left out (the manifest's counts, taken first, may then be a little high).
-     * [progress] receives the contents written of the total.
-     *
-     * Leaves [out] open; the caller closes it, and discards it when this throws.
-     *
-     * @throws java.io.IOException when [out] cannot be written.
+     * A preview or thumbnail whose file disappears halfway is left out, so the manifest's counts
+     * may be a little high. A file not [encrypted] leaves out folders' crypt checks: anyone who
+     * finds it could test rclone passwords against one offline. Leaves [out] open.
      */
     fun write(
         out: OutputStream,
         level: BackupLevel,
         appVersion: String,
         device: String,
+        encrypted: Boolean,
         progress: (done: Int, total: Int) -> Unit,
     ): BackupManifest {
-        val ops = user.log()
+        val ops = user.log(cryptChecks = encrypted)
         val contents = if (level == BackupLevel.Data) emptyList() else kept.contents()
         val plan = plan(level)
         val ids = contents.map { it.first }.toSet()
@@ -399,6 +396,10 @@ class LibraryBackup(
     class Holdings(val kept: Map<String, Fingerprint>, val previews: Set<String>)
 
     fun holdings(): Holdings = Holdings(kept.contents().toMap(), kept.madeMasterIds())
+
+    private val listedChanges = TableChanges(catalog.backupQueries.listedContents())
+
+    fun changes(): Long = kept.changes.count + listedChanges.count
 
     /** Taken times are epoch millis of the wall clock read as UTC. */
     fun listedContents(): Map<String, Long?> =

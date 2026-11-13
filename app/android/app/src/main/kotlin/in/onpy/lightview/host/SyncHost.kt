@@ -151,12 +151,15 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
     private fun CopyAction.toMessage() =
         when (this) {
             CopyAction.Done -> null
+            CopyAction.NotJoined -> SyncProblemMessage.UNKNOWN
+            CopyAction.NoSuchCopy -> SyncProblemMessage.DAMAGED
             is CopyAction.Failed -> problem.toMessage()
         }
 
     override suspend fun removeDevice(stream: String): SyncProblemMessage? =
         when (val removed = engine().sync.removeDevice(stream)) {
             RemoveDevice.Removed -> null
+            RemoveDevice.NotJoined, RemoveDevice.ThisDevice -> SyncProblemMessage.UNKNOWN
             is RemoveDevice.Failed -> removed.error.toMessage()
         }
 }

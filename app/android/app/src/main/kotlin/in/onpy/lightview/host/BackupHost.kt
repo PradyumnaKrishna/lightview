@@ -57,10 +57,7 @@ internal class BackupHost(
 
     override fun newPassphrase(): String = engine().backups.newPassphrase().text
 
-    override suspend fun setPassphrase(passphrase: String) =
-        engine().backups.setPassphrase(
-            requireNotNull(Passphrase.parse(passphrase)) { "Only a passphrase newPassphrase made is set" },
-        )
+    override suspend fun setPassphrase() = engine().backups.setPassphrase()
 
     override suspend fun passphraseKnown(): Boolean = withContext(Dispatchers.IO) { engine().backups.passphraseKnown() }
 

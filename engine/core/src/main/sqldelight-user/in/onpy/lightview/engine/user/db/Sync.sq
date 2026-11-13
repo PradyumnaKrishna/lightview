@@ -20,6 +20,16 @@ CREATE TABLE sync_peer (
     rolled_back INTEGER NOT NULL
 );
 
+-- Each device's highest entry values (seq, next batch, newest copy), never lowered, and
+-- kept when its entry's file goes: an older entry put back in its place is a rollback.
+-- Only removing the device (forgetPeer) or starting afresh (startStream) forgets them.
+CREATE TABLE sync_top (
+    stream TEXT NOT NULL PRIMARY KEY,
+    seq INTEGER NOT NULL,
+    ops INTEGER NOT NULL,
+    copy INTEGER NOT NULL
+);
+
 -- While any file here can't be opened, nothing is expired, as what it says can't be known.
 CREATE TABLE sync_unreadable (
     file_id TEXT NOT NULL PRIMARY KEY,
@@ -107,8 +117,16 @@ WHERE sealed = 0;
 forgetPeerFile:
 DELETE FROM sync_peer WHERE file_id = ?;
 
-forgetPeer:
-DELETE FROM sync_peer WHERE stream = ?;
+forgetPeer {
+    DELETE FROM sync_peer WHERE stream = :stream;
+    DELETE FROM sync_top WHERE stream = :stream;
+}
+
+top:
+SELECT * FROM sync_top WHERE stream = ?;
+
+putTop:
+INSERT OR REPLACE INTO sync_top(stream, seq, ops, copy) VALUES (?, ?, ?, ?);
 
 putUnreadable:
 INSERT OR REPLACE INTO sync_unreadable(file_id, kind) VALUES (?, ?);

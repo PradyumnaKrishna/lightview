@@ -36,18 +36,26 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
 
     @Volatile private var cached: Kept? = null
 
-    /** A new passphrase to show the user, in groups of four. */
-    fun newPassphrase(): Passphrase = Passphrase.random()
+    @Volatile private var offered: Passphrase? = null
+
+    fun newPassphrase(): Passphrase = Passphrase.random().also { offered = it }
 
     fun hasPassphrase(): Boolean = load() != null
 
     /**
-     * Makes [passphrase] this phone's, with a key of a fresh salt, replacing any before;
-     * returns the key. The passphrase itself is kept only when the user unlocked recently
-     * (the app asks first); otherwise it is unknown here, and the page offers a new one.
+     * Only a strong passphrase the engine made is ever set anew, never one passed in.
+     *
+     * @return the key; null when none was offered since (nothing changes).
      */
-    suspend fun setPassphrase(passphrase: Passphrase): BackupKey =
-        withContext(Dispatchers.Default) { BackupKey.derive(passphrase).also { keep(it, passphrase) } }
+    suspend fun setPassphrase(): BackupKey? {
+        val passphrase = offered?.takeIf { it.isStrong() } ?: return null
+        return withContext(Dispatchers.Default) {
+            BackupKey.derive(passphrase).also {
+                keep(it, passphrase)
+                offered = null
+            }
+        }
+    }
 
     fun adopt(passphrase: Passphrase, key: BackupKey) = keep(key, passphrase)
 

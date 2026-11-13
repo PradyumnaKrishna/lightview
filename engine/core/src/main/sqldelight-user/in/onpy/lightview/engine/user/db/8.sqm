@@ -1,0 +1,12 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- User schema 8 → 9: each device's highest entry values move to sync_top, which keeps them
+-- when its entry's file goes (SyncStore.sawEntry); taken from the devices known now.
+CREATE TABLE sync_top (
+    stream TEXT NOT NULL PRIMARY KEY,
+    seq INTEGER NOT NULL,
+    ops INTEGER NOT NULL,
+    copy INTEGER NOT NULL
+);
+
+INSERT INTO sync_top(stream, seq, ops, copy)
+SELECT stream, top_seq, top_ops, top_copy FROM sync_peer WHERE sealed = 1;

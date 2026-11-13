@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.sync
 
+import `in`.onpy.lightview.engine.io.readBytesUpTo
 import `in`.onpy.lightview.engine.source.DRIVE_API
 import `in`.onpy.lightview.engine.source.DrivePacer
 import `in`.onpy.lightview.engine.source.DriveSource
@@ -18,7 +19,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.RandomAccessFile
 import java.net.URLEncoder
 
 data class AppDataFile(
@@ -52,10 +56,18 @@ interface AppData {
 
     fun file(id: String): AppDataFile?
 
-    fun read(id: String): ByteArray
+    /**
+     * File [id]'s content, or null when it holds more than [most] bytes: nothing past that is
+     * read, so a file planted by whoever holds the app-data token can't fill memory.
+     */
+    fun read(id: String, most: Long): ByteArray?
 
-    /** Bytes [range] of file [id] (an HTTP range read): the whole file never comes down for a part of it. */
-    fun read(id: String, range: LongRange): ByteArray
+    /**
+     * Bytes [range] of file [id] (an HTTP range read), as a stream the caller closes, so
+     * neither the whole file nor the whole range is held at once. Failures to reach Drive,
+     * opening or reading, are [SourceException]s; a file shorter than the range ends early.
+     */
+    fun open(id: String, range: LongRange): InputStream
 
     /**
      * Creates a file named [name] with [properties]; returns its ID. Names need not be unique
@@ -63,6 +75,12 @@ interface AppData {
      * connection drops, so a failure costs a chunk, not the file.
      */
     fun create(name: String, bytes: ByteArray, properties: Map<String, String> = emptyMap()): String
+
+    /**
+     * Creates a file named [name] with [content]'s bytes, as [create] does, reading them a
+     * chunk at a time: a large file is never held whole in memory.
+     */
+    fun create(name: String, content: File, properties: Map<String, String> = emptyMap()): String
 
     /** Drive merges them: keys not given keep their values. */
     fun setProperties(id: String, properties: Map<String, String>)
@@ -158,26 +176,53 @@ class DriveAppData(
             if (e.error == SourceError.NotFound) null else throw e
         }
 
-    override fun read(id: String): ByteArray = request("$api/files/${encode(id)}?alt=media")
+    override fun read(id: String, most: Long): ByteArray? {
+        val request =
+            Request
+                .Builder()
+                .url("$api/files/${encode(id)}?alt=media")
+                .header("Authorization", "Bearer ${tokens.bearer()}")
+                .build()
+        try {
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw driveFailure(response)
+                if (response.body.contentLength() > most) return null
+                val bytes = response.body.byteStream().readBytesUpTo((most + 1).toInt())
+                return bytes.takeIf { it.size <= most }
+            }
+        } catch (e: IOException) {
+            throw SourceException(SourceError.Offline, e.message ?: "No connection", e)
+        }
+    }
 
-    override fun read(id: String, range: LongRange): ByteArray {
-        val bytes =
-            request(
-                "$api/files/${encode(id)}?alt=media",
-            ) { it.get().header("Range", "bytes=${range.first}-${range.last}") }
-        val length = (range.last - range.first + 1).toInt()
+    override fun open(id: String, range: LongRange): InputStream {
+        val request =
+            Request
+                .Builder()
+                .url("$api/files/${encode(id)}?alt=media")
+                .header("Range", "bytes=${range.first}-${range.last}")
+                .header("Authorization", "Bearer ${tokens.bearer()}")
+                .build()
+        val response =
+            try {
+                http.newCall(request).execute()
+            } catch (e: IOException) {
+                throw SourceException(SourceError.Offline, e.message ?: "No connection", e)
+            }
+        if (!response.isSuccessful) throw driveFailure(response)
+        val stream = RangeStream(response, range.last - range.first + 1)
         // A server that ignores Range sends the whole file: the part asked for is cut from it.
-        return if (bytes.size > length) bytes.copyOfRange(range.first.toInt(), range.first.toInt() + length) else bytes
+        if (response.code != PARTIAL) stream.skipped(range.first)
+        return stream
     }
 
     override fun create(name: String, bytes: ByteArray, properties: Map<String, String>): String {
-        val metadata =
-            JSONObject()
-                .put("name", name)
-                .put("parents", JSONArray().put(SPACE))
-                .apply { if (properties.isNotEmpty()) put("appProperties", JSONObject(properties)) }
-                .toString()
-        if (bytes.size > AppData.CHUNK) return createResumable(metadata, bytes)
+        val metadata = metadataOf(name, properties)
+        if (bytes.size > AppData.CHUNK) {
+            return createResumable(metadata, bytes.size.toLong()) { from, length ->
+                bytes.copyOfRange(from.toInt(), from.toInt() + length)
+            }
+        }
         val body =
             MultipartBody
                 .Builder()
@@ -188,13 +233,31 @@ class DriveAppData(
         return json(request("$upload/files?uploadType=multipart&fields=id") { it.post(body) }).getString("id")
     }
 
+    override fun create(name: String, content: File, properties: Map<String, String>): String {
+        if (content.length() <= AppData.CHUNK) return create(name, content.readBytes(), properties)
+        return RandomAccessFile(content, "r").use { file ->
+            createResumable(metadataOf(name, properties), file.length()) { from, length ->
+                ByteArray(length).also {
+                    file.seek(from)
+                    file.readFully(it)
+                }
+            }
+        }
+    }
+
+    private fun metadataOf(name: String, properties: Map<String, String>): String =
+        JSONObject()
+            .put("name", name)
+            .put("parents", JSONArray().put(SPACE))
+            .apply { if (properties.isNotEmpty()) put("appProperties", JSONObject(properties)) }
+            .toString()
+
     /**
      * Drive's resumable upload: a session, then [AppData.CHUNK]s. A chunk whose connection
      * drops is asked about (how much Drive has) and sent again from there, up to
      * [CHUNK_TRIES] times in a row; any other failure ends the upload, and the session with it.
      */
-    private fun createResumable(metadata: String, bytes: ByteArray): String {
-        val total = bytes.size
+    private fun createResumable(metadata: String, total: Long, part: (from: Long, length: Int) -> ByteArray): String {
         val session =
             call(
                 Request
@@ -204,13 +267,13 @@ class DriveAppData(
                     .header("X-Upload-Content-Length", "$total")
                     .post(metadata.toRequestBody(JSON)),
             ) { it.header("Location") } ?: throw SourceException(SourceError.Unknown, "Drive gave no upload session")
-        var sent = 0
+        var sent = 0L
         var tries = 0
         while (true) {
             val end = minOf(sent + AppData.CHUNK, total)
             val step =
                 try {
-                    chunk(session, bytes.copyOfRange(sent, end), "bytes $sent-${end - 1}/$total")
+                    chunk(session, part(sent, (end - sent).toInt()), "bytes $sent-${end - 1}/$total")
                 } catch (e: SourceException) {
                     if (e.error != SourceError.Offline || ++tries > CHUNK_TRIES) throw e
                     chunk(session, ByteArray(0), "bytes */$total")
@@ -225,7 +288,7 @@ class DriveAppData(
     private sealed interface Chunked {
         class Done(val id: String) : Chunked
 
-        class Received(val upTo: Int) : Chunked
+        class Received(val upTo: Long) : Chunked
     }
 
     private fun chunk(session: String, part: ByteArray, range: String): Chunked =
@@ -242,7 +305,7 @@ class DriveAppData(
                     r
                         .header("Range")
                         ?.substringAfterLast('-')
-                        ?.toIntOrNull()
+                        ?.toLongOrNull()
                         ?.plus(1) ?: 0,
                 )
             } else {
@@ -337,7 +400,61 @@ class DriveAppData(
         const val RESUME_INCOMPLETE = 308
 
         const val CHUNK_TRIES = 3
+
+        const val PARTIAL = 206
         val JSON = "application/json; charset=UTF-8".toMediaType()
         val OCTETS = "application/octet-stream".toMediaType()
+    }
+}
+
+/**
+ * [data], with every whole file read ([AppData.read]) [record]ed: for reads not counted
+ * against the daily limit (choices, entries, the keyring) but shown in today's use.
+ */
+class RecordedAppData(private val data: AppData, private val record: (bytes: Long) -> Unit) : AppData by data {
+    override fun read(id: String, most: Long): ByteArray? = data.read(id, most)?.also { record(it.size.toLong()) }
+}
+
+/**
+ * [response]'s body, at most [left] bytes of it, closing the response with the stream.
+ * Failures to read are [SourceException]s, as every app-data failure is.
+ */
+private class RangeStream(private val response: okhttp3.Response, private var left: Long) : InputStream() {
+    private val body = response.body.byteStream()
+
+    fun skipped(bytes: Long) {
+        var skip = bytes
+        val buffer = ByteArray(SKIP_BUFFER)
+        while (skip > 0) {
+            val n = io { body.read(buffer, 0, minOf(skip, buffer.size.toLong()).toInt()) }
+            if (n < 0) {
+                left = 0
+                return
+            }
+            skip -= n
+        }
+    }
+
+    override fun read(): Int {
+        if (left <= 0) return -1
+        return io { body.read() }.also { if (it >= 0) left-- }
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (left <= 0) return -1
+        return io { body.read(b, off, minOf(len.toLong(), left).toInt()) }.also { if (it > 0) left -= it }
+    }
+
+    override fun close() = response.close()
+
+    private inline fun <T> io(read: () -> T): T =
+        try {
+            read()
+        } catch (e: IOException) {
+            throw SourceException(SourceError.Offline, e.message ?: "Connection lost", e)
+        }
+
+    private companion object {
+        const val SKIP_BUFFER = 64 shl 10
     }
 }

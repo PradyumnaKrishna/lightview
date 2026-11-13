@@ -4,10 +4,16 @@ package `in`.onpy.lightview.engine.sync
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.budget.DownloadBudget
+import `in`.onpy.lightview.engine.io.readBytesUpTo
+import `in`.onpy.lightview.engine.io.toHex
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.user.UserData
-import java.io.ByteArrayOutputStream
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.time.Clock
 
@@ -42,6 +48,8 @@ class ContentSync(
     private val budget: DownloadBudget,
     private val clock: Clock,
     private val packBytes: Long = PACK_BYTES,
+    /** What the packs mean to this device, shared by the stages that ask. */
+    private val view: PackView = PackView(store, backup),
 ) {
     /**
      * What a run did: contents put back from Drive ([received]) and items sent ([sent]),
@@ -65,58 +73,11 @@ class ContentSync(
      * besides [also] (item IDs a restore asks for, of files it lists). Only items in live packs
      * Drive still has are wanted; an item that couldn't be opened is read from elsewhere.
      */
-    fun wanted(previewsSince: Long, also: Set<String> = emptySet()): List<SyncStore.Item> {
-        val listed = backup.listedContents()
-        val holdings = backup.holdings()
-        val available = available()
-        val details =
-            available
-                .filter { it.kind == ItemKind.Details && it.hint in listed && it.hint !in holdings.kept }
-                .distinctBy { it.id }
-        val coming = details.mapTo(mutableSetOf()) { it.hint }
-        val previews =
-            available
-                .filter { item ->
-                    val hint = item.hint
-                    item.kind == ItemKind.Preview && hint in listed && hint !in holdings.previews &&
-                        (hint in holdings.kept || hint in coming) &&
-                        ((listed[hint] ?: Long.MIN_VALUE) >= previewsSince || item.id in also)
-                }.distinctBy { it.id }
-        return details + previews
-    }
+    fun wanted(previewsSince: Long, also: Set<String> = emptySet()): List<SyncStore.Item> =
+        view.now(key).wanted(previewsSince, also)
 
-    /**
-     * The content keys of listed files whose details an index lists and this device has yet
-     * to fetch: reading their details from originals waits for fetching, so nothing is
-     * downloaded twice. One that can't be fetched (its item unreadable, its pack gone) is
-     * read from its original as any other.
-     */
-    fun covered(): Set<String> {
-        val kept = backup.holdings().kept
-        return available()
-            .filter { it.kind == ItemKind.Details }
-            .mapNotNullTo(mutableSetOf()) { it.hint?.takeIf { hint -> hint !in kept } }
-    }
-
-    /** Items this device can fetch: not here yet, readable, in a pack not condemned whose file Drive has. */
-    private fun available(): List<SyncStore.Item> {
-        val condemned = condemned()
-        val files = packFiles()
-        return store.items().filter { !it.here && !it.unreadable && it.pack !in condemned && it.pack in files }
-    }
-
-    /** The Drive ID of every pack whose index was read and whose file Drive has, by logical name. */
-    private fun packFiles(): Map<String, String> =
-        store.packs().mapNotNull { p -> store.fileNamed(key.nameOf(p.name.name))?.let { p.name.name to it } }.toMap()
-
-    /** Packs their writers mean to delete: nothing new is taken from them. */
-    private fun condemned(): Set<String> =
-        store.peers().flatMapTo(mutableSetOf()) { peer ->
-            peer.entry
-                ?.condemned
-                .orEmpty()
-                .map { it.pack }
-        }
+    /** Reading their details from originals waits for fetching, so nothing is downloaded twice. */
+    fun covered(): Set<String> = view.now(key).covered
 
     /**
      * Fetches what [wanted] gives, within the daily limit: a pack's wanted items by range
@@ -132,50 +93,91 @@ class ContentSync(
         stopped: () -> Boolean = { false },
     ): Report {
         val wanted = wanted(previewsSince, also)
-        val files = packFiles()
+        val files = view.now(key).packFiles
         val sizes = store.packs().associate { it.name.name to it.bytes }
-        var received = 0
         var damaged = 0
         var done = 0
+        val merging = Merging()
         progress(0, wanted.size)
         // Details first: a preview merges only into content kept already.
         val byPack = wanted.groupBy { it.kind to it.pack }.entries.sortedBy { it.key.first }
         for ((group, items) in byPack) {
             val pack = group.second
             val fileId = files.getValue(pack)
-            val opened = mutableListOf<Pair<SyncStore.Item, ByteArray>>()
             for (span in spans(items, sizes.getValue(pack))) {
-                if (stopped()) return Report(received, damaged = damaged, stopped = true)
+                if (stopped()) return Report(merging.done(), damaged = damaged, stopped = true)
                 val length = span.range.last - span.range.first + 1
-                if (!budget.spend(length)) return Report(received, damaged = damaged, budgetSpent = true)
-                val bytes =
+                if (!budget.spend(length)) return Report(merging.done(), damaged = damaged, budgetSpent = true)
+                val stream =
                     try {
-                        data.read(fileId, span.range)
+                        data.open(fileId, span.range)
                     } catch (e: SourceException) {
                         // Gone since its index was read: its items are taken from elsewhere, or read from originals.
                         if (e.error != SourceError.NotFound) throw e
                         null
                     }
-                for (item in span.items) {
-                    val at = (item.start - span.range.first).toInt()
-                    val plain =
-                        bytes
-                            ?.takeIf { at + item.length <= it.size }
-                            ?.let { key.openItem(pack, item.id, it.copyOfRange(at, at + item.length.toInt())) }
-                    if (plain == null) {
-                        store.itemUnreadable(item.id, pack)
-                        damaged++
-                    } else {
-                        opened += item to plain
+                // Items are read one at a time as they arrive, so a span is never held whole.
+                stream.use { input ->
+                    var at = span.range.first
+                    for (item in span.items) {
+                        val sealed = input?.let { sealedAt(it, item.start - at, item.length) }
+                        at = item.start + item.length
+                        val plain = sealed?.let { key.openItem(pack, item.id, it) }
+                        if (plain == null) {
+                            store.itemUnreadable(item.id, pack)
+                            damaged++
+                        } else {
+                            merging.add(item, plain)
+                        }
                     }
                 }
             }
-            received += backup.mergeItems(opened.map { it.second })
-            opened.forEach { store.itemHere(it.first.id) }
+            merging.flush()
             done += items.size
             progress(done, wanted.size)
         }
-        return Report(received, damaged = damaged)
+        return Report(merging.done(), damaged = damaged)
+    }
+
+    private fun sealedAt(input: InputStream, gap: Long, length: Long): ByteArray? {
+        if (length > MAX_ITEM) return null
+        var skip = gap
+        while (skip > 0) {
+            val skipped = input.skip(skip)
+            if (skipped <= 0) {
+                if (input.read() < 0) return null
+                skip--
+            } else {
+                skip -= skipped
+            }
+        }
+        return input.readBytesUpTo(length.toInt()).takeIf { it.size.toLong() == length }
+    }
+
+    /** Merged a few MiB at a time, so a pack's worth is never held at once. */
+    private inner class Merging {
+        private val items = mutableListOf<Pair<SyncStore.Item, ByteArray>>()
+        private var bytes = 0L
+        private var received = 0
+
+        fun add(item: SyncStore.Item, plain: ByteArray) {
+            items += item to plain
+            bytes += plain.size
+            if (bytes >= MERGE_BYTES) flush()
+        }
+
+        fun flush() {
+            if (items.isEmpty()) return
+            received += backup.mergeItems(items.map { it.second })
+            items.forEach { store.itemHere(it.first.id) }
+            items.clear()
+            bytes = 0
+        }
+
+        fun done(): Int {
+            flush()
+            return received
+        }
     }
 
     private class Span(val range: LongRange, val items: List<SyncStore.Item>)
@@ -204,33 +206,7 @@ class ContentSync(
     private fun spanOf(items: List<SyncStore.Item>) =
         Span(items.first().start until items.last().start + items.last().length, items)
 
-    /**
-     * Items this device keeps at [level] that no live pack carries: their count is the Upload
-     * stage's work. Nothing at [BackupLevel.Data].
-     */
-    fun toUpload(level: BackupLevel): Int {
-        if (level == BackupLevel.Data) return 0
-        val carried = carried()
-        val holdings = backup.holdings()
-        return holdings.kept.entries.sumOf { (key, fingerprint) ->
-            val details = if (itemId(fingerprint.hex, ItemKind.Details) in carried) 0 else 1
-            val preview =
-                if (level == BackupLevel.Complete && key in holdings.previews &&
-                    itemId(fingerprint.hex, ItemKind.Preview) !in carried
-                ) {
-                    1
-                } else {
-                    0
-                }
-            details + preview
-        }
-    }
-
-    /** Item IDs a live pack carries: in an index read, readable, in a pack not condemned. */
-    private fun carried(): Set<String> {
-        val condemned = condemned()
-        return store.items().filter { !it.unreadable && it.pack !in condemned }.mapTo(mutableSetOf()) { it.id }
-    }
+    fun toUpload(level: BackupLevel): Int = view.now(key).toUpload(level)
 
     /**
      * Uploads what no live pack carries at [level] as packs within the daily limit: details
@@ -251,14 +227,13 @@ class ContentSync(
         store.holdingBack(clock.instant())?.let { return Report(heldBack = it.name) }
         val stream = stream()
         val items = backup.items()
-        val carried = carried()
+        val view = view.now(key)
         val todo =
             items.sources.flatMap { source ->
                 listOfNotNull(
-                    ItemKind.Details.takeIf { itemId(source.fingerprint.hex, it) !in carried },
+                    ItemKind.Details.takeIf { !view.carries(source.fingerprint.hex, it) },
                     ItemKind.Preview.takeIf {
-                        level == BackupLevel.Complete && source.previewMade &&
-                            itemId(source.fingerprint.hex, it) !in carried
+                        level == BackupLevel.Complete && source.previewMade && !view.carries(source.fingerprint.hex, it)
                     },
                 ).map { source to it }
             }
@@ -272,79 +247,93 @@ class ContentSync(
                 if (budget.roomToday() < minOf(packBytes, PACK_BYTES)) return Report(sent = sent, budgetSpent = true)
                 val pack = Logical.pack(stream, store.nextPack())
                 val built = build(pack, left, items)
-                if (built.items.isEmpty()) {
-                    sent += built.skipped
-                    continue
+                try {
+                    if (built.items.isEmpty()) {
+                        sent += built.skipped
+                        continue
+                    }
+                    if (!budget.spend(built.size)) return Report(sent = sent, budgetSpent = true)
+                    val name = key.nameOf(pack.name)
+                    val fileId = data.create(name, built.file, key.propertiesOf(FileKind.Pack, name))
+                    if (data.file(fileId)?.md5 != built.md5) {
+                        // Not what was sent: never listed, so never counted on.
+                        data.delete(fileId)
+                        return Report(sent = sent, damaged = 1)
+                    }
+                    val index = PackIndex(pack, built.size, built.md5, clock.instant(), built.items)
+                    val indexLogical = Logical.index(stream, pack.n)
+                    val indexId = data.createSealed(key, indexLogical, index.encode())
+                    store.sawFile(AppDataFile(fileId, name, built.size), FileKind.Pack)
+                    store.sawFile(AppDataFile(indexId, key.nameOf(indexLogical.name), 0), FileKind.Index)
+                    store.sawIndex(indexId, index, here = true)
+                    sent += built.items.size + built.skipped
+                    progress(sent, todo.size)
+                } finally {
+                    built.file.delete()
                 }
-                val bytes = built.bytes
-                if (!budget.spend(bytes.size.toLong())) return Report(sent = sent, budgetSpent = true)
-                val name = key.nameOf(pack.name)
-                val fileId = data.create(name, bytes, key.propertiesOf(FileKind.Pack, name))
-                val md5 = md5(bytes)
-                if (data.file(fileId)?.md5 != md5) {
-                    // Not what was sent: never listed, so never counted on.
-                    data.delete(fileId)
-                    return Report(sent = sent, damaged = 1)
-                }
-                val index = PackIndex(pack, bytes.size.toLong(), md5, clock.instant(), built.items)
-                val indexLogical = Logical.index(stream, pack.n)
-                val indexId = data.createSealed(key, indexLogical, index.encode())
-                store.sawFile(AppDataFile(fileId, name, bytes.size.toLong()), FileKind.Pack)
-                store.sawFile(AppDataFile(indexId, key.nameOf(indexLogical.name), 0), FileKind.Index)
-                store.sawIndex(indexId, index, here = true)
-                sent += built.items.size + built.skipped
-                progress(sent, todo.size)
             }
         }
         return Report(sent = sent)
     }
 
-    /** A pack built: its bytes, what it holds, and items left out as their data was gone. */
-    private class Built(val bytes: ByteArray, val items: List<IndexedItem>, val skipped: Int)
+    private class Built(val file: File, val size: Long, val md5: String, val items: List<IndexedItem>, val skipped: Int)
 
-    /**
-     * Seals items from [left] into [pack] while they fit in [packBytes] (one larger item goes
-     * alone), taking them off [left], then pads the pack to a whole MiB.
-     */
+    /** Written to a temporary file with its MD5 taken on the way, so only one item is in memory. */
     private fun build(
         pack: Logical,
         left: ArrayDeque<Pair<LibraryBackup.ItemSource, ItemKind>>,
         items: LibraryBackup.Items,
     ): Built {
-        val out = ByteArrayOutputStream()
-        val indexed = mutableListOf<IndexedItem>()
-        var skipped = 0
-        while (left.isNotEmpty()) {
-            val (source, kind) = left.first()
-            val plain =
-                when (kind) {
-                    ItemKind.Details -> items.details(source)
-                    ItemKind.Preview -> items.preview(source)
+        val file = File.createTempFile("pack", null)
+        try {
+            val digest = MessageDigest.getInstance("MD5")
+            val indexed = mutableListOf<IndexedItem>()
+            var skipped = 0
+            var size = 0L
+            DigestOutputStream(BufferedOutputStream(FileOutputStream(file)), digest).use { out ->
+                while (left.isNotEmpty()) {
+                    val (source, kind) = left.first()
+                    val plain =
+                        when (kind) {
+                            ItemKind.Details -> items.details(source)
+                            ItemKind.Preview -> items.preview(source)
+                        }
+                    if (plain == null) {
+                        left.removeFirst()
+                        skipped++
+                        continue
+                    }
+                    val id = itemId(source.fingerprint.hex, kind)
+                    val sealed = key.sealItem(pack.name, id, plain)
+                    if (indexed.isNotEmpty() && size + sealed.size > packBytes) break
+                    left.removeFirst()
+                    indexed +=
+                        IndexedItem(
+                            id,
+                            source.fingerprint.hex,
+                            kind,
+                            kind.version,
+                            size,
+                            sealed.size.toLong(),
+                            source.month,
+                            source.hint,
+                        )
+                    out.write(sealed)
+                    size += sealed.size
                 }
-            if (plain == null) {
-                left.removeFirst()
-                skipped++
-                continue
+                val padded = ((size + PAD - 1) / PAD).coerceAtLeast(1) * PAD
+                val zeros = ByteArray(minOf(PAD.toLong(), padded - size).toInt())
+                while (size < padded) {
+                    val n = minOf(zeros.size.toLong(), padded - size).toInt()
+                    out.write(zeros, 0, n)
+                    size += n
+                }
             }
-            val id = itemId(source.fingerprint.hex, kind)
-            val sealed = key.sealItem(pack.name, id, plain)
-            if (indexed.isNotEmpty() && out.size() + sealed.size > packBytes) break
-            left.removeFirst()
-            indexed +=
-                IndexedItem(
-                    id,
-                    source.fingerprint.hex,
-                    kind,
-                    kind.version,
-                    out.size().toLong(),
-                    sealed.size.toLong(),
-                    source.month,
-                    source.hint,
-                )
-            out.write(sealed)
+            return Built(file, size, digest.digest().toHex(), indexed, skipped)
+        } catch (e: Throwable) {
+            file.delete()
+            throw e
         }
-        val padded = out.toByteArray().let { it.copyOf(((it.size + PAD - 1) / PAD).coerceAtLeast(1) * PAD) }
-        return Built(padded, indexed, skipped)
     }
 
     private fun itemId(fingerprint: String, kind: ItemKind) = key.itemId(fingerprint, kind.wire, kind.version)
@@ -364,7 +353,9 @@ class ContentSync(
         /** A pack this much wanted is read whole rather than by parts. */
         private const val WHOLE_PACK_PERCENT = 60
 
-        fun md5(bytes: ByteArray): String =
-            MessageDigest.getInstance("MD5").digest(bytes).joinToString("") { "%02x".format(it) }
+        private const val MERGE_BYTES = 4L shl 20
+
+        /** No item is larger than a pack's target and a little: one claiming more is refused unread. */
+        private const val MAX_ITEM = 2 * PACK_BYTES
     }
 }

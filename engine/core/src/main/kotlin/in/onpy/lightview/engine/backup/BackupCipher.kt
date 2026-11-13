@@ -55,11 +55,31 @@ value class Passphrase private constructor(val text: String) {
             return normal.takeIf { n -> n.length == LENGTH && n.all { it in ALPHABET } }?.let(::Passphrase)
         }
 
-        /** A new passphrase: [LENGTH] random characters, shown once in groups of four and viewable later. */
+        /** Drawn again until [isStrong], which costs under one bit of entropy. */
         fun random(): Passphrase {
             val random = SecureRandom()
-            return Passphrase((1..LENGTH).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString(""))
+            while (true) {
+                val drawn = Passphrase((1..LENGTH).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString(""))
+                if (drawn.isStrong()) return drawn
+            }
         }
+
+        private const val DISTINCT = 11
+
+        private const val RUN = 4
+    }
+
+    /**
+     * Whether this passphrase may be set anew: of the current form, with at least [DISTINCT]
+     * distinct characters, and no [RUN] in a row alike or following on in [ALPHABET] (up or
+     * down). Asked only of new passphrases, never when opening data: an older one, the
+     * 30-digit form included, still opens what it made.
+     */
+    fun isStrong(): Boolean {
+        if (text.length != LENGTH || text.any { it !in ALPHABET }) return false
+        if (text.toSet().size < DISTINCT) return false
+        val steps = text.zipWithNext { a, b -> ALPHABET.indexOf(b) - ALPHABET.indexOf(a) }
+        return steps.windowed(RUN - 1).none { w -> w.all { it == 0 } || w.all { it == 1 } || w.all { it == -1 } }
     }
 }
 

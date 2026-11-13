@@ -41,26 +41,56 @@ class DeviceEntries(
             force || kept == null || own.at == null || Duration.between(own.at, now) >= EVERY ||
                 draft.copy(lastSeen = kept.lastSeen, seq = kept.seq) != kept
         if (!due) return kept!!
-        val entry = draft.copy(seq = store.nextEntrySeq())
         val logical = Logical.device(stream)
-        val sealed = key.seal(logical.name, entry.encode())
-        val fileId =
+        val written =
             own.fileId?.takeIf { kept != null }?.let { id ->
+                val entry = draft.copy(seq = store.nextEntrySeq())
                 try {
-                    data.update(id, sealed)
-                    id
+                    data.update(id, key.seal(logical.name, entry.encode()))
+                    id to entry
                 } catch (e: SourceException) {
-                    // Gone (the user deleted Light View's data on Drive): written afresh below.
+                    // Gone: the user removed this device, or deleted Light View's data on Drive.
                     if (e.error != SourceError.NotFound) throw e
                     null
                 }
-            }
-                ?: key.nameOf(logical.name).let { name ->
-                    data.create(name, sealed, key.propertiesOf(FileKind.Device, name))
-                }
+            } ?: createEntry(logical, draft)
+        val (fileId, entry) = written
         store.entryWritten(fileId, entry)
         store.sawEntry(fileId, entry)
         return entry
+    }
+
+    /**
+     * A write cut short may have made the file already: one of its name is written over and others
+     * deleted. A removed device comes back listing only copies still in Drive, or others would
+     * count on copies that are gone and keep every pack.
+     */
+    private fun createEntry(logical: Logical, draft: DeviceEntry): Pair<String, DeviceEntry> {
+        val name = key.nameOf(logical.name)
+        val listing = data.list()
+        val names = listing.mapTo(mutableSetOf()) { it.name }
+        val entry =
+            draft.copy(
+                seq = store.nextEntrySeq(),
+                copies =
+                    draft.copies.filter {
+                        val copy = key.nameOf(Logical.copy(draft.stream, it.seq).name)
+                        copy in names || store.fileNamed(copy) != null
+                    },
+            )
+        val sealed = key.seal(logical.name, entry.encode())
+        val same = listing.filter { it.name == name }
+        same.drop(1).forEach { file ->
+            try {
+                data.delete(file.id)
+            } catch (e: SourceException) {
+                if (e.error != SourceError.NotFound) throw e
+            }
+        }
+        val fileId =
+            same.firstOrNull()?.id?.also { data.update(it, sealed) }
+                ?: data.create(name, sealed, key.propertiesOf(FileKind.Device, name))
+        return fileId to entry
     }
 
     fun remove(stream: String) {

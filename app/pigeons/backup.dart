@@ -138,10 +138,11 @@ abstract class BackupApi {
   /// A new recovery key (24 characters) to show; nothing is kept until [setPassphrase].
   String newPassphrase();
 
-  /// Makes [passphrase] the backup passphrase, kept on this phone; Drive's keyring is
-  /// wrapped with it when sync is on.
+  /// Makes the recovery key [newPassphrase] gave last the backup passphrase, kept on this
+  /// phone; Drive's keyring is wrapped with it when sync is on. Only a key the engine made
+  /// is ever set; nothing changes when none was given since.
   @async
-  void setPassphrase(String passphrase);
+  void setPassphrase();
 
   /// No unlock needed.
   @async
