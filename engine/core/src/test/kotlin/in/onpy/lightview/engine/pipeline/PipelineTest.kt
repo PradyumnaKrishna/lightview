@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.pipeline
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import java.time.Clock
@@ -30,6 +32,7 @@ class PipelineTest {
             metered = false,
             onCharger = true,
             storageLow = false,
+            batteryLow = false,
             budgetLeft = Long.MAX_VALUE,
             budgetResetsAt = Instant.EPOCH,
         )
@@ -108,5 +111,50 @@ class PipelineTest {
             assertIs<RunOutcome.Paused>(paused)
             assertEquals(RunOutcome.Idle, resumed)
             assertEquals(0, details.items)
+        }
+
+    @Test
+    fun `a stage that throws doesn't stop the others, and is held back from the next run`() =
+        runBlocking {
+            var tries = 0
+            val broken =
+                object : Pipeline.Stage {
+                    override val id = StageId.Fetch
+
+                    override suspend fun pending() = Pipeline.Pending(1)
+
+                    override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice {
+                        tries++
+                        throw IllegalStateException("a bug")
+                    }
+                }
+            val details = Items(StageId.Details, 2)
+            val pipeline = pipeline(broken, details)
+
+            pipeline.run(forever)
+            details.items = 1
+            pipeline.run(forever)
+
+            assertEquals(0, details.items)
+            assertEquals(1, tries)
+        }
+
+    @Test
+    fun `a run that waits its turn gets the pipeline from the run holding it`() =
+        runBlocking(Dispatchers.Default) {
+            val started = CompletableDeferred<Unit>()
+            val details =
+                Items(StageId.Details, 1_000) {
+                    started.complete(Unit)
+                    delay(1)
+                }
+            val pipeline = pipeline(details)
+
+            val app = async { pipeline.run(forever) }
+            started.await()
+            val owner = pipeline.run(forever, waitTurn = true)
+
+            assertIs<RunOutcome.More>(app.await())
+            assertEquals(RunOutcome.Idle, owner)
         }
 }

@@ -92,6 +92,7 @@ data class Rules(
  * @property signedIn the library's sources and Drive can be read: signed in, or no folder needs it.
  * @property metered the network is metered (mobile data, or a hotspot).
  * @property storageLow storage is below the floor background work keeps free.
+ * @property batteryLow the battery is low and not on power, as Android judges it.
  * @property budgetLeft bytes left today under the daily limit; [budgetResetsAt] when the next day starts.
  */
 data class Conditions(
@@ -100,6 +101,7 @@ data class Conditions(
     val metered: Boolean,
     val onCharger: Boolean,
     val storageLow: Boolean,
+    val batteryLow: Boolean,
     val budgetLeft: Long,
     val budgetResetsAt: Instant,
 )
@@ -112,6 +114,9 @@ sealed interface Wait {
     data object SignedOut : Wait
 
     data object StorageLow : Wait
+
+    /** The battery is low: work waits until it is charged a little, or on power. */
+    data object BatteryLow : Wait
 
     data object Offline : Wait
 
@@ -129,8 +134,9 @@ sealed interface Wait {
 object Gate {
     /**
      * What work with [needs] waits for under [rules] and [conditions], or null when it may
-     * run. A pause holds every stage, local work too. Reasons are in the order the user
-     * acts on them: a pause, storage, the sign-in, a network, the charger, then the limit.
+     * run. A pause and a low battery hold every stage, local work too. Reasons are in the
+     * order the user acts on them: a pause, storage, the battery, the sign-in, a network,
+     * the charger, then the limit.
      */
     fun waitFor(needs: Needs, conditions: Conditions, rules: Rules): Wait? {
         val network = needs.network != Network.None
@@ -149,6 +155,7 @@ object Gate {
         return when {
             rules.paused -> Wait.Paused(rules.pausedUntil)
             conditions.storageLow -> Wait.StorageLow
+            conditions.batteryLow -> Wait.BatteryLow
             network && !conditions.signedIn -> Wait.SignedOut
             network && !conditions.online -> Wait.Offline
             network && conditions.metered && !onMobile -> Wait.Wifi

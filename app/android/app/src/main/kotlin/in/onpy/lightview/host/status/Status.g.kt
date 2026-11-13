@@ -230,7 +230,8 @@ enum class WaitMessage(val raw: Int) {
   WIFI(4),
   CHARGER(5),
   DAILY_LIMIT(6),
-  NEEDS_PASSPHRASE(7);
+  NEEDS_PASSPHRASE(7),
+  BATTERY_LOW(8);
 
   companion object {
     fun ofRaw(raw: Int): WaitMessage? {

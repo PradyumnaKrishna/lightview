@@ -14,6 +14,7 @@ class GateTest {
             metered = false,
             onCharger = false,
             storageLow = false,
+            batteryLow = false,
             budgetLeft = 1_000_000,
             budgetResetsAt = Instant.EPOCH,
         )
@@ -39,5 +40,14 @@ class GateTest {
         val waits = StageId.entries.map { Gate.waitFor(it.needs, ready, paused) }
 
         assertEquals(StageId.entries.map { Wait.Paused(null) }, waits)
+    }
+
+    @Test
+    fun `a low battery holds every stage`() {
+        val low = ready.copy(batteryLow = true)
+
+        val waits = StageId.entries.map { Gate.waitFor(it.needs, low, rules) }
+
+        assertEquals(StageId.entries.map { Wait.BatteryLow }, waits)
     }
 }

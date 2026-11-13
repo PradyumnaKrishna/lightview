@@ -20,7 +20,7 @@ enum WaitReasonMessage { charger, wifi, dailyLimit }
 enum StageMessage { unlock, choices, walk, fetch, details, local, previews, upload, copy }
 
 /// Why a stage with work waits.
-enum WaitMessage { paused, signedOut, storageLow, offline, wifi, charger, dailyLimit, needsPassphrase }
+enum WaitMessage { paused, signedOut, storageLow, offline, wifi, charger, dailyLimit, needsPassphrase, batteryLow }
 
 /// [left] null when uncounted.
 class StageStatusMessage {

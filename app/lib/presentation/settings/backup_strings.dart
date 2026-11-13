@@ -86,6 +86,7 @@ abstract final class BackupStrings {
         StageWait.paused => 'Paused',
         StageWait.signedOut => 'Signed out of Google',
         StageWait.storageLow => 'Waiting for storage space',
+        StageWait.batteryLow => 'Waiting for the battery to charge',
         StageWait.offline => 'Waiting for a connection',
         StageWait.wifi => 'Waiting for Wi-Fi',
         StageWait.charger => 'Waiting for the charger',

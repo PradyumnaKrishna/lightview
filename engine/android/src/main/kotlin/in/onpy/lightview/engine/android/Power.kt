@@ -15,3 +15,12 @@ internal fun isOnPower(batteryChanged: Intent?): Boolean =
 
 internal fun Context.isOnPower(): Boolean =
     isOnPower(registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
+
+/**
+ * Whether the battery is low and the phone not on power, as JobScheduler's "battery not
+ * low" judges it: Android's own low flag, so background work and its constraint agree.
+ */
+internal fun Context.isBatteryLow(): Boolean {
+    val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    return !isOnPower(battery) && battery?.getBooleanExtra(BatteryManager.EXTRA_BATTERY_LOW, false) == true
+}

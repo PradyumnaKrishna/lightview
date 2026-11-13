@@ -68,7 +68,7 @@ enum Stage {
 }
 
 /// Why a stage with work waits.
-enum StageWait { paused, signedOut, storageLow, offline, wifi, charger, dailyLimit, needsPassphrase }
+enum StageWait { paused, signedOut, storageLow, batteryLow, offline, wifi, charger, dailyLimit, needsPassphrase }
 
 /// [left] is null when uncounted.
 typedef StageStatus = ({Stage stage, int? left, StageWait? waiting});

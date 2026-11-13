@@ -38,7 +38,8 @@ fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
             outcome.waits
                 .mapNotNull { (stage, wait) ->
                     when (wait) {
-                        Wait.Wifi, Wait.Charger, Wait.Offline -> followUp(stage, rules, Duration.ZERO)
+                        // Follow-ups also wait for the battery not to be low (Scheduler).
+                        Wait.Wifi, Wait.Charger, Wait.Offline, Wait.BatteryLow -> followUp(stage, rules, Duration.ZERO)
 
                         is Wait.DailyLimit -> followUp(stage, rules, Duration.between(now, wait.resetsAt))
 

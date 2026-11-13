@@ -67,6 +67,7 @@ import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Derivations
 import `in`.onpy.lightview.engine.work.WorkAttempts
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -93,6 +94,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * One instance per process, owned by the app's `Application` ([EngineHost]), as the catalog has a
@@ -160,7 +162,13 @@ class LightViewEngine internal constructor(
             activity,
             storage = storage,
         )
-    private val onDemand = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // A failure in one job ends that job alone, never the process, which would take the open app with it.
+    private val onDemand =
+        CoroutineScope(
+            SupervisorJob() + Dispatchers.IO +
+                CoroutineExceptionHandler { _, e -> Log.e("LightView", "engine job failed", e) },
+        )
 
     private val phoneStorage = PhoneStorage(context.noBackupFilesDir, originals)
 
@@ -404,6 +412,7 @@ class LightViewEngine internal constructor(
             rules = { rules(live.value) },
             conditions = ::conditions,
             clock = clock,
+            failed = { stage, e -> Log.e("LightView", "stage $stage failed", e) },
         )
 
     private val statusFeed =
@@ -450,6 +459,7 @@ class LightViewEngine internal constructor(
             metered = connectivity.isActiveNetworkMetered,
             onCharger = context.isOnPower(),
             storageLow = low != null,
+            batteryLow = context.isBatteryLow(),
             budgetLeft = budget.roomToday(),
             budgetResetsAt = dailyLimit().resetsAt,
         )
@@ -594,7 +604,7 @@ class LightViewEngine internal constructor(
     /**
      * Runs the pipeline as background work until [deadline], showing its progress in
      * [notification]: a worker's run, or the user's job's ([waitWhileBusy]: it waits its
-     * turn while the app's loop holds the pipeline). Logs how it ended in [log], a pause
+     * turn, and the run holding the pipeline, the app's loop or a worker's, yields to it). Logs how it ended in [log], a pause
      * never as a failure, and queues the follow-up the outcome calls for ([nextRequest]);
      * a retry is the caller's.
      */
@@ -607,16 +617,15 @@ class LightViewEngine internal constructor(
         coroutineScope {
             val shown = launch { pipeline.status.collect(notification::show) }
             val slices = mutableListOf<String>()
-            var outcome: RunOutcome
+            val outcome: RunOutcome
             try {
-                while (true) {
-                    outcome =
-                        withContext(Dispatchers.IO) {
-                            pipeline.run(deadline) { stage, slice -> slices += note(stage, slice) }
-                        }
-                    if (outcome != RunOutcome.Busy || !waitWhileBusy || !clock.instant().isBefore(deadline)) break
-                    delay(BUSY_WAIT.toMillis())
-                }
+                outcome =
+                    withContext(Dispatchers.IO) {
+                        pipeline.run(
+                            deadline,
+                            waitTurn = waitWhileBusy,
+                        ) { stage, slice -> slices += note(stage, slice) }
+                    }
             } finally {
                 shown.cancel()
             }
@@ -664,14 +673,25 @@ class LightViewEngine internal constructor(
     /**
      * Runs the pipeline while the app is on screen, in short runs, and waits for something
      * to be asked for (or a minute) when nothing can run: the open app has no job quota, so
-     * it is the surest window Android gives. Short runs let the user's job take its turn.
+     * it is the surest window Android gives. The user's job takes its turn at once: the
+     * app's run yields to it ([Pipeline.run]), and finds it busy until it ends.
      * It runs while the app is in front ([followTheApp]) and is cancelled when it leaves;
      * a background run then goes on with what is left.
      */
     private suspend fun workWhileOpen() {
         try {
             while (true) {
-                val outcome = pipeline.run(clock.instant().plus(OPEN_PASS))
+                val outcome =
+                    try {
+                        pipeline.run(clock.instant().plus(OPEN_PASS))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Stages' own failures stay in the pipeline; this is the loop's (the
+                        // phone's state unreadable): the loop waits and looks again.
+                        Log.e("LightView", "app's run failed", e)
+                        RunOutcome.Idle
+                    }
                 if (outcome !is RunOutcome.More) withTimeoutOrNull(OPEN_IDLE.toMillis()) { wake.receive() }
             }
         } finally {
@@ -831,9 +851,6 @@ class LightViewEngine internal constructor(
 
         /** How long the open app waits for something to be asked before looking for work again. */
         private val OPEN_IDLE = Duration.ofMinutes(1)
-
-        /** How long the user's job waits before trying again while another run holds the pipeline. */
-        private val BUSY_WAIT = Duration.ofSeconds(5)
 
         /** Download estimate per file's metadata: measured about 130 KB on the fixtures. */
         private const val TYPICAL_HEADER_BYTES = 150_000L

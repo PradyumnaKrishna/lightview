@@ -11,8 +11,11 @@ import kotlinx.coroutines.sync.Mutex
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * All background work as one loop: a run holds the pipeline, takes the first stage with work the
@@ -21,12 +24,14 @@ import java.util.concurrent.atomic.AtomicReference
  * the first stage. Work lives in the stores, so a stopped or killed run leaves it for the next.
  *
  * - **One thing at a time:** a run holds the pipeline; a second caller returns
- *   [RunOutcome.Busy] at once, and what it asked for ([request]) the running loop sees.
+ *   [RunOutcome.Busy] at once, and what it asked for ([request]) the running loop sees,
+ *   unless it waits its turn (the user's own jobs): the run holding the pipeline then
+ *   yields to it within one file.
  * - **Slices:** the loop takes the first stage that has work and that the [Gate] lets run,
  *   runs it for at most [sliceLength], then starts again from the first stage. A slice's
  *   `keepGoing`, asked before each file, turns false when the slice's time is up, the gate
- *   no longer lets the stage run (a pause, Wi-Fi lost, unplugged), or an earlier stage was
- *   asked for ([request]): the slice then stops within one file.
+ *   no longer lets the stage run (a pause, Wi-Fi lost, unplugged), an earlier stage was
+ *   asked for ([request]), or a run waits its turn: the slice then stops within one file.
  * - **Work lives in the data:** each stage's [Stage.pending] is computed from the stores,
  *   so a run that stops (paused, out of time, killed) leaves its work where the next run
  *   finds it; resuming is asking for a run.
@@ -36,9 +41,17 @@ import java.util.concurrent.atomic.AtomicReference
  * its pending count may stay above zero (items waiting out a backoff), and running it again
  * would only spin.
  *
+ * **A stage's bug stays its own.** An exception from a stage's [Stage.pending] or
+ * [Stage.slice] (a bug, or a failure nothing classified) never leaves [run]: the stage
+ * ends as a [Slice.Problem] that won't pass by trying again at once, later stages still
+ * run, and the stage is held back for a while ([FAILED_BACKOFF], doubling up to
+ * [FAILED_BACKOFF_MOST]) across runs, unless it is asked for ([request]), so one bug neither
+ * crashes the app nor takes every run's time.
+ *
  * @param stages one per [StageId] in use, in [StageId] order.
  * @param rules the user's settings as the gate reads them, read at each step.
  * @param conditions the phone's state, read at each step and before each file.
+ * @param failed hears each exception a stage threw, for the log.
  */
 class Pipeline(
     private val stages: List<Stage>,
@@ -46,6 +59,7 @@ class Pipeline(
     private val conditions: () -> Conditions,
     private val clock: Clock,
     private val sliceLength: Duration = SLICE,
+    private val failed: (StageId, Exception) -> Unit = { _, _ -> },
 ) {
     init {
         require(stages.zipWithNext().all { (a, b) -> a.id < b.id }) { "Stages run in StageId order, each once" }
@@ -98,32 +112,59 @@ class Pipeline(
     /** Asked since the loop last looked: a run ending now runs again. */
     private val asked = AtomicBoolean()
 
+    /** Runs waiting their turn ([run]'s `waitTurn`): the run holding the pipeline yields to them. */
+    private val waiters = AtomicInteger()
+
+    /** Stages whose last try threw: how many times in a row, and until when they are held back. */
+    private val failing = ConcurrentHashMap<StageId, Backoff>()
+
+    private class Backoff(val times: Int, val until: Instant)
+
     /**
      * Asks for [stage]'s work to be looked at: its stores changed (choices made, a walk asked
      * for, sync turned on). A running slice of a later stage yields to it within one file.
      * Starting a run, if none runs, is the caller's.
      */
     fun request(stage: StageId) {
+        failing.remove(stage)
         requested.updateAndGet { it + stage }
         asked.set(true)
     }
 
     /**
      * Runs the loop until nothing can run or [deadline]; [onSlice] hears how each slice ended
-     * (for the run log). Returns [RunOutcome.Busy] at once while another run holds the
-     * pipeline. Anything asked for while the loop was ending is looked at before returning.
+     * (for the run log). While another run holds the pipeline, returns [RunOutcome.Busy] at
+     * once, or with [waitTurn] waits for it, and the run holding it ends within one file (as
+     * [RunOutcome.More]). Anything asked for while the loop was ending is looked at before
+     * returning.
      */
-    suspend fun run(deadline: Instant, onSlice: (StageId, Slice) -> Unit = { _, _ -> }): RunOutcome {
+    suspend fun run(
+        deadline: Instant,
+        waitTurn: Boolean = false,
+        onSlice: (StageId, Slice) -> Unit = { _, _ -> },
+    ): RunOutcome {
+        if (waitTurn) {
+            waiters.incrementAndGet()
+            try {
+                lock.lock()
+            } finally {
+                waiters.decrementAndGet()
+            }
+        } else if (!lock.tryLock()) {
+            return RunOutcome.Busy
+        }
         var outcome: RunOutcome
-        do {
-            if (!lock.tryLock()) return RunOutcome.Busy
+        while (true) {
             try {
                 outcome = loop(deadline, onSlice)
             } finally {
                 state.update { it.copy(running = null) }
                 lock.unlock()
             }
-        } while (asked.get() && outcome !is RunOutcome.More && clock.instant() < deadline)
+            if (!asked.get() || outcome is RunOutcome.More || !clock.instant().isBefore(deadline)) break
+            // Taken by another meanwhile: it sees what was asked for.
+            if (!lock.tryLock()) break
+        }
         return outcome
     }
 
@@ -143,10 +184,20 @@ class Pipeline(
             val states = mutableListOf<StageState>()
             var next: Stage? = null
             for (stage in stages) {
-                val pending = stage.pending() ?: continue
+                val holding = failing[stage.id]?.until?.isAfter(clock.instant()) == true
+                val pending =
+                    try {
+                        stage.pending()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Reported once per backoff, not at every step.
+                        if (!holding) threw(stage.id, e, onSlice)
+                        null
+                    } ?: continue
                 val wait = Gate.waitFor(stage.id.needs, conditions, rules) ?: held[stage.id]
                 states += StageState(stage.id, pending.left, wait)
-                if (next == null && wait == null && stage.id !in settled) next = stage
+                if (next == null && wait == null && stage.id !in settled && !holding) next = stage
             }
             state.value = PipelineStatus(running = null, stages = states)
             if (next == null) {
@@ -158,7 +209,7 @@ class Pipeline(
                     else -> RunOutcome.Idle
                 }
             }
-            if (!clock.instant().isBefore(deadline)) return RunOutcome.More(next.id)
+            if (!clock.instant().isBefore(deadline) || waiters.get() > 0) return RunOutcome.More(next.id)
             val stage = next
             val sliceEnd = minOf(deadline, clock.instant().plus(sliceLength))
             val job = currentCoroutineContext()[Job]
@@ -166,11 +217,21 @@ class Pipeline(
                 job?.isActive != false &&
                     clock.instant().isBefore(sliceEnd) &&
                     requested.get().none { it < stage.id } &&
+                    waiters.get() == 0 &&
                     Gate.waitFor(stage.id.needs, conditions(), rules()) == null
             }
             val slice =
-                stage.slice(keepGoing) { done, total ->
-                    state.update { it.copy(running = Running(stage.id, done, total)) }
+                try {
+                    stage
+                        .slice(keepGoing) { done, total ->
+                            state.update { it.copy(running = Running(stage.id, done, total)) }
+                        }.also { failing.remove(stage.id) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    settled += stage.id
+                    threw(stage.id, e, onSlice)
+                    continue
                 }
             onSlice(stage.id, slice)
             when (slice) {
@@ -193,9 +254,26 @@ class Pipeline(
         }
     }
 
+    /** Notes only the exception's class, as its message may name the user's files. */
+    private fun threw(id: StageId, e: Exception, onSlice: (StageId, Slice) -> Unit) {
+        val times = (failing[id]?.times ?: 0) + 1
+        val wait = FAILED_BACKOFF.multipliedBy(1L shl (times - 1).coerceAtMost(BACKOFF_DOUBLINGS))
+        failing[id] = Backoff(times, clock.instant().plus(minOf(wait, FAILED_BACKOFF_MOST)))
+        failed(id, e)
+        onSlice(id, Slice.Problem(passes = false, "failed: ${e.javaClass.simpleName}"))
+    }
+
     companion object {
         /** A slice's longest run before the loop looks again from the first stage. */
         val SLICE: Duration = Duration.ofSeconds(60)
+
+        /** How long a stage that threw is held back the first time; doubled each time in a row. */
+        val FAILED_BACKOFF: Duration = Duration.ofMinutes(5)
+
+        /** The longest a stage that keeps throwing is held back between tries. */
+        val FAILED_BACKOFF_MOST: Duration = Duration.ofHours(6)
+
+        private const val BACKOFF_DOUBLINGS = 10
     }
 }
 
