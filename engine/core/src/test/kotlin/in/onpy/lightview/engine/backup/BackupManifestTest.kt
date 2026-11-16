@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.backup
 
 import java.time.Instant
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class BackupManifestTest {
@@ -27,7 +28,7 @@ class BackupManifestTest {
         val breaking = additive.replace("\"readVersion\": 2", "\"readVersion\": 3")
 
         assertIs<BackupManifest.Decoded.Valid>(BackupManifest.decode(additive))
-        assertIs<BackupManifest.Decoded.Invalid>(BackupManifest.decode(breaking))
+        assertEquals(BackupManifest.Decoded.Invalid(BackupRefusal.MadeByNewer), BackupManifest.decode(breaking))
     }
 
     @Test
@@ -35,6 +36,6 @@ class BackupManifestTest {
         val old =
             """{"format": "lightview-backup", "version": 1, "createdAt": "2026-11-04T10:00:00Z", "level": "data"}"""
 
-        assertIs<BackupManifest.Decoded.Invalid>(BackupManifest.decode(old))
+        assertEquals(BackupManifest.Decoded.Invalid(BackupRefusal.MadeBefore050), BackupManifest.decode(old))
     }
 }

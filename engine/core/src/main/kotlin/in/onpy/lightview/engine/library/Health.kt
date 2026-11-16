@@ -9,24 +9,19 @@ import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
-import java.util.Locale
 
-/**
- * What the phone says about background work, read by the Android adapter at each report.
- *
- * @property rationed the standby bucket allows little background work (rare, restricted).
- * @property bucket the bucket in words, for the check's detail.
- * @property samsung Samsung puts unused apps to sleep, which no API reveals.
- */
+/** @property samsung Samsung puts unused apps to sleep, which no API reveals. */
 data class DeviceFacts(
     val batteryExempt: Boolean,
     val rationed: Boolean,
-    val bucket: String,
+    val bucket: StandbyBucket,
     val powerSave: Boolean,
     val backgroundRestricted: Boolean,
     val samsung: Boolean,
     val freeBytes: Long,
 )
+
+enum class StandbyBucket { Active, WorkingSet, Frequent, Rare, Restricted, Other }
 
 enum class Severity {
     Fine,
@@ -59,19 +54,31 @@ enum class CheckKind {
 }
 
 /**
- * One check, judged from durable facts only, never from whether a job "succeeded".
- * Ignoring one belongs to this phone: it stays in settings, out of choices, sync and
- * backups.
- *
- * @property detail the engine's words on it, until typed reasons come with E7.
+ * Judged from durable facts only, never from whether a job "succeeded". Ignoring one is
+ * per phone: it stays in settings, out of choices, sync and backups.
  */
 data class Check(
     val kind: CheckKind,
     val severity: Severity,
     val ignored: Boolean,
-    val detail: String?,
+    val facts: CheckFacts?,
     val action: CheckAction?,
 )
+
+sealed interface CheckFacts {
+    data class Listing(val folders: List<FolderListing>) : CheckFacts
+
+    data class Details(val oldestWaiting: Instant?, val budgetSpent: Boolean) : CheckFacts
+
+    data class LastRun(val at: Instant?) : CheckFacts
+
+    data class Standby(val bucket: StandbyBucket) : CheckFacts
+
+    /** [paused] can hold above [floorBytes]: a write that failed also pauses a pass. */
+    data class Storage(val freeBytes: Long, val floorBytes: Long, val paused: Boolean) : CheckFacts
+}
+
+data class FolderListing(val name: String, val finishedAt: Instant?)
 
 data class HeldSweep(val folderId: Long, val name: String, val missing: Long)
 
@@ -117,11 +124,11 @@ class Health(
             val paused = storagePaused()
             val now = clock.instant()
 
-            fun check(kind: CheckKind, severity: Severity, detail: String? = null, action: CheckAction? = null) =
-                Check(kind, severity, kind in silenced, detail, action)
+            fun check(kind: CheckKind, severity: Severity, facts: CheckFacts? = null, action: CheckAction? = null) =
+                Check(kind, severity, kind in silenced, facts, action)
 
-            fun flag(kind: CheckKind, bad: Boolean, detail: String? = null, action: CheckAction? = null) =
-                check(kind, if (bad) Severity.NeedsYou else Severity.Fine, detail, action.takeIf { bad })
+            fun flag(kind: CheckKind, bad: Boolean, facts: CheckFacts? = null, action: CheckAction? = null) =
+                check(kind, if (bad) Severity.NeedsYou else Severity.Fine, facts, action.takeIf { bad })
             buildList {
                 val walks = db.runLogQueries.lastCompleteWalks().executeAsList()
                 if (walks.isNotEmpty()) {
@@ -130,7 +137,14 @@ class Health(
                         flag(
                             CheckKind.Listing,
                             walks.any { (it.finished_at ?: 0) < due },
-                            walks.joinToString("\n") { "${it.display_name}: ${ago(it.finished_at, now) ?: "never"}" },
+                            CheckFacts.Listing(
+                                walks.map {
+                                    FolderListing(
+                                        it.display_name,
+                                        it.finished_at?.let(Instant::ofEpochMilli),
+                                    )
+                                },
+                            ),
                             CheckAction.IndexNow,
                         ),
                     )
@@ -140,32 +154,24 @@ class Health(
                         .oldestPendingMetadata()
                         .executeAsOne()
                         .since
-                val waiting = oldest?.let { "Waiting since ${ago(it, now)}" }
+                        ?.let(Instant::ofEpochMilli)
                 add(
                     when {
-                        oldest == null -> {
-                            check(CheckKind.Details, Severity.Fine, "Every file's details are read")
-                        }
-
-                        oldest >
-                            now
-                                .minus(
-                                    DETAILS_DUE,
-                                ).toEpochMilli()
-                        -> {
-                            check(CheckKind.Details, Severity.Fine, waiting)
+                        oldest == null || oldest > now.minus(DETAILS_DUE) -> {
+                            check(CheckKind.Details, Severity.Fine, CheckFacts.Details(oldest, budgetSpent = false))
                         }
 
                         budgetSpent() -> {
-                            check(
-                                CheckKind.Details,
-                                Severity.Handled,
-                                "$waiting; today's data limit is used up",
-                            )
+                            check(CheckKind.Details, Severity.Handled, CheckFacts.Details(oldest, budgetSpent = true))
                         }
 
                         else -> {
-                            check(CheckKind.Details, Severity.NeedsYou, waiting, CheckAction.ReadNow)
+                            check(
+                                CheckKind.Details,
+                                Severity.NeedsYou,
+                                CheckFacts.Details(oldest, budgetSpent = false),
+                                CheckAction.ReadNow,
+                            )
                         }
                     },
                 )
@@ -178,12 +184,19 @@ class Health(
                     flag(
                         CheckKind.LastRun,
                         lastRun == null || lastRun <= now.minus(RUN_DUE).toEpochMilli(),
-                        ago(lastRun, now)?.let { "Last finished $it" } ?: "No background run has finished yet",
+                        CheckFacts.LastRun(lastRun?.let(Instant::ofEpochMilli)),
                         CheckAction.IndexNow,
                     ),
                 )
                 add(flag(CheckKind.BatteryExempt, !facts.batteryExempt, action = CheckAction.Allow))
-                add(flag(CheckKind.StandbyBucket, facts.rationed, facts.bucket, CheckAction.OpenSettings))
+                add(
+                    flag(
+                        CheckKind.StandbyBucket,
+                        facts.rationed,
+                        CheckFacts.Standby(facts.bucket),
+                        CheckAction.OpenSettings,
+                    ),
+                )
                 add(check(CheckKind.PowerSave, if (facts.powerSave) Severity.CantFixHere else Severity.Fine))
                 add(flag(CheckKind.BackgroundRestricted, facts.backgroundRestricted, action = CheckAction.OpenSettings))
                 if (facts.samsung) {
@@ -195,30 +208,11 @@ class Health(
                     flag(
                         CheckKind.Storage,
                         facts.freeBytes < MIN_FREE_BYTES || paused != null,
-                        if (paused == null && facts.freeBytes >= LocalStorage.FLOOR_BYTES) {
-                            // Tenths: under the 1 GB the check asks for, whole gigabytes would say 0.
-                            "${"%.1f".format(Locale.ROOT, facts.freeBytes / 1e9)} GB free"
-                        } else {
-                            // Below the floor, the next pass would pause too.
-                            "${facts.freeBytes / 1_000_000} MB free. Background work is paused until " +
-                                "${LocalStorage.FLOOR_BYTES / 1_000_000} MB are free, then resumes on its own; " +
-                                "nothing kept is deleted to make room." + (paused?.let { "\n${it.detail}" } ?: "")
-                        },
+                        CheckFacts.Storage(facts.freeBytes, LocalStorage.FLOOR_BYTES, paused = paused != null),
                     ),
                 )
             }
         }
-
-    /** "3 h ago", "2 d ago"; null for null. */
-    private fun ago(millis: Long?, now: Instant): String? {
-        val elapsed = Duration.between(Instant.ofEpochMilli(millis ?: return null), now)
-        return when {
-            elapsed.toMinutes() < 1 -> "just now"
-            elapsed.toHours() < 1 -> "${elapsed.toMinutes()} min ago"
-            elapsed.toDays() < 1 -> "${elapsed.toHours()} h ago"
-            else -> "${elapsed.toDays()} d ago"
-        }
-    }
 
     companion object {
         private const val MIN_FREE_BYTES = 1_000_000_000L

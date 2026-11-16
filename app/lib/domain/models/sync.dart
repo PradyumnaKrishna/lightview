@@ -78,10 +78,15 @@ final class TurnOnCancelled extends TurnOn {
   const TurnOnCancelled();
 }
 
-/// Not turned on: [reason] from the engine for the user (data made by a newer app), or else [problem].
+enum TurnOnRefusal { newerApp, damaged }
+
+final class TurnOnRefused extends TurnOn {
+  const TurnOnRefused(this.refusal);
+  final TurnOnRefusal refusal;
+}
+
 final class TurnOnFailed extends TurnOn {
-  const TurnOnFailed({this.reason, required this.problem});
-  final String? reason;
+  const TurnOnFailed(this.problem);
   final SyncProblem problem;
 }
 

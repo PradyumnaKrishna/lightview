@@ -18,7 +18,6 @@ abstract final class BackupStrings {
 
   static String restoringProgress(int read, int total) =>
       total > 0 ? '${formatBytes(read)} of ${formatBytes(total)} read' : '${formatBytes(read)} read';
-  static String unexpected(String detail) => 'Something went wrong; nothing changed.\n\n$detail';
 
   /// What a backup holds, in a file or in Drive: the same three labels wherever a level shows.
   static String level(BackupLevel l) => switch (l) {

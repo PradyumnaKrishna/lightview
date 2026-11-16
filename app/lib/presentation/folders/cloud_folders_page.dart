@@ -92,8 +92,8 @@ class CloudFoldersPage extends ConsumerWidget {
                 onPressed: () async {
                   final result = await sources.importCrypt();
                   container.invalidate(cryptRemoteProvider);
-                  if (result case CryptUnusable(:final reason) when context.mounted) {
-                    showToast(context, reason, kind: ToastKind.error);
+                  if (result case final CryptUnusable unusable when context.mounted) {
+                    showToast(context, FoldersStrings.cryptUnusable(unusable), kind: ToastKind.error);
                   }
                 },
                 label: crypt == null ? 'Import' : 'Update',

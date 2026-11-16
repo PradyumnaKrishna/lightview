@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:light_view/domain/models/item_details.dart';
 import 'package:light_view/domain/models/opened.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
@@ -125,6 +126,27 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.descendant(of: find.byType(BottomSheet), matching: find.text(details.name)), findsOneWidget);
+  });
+
+  testWidgets('an item whose details couldn\'t be read says so in its details', (tester) async {
+    final engine = FakeEngine(itemCount: 2000);
+    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await tester.pumpAndSettle();
+    engine.unreadable[_firstId(tester)] = UnreadableCause.unknownFormat;
+    await tester.tap(find.byType(MediaTile).first);
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(PageView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    final warning = find.descendant(of: find.byType(BottomSheet), matching: find.byIcon(Icons.warning_amber));
+    // The sheet's list builds rows as they scroll in; the warning is its last.
+    await tester.scrollUntilVisible(
+      warning,
+      200,
+      scrollable: find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first,
+    );
+
+    expect(warning, findsOneWidget);
   });
 
   testWidgets('zoomed in all the way, the original is offered with its size, and asking downloads it', (tester) async {

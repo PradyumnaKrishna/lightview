@@ -6,9 +6,11 @@ import 'package:light_view/domain/models/health.dart';
 import 'package:light_view/domain/models/sync.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
+import 'package:light_view/presentation/health/health_strings.dart';
 import 'package:light_view/presentation/settings/backup_page.dart';
 import 'package:light_view/presentation/settings/backup_strings.dart';
 import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
+import 'package:light_view/ui/components/list_row.dart';
 import 'package:light_view/ui/components/status_card.dart';
 
 void main() {
@@ -21,8 +23,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> openHealth(WidgetTester tester) async {
-    engine = FakeEngine(itemCount: 2000);
+  Future<void> openHealth(WidgetTester tester, [FakeEngine? fake]) async {
+    engine = fake ?? FakeEngine(itemCount: 2000);
     await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
     await tap(tester, find.bySemanticsLabel('Library'));
@@ -59,6 +61,17 @@ void main() {
     await tap(tester, find.text('Open'));
 
     expect(find.byWidgetPredicate((w) => w is AssetPage && w.item.id == file.id), findsOneWidget);
+  });
+
+  testWidgets('work paused for storage needs the user, with what the check found', (tester) async {
+    const paused = StorageFacts(freeBytes: 300000000, floorBytes: 500000000, paused: true);
+    await openHealth(
+      tester,
+      FakeEngine(itemCount: 200)
+        ..checkStates[CheckKind.storage] = (severity: Severity.needsYou, facts: paused, action: null),
+    );
+
+    expect(find.widgetWithText(ListRow, HealthStrings.checkFacts(paused)!), findsOneWidget);
   });
 
   testWidgets('Share report shares the health summary with the diagnostics report', (tester) async {

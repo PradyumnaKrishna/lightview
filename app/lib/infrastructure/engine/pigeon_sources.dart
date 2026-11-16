@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import '../../domain/models/drive_folders.dart';
 import '../../domain/models/outcome.dart';
+import 'cause.dart';
 import 'clients.dart';
 import 'pigeon/sources.g.dart' as pigeon;
 
@@ -19,7 +20,7 @@ class PigeonSources implements SourcesClient {
     pigeon.SignedInMessage(:final email) => SignedIn(email),
     pigeon.SignInCancelledMessage() => const SignInCancelled(),
     pigeon.SignInOtherAccountMessage(:final expected) => SignInOtherAccount(expected),
-    pigeon.SignInFailedMessage(:final cause) => SignInFailed(_cause(cause)),
+    pigeon.SignInFailedMessage(:final cause) => SignInFailed(causeOf(cause)),
   };
 
   @override
@@ -31,7 +32,23 @@ class PigeonSources implements SourcesClient {
   @override
   Future<CryptImport> importCrypt() async => switch (await _api.importCrypt()) {
     pigeon.CryptImportedMessage(:final remote) => CryptImported(remote),
-    pigeon.CryptUnusableMessage(:final reason) => CryptUnusable(reason),
+    pigeon.CryptUnusableMessage(:final problem, :final subject, :final cause) => CryptUnusable(
+      switch (problem) {
+        pigeon.CryptProblemMessage.fileUnreadable => CryptProblem.fileUnreadable,
+        pigeon.CryptProblemMessage.encryptedConfig => CryptProblem.encryptedConfig,
+        pigeon.CryptProblemMessage.noSuchRemote => CryptProblem.noSuchRemote,
+        pigeon.CryptProblemMessage.noCryptRemote => CryptProblem.noCryptRemote,
+        pigeon.CryptProblemMessage.severalRemotes => CryptProblem.severalRemotes,
+        pigeon.CryptProblemMessage.noPassword => CryptProblem.noPassword,
+        pigeon.CryptProblemMessage.unknownNameMode => CryptProblem.unknownNameMode,
+        pigeon.CryptProblemMessage.unsupportedEncoding => CryptProblem.unsupportedEncoding,
+        pigeon.CryptProblemMessage.cantCheck => CryptProblem.cantCheck,
+        pigeon.CryptProblemMessage.doesNotOpenFolder => CryptProblem.doesNotOpenFolder,
+        pigeon.CryptProblemMessage.doesNotOpenLibrary => CryptProblem.doesNotOpenLibrary,
+      },
+      subject: subject ?? '',
+      cause: cause == null ? Cause.unknown : causeOf(cause),
+    ),
     pigeon.CryptImportCancelledMessage() => const CryptImportCancelled(),
   };
 
@@ -61,7 +78,7 @@ class PigeonSources implements SourcesClient {
     pigeon.FolderAddedMessage(:final sourceId) => FolderAdded(sourceId),
     pigeon.FolderAlreadyAddedMessage(:final sourceId) => FolderAlreadyAdded(sourceId),
     pigeon.FolderOverlapsMessage(:final sourceId, :final inside) => FolderOverlaps(sourceId, inside: inside),
-    pigeon.FolderUnreadableMessage(:final cause) => FolderUnreadable(_cause(cause)),
+    pigeon.FolderUnreadableMessage(:final cause) => FolderUnreadable(causeOf(cause)),
   };
 
   @override
@@ -86,7 +103,7 @@ class PigeonSources implements SourcesClient {
         scan: switch (f.scan) {
           pigeon.ScanListingMessage(:final found, :final waitingFor) => ScanListing(
             found,
-            waitingFor: waitingFor == null ? null : _cause(waitingFor),
+            waitingFor: waitingFor == null ? null : causeOf(waitingFor),
           ),
           pigeon.ScanCompleteMessage(:final at, :final added, :final changed, :final missing) => ScanComplete(
             DateTime.fromMillisecondsSinceEpoch(at),
@@ -95,7 +112,7 @@ class PigeonSources implements SourcesClient {
             missing: missing,
           ),
           pigeon.ScanIncompleteMessage(:final at) => ScanIncomplete(DateTime.fromMillisecondsSinceEpoch(at)),
-          pigeon.ScanFailedMessage(:final cause) => ScanFailed(_cause(cause)),
+          pigeon.ScanFailedMessage(:final cause) => ScanFailed(causeOf(cause)),
         },
       ),
   ];
@@ -126,8 +143,11 @@ class PigeonSources implements SourcesClient {
   };
 
   @override
-  Future<bool> renameFolder(int id, String name) async =>
-      await _api.renameFolder(id, name) == pigeon.RenameFolderMessage.renamed;
+  Future<RenameFolderResult> renameFolder(int id, String name) async => switch (await _api.renameFolder(id, name)) {
+    pigeon.RenameFolderMessage.renamed => RenameFolderResult.renamed,
+    pigeon.RenameFolderMessage.notFound => RenameFolderResult.notFound,
+    pigeon.RenameFolderMessage.invalidName => RenameFolderResult.invalidName,
+  };
 
   @override
   Future<List<Subfolder>> subfolders(int folderId, String path) async => [
@@ -146,10 +166,16 @@ class PigeonSources implements SourcesClient {
   ];
 
   @override
-  // A folder or path gone since the page listed them changes nothing; the page lists again.
-  Future<void> showSubfolder(int folderId, String path, {required bool shown, bool everywhere = false}) async {
-    await _api.showSubfolder(folderId, path, shown, everywhere);
-  }
+  Future<ShowSubfolderResult> showSubfolder(
+    int folderId,
+    String path, {
+    required bool shown,
+    bool everywhere = false,
+  }) async => switch (await _api.showSubfolder(folderId, path, shown, everywhere)) {
+    pigeon.ShowSubfolderMessage.done => ShowSubfolderResult.done,
+    pigeon.ShowSubfolderMessage.notFound => ShowSubfolderResult.notFound,
+    pigeon.ShowSubfolderMessage.noSuchSubfolder => ShowSubfolderResult.noSuchSubfolder,
+  };
 
   @override
   Future<Outcome<void>> checkNow() => _indexNow();
@@ -163,7 +189,7 @@ class PigeonSources implements SourcesClient {
 
   Future<Outcome<void>> _indexNow() async => switch (await _api.indexNow()) {
     null => const Done(null),
-    final cause => Failed(_cause(cause)),
+    final cause => Failed(causeOf(cause)),
   };
 
   static Browse _browse(pigeon.BrowseMessage m, {required String name}) => switch (m) {
@@ -172,20 +198,11 @@ class PigeonSources implements SourcesClient {
     ]),
     pigeon.BrowseNotFoundMessage() => const BrowseNotFound(),
     pigeon.BrowseNoConfigMessage() => const BrowseNoConfig(),
-    pigeon.BrowseFailedMessage(:final cause) => BrowseFailed(_cause(cause)),
+    pigeon.BrowseFailedMessage(:final cause) => BrowseFailed(causeOf(cause)),
   };
 
   static pigeon.EncryptionMessage _encryption(Encryption e) => switch (e) {
     Encryption.plain => pigeon.EncryptionMessage.plain,
     Encryption.crypt => pigeon.EncryptionMessage.crypt,
-  };
-
-  static Cause _cause(pigeon.CauseMessage c) => switch (c) {
-    pigeon.CauseMessage.offline => Cause.offline,
-    pigeon.CauseMessage.signedOut => Cause.signedOut,
-    pigeon.CauseMessage.noPermission => Cause.noPermission,
-    pigeon.CauseMessage.noSpace => Cause.noSpace,
-    pigeon.CauseMessage.unreadable => Cause.unreadable,
-    pigeon.CauseMessage.unknown => Cause.unknown,
   };
 }

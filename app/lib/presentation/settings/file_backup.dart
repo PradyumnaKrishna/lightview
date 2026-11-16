@@ -18,8 +18,9 @@ import 'passphrase_flow.dart';
 // ask for the credential first, as the files hold hidden items; a phone with no screen
 // lock proceeds.
 
-/// Saves a backup file: the level and whether it is encrypted picked in a sheet (a
-/// passphrase made first when an encrypted one needs it), its progress, then where it went.
+/// Saves a backup file: the level and whether it is encrypted picked in a sheet, its
+/// progress, then where it went. An encrypted backup the engine finds no passphrase for
+/// makes one first, then starts again.
 Future<void> backUpToFile(
   BuildContext context,
   DeviceClient device,
@@ -31,38 +32,32 @@ Future<void> backUpToFile(
     context,
     builder: (context) => BackupLevelSheet(sizes: sizes),
   );
-  if (choice == null || !context.mounted) return;
-  // The passphrase is set up only when it is needed: for the first encrypted backup.
-  if (choice.encrypt &&
-      !await backup.hasPassphrase() &&
-      !(context.mounted && await makePassphrase(context, device: device, backup: backup))) {
-    return;
+  if (choice == null) return;
+  while (true) {
+    if (!context.mounted) return;
+    final end = await showDialog<BackupEvent>(
+      context: context,
+      barrierDismissible: false,
+      // Back would leave the backup running unseen; it ends on its own, saved or failed.
+      builder: (_) => PopScope(
+        canPop: false,
+        child: _BackupDialog(events: backup.backUp(choice.level, encrypt: choice.encrypt)),
+      ),
+    );
+    if (!context.mounted) return;
+    if (end case BackupSaved(:final path)) {
+      showToast(context, BackupStrings.saved(path));
+      return;
+    }
+    if (end is! BackupNeedsPassphrase || !await makePassphrase(context, device: device, backup: backup)) return;
   }
-  if (!context.mounted) return;
-  final saved = await showDialog<String>(
-    context: context,
-    barrierDismissible: false,
-    // Back would leave the backup running unseen; it ends on its own, saved or failed.
-    builder: (_) => PopScope(
-      canPop: false,
-      child: _BackupDialog(events: backup.backUp(choice.level, encrypt: choice.encrypt)),
-    ),
-  );
-  if (saved != null && context.mounted) showToast(context, BackupStrings.saved(saved));
 }
 
 const _cantRestore = 'Couldn\'t restore';
 
-/// Restores, and says what went wrong when something unexpected did, rather than nothing.
+/// Restores a backup file the user picks: asked for its passphrase when this phone has
+/// none for it, described, and merged once the user agrees; whatever stops it, said.
 Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupClient backup) async {
-  try {
-    await _restoreFile(context, device, backup);
-  } on Exception catch (e) {
-    if (context.mounted) await tell(context, title: _cantRestore, message: BackupStrings.unexpected('$e'));
-  }
-}
-
-Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClient backup) async {
   if (!await unlocked(device, 'Restore a backup')) return;
   final picked = await backup.pickRestoreFile();
   if (picked is! Done<PickedFile>) {
@@ -90,8 +85,10 @@ Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClien
   switch (restoreFile) {
     case LockedFile():
       return;
-    case UnusableFile(:final reason, :final cause):
-      await tell(context, title: _cantRestore, message: reason ?? BackupStrings.failed(cause));
+    case final RefusedFile refused:
+      await tell(context, title: _cantRestore, message: _refused(refused.refusal));
+    case UnreadableFile(:final cause):
+      await tell(context, title: _cantRestore, message: BackupStrings.failed(cause));
     case final BackupFile described:
       if (!await _confirmRestore(context, described) || !context.mounted) return;
       final merging = backup.restore(file, passphrase: passphrase);
@@ -105,13 +102,28 @@ Future<void> _restoreFile(BuildContext context, DeviceClient device, BackupClien
       );
       final restored = await merging;
       if (!context.mounted) return;
-      await switch (restored) {
-        Done(:final value) => tell(context, title: 'Restored', message: BackupStrings.report(value)),
-        Failed(:final cause) => tell(context, title: _cantRestore, message: BackupStrings.failed(cause)),
-        Cancelled() => Future<void>.value(),
-      };
+      await tell(
+        context,
+        title: restored is Restored ? 'Restored' : _cantRestore,
+        message: switch (restored) {
+          Restored(:final report) => BackupStrings.report(report),
+          RestoreRefused(file: RefusedFile(:final refusal)) => _refused(refusal),
+          RestoreRefused(file: UnreadableFile(:final cause)) => BackupStrings.failed(cause),
+          // Opened a moment ago with the same key: it changed meanwhile.
+          RestoreRefused() => BackupStrings.failed(Cause.unreadable),
+        },
+      );
   }
 }
+
+/// Why a file isn't a backup this app restores.
+String _refused(BackupRefusal refusal) => switch (refusal) {
+  BackupRefusal.notABackup => 'This isn\'t a Light View backup.',
+  BackupRefusal.madeByNewer => 'This backup was made by a newer version of Light View. Update the app first.',
+  BackupRefusal.madeBefore050 => 'This backup was made by Light View 0.4 or earlier, which this version doesn\'t read.',
+  BackupRefusal.damaged => 'This backup is damaged.',
+  BackupRefusal.incomplete => 'This backup is incomplete: its choices are missing.',
+};
 
 /// Describes [file] and asks before merging it.
 Future<bool> _confirmRestore(BuildContext context, BackupFile file) => confirm(
@@ -125,8 +137,8 @@ Future<bool> _confirmRestore(BuildContext context, BackupFile file) => confirm(
   action: BackupStrings.restore,
 );
 
-/// Follows one backup: progress, then closes once with where it was saved, or shows why
-/// it failed with Close. Subscribes once, so a rebuild never starts another backup.
+/// Follows one backup: progress, then closes once with how it ended when it was saved or
+/// needs a passphrase, or shows why it failed with Close. Subscribes once, so a rebuild never starts another backup.
 class _BackupDialog extends StatefulWidget {
   const _BackupDialog({required this.events});
 
@@ -145,9 +157,9 @@ class _BackupDialogState extends State<_BackupDialog> {
     super.initState();
     _subscription = widget.events.listen(
       (event) {
-        if (event case BackupSaved(:final path)) {
+        if (event case BackupSaved() || BackupNeedsPassphrase()) {
           unawaited(_subscription.cancel());
-          if (mounted) Navigator.pop(context, path);
+          if (mounted) Navigator.pop(context, event);
         } else {
           setState(() => _last = event);
         }
@@ -186,7 +198,7 @@ class _BackupDialogState extends State<_BackupDialog> {
 class _RestoreDialog extends StatefulWidget {
   const _RestoreDialog({required this.merging, required this.progress});
 
-  final Future<Outcome<RestoreReport>> merging;
+  final Future<Restore> merging;
   final Stream<({int read, int total})> Function() progress;
 
   @override

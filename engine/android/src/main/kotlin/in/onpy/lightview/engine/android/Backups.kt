@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.backup.BackupCipher
 import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.backup.BackupManifest
+import `in`.onpy.lightview.engine.backup.BackupRefusal
 import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.source.Cause
@@ -121,7 +122,7 @@ class Backups internal constructor(
                     is BackupKeys.Plain.Open -> {
                         when (val inspected = backup.inspect(plain.stream)) {
                             is LibraryBackup.Inspected.Backup -> RestoreFile.Backup(inspected.manifest)
-                            is LibraryBackup.Inspected.Invalid -> Refusal.Invalid(inspected.reason)
+                            is LibraryBackup.Inspected.Invalid -> Refusal.Invalid(inspected.refusal)
                         }
                     }
                 }
@@ -156,7 +157,7 @@ class Backups internal constructor(
                         }
 
                         is LibraryBackup.Restored.Invalid -> {
-                            Refusal.Invalid(restored.reason)
+                            Refusal.Invalid(restored.refusal)
                         }
                     }
                 }
@@ -217,8 +218,8 @@ sealed interface BackupResult {
 sealed interface Refusal :
     RestoreFile,
     RestoreResult {
-    /** Not a backup this app restores (made by a newer or a much older app, say), or a damaged one: [reason] says. */
-    data class Invalid(val reason: String) : Refusal
+    /** Not a backup this app restores (made by a newer or a much older app, say), or a damaged one: [refusal] says. */
+    data class Invalid(val refusal: BackupRefusal) : Refusal
 
     data class Unreadable(val reason: String, val cause: Cause = Cause.Unreadable) : Refusal
 

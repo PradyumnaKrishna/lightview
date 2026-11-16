@@ -40,8 +40,19 @@ Future<Joined> joinSync(BuildContext context, WidgetRef ref, {required bool askF
         return Joined.on;
       case TurnOnCancelled():
         return Joined.stopped;
-      case TurnOnFailed(:final reason, :final problem):
-        await tell(context, title: 'Couldn\'t turn on backup', message: reason ?? BackupStrings.syncProblem(problem));
+      case TurnOnRefused(:final refusal):
+        await tell(
+          context,
+          title: 'Couldn\'t turn on backup',
+          message: switch (refusal) {
+            TurnOnRefusal.newerApp =>
+              'Light View\'s data in Drive was made by a newer version of Light View. Update the app first.',
+            TurnOnRefusal.damaged => 'Light View\'s data in Drive is damaged, so this phone can\'t join it.',
+          },
+        );
+        return Joined.stopped;
+      case TurnOnFailed(:final problem):
+        await tell(context, title: 'Couldn\'t turn on backup', message: BackupStrings.syncProblem(problem));
         return Joined.stopped;
       // Asked again after a passphrase was made would loop; the engine is not expected to.
       case TurnOnNeedsPassphrase(libraryExists: false) when made:

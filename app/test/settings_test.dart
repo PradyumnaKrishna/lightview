@@ -95,7 +95,7 @@ void main() {
     expect(find.byType(BackupPage), findsOneWidget, reason: 'back on the page, not popped past it');
   });
 
-  testWidgets('a new passphrase is kept only on Got it', (tester) async {
+  testWidgets('an encrypted backup asks for its passphrase, kept only on Got it', (tester) async {
     await openSettings(tester, backupPages);
     await tap(tester, find.text('Save to a file…'));
     await tap(tester, find.text('Albums and favorites'));
@@ -128,12 +128,20 @@ void main() {
     expect(engine.restored, isTrue);
   });
 
-  testWidgets('an unusable file says the engine\'s reason and changes nothing', (tester) async {
+  testWidgets('a file refused on inspection is explained and changes nothing', (tester) async {
     await openSettings(tester, backupPages);
-    const reason = 'Made by a newer version of Light View; update the app first';
-    engine.restoreFile = const UnusableFile(reason: reason);
+    engine.restoreFile = const RefusedFile(BackupRefusal.madeByNewer);
     await open(tester, 'Restore');
-    expect(find.text(reason), findsOneWidget);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(engine.restored, isFalse);
+  });
+
+  testWidgets('a backup refused while restoring is explained and changes nothing', (tester) async {
+    await openSettings(tester, backupPages);
+    engine.restoreRefusal = BackupRefusal.incomplete;
+    await open(tester, 'Restore');
+    await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Restore')));
+    expect(find.byType(AlertDialog), findsOneWidget);
     expect(engine.restored, isFalse);
   });
 
@@ -151,6 +159,19 @@ void main() {
     await keepAlsoBackUp(tester);
     await tap(tester, find.text('Got it'));
     expect(engine.choiceSync.on, isTrue);
+  });
+
+  testWidgets('data on Drive this app can\'t join leaves sync off and says why', (tester) async {
+    await openSettings(tester, backupPages);
+    engine
+      ..keptPassphrase = '1'
+      ..driveDataRefusal = TurnOnRefusal.newerApp;
+    await tap(tester, find.text(sameChoices));
+    await tap(tester, find.text('Turn on'));
+    await keepAlsoBackUp(tester);
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(engine.choiceSync.on, isFalse);
   });
 
   testWidgets('the level picked when turning sync on is the one kept', (tester) async {

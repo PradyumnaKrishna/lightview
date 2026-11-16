@@ -25,8 +25,5 @@ enum class DocumentVersion {
                 else -> Readable
             }
         }
-
-        /** The user's words for a document a newer Light View made. */
-        const val NEWER = "Made by a newer version of Light View; update the app first"
     }
 }

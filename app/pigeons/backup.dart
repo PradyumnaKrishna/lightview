@@ -81,11 +81,19 @@ class LockedFileMessage extends RestoreFileMessage {
   bool wrong;
 }
 
-/// Not a backup this app restores, or a damaged one ([reason] says, for the user: made by
-/// a newer app, or a much older one), or one that couldn't be read for [cause].
-class UnusableFileMessage extends RestoreFileMessage {
-  UnusableFileMessage({required this.reason, required this.cause});
-  String? reason;
+/// Why a file can't be restored: not a Light View backup, made by a newer Light View or by
+/// an early one, damaged, or with a part missing (its choices).
+enum BackupRefusalMessage { notABackup, madeByNewer, madeBefore050, damaged, incomplete }
+
+/// Not a backup this app restores, for [refusal].
+class RefusedFileMessage extends RestoreFileMessage {
+  RefusedFileMessage({required this.refusal});
+  BackupRefusalMessage refusal;
+}
+
+/// The file couldn't be read, for [cause].
+class UnreadableFileMessage extends RestoreFileMessage {
+  UnreadableFileMessage({required this.cause});
   CauseMessage cause;
 }
 

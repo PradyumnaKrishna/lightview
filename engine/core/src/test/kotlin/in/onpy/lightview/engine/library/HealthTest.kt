@@ -11,7 +11,7 @@ import kotlin.test.assertEquals
 
 class HealthTest {
     private val pipeline = PipelineHarness()
-    private var facts = DeviceFacts(true, false, "Active", false, false, false, freeBytes = 10_000_000_000)
+    private var facts = DeviceFacts(true, false, StandbyBucket.Active, false, false, false, freeBytes = 10_000_000_000)
     private var spent = false
     private var paused: StorageFull? = null
 

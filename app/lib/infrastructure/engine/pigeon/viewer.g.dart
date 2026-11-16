@@ -105,6 +105,8 @@ enum NotExportedMessage {
   unknown,
 }
 
+enum UnreadableCauseMessage { headersTooLarge, unknownFormat, damaged }
+
 /// What opening an item gave.
 sealed class OpenedMessage {}
 
@@ -403,7 +405,7 @@ class ItemDetailsMessage {
     required this.isMotionPhoto,
     required this.isLivePhoto,
     this.burstId,
-    this.unreadableReason,
+    this.unreadable,
     required this.isFavorite,
     required this.isArchived,
     required this.isHidden,
@@ -466,7 +468,7 @@ class ItemDetailsMessage {
 
   String? burstId;
 
-  String? unreadableReason;
+  UnreadableCauseMessage? unreadable;
 
   bool isFavorite;
 
@@ -506,7 +508,7 @@ class ItemDetailsMessage {
       isMotionPhoto,
       isLivePhoto,
       burstId,
-      unreadableReason,
+      unreadable,
       isFavorite,
       isArchived,
       isHidden,
@@ -549,7 +551,7 @@ class ItemDetailsMessage {
       isMotionPhoto: result[25]! as bool,
       isLivePhoto: result[26]! as bool,
       burstId: result[27] as String?,
-      unreadableReason: result[28] as String?,
+      unreadable: result[28] as UnreadableCauseMessage?,
       isFavorite: result[29]! as bool,
       isArchived: result[30]! as bool,
       isHidden: result[31]! as bool,
@@ -594,7 +596,7 @@ class ItemDetailsMessage {
         _deepEquals(isMotionPhoto, other.isMotionPhoto) &&
         _deepEquals(isLivePhoto, other.isLivePhoto) &&
         _deepEquals(burstId, other.burstId) &&
-        _deepEquals(unreadableReason, other.unreadableReason) &&
+        _deepEquals(unreadable, other.unreadable) &&
         _deepEquals(isFavorite, other.isFavorite) &&
         _deepEquals(isArchived, other.isArchived) &&
         _deepEquals(isHidden, other.isHidden) &&
@@ -607,7 +609,7 @@ class ItemDetailsMessage {
 
   @override
   String toString() {
-    return 'ItemDetailsMessage(name: $name, folderPath: $folderPath, sizeBytes: $sizeBytes, mimeType: $mimeType, isVideo: $isVideo, takenAt: $takenAt, utcOffsetMinutes: $utcOffsetMinutes, dateFromFile: $dateFromFile, width: $width, height: $height, rotated: $rotated, durationMs: $durationMs, camera: $camera, lens: $lens, fNumber: $fNumber, exposureTime: $exposureTime, iso: $iso, focalLength: $focalLength, city: $city, region: $region, country: $country, latitude: $latitude, longitude: $longitude, description: $description, rating: $rating, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, burstId: $burstId, unreadableReason: $unreadableReason, isFavorite: $isFavorite, isArchived: $isArchived, isHidden: $isHidden, markable: $markable)';
+    return 'ItemDetailsMessage(name: $name, folderPath: $folderPath, sizeBytes: $sizeBytes, mimeType: $mimeType, isVideo: $isVideo, takenAt: $takenAt, utcOffsetMinutes: $utcOffsetMinutes, dateFromFile: $dateFromFile, width: $width, height: $height, rotated: $rotated, durationMs: $durationMs, camera: $camera, lens: $lens, fNumber: $fNumber, exposureTime: $exposureTime, iso: $iso, focalLength: $focalLength, city: $city, region: $region, country: $country, latitude: $latitude, longitude: $longitude, description: $description, rating: $rating, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, burstId: $burstId, unreadable: $unreadable, isFavorite: $isFavorite, isArchived: $isArchived, isHidden: $isHidden, markable: $markable)';
   }
 }
 
@@ -624,23 +626,26 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is NotExportedMessage) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    } else if (value is OpenedPhotoMessage) {
+    } else if (value is UnreadableCauseMessage) {
       buffer.putUint8(131);
-      writeValue(buffer, value.encode());
-    } else if (value is OpenedVideoMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is OpenedPhotoMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is NotOpenedMessage) {
+    } else if (value is OpenedVideoMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is ExportMessage) {
+    } else if (value is NotOpenedMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is ExportProgressMessage) {
+    } else if (value is ExportMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is ItemDetailsMessage) {
+    } else if (value is ExportProgressMessage) {
       buffer.putUint8(136);
+      writeValue(buffer, value.encode());
+    } else if (value is ItemDetailsMessage) {
+      buffer.putUint8(137);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -657,16 +662,19 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : NotExportedMessage.values[value];
       case 131:
-        return OpenedPhotoMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : UnreadableCauseMessage.values[value];
       case 132:
-        return OpenedVideoMessage.decode(readValue(buffer)!);
+        return OpenedPhotoMessage.decode(readValue(buffer)!);
       case 133:
-        return NotOpenedMessage.decode(readValue(buffer)!);
+        return OpenedVideoMessage.decode(readValue(buffer)!);
       case 134:
-        return ExportMessage.decode(readValue(buffer)!);
+        return NotOpenedMessage.decode(readValue(buffer)!);
       case 135:
-        return ExportProgressMessage.decode(readValue(buffer)!);
+        return ExportMessage.decode(readValue(buffer)!);
       case 136:
+        return ExportProgressMessage.decode(readValue(buffer)!);
+      case 137:
         return ItemDetailsMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

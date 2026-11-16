@@ -8,7 +8,7 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport.Companion.bytes
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport.Companion.time
-import `in`.onpy.lightview.engine.library.CheckKind
+import `in`.onpy.lightview.engine.library.CheckFacts
 import `in`.onpy.lightview.engine.library.Health
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -74,8 +74,8 @@ internal suspend fun diagnosticsReport(
                 "Health checks",
                 checks.map { check ->
                     val state = check.severity.name + if (check.ignored) ", ignored" else ""
-                    val detail = check.detail?.takeIf { check.kind in DETAILS_WITHOUT_NAMES }
-                    "${check.kind}: $state" + (detail?.let { " ($it)" } ?: "")
+                    val facts = check.facts?.takeIf { it !is CheckFacts.Listing }
+                    "${check.kind}: $state" + (facts?.let { " ($it)" } ?: "")
                 },
             ).section(
                 "Background runs, newest first (last $RUNS)",
@@ -118,7 +118,4 @@ private fun appVersion(context: Context): String {
 }
 
 /** Checks whose detail holds no names: the listing check names folders. */
-private val DETAILS_WITHOUT_NAMES =
-    setOf(CheckKind.Details, CheckKind.LastRun, CheckKind.StandbyBucket, CheckKind.Storage)
-
 private const val RUNS = 40L

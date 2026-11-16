@@ -194,6 +194,14 @@ class ChoiceSyncTest {
     }
 
     @Test
+    fun `a keyring a newer app made is refused as needing an update, not as damaged`() {
+        val text = Keyring.wrap(DataKey.random(), BackupKey.derive(passphrase)).encode()
+        val newer = text.replace(Regex("\"readVersion\": *\\d+"), "\"readVersion\": 99")
+
+        assertEquals(Keyring.Decoded.Invalid(TurnOnRefusal.NewerApp), Keyring.decode(newer))
+    }
+
+    @Test
     fun `an entry gone back to an older state is reported as a rollback, naming the device`() {
         val phone = Device("Pixel 9a")
         val tablet = Device("Galaxy Tab")

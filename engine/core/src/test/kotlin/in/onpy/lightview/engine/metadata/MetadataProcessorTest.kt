@@ -246,6 +246,21 @@ class MetadataProcessorTest {
         }
 
     @Test
+    fun `bytes no reader recognises are unreadable as an unknown format`() =
+        runTest {
+            source.put("notes.jpg", ByteArray(100) { 7 })
+            listAndRead()
+
+            val id = catalog.assetAt("notes.jpg")!!.id
+            val error =
+                catalog.db.browseQueries
+                    .details(id)
+                    .executeAsOne()
+                    .error
+            assertEquals(UnreadableCause.UnknownFormat, error?.let(UnreadableCause::of))
+        }
+
+    @Test
     fun `files that keep failing do not stop the pass`() =
         runTest {
             (1..5).forEach { i ->

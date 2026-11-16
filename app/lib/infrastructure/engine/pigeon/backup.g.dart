@@ -92,6 +92,10 @@ enum CauseMessage { offline, signedOut, noPermission, noSpace, unreadable, unkno
 
 enum BackupLevelMessage { data, details, complete }
 
+/// Why a file can't be restored: not a Light View backup, made by a newer Light View or by
+/// an early one, damaged, or with a part missing (its choices).
+enum BackupRefusalMessage { notABackup, madeByNewer, madeBefore050, damaged, incomplete }
+
 /// Estimates, uncompressed.
 class BackupSizesMessage {
   BackupSizesMessage({required this.data, required this.details, required this.complete});
@@ -465,38 +469,35 @@ class LockedFileMessage extends RestoreFileMessage {
   }
 }
 
-/// Not a backup this app restores, or a damaged one ([reason] says, for the user: made by
-/// a newer app, or a much older one), or one that couldn't be read for [cause].
-class UnusableFileMessage extends RestoreFileMessage {
-  UnusableFileMessage({this.reason, required this.cause});
+/// Not a backup this app restores, for [refusal].
+class RefusedFileMessage extends RestoreFileMessage {
+  RefusedFileMessage({required this.refusal});
 
-  String? reason;
-
-  CauseMessage cause;
+  BackupRefusalMessage refusal;
 
   List<Object?> _toList() {
-    return <Object?>[reason, cause];
+    return <Object?>[refusal];
   }
 
   Object encode() {
     return _toList();
   }
 
-  static UnusableFileMessage decode(Object result) {
+  static RefusedFileMessage decode(Object result) {
     result as List<Object?>;
-    return UnusableFileMessage(reason: result[0] as String?, cause: result[1]! as CauseMessage);
+    return RefusedFileMessage(refusal: result[0]! as BackupRefusalMessage);
   }
 
   @override
   // ignore: avoid_equals_and_hash_code_on_mutable_classes
   bool operator ==(Object other) {
-    if (other is! UnusableFileMessage || other.runtimeType != runtimeType) {
+    if (other is! RefusedFileMessage || other.runtimeType != runtimeType) {
       return false;
     }
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(reason, other.reason) && _deepEquals(cause, other.cause);
+    return _deepEquals(refusal, other.refusal);
   }
 
   @override
@@ -505,7 +506,48 @@ class UnusableFileMessage extends RestoreFileMessage {
 
   @override
   String toString() {
-    return 'UnusableFileMessage(reason: $reason, cause: $cause)';
+    return 'RefusedFileMessage(refusal: $refusal)';
+  }
+}
+
+/// The file couldn't be read, for [cause].
+class UnreadableFileMessage extends RestoreFileMessage {
+  UnreadableFileMessage({required this.cause});
+
+  CauseMessage cause;
+
+  List<Object?> _toList() {
+    return <Object?>[cause];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static UnreadableFileMessage decode(Object result) {
+    result as List<Object?>;
+    return UnreadableFileMessage(cause: result[0]! as CauseMessage);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! UnreadableFileMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(cause, other.cause);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'UnreadableFileMessage(cause: $cause)';
   }
 }
 
@@ -747,47 +789,53 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is BackupLevelMessage) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    } else if (value is BackupSizesMessage) {
+    } else if (value is BackupRefusalMessage) {
       buffer.putUint8(131);
-      writeValue(buffer, value.encode());
-    } else if (value is BackupSavedMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is BackupSizesMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is BackupNeedsPassphraseMessage) {
+    } else if (value is BackupSavedMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is BackupFailedMessage) {
+    } else if (value is BackupNeedsPassphraseMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is BackupProgressMessage) {
+    } else if (value is BackupFailedMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is PickedFileMessage) {
+    } else if (value is BackupProgressMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is BackupFileMessage) {
+    } else if (value is PickedFileMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is LockedFileMessage) {
+    } else if (value is BackupFileMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is UnusableFileMessage) {
+    } else if (value is LockedFileMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is RestoredMessage) {
+    } else if (value is RefusedFileMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is RestoreRefusedMessage) {
+    } else if (value is UnreadableFileMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is PassphraseShownMessage) {
+    } else if (value is RestoredMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is PassphraseLockedMessage) {
+    } else if (value is RestoreRefusedMessage) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is PassphraseUnknownMessage) {
+    } else if (value is PassphraseShownMessage) {
       buffer.putUint8(144);
+      writeValue(buffer, value.encode());
+    } else if (value is PassphraseLockedMessage) {
+      buffer.putUint8(145);
+      writeValue(buffer, value.encode());
+    } else if (value is PassphraseUnknownMessage) {
+      buffer.putUint8(146);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -804,32 +852,37 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : BackupLevelMessage.values[value];
       case 131:
-        return BackupSizesMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : BackupRefusalMessage.values[value];
       case 132:
-        return BackupSavedMessage.decode(readValue(buffer)!);
+        return BackupSizesMessage.decode(readValue(buffer)!);
       case 133:
-        return BackupNeedsPassphraseMessage.decode(readValue(buffer)!);
+        return BackupSavedMessage.decode(readValue(buffer)!);
       case 134:
-        return BackupFailedMessage.decode(readValue(buffer)!);
+        return BackupNeedsPassphraseMessage.decode(readValue(buffer)!);
       case 135:
-        return BackupProgressMessage.decode(readValue(buffer)!);
+        return BackupFailedMessage.decode(readValue(buffer)!);
       case 136:
-        return PickedFileMessage.decode(readValue(buffer)!);
+        return BackupProgressMessage.decode(readValue(buffer)!);
       case 137:
-        return BackupFileMessage.decode(readValue(buffer)!);
+        return PickedFileMessage.decode(readValue(buffer)!);
       case 138:
-        return LockedFileMessage.decode(readValue(buffer)!);
+        return BackupFileMessage.decode(readValue(buffer)!);
       case 139:
-        return UnusableFileMessage.decode(readValue(buffer)!);
+        return LockedFileMessage.decode(readValue(buffer)!);
       case 140:
-        return RestoredMessage.decode(readValue(buffer)!);
+        return RefusedFileMessage.decode(readValue(buffer)!);
       case 141:
-        return RestoreRefusedMessage.decode(readValue(buffer)!);
+        return UnreadableFileMessage.decode(readValue(buffer)!);
       case 142:
-        return PassphraseShownMessage.decode(readValue(buffer)!);
+        return RestoredMessage.decode(readValue(buffer)!);
       case 143:
-        return PassphraseLockedMessage.decode(readValue(buffer)!);
+        return RestoreRefusedMessage.decode(readValue(buffer)!);
       case 144:
+        return PassphraseShownMessage.decode(readValue(buffer)!);
+      case 145:
+        return PassphraseLockedMessage.decode(readValue(buffer)!);
+      case 146:
         return PassphraseUnknownMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

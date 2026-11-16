@@ -348,8 +348,8 @@ class Keyring internal constructor(
     sealed interface Decoded {
         class Valid(val keyring: Keyring) : Decoded
 
-        /** Made by a newer app, or damaged; [reason] says, for the user. */
-        class Invalid(val reason: String) : Decoded
+        /** Made by a newer app, or damaged, as [refusal] says. */
+        data class Invalid(val refusal: TurnOnRefusal) : Decoded
     }
 
     companion object {
@@ -402,20 +402,22 @@ class Keyring internal constructor(
             try {
                 val root = JSONObject(text)
                 if (root.optString("format") != FORMAT) {
-                    Decoded.Invalid("Light View's data on Drive is damaged")
+                    DAMAGED
                 } else {
                     when (DocumentVersion.of(root, VERSION, oldest = 1)) {
                         DocumentVersion.Readable -> valid(root.getJSONObject("scrypt"), root)
-                        DocumentVersion.Newer -> Decoded.Invalid(DocumentVersion.NEWER)
-                        DocumentVersion.Older -> Decoded.Invalid("Light View's data on Drive is damaged")
+                        DocumentVersion.Newer -> Decoded.Invalid(TurnOnRefusal.NewerApp)
+                        DocumentVersion.Older -> DAMAGED
                     }
                 }
-            } catch (e: JSONException) {
-                Decoded.Invalid("Light View's data on Drive is damaged: ${e.message}")
-            } catch (e: IllegalArgumentException) {
+            } catch (_: JSONException) {
+                DAMAGED
+            } catch (_: IllegalArgumentException) {
                 // Not base64.
-                Decoded.Invalid("Light View's data on Drive is damaged: ${e.message}")
+                DAMAGED
             }
+
+        private val DAMAGED = Decoded.Invalid(TurnOnRefusal.Damaged)
 
         /**
          * The keyring in [root], checked before anything uses it: scrypt's cost comes from
@@ -453,7 +455,7 @@ class Keyring internal constructor(
             return if (ok) {
                 Decoded.Valid(Keyring(version, salt, BackupKey.LOG_N, keys, members))
             } else {
-                Decoded.Invalid("Light View's data on Drive is damaged")
+                DAMAGED
             }
         }
 
@@ -501,9 +503,11 @@ sealed interface Joined {
     /** The passphrase given does not open the library's keyring. */
     data object WrongPassphrase : Joined
 
-    /** The keyring was made by a newer app, or is damaged; [reason] says, for the user. */
-    class Invalid(val reason: String) : Joined
+    /** The keyring was made by a newer app, or is damaged, as [refusal] says. */
+    data class Invalid(val refusal: TurnOnRefusal) : Joined
 }
+
+enum class TurnOnRefusal { NewerApp, Damaged }
 
 /**
  * Joins this device to the library's data in [data]: unwraps the keyring with [kept] (this
@@ -536,7 +540,7 @@ fun joinLibrary(data: AppData, kept: BackupKey?, passphrase: Passphrase?, startW
     val (file, decoded) = keyrings.first()
     val keyring =
         when (decoded) {
-            is Keyring.Decoded.Invalid -> return Joined.Invalid(decoded.reason)
+            is Keyring.Decoded.Invalid -> return Joined.Invalid(decoded.refusal)
             is Keyring.Decoded.Valid -> decoded.keyring
         }
     kept?.takeIf(keyring::wrappedWith)?.let { k ->
@@ -565,7 +569,7 @@ private fun keyrings(data: AppData): List<Pair<AppDataFile, Keyring.Decoded>> =
 /** The keyring in [file], read and checked; Drive failures are [in.onpy.lightview.engine.source.SourceException]s. */
 fun readKeyring(data: AppData, file: AppDataFile): Keyring.Decoded =
     data.read(file.id, Keyring.MOST)?.let { Keyring.decode(String(it)) }
-        ?: Keyring.Decoded.Invalid("Light View's data on Drive is damaged")
+        ?: Keyring.Decoded.Invalid(TurnOnRefusal.Damaged)
 
 /** How the library's keyring stands to this device's passphrase key. */
 enum class KeyringStanding {

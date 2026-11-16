@@ -2,6 +2,7 @@
 import '../../domain/models/health.dart';
 import '../../domain/models/outcome.dart';
 import '../../domain/models/repair.dart';
+import 'cause.dart';
 import 'clients.dart';
 import 'pigeon/health.g.dart' as pigeon;
 
@@ -30,7 +31,30 @@ class PigeonHealth implements HealthClient {
               pigeon.SeverityMessage.unknown => Severity.unknown,
             },
             ignored: c.ignored,
-            detail: c.detail,
+            facts: switch (c.facts) {
+              pigeon.ListingFactsMessage(:final folders) => ListingFacts([
+                for (final f in folders) (name: f.name, finishedAt: _time(f.finishedAt)),
+              ]),
+              pigeon.DetailsFactsMessage(:final oldestWaiting, :final budgetSpent) => DetailsFacts(
+                oldestWaiting: _time(oldestWaiting),
+                budgetSpent: budgetSpent,
+              ),
+              pigeon.LastRunFactsMessage(:final at) => LastRunFacts(_time(at)),
+              pigeon.StandbyFactsMessage(:final bucket) => StandbyFacts(switch (bucket) {
+                pigeon.StandbyBucketMessage.active => StandbyBucket.active,
+                pigeon.StandbyBucketMessage.workingSet => StandbyBucket.workingSet,
+                pigeon.StandbyBucketMessage.frequent => StandbyBucket.frequent,
+                pigeon.StandbyBucketMessage.rare => StandbyBucket.rare,
+                pigeon.StandbyBucketMessage.restricted => StandbyBucket.restricted,
+                pigeon.StandbyBucketMessage.other => StandbyBucket.other,
+              }),
+              pigeon.StorageFactsMessage(:final freeBytes, :final floorBytes, :final paused) => StorageFacts(
+                freeBytes: freeBytes,
+                floorBytes: floorBytes,
+                paused: paused,
+              ),
+              null => null,
+            },
             action: switch (c.action) {
               pigeon.CheckActionMessage.allow => CheckAction.allow,
               pigeon.CheckActionMessage.openSettings => CheckAction.openSettings,
@@ -41,7 +65,7 @@ class PigeonHealth implements HealthClient {
           ),
       ],
       heldSweeps: [for (final h in m.heldSweeps) (folderId: h.folderId, name: h.name, missing: h.missing)],
-      unlisted: [for (final u in m.unlisted) (folderId: u.folderId, path: u.path, cause: _cause(u.cause))],
+      unlisted: [for (final u in m.unlisted) (folderId: u.folderId, path: u.path, cause: causeOf(u.cause))],
       groups: {for (final g in m.groups) _group(g.group): (files: g.files, hidden: g.hidden)},
       gone: (files: m.goneFiles, hidden: m.goneHidden),
     );
@@ -86,19 +110,35 @@ class PigeonHealth implements HealthClient {
         name: p.name,
         folder: p.folder,
         bytes: p.bytes,
-        cause: _cause(p.cause),
+        kind: switch (p.kind) {
+          pigeon.ProblemKindMessage.waiting => ProblemKind.waiting,
+          pigeon.ProblemKindMessage.setAside => ProblemKind.setAside,
+          pigeon.ProblemKindMessage.unreadable => ProblemKind.unreadable,
+          pigeon.ProblemKindMessage.undecodable => ProblemKind.undecodable,
+        },
+        stage: switch (p.stage) {
+          pigeon.ProblemStageMessage.details => ProblemStage.details,
+          pigeon.ProblemStageMessage.preview => ProblemStage.preview,
+        },
+        failure: switch (p.failure) {
+          pigeon.ProblemFailureMessage.notFound => ProblemFailure.notFound,
+          pigeon.ProblemFailureMessage.changed => ProblemFailure.changed,
+          pigeon.ProblemFailureMessage.readFailed => ProblemFailure.readFailed,
+          pigeon.ProblemFailureMessage.interrupted => ProblemFailure.interrupted,
+          pigeon.ProblemFailureMessage.other => ProblemFailure.other,
+          null => null,
+        },
+        cause: causeOf(p.cause),
         detail: p.detail,
         attempts: p.attempts,
         maxAttempts: p.maxAttempts,
         lastTry: _time(p.lastTry),
         nextTry: _time(p.nextTry),
-        technical: p.technical,
       ),
   ];
 
   @override
-  Future<Outcome<int>> retryProblems(ProblemGroup group, {Set<String>? ids}) async =>
-      Done(await _api.retry(_groupMessage(group), ids?.toList()));
+  Future<int> retryProblems(ProblemGroup group, {Set<String>? ids}) => _api.retry(_groupMessage(group), ids?.toList());
 
   @override
   Future<void> ignoreProblems(ProblemGroup group, {Set<String>? ids, bool ignored = true}) =>
@@ -110,7 +150,7 @@ class PigeonHealth implements HealthClient {
     if (message == null) return const Done(null);
     return switch (await _api.fixCheck(message)) {
       null => const Done(null),
-      final cause => Failed(_cause(cause)),
+      final cause => Failed(causeOf(cause)),
     };
   }
 
@@ -141,10 +181,7 @@ class PigeonHealth implements HealthClient {
   ];
 
   @override
-  Future<Outcome<void>> repair(RepairTarget target, Set<String> ids) async {
-    await _api.repair(_items(target), ids.toList());
-    return const Done(null);
-  }
+  Future<int> repair(RepairTarget target, Set<String> ids) => _api.repair(_items(target), ids.toList());
 
   static List<String>? _items(RepairTarget target) => switch (target) {
     ItemsTarget(:final ids) => ids.toList(),
@@ -193,14 +230,5 @@ class PigeonHealth implements HealthClient {
     ProblemGroup.unreadable => pigeon.ProblemGroupMessage.unreadable,
     ProblemGroup.noPreview => pigeon.ProblemGroupMessage.noPreview,
     ProblemGroup.ignored => pigeon.ProblemGroupMessage.ignored,
-  };
-
-  static Cause _cause(pigeon.CauseMessage c) => switch (c) {
-    pigeon.CauseMessage.offline => Cause.offline,
-    pigeon.CauseMessage.signedOut => Cause.signedOut,
-    pigeon.CauseMessage.noPermission => Cause.noPermission,
-    pigeon.CauseMessage.noSpace => Cause.noSpace,
-    pigeon.CauseMessage.unreadable => Cause.unreadable,
-    pigeon.CauseMessage.unknown => Cause.unknown,
   };
 }

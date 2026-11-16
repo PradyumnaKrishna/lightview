@@ -13,6 +13,7 @@ import `in`.onpy.lightview.engine.android.SyncStatus
 import `in`.onpy.lightview.engine.android.TurnOn
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.sync.TurnOnRefusal
 import `in`.onpy.lightview.engine.sync.Unlock
 import `in`.onpy.lightview.host.sync.CopyLevelMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataCancelledMessage
@@ -35,6 +36,8 @@ import `in`.onpy.lightview.host.sync.TurnOnCancelledMessage
 import `in`.onpy.lightview.host.sync.TurnOnFailedMessage
 import `in`.onpy.lightview.host.sync.TurnOnMessage
 import `in`.onpy.lightview.host.sync.TurnOnNeedsPassphraseMessage
+import `in`.onpy.lightview.host.sync.TurnOnRefusalMessage
+import `in`.onpy.lightview.host.sync.TurnOnRefusedMessage
 import `in`.onpy.lightview.host.sync.TurnOnStartedMessage
 import `in`.onpy.lightview.host.sync.TurnOnWaitingMessage
 import `in`.onpy.lightview.host.sync.TurnOnWrongPassphraseMessage
@@ -48,8 +51,8 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
         when (val allowed = engine().drive.allowAppData(requests::consent)) {
             is SignInResult.SignedIn -> Unit
             SignInResult.Cancelled -> return TurnOnCancelledMessage()
-            is SignInResult.Failed -> return TurnOnFailedMessage(null, allowed.error.toMessage())
-            is SignInResult.OtherAccount -> return TurnOnFailedMessage(null, SyncProblemMessage.SIGNED_OUT)
+            is SignInResult.Failed -> return TurnOnFailedMessage(allowed.error.toMessage())
+            is SignInResult.OtherAccount -> return TurnOnFailedMessage(SyncProblemMessage.SIGNED_OUT)
         }
         // Only the form is checked here; whether it opens the library is the engine's, later.
         val given = typed(passphrase) ?: return TurnOnWrongPassphraseMessage()
@@ -60,13 +63,38 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
 
     private fun TurnOn.toMessage() =
         when (this) {
-            TurnOn.Started -> TurnOnStartedMessage()
-            is TurnOn.Waiting -> TurnOnWaitingMessage()
-            is TurnOn.Done -> TurnedOnMessage(created)
-            is TurnOn.NeedsPassphrase -> TurnOnNeedsPassphraseMessage(libraryExists)
-            TurnOn.WrongPassphrase -> TurnOnWrongPassphraseMessage()
-            is TurnOn.Refused -> TurnOnFailedMessage(reason, SyncProblemMessage.UNKNOWN)
-            is TurnOn.Failed -> TurnOnFailedMessage(null, error.toMessage())
+            TurnOn.Started -> {
+                TurnOnStartedMessage()
+            }
+
+            is TurnOn.Waiting -> {
+                TurnOnWaitingMessage()
+            }
+
+            is TurnOn.Done -> {
+                TurnedOnMessage(created)
+            }
+
+            is TurnOn.NeedsPassphrase -> {
+                TurnOnNeedsPassphraseMessage(libraryExists)
+            }
+
+            TurnOn.WrongPassphrase -> {
+                TurnOnWrongPassphraseMessage()
+            }
+
+            is TurnOn.Refused -> {
+                TurnOnRefusedMessage(
+                    when (refusal) {
+                        TurnOnRefusal.NewerApp -> TurnOnRefusalMessage.NEWER_APP
+                        TurnOnRefusal.Damaged -> TurnOnRefusalMessage.DAMAGED
+                    },
+                )
+            }
+
+            is TurnOn.Failed -> {
+                TurnOnFailedMessage(error.toMessage())
+            }
         }
 
     override suspend fun turnOff() = io { engine().sync.turnOff() }

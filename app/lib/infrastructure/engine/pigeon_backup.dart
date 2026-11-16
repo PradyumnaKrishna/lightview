@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
 
+import 'package:flutter/services.dart';
+
 import '../../domain/models/backup.dart';
 import '../../domain/models/outcome.dart';
+import 'cause.dart';
 import 'clients.dart';
 import 'pigeon/backup.g.dart' as pigeon;
 
@@ -74,9 +77,8 @@ class PigeonBackup implements BackupClient {
       await stopProgress();
       events.add(switch (end) {
         pigeon.BackupSavedMessage(:final path) => BackupSaved(path),
-        // The page sets the passphrase before an encrypted backup, so this is not expected.
-        pigeon.BackupNeedsPassphraseMessage() => const BackupFailed(Cause.unknown),
-        pigeon.BackupFailedMessage(:final cause) => BackupFailed(_cause(cause)),
+        pigeon.BackupNeedsPassphraseMessage() => const BackupNeedsPassphrase(),
+        pigeon.BackupFailedMessage(:final cause) => BackupFailed(causeOf(cause)),
       });
     } on Object catch (e, s) {
       await stopProgress();
@@ -90,29 +92,50 @@ class PigeonBackup implements BackupClient {
   Stream<({int read, int total})> restoreProgress() =>
       pigeon.restoreProgress().map((p) => (read: p.done, total: p.total));
 
-  @override
-  Future<Outcome<PickedFile>> pickRestoreFile() async => switch (await _api.pickRestoreFile()) {
-    null => const Cancelled(),
-    final f => Done((uri: f.uri, name: f.name)),
-  };
+  // The engine classifies what it can't pick, read or open; a call that still throws
+  // across the bridge is a bug there, and reaches the page as an unknown cause.
 
   @override
-  Future<RestoreFile> inspect(PickedFile file, {String? passphrase}) async =>
-      _file(await _api.inspect(file.uri, passphrase));
-
-  @override
-  Future<Outcome<RestoreReport>> restore(PickedFile file, {String? passphrase}) async =>
-      switch (await _api.restore(file.uri, passphrase)) {
-        final pigeon.RestoredMessage m => Done((
-          marks: m.marks,
-          albums: m.albums,
-          inLibrary: m.inLibrary,
-          waiting: m.waiting,
-          contents: m.contents,
-          skipped: m.skipped,
-        )),
-        pigeon.RestoreRefusedMessage(:final file) => Failed(_refusal(file)),
+  Future<Outcome<PickedFile>> pickRestoreFile() async {
+    try {
+      return switch (await _api.pickRestoreFile()) {
+        null => const Cancelled(),
+        final f => Done((uri: f.uri, name: f.name)),
       };
+    } on PlatformException {
+      return const Failed(Cause.unknown);
+    }
+  }
+
+  @override
+  Future<RestoreFile> inspect(PickedFile file, {String? passphrase}) async {
+    try {
+      return _file(await _api.inspect(file.uri, passphrase));
+    } on PlatformException {
+      return const UnreadableFile(Cause.unknown);
+    }
+  }
+
+  @override
+  Future<Restore> restore(PickedFile file, {String? passphrase}) async {
+    final pigeon.RestoreMessage restored;
+    try {
+      restored = await _api.restore(file.uri, passphrase);
+    } on PlatformException {
+      return const RestoreRefused(UnreadableFile(Cause.unknown));
+    }
+    return switch (restored) {
+      final pigeon.RestoredMessage m => Restored((
+        marks: m.marks,
+        albums: m.albums,
+        inLibrary: m.inLibrary,
+        waiting: m.waiting,
+        contents: m.contents,
+        skipped: m.skipped,
+      )),
+      pigeon.RestoreRefusedMessage(:final file) => RestoreRefused(_file(file)),
+    };
+  }
 
   static RestoreFile _file(pigeon.RestoreFileMessage m) => switch (m) {
     pigeon.BackupFileMessage() => BackupFile(
@@ -130,21 +153,13 @@ class PigeonBackup implements BackupClient {
       contents: m.contents,
     ),
     pigeon.LockedFileMessage(:final wrong) => LockedFile(wrong: wrong),
-    pigeon.UnusableFileMessage(:final reason, :final cause) => UnusableFile(reason: reason, cause: _cause(cause)),
-  };
-
-  /// Why a file inspected a moment ago was refused now: changed meanwhile, or unreadable.
-  static Cause _refusal(pigeon.RestoreFileMessage m) => switch (m) {
-    pigeon.UnusableFileMessage(:final cause) => _cause(cause),
-    _ => Cause.unreadable,
-  };
-
-  static Cause _cause(pigeon.CauseMessage c) => switch (c) {
-    pigeon.CauseMessage.offline => Cause.offline,
-    pigeon.CauseMessage.signedOut => Cause.signedOut,
-    pigeon.CauseMessage.noPermission => Cause.noPermission,
-    pigeon.CauseMessage.noSpace => Cause.noSpace,
-    pigeon.CauseMessage.unreadable => Cause.unreadable,
-    pigeon.CauseMessage.unknown => Cause.unknown,
+    pigeon.RefusedFileMessage(:final refusal) => RefusedFile(switch (refusal) {
+      pigeon.BackupRefusalMessage.notABackup => BackupRefusal.notABackup,
+      pigeon.BackupRefusalMessage.madeByNewer => BackupRefusal.madeByNewer,
+      pigeon.BackupRefusalMessage.madeBefore050 => BackupRefusal.madeBefore050,
+      pigeon.BackupRefusalMessage.damaged => BackupRefusal.damaged,
+      pigeon.BackupRefusalMessage.incomplete => BackupRefusal.incomplete,
+    }),
+    pigeon.UnreadableFileMessage(:final cause) => UnreadableFile(causeOf(cause)),
   };
 }

@@ -95,7 +95,7 @@ class HealthPage extends ConsumerWidget {
                 for (final c in failing)
                   ListRow(
                     title: HealthStrings.check(c),
-                    subtitle: c.detail,
+                    subtitle: HealthStrings.checkFacts(c.facts),
                     trailing: switch (c.action) {
                       final action? => AppButton(
                         emphasis: ButtonEmphasis.plain,

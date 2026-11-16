@@ -77,6 +77,19 @@ void main() {
     expect(find.text('2024'), findsOneWidget);
   });
 
+  testWidgets('a config that doesn\'t open the library is explained and not kept', (tester) async {
+    await start(
+      tester,
+      FakeEngine(itemCount: 0)..importGives = const CryptUnusable(CryptProblem.doesNotOpenFolder, subject: 'Library'),
+    );
+    await tap(tester, find.text('Add a folder'));
+    await tap(tester, find.text('Encrypted (rclone)'));
+    await tap(tester, find.text('Import rclone.conf').last);
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(await engine.cryptRemote(), isNull);
+  });
+
   testWidgets('signed out, the library stays on the phone under a banner', (tester) async {
     await start(tester, FakeEngine(itemCount: 2000, signedIn: false));
     expect(find.byType(MaterialBanner), findsOneWidget);
@@ -155,6 +168,17 @@ void main() {
 
     await tap(tester, tick('2026'));
     expect(engine.hiddenSubfolders[1], isEmpty);
+  });
+
+  testWidgets('a folder gone from Drive since it was listed stays as it was', (tester) async {
+    await start(tester, FakeEngine(itemCount: 2000));
+    await openFolder(tester);
+    engine.goneSubfolders.add('2026');
+    await tap(tester, tick('2026'));
+    await tap(tester, find.text('On this phone'));
+
+    expect(engine.hiddenSubfolders[1] ?? {}, isEmpty);
+    expect(tester.widget<Checkbox>(tick('2026')).value, isTrue, reason: 'the tick goes back');
   });
 
   testWidgets('a folder can be hidden on all devices, and ticking shows it everywhere again', (tester) async {

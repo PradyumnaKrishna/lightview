@@ -3,7 +3,7 @@ import 'outcome.dart';
 
 enum BackupLevel { data, details, complete }
 
-/// A backup's progress, ending in [BackupSaved] or [BackupFailed].
+/// A backup's progress, ending in [BackupSaved], [BackupNeedsPassphrase] or [BackupFailed].
 sealed class BackupEvent {
   const BackupEvent();
 }
@@ -18,6 +18,10 @@ final class BackupWriting extends BackupEvent {
 final class BackupSaved extends BackupEvent {
   const BackupSaved(this.path);
   final String path;
+}
+
+final class BackupNeedsPassphrase extends BackupEvent {
+  const BackupNeedsPassphrase();
 }
 
 final class BackupFailed extends BackupEvent {
@@ -62,13 +66,36 @@ final class LockedFile extends RestoreFile {
   final bool wrong;
 }
 
-/// Not a backup this app restores, or a damaged one, which [reason] explains for the user
-/// (made by a newer app, or a much older one); or one that couldn't be read for [cause] (no
-/// [reason] then). Nothing changes.
-final class UnusableFile extends RestoreFile {
-  const UnusableFile({this.reason, this.cause = Cause.unreadable});
-  final String? reason;
+/// Why a file can't be restored: not a Light View backup, made by a newer Light View or by
+/// an early one, damaged, or with a part missing (its choices).
+enum BackupRefusal { notABackup, madeByNewer, madeBefore050, damaged, incomplete }
+
+/// Not a backup this app restores, for [refusal]. Nothing changes.
+final class RefusedFile extends RestoreFile {
+  const RefusedFile(this.refusal);
+  final BackupRefusal refusal;
+}
+
+/// The file couldn't be read, for [cause]. Nothing changes.
+final class UnreadableFile extends RestoreFile {
+  const UnreadableFile(this.cause);
   final Cause cause;
+}
+
+/// What restoring a file did: merged it ([Restored]), or refused it, changing nothing, as
+/// [RestoreRefused.file] says (it changed since it was inspected, or a part is missing).
+sealed class Restore {
+  const Restore();
+}
+
+final class Restored extends Restore {
+  const Restored(this.report);
+  final RestoreReport report;
+}
+
+final class RestoreRefused extends Restore {
+  const RestoreRefused(this.file);
+  final RestoreFile file;
 }
 
 /// [waiting] fingerprints attach as indexing finds them; [skipped] damaged entries were left out.

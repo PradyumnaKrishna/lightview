@@ -109,8 +109,16 @@ class _DetailsBody extends ConsumerWidget {
             '${d.folderPath.isEmpty ? '' : '${d.folderPath}/'}${d.name}\n'
             '${formatBytes(d.sizeBytes)}${d.mimeType == null ? '' : ' · ${d.mimeType}'}',
       ),
-      if (d.unreadableReason case final reason?)
-        _Row(icon: Icons.warning_amber, title: 'Details could not be read', value: reason),
+      if (d.unreadable case final cause?)
+        _Row(
+          icon: Icons.warning_amber,
+          title: 'Details could not be read',
+          value: switch (cause) {
+            UnreadableCause.headersTooLarge => 'Its headers are larger than Light View reads',
+            UnreadableCause.unknownFormat => 'Light View doesn\'t know this file\'s format',
+            UnreadableCause.damaged => 'The file looks damaged',
+          },
+        ),
     ];
   }
 }

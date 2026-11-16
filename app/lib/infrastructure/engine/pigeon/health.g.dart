@@ -106,14 +106,23 @@ enum SeverityMessage { fine, handled, needsYou, cantFixHere, unknown }
 
 enum CheckActionMessage { allow, openSettings, indexNow, readNow }
 
+enum StandbyBucketMessage { active, workingSet, frequent, rare, restricted, other }
+
 enum ProblemGroupMessage { waiting, setAside, unreadable, noPreview, ignored }
 
 enum DeleteGoneOutcomeMessage { deleted, walkRunning, sweepHeld }
 
+enum ProblemKindMessage { waiting, setAside, unreadable, undecodable }
+
+/// The work that failed: reading details, or making the preview.
+enum ProblemStageMessage { details, preview }
+
+enum ProblemFailureMessage { notFound, changed, readFailed, interrupted, other }
+
 enum RepairKindMessage { rederive, previewAgain, extraPreviews }
 
 class CheckMessage {
-  CheckMessage({required this.kind, required this.severity, required this.ignored, this.detail, this.action});
+  CheckMessage({required this.kind, required this.severity, required this.ignored, this.facts, this.action});
 
   CheckKindMessage kind;
 
@@ -121,12 +130,13 @@ class CheckMessage {
 
   bool ignored;
 
-  String? detail;
+  /// Null when its kind and severity say it all.
+  CheckFactsMessage? facts;
 
   CheckActionMessage? action;
 
   List<Object?> _toList() {
-    return <Object?>[kind, severity, ignored, detail, action];
+    return <Object?>[kind, severity, ignored, facts, action];
   }
 
   Object encode() {
@@ -139,7 +149,7 @@ class CheckMessage {
       kind: result[0]! as CheckKindMessage,
       severity: result[1]! as SeverityMessage,
       ignored: result[2]! as bool,
-      detail: result[3] as String?,
+      facts: result[3] as CheckFactsMessage?,
       action: result[4] as CheckActionMessage?,
     );
   }
@@ -156,7 +166,7 @@ class CheckMessage {
     return _deepEquals(kind, other.kind) &&
         _deepEquals(severity, other.severity) &&
         _deepEquals(ignored, other.ignored) &&
-        _deepEquals(detail, other.detail) &&
+        _deepEquals(facts, other.facts) &&
         _deepEquals(action, other.action);
   }
 
@@ -166,7 +176,264 @@ class CheckMessage {
 
   @override
   String toString() {
-    return 'CheckMessage(kind: $kind, severity: $severity, ignored: $ignored, detail: $detail, action: $action)';
+    return 'CheckMessage(kind: $kind, severity: $severity, ignored: $ignored, facts: $facts, action: $action)';
+  }
+}
+
+/// Times in epoch ms.
+sealed class CheckFactsMessage {}
+
+class ListingFactsMessage extends CheckFactsMessage {
+  ListingFactsMessage({required this.folders});
+
+  List<FolderListingMessage> folders;
+
+  List<Object?> _toList() {
+    return <Object?>[folders];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ListingFactsMessage decode(Object result) {
+    result as List<Object?>;
+    return ListingFactsMessage(folders: (result[0]! as List<Object?>).cast<FolderListingMessage>());
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ListingFactsMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(folders, other.folders);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ListingFactsMessage(folders: $folders)';
+  }
+}
+
+/// [finishedAt] null when never listed completely.
+class FolderListingMessage {
+  FolderListingMessage({required this.name, this.finishedAt});
+
+  String name;
+
+  int? finishedAt;
+
+  List<Object?> _toList() {
+    return <Object?>[name, finishedAt];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static FolderListingMessage decode(Object result) {
+    result as List<Object?>;
+    return FolderListingMessage(name: result[0]! as String, finishedAt: result[1] as int?);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! FolderListingMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(name, other.name) && _deepEquals(finishedAt, other.finishedAt);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'FolderListingMessage(name: $name, finishedAt: $finishedAt)';
+  }
+}
+
+/// [oldestWaiting] null when none waits; [budgetSpent] when today's data limit holds it.
+class DetailsFactsMessage extends CheckFactsMessage {
+  DetailsFactsMessage({this.oldestWaiting, required this.budgetSpent});
+
+  int? oldestWaiting;
+
+  bool budgetSpent;
+
+  List<Object?> _toList() {
+    return <Object?>[oldestWaiting, budgetSpent];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static DetailsFactsMessage decode(Object result) {
+    result as List<Object?>;
+    return DetailsFactsMessage(oldestWaiting: result[0] as int?, budgetSpent: result[1]! as bool);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! DetailsFactsMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(oldestWaiting, other.oldestWaiting) && _deepEquals(budgetSpent, other.budgetSpent);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'DetailsFactsMessage(oldestWaiting: $oldestWaiting, budgetSpent: $budgetSpent)';
+  }
+}
+
+/// [at] null when none has.
+class LastRunFactsMessage extends CheckFactsMessage {
+  LastRunFactsMessage({this.at});
+
+  int? at;
+
+  List<Object?> _toList() {
+    return <Object?>[at];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static LastRunFactsMessage decode(Object result) {
+    result as List<Object?>;
+    return LastRunFactsMessage(at: result[0] as int?);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! LastRunFactsMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(at, other.at);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'LastRunFactsMessage(at: $at)';
+  }
+}
+
+class StandbyFactsMessage extends CheckFactsMessage {
+  StandbyFactsMessage({required this.bucket});
+
+  StandbyBucketMessage bucket;
+
+  List<Object?> _toList() {
+    return <Object?>[bucket];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static StandbyFactsMessage decode(Object result) {
+    result as List<Object?>;
+    return StandbyFactsMessage(bucket: result[0]! as StandbyBucketMessage);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! StandbyFactsMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(bucket, other.bucket);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'StandbyFactsMessage(bucket: $bucket)';
+  }
+}
+
+/// Background work pauses below [floorBytes].
+class StorageFactsMessage extends CheckFactsMessage {
+  StorageFactsMessage({required this.freeBytes, required this.floorBytes, required this.paused});
+
+  int freeBytes;
+
+  int floorBytes;
+
+  bool paused;
+
+  List<Object?> _toList() {
+    return <Object?>[freeBytes, floorBytes, paused];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static StorageFactsMessage decode(Object result) {
+    result as List<Object?>;
+    return StorageFactsMessage(freeBytes: result[0]! as int, floorBytes: result[1]! as int, paused: result[2]! as bool);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! StorageFactsMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(freeBytes, other.freeBytes) &&
+        _deepEquals(floorBytes, other.floorBytes) &&
+        _deepEquals(paused, other.paused);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'StorageFactsMessage(freeBytes: $freeBytes, floorBytes: $floorBytes, paused: $paused)';
   }
 }
 
@@ -528,20 +795,22 @@ class DeleteGoneMessage {
   }
 }
 
-/// A problem file; times in epoch ms.
+/// Times in epoch ms. [detail] is the technical message, for sharing; never worded for the user.
 class ProblemMessage {
   ProblemMessage({
     required this.id,
     required this.name,
     required this.folder,
     required this.bytes,
+    required this.kind,
+    required this.stage,
+    this.failure,
     required this.cause,
     this.detail,
     required this.attempts,
     required this.maxAttempts,
     this.lastTry,
     this.nextTry,
-    required this.technical,
   });
 
   String id;
@@ -551,6 +820,12 @@ class ProblemMessage {
   String folder;
 
   int bytes;
+
+  ProblemKindMessage kind;
+
+  ProblemStageMessage stage;
+
+  ProblemFailureMessage? failure;
 
   CauseMessage cause;
 
@@ -564,10 +839,22 @@ class ProblemMessage {
 
   int? nextTry;
 
-  String technical;
-
   List<Object?> _toList() {
-    return <Object?>[id, name, folder, bytes, cause, detail, attempts, maxAttempts, lastTry, nextTry, technical];
+    return <Object?>[
+      id,
+      name,
+      folder,
+      bytes,
+      kind,
+      stage,
+      failure,
+      cause,
+      detail,
+      attempts,
+      maxAttempts,
+      lastTry,
+      nextTry,
+    ];
   }
 
   Object encode() {
@@ -581,13 +868,15 @@ class ProblemMessage {
       name: result[1]! as String,
       folder: result[2]! as String,
       bytes: result[3]! as int,
-      cause: result[4]! as CauseMessage,
-      detail: result[5] as String?,
-      attempts: result[6]! as int,
-      maxAttempts: result[7]! as int,
-      lastTry: result[8] as int?,
-      nextTry: result[9] as int?,
-      technical: result[10]! as String,
+      kind: result[4]! as ProblemKindMessage,
+      stage: result[5]! as ProblemStageMessage,
+      failure: result[6] as ProblemFailureMessage?,
+      cause: result[7]! as CauseMessage,
+      detail: result[8] as String?,
+      attempts: result[9]! as int,
+      maxAttempts: result[10]! as int,
+      lastTry: result[11] as int?,
+      nextTry: result[12] as int?,
     );
   }
 
@@ -604,13 +893,15 @@ class ProblemMessage {
         _deepEquals(name, other.name) &&
         _deepEquals(folder, other.folder) &&
         _deepEquals(bytes, other.bytes) &&
+        _deepEquals(kind, other.kind) &&
+        _deepEquals(stage, other.stage) &&
+        _deepEquals(failure, other.failure) &&
         _deepEquals(cause, other.cause) &&
         _deepEquals(detail, other.detail) &&
         _deepEquals(attempts, other.attempts) &&
         _deepEquals(maxAttempts, other.maxAttempts) &&
         _deepEquals(lastTry, other.lastTry) &&
-        _deepEquals(nextTry, other.nextTry) &&
-        _deepEquals(technical, other.technical);
+        _deepEquals(nextTry, other.nextTry);
   }
 
   @override
@@ -619,7 +910,7 @@ class ProblemMessage {
 
   @override
   String toString() {
-    return 'ProblemMessage(id: $id, name: $name, folder: $folder, bytes: $bytes, cause: $cause, detail: $detail, attempts: $attempts, maxAttempts: $maxAttempts, lastTry: $lastTry, nextTry: $nextTry, technical: $technical)';
+    return 'ProblemMessage(id: $id, name: $name, folder: $folder, bytes: $bytes, kind: $kind, stage: $stage, failure: $failure, cause: $cause, detail: $detail, attempts: $attempts, maxAttempts: $maxAttempts, lastTry: $lastTry, nextTry: $nextTry)';
   }
 }
 
@@ -722,44 +1013,74 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is CheckActionMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.index);
-    } else if (value is ProblemGroupMessage) {
+    } else if (value is StandbyBucketMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.index);
-    } else if (value is DeleteGoneOutcomeMessage) {
+    } else if (value is ProblemGroupMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.index);
-    } else if (value is RepairKindMessage) {
+    } else if (value is DeleteGoneOutcomeMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.index);
-    } else if (value is CheckMessage) {
+    } else if (value is ProblemKindMessage) {
       buffer.putUint8(136);
-      writeValue(buffer, value.encode());
-    } else if (value is HeldSweepMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is ProblemStageMessage) {
       buffer.putUint8(137);
-      writeValue(buffer, value.encode());
-    } else if (value is UnlistedMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is ProblemFailureMessage) {
       buffer.putUint8(138);
-      writeValue(buffer, value.encode());
-    } else if (value is GroupCountMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is RepairKindMessage) {
       buffer.putUint8(139);
-      writeValue(buffer, value.encode());
-    } else if (value is HealthReportMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is CheckMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is GoneFileMessage) {
+    } else if (value is ListingFactsMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is GoneMessage) {
+    } else if (value is FolderListingMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is DeleteGoneMessage) {
+    } else if (value is DetailsFactsMessage) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is ProblemMessage) {
+    } else if (value is LastRunFactsMessage) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is RepairOfferMessage) {
+    } else if (value is StandbyFactsMessage) {
       buffer.putUint8(145);
+      writeValue(buffer, value.encode());
+    } else if (value is StorageFactsMessage) {
+      buffer.putUint8(146);
+      writeValue(buffer, value.encode());
+    } else if (value is HeldSweepMessage) {
+      buffer.putUint8(147);
+      writeValue(buffer, value.encode());
+    } else if (value is UnlistedMessage) {
+      buffer.putUint8(148);
+      writeValue(buffer, value.encode());
+    } else if (value is GroupCountMessage) {
+      buffer.putUint8(149);
+      writeValue(buffer, value.encode());
+    } else if (value is HealthReportMessage) {
+      buffer.putUint8(150);
+      writeValue(buffer, value.encode());
+    } else if (value is GoneFileMessage) {
+      buffer.putUint8(151);
+      writeValue(buffer, value.encode());
+    } else if (value is GoneMessage) {
+      buffer.putUint8(152);
+      writeValue(buffer, value.encode());
+    } else if (value is DeleteGoneMessage) {
+      buffer.putUint8(153);
+      writeValue(buffer, value.encode());
+    } else if (value is ProblemMessage) {
+      buffer.putUint8(154);
+      writeValue(buffer, value.encode());
+    } else if (value is RepairOfferMessage) {
+      buffer.putUint8(155);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -783,32 +1104,56 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : CheckActionMessage.values[value];
       case 133:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ProblemGroupMessage.values[value];
+        return value == null ? null : StandbyBucketMessage.values[value];
       case 134:
         final value = readValue(buffer) as int?;
-        return value == null ? null : DeleteGoneOutcomeMessage.values[value];
+        return value == null ? null : ProblemGroupMessage.values[value];
       case 135:
         final value = readValue(buffer) as int?;
-        return value == null ? null : RepairKindMessage.values[value];
+        return value == null ? null : DeleteGoneOutcomeMessage.values[value];
       case 136:
-        return CheckMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ProblemKindMessage.values[value];
       case 137:
-        return HeldSweepMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ProblemStageMessage.values[value];
       case 138:
-        return UnlistedMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ProblemFailureMessage.values[value];
       case 139:
-        return GroupCountMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : RepairKindMessage.values[value];
       case 140:
-        return HealthReportMessage.decode(readValue(buffer)!);
+        return CheckMessage.decode(readValue(buffer)!);
       case 141:
-        return GoneFileMessage.decode(readValue(buffer)!);
+        return ListingFactsMessage.decode(readValue(buffer)!);
       case 142:
-        return GoneMessage.decode(readValue(buffer)!);
+        return FolderListingMessage.decode(readValue(buffer)!);
       case 143:
-        return DeleteGoneMessage.decode(readValue(buffer)!);
+        return DetailsFactsMessage.decode(readValue(buffer)!);
       case 144:
-        return ProblemMessage.decode(readValue(buffer)!);
+        return LastRunFactsMessage.decode(readValue(buffer)!);
       case 145:
+        return StandbyFactsMessage.decode(readValue(buffer)!);
+      case 146:
+        return StorageFactsMessage.decode(readValue(buffer)!);
+      case 147:
+        return HeldSweepMessage.decode(readValue(buffer)!);
+      case 148:
+        return UnlistedMessage.decode(readValue(buffer)!);
+      case 149:
+        return GroupCountMessage.decode(readValue(buffer)!);
+      case 150:
+        return HealthReportMessage.decode(readValue(buffer)!);
+      case 151:
+        return GoneFileMessage.decode(readValue(buffer)!);
+      case 152:
+        return GoneMessage.decode(readValue(buffer)!);
+      case 153:
+        return DeleteGoneMessage.decode(readValue(buffer)!);
+      case 154:
+        return ProblemMessage.decode(readValue(buffer)!);
+      case 155:
         return RepairOfferMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

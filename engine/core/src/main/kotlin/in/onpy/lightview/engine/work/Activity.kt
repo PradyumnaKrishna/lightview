@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.work
 
+import `in`.onpy.lightview.engine.source.Cause
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,21 @@ class Activity(
     enum class Stage { Listing, Details, Preview, Opening }
 
     enum class Outcome { Done, Failed, Stopped }
+
+    /** Why work failed or stopped, for the user; the app words it. */
+    sealed interface Why {
+        /** Reading from the source failed, for [cause]. */
+        data class Source(val cause: Cause) : Why
+
+        /** Today's data limit is reached. */
+        data object DailyLimit : Why
+
+        /** The file's details couldn't be read from it. */
+        data object DetailsUnreadable : Why
+
+        /** This phone can't decode the file. */
+        data object Undecodable : Why
+    }
 
     /** One unit of work in flight. */
     inner class Work internal constructor(
@@ -74,13 +90,13 @@ class Activity(
             }
         }
 
-        /** Ends this work; [detail] says why it failed or stopped. */
-        fun finish(outcome: Outcome, detail: String? = null) {
+        /** Ends this work; [why] it failed or stopped, when that is known. */
+        fun finish(outcome: Outcome, why: Why? = null) {
             if (inFlight.remove(this) == null) return
             val elapsed = Duration.between(startedAt, clock.instant()).toMillis()
             log("$stage $outcome ${bytesRead}B ${elapsed}ms ${synchronized(marks) { marks.joinToString(" ") }}")
             synchronized(recent) {
-                recent.addFirst(Finished(this, outcome, detail, clock.instant()))
+                recent.addFirst(Finished(this, outcome, why, clock.instant()))
                 while (recent.size > keepRecent) recent.removeLast()
             }
             changed()
@@ -88,7 +104,7 @@ class Activity(
     }
 
     /** A finished unit of work. */
-    class Finished(val work: Work, val outcome: Outcome, val detail: String?, val finishedAt: Instant)
+    class Finished(val work: Work, val outcome: Outcome, val why: Why?, val finishedAt: Instant)
 
     /** Work in flight and recently finished, newest first. */
     class Snapshot(val inFlight: List<Work>, val recent: List<Finished>)

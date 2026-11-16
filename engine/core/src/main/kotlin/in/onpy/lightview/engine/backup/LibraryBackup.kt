@@ -188,8 +188,8 @@ class LibraryBackup(
     sealed interface Inspected {
         data class Backup(val manifest: BackupManifest) : Inspected
 
-        /** Not a backup this app can restore; [reason] says why, for the user. */
-        data class Invalid(val reason: String) : Inspected
+        /** Not a backup this app can restore, for [refusal]. */
+        data class Invalid(val refusal: BackupRefusal) : Inspected
     }
 
     /** The result of a [restore]. */
@@ -201,18 +201,18 @@ class LibraryBackup(
             val skipped: Int,
         ) : Restored
 
-        /** Not a backup this app can restore; nothing changed. */
-        data class Invalid(val reason: String) : Restored
+        /** Not a backup this app can restore, for [refusal]; nothing changed. */
+        data class Invalid(val refusal: BackupRefusal) : Restored
     }
 
     fun inspect(input: InputStream): Inspected =
         try {
             when (val decoded = readManifest(ZipInputStream(BufferedInputStream(input)))) {
                 is BackupManifest.Decoded.Valid -> Inspected.Backup(decoded.manifest)
-                is BackupManifest.Decoded.Invalid -> Inspected.Invalid(decoded.reason)
+                is BackupManifest.Decoded.Invalid -> Inspected.Invalid(decoded.refusal)
             }
-        } catch (e: ZipException) {
-            Inspected.Invalid("The file is damaged: ${e.message}")
+        } catch (_: ZipException) {
+            Inspected.Invalid(BackupRefusal.Damaged)
         }
 
     /** Each batch is one transaction, so a restore stopped part-way keeps what it merged and a rerun finishes it. */
@@ -221,18 +221,14 @@ class LibraryBackup(
         try {
             val manifest =
                 when (val decoded = readManifest(zip)) {
-                    is BackupManifest.Decoded.Invalid -> return Restored.Invalid(decoded.reason)
+                    is BackupManifest.Decoded.Invalid -> return Restored.Invalid(decoded.refusal)
                     is BackupManifest.Decoded.Valid -> decoded.manifest
                 }
-            if (zip.nextEntry?.name !=
-                CHOICES
-            ) {
-                return Restored.Invalid("The backup is incomplete: its choices are missing")
-            }
+            if (zip.nextEntry?.name != CHOICES) return Restored.Invalid(BackupRefusal.Incomplete)
             val choices =
                 when (val decoded = ChoiceLogFile.decode(zip.readBytes().decodeToString())) {
                     is ChoiceLogFile.Decoded.Invalid -> {
-                        return Restored.Invalid(decoded.reason)
+                        return Restored.Invalid(decoded.refusal)
                     }
 
                     is ChoiceLogFile.Decoded.Valid -> {
@@ -246,8 +242,8 @@ class LibraryBackup(
                 }
             val merged = mergeContents(listOf(zip).iterator(), withPreviews = true)
             return Restored.Merged(manifest, choices, merged.restored, merged.skipped)
-        } catch (e: ZipException) {
-            return Restored.Invalid("The file is damaged: ${e.message}")
+        } catch (_: ZipException) {
+            return Restored.Invalid(BackupRefusal.Damaged)
         }
     }
 
@@ -592,9 +588,9 @@ class LibraryBackup(
         fun sourceOf(kind: String) = "drive"
 
         fun readManifest(zip: ZipInputStream): BackupManifest.Decoded {
-            if (zip.nextEntry?.name != MANIFEST) return BackupManifest.Decoded.Invalid("Not a Light View backup")
+            if (zip.nextEntry?.name != MANIFEST) return BackupManifest.Decoded.Invalid(BackupRefusal.NotABackup)
             val bytes = zip.readBytesUpTo(MAX_MANIFEST_BYTES + 1)
-            if (bytes.size > MAX_MANIFEST_BYTES) return BackupManifest.Decoded.Invalid("Not a Light View backup")
+            if (bytes.size > MAX_MANIFEST_BYTES) return BackupManifest.Decoded.Invalid(BackupRefusal.NotABackup)
             return BackupManifest.decode(bytes.decodeToString())
         }
 

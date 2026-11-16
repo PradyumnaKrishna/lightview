@@ -2,7 +2,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../domain/models/outcome.dart';
 import '../../domain/models/repair.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/app_button.dart';
@@ -10,7 +9,6 @@ import '../../ui/components/sheet.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/tokens.dart';
-import '../common_strings.dart';
 import 'repair_strings.dart';
 
 Future<void> showRepairSheet(BuildContext context, {required RepairTarget target, required String title}) async {
@@ -20,14 +18,8 @@ Future<void> showRepairSheet(BuildContext context, {required RepairTarget target
     builder: (_) => _RepairSheet(offers: healthClient.repairs(target), title: title),
   );
   if (ids == null || ids.isEmpty) return;
-  final outcome = await healthClient.repair(target, ids);
-  if (!context.mounted) return;
-  switch (outcome) {
-    case Failed():
-      showToast(context, CommonStrings.notNow, kind: ToastKind.error);
-    case _:
-      showToast(context, 'Started; see Activity');
-  }
+  final touched = await healthClient.repair(target, ids);
+  if (context.mounted) showToast(context, touched > 0 ? 'Started; see Activity' : 'Nothing needed repairing');
 }
 
 class _RepairSheet extends StatefulWidget {

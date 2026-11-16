@@ -6,6 +6,7 @@ import '../../domain/models/background_run.dart';
 import '../../domain/models/outcome.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/storage_use.dart';
+import 'cause.dart';
 import 'clients.dart';
 import 'pigeon/device.g.dart' as pigeon;
 
@@ -85,7 +86,7 @@ class PigeonDevice implements DeviceClient {
   @override
   Future<Outcome<void>> downloadPreviewsNow() async => switch (await _api.downloadPreviewsNow()) {
     null => const Done(null),
-    _ => const Failed(Cause.signedOut),
+    final cause => Failed(causeOf(cause)),
   };
 
   @override
@@ -98,7 +99,15 @@ class PigeonDevice implements DeviceClient {
           pigeon.RunWorkMessage.sync => RunWork.sync,
           pigeon.RunWorkMessage.pipeline => RunWork.pipeline,
         },
-        trigger: r.trigger,
+        trigger: switch (r.trigger) {
+          pigeon.RunTriggerMessage.periodic => RunTrigger.periodic,
+          pigeon.RunTriggerMessage.charger => RunTrigger.charger,
+          pigeon.RunTriggerMessage.now => RunTrigger.now,
+          pigeon.RunTriggerMessage.asked => RunTrigger.asked,
+          pigeon.RunTriggerMessage.followUp => RunTrigger.followUp,
+          pigeon.RunTriggerMessage.job => RunTrigger.job,
+          pigeon.RunTriggerMessage.other => RunTrigger.other,
+        },
         outcome: switch (r.outcome) {
           pigeon.RunOutcomeMessage.finished => RunOutcome.finished,
           pigeon.RunOutcomeMessage.timeUp => RunOutcome.timeUp,
@@ -144,7 +153,18 @@ class PigeonDevice implements DeviceClient {
               pigeon.WorkResultMessage.stopped => WorkResult.stopped,
             },
             at: DateTime.fromMillisecondsSinceEpoch(d.at),
-            detail: d.detail,
+            why: switch (d.why) {
+              pigeon.WorkWhyMessage.offline => WorkWhy.offline,
+              pigeon.WorkWhyMessage.signedOut => WorkWhy.signedOut,
+              pigeon.WorkWhyMessage.noPermission => WorkWhy.noPermission,
+              pigeon.WorkWhyMessage.noSpace => WorkWhy.noSpace,
+              pigeon.WorkWhyMessage.unreadable => WorkWhy.unreadable,
+              pigeon.WorkWhyMessage.unknown => WorkWhy.unknown,
+              pigeon.WorkWhyMessage.dailyLimit => WorkWhy.dailyLimit,
+              pigeon.WorkWhyMessage.detailsUnreadable => WorkWhy.detailsUnreadable,
+              pigeon.WorkWhyMessage.undecodable => WorkWhy.undecodable,
+              null => null,
+            },
           ),
       ],
       slowedUntil: null,

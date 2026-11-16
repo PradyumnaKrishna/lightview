@@ -5,6 +5,7 @@ import android.content.res.AssetFileDescriptor
 import `in`.onpy.lightview.engine.io.BlockFile
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
+import `in`.onpy.lightview.engine.source.cause
 import `in`.onpy.lightview.engine.work.Activity
 import java.io.FileNotFoundException
 import java.nio.ByteBuffer
@@ -78,7 +79,7 @@ internal class Playback(
                     work,
                 )
             } catch (e: SourceException) {
-                work.finish(Activity.Outcome.Failed, e.error.name)
+                work.finish(Activity.Outcome.Failed, Activity.Why.Source(e.error.cause))
                 throw FileNotFoundException("Cannot open $assetId: ${e.error}").apply { initCause(e) }
             }
         synchronized(this) {

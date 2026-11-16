@@ -3,10 +3,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/album.dart';
 import 'package:light_view/domain/models/export.dart';
 import 'package:light_view/domain/models/opened.dart';
+import 'package:light_view/domain/models/outcome.dart';
 import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/search_query.dart';
+import 'package:light_view/infrastructure/engine/cause.dart';
+import 'package:light_view/infrastructure/engine/pigeon/backup.g.dart' as backup;
 import 'package:light_view/infrastructure/engine/pigeon/choices.g.dart';
+import 'package:light_view/infrastructure/engine/pigeon/device.g.dart' as device;
+import 'package:light_view/infrastructure/engine/pigeon/health.g.dart' as health;
 import 'package:light_view/infrastructure/engine/pigeon/library.g.dart';
+import 'package:light_view/infrastructure/engine/pigeon/sources.g.dart' as sources;
 import 'package:light_view/infrastructure/engine/pigeon/viewer.g.dart';
 import 'package:light_view/infrastructure/engine/pigeon_choices.dart';
 import 'package:light_view/infrastructure/engine/pigeon_library.dart';
@@ -80,6 +86,17 @@ void main() {
   setUp(() {
     host = _Host();
     engine = PigeonLibrary(host);
+  });
+
+  test('every contract file\'s causes reach the app as the same causes', () {
+    for (final values in [
+      backup.CauseMessage.values,
+      device.CauseMessage.values,
+      health.CauseMessage.values,
+      sources.CauseMessage.values,
+    ]) {
+      expect(values.map(causeOf), Cause.values);
+    }
   });
 
   test('days and tiles keep their wall-clock dates and times across the bridge', () async {

@@ -228,7 +228,7 @@ class Originals internal constructor(
             }
             work.finish(Activity.Outcome.Done)
         } catch (e: SourceException) {
-            work.finish(Activity.Outcome.Failed, e.message)
+            work.finish(Activity.Outcome.Failed, Activity.Why.Source(e.error.cause))
             throw e
         } catch (e: CancellationException) {
             work.finish(Activity.Outcome.Stopped)

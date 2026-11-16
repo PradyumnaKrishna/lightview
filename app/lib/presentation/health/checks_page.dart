@@ -36,7 +36,9 @@ class ChecksPage extends ConsumerWidget {
                   _ => Icons.warning_amber,
                 },
                 title: HealthStrings.check(c),
-                subtitle: c.ignored ? 'Ignored' : (c.detail ?? HealthStrings.severity(c.severity)),
+                subtitle: c.ignored
+                    ? 'Ignored'
+                    : (HealthStrings.checkFacts(c.facts) ?? HealthStrings.severity(c.severity)),
                 trailing: c.ignored
                     ? AppButton(
                         emphasis: ButtonEmphasis.plain,

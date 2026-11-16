@@ -31,6 +31,7 @@ import `in`.onpy.lightview.engine.sync.NewPassphrase
 import `in`.onpy.lightview.engine.sync.PackView
 import `in`.onpy.lightview.engine.sync.RecordedAppData
 import `in`.onpy.lightview.engine.sync.SyncStore
+import `in`.onpy.lightview.engine.sync.TurnOnRefusal
 import `in`.onpy.lightview.engine.sync.Unlock
 import `in`.onpy.lightview.engine.sync.UnlockKeys
 import `in`.onpy.lightview.engine.user.UserData
@@ -263,7 +264,7 @@ class LibrarySync internal constructor(
                 }
 
                 is Unlock.State.Refused -> {
-                    TurnOn.Refused(asked.reason)
+                    TurnOn.Refused(asked.refusal)
                 }
 
                 is Unlock.State.Failed -> {
@@ -967,8 +968,7 @@ sealed interface TurnOn {
 
     data object WrongPassphrase : TurnOn
 
-    /** The data on Drive was made by a newer app, or is damaged: [reason] says. */
-    data class Refused(val reason: String) : TurnOn
+    data class Refused(val refusal: TurnOnRefusal) : TurnOn
 
     data class Failed(val error: SourceError) : TurnOn
 }

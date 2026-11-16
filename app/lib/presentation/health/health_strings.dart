@@ -32,7 +32,59 @@ abstract final class HealthStrings {
     ProblemGroup.ignored => 'Ignored',
   };
 
-  /// A check's short name; the engine's detail says how it stands.
+  /// What a check found, under its name; null when its state says it all.
+  static String? checkFacts(CheckFacts? facts) => switch (facts) {
+    ListingFacts(:final folders) =>
+      folders.map((f) => '${f.name}: ${f.finishedAt == null ? 'never' : formatWhen(f.finishedAt!)}').join('\n'),
+    DetailsFacts(oldestWaiting: null) => 'Every file\'s details are read',
+    DetailsFacts(:final oldestWaiting?, :final budgetSpent) =>
+      'Waiting since ${formatWhen(oldestWaiting)}${budgetSpent ? '; today\'s data limit is used up' : ''}',
+    LastRunFacts(:final at?) => 'Last finished ${formatWhen(at)}',
+    LastRunFacts() => 'No background run has finished yet',
+    StandbyFacts(:final bucket) => switch (bucket) {
+      StandbyBucket.active => 'Active',
+      StandbyBucket.workingSet => 'Working set',
+      StandbyBucket.frequent => 'Frequent',
+      StandbyBucket.rare => 'Rare: about 10 minutes of background work a day',
+      StandbyBucket.restricted => 'Restricted: background work about once a day',
+      StandbyBucket.other => 'A bucket this app doesn\'t know',
+    },
+    // Tenths of a gigabyte: under the 1 GB the check asks for, whole ones would say 0.
+    StorageFacts(:final freeBytes, :final floorBytes, paused: false) when freeBytes >= floorBytes =>
+      '${(freeBytes / 1e9).toStringAsFixed(1)} GB free',
+    // Below the floor, the next pass would pause too.
+    StorageFacts(:final freeBytes, :final floorBytes) =>
+      '${formatCount(freeBytes ~/ 1000000)} MB free. Background work is paused until '
+          '${formatCount(floorBytes ~/ 1000000)} MB are free, then resumes on its own; '
+          'nothing kept is deleted to make room.',
+    null => null,
+  };
+
+  /// What went wrong with a problem file, for the user; its [ProblemFile.detail] is only
+  /// in [technical].
+  static String problem(ProblemFile f) => switch (f.failure) {
+    ProblemFailure.notFound => 'Gone from Drive since it was listed',
+    ProblemFailure.changed => 'It changed in Drive while it was read',
+    ProblemFailure.interrupted => 'The app stopped while working on it',
+    ProblemFailure.readFailed || ProblemFailure.other || null => switch (f.kind) {
+      ProblemKind.unreadable => 'Its details can\'t be read',
+      ProblemKind.undecodable => 'This phone can\'t decode it',
+      ProblemKind.waiting || ProblemKind.setAside => cause(f.cause),
+    },
+  };
+
+  /// A problem file's technical details, to copy into a report.
+  static String technical(ProblemFile f) => [
+    '${f.folder}/${f.name} (${f.bytes} bytes)',
+    '${f.kind.name} while ${switch (f.stage) {
+      ProblemStage.details => 'reading details',
+      ProblemStage.preview => 'making the preview',
+    }}${f.attempts > 0 ? ', attempt ${f.attempts} of ${f.maxAttempts}' : ''}',
+    if (f.failure case final failure?) 'Cause: ${failure.name}',
+    ?f.detail,
+  ].join('\n');
+
+  /// A check's short name; [checkFacts] says how it stands.
   static String check(HealthCheck c) => switch (c.kind) {
     CheckKind.listing => 'Folder listing',
     CheckKind.details => 'Photo details',

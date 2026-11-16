@@ -118,7 +118,16 @@ abstract final class SettingsStrings {
       RunWork.sync => 'Backup',
     };
     final times = r.times > 1 ? ' ×${r.times}' : '';
-    return '$work$times · ${r.trigger}';
+    final trigger = switch (r.trigger) {
+      RunTrigger.periodic => 'scheduled',
+      RunTrigger.charger => 'on the charger',
+      RunTrigger.now => 'run now',
+      RunTrigger.asked => 'new work',
+      RunTrigger.followUp => 'continued',
+      RunTrigger.job => 'transfer',
+      RunTrigger.other => 'other',
+    };
+    return '$work$times · $trigger';
   }
 
   static String runDetail(BackgroundRun r) {

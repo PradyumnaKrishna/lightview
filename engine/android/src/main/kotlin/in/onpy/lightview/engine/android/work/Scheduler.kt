@@ -22,6 +22,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.Reliability
+import `in`.onpy.lightview.engine.android.RunTrigger
 import `in`.onpy.lightview.engine.android.startedEngine
 import `in`.onpy.lightview.engine.io.LocalStorage
 import `in`.onpy.lightview.engine.pipeline.FollowNetwork
@@ -108,14 +109,14 @@ internal object Scheduler {
     fun schedulePeriodic(workManager: WorkManager, rules: Rules, policy: ExistingPeriodicWorkPolicy) {
         val periodic =
             PeriodicWorkRequestBuilder<PipelineWorker>(EVERY.toHours(), TimeUnit.HOURS, FLEX.toHours(), TimeUnit.HOURS)
-                .addTag(trigger("periodic"))
+                .addTag(trigger(RunTrigger.Periodic))
                 .setConstraints(constraints(light(rules), charging = false, batteryNotLow = true))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
                 .build()
         workManager.enqueueUniquePeriodicWork(PERIODIC, policy, periodic)
         val charging =
             PeriodicWorkRequestBuilder<PipelineWorker>(EVERY.toHours(), TimeUnit.HOURS, FLEX.toHours(), TimeUnit.HOURS)
-                .addTag(trigger("charger"))
+                .addTag(trigger(RunTrigger.Charger))
                 .setConstraints(
                     constraints(
                         if (rules.bulkOnMobile) FollowNetwork.Connected else FollowNetwork.Unmetered,
@@ -135,7 +136,7 @@ internal object Scheduler {
     fun runNow(workManager: WorkManager, rules: Rules, delay: Duration = Duration.ZERO, expedited: Boolean = false) {
         val request =
             OneTimeWorkRequestBuilder<PipelineWorker>()
-                .addTag(trigger(if (expedited) "now" else "asked"))
+                .addTag(trigger(if (expedited) RunTrigger.Now else RunTrigger.Asked))
                 .setConstraints(constraints(light(rules), charging = false, batteryNotLow = false))
                 .apply {
                     if (expedited) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
@@ -150,7 +151,7 @@ internal object Scheduler {
         if (next !is Next.FollowUp) return
         val request =
             OneTimeWorkRequestBuilder<PipelineWorker>()
-                .addTag(trigger("continue"))
+                .addTag(trigger(RunTrigger.FollowUp))
                 .setConstraints(constraints(next.network, next.charging, batteryNotLow = true))
                 .apply { if (!next.delay.isZero) setInitialDelay(next.delay.toMillis(), TimeUnit.MILLISECONDS) }
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
@@ -205,9 +206,9 @@ internal object Scheduler {
 }
 
 /** Tags a request with what started it, for the run log. */
-internal fun trigger(name: String) = "$TRIGGER$name"
+internal fun trigger(trigger: RunTrigger) = "$TRIGGER${trigger.dbValue}"
 
-private fun triggerOf(tags: Set<String>) = tags.firstOrNull { it.startsWith(TRIGGER) }?.removePrefix(TRIGGER) ?: "other"
+private fun triggerOf(tags: Set<String>) = RunTrigger.entries.firstOrNull { trigger(it) in tags } ?: RunTrigger.Other
 
 private const val TRIGGER = "trigger:"
 

@@ -31,6 +31,9 @@ object TagReader {
     // reflectively created classes were kept from shrinking; re-parse what they recorded.
     const val EXTRACTOR_VERSION = 4L
 
+    /** [UnreadableCause] matches reasons by this prefix. */
+    internal const val HEADERS_TOO_LARGE = "Needs more than"
+
     /** Values longer than this are dropped; they are embedded data, not metadata. */
     private const val MAX_VALUE_LENGTH = 4096
 
@@ -49,7 +52,7 @@ object TagReader {
             } catch (e: Exception) {
                 sourceFailure()?.let { return TagReadResult.SourceFailed(it) }
                 return TagReadResult.Unreadable(
-                    if (allowance.exhausted) "Needs more than $maxReadBytes bytes of headers" else describe(e),
+                    if (allowance.exhausted) "$HEADERS_TOO_LARGE $maxReadBytes bytes of headers" else describe(e),
                 )
             }
         val values = linkedMapOf<String, String>()

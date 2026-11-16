@@ -279,7 +279,7 @@ class FakeEngine
     return [
       (
         work: RunWork.previews,
-        trigger: 'charger',
+        trigger: RunTrigger.charger,
         outcome: RunOutcome.finished,
         started: now.subtract(const Duration(hours: 2)),
         took: const Duration(minutes: 7),
@@ -287,7 +287,7 @@ class FakeEngine
       ),
       (
         work: RunWork.indexing,
-        trigger: 'daily',
+        trigger: RunTrigger.periodic,
         outcome: RunOutcome.finished,
         started: now.subtract(const Duration(hours: 3)),
         took: const Duration(minutes: 1),
@@ -295,7 +295,7 @@ class FakeEngine
       ),
       (
         work: RunWork.previews,
-        trigger: 'daily',
+        trigger: RunTrigger.periodic,
         outcome: RunOutcome.offline,
         started: now.subtract(const Duration(days: 1)),
         took: const Duration(seconds: 20),
@@ -430,9 +430,10 @@ class FakeEngine
   }
 
   @override
-  Future<bool> renameFolder(int id, String name) async {
+  Future<RenameFolderResult> renameFolder(int id, String name) async {
     final i = _folders.indexWhere((f) => f.id == id);
-    if (i < 0 || name.trim().isEmpty) return false;
+    if (i < 0) return RenameFolderResult.notFound;
+    if (name.trim().isEmpty || name.trim().length > 100) return RenameFolderResult.invalidName;
     final f = _folders[i];
     _folders[i] = (
       id: f.id,
@@ -445,7 +446,7 @@ class FakeEngine
       awaitingDetails: f.awaitingDetails,
       scan: f.scan,
     );
-    return true;
+    return RenameFolderResult.renamed;
   }
 
   final Map<int, Set<String>> hiddenSubfolders = {};
@@ -524,8 +525,18 @@ class FakeEngine
     ];
   }
 
+  /// Subfolder paths gone from Drive since they were listed, for tests.
+  final goneSubfolders = <String>{};
+
   @override
-  Future<void> showSubfolder(int folderId, String path, {required bool shown, bool everywhere = false}) async {
+  Future<ShowSubfolderResult> showSubfolder(
+    int folderId,
+    String path, {
+    required bool shown,
+    bool everywhere = false,
+  }) async {
+    if (!_folders.any((f) => f.id == folderId)) return ShowSubfolderResult.notFound;
+    if (goneSubfolders.contains(path)) return ShowSubfolderResult.noSuchSubfolder;
     final hidden = hiddenSubfolders.putIfAbsent(folderId, () => {});
     final hiddenAll = hiddenEverywhere.putIfAbsent(folderId, () => {});
     final wasHidden = hidden.contains(path) || hiddenAll.contains(path);
@@ -535,8 +546,7 @@ class FakeEngine
     } else {
       (everywhere ? hiddenAll : hidden).add(path);
     }
-    if (folderId != 1 || shown != wasHidden) return;
-    // The items directly in it leave the library, or come back as they were, and the folder's counts follow.
+    if (folderId != 1 || shown != wasHidden) return ShowSubfolderResult.done;
     if (shown) {
       _items
         ..addAll(_inHiddenFolders.remove(path) ?? const [])
@@ -567,6 +577,7 @@ class FakeEngine
       );
     }
     _libraryChanged();
+    return ShowSubfolderResult.done;
   }
 
   @override
@@ -597,22 +608,54 @@ class FakeEngine
       ? [for (final list in _problems.values) ...list.where((f) => _ignoredFiles.contains(f.item.id))]
       : _problems[group]!.where((f) => !_ignoredFiles.contains(f.item.id)).toList();
 
+  final Map<CheckKind, ({Severity severity, CheckFacts? facts, CheckAction? action})> checkStates = {};
+
+  ({Severity severity, CheckFacts? facts, CheckAction? action}) _check(CheckKind kind) {
+    final now = DateTime.now();
+    return checkStates[kind] ??
+        switch (kind) {
+          CheckKind.listing => (
+            severity: Severity.fine,
+            facts: ListingFacts([
+              for (final f in _folders) (name: f.name, finishedAt: now.subtract(const Duration(hours: 5))),
+            ]),
+            action: null,
+          ),
+          CheckKind.details => (severity: Severity.fine, facts: const DetailsFacts(), action: null),
+          CheckKind.lastRun => (
+            severity: Severity.fine,
+            facts: LastRunFacts(now.subtract(const Duration(hours: 2))),
+            action: null,
+          ),
+          CheckKind.batteryExempt => (severity: Severity.needsYou, facts: null, action: CheckAction.allow),
+          CheckKind.standbyBucket => (
+            severity: Severity.fine,
+            facts: const StandbyFacts(StandbyBucket.active),
+            action: null,
+          ),
+          CheckKind.samsungSleeping => (severity: Severity.unknown, facts: null, action: null),
+          CheckKind.storage => (
+            severity: Severity.fine,
+            facts: const StorageFacts(freeBytes: 24000000000, floorBytes: 500000000),
+            action: null,
+          ),
+          _ => (severity: Severity.fine, facts: null, action: null),
+        };
+  }
+
   @override
   Future<HealthReport> health() async => HealthReport(
     checks: [
       for (final kind in CheckKind.values.where((k) => k != CheckKind.other))
-        (
-          kind: kind,
-          label: kind.name,
-          severity: switch (kind) {
-            CheckKind.batteryExempt => Severity.needsYou,
-            CheckKind.samsungSleeping => Severity.unknown,
-            _ => Severity.fine,
-          },
-          ignored: _ignoredChecks.contains(kind),
-          detail: kind == CheckKind.batteryExempt ? 'On: Android may pause syncing' : null,
-          action: kind == CheckKind.batteryExempt ? CheckAction.allow : null,
-        ),
+        if (_check(kind) case (:final severity, :final facts, :final action))
+          (
+            kind: kind,
+            label: kind.name,
+            severity: severity,
+            ignored: _ignoredChecks.contains(kind),
+            facts: facts,
+            action: action,
+          ),
     ],
     heldSweeps: [
       for (final e in heldSweeps.entries)
@@ -672,22 +715,29 @@ class FakeEngine
           name: f.name,
           folder: f.folder,
           bytes: f.bytes,
+          kind: switch (group) {
+            ProblemGroup.unreadable => ProblemKind.unreadable,
+            ProblemGroup.noPreview => ProblemKind.undecodable,
+            ProblemGroup.setAside => ProblemKind.setAside,
+            ProblemGroup.waiting || ProblemGroup.ignored => ProblemKind.waiting,
+          },
+          stage: group == ProblemGroup.noPreview ? ProblemStage.preview : ProblemStage.details,
+          failure: ProblemFailure.other,
           cause: Cause.offline,
-          detail: null,
+          detail: 'HTTP 403 rateLimitExceeded on range 0-65535',
           attempts: 2,
           maxAttempts: 6,
           lastTry: now.subtract(const Duration(hours: 1)),
           nextTry: now.add(const Duration(hours: 2)),
-          technical: 'HTTP 403 rateLimitExceeded on range 0-65535',
         ),
     ];
   }
 
   @override
-  Future<Outcome<int>> retryProblems(ProblemGroup group, {Set<String>? ids}) async {
+  Future<int> retryProblems(ProblemGroup group, {Set<String>? ids}) async {
     final retried = _inGroup(group).where((f) => ids == null || ids.contains(f.item.id)).toSet();
     _problems[group]!.removeWhere(retried.contains);
-    return Done(retried.length);
+    return retried.length;
   }
 
   @override
@@ -724,8 +774,8 @@ class FakeEngine
   Stream<ActivitySnapshot> activity() {
     final started = DateTime.now();
     final recent = <WorkDone>[
-      (name: 'IMG_1199.HEIC', result: WorkResult.done, at: started, detail: null),
-      (name: 'VID_0042.mp4', result: WorkResult.failed, at: started, detail: 'Couldn\'t read from the cloud'),
+      (name: 'IMG_1199.HEIC', result: WorkResult.done, at: started, why: null),
+      (name: 'VID_0042.mp4', result: WorkResult.failed, at: started, why: WorkWhy.offline),
     ];
     var tick = 0;
     ActivitySnapshot next() {
@@ -827,6 +877,11 @@ class FakeEngine
   @override
   Stream<BackupEvent> backUp(BackupLevel level, {required bool encrypt}) async* {
     encrypted = encrypt;
+    // As the engine: an encrypted backup needs a kept passphrase before anything is written.
+    if (encrypt && keptPassphrase == null) {
+      yield const BackupNeedsPassphrase();
+      return;
+    }
     const total = 2000;
     for (var done = 0; done < total; done += total ~/ 4) {
       yield BackupWriting(done, total);
@@ -844,10 +899,13 @@ class FakeEngine
   Future<RestoreFile> inspect(PickedFile file, {String? passphrase}) async => restoreFile;
 
   @override
-  Future<Outcome<RestoreReport>> restore(PickedFile file, {String? passphrase}) async {
+  Future<Restore> restore(PickedFile file, {String? passphrase}) async {
+    if (restoreRefusal case final refusal?) return RestoreRefused(RefusedFile(refusal));
     restored = true;
-    return const Done((marks: 120, albums: 4, inLibrary: 118, waiting: 2, contents: 15700, skipped: 0));
+    return const Restored((marks: 120, albums: 4, inLibrary: 118, waiting: 2, contents: 15700, skipped: 0));
   }
+
+  BackupRefusal? restoreRefusal;
 
   @override
   Stream<({int read, int total})> restoreProgress() => const Stream.empty();
@@ -860,6 +918,9 @@ class FakeEngine
 
   bool driveAccess = false;
 
+  /// Why the library's data on Drive can't be joined, for tests; null when it can.
+  TurnOnRefusal? driveDataRefusal;
+
   /// When a sync here finishes: fixed, so screenshots are stable.
   static final syncedAt = DateTime(2026, 11, 11, 18, 40);
 
@@ -868,6 +929,7 @@ class FakeEngine
   /// sync "runs in the background": it is pushed done at once.
   @override
   Future<TurnOn> turnOn({String? passphrase}) async {
+    if (driveDataRefusal case final refusal?) return TurnOnRefused(refusal);
     final library = libraryPassphrase;
     if (library == null) {
       if (keptPassphrase == null || !knowsPassphrase) return const TurnOnNeedsPassphrase(libraryExists: false);
@@ -1037,9 +1099,9 @@ class FakeEngine
   };
 
   @override
-  Future<Outcome<void>> repair(RepairTarget target, Set<String> ids) async {
+  Future<int> repair(RepairTarget target, Set<String> ids) async {
     repaired = ids;
-    return const Done(null);
+    return (await repairs(target)).where((o) => ids.contains(o.id)).fold<int>(0, (n, o) => n + o.files);
   }
 
   @override
@@ -1145,6 +1207,8 @@ class FakeEngine
   @override
   Stream<ExportProgress> exportProgress() => Stream.fromIterable([?exporting]);
 
+  final Map<String, UnreadableCause> unreadable = {};
+
   @override
   Future<ItemDetails?> details(String itemId) async {
     final f = _items.where((f) => f.item.id == itemId).firstOrNull;
@@ -1170,6 +1234,8 @@ class FakeEngine
       isArchived: f.archived,
       isHidden: f.hidden,
       isMarkable: item.isMarkable,
+      unreadable:
+          unreadable[itemId] ?? (_problems[ProblemGroup.unreadable]!.contains(f) ? UnreadableCause.damaged : null),
     );
   }
 

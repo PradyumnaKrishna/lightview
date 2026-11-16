@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/health.dart';
-import '../../domain/models/outcome.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
@@ -33,15 +32,11 @@ class ProblemGroupPage extends ConsumerWidget {
     final ignoredGroup = group == ProblemGroup.ignored;
 
     Future<void> retry({Set<String>? ids}) async {
-      final outcome = await healthClient.retryProblems(group, ids: ids);
+      final retried = await healthClient.retryProblems(group, ids: ids);
       container
         ..invalidate(problemsProvider(group))
         ..invalidate(healthProvider);
-      if (context.mounted) {
-        outcome is Failed
-            ? showToast(context, CommonStrings.notNow, kind: ToastKind.error)
-            : showToast(context, 'Trying again');
-      }
+      if (context.mounted) showToast(context, retried > 0 ? 'Trying again' : 'Nothing left to try again');
     }
 
     Future<void> ignore({Set<String>? ids}) async {
@@ -77,7 +72,7 @@ class ProblemGroupPage extends ConsumerWidget {
                 ListRow(
                   icon: Icons.insert_drive_file_outlined,
                   title: f.name,
-                  subtitle: '${f.detail ?? HealthStrings.cause(f.cause)}\n${HealthStrings.where(f)}',
+                  subtitle: '${HealthStrings.problem(f)}\n${HealthStrings.where(f)}',
                   onTap: () => _fileSheet(context, f, ignoredGroup, retry: retry, ignore: ignore),
                 ),
               if (hidden > 0) ListRow(icon: Icons.visibility_off_outlined, title: HealthStrings.hiddenItems(hidden)),
@@ -105,12 +100,12 @@ class ProblemGroupPage extends ConsumerWidget {
         children: [
           Text(f.name, style: Theme.of(sheet).textTheme.titleMedium),
           Text(HealthStrings.where(f)),
-          Text(f.detail ?? HealthStrings.cause(f.cause)),
+          Text(HealthStrings.problem(f)),
           Text(HealthStrings.tries(f), style: Theme.of(sheet).textTheme.bodySmall),
           ExpansionTile(
             title: const Text('Technical details'),
             tilePadding: EdgeInsets.zero,
-            children: [SelectableText(f.technical)],
+            children: [SelectableText(HealthStrings.technical(f))],
           ),
           Wrap(
             spacing: Space.s,

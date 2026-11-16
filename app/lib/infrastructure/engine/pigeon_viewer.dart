@@ -64,7 +64,12 @@ class PigeonViewer implements ViewerClient {
       isMotionPhoto: m.isMotionPhoto,
       isLivePhoto: m.isLivePhoto,
       burstId: m.burstId,
-      unreadableReason: m.unreadableReason,
+      unreadable: switch (m.unreadable) {
+        pigeon.UnreadableCauseMessage.headersTooLarge => UnreadableCause.headersTooLarge,
+        pigeon.UnreadableCauseMessage.unknownFormat => UnreadableCause.unknownFormat,
+        pigeon.UnreadableCauseMessage.damaged => UnreadableCause.damaged,
+        null => null,
+      },
       isFavorite: m.isFavorite,
       isArchived: m.isArchived,
       isHidden: m.isHidden,

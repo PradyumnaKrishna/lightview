@@ -21,16 +21,53 @@ enum Severity { fine, handled, needsYou, cantFixHere, unknown }
 /// What fixing a check starts.
 enum CheckAction { allow, openSettings, indexNow, readNow }
 
-/// One check, as the engine judges it: its severity, whether the user silenced it, the
-/// engine's words on it, and the action it can start.
+/// [facts] is null when kind and severity say it all.
 typedef HealthCheck = ({
   CheckKind kind,
   String label,
   Severity severity,
   bool ignored,
-  String? detail,
+  CheckFacts? facts,
   CheckAction? action,
 });
+
+/// What a check found, by its kind.
+sealed class CheckFacts {
+  const CheckFacts();
+}
+
+/// Each library folder's last complete listing; [finishedAt] null when it had none.
+final class ListingFacts extends CheckFacts {
+  const ListingFacts(this.folders);
+  final List<({String name, DateTime? finishedAt})> folders;
+}
+
+final class DetailsFacts extends CheckFacts {
+  const DetailsFacts({this.oldestWaiting, this.budgetSpent = false});
+  final DateTime? oldestWaiting;
+  final bool budgetSpent;
+}
+
+/// When a background run last finished; null when none has.
+final class LastRunFacts extends CheckFacts {
+  const LastRunFacts(this.at);
+  final DateTime? at;
+}
+
+enum StandbyBucket { active, workingSet, frequent, rare, restricted, other }
+
+final class StandbyFacts extends CheckFacts {
+  const StandbyFacts(this.bucket);
+  final StandbyBucket bucket;
+}
+
+/// [paused] can be true above the floor (a write that failed).
+final class StorageFacts extends CheckFacts {
+  const StorageFacts({required this.freeBytes, required this.floorBytes, this.paused = false});
+  final int freeBytes;
+  final int floorBytes;
+  final bool paused;
+}
 
 /// In the order Library health shows them.
 enum ProblemGroup { waiting, setAside, unreadable, noPreview, ignored }
@@ -68,18 +105,29 @@ enum GoneDeletionOutcome { deleted, walkRunning, sweepHeld }
 
 typedef GoneDeletion = ({GoneDeletionOutcome outcome, int deleted});
 
-/// A file with a problem, as its group lists it: why ([cause], and the engine's
-/// optional [detail]), its tries, and the technical text to share.
+enum ProblemKind { waiting, setAside, unreadable, undecodable }
+
+/// The work that failed: reading details, or making the preview.
+enum ProblemStage { details, preview }
+
+enum ProblemFailure { notFound, changed, readFailed, interrupted, other }
+
+/// A file with a problem, as its group lists it: what ([kind], [stage], and for a retried
+/// file its [failure]), what that means to the user ([cause]), its tries, and the engine's
+/// technical [detail] (the source's error, the parser's or the decoder's), which is only
+/// for sharing.
 typedef ProblemFile = ({
   String id,
   String name,
   String folder,
   int bytes,
+  ProblemKind kind,
+  ProblemStage stage,
+  ProblemFailure? failure,
   Cause cause,
   String? detail,
   int attempts,
   int maxAttempts,
   DateTime? lastTry,
   DateTime? nextTry,
-  String technical,
 });

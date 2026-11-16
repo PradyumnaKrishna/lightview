@@ -73,8 +73,8 @@ data class BackupManifest(
     sealed interface Decoded {
         data class Valid(val manifest: BackupManifest) : Decoded
 
-        /** Not a backup this app can restore; [reason] says why, for the user. */
-        data class Invalid(val reason: String) : Decoded
+        /** Not a backup this app can restore, for [refusal]. */
+        data class Invalid(val refusal: BackupRefusal) : Decoded
     }
 
     companion object {
@@ -107,19 +107,15 @@ data class BackupManifest(
         fun decode(text: String): Decoded {
             try {
                 val root = JSONObject(text)
-                if (root.optString("format") != FORMAT) return Decoded.Invalid("Not a Light View backup")
+                if (root.optString("format") != FORMAT) return Decoded.Invalid(BackupRefusal.NotABackup)
                 when (DocumentVersion.of(root, VERSION, OLDEST_READ)) {
                     DocumentVersion.Readable -> Unit
-
-                    DocumentVersion.Newer -> return Decoded.Invalid(DocumentVersion.NEWER)
-
-                    DocumentVersion.Older -> return Decoded.Invalid(
-                        "This backup was made by Light View 0.4 or earlier, which this version doesn't read",
-                    )
+                    DocumentVersion.Newer -> return Decoded.Invalid(BackupRefusal.MadeByNewer)
+                    DocumentVersion.Older -> return Decoded.Invalid(BackupRefusal.MadeBefore050)
                 }
                 val level =
                     BackupLevel.parse(root.getString("level"))
-                        ?: return Decoded.Invalid("The backup's description is damaged: unknown level")
+                        ?: return Decoded.Invalid(BackupRefusal.Damaged)
                 val writer = root.optJSONObject("writer") ?: JSONObject()
                 val counts = root.optJSONObject("counts") ?: JSONObject()
                 val folders = root.optJSONArray("folders") ?: JSONArray()
@@ -150,10 +146,10 @@ data class BackupManifest(
                         bytes = root.optLong("bytes"),
                     ),
                 )
-            } catch (e: JSONException) {
-                return Decoded.Invalid("The backup's description is damaged: ${e.message}")
-            } catch (e: DateTimeParseException) {
-                return Decoded.Invalid("The backup's description is damaged: ${e.message}")
+            } catch (_: JSONException) {
+                return Decoded.Invalid(BackupRefusal.Damaged)
+            } catch (_: DateTimeParseException) {
+                return Decoded.Invalid(BackupRefusal.Damaged)
             }
         }
     }

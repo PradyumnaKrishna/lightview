@@ -34,8 +34,52 @@ class CheckMessage {
   CheckKindMessage kind;
   SeverityMessage severity;
   bool ignored;
-  String? detail;
+
+  /// Null when its kind and severity say it all.
+  CheckFactsMessage? facts;
   CheckActionMessage? action;
+}
+
+/// Times in epoch ms.
+sealed class CheckFactsMessage {}
+
+class ListingFactsMessage extends CheckFactsMessage {
+  ListingFactsMessage({required this.folders});
+  List<FolderListingMessage> folders;
+}
+
+/// [finishedAt] null when never listed completely.
+class FolderListingMessage {
+  FolderListingMessage({required this.name});
+  String name;
+  int? finishedAt;
+}
+
+/// [oldestWaiting] null when none waits; [budgetSpent] when today's data limit holds it.
+class DetailsFactsMessage extends CheckFactsMessage {
+  DetailsFactsMessage({required this.budgetSpent});
+  int? oldestWaiting;
+  bool budgetSpent;
+}
+
+/// [at] null when none has.
+class LastRunFactsMessage extends CheckFactsMessage {
+  int? at;
+}
+
+enum StandbyBucketMessage { active, workingSet, frequent, rare, restricted, other }
+
+class StandbyFactsMessage extends CheckFactsMessage {
+  StandbyFactsMessage({required this.bucket});
+  StandbyBucketMessage bucket;
+}
+
+/// Background work pauses below [floorBytes].
+class StorageFactsMessage extends CheckFactsMessage {
+  StorageFactsMessage({required this.freeBytes, required this.floorBytes, required this.paused});
+  int freeBytes;
+  int floorBytes;
+  bool paused;
 }
 
 class HeldSweepMessage {
@@ -111,29 +155,39 @@ class DeleteGoneMessage {
   int deleted;
 }
 
-/// A problem file; times in epoch ms.
+enum ProblemKindMessage { waiting, setAside, unreadable, undecodable }
+
+/// The work that failed: reading details, or making the preview.
+enum ProblemStageMessage { details, preview }
+
+enum ProblemFailureMessage { notFound, changed, readFailed, interrupted, other }
+
+/// Times in epoch ms. [detail] is the technical message, for sharing; never worded for the user.
 class ProblemMessage {
   ProblemMessage({
     required this.id,
     required this.name,
     required this.folder,
     required this.bytes,
+    required this.kind,
+    required this.stage,
     required this.cause,
     required this.attempts,
     required this.maxAttempts,
-    required this.technical,
   });
   String id;
   String name;
   String folder;
   int bytes;
+  ProblemKindMessage kind;
+  ProblemStageMessage stage;
+  ProblemFailureMessage? failure;
   CauseMessage cause;
   String? detail;
   int attempts;
   int maxAttempts;
   int? lastTry;
   int? nextTry;
-  String technical;
 }
 
 enum RepairKindMessage { rederive, previewAgain, extraPreviews }

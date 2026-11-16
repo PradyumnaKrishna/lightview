@@ -10,6 +10,7 @@ import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.OpenResult
 import `in`.onpy.lightview.engine.android.OriginalResult
 import `in`.onpy.lightview.engine.android.OwnerDownloads
+import `in`.onpy.lightview.engine.metadata.UnreadableCause
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.host.viewer.ExportMessage
@@ -23,6 +24,7 @@ import `in`.onpy.lightview.host.viewer.OpenedMessage
 import `in`.onpy.lightview.host.viewer.OpenedPhotoMessage
 import `in`.onpy.lightview.host.viewer.OpenedVideoMessage
 import `in`.onpy.lightview.host.viewer.PigeonEventSink
+import `in`.onpy.lightview.host.viewer.UnreadableCauseMessage
 import `in`.onpy.lightview.host.viewer.ViewerApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filterNotNull
@@ -157,7 +159,13 @@ internal class ViewerHost(
                 isMotionPhoto = d.item.isMotionPhoto,
                 isLivePhoto = d.item.isLivePhoto,
                 burstId = d.burstId,
-                unreadableReason = d.unreadableReason,
+                unreadable =
+                    when (d.unreadable) {
+                        UnreadableCause.HeadersTooLarge -> UnreadableCauseMessage.HEADERS_TOO_LARGE
+                        UnreadableCause.UnknownFormat -> UnreadableCauseMessage.UNKNOWN_FORMAT
+                        UnreadableCause.Damaged -> UnreadableCauseMessage.DAMAGED
+                        null -> null
+                    },
                 isFavorite = d.item.isFavorite,
                 isArchived = d.isArchived,
                 isHidden = d.isHidden,

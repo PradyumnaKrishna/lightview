@@ -10,6 +10,7 @@ import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.source.cause
 import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.WorkAttempts
@@ -48,7 +49,7 @@ interface Stage<I, R> {
     fun release(item: I) = Unit
 
     /** How a result shows on the Activity page. */
-    fun shown(result: R): Pair<Activity.Outcome, String?> = Activity.Outcome.Done to null
+    fun shown(result: R): Pair<Activity.Outcome, Activity.Why?> = Activity.Outcome.Done to null
 
     /** An item's identity: the content its attempt is for, its asset, and its name for the user. */
     data class About(val contentKey: String, val assetId: String, val name: String)
@@ -147,12 +148,11 @@ class StageRunner(
                                 }
 
                                 is Outcome.SourceFailed -> {
-                                    Activity.Outcome.Failed to
-                                        (outcome.detail ?: outcome.error.name)
+                                    Activity.Outcome.Failed to Activity.Why.Source(outcome.error.cause)
                                 }
 
                                 Outcome.OverBudget -> {
-                                    Activity.Outcome.Stopped to "Today's data limit is reached"
+                                    Activity.Outcome.Stopped to Activity.Why.DailyLimit
                                 }
                             }
                         work.finish(shown, detail)

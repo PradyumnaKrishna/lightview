@@ -45,8 +45,7 @@ class Unlock(private val data: AppData, private val keys: UnlockKeys) {
 
         data class NeedsKey(val libraryExists: Boolean, val wrong: Boolean) : State
 
-        /** The data on Drive was made by a newer app, or is damaged: [reason] says. */
-        data class Refused(val reason: String) : State
+        data class Refused(val refusal: TurnOnRefusal) : State
 
         data class Failed(val error: SourceError) : State
     }
@@ -109,7 +108,7 @@ class Unlock(private val data: AppData, private val keys: UnlockKeys) {
                 }
 
                 is Joined.Invalid -> {
-                    State.Refused(joined.reason)
+                    State.Refused(joined.refusal)
                 }
             },
         )

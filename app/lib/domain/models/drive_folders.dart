@@ -55,8 +55,6 @@ final class BrowseFailed extends Browse {
   final Cause cause;
 }
 
-/// What importing `rclone.conf` gave: the crypt remote kept, or why the file can't be
-/// used, worded by the engine (no crypt remote, not a Drive remote, a wrong password).
 sealed class CryptImport {
   const CryptImport();
 }
@@ -66,9 +64,26 @@ final class CryptImported extends CryptImport {
   final String remote;
 }
 
+enum CryptProblem {
+  fileUnreadable,
+  encryptedConfig,
+  noSuchRemote,
+  noCryptRemote,
+  severalRemotes,
+  noPassword,
+  unknownNameMode,
+  unsupportedEncoding,
+  cantCheck,
+  doesNotOpenFolder,
+  doesNotOpenLibrary,
+}
+
+/// [subject] is what [problem] names (the remote, the name encoding or the library folder), else empty.
 final class CryptUnusable extends CryptImport {
-  const CryptUnusable(this.reason);
-  final String reason;
+  const CryptUnusable(this.problem, {this.subject = '', this.cause = Cause.unknown});
+  final CryptProblem problem;
+  final String subject;
+  final Cause cause;
 }
 
 final class CryptImportCancelled extends CryptImport {
@@ -134,6 +149,9 @@ final class ScanFailed extends ScanState {
 
 enum RemoveFolderResult { removed, notFound }
 
+/// [invalidName] when the trimmed name isn't 1 to 100 characters (album names' rule).
+enum RenameFolderResult { renamed, notFound, invalidName }
+
 /// [id] is the engine's source ID, not Drive's. [photos] and [videos] leave out subfolders
 /// hidden on this phone.
 typedef LibraryFolder = ({
@@ -162,8 +180,8 @@ typedef Subfolder = ({
   bool hiddenBelow,
 });
 
-/// A folder of the library another device added that this phone doesn't show, by its
-/// [key] in the library: Show on this phone reads it here too.
+enum ShowSubfolderResult { done, notFound, noSuchSubfolder }
+
 typedef LibraryOnlyFolder = ({String key, String name, Encryption encryption});
 
 enum ShowFolderResult { shown, notFound, needsConfig, configDoesNotFit }

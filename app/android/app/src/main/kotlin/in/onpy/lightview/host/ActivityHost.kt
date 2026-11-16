@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.host.device.ActivityMessage
 import `in`.onpy.lightview.host.device.ActivityStreamHandler
@@ -10,6 +11,7 @@ import `in`.onpy.lightview.host.device.WorkDoneMessage
 import `in`.onpy.lightview.host.device.WorkNowMessage
 import `in`.onpy.lightview.host.device.WorkResultMessage
 import `in`.onpy.lightview.host.device.WorkStageMessage
+import `in`.onpy.lightview.host.device.WorkWhyMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.map
 
@@ -53,10 +55,36 @@ private fun Activity.Snapshot.toMessage() =
                             Activity.Outcome.Stopped -> WorkResultMessage.STOPPED
                         },
                     at = it.finishedAt.toEpochMilli(),
-                    detail = it.detail,
+                    why = it.why?.toMessage(),
                 )
             },
     )
+
+private fun Activity.Why.toMessage() =
+    when (this) {
+        is Activity.Why.Source -> {
+            when (cause) {
+                Cause.Offline -> WorkWhyMessage.OFFLINE
+                Cause.SignedOut -> WorkWhyMessage.SIGNED_OUT
+                Cause.NoPermission -> WorkWhyMessage.NO_PERMISSION
+                Cause.NoSpace -> WorkWhyMessage.NO_SPACE
+                Cause.Unreadable -> WorkWhyMessage.UNREADABLE
+                Cause.Unknown -> WorkWhyMessage.UNKNOWN
+            }
+        }
+
+        Activity.Why.DailyLimit -> {
+            WorkWhyMessage.DAILY_LIMIT
+        }
+
+        Activity.Why.DetailsUnreadable -> {
+            WorkWhyMessage.DETAILS_UNREADABLE
+        }
+
+        Activity.Why.Undecodable -> {
+            WorkWhyMessage.UNDECODABLE
+        }
+    }
 
 private fun Activity.Stage.toMessage() =
     when (this) {

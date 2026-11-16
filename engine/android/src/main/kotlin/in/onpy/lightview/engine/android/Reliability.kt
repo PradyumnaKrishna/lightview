@@ -12,6 +12,7 @@ import android.os.StatFs
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Run_log
 import `in`.onpy.lightview.engine.library.DeviceFacts
+import `in`.onpy.lightview.engine.library.StandbyBucket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Clock
@@ -57,11 +58,11 @@ class Reliability internal constructor(
     }
 
     /** Logs a run starting now, with the device's state; keeps the newest [KEEP_RUNS] of its [work]. */
-    fun begin(work: Work, trigger: String, foreground: Boolean): Run =
+    fun begin(work: Work, trigger: RunTrigger, foreground: Boolean): Run =
         db.transactionWithResult {
             db.runLogQueries.begin(
                 work.dbValue,
-                trigger,
+                trigger.dbValue,
                 clock.millis(),
                 usageStats.appStandbyBucket.toLong(),
                 power.isIgnoringBatteryOptimizations(context.packageName).asLong(),
@@ -135,7 +136,7 @@ class Reliability internal constructor(
         val started = Instant.ofEpochMilli(started_at)
         return RunSummary(
             work,
-            trigger,
+            RunTrigger.entries.firstOrNull { it.dbValue == trigger } ?: RunTrigger.Other,
             outcome,
             started,
             Duration.ofMillis((finished_at ?: started_at) - started_at),
@@ -149,7 +150,15 @@ class Reliability internal constructor(
         return DeviceFacts(
             batteryExempt = power.isIgnoringBatteryOptimizations(context.packageName),
             rationed = bucket > UsageStatsManager.STANDBY_BUCKET_FREQUENT,
-            bucket = bucketName(bucket),
+            bucket =
+                when (bucket) {
+                    UsageStatsManager.STANDBY_BUCKET_ACTIVE -> StandbyBucket.Active
+                    UsageStatsManager.STANDBY_BUCKET_WORKING_SET -> StandbyBucket.WorkingSet
+                    UsageStatsManager.STANDBY_BUCKET_FREQUENT -> StandbyBucket.Frequent
+                    UsageStatsManager.STANDBY_BUCKET_RARE -> StandbyBucket.Rare
+                    UsageStatsManager.STANDBY_BUCKET_RESTRICTED -> StandbyBucket.Restricted
+                    else -> StandbyBucket.Other
+                },
             powerSave = power.isPowerSaveMode,
             backgroundRestricted = context.getSystemService(ActivityManager::class.java).isBackgroundRestricted,
             samsung = Build.MANUFACTURER.equals("samsung", ignoreCase = true),
@@ -161,16 +170,6 @@ class Reliability internal constructor(
     private val usageStats get() = context.getSystemService(UsageStatsManager::class.java)
 
     private fun Boolean.asLong() = if (this) 1L else 0L
-
-    private fun bucketName(bucket: Int) =
-        when (bucket) {
-            UsageStatsManager.STANDBY_BUCKET_ACTIVE -> "Active"
-            UsageStatsManager.STANDBY_BUCKET_WORKING_SET -> "Working set"
-            UsageStatsManager.STANDBY_BUCKET_FREQUENT -> "Frequent"
-            UsageStatsManager.STANDBY_BUCKET_RARE -> "Rare: about 10 minutes of background work a day"
-            UsageStatsManager.STANDBY_BUCKET_RESTRICTED -> "Restricted: background work about once a day"
-            else -> "Bucket $bucket"
-        }
 
     private fun exitReason(reason: Int) =
         when (reason) {
@@ -224,13 +223,28 @@ class Reliability internal constructor(
 
 enum class RunWork { Pipeline, Indexing, Previews, Sync }
 
+/**
+ * What started a run, as the run log keeps it: a periodic request, the one that waits for
+ * the charger, the user's run now, work asked for, a follow-up, a data transfer job; or
+ * [Other], for a run logged by another build.
+ */
+enum class RunTrigger(val dbValue: String) {
+    Periodic("periodic"),
+    Charger("charger"),
+    Now("now"),
+    Asked("asked"),
+    FollowUp("continue"),
+    Job("job"),
+    Other("other"),
+}
+
 /** How a run ended; [Running] while it runs, or when the process was killed during it. */
 enum class RunOutcome { Finished, TimeUp, Offline, Stopped, Failed, Paused, Running }
 
 /** A background run, or [times] alike ones in a row; [startedAt] the earliest of them. */
 data class RunSummary(
     val work: RunWork,
-    val trigger: String,
+    val trigger: RunTrigger,
     val outcome: RunOutcome,
     val startedAt: Instant,
     val took: Duration,

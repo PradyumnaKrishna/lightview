@@ -21,6 +21,7 @@ import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
+import `in`.onpy.lightview.engine.source.cause
 import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.work.Activity
@@ -212,7 +213,7 @@ class PreviewProcessor(
                 val work = activity.start(Activity.Stage.Opening, item.assetId, item.name)
                 return when (val fetched = runner.read(plan, source, work)) {
                     is Stage.Fetched.Failed -> {
-                        work.finish(Activity.Outcome.Failed, fetched.detail ?: fetched.error.name)
+                        work.finish(Activity.Outcome.Failed, Activity.Why.Source(fetched.error.cause))
                         fetched.error
                     }
 
@@ -291,7 +292,7 @@ class PreviewProcessor(
 
             override fun shown(result: Fetched) =
                 if (result == Fetched.Undecodable) {
-                    Activity.Outcome.Failed to "This phone can't decode it"
+                    Activity.Outcome.Failed to Activity.Why.Undecodable
                 } else {
                     Activity.Outcome.Done to null
                 }

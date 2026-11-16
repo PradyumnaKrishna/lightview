@@ -65,10 +65,27 @@ class CryptImportedMessage extends CryptImportMessage {
   String remote;
 }
 
-/// Not usable: [reason], in the engine's words.
+enum CryptProblemMessage {
+  fileUnreadable,
+  encryptedConfig,
+  noSuchRemote,
+  noCryptRemote,
+  severalRemotes,
+  noPassword,
+  unknownNameMode,
+  unsupportedEncoding,
+  cantCheck,
+  doesNotOpenFolder,
+  doesNotOpenLibrary,
+}
+
+/// [subject] is the remote, the encoding or the library folder's name, by [problem]; [cause] only for
+/// [CryptProblemMessage.cantCheck].
 class CryptUnusableMessage extends CryptImportMessage {
-  CryptUnusableMessage({required this.reason});
-  String reason;
+  CryptUnusableMessage({required this.problem});
+  CryptProblemMessage problem;
+  String? subject;
+  CauseMessage? cause;
 }
 
 class CryptImportCancelledMessage extends CryptImportMessage {}

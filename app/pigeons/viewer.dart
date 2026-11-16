@@ -81,6 +81,8 @@ class ExportProgressMessage {
   int totalBytes;
 }
 
+enum UnreadableCauseMessage { headersTooLarge, unknownFormat, damaged }
+
 /// [takenAt] is wall-clock time as epoch millis of its UTC fields; [width] and [height] as shown,
 /// [rotated] when the orientation swapped them.
 class ItemDetailsMessage {
@@ -128,7 +130,7 @@ class ItemDetailsMessage {
   bool isMotionPhoto;
   bool isLivePhoto;
   String? burstId;
-  String? unreadableReason;
+  UnreadableCauseMessage? unreadable;
   bool isFavorite;
   bool isArchived;
   bool isHidden;

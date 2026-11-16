@@ -28,10 +28,11 @@ class PigeonSync implements SyncClient {
     pigeon.TurnOnNeedsPassphraseMessage(:final libraryExists) => TurnOnNeedsPassphrase(libraryExists: libraryExists),
     pigeon.TurnOnWrongPassphraseMessage() => const TurnOnWrongPassphrase(),
     pigeon.TurnOnCancelledMessage() => const TurnOnCancelled(),
-    pigeon.TurnOnFailedMessage(:final reason, :final problem) => TurnOnFailed(
-      reason: reason,
-      problem: _problem(problem),
-    ),
+    pigeon.TurnOnRefusedMessage(:final refusal) => TurnOnRefused(switch (refusal) {
+      pigeon.TurnOnRefusalMessage.newerApp => TurnOnRefusal.newerApp,
+      pigeon.TurnOnRefusalMessage.damaged => TurnOnRefusal.damaged,
+    }),
+    pigeon.TurnOnFailedMessage(:final problem) => TurnOnFailed(_problem(problem)),
   };
 
   @override

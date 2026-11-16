@@ -129,9 +129,8 @@ abstract interface class SourcesClient {
   /// The library folders, as added.
   Future<List<LibraryFolder>> libraryFolders();
 
-  /// Names library folder [id] [name] on every device; the folder in Drive keeps its name.
-  /// False when no such folder is in the library.
-  Future<bool> renameFolder(int id, String name);
+  /// Renames it on every device; the folder in Drive keeps its name.
+  Future<RenameFolderResult> renameFolder(int id, String name);
 
   Future<List<LibraryOnlyFolder>> notShownFolders();
 
@@ -140,11 +139,9 @@ abstract interface class SourcesClient {
   /// [path] is "" for the library folder itself.
   Future<List<Subfolder>> subfolders(int folderId, String path);
 
-  /// Shows folder [path] of library folder [folderId], here and everywhere it was hidden,
-  /// or hides it on this phone, or with [everywhere] on every device ([Subfolder.byId]):
-  /// the files directly in it leave the library and are read no further until shown again,
-  /// and the folders inside keep their own choice. Nothing is deleted or marked missing.
-  Future<void> showSubfolder(int folderId, String path, {required bool shown, bool everywhere = false});
+  /// Hiding takes the files directly in it out of the library; nothing is deleted or marked
+  /// missing, and the folders inside keep their own choice.
+  Future<ShowSubfolderResult> showSubfolder(int folderId, String path, {required bool shown, bool everywhere = false});
 
   /// With [fromLibrary], removes it on every device. Nothing in Drive changes.
   Future<RemoveFolderResult> removeFolder(int id, {required bool fromLibrary});
@@ -168,9 +165,8 @@ abstract interface class HealthClient {
   /// Never touches Drive or the user's choices.
   Future<GoneDeletion> deleteGone(Set<int> ids);
 
-  /// Tries [group]'s files again, or only [ids] among them; gives how many will be
-  /// tried (ignored files are left out).
-  Future<Outcome<int>> retryProblems(ProblemGroup group, {Set<String>? ids});
+  /// Ignored files are left out; 0 when none was left to try.
+  Future<int> retryProblems(ProblemGroup group, {Set<String>? ids});
 
   Future<void> ignoreProblems(ProblemGroup group, {Set<String>? ids, bool ignored = true});
 
@@ -182,8 +178,7 @@ abstract interface class HealthClient {
 
   Future<List<RepairOffer>> repairs(RepairTarget target);
 
-  /// Runs the offers [ids] for [target] as one job, shown in Activity.
-  Future<Outcome<void>> repair(RepairTarget target, Set<String> ids);
+  Future<int> repair(RepairTarget target, Set<String> ids);
 }
 
 /// The phone and the app's own state: the screen lock, storage, background runs, activity.
@@ -262,9 +257,9 @@ abstract interface class BackupClient {
   /// [passphrase] opens a file this phone has no key for.
   Future<RestoreFile> inspect(PickedFile file, {String? passphrase});
 
-  /// Merges the backup in [file] into this phone: nothing here is replaced, and no restart
-  /// is needed. Fails, changing nothing, when the file changed since it was inspected.
-  Future<Outcome<RestoreReport>> restore(PickedFile file, {String? passphrase});
+  /// Nothing here is replaced. Refused, changing nothing, when the file changed since it was
+  /// inspected.
+  Future<Restore> restore(PickedFile file, {String? passphrase});
 
   /// `total` is 0 when the size isn't known.
   Stream<({int read, int total})> restoreProgress();

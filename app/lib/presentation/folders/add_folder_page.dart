@@ -61,8 +61,8 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
     switch (result) {
       case CryptImported():
         _restart();
-      case CryptUnusable(:final reason):
-        await tell(context, title: 'Import rclone.conf', message: reason);
+      case final CryptUnusable unusable:
+        await tell(context, title: 'Import rclone.conf', message: FoldersStrings.cryptUnusable(unusable));
       case CryptImportCancelled():
     }
   }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import '../../domain/models/drive_folders.dart';
 import '../../domain/models/outcome.dart';
 import '../../ui/format.dart';
 
@@ -22,6 +23,29 @@ abstract final class FoldersStrings {
     Cause.noPermission => 'Light View has no access to this folder.',
     Cause.unreadable => 'The folder can\'t be read with these keys.',
     Cause.noSpace || Cause.unknown => 'Something went wrong; nothing was added.',
+  };
+
+  /// Why an imported `rclone.conf` wasn't kept, shown where it was imported.
+  static String cryptUnusable(CryptUnusable u) => switch (u.problem) {
+    CryptProblem.fileUnreadable => 'This file can\'t be read.',
+    CryptProblem.encryptedConfig => 'This config is encrypted: export a plain copy with `rclone config show`.',
+    CryptProblem.noSuchRemote => 'No crypt remote named "${u.subject}".',
+    CryptProblem.noCryptRemote => 'No crypt remote in this config.',
+    CryptProblem.severalRemotes => 'Several crypt remotes: choose one.',
+    CryptProblem.noPassword => 'The remote has no password.',
+    CryptProblem.unknownNameMode => 'Light View doesn\'t know this config\'s filename_encryption.',
+    CryptProblem.unsupportedEncoding => 'Light View reads base32 and base64 names, not ${u.subject}.',
+    CryptProblem.cantCheck => switch (u.cause) {
+      Cause.offline => 'Couldn\'t check this config against ${u.subject}. Try again when online.',
+      Cause.signedOut => 'Couldn\'t check this config against ${u.subject}. Sign in to Drive first.',
+      _ => 'Couldn\'t check this config against ${u.subject}. Try again later.',
+    },
+    CryptProblem.doesNotOpenFolder =>
+      'This config doesn\'t open the files in ${u.subject}: '
+          'its passwords or name settings are not the ones they were encrypted with.',
+    CryptProblem.doesNotOpenLibrary =>
+      'This config doesn\'t open your library\'s encrypted folders: '
+          'its passwords or name settings are not the ones they were encrypted with.',
   };
 
   /// "1,204 photos · 87 videos".

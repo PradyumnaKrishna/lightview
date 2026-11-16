@@ -8,33 +8,49 @@ import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.Start
 import `in`.onpy.lightview.engine.library.Check
 import `in`.onpy.lightview.engine.library.CheckAction
+import `in`.onpy.lightview.engine.library.CheckFacts
 import `in`.onpy.lightview.engine.library.CheckKind
 import `in`.onpy.lightview.engine.library.Issue
+import `in`.onpy.lightview.engine.library.IssueCause
+import `in`.onpy.lightview.engine.library.IssueKind
 import `in`.onpy.lightview.engine.library.ProblemGroup
 import `in`.onpy.lightview.engine.library.Severity
+import `in`.onpy.lightview.engine.library.StandbyBucket
 import `in`.onpy.lightview.engine.pipeline.GoneDeletion
 import `in`.onpy.lightview.engine.pipeline.RepairKind
 import `in`.onpy.lightview.engine.pipeline.RepairOffer
 import `in`.onpy.lightview.engine.pipeline.RepairTarget
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.cause
+import `in`.onpy.lightview.engine.work.WorkAttempts
 import `in`.onpy.lightview.host.health.CauseMessage
 import `in`.onpy.lightview.host.health.CheckActionMessage
+import `in`.onpy.lightview.host.health.CheckFactsMessage
 import `in`.onpy.lightview.host.health.CheckKindMessage
 import `in`.onpy.lightview.host.health.CheckMessage
 import `in`.onpy.lightview.host.health.DeleteGoneMessage
 import `in`.onpy.lightview.host.health.DeleteGoneOutcomeMessage
+import `in`.onpy.lightview.host.health.DetailsFactsMessage
+import `in`.onpy.lightview.host.health.FolderListingMessage
 import `in`.onpy.lightview.host.health.GoneFileMessage
 import `in`.onpy.lightview.host.health.GoneMessage
 import `in`.onpy.lightview.host.health.GroupCountMessage
 import `in`.onpy.lightview.host.health.HealthApi
 import `in`.onpy.lightview.host.health.HealthReportMessage
 import `in`.onpy.lightview.host.health.HeldSweepMessage
+import `in`.onpy.lightview.host.health.LastRunFactsMessage
+import `in`.onpy.lightview.host.health.ListingFactsMessage
+import `in`.onpy.lightview.host.health.ProblemFailureMessage
 import `in`.onpy.lightview.host.health.ProblemGroupMessage
+import `in`.onpy.lightview.host.health.ProblemKindMessage
 import `in`.onpy.lightview.host.health.ProblemMessage
+import `in`.onpy.lightview.host.health.ProblemStageMessage
 import `in`.onpy.lightview.host.health.RepairKindMessage
 import `in`.onpy.lightview.host.health.RepairOfferMessage
 import `in`.onpy.lightview.host.health.SeverityMessage
+import `in`.onpy.lightview.host.health.StandbyBucketMessage
+import `in`.onpy.lightview.host.health.StandbyFactsMessage
+import `in`.onpy.lightview.host.health.StorageFactsMessage
 import `in`.onpy.lightview.host.health.UnlistedMessage
 
 /**
@@ -141,7 +157,7 @@ internal class HealthHost(
                     Severity.Unknown -> SeverityMessage.UNKNOWN
                 },
             ignored = ignored,
-            detail = detail,
+            facts = facts?.toMessage(),
             action =
                 when (action) {
                     CheckAction.Allow -> CheckActionMessage.ALLOW
@@ -152,26 +168,71 @@ internal class HealthHost(
                 },
         )
 
+    private fun CheckFacts.toMessage(): CheckFactsMessage =
+        when (this) {
+            is CheckFacts.Listing -> {
+                ListingFactsMessage(folders.map { FolderListingMessage(it.name, it.finishedAt?.toEpochMilli()) })
+            }
+
+            is CheckFacts.Details -> {
+                DetailsFactsMessage(oldestWaiting?.toEpochMilli(), budgetSpent)
+            }
+
+            is CheckFacts.LastRun -> {
+                LastRunFactsMessage(at?.toEpochMilli())
+            }
+
+            is CheckFacts.Standby -> {
+                StandbyFactsMessage(
+                    when (bucket) {
+                        StandbyBucket.Active -> StandbyBucketMessage.ACTIVE
+                        StandbyBucket.WorkingSet -> StandbyBucketMessage.WORKING_SET
+                        StandbyBucket.Frequent -> StandbyBucketMessage.FREQUENT
+                        StandbyBucket.Rare -> StandbyBucketMessage.RARE
+                        StandbyBucket.Restricted -> StandbyBucketMessage.RESTRICTED
+                        StandbyBucket.Other -> StandbyBucketMessage.OTHER
+                    },
+                )
+            }
+
+            is CheckFacts.Storage -> {
+                StorageFactsMessage(freeBytes, floorBytes, paused)
+            }
+        }
+
     private fun Issue.toMessage() =
         ProblemMessage(
             id = assetId,
             name = name,
             folder = folder,
             bytes = size,
+            kind =
+                when (kind) {
+                    IssueKind.Waiting -> ProblemKindMessage.WAITING
+                    IssueKind.SetAside -> ProblemKindMessage.SET_ASIDE
+                    IssueKind.Unreadable -> ProblemKindMessage.UNREADABLE
+                    IssueKind.Undecodable -> ProblemKindMessage.UNDECODABLE
+                },
+            stage =
+                when (stage) {
+                    WorkAttempts.Stage.Metadata -> ProblemStageMessage.DETAILS
+                    WorkAttempts.Stage.Master -> ProblemStageMessage.PREVIEW
+                },
+            failure =
+                when (cause) {
+                    IssueCause.NotFound -> ProblemFailureMessage.NOT_FOUND
+                    IssueCause.Changed -> ProblemFailureMessage.CHANGED
+                    IssueCause.ReadFailed -> ProblemFailureMessage.READ_FAILED
+                    IssueCause.Interrupted -> ProblemFailureMessage.INTERRUPTED
+                    IssueCause.Other -> ProblemFailureMessage.OTHER
+                    null -> null
+                },
             cause = ownerCause.toMessage(),
             detail = detail,
             attempts = attempts ?: 0,
             maxAttempts = maxAttempts.toLong(),
             lastTry = lastAttemptAt?.toEpochMilli(),
             nextTry = nextAttemptAt?.toEpochMilli(),
-            technical =
-                listOfNotNull(
-                    "$folder/$name ($size bytes)",
-                    "${kind.name} while ${stage.name.lowercase()}" +
-                        (attempts?.let { ", attempt $it of $maxAttempts" } ?: ""),
-                    cause?.let { "Cause: ${it.name}" },
-                    detail,
-                ).joinToString("\n"),
         )
 
     private fun RepairOffer.toMessage() =

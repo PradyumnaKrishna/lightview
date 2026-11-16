@@ -12,6 +12,7 @@ import `in`.onpy.lightview.engine.android.ShowFolderResult
 import `in`.onpy.lightview.engine.android.SignInResult
 import `in`.onpy.lightview.engine.android.Start
 import `in`.onpy.lightview.engine.crypt.CryptConfig
+import `in`.onpy.lightview.engine.crypt.CryptProblem
 import `in`.onpy.lightview.engine.io.readBytesUpTo
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.Browse
@@ -29,6 +30,7 @@ import `in`.onpy.lightview.host.sources.CauseMessage
 import `in`.onpy.lightview.host.sources.CryptImportCancelledMessage
 import `in`.onpy.lightview.host.sources.CryptImportMessage
 import `in`.onpy.lightview.host.sources.CryptImportedMessage
+import `in`.onpy.lightview.host.sources.CryptProblemMessage
 import `in`.onpy.lightview.host.sources.CryptUnusableMessage
 import `in`.onpy.lightview.host.sources.EncryptionMessage
 import `in`.onpy.lightview.host.sources.FolderAddedMessage
@@ -86,13 +88,56 @@ internal class SourcesHost(
                     null
                 } catch (_: SecurityException) {
                     null
-                } ?: return@io CryptUnusableMessage("This file can't be read.")
+                } ?: return@io CryptUnusableMessage(CryptProblemMessage.FILE_UNREADABLE)
             when (val parsed = engine().folders.importCrypt(text)) {
                 is CryptConfig.Parsed.Valid -> CryptImportedMessage(engine().folders.cryptRemote().orEmpty())
-                is CryptConfig.Parsed.Invalid -> CryptUnusableMessage(parsed.reason)
+                is CryptConfig.Parsed.Invalid -> parsed.problem.toMessage()
             }
         }
     }
+
+    private fun CryptProblem.toMessage() =
+        when (this) {
+            CryptProblem.EncryptedConfig -> {
+                CryptUnusableMessage(CryptProblemMessage.ENCRYPTED_CONFIG)
+            }
+
+            is CryptProblem.NoSuchRemote -> {
+                CryptUnusableMessage(CryptProblemMessage.NO_SUCH_REMOTE, subject = remote)
+            }
+
+            CryptProblem.NoCryptRemote -> {
+                CryptUnusableMessage(CryptProblemMessage.NO_CRYPT_REMOTE)
+            }
+
+            CryptProblem.SeveralRemotes -> {
+                CryptUnusableMessage(CryptProblemMessage.SEVERAL_REMOTES)
+            }
+
+            CryptProblem.NoPassword -> {
+                CryptUnusableMessage(CryptProblemMessage.NO_PASSWORD)
+            }
+
+            CryptProblem.UnknownNameMode -> {
+                CryptUnusableMessage(CryptProblemMessage.UNKNOWN_NAME_MODE)
+            }
+
+            is CryptProblem.UnsupportedEncoding -> {
+                CryptUnusableMessage(CryptProblemMessage.UNSUPPORTED_ENCODING, subject = encoding)
+            }
+
+            is CryptProblem.CantCheck -> {
+                CryptUnusableMessage(CryptProblemMessage.CANT_CHECK, subject = folder, cause = error.cause.toMessage())
+            }
+
+            is CryptProblem.DoesNotOpen -> {
+                CryptUnusableMessage(CryptProblemMessage.DOES_NOT_OPEN_FOLDER, subject = folder)
+            }
+
+            CryptProblem.DoesNotOpenLibrary -> {
+                CryptUnusableMessage(CryptProblemMessage.DOES_NOT_OPEN_LIBRARY)
+            }
+        }
 
     override suspend fun browseTop(encryption: EncryptionMessage): BrowseMessage =
         io { engine().folders.browseTop(encryption.toEngine()).toMessage() }

@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.android
 
 import `in`.onpy.lightview.engine.backup.BackupCipher
 import `in`.onpy.lightview.engine.backup.BackupKey
+import `in`.onpy.lightview.engine.backup.BackupRefusal
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.io.readBytesUpTo
 import kotlinx.coroutines.Dispatchers
@@ -173,7 +174,7 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
             }
 
             BackupCipher.Opened.Damaged -> {
-                Plain.Shut(Refusal.Invalid("The file is damaged"))
+                Plain.Shut(Refusal.Invalid(BackupRefusal.Damaged))
             }
         }
     }

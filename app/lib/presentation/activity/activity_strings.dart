@@ -24,9 +24,17 @@ abstract final class ActivityStrings {
     return '$bytes · ${now.difference(w.started).inSeconds} s';
   }
 
-  static String done(WorkDone d) => switch (d.result) {
-    WorkResult.done => 'Done',
-    WorkResult.failed => d.detail ?? 'Failed',
-    WorkResult.stopped => d.detail ?? 'Stopped',
+  static String done(WorkDone d) => switch ((d.result, d.why)) {
+    (WorkResult.done, _) => 'Done',
+    (_, WorkWhy.offline) => 'Couldn\'t reach the cloud',
+    (_, WorkWhy.signedOut) => 'Signed out of Drive',
+    (_, WorkWhy.noPermission) => 'Access refused',
+    (_, WorkWhy.noSpace) => 'The phone is out of space',
+    (_, WorkWhy.unreadable) => 'The file can\'t be read',
+    (_, WorkWhy.dailyLimit) => 'Today\'s data limit is reached',
+    (_, WorkWhy.detailsUnreadable) => 'Its details can\'t be read',
+    (_, WorkWhy.undecodable) => 'This phone can\'t decode it',
+    (WorkResult.failed, WorkWhy.unknown || null) => 'Failed',
+    (WorkResult.stopped, WorkWhy.unknown || null) => 'Stopped',
   };
 }

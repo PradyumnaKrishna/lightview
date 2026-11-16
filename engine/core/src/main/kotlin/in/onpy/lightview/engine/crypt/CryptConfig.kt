@@ -30,15 +30,14 @@ data class CryptConfig(
         /** [section] keeps the Drive remote's folder settings, never its token or client. */
         data class Valid(val config: CryptConfig, val section: String) : Parsed
 
-        /** Not a crypt section Light View can read; [reason] says why, for the user. */
-        data class Invalid(val reason: String) : Parsed
+        data class Invalid(val problem: CryptProblem) : Parsed
     }
 
     companion object {
         /** Reads the only crypt section when [remote] is null. */
         fun parse(text: String, remote: String? = null): Parsed {
             if (text.lineSequence().any { it.startsWith("RCLONE_ENCRYPT_V0:") }) {
-                return Parsed.Invalid("This config is encrypted: export a plain copy with `rclone config show`.")
+                return Parsed.Invalid(CryptProblem.EncryptedConfig)
             }
             val all = sections(text)
             val sections = all.filterValues { it["type"] == "crypt" }
@@ -46,7 +45,7 @@ data class CryptConfig(
                 when {
                     remote != null -> {
                         remote.takeIf { it in sections }
-                            ?: return Parsed.Invalid("No crypt remote named \"$remote\".")
+                            ?: return Parsed.Invalid(CryptProblem.NoSuchRemote(remote))
                     }
 
                     sections.size == 1 -> {
@@ -54,11 +53,11 @@ data class CryptConfig(
                     }
 
                     sections.isEmpty() -> {
-                        return Parsed.Invalid("No crypt remote in this config.")
+                        return Parsed.Invalid(CryptProblem.NoCryptRemote)
                     }
 
                     else -> {
-                        return Parsed.Invalid("Several crypt remotes: choose one.")
+                        return Parsed.Invalid(CryptProblem.SeveralRemotes)
                     }
                 }
             val section = sections.getValue(name)
@@ -77,13 +76,13 @@ data class CryptConfig(
                         remotePath.substringAfter(':').trim('/'),
                     )
                 }
-            val password = section["password"]?.let(::reveal) ?: return Parsed.Invalid("The remote has no password.")
+            val password = section["password"]?.let(::reveal) ?: return Parsed.Invalid(CryptProblem.NoPassword)
             val names =
                 when (section["filename_encryption"] ?: "standard") {
                     "standard" -> NameMode.Standard
                     "obfuscate" -> NameMode.Obfuscate
                     "off" -> NameMode.Off
-                    else -> return Parsed.Invalid("Unknown filename_encryption.")
+                    else -> return Parsed.Invalid(CryptProblem.UnknownNameMode)
                 }
             val encoding =
                 when (section["filename_encoding"] ?: "base32") {
@@ -92,7 +91,7 @@ data class CryptConfig(
                     "base64" -> NameEncoding.Base64
 
                     else -> return Parsed.Invalid(
-                        "Light View reads base32 and base64 names, not ${section["filename_encoding"]}.",
+                        CryptProblem.UnsupportedEncoding(section.getValue("filename_encoding")),
                     )
                 }
             return Parsed.Valid(

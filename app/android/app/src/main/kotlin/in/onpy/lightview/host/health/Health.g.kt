@@ -260,6 +260,21 @@ enum class CheckActionMessage(val raw: Int) {
   }
 }
 
+enum class StandbyBucketMessage(val raw: Int) {
+  ACTIVE(0),
+  WORKING_SET(1),
+  FREQUENT(2),
+  RARE(3),
+  RESTRICTED(4),
+  OTHER(5);
+
+  companion object {
+    fun ofRaw(raw: Int): StandbyBucketMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 enum class ProblemGroupMessage(val raw: Int) {
   WAITING(0),
   SET_ASIDE(1),
@@ -286,6 +301,44 @@ enum class DeleteGoneOutcomeMessage(val raw: Int) {
   }
 }
 
+enum class ProblemKindMessage(val raw: Int) {
+  WAITING(0),
+  SET_ASIDE(1),
+  UNREADABLE(2),
+  UNDECODABLE(3);
+
+  companion object {
+    fun ofRaw(raw: Int): ProblemKindMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+enum class ProblemStageMessage(val raw: Int) {
+  DETAILS(0),
+  PREVIEW(1);
+
+  companion object {
+    fun ofRaw(raw: Int): ProblemStageMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+enum class ProblemFailureMessage(val raw: Int) {
+  NOT_FOUND(0),
+  CHANGED(1),
+  READ_FAILED(2),
+  INTERRUPTED(3),
+  OTHER(4);
+
+  companion object {
+    fun ofRaw(raw: Int): ProblemFailureMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 enum class RepairKindMessage(val raw: Int) {
   REDERIVE(0),
   PREVIEW_AGAIN(1),
@@ -303,7 +356,8 @@ data class CheckMessage (
   val kind: CheckKindMessage,
   val severity: SeverityMessage,
   val ignored: Boolean,
-  val detail: String? = null,
+  /** Null when its kind and severity say it all. */
+  val facts: CheckFactsMessage? = null,
   val action: CheckActionMessage? = null
 )
  {
@@ -312,9 +366,9 @@ data class CheckMessage (
       val kind = pigeonVar_list[0] as CheckKindMessage
       val severity = pigeonVar_list[1] as SeverityMessage
       val ignored = pigeonVar_list[2] as Boolean
-      val detail = pigeonVar_list[3] as String?
+      val facts = pigeonVar_list[3] as CheckFactsMessage?
       val action = pigeonVar_list[4] as CheckActionMessage?
-      return CheckMessage(kind, severity, ignored, detail, action)
+      return CheckMessage(kind, severity, ignored, facts, action)
     }
   }
   fun toList(): List<Any?> {
@@ -322,7 +376,7 @@ data class CheckMessage (
       kind,
       severity,
       ignored,
-      detail,
+      facts,
       action,
     )
   }
@@ -334,7 +388,7 @@ data class CheckMessage (
       return true
     }
     val other = other as CheckMessage
-    return HealthPigeonUtils.deepEquals(this.kind, other.kind) && HealthPigeonUtils.deepEquals(this.severity, other.severity) && HealthPigeonUtils.deepEquals(this.ignored, other.ignored) && HealthPigeonUtils.deepEquals(this.detail, other.detail) && HealthPigeonUtils.deepEquals(this.action, other.action)
+    return HealthPigeonUtils.deepEquals(this.kind, other.kind) && HealthPigeonUtils.deepEquals(this.severity, other.severity) && HealthPigeonUtils.deepEquals(this.ignored, other.ignored) && HealthPigeonUtils.deepEquals(this.facts, other.facts) && HealthPigeonUtils.deepEquals(this.action, other.action)
   }
 
   override fun hashCode(): Int {
@@ -342,12 +396,273 @@ data class CheckMessage (
     result = 31 * result + HealthPigeonUtils.deepHash(this.kind)
     result = 31 * result + HealthPigeonUtils.deepHash(this.severity)
     result = 31 * result + HealthPigeonUtils.deepHash(this.ignored)
-    result = 31 * result + HealthPigeonUtils.deepHash(this.detail)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.facts)
     result = 31 * result + HealthPigeonUtils.deepHash(this.action)
     return result
   }
   override fun toString(): String {
-    return "CheckMessage(kind=$kind, severity=$severity, ignored=$ignored, detail=$detail, action=$action)"
+    return "CheckMessage(kind=$kind, severity=$severity, ignored=$ignored, facts=$facts, action=$action)"
+  }
+}
+
+/**
+ * Times in epoch ms.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ * This class should not be extended by any user class outside of the generated file.
+ */
+sealed class CheckFactsMessage 
+/** Generated class from Pigeon that represents data sent in messages. */
+data class ListingFactsMessage (
+  val folders: List<FolderListingMessage>
+) : CheckFactsMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ListingFactsMessage {
+      val folders = pigeonVar_list[0] as List<FolderListingMessage>
+      return ListingFactsMessage(folders)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      folders,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as ListingFactsMessage
+    return HealthPigeonUtils.deepEquals(this.folders, other.folders)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + HealthPigeonUtils.deepHash(this.folders)
+    return result
+  }
+  override fun toString(): String {
+    return "ListingFactsMessage(folders=$folders)"
+  }
+}
+
+/**
+ * [finishedAt] null when never listed completely.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class FolderListingMessage (
+  val name: String,
+  val finishedAt: Long? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): FolderListingMessage {
+      val name = pigeonVar_list[0] as String
+      val finishedAt = pigeonVar_list[1] as Long?
+      return FolderListingMessage(name, finishedAt)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      name,
+      finishedAt,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as FolderListingMessage
+    return HealthPigeonUtils.deepEquals(this.name, other.name) && HealthPigeonUtils.deepEquals(this.finishedAt, other.finishedAt)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + HealthPigeonUtils.deepHash(this.name)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.finishedAt)
+    return result
+  }
+  override fun toString(): String {
+    return "FolderListingMessage(name=$name, finishedAt=$finishedAt)"
+  }
+}
+
+/**
+ * [oldestWaiting] null when none waits; [budgetSpent] when today's data limit holds it.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class DetailsFactsMessage (
+  val oldestWaiting: Long? = null,
+  val budgetSpent: Boolean
+) : CheckFactsMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): DetailsFactsMessage {
+      val oldestWaiting = pigeonVar_list[0] as Long?
+      val budgetSpent = pigeonVar_list[1] as Boolean
+      return DetailsFactsMessage(oldestWaiting, budgetSpent)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      oldestWaiting,
+      budgetSpent,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as DetailsFactsMessage
+    return HealthPigeonUtils.deepEquals(this.oldestWaiting, other.oldestWaiting) && HealthPigeonUtils.deepEquals(this.budgetSpent, other.budgetSpent)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + HealthPigeonUtils.deepHash(this.oldestWaiting)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.budgetSpent)
+    return result
+  }
+  override fun toString(): String {
+    return "DetailsFactsMessage(oldestWaiting=$oldestWaiting, budgetSpent=$budgetSpent)"
+  }
+}
+
+/**
+ * [at] null when none has.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class LastRunFactsMessage (
+  val at: Long? = null
+) : CheckFactsMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): LastRunFactsMessage {
+      val at = pigeonVar_list[0] as Long?
+      return LastRunFactsMessage(at)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      at,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as LastRunFactsMessage
+    return HealthPigeonUtils.deepEquals(this.at, other.at)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + HealthPigeonUtils.deepHash(this.at)
+    return result
+  }
+  override fun toString(): String {
+    return "LastRunFactsMessage(at=$at)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class StandbyFactsMessage (
+  val bucket: StandbyBucketMessage
+) : CheckFactsMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): StandbyFactsMessage {
+      val bucket = pigeonVar_list[0] as StandbyBucketMessage
+      return StandbyFactsMessage(bucket)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      bucket,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as StandbyFactsMessage
+    return HealthPigeonUtils.deepEquals(this.bucket, other.bucket)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + HealthPigeonUtils.deepHash(this.bucket)
+    return result
+  }
+  override fun toString(): String {
+    return "StandbyFactsMessage(bucket=$bucket)"
+  }
+}
+
+/**
+ * Background work pauses below [floorBytes].
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class StorageFactsMessage (
+  val freeBytes: Long,
+  val floorBytes: Long,
+  val paused: Boolean
+) : CheckFactsMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): StorageFactsMessage {
+      val freeBytes = pigeonVar_list[0] as Long
+      val floorBytes = pigeonVar_list[1] as Long
+      val paused = pigeonVar_list[2] as Boolean
+      return StorageFactsMessage(freeBytes, floorBytes, paused)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      freeBytes,
+      floorBytes,
+      paused,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as StorageFactsMessage
+    return HealthPigeonUtils.deepEquals(this.freeBytes, other.freeBytes) && HealthPigeonUtils.deepEquals(this.floorBytes, other.floorBytes) && HealthPigeonUtils.deepEquals(this.paused, other.paused)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + HealthPigeonUtils.deepHash(this.freeBytes)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.floorBytes)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.paused)
+    return result
+  }
+  override fun toString(): String {
+    return "StorageFactsMessage(freeBytes=$freeBytes, floorBytes=$floorBytes, paused=$paused)"
   }
 }
 
@@ -688,7 +1003,7 @@ data class DeleteGoneMessage (
 }
 
 /**
- * A problem file; times in epoch ms.
+ * Times in epoch ms. [detail] is the technical message, for sharing; never worded for the user.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -697,13 +1012,15 @@ data class ProblemMessage (
   val name: String,
   val folder: String,
   val bytes: Long,
+  val kind: ProblemKindMessage,
+  val stage: ProblemStageMessage,
+  val failure: ProblemFailureMessage? = null,
   val cause: CauseMessage,
   val detail: String? = null,
   val attempts: Long,
   val maxAttempts: Long,
   val lastTry: Long? = null,
-  val nextTry: Long? = null,
-  val technical: String
+  val nextTry: Long? = null
 )
  {
   companion object {
@@ -712,14 +1029,16 @@ data class ProblemMessage (
       val name = pigeonVar_list[1] as String
       val folder = pigeonVar_list[2] as String
       val bytes = pigeonVar_list[3] as Long
-      val cause = pigeonVar_list[4] as CauseMessage
-      val detail = pigeonVar_list[5] as String?
-      val attempts = pigeonVar_list[6] as Long
-      val maxAttempts = pigeonVar_list[7] as Long
-      val lastTry = pigeonVar_list[8] as Long?
-      val nextTry = pigeonVar_list[9] as Long?
-      val technical = pigeonVar_list[10] as String
-      return ProblemMessage(id, name, folder, bytes, cause, detail, attempts, maxAttempts, lastTry, nextTry, technical)
+      val kind = pigeonVar_list[4] as ProblemKindMessage
+      val stage = pigeonVar_list[5] as ProblemStageMessage
+      val failure = pigeonVar_list[6] as ProblemFailureMessage?
+      val cause = pigeonVar_list[7] as CauseMessage
+      val detail = pigeonVar_list[8] as String?
+      val attempts = pigeonVar_list[9] as Long
+      val maxAttempts = pigeonVar_list[10] as Long
+      val lastTry = pigeonVar_list[11] as Long?
+      val nextTry = pigeonVar_list[12] as Long?
+      return ProblemMessage(id, name, folder, bytes, kind, stage, failure, cause, detail, attempts, maxAttempts, lastTry, nextTry)
     }
   }
   fun toList(): List<Any?> {
@@ -728,13 +1047,15 @@ data class ProblemMessage (
       name,
       folder,
       bytes,
+      kind,
+      stage,
+      failure,
       cause,
       detail,
       attempts,
       maxAttempts,
       lastTry,
       nextTry,
-      technical,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -745,7 +1066,7 @@ data class ProblemMessage (
       return true
     }
     val other = other as ProblemMessage
-    return HealthPigeonUtils.deepEquals(this.id, other.id) && HealthPigeonUtils.deepEquals(this.name, other.name) && HealthPigeonUtils.deepEquals(this.folder, other.folder) && HealthPigeonUtils.deepEquals(this.bytes, other.bytes) && HealthPigeonUtils.deepEquals(this.cause, other.cause) && HealthPigeonUtils.deepEquals(this.detail, other.detail) && HealthPigeonUtils.deepEquals(this.attempts, other.attempts) && HealthPigeonUtils.deepEquals(this.maxAttempts, other.maxAttempts) && HealthPigeonUtils.deepEquals(this.lastTry, other.lastTry) && HealthPigeonUtils.deepEquals(this.nextTry, other.nextTry) && HealthPigeonUtils.deepEquals(this.technical, other.technical)
+    return HealthPigeonUtils.deepEquals(this.id, other.id) && HealthPigeonUtils.deepEquals(this.name, other.name) && HealthPigeonUtils.deepEquals(this.folder, other.folder) && HealthPigeonUtils.deepEquals(this.bytes, other.bytes) && HealthPigeonUtils.deepEquals(this.kind, other.kind) && HealthPigeonUtils.deepEquals(this.stage, other.stage) && HealthPigeonUtils.deepEquals(this.failure, other.failure) && HealthPigeonUtils.deepEquals(this.cause, other.cause) && HealthPigeonUtils.deepEquals(this.detail, other.detail) && HealthPigeonUtils.deepEquals(this.attempts, other.attempts) && HealthPigeonUtils.deepEquals(this.maxAttempts, other.maxAttempts) && HealthPigeonUtils.deepEquals(this.lastTry, other.lastTry) && HealthPigeonUtils.deepEquals(this.nextTry, other.nextTry)
   }
 
   override fun hashCode(): Int {
@@ -754,17 +1075,19 @@ data class ProblemMessage (
     result = 31 * result + HealthPigeonUtils.deepHash(this.name)
     result = 31 * result + HealthPigeonUtils.deepHash(this.folder)
     result = 31 * result + HealthPigeonUtils.deepHash(this.bytes)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.kind)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.stage)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.failure)
     result = 31 * result + HealthPigeonUtils.deepHash(this.cause)
     result = 31 * result + HealthPigeonUtils.deepHash(this.detail)
     result = 31 * result + HealthPigeonUtils.deepHash(this.attempts)
     result = 31 * result + HealthPigeonUtils.deepHash(this.maxAttempts)
     result = 31 * result + HealthPigeonUtils.deepHash(this.lastTry)
     result = 31 * result + HealthPigeonUtils.deepHash(this.nextTry)
-    result = 31 * result + HealthPigeonUtils.deepHash(this.technical)
     return result
   }
   override fun toString(): String {
-    return "ProblemMessage(id=$id, name=$name, folder=$folder, bytes=$bytes, cause=$cause, detail=$detail, attempts=$attempts, maxAttempts=$maxAttempts, lastTry=$lastTry, nextTry=$nextTry, technical=$technical)"
+    return "ProblemMessage(id=$id, name=$name, folder=$folder, bytes=$bytes, kind=$kind, stage=$stage, failure=$failure, cause=$cause, detail=$detail, attempts=$attempts, maxAttempts=$maxAttempts, lastTry=$lastTry, nextTry=$nextTry)"
   }
 }
 
@@ -861,65 +1184,115 @@ private open class HealthPigeonCodec : StandardMessageCodec() {
       }
       133.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          ProblemGroupMessage.ofRaw(it.toInt())
+          StandbyBucketMessage.ofRaw(it.toInt())
         }
       }
       134.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          DeleteGoneOutcomeMessage.ofRaw(it.toInt())
+          ProblemGroupMessage.ofRaw(it.toInt())
         }
       }
       135.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          RepairKindMessage.ofRaw(it.toInt())
+          DeleteGoneOutcomeMessage.ofRaw(it.toInt())
         }
       }
       136.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          CheckMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          ProblemKindMessage.ofRaw(it.toInt())
         }
       }
       137.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          HeldSweepMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          ProblemStageMessage.ofRaw(it.toInt())
         }
       }
       138.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          UnlistedMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          ProblemFailureMessage.ofRaw(it.toInt())
         }
       }
       139.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          GroupCountMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          RepairKindMessage.ofRaw(it.toInt())
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          HealthReportMessage.fromList(it)
+          CheckMessage.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          GoneFileMessage.fromList(it)
+          ListingFactsMessage.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          GoneMessage.fromList(it)
+          FolderListingMessage.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeleteGoneMessage.fromList(it)
+          DetailsFactsMessage.fromList(it)
         }
       }
       144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ProblemMessage.fromList(it)
+          LastRunFactsMessage.fromList(it)
         }
       }
       145.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          StandbyFactsMessage.fromList(it)
+        }
+      }
+      146.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          StorageFactsMessage.fromList(it)
+        }
+      }
+      147.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          HeldSweepMessage.fromList(it)
+        }
+      }
+      148.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          UnlistedMessage.fromList(it)
+        }
+      }
+      149.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          GroupCountMessage.fromList(it)
+        }
+      }
+      150.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          HealthReportMessage.fromList(it)
+        }
+      }
+      151.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          GoneFileMessage.fromList(it)
+        }
+      }
+      152.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          GoneMessage.fromList(it)
+        }
+      }
+      153.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DeleteGoneMessage.fromList(it)
+        }
+      }
+      154.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          ProblemMessage.fromList(it)
+        }
+      }
+      155.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           RepairOfferMessage.fromList(it)
         }
@@ -945,56 +1318,96 @@ private open class HealthPigeonCodec : StandardMessageCodec() {
         stream.write(132)
         writeValue(stream, value.raw.toLong())
       }
-      is ProblemGroupMessage -> {
+      is StandbyBucketMessage -> {
         stream.write(133)
         writeValue(stream, value.raw.toLong())
       }
-      is DeleteGoneOutcomeMessage -> {
+      is ProblemGroupMessage -> {
         stream.write(134)
         writeValue(stream, value.raw.toLong())
       }
-      is RepairKindMessage -> {
+      is DeleteGoneOutcomeMessage -> {
         stream.write(135)
         writeValue(stream, value.raw.toLong())
       }
-      is CheckMessage -> {
+      is ProblemKindMessage -> {
         stream.write(136)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is HeldSweepMessage -> {
+      is ProblemStageMessage -> {
         stream.write(137)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is UnlistedMessage -> {
+      is ProblemFailureMessage -> {
         stream.write(138)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is GroupCountMessage -> {
+      is RepairKindMessage -> {
         stream.write(139)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is HealthReportMessage -> {
+      is CheckMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is GoneFileMessage -> {
+      is ListingFactsMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is GoneMessage -> {
+      is FolderListingMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is DeleteGoneMessage -> {
+      is DetailsFactsMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is ProblemMessage -> {
+      is LastRunFactsMessage -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is RepairOfferMessage -> {
+      is StandbyFactsMessage -> {
         stream.write(145)
+        writeValue(stream, value.toList())
+      }
+      is StorageFactsMessage -> {
+        stream.write(146)
+        writeValue(stream, value.toList())
+      }
+      is HeldSweepMessage -> {
+        stream.write(147)
+        writeValue(stream, value.toList())
+      }
+      is UnlistedMessage -> {
+        stream.write(148)
+        writeValue(stream, value.toList())
+      }
+      is GroupCountMessage -> {
+        stream.write(149)
+        writeValue(stream, value.toList())
+      }
+      is HealthReportMessage -> {
+        stream.write(150)
+        writeValue(stream, value.toList())
+      }
+      is GoneFileMessage -> {
+        stream.write(151)
+        writeValue(stream, value.toList())
+      }
+      is GoneMessage -> {
+        stream.write(152)
+        writeValue(stream, value.toList())
+      }
+      is DeleteGoneMessage -> {
+        stream.write(153)
+        writeValue(stream, value.toList())
+      }
+      is ProblemMessage -> {
+        stream.write(154)
+        writeValue(stream, value.toList())
+      }
+      is RepairOfferMessage -> {
+        stream.write(155)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)

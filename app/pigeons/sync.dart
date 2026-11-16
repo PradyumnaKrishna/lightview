@@ -59,10 +59,15 @@ class TurnOnWrongPassphraseMessage extends TurnOnMessage {}
 
 class TurnOnCancelledMessage extends TurnOnMessage {}
 
-/// Not turned on: [reason] from the engine (data made by a newer app), or [problem].
+enum TurnOnRefusalMessage { newerApp, damaged }
+
+class TurnOnRefusedMessage extends TurnOnMessage {
+  TurnOnRefusedMessage({required this.refusal});
+  TurnOnRefusalMessage refusal;
+}
+
 class TurnOnFailedMessage extends TurnOnMessage {
-  TurnOnFailedMessage({this.reason, required this.problem});
-  String? reason;
+  TurnOnFailedMessage({required this.problem});
   SyncProblemMessage problem;
 }
 

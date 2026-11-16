@@ -52,8 +52,9 @@ class _SubfolderTileState extends ConsumerState<SubfolderTile> {
       _busy = true;
     });
     final container = ProviderScope.containerOf(context);
+    final ShowSubfolderResult result;
     try {
-      await ref
+      result = await ref
           .read(sourcesClientProvider)
           .showSubfolder(widget.folderId, widget.subfolder.path, shown: shown, everywhere: everywhere);
     } on PlatformException {
@@ -64,6 +65,17 @@ class _SubfolderTileState extends ConsumerState<SubfolderTile> {
       });
       showToast(context, shown ? 'Couldn\'t show this folder' : 'Couldn\'t hide this folder', kind: ToastKind.error);
       return;
+    }
+    // Gone since it was listed: nothing changed, and the listings below drop it.
+    if (result != ShowSubfolderResult.done && mounted) {
+      setState(() => _asked = null);
+      showToast(
+        context,
+        result == ShowSubfolderResult.notFound
+            ? 'This folder was removed from the library'
+            : 'This folder is no longer in Drive',
+        kind: ToastKind.error,
+      );
     }
     // Every listing, as the folders above it fill in part or in full; the library's
     // grids follow on their own: the change moves the library generation.

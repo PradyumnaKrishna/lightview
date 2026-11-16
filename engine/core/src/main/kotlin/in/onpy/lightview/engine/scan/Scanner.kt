@@ -11,6 +11,7 @@ import `in`.onpy.lightview.engine.source.Presence
 import `in`.onpy.lightview.engine.source.SourceDir
 import `in`.onpy.lightview.engine.source.SourceEntry
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.cause
 import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.work.Activity
 import kotlinx.coroutines.Dispatchers
@@ -158,12 +159,12 @@ class Scanner(
                 try {
                     withContext(Dispatchers.IO) { source.list(dir) }
                 } catch (e: Throwable) {
-                    work.finish(Activity.Outcome.Stopped, e.message)
+                    work.finish(Activity.Outcome.Stopped)
                     throw e
                 }
             when (listing) {
-                is Listing.Failed -> work.finish(Activity.Outcome.Failed, listing.error.name)
-                is Listing.Listed -> work.finish(Activity.Outcome.Done, "${listing.files.size} files")
+                is Listing.Failed -> work.finish(Activity.Outcome.Failed, Activity.Why.Source(listing.error.cause))
+                is Listing.Listed -> work.finish(Activity.Outcome.Done)
             }
             when (listing) {
                 is Listing.Listed -> {

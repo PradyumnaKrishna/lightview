@@ -98,12 +98,28 @@ enum PreviewScopeMessage { all, lastYear, openedOnly }
 /// What a run did: the pipeline; indexing, previews and sync are runs of builds before it.
 enum RunWorkMessage { indexing, previews, sync, pipeline }
 
+/// What started a run: a periodic request, the one that waits for the charger, the user's
+/// run now, work asked for, a follow-up, a data transfer job, or another build's.
+enum RunTriggerMessage { periodic, charger, now, asked, followUp, job, other }
+
 /// How a run ended; [paused] when the user paused background work, never a failure.
 enum RunOutcomeMessage { finished, timeUp, offline, stopped, failed, running, paused }
 
 enum WorkStageMessage { listing, readingDetails, downloadingPreview, opening }
 
 enum WorkResultMessage { done, failed, stopped }
+
+enum WorkWhyMessage {
+  offline,
+  signedOut,
+  noPermission,
+  noSpace,
+  unreadable,
+  unknown,
+  dailyLimit,
+  detailsUnreadable,
+  undecodable,
+}
 
 enum DestinationMessage { activity, health, backup }
 
@@ -254,7 +270,7 @@ class RunMessage {
 
   RunWorkMessage work;
 
-  String trigger;
+  RunTriggerMessage trigger;
 
   RunOutcomeMessage outcome;
 
@@ -276,7 +292,7 @@ class RunMessage {
     result as List<Object?>;
     return RunMessage(
       work: result[0]! as RunWorkMessage,
-      trigger: result[1]! as String,
+      trigger: result[1]! as RunTriggerMessage,
       outcome: result[2]! as RunOutcomeMessage,
       started: result[3]! as int,
       tookMs: result[4]! as int,
@@ -382,7 +398,7 @@ class WorkNowMessage {
 }
 
 class WorkDoneMessage {
-  WorkDoneMessage({required this.name, required this.result, required this.at, this.detail});
+  WorkDoneMessage({required this.name, required this.result, required this.at, this.why});
 
   String name;
 
@@ -390,10 +406,10 @@ class WorkDoneMessage {
 
   int at;
 
-  String? detail;
+  WorkWhyMessage? why;
 
   List<Object?> _toList() {
-    return <Object?>[name, result, at, detail];
+    return <Object?>[name, result, at, why];
   }
 
   Object encode() {
@@ -406,7 +422,7 @@ class WorkDoneMessage {
       name: result[0]! as String,
       result: result[1]! as WorkResultMessage,
       at: result[2]! as int,
-      detail: result[3] as String?,
+      why: result[3] as WorkWhyMessage?,
     );
   }
 
@@ -422,7 +438,7 @@ class WorkDoneMessage {
     return _deepEquals(name, other.name) &&
         _deepEquals(result, other.result) &&
         _deepEquals(at, other.at) &&
-        _deepEquals(detail, other.detail);
+        _deepEquals(why, other.why);
   }
 
   @override
@@ -431,7 +447,7 @@ class WorkDoneMessage {
 
   @override
   String toString() {
-    return 'WorkDoneMessage(name: $name, result: $result, at: $at, detail: $detail)';
+    return 'WorkDoneMessage(name: $name, result: $result, at: $at, why: $why)';
   }
 }
 
@@ -499,35 +515,41 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is RunWorkMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.index);
-    } else if (value is RunOutcomeMessage) {
+    } else if (value is RunTriggerMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.index);
-    } else if (value is WorkStageMessage) {
+    } else if (value is RunOutcomeMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.index);
-    } else if (value is WorkResultMessage) {
+    } else if (value is WorkStageMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.index);
-    } else if (value is DestinationMessage) {
+    } else if (value is WorkResultMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.index);
-    } else if (value is StorageMessage) {
+    } else if (value is WorkWhyMessage) {
       buffer.putUint8(137);
-      writeValue(buffer, value.encode());
-    } else if (value is PreviewEstimateMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is DestinationMessage) {
       buffer.putUint8(138);
-      writeValue(buffer, value.encode());
-    } else if (value is RunMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is StorageMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is WorkNowMessage) {
+    } else if (value is PreviewEstimateMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is WorkDoneMessage) {
+    } else if (value is RunMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is ActivityMessage) {
+    } else if (value is WorkNowMessage) {
       buffer.putUint8(142);
+      writeValue(buffer, value.encode());
+    } else if (value is WorkDoneMessage) {
+      buffer.putUint8(143);
+      writeValue(buffer, value.encode());
+    } else if (value is ActivityMessage) {
+      buffer.putUint8(144);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -551,27 +573,33 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : RunWorkMessage.values[value];
       case 133:
         final value = readValue(buffer) as int?;
-        return value == null ? null : RunOutcomeMessage.values[value];
+        return value == null ? null : RunTriggerMessage.values[value];
       case 134:
         final value = readValue(buffer) as int?;
-        return value == null ? null : WorkStageMessage.values[value];
+        return value == null ? null : RunOutcomeMessage.values[value];
       case 135:
         final value = readValue(buffer) as int?;
-        return value == null ? null : WorkResultMessage.values[value];
+        return value == null ? null : WorkStageMessage.values[value];
       case 136:
         final value = readValue(buffer) as int?;
-        return value == null ? null : DestinationMessage.values[value];
+        return value == null ? null : WorkResultMessage.values[value];
       case 137:
-        return StorageMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : WorkWhyMessage.values[value];
       case 138:
-        return PreviewEstimateMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : DestinationMessage.values[value];
       case 139:
-        return RunMessage.decode(readValue(buffer)!);
+        return StorageMessage.decode(readValue(buffer)!);
       case 140:
-        return WorkNowMessage.decode(readValue(buffer)!);
+        return PreviewEstimateMessage.decode(readValue(buffer)!);
       case 141:
-        return WorkDoneMessage.decode(readValue(buffer)!);
+        return RunMessage.decode(readValue(buffer)!);
       case 142:
+        return WorkNowMessage.decode(readValue(buffer)!);
+      case 143:
+        return WorkDoneMessage.decode(readValue(buffer)!);
+      case 144:
         return ActivityMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

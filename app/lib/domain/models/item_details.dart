@@ -34,7 +34,7 @@ final class ItemDetails {
     this.description,
     this.rating,
     this.burstId,
-    this.unreadableReason,
+    this.unreadable,
   });
 
   final String name;
@@ -79,8 +79,7 @@ final class ItemDetails {
   final bool isLivePhoto;
   final String? burstId;
 
-  /// Why its details couldn't be read, when they couldn't.
-  final String? unreadableReason;
+  final UnreadableCause? unreadable;
   final bool isFavorite;
   final bool isArchived;
   final bool isHidden;
@@ -103,3 +102,5 @@ final class ItemDetails {
 }
 
 typedef Place = ({String city, String? region, String? country});
+
+enum UnreadableCause { headersTooLarge, unknownFormat, damaged }

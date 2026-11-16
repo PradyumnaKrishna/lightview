@@ -111,7 +111,15 @@ class CloudFolderPage extends ConsumerWidget {
     if (name == null || name == folder.name) return;
     final renamed = await container.read(sourcesClientProvider).renameFolder(folder.id, name);
     container.invalidate(libraryFoldersProvider);
-    if (!renamed && context.mounted) showToast(context, 'Couldn\'t rename this folder', kind: ToastKind.error);
+    if (!context.mounted) return;
+    switch (renamed) {
+      case RenameFolderResult.renamed:
+        break;
+      case RenameFolderResult.notFound:
+        showToast(context, 'Couldn\'t rename this folder', kind: ToastKind.error);
+      case RenameFolderResult.invalidName:
+        showToast(context, 'A folder\'s name needs 1 to 100 characters', kind: ToastKind.error);
+    }
   }
 
   Future<void> _remove(BuildContext context, LibraryFolder folder, {required bool fromLibrary}) async {

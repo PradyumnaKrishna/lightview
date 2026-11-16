@@ -228,6 +228,24 @@ enum class BackupLevelMessage(val raw: Int) {
 }
 
 /**
+ * Why a file can't be restored: not a Light View backup, made by a newer Light View or by
+ * an early one, damaged, or with a part missing (its choices).
+ */
+enum class BackupRefusalMessage(val raw: Int) {
+  NOT_ABACKUP(0),
+  MADE_BY_NEWER(1),
+  MADE_BEFORE050(2),
+  DAMAGED(3),
+  INCOMPLETE(4);
+
+  companion object {
+    fun ofRaw(raw: Int): BackupRefusalMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/**
  * Estimates, uncompressed.
  *
  * Generated class from Pigeon that represents data sent in messages.
@@ -588,26 +606,63 @@ data class LockedFileMessage (
 }
 
 /**
- * Not a backup this app restores, or a damaged one ([reason] says, for the user: made by
- * a newer app, or a much older one), or one that couldn't be read for [cause].
+ * Not a backup this app restores, for [refusal].
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
-data class UnusableFileMessage (
-  val reason: String? = null,
-  val cause: CauseMessage
+data class RefusedFileMessage (
+  val refusal: BackupRefusalMessage
 ) : RestoreFileMessage()
  {
   companion object {
-    fun fromList(pigeonVar_list: List<Any?>): UnusableFileMessage {
-      val reason = pigeonVar_list[0] as String?
-      val cause = pigeonVar_list[1] as CauseMessage
-      return UnusableFileMessage(reason, cause)
+    fun fromList(pigeonVar_list: List<Any?>): RefusedFileMessage {
+      val refusal = pigeonVar_list[0] as BackupRefusalMessage
+      return RefusedFileMessage(refusal)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
-      reason,
+      refusal,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as RefusedFileMessage
+    return BackupPigeonUtils.deepEquals(this.refusal, other.refusal)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BackupPigeonUtils.deepHash(this.refusal)
+    return result
+  }
+  override fun toString(): String {
+    return "RefusedFileMessage(refusal=$refusal)"
+  }
+}
+
+/**
+ * The file couldn't be read, for [cause].
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class UnreadableFileMessage (
+  val cause: CauseMessage
+) : RestoreFileMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): UnreadableFileMessage {
+      val cause = pigeonVar_list[0] as CauseMessage
+      return UnreadableFileMessage(cause)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
       cause,
     )
   }
@@ -618,18 +673,17 @@ data class UnusableFileMessage (
     if (this === other) {
       return true
     }
-    val other = other as UnusableFileMessage
-    return BackupPigeonUtils.deepEquals(this.reason, other.reason) && BackupPigeonUtils.deepEquals(this.cause, other.cause)
+    val other = other as UnreadableFileMessage
+    return BackupPigeonUtils.deepEquals(this.cause, other.cause)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
-    result = 31 * result + BackupPigeonUtils.deepHash(this.reason)
     result = 31 * result + BackupPigeonUtils.deepHash(this.cause)
     return result
   }
   override fun toString(): String {
-    return "UnusableFileMessage(reason=$reason, cause=$cause)"
+    return "UnreadableFileMessage(cause=$cause)"
   }
 }
 
@@ -855,71 +909,81 @@ private open class BackupPigeonCodec : StandardMessageCodec() {
         }
       }
       131.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          BackupSizesMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          BackupRefusalMessage.ofRaw(it.toInt())
         }
       }
       132.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BackupSavedMessage.fromList(it)
+          BackupSizesMessage.fromList(it)
         }
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BackupNeedsPassphraseMessage.fromList(it)
+          BackupSavedMessage.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BackupFailedMessage.fromList(it)
+          BackupNeedsPassphraseMessage.fromList(it)
         }
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BackupProgressMessage.fromList(it)
+          BackupFailedMessage.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PickedFileMessage.fromList(it)
+          BackupProgressMessage.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BackupFileMessage.fromList(it)
+          PickedFileMessage.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          LockedFileMessage.fromList(it)
+          BackupFileMessage.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          UnusableFileMessage.fromList(it)
+          LockedFileMessage.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          RestoredMessage.fromList(it)
+          RefusedFileMessage.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          RestoreRefusedMessage.fromList(it)
+          UnreadableFileMessage.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PassphraseShownMessage.fromList(it)
+          RestoredMessage.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PassphraseLockedMessage.fromList(it)
+          RestoreRefusedMessage.fromList(it)
         }
       }
       144.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PassphraseShownMessage.fromList(it)
+        }
+      }
+      145.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PassphraseLockedMessage.fromList(it)
+        }
+      }
+      146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           PassphraseUnknownMessage.fromList(it)
         }
@@ -937,60 +1001,68 @@ private open class BackupPigeonCodec : StandardMessageCodec() {
         stream.write(130)
         writeValue(stream, value.raw.toLong())
       }
-      is BackupSizesMessage -> {
+      is BackupRefusalMessage -> {
         stream.write(131)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is BackupSavedMessage -> {
+      is BackupSizesMessage -> {
         stream.write(132)
         writeValue(stream, value.toList())
       }
-      is BackupNeedsPassphraseMessage -> {
+      is BackupSavedMessage -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is BackupFailedMessage -> {
+      is BackupNeedsPassphraseMessage -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is BackupProgressMessage -> {
+      is BackupFailedMessage -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is PickedFileMessage -> {
+      is BackupProgressMessage -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is BackupFileMessage -> {
+      is PickedFileMessage -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is LockedFileMessage -> {
+      is BackupFileMessage -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is UnusableFileMessage -> {
+      is LockedFileMessage -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is RestoredMessage -> {
+      is RefusedFileMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is RestoreRefusedMessage -> {
+      is UnreadableFileMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is PassphraseShownMessage -> {
+      is RestoredMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is PassphraseLockedMessage -> {
+      is RestoreRefusedMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is PassphraseUnknownMessage -> {
+      is PassphraseShownMessage -> {
         stream.write(144)
+        writeValue(stream, value.toList())
+      }
+      is PassphraseLockedMessage -> {
+        stream.write(145)
+        writeValue(stream, value.toList())
+      }
+      is PassphraseUnknownMessage -> {
+        stream.write(146)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)

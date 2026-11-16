@@ -163,7 +163,11 @@ class MetadataProcessor(
             override fun record(batch: List<Pair<Pending, Result>>) = record(batch.map { it.second })
 
             override fun shown(result: Result) =
-                (if (result.error == null) Activity.Outcome.Done else Activity.Outcome.Failed) to result.error
+                if (result.error == null) {
+                    Activity.Outcome.Done to null
+                } else {
+                    Activity.Outcome.Failed to Activity.Why.DetailsUnreadable
+                }
         }
 
     private class Result(

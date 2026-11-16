@@ -54,6 +54,10 @@ class PreviewEstimateMessage {
 /// What a run did: the pipeline; indexing, previews and sync are runs of builds before it.
 enum RunWorkMessage { indexing, previews, sync, pipeline }
 
+/// What started a run: a periodic request, the one that waits for the charger, the user's
+/// run now, work asked for, a follow-up, a data transfer job, or another build's.
+enum RunTriggerMessage { periodic, charger, now, asked, followUp, job, other }
+
 /// How a run ended; [paused] when the user paused background work, never a failure.
 enum RunOutcomeMessage { finished, timeUp, offline, stopped, failed, running, paused }
 
@@ -68,7 +72,7 @@ class RunMessage {
     required this.times,
   });
   RunWorkMessage work;
-  String trigger;
+  RunTriggerMessage trigger;
   RunOutcomeMessage outcome;
   int started;
   int tookMs;
@@ -90,12 +94,24 @@ class WorkNowMessage {
   int startedMs;
 }
 
+enum WorkWhyMessage {
+  offline,
+  signedOut,
+  noPermission,
+  noSpace,
+  unreadable,
+  unknown,
+  dailyLimit,
+  detailsUnreadable,
+  undecodable,
+}
+
 class WorkDoneMessage {
   WorkDoneMessage({required this.name, required this.result, required this.at});
   String name;
   WorkResultMessage result;
   int at;
-  String? detail;
+  WorkWhyMessage? why;
 }
 
 class ActivityMessage {

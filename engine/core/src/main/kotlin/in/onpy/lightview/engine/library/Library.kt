@@ -5,6 +5,7 @@ import app.cash.sqldelight.coroutines.asFlow
 import `in`.onpy.lightview.engine.catalog.db.Browse_item
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Search_item
+import `in`.onpy.lightview.engine.metadata.UnreadableCause
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.source.MediaKind
 import kotlinx.coroutines.Dispatchers
@@ -298,7 +299,7 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
                     description = row.description,
                     burstId = row.burst_id,
                     mimeType = row.mime_type,
-                    unreadableReason = row.error,
+                    unreadable = row.error?.let(UnreadableCause::of),
                 )
             }
         }
@@ -474,8 +475,8 @@ data class ItemDetails(
     val description: String?,
     val burstId: String?,
     val mimeType: String?,
-    /** Why the file could not be parsed, if it could not. */
-    val unreadableReason: String?,
+    /** The reader's own reason is technical, so it is shown only among problem files. */
+    val unreadable: UnreadableCause?,
     val isArchived: Boolean,
     val isHidden: Boolean,
     val city: String?,

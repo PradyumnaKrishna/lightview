@@ -218,6 +218,17 @@ enum class SyncProblemMessage(val raw: Int) {
   }
 }
 
+enum class TurnOnRefusalMessage(val raw: Int) {
+  NEWER_APP(0),
+  DAMAGED(1);
+
+  companion object {
+    fun ofRaw(raw: Int): TurnOnRefusalMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 enum class CopyLevelMessage(val raw: Int) {
   DATA(0),
   DETAILS(1),
@@ -514,26 +525,56 @@ class TurnOnCancelledMessage  : TurnOnMessage() {
   }
 }
 
-/**
- * Not turned on: [reason] from the engine (data made by a newer app), or [problem].
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
+/** Generated class from Pigeon that represents data sent in messages. */
+data class TurnOnRefusedMessage (
+  val refusal: TurnOnRefusalMessage
+) : TurnOnMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): TurnOnRefusedMessage {
+      val refusal = pigeonVar_list[0] as TurnOnRefusalMessage
+      return TurnOnRefusedMessage(refusal)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      refusal,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as TurnOnRefusedMessage
+    return SyncPigeonUtils.deepEquals(this.refusal, other.refusal)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SyncPigeonUtils.deepHash(this.refusal)
+    return result
+  }
+  override fun toString(): String {
+    return "TurnOnRefusedMessage(refusal=$refusal)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
 data class TurnOnFailedMessage (
-  val reason: String? = null,
   val problem: SyncProblemMessage
 ) : TurnOnMessage()
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): TurnOnFailedMessage {
-      val reason = pigeonVar_list[0] as String?
-      val problem = pigeonVar_list[1] as SyncProblemMessage
-      return TurnOnFailedMessage(reason, problem)
+      val problem = pigeonVar_list[0] as SyncProblemMessage
+      return TurnOnFailedMessage(problem)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
-      reason,
       problem,
     )
   }
@@ -545,17 +586,16 @@ data class TurnOnFailedMessage (
       return true
     }
     val other = other as TurnOnFailedMessage
-    return SyncPigeonUtils.deepEquals(this.reason, other.reason) && SyncPigeonUtils.deepEquals(this.problem, other.problem)
+    return SyncPigeonUtils.deepEquals(this.problem, other.problem)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
-    result = 31 * result + SyncPigeonUtils.deepHash(this.reason)
     result = 31 * result + SyncPigeonUtils.deepHash(this.problem)
     return result
   }
   override fun toString(): String {
-    return "TurnOnFailedMessage(reason=$reason, problem=$problem)"
+    return "TurnOnFailedMessage(problem=$problem)"
   }
 }
 
@@ -942,90 +982,100 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
       }
       130.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          CopyLevelMessage.ofRaw(it.toInt())
+          TurnOnRefusalMessage.ofRaw(it.toInt())
         }
       }
       131.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          DriveDataMessage.ofRaw(it.toInt())
+          CopyLevelMessage.ofRaw(it.toInt())
         }
       }
       132.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          SyncStatusMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          DriveDataMessage.ofRaw(it.toInt())
         }
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnStartedMessage.fromList(it)
+          SyncStatusMessage.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnWaitingMessage.fromList(it)
+          TurnOnStartedMessage.fromList(it)
         }
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnedOnMessage.fromList(it)
+          TurnOnWaitingMessage.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnNeedsPassphraseMessage.fromList(it)
+          TurnedOnMessage.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnWrongPassphraseMessage.fromList(it)
+          TurnOnNeedsPassphraseMessage.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnCancelledMessage.fromList(it)
+          TurnOnWrongPassphraseMessage.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnFailedMessage.fromList(it)
+          TurnOnCancelledMessage.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SyncDeviceMessage.fromList(it)
+          TurnOnRefusedMessage.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DevicesListedMessage.fromList(it)
+          TurnOnFailedMessage.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DevicesNeedKeyMessage.fromList(it)
+          SyncDeviceMessage.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SyncCopyMessage.fromList(it)
+          DevicesListedMessage.fromList(it)
         }
       }
       144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DriveDataDeletedMessage.fromList(it)
+          DevicesNeedKeyMessage.fromList(it)
         }
       }
       145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeleteDriveDataCancelledMessage.fromList(it)
+          SyncCopyMessage.fromList(it)
         }
       }
       146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeleteDriveDataFailedMessage.fromList(it)
+          DriveDataDeletedMessage.fromList(it)
         }
       }
       147.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DeleteDriveDataCancelledMessage.fromList(it)
+        }
+      }
+      148.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DeleteDriveDataFailedMessage.fromList(it)
+        }
+      }
+      149.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           DriveSpaceMessage.fromList(it)
         }
@@ -1039,76 +1089,84 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is CopyLevelMessage -> {
+      is TurnOnRefusalMessage -> {
         stream.write(130)
         writeValue(stream, value.raw.toLong())
       }
-      is DriveDataMessage -> {
+      is CopyLevelMessage -> {
         stream.write(131)
         writeValue(stream, value.raw.toLong())
       }
-      is SyncStatusMessage -> {
+      is DriveDataMessage -> {
         stream.write(132)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is TurnOnStartedMessage -> {
+      is SyncStatusMessage -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is TurnOnWaitingMessage -> {
+      is TurnOnStartedMessage -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is TurnedOnMessage -> {
+      is TurnOnWaitingMessage -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is TurnOnNeedsPassphraseMessage -> {
+      is TurnedOnMessage -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is TurnOnWrongPassphraseMessage -> {
+      is TurnOnNeedsPassphraseMessage -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is TurnOnCancelledMessage -> {
+      is TurnOnWrongPassphraseMessage -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is TurnOnFailedMessage -> {
+      is TurnOnCancelledMessage -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is SyncDeviceMessage -> {
+      is TurnOnRefusedMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is DevicesListedMessage -> {
+      is TurnOnFailedMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is DevicesNeedKeyMessage -> {
+      is SyncDeviceMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is SyncCopyMessage -> {
+      is DevicesListedMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is DriveDataDeletedMessage -> {
+      is DevicesNeedKeyMessage -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataCancelledMessage -> {
+      is SyncCopyMessage -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataFailedMessage -> {
+      is DriveDataDeletedMessage -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is DriveSpaceMessage -> {
+      is DeleteDriveDataCancelledMessage -> {
         stream.write(147)
+        writeValue(stream, value.toList())
+      }
+      is DeleteDriveDataFailedMessage -> {
+        stream.write(148)
+        writeValue(stream, value.toList())
+      }
+      is DriveSpaceMessage -> {
+        stream.write(149)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)

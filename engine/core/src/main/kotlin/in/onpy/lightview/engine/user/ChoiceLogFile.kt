@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.user
 
+import `in`.onpy.lightview.engine.backup.BackupRefusal
 import `in`.onpy.lightview.engine.io.DocumentVersion
 import org.json.JSONArray
 import org.json.JSONException
@@ -75,8 +76,7 @@ object ChoiceLogFile {
     sealed interface Decoded {
         data class Valid(val ops: List<UserData.LoggedOp>, val skipped: Int) : Decoded
 
-        /** Not choices this version can read; [reason] says why, for the user. */
-        data class Invalid(val reason: String) : Decoded
+        data class Invalid(val refusal: BackupRefusal) : Decoded
     }
 
     fun decode(text: String): Decoded {
@@ -84,15 +84,15 @@ object ChoiceLogFile {
             try {
                 JSONObject(text)
             } catch (_: JSONException) {
-                return Decoded.Invalid("The backup's choices are damaged")
+                return Decoded.Invalid(BackupRefusal.Damaged)
             }
-        if (root.optString("format") != FORMAT) return Decoded.Invalid("The backup's choices are damaged")
+        if (root.optString("format") != FORMAT) return Decoded.Invalid(BackupRefusal.Damaged)
         when (DocumentVersion.of(root, VERSION, oldest = READ_VERSION)) {
             DocumentVersion.Readable -> Unit
-            DocumentVersion.Newer -> return Decoded.Invalid(DocumentVersion.NEWER)
-            DocumentVersion.Older -> return Decoded.Invalid("The backup's choices are damaged")
+            DocumentVersion.Newer -> return Decoded.Invalid(BackupRefusal.MadeByNewer)
+            DocumentVersion.Older -> return Decoded.Invalid(BackupRefusal.Damaged)
         }
-        val array = root.optJSONArray("ops") ?: return Decoded.Invalid("The backup's choices are damaged")
+        val array = root.optJSONArray("ops") ?: return Decoded.Invalid(BackupRefusal.Damaged)
         val (ops, skipped) = opsFromJson(array)
         return Decoded.Valid(ops, skipped)
     }

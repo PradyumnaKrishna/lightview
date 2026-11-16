@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.crypt.ConfigCheck
 import `in`.onpy.lightview.engine.crypt.CryptConfig
 import `in`.onpy.lightview.engine.crypt.CryptKeys
+import `in`.onpy.lightview.engine.crypt.CryptProblem
 import `in`.onpy.lightview.engine.crypt.CryptSource
 import `in`.onpy.lightview.engine.crypt.NameCipher
 import `in`.onpy.lightview.engine.scan.Scanner
@@ -61,11 +62,8 @@ class Folders internal constructor(
         return parsed
     }
 
-    /**
-     * Why [config] can't be this phone's, or null when it opens each encrypted folder shown
-     * here; showing none, it must fit one of the library's when the library holds checks.
-     */
-    private fun refusal(config: CryptConfig, keys: CryptKeys): String? {
+    /** With no encrypted folder shown here, [config] must fit one of the library's checks, if any. */
+    private fun refusal(config: CryptConfig, keys: CryptKeys): CryptProblem? {
         val encrypted = userData.libraryFolders().filter { it.kind == KIND_CRYPT }
         val fits = { folder: LibraryFolder ->
             folder.cryptCheck?.let { ConfigCheck.fits(config, keys, folder.root, it) }
@@ -74,21 +72,18 @@ class Folders internal constructor(
             val check =
                 fits(folder) ?: ConfigCheck.of(config, DriveSource(folder.root, tokens, driveApi), keys).let {
                     if (it is ConfigCheck.CantCheck) {
-                        return "Couldn't check this config against ${folder.name} (${it.error.name}). " +
-                            "Try again when online."
+                        return CryptProblem.CantCheck(folder.name, it.error)
                     }
                     it == ConfigCheck.Opens
                 }
             if (!check) {
-                return "This config doesn't open the files in ${folder.name}: " +
-                    "its passwords or name settings are not the ones they were encrypted with."
+                return CryptProblem.DoesNotOpen(folder.name)
             }
         }
         if (encrypted.none { it.shown } && encrypted.any { it.cryptCheck != null } &&
             encrypted.none { fits(it) == true }
         ) {
-            return "This config doesn't open your library's encrypted folders: " +
-                "its passwords or name settings are not the ones they were encrypted with."
+            return CryptProblem.DoesNotOpenLibrary
         }
         return null
     }

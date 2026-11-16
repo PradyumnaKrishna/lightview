@@ -254,6 +254,26 @@ enum class RunWorkMessage(val raw: Int) {
   }
 }
 
+/**
+ * What started a run: a periodic request, the one that waits for the charger, the user's
+ * run now, work asked for, a follow-up, a data transfer job, or another build's.
+ */
+enum class RunTriggerMessage(val raw: Int) {
+  PERIODIC(0),
+  CHARGER(1),
+  NOW(2),
+  ASKED(3),
+  FOLLOW_UP(4),
+  JOB(5),
+  OTHER(6);
+
+  companion object {
+    fun ofRaw(raw: Int): RunTriggerMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 /** How a run ended; [paused] when the user paused background work, never a failure. */
 enum class RunOutcomeMessage(val raw: Int) {
   FINISHED(0),
@@ -291,6 +311,24 @@ enum class WorkResultMessage(val raw: Int) {
 
   companion object {
     fun ofRaw(raw: Int): WorkResultMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+enum class WorkWhyMessage(val raw: Int) {
+  OFFLINE(0),
+  SIGNED_OUT(1),
+  NO_PERMISSION(2),
+  NO_SPACE(3),
+  UNREADABLE(4),
+  UNKNOWN(5),
+  DAILY_LIMIT(6),
+  DETAILS_UNREADABLE(7),
+  UNDECODABLE(8);
+
+  companion object {
+    fun ofRaw(raw: Int): WorkWhyMessage? {
       return values().firstOrNull { it.raw == raw }
     }
   }
@@ -429,7 +467,7 @@ data class PreviewEstimateMessage (
  */
 data class RunMessage (
   val work: RunWorkMessage,
-  val trigger: String,
+  val trigger: RunTriggerMessage,
   val outcome: RunOutcomeMessage,
   val started: Long,
   val tookMs: Long,
@@ -439,7 +477,7 @@ data class RunMessage (
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): RunMessage {
       val work = pigeonVar_list[0] as RunWorkMessage
-      val trigger = pigeonVar_list[1] as String
+      val trigger = pigeonVar_list[1] as RunTriggerMessage
       val outcome = pigeonVar_list[2] as RunOutcomeMessage
       val started = pigeonVar_list[3] as Long
       val tookMs = pigeonVar_list[4] as Long
@@ -549,7 +587,7 @@ data class WorkDoneMessage (
   val name: String,
   val result: WorkResultMessage,
   val at: Long,
-  val detail: String? = null
+  val why: WorkWhyMessage? = null
 )
  {
   companion object {
@@ -557,8 +595,8 @@ data class WorkDoneMessage (
       val name = pigeonVar_list[0] as String
       val result = pigeonVar_list[1] as WorkResultMessage
       val at = pigeonVar_list[2] as Long
-      val detail = pigeonVar_list[3] as String?
-      return WorkDoneMessage(name, result, at, detail)
+      val why = pigeonVar_list[3] as WorkWhyMessage?
+      return WorkDoneMessage(name, result, at, why)
     }
   }
   fun toList(): List<Any?> {
@@ -566,7 +604,7 @@ data class WorkDoneMessage (
       name,
       result,
       at,
-      detail,
+      why,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -577,7 +615,7 @@ data class WorkDoneMessage (
       return true
     }
     val other = other as WorkDoneMessage
-    return DevicePigeonUtils.deepEquals(this.name, other.name) && DevicePigeonUtils.deepEquals(this.result, other.result) && DevicePigeonUtils.deepEquals(this.at, other.at) && DevicePigeonUtils.deepEquals(this.detail, other.detail)
+    return DevicePigeonUtils.deepEquals(this.name, other.name) && DevicePigeonUtils.deepEquals(this.result, other.result) && DevicePigeonUtils.deepEquals(this.at, other.at) && DevicePigeonUtils.deepEquals(this.why, other.why)
   }
 
   override fun hashCode(): Int {
@@ -585,11 +623,11 @@ data class WorkDoneMessage (
     result = 31 * result + DevicePigeonUtils.deepHash(this.name)
     result = 31 * result + DevicePigeonUtils.deepHash(this.result)
     result = 31 * result + DevicePigeonUtils.deepHash(this.at)
-    result = 31 * result + DevicePigeonUtils.deepHash(this.detail)
+    result = 31 * result + DevicePigeonUtils.deepHash(this.why)
     return result
   }
   override fun toString(): String {
-    return "WorkDoneMessage(name=$name, result=$result, at=$at, detail=$detail)"
+    return "WorkDoneMessage(name=$name, result=$result, at=$at, why=$why)"
   }
 }
 
@@ -658,50 +696,60 @@ private open class DevicePigeonCodec : StandardMessageCodec() {
       }
       133.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          RunOutcomeMessage.ofRaw(it.toInt())
+          RunTriggerMessage.ofRaw(it.toInt())
         }
       }
       134.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          WorkStageMessage.ofRaw(it.toInt())
+          RunOutcomeMessage.ofRaw(it.toInt())
         }
       }
       135.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          WorkResultMessage.ofRaw(it.toInt())
+          WorkStageMessage.ofRaw(it.toInt())
         }
       }
       136.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          DestinationMessage.ofRaw(it.toInt())
+          WorkResultMessage.ofRaw(it.toInt())
         }
       }
       137.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          StorageMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          WorkWhyMessage.ofRaw(it.toInt())
         }
       }
       138.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          PreviewEstimateMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          DestinationMessage.ofRaw(it.toInt())
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          RunMessage.fromList(it)
+          StorageMessage.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          WorkNowMessage.fromList(it)
+          PreviewEstimateMessage.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          WorkDoneMessage.fromList(it)
+          RunMessage.fromList(it)
         }
       }
       142.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          WorkNowMessage.fromList(it)
+        }
+      }
+      143.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          WorkDoneMessage.fromList(it)
+        }
+      }
+      144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           ActivityMessage.fromList(it)
         }
@@ -727,44 +775,52 @@ private open class DevicePigeonCodec : StandardMessageCodec() {
         stream.write(132)
         writeValue(stream, value.raw.toLong())
       }
-      is RunOutcomeMessage -> {
+      is RunTriggerMessage -> {
         stream.write(133)
         writeValue(stream, value.raw.toLong())
       }
-      is WorkStageMessage -> {
+      is RunOutcomeMessage -> {
         stream.write(134)
         writeValue(stream, value.raw.toLong())
       }
-      is WorkResultMessage -> {
+      is WorkStageMessage -> {
         stream.write(135)
         writeValue(stream, value.raw.toLong())
       }
-      is DestinationMessage -> {
+      is WorkResultMessage -> {
         stream.write(136)
         writeValue(stream, value.raw.toLong())
       }
-      is StorageMessage -> {
+      is WorkWhyMessage -> {
         stream.write(137)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PreviewEstimateMessage -> {
+      is DestinationMessage -> {
         stream.write(138)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is RunMessage -> {
+      is StorageMessage -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is WorkNowMessage -> {
+      is PreviewEstimateMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is WorkDoneMessage -> {
+      is RunMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is ActivityMessage -> {
+      is WorkNowMessage -> {
         stream.write(142)
+        writeValue(stream, value.toList())
+      }
+      is WorkDoneMessage -> {
+        stream.write(143)
+        writeValue(stream, value.toList())
+      }
+      is ActivityMessage -> {
+        stream.write(144)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)

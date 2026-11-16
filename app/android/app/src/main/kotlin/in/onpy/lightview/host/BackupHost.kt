@@ -12,6 +12,7 @@ import `in`.onpy.lightview.engine.android.Refusal
 import `in`.onpy.lightview.engine.android.RestoreFile
 import `in`.onpy.lightview.engine.android.RestoreResult
 import `in`.onpy.lightview.engine.backup.BackupLevel
+import `in`.onpy.lightview.engine.backup.BackupRefusal
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.host.backup.BackupApi
@@ -22,6 +23,7 @@ import `in`.onpy.lightview.host.backup.BackupLevelMessage
 import `in`.onpy.lightview.host.backup.BackupNeedsPassphraseMessage
 import `in`.onpy.lightview.host.backup.BackupProgressMessage
 import `in`.onpy.lightview.host.backup.BackupProgressStreamHandler
+import `in`.onpy.lightview.host.backup.BackupRefusalMessage
 import `in`.onpy.lightview.host.backup.BackupSavedMessage
 import `in`.onpy.lightview.host.backup.BackupSizesMessage
 import `in`.onpy.lightview.host.backup.CauseMessage
@@ -32,12 +34,13 @@ import `in`.onpy.lightview.host.backup.PassphraseShownMessage
 import `in`.onpy.lightview.host.backup.PassphraseUnknownMessage
 import `in`.onpy.lightview.host.backup.PickedFileMessage
 import `in`.onpy.lightview.host.backup.PigeonEventSink
+import `in`.onpy.lightview.host.backup.RefusedFileMessage
 import `in`.onpy.lightview.host.backup.RestoreFileMessage
 import `in`.onpy.lightview.host.backup.RestoreMessage
 import `in`.onpy.lightview.host.backup.RestoreProgressStreamHandler
 import `in`.onpy.lightview.host.backup.RestoreRefusedMessage
 import `in`.onpy.lightview.host.backup.RestoredMessage
-import `in`.onpy.lightview.host.backup.UnusableFileMessage
+import `in`.onpy.lightview.host.backup.UnreadableFileMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -163,10 +166,29 @@ internal class BackupHost(
 
     private fun Refusal.toMessage(): RestoreFileMessage =
         when (this) {
-            Refusal.Locked -> LockedFileMessage(wrong = false)
-            Refusal.WrongPassphrase -> LockedFileMessage(wrong = true)
-            is Refusal.Invalid -> UnusableFileMessage(reason, CauseMessage.UNREADABLE)
-            is Refusal.Unreadable -> UnusableFileMessage(null, cause.toMessage())
+            Refusal.Locked -> {
+                LockedFileMessage(wrong = false)
+            }
+
+            Refusal.WrongPassphrase -> {
+                LockedFileMessage(wrong = true)
+            }
+
+            is Refusal.Invalid -> {
+                RefusedFileMessage(
+                    when (refusal) {
+                        BackupRefusal.NotABackup -> BackupRefusalMessage.NOT_ABACKUP
+                        BackupRefusal.MadeByNewer -> BackupRefusalMessage.MADE_BY_NEWER
+                        BackupRefusal.MadeBefore050 -> BackupRefusalMessage.MADE_BEFORE050
+                        BackupRefusal.Damaged -> BackupRefusalMessage.DAMAGED
+                        BackupRefusal.Incomplete -> BackupRefusalMessage.INCOMPLETE
+                    },
+                )
+            }
+
+            is Refusal.Unreadable -> {
+                UnreadableFileMessage(cause.toMessage())
+            }
         }
 
     // A translation only: core judges causes, and Pigeon files can't share the enum.
