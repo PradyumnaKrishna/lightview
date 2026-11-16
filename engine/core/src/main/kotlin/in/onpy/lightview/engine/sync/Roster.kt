@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.sync
 import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.io.DocumentVersion
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -80,7 +81,8 @@ class Roster(private val cards: Map<String, Card>) {
 /**
  * What a member's box in the keyring holds: every generation
  * of the data key, and the new passphrase key (and, when the rotating device could read it,
- * the passphrase), signed by the device [by] that rotated, for the device [to].
+ * the passphrase), signed by the device [by] that rotated, for the device [to], with the
+ * devices the rotation [removed].
  */
 class MemberGift(
     val by: String,
@@ -88,6 +90,7 @@ class MemberGift(
     val key: DataKey,
     val passphraseKey: BackupKey,
     val passphrase: Passphrase?,
+    val removed: Set<String> = emptySet(),
 ) {
     /** The box for [card]'s device, signed with [signer], under keyring generation [keyId]. */
     fun box(card: Card, signer: DeviceKeys, keyId: String): ByteArray {
@@ -98,6 +101,7 @@ class MemberGift(
                 .put("keys", key.encode())
                 .put("passphraseKey", b64(passphraseKey.encode()))
                 .apply { passphrase?.let { put("passphrase", it.text) } }
+                .put("removed", JSONArray(removed.toList()))
                 .toString()
         val signed = JSONObject().put("body", body).put("sig", b64(signer.sign(body.toByteArray()))).toString()
         return DeviceKeys.box(card.boxKey, signed.toByteArray(), associated(keyId))
@@ -126,6 +130,10 @@ class MemberGift(
                     DataKey.decode(root.getString("keys")),
                     BackupKey.decode(unb64(root.getString("passphraseKey"))),
                     root.optString("passphrase").ifEmpty { null }?.let(Passphrase::parse),
+                    root.optJSONArray("removed")?.let { a ->
+                        (0 until a.length()).mapTo(mutableSetOf()) { a.getString(it) }
+                    }
+                        ?: emptySet(),
                 )
             } catch (_: JSONException) {
                 null

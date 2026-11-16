@@ -106,8 +106,9 @@ class ContentSync(
             val pack = group.second
             val fileId = files.getValue(pack)
             // Packs aren't signed (never read whole): the signed index's MD5 must be Drive's own
-            // for the file, which no one sets, so a pack written over behind its index is refused.
-            if (data.file(fileId)?.md5?.let { it != packs.getValue(pack).md5 } == true) {
+            // for the file, which no one sets, so a pack written over behind its index is refused,
+            // and so is one Drive gives none for. One gone is read from elsewhere below.
+            if (data.file(fileId)?.let { it.md5 == null || it.md5 != packs.getValue(pack).md5 } == true) {
                 items.forEach { store.itemUnreadable(it.id, pack) }
                 damaged += items.size
                 done += items.size

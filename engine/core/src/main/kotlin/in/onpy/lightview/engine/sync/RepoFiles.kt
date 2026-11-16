@@ -88,7 +88,7 @@ sealed interface Read {
  */
 fun DataKey.read(kind: FileKind, file: AppDataFile, bytes: ByteArray, roster: Roster?): Read {
     val opened =
-        when (val o = open(file.name, bytes)) {
+        when (val o = open(file.name, bytes, kind.most)) {
             is DataKey.Opened.Open -> o
             DataKey.Opened.OtherKey -> return Read.OtherKey
             DataKey.Opened.Damaged -> return Read.Damaged

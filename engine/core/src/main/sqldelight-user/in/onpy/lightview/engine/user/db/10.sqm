@@ -1,0 +1,11 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- User schema 10 → 11: the fields the log was last folded with (UserData.FOLDED_FIELDS). A
+-- build that folds more fields than the one before folds the whole log again once, so the
+-- operations an older build kept unfolded (another device's newer fields) take effect.
+-- Every store upgraded starts at 0 and folds again.
+CREATE TABLE fold_version (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
+    folded INTEGER NOT NULL
+);
+
+INSERT INTO fold_version VALUES (0, 0);

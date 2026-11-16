@@ -239,7 +239,7 @@ class ChoiceSync(
         val batch =
             if (roster == null) {
                 // Before the library signs: batches and snapshots of builds before alike.
-                when (val opened = key.open(file.name, bytes)) {
+                when (val opened = key.open(file.name, bytes, kind?.most ?: FileKind.LEGACY_MOST)) {
                     is DataKey.Opened.Open -> Logical.parse(opened.logical) to opened.plain
                     DataKey.Opened.OtherKey -> null.also { tally.otherKey++ }
                     DataKey.Opened.Damaged -> null.also { tally.damaged++ }
@@ -290,7 +290,7 @@ class ChoiceSync(
         for (file in files) {
             store.doneWaiting(file.id)
             val bytes = data.read(file.id, FileKind.Card.most)
-            val open = bytes?.let { key.open(file.name, it) }
+            val open = bytes?.let { key.open(file.name, it, FileKind.Card.most) }
             when {
                 open is DataKey.Opened.Open -> {
                     val card =
@@ -376,9 +376,12 @@ class ChoiceSync(
     private fun readEntry(file: AppDataFile, stream: String, roster: Roster?): Boolean {
         val read = data.read(file.id, FileKind.Device.most)?.let { key.read(FileKind.Device, file, it, roster) }
         if (read == Read.Waiting || read == Read.OtherKey) {
-            // Under a generation not held yet, it may be a member's: nothing expires meanwhile.
-            // Its writer no member (a removed device's last write), it holds nothing back.
-            if (read == Read.OtherKey) store.unreadable(file.id, FileKind.Device)
+            // Under a generation not held yet, or a device known here whose card isn't read
+            // yet: it may be a member's, so nothing expires meanwhile. One of a writer never
+            // known here (a removed device writing again, a planted file) holds nothing back.
+            if (read == Read.OtherKey || store.peers().any { it.fileId == file.id }) {
+                store.unreadable(file.id, FileKind.Device)
+            }
             store.wait(file.id, stamp())
             return true
         }

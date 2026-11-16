@@ -40,8 +40,12 @@ data class DeviceEntry(
 ) {
     val newestCopy: Long get() = copies.maxOfOrNull { it.seq } ?: -1
 
-    /** Whether this entry is older than one already seen, whose highest values were [top]. */
-    fun wentBack(top: Top): Boolean = seq < top.seq || opsNext < top.opsNext || newestCopy < top.newestCopy
+    /**
+     * An entry naming no copy is not a rollback: a removed device (its copies deleted) writes its
+     * entry again so, and it names no older copy to restore from.
+     */
+    fun wentBack(top: Top): Boolean =
+        seq < top.seq || opsNext < top.opsNext || (copies.isNotEmpty() && newestCopy < top.newestCopy)
 
     /** The highest values seen of a device's entry, so far. */
     data class Top(val seq: Long, val opsNext: Long, val newestCopy: Long) {

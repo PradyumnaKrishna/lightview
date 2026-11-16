@@ -163,14 +163,18 @@ class LibrarySync internal constructor(
     private fun members() = Members(recorded, user, known, device(), clock, ::keepJoining)
 
     /**
-     * Keeps [new], a recovery key that came with a new generation of the data key (from a
-     * rotation here or another member's box), as this phone's; nothing when it is this
-     * phone's already. Without its passphrase it is kept as the key alone, and the
-     * passphrase reads as unknown here.
+     * Keeps the recovery key that came with [checked]'s generation of the data key (from a
+     * rotation here or another member's box), if any, as this phone's, then marks it kept;
+     * the membership to sync with. Without its passphrase it is kept as the key alone, and
+     * the passphrase reads as unknown here. The membership holds it until then, so a crash
+     * in between keeps it next time.
      */
-    private fun adopt(new: NewPassphrase?) {
-        if (new == null || keys.kept()?.sameAs(new.key) == true) return
-        new.passphrase?.let { keys.adopt(it, new.key) } ?: keys.adoptKey(new.key)
+    private fun adopt(members: Members, checked: Members.Checked): Membership {
+        val new = checked.newPassphrase ?: return checked.membership
+        if (keys.kept()?.sameAs(new.key) != true) {
+            new.passphrase?.let { keys.adopt(it, new.key) } ?: keys.adoptKey(new.key)
+        }
+        return members.adopted(checked.membership)
     }
 
     /** Off here: the key forgotten, slices cancelled, nothing shown; [lastSynced] kept unless cleared. */
@@ -461,10 +465,10 @@ class LibrarySync internal constructor(
                     var report: ChoiceSync.Report? = null
                     val problem =
                         try {
-                            val checked = members().check(joining, keys.kept(), ::keptPassphrase)
-                            adopt(checked.newPassphrase)
+                            val members = members()
+                            val checked = members.check(joining, keys.kept(), ::keptPassphrase)
+                            val now = adopt(members, checked)
                             val keyring = checked.problem?.let(::problemOf)
-                            val now = checked.membership
                             if (checked.problem == KeyProblem.KeyChanged) {
                                 // The key held is no longer the library's: nothing is written under it.
                                 keyring
@@ -834,7 +838,7 @@ class LibrarySync internal constructor(
                         return@withLock RemoveDevice.Failed(SourceError.Unknown)
                     }
                     val removed = members.remove(now, stream, recoveryKey)
-                    adopt(removed.newPassphrase)
+                    adopt(members, removed)
                     if (removed.problem != null) return@withLock RemoveDevice.Failed(SourceError.Unknown)
                     RemoveDevice.Removed
                 } catch (e: SourceException) {

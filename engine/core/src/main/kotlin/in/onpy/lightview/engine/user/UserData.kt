@@ -86,14 +86,37 @@ class UserData(
 
     enum class MirrorSync { Unchanged, Refilled }
 
-    /** Makes the catalog's copy match `user.db`; run when the engine opens. */
+    /**
+     * Makes the catalog's copy match `user.db`; run when the engine opens. A build that
+     * folds more fields than the log was last folded with folds it all again first
+     * ([foldNewFields]), before a catalog kept from before is adopted.
+     */
     fun syncMirror(): MirrorSync =
         synchronized(lock) {
+            val refolded = foldNewFields()
             adoptFolders()
-            if (mirror.generation().executeAsOne() == choices.generation().executeAsOne()) return MirrorSync.Unchanged
+            if (!refolded && mirror.generation().executeAsOne() == choices.generation().executeAsOne()) {
+                return MirrorSync.Unchanged
+            }
             refill()
             MirrorSync.Refilled
         }
+
+    /**
+     * Folds the whole log again, in `user.db` alone, when this build folds fields the last
+     * fold didn't ([FOLD_VERSION]): an older build keeps operations on fields it doesn't know
+     * in the log, unfolded ([mergeLog]), and they take effect here. True when it folded; the
+     * catalog's copy then follows, once adoption ran, so nothing is copied from a half state.
+     */
+    private fun foldNewFields(): Boolean {
+        if (choices.foldedWith().executeAsOne() >= FOLD_VERSION) return false
+        user.transaction {
+            fold(choices.keys().executeAsList().map { it.subject to it.field_ })
+            choices.setFoldedWith(FOLD_VERSION)
+            choices.bumpGeneration()
+        }
+        return true
+    }
 
     /** Sets or clears [mark] on [fingerprints]. */
     fun mark(fingerprints: Set<Fingerprint>, mark: Mark, on: Boolean) {
@@ -244,7 +267,6 @@ class UserData(
         val matched: Int,
         /** No indexed file has these yet; they attach as indexing finds them. */
         val waiting: Int,
-        /** Operations on fields this version doesn't know, left out. */
         val skipped: Int = 0,
     )
 
@@ -282,10 +304,9 @@ class UserData(
         )
 
     /**
-     * Adds a log exported from this or another install: operations already here (by ID)
-     * add nothing, and each key keeps its newest operation. Malformed operations are left
-     * out and counted in [MergeReport.skipped]; ones on fields this version doesn't know
-     * are kept in the log, unfolded, so a newer version's choices survive a round trip.
+     * Operations on unknown fields are kept unfolded, so a newer version's choices survive a round trip.
+     * One dated more than [AHEAD] ahead is held back until its time is near ([releaseHeld]), so a clock far
+     * ahead or a forged file can't win every key for years, nor drag this phone's clock with it.
      *
      * @param synced came through Drive sync, so this device never publishes them again.
      */
@@ -839,21 +860,19 @@ class UserData(
 
     /**
      * Makes the catalog's folders the ones shown here, with their names, kinds and hidden
-     * folders. A catalog folder the log names but this device doesn't show (removed here or
-     * from the library) goes, with its files; one the log never named (a test's own) stays.
+     * folders. A catalog folder goes, with its files, only when the folded choices say so:
+     * it is in the library but not shown here, or its winning `folder` operation removed it
+     * from the library. One whose state isn't known (never named in the log: a test's own)
+     * stays.
      */
     private fun copyFolders() {
         val folders = catalog.librarySourceQueries
-        val wanted =
-            choices
-                .libraryFolders()
-                .executeAsList()
-                .filter { it.shown }
-                .associateBy { it.folder }
-        val known = choices.folderKeys().executeAsList().toSet()
+        val listed = choices.libraryFolders().executeAsList()
+        val wanted = listed.filter { it.shown }.associateBy { it.folder }
+        val inLibrary = listed.mapTo(mutableSetOf()) { it.folder }
         val rows = folders.all().executeAsList().associateBy { folderKey(it.kind, it.root) }
         for ((key, row) in rows) {
-            if (key in known && key !in wanted) {
+            if (key !in wanted && (key in inLibrary || removedFromLibrary(key))) {
                 folders.deleteAssetsOf(row.id)
                 folders.delete(row.id)
             }
@@ -879,6 +898,10 @@ class UserData(
         }
     }
 
+    /** Whether folder [key]'s winning `folder` operation took it out of the library. */
+    private fun removedFromLibrary(key: String): Boolean =
+        choices.winner(key, FOLDER, "").executeAsOneOrNull()?.let { it.value_ == null } == true
+
     private fun folderName(raw: String, root: String): String =
         raw
             .trim()
@@ -889,6 +912,13 @@ class UserData(
     private companion object {
         /** Stays well under SQLite's bound-parameter limit. */
         const val CHUNK = 500
+
+        /**
+         * The fields this build folds, as a number raised whenever [FIELDS] grows: a log
+         * last folded with a lower one is folded again ([foldNewFields]). 1: marks, albums
+         * and the library's folders.
+         */
+        const val FOLD_VERSION = 1L
 
         val AHEAD: Duration = Duration.ofDays(1)
         const val ON = "1"

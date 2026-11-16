@@ -152,6 +152,14 @@ CREATE TABLE folder_adoption (
 
 INSERT INTO folder_adoption VALUES (0, 1);
 
+-- When a build folds more fields than these, the whole log is folded again once.
+CREATE TABLE fold_version (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
+    folded INTEGER NOT NULL
+);
+
+INSERT INTO fold_version VALUES (0, 0);
+
 generation:
 SELECT value FROM generation;
 
@@ -377,3 +385,9 @@ SELECT adopted FROM folder_adoption;
 
 setAdopted:
 UPDATE folder_adoption SET adopted = 1;
+
+foldedWith:
+SELECT folded FROM fold_version;
+
+setFoldedWith:
+UPDATE fold_version SET folded = ?;

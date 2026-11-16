@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.sync
 import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.io.DocumentVersion
+import `in`.onpy.lightview.engine.io.readBytesUpTo
 import `in`.onpy.lightview.engine.io.toHex
 import org.json.JSONArray
 import org.json.JSONException
@@ -135,8 +136,10 @@ class DataKey internal constructor(generations: List<Generation>) {
      * nonce. The logical name is inside, and [open] checks it against the file's Drive name,
      * so a renamed or swapped file is refused.
      */
-    fun seal(logical: String, plain: ByteArray): ByteArray {
-        val packed = gzip(JSONObject().put("name", logical).toString().toByteArray() + 0.toByte() + plain)
+    fun seal(logical: String, plain: ByteArray): ByteArray =
+        sealPacked(gzip(JSONObject().put("name", logical).toString().toByteArray() + 0.toByte() + plain))
+
+    internal fun sealPacked(packed: ByteArray): ByteArray {
         val padded =
             ByteBuffer
                 .allocate(padTo(Int.SIZE_BYTES + packed.size))
@@ -159,8 +162,12 @@ class DataKey internal constructor(generations: List<Generation>) {
         data object Damaged : Opened
     }
 
-    /** Opens a file sealed by [seal] under any generation held, whose Drive name is [driveName]. */
-    fun open(driveName: String, file: ByteArray): Opened {
+    /**
+     * Content that inflates past [most] is [Opened.Damaged], never inflated further: a removed
+     * device could plant a small file that inflates to gigabytes, and the writer, whose signature
+     * would refuse it, is known only from inside.
+     */
+    fun open(driveName: String, file: ByteArray, most: Long = FileKind.Copy.most): Opened {
         try {
             if (file.size < MAGIC.size + 2 || !file.copyOf(MAGIC.size).contentEquals(MAGIC) ||
                 file[MAGIC.size] != VERSION
@@ -181,8 +188,9 @@ class DataKey internal constructor(generations: List<Generation>) {
                         file.size - nonceStart - NONCE_BYTES,
                     ),
                 )
-            val packed = ByteArray(padded.int).also { padded.get(it) }
-            val unpacked = gunzip(packed)
+            val length = padded.int
+            if (length < 0 || length > padded.remaining()) return Opened.Damaged
+            val unpacked = gunzip(padded.array(), padded.position(), length, most) ?: return Opened.Damaged
             val split = unpacked.indexOf(0)
             val logical = JSONObject(String(unpacked, 0, split)).getString("name")
             if (nameOf(logical) != driveName) return Opened.Damaged
@@ -482,7 +490,11 @@ private fun gzip(bytes: ByteArray): ByteArray =
         .also { out -> GZIPOutputStream(out).use { it.write(bytes) } }
         .toByteArray()
 
-private fun gunzip(bytes: ByteArray): ByteArray = GZIPInputStream(bytes.inputStream()).use { it.readBytes() }
+private fun gunzip(bytes: ByteArray, offset: Int, length: Int, most: Long): ByteArray? {
+    val limit = minOf(most, Int.MAX_VALUE - 1L).toInt()
+    val plain = GZIPInputStream(bytes.inputStream(offset, length)).use { it.readBytesUpTo(limit + 1) }
+    return plain.takeIf { it.size <= limit }
+}
 
 /** What [joinLibrary] made of this device's key and the library's keyring. */
 sealed interface Joined {
