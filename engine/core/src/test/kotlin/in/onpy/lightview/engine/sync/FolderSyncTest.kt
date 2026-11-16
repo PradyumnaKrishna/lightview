@@ -123,6 +123,46 @@ class FolderSyncTest {
         }
 
     @Test
+    fun `a folder reconnected on one device moves on another, with its files and hidden folders`() =
+        runTest {
+            val phone = Device("phone")
+            val tablet = Device("tablet")
+            phone.choices.addFolder(KIND, ROOT, "Library", cryptCheck = null)
+            phone.sync()
+            tablet.sync()
+            tablet.choices.showFolder(key)
+            tablet.choices.skipHere(key, "private", skipped = true)
+            val folder = tablet.shown().single().id
+            Scanner(tablet.catalog.db).scan(
+                folder,
+                FakeMediaSource().apply {
+                    put("home/a.jpg")
+                    put("private/b.jpg")
+                },
+            )
+
+            phone.later()
+            phone.choices.reconnectFolder(key, KIND, "folder-2", cryptCheck = null)
+            phone.sync()
+            tablet.sync()
+
+            val moved = tablet.shown().single()
+            assertEquals(folder to "folder-2", moved.id to moved.root)
+            assertEquals(
+                1,
+                tablet.catalog.db.assetQueries
+                    .countVisible(folder)
+                    .executeAsOne(),
+            )
+            assertEquals(
+                listOf("private"),
+                tablet.catalog.db.librarySourceQueries
+                    .skippedPaths(folder)
+                    .executeAsList(),
+            )
+        }
+
+    @Test
     fun `a rebuilt catalog keeps the library's folders as named`() {
         val user = testUser()
         val choices = UserData(user, TestCatalog().db, clock).also { it.syncMirror() }

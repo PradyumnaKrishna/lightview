@@ -62,10 +62,13 @@ class Scanner(
      * is due for repeating, or the user asked to index at [freshSince] (epoch millis)
      * and no complete walk has started since. So a request the system restarts (after
      * an app update, say) resumes or skips what it already walked instead of walking
-     * everything again.
+     * everything again. A folder with folders hidden everywhere that no walk has placed yet
+     * (an upgraded or rebuilt catalog) is walked at once, so their files leave the timeline
+     * and their reads.
      */
     fun needsWalk(sourceId: Long, freshSince: Long? = null): Boolean {
         val last = db.scanRunQueries.latest(sourceId).executeAsOneOrNull() ?: return true
+        if (db.librarySourceQueries.exclusionsUnplaced(sourceId).executeAsOne()) return true
         val now = clock.millis()
         return when (ScanStatus.fromDb(last.status)) {
             ScanStatus.Running -> {
@@ -223,6 +226,8 @@ class Scanner(
                     }
                 }
             }
+            // The root too: it tells a folder listed since source_dir began (exclusionsUnplaced).
+            if (dir.path.isEmpty()) db.librarySourceQueries.putDir(sourceId, dir.folderId, "")
             for (sub in listing.dirs) {
                 db.walkQueries.addDir(runId, sub.id, sub.path)
                 // By ID, so a folder hidden everywhere (excluded_dir) is found wherever it is now.

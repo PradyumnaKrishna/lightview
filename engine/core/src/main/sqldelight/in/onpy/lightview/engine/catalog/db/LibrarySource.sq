@@ -88,6 +88,12 @@ putDir {
     INSERT OR REPLACE INTO source_dir(source_id, dir_id, path) VALUES (:sourceId, :dirId, :path);
 }
 
+-- True for a catalog from before source_dir, whose excluded files can't be told until a walk.
+-- A walk records the root itself (path ''), so this asks for one walk only.
+exclusionsUnplaced:
+SELECT EXISTS (SELECT 1 FROM excluded_dir WHERE source_id = :sourceId)
+   AND NOT EXISTS (SELECT 1 FROM source_dir WHERE source_id = :sourceId);
+
 dirAt:
 SELECT dir_id FROM source_dir WHERE source_id = ? AND path = ?;
 

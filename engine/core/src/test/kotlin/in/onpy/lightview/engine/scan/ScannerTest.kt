@@ -41,6 +41,23 @@ class ScannerTest {
         }
 
     @Test
+    fun `a folder hidden everywhere that no walk placed yet is walked at once, and its files leave`() =
+        runTest {
+            source.put("home/a.jpg")
+            source.put("trip/b.jpg")
+            scan()
+            // A walk of a catalog from before folders were kept by ID: none placed.
+            catalog.driver.execute(null, "DELETE FROM source_dir", 0)
+            // FakeMediaSource names each folder by its path.
+            catalog.db.librarySourceQueries.exclude(catalog.sourceId, "trip")
+
+            assertTrue(scanner.needsWalk(catalog.sourceId))
+            scan()
+            assertFalse(scanner.needsWalk(catalog.sourceId))
+            assertEquals(1, catalog.visibleAssets())
+        }
+
+    @Test
     fun `a reconnected folder keeps its photos, each file listed at the new place taking over the old one`() =
         runTest {
             source.put("Photos/2024/a.jpg", size = 1_000)

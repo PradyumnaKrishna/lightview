@@ -334,6 +334,7 @@ class LightViewEngine internal constructor(
             previews::again,
             { previewWindow(settingsStore.current()) },
             clock,
+            userData::hidesFolders,
         )
 
     suspend fun repair(target: RepairTarget, kinds: Set<RepairKind>): Int {

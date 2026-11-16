@@ -60,8 +60,8 @@ data class CopyFile(
     companion object {
         const val FORMAT = "lightview-copy"
 
-        /** 2 carries the library's folders' fields in its choices, which version 1 readers skip. */
-        const val VERSION = 2
+        /** 2 carries the library's folders' fields in its choices, 3 `movedTo`; older readers keep them unfolded. */
+        const val VERSION = 3
         const val READ_VERSION = 1
 
         fun decode(logical: Logical, plain: ByteArray): CopyFile? =

@@ -6,6 +6,7 @@ import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
+import `in`.onpy.lightview.engine.user.folderKey
 import kotlinx.coroutines.runBlocking
 import java.time.Duration
 import kotlin.test.Test
@@ -67,6 +68,24 @@ class GoneDeletionTest {
 
             assertEquals(1, pipeline.maintenance().deleteLongGone())
             assertEquals(listOf("b.jpg"), gone().map { it.name })
+        }
+
+    @Test
+    fun `a gone file's kept data stays while a folder of the library is hidden here`() =
+        runBlocking<Unit> {
+            pipeline.indexed("a.jpg", "b.jpg")
+            val key = pipeline.contentKey("a.jpg")
+            // Another folder of the library, not shown here: a copy of a.jpg may sit there.
+            val choices = pipeline.catalog.userData(pipeline.user)
+            choices.addFolder("drive", "other", "Other", cryptCheck = null)
+            choices.removeFolder(folderKey("drive", "other"), fromLibrary = false)
+            pipeline.source.remove("a.jpg")
+            pipeline.list()
+            pipeline.clock.advance(Maintenance.GONE_FOR.plusDays(1))
+
+            pipeline.maintenance().deleteLongGone()
+
+            assertNotNull(pipeline.kept.master(key))
         }
 
     @Test

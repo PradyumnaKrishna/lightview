@@ -113,7 +113,9 @@ class PipelineHarness(
         Issues(catalog.db, kept, files, WorkAttempts(catalog.db, clock).maxAttempts, previews(tuning)::retryMasters) {}
 
     fun maintenance(tuning: Tuning = Tuning(), window: Long? = null) =
-        Maintenance(catalog.db, kept, files, tuning.derivations, previews(tuning)::again, { window }, clock)
+        Maintenance(catalog.db, kept, files, tuning.derivations, previews(tuning)::again, { window }, clock) {
+            user.userQueries.hidesFolders().executeAsOne()
+        }
 
     suspend fun indexed(vararg names: String) {
         for ((i, name) in names.withIndex()) source.put(name, testJpeg("2025:07:${10 + i} 10:00:00"))

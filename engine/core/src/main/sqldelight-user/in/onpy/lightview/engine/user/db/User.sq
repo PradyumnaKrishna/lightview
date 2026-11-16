@@ -371,6 +371,15 @@ INSERT OR IGNORE INTO folder_shown(folder) VALUES (?);
 unshow:
 DELETE FROM folder_shown WHERE folder = ?;
 
+isShown:
+SELECT EXISTS (SELECT 1 FROM folder_shown WHERE folder = ?);
+
+-- Folder :from moved to :to: the folders hidden in it here are hidden there.
+moveSkipped {
+    INSERT OR IGNORE INTO folder_skipped(folder, path) SELECT :to, path FROM folder_skipped WHERE folder = :from;
+    DELETE FROM folder_skipped WHERE folder = :from;
+}
+
 skipHere:
 INSERT OR IGNORE INTO folder_skipped(folder, path) VALUES (?, ?);
 
@@ -391,3 +400,8 @@ SELECT folded FROM fold_version;
 
 setFoldedWith:
 UPDATE fold_version SET folded = ?;
+
+-- Whether a folder of the library isn't shown here: what this phone can't see of it may
+-- still hold content it keeps.
+hidesFolders:
+SELECT EXISTS (SELECT 1 FROM library_folder WHERE folder NOT IN (SELECT folder FROM folder_shown));

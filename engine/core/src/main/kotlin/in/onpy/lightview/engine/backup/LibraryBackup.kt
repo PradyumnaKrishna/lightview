@@ -497,17 +497,13 @@ class LibraryBackup(
             }
 
     /**
-     * Drops restored data that no listed file took, with its preview files, once every
-     * folder has been walked in full since the restore and every listed file has had its
-     * header read: nothing else could take it. Files in skipped folders are read no
-     * further, so restored data of the same size as one of them that was never read is
-     * kept: it may be that file, moved there. The user's choices stay (they attach if
-     * the file appears later). Data a file took is kept as any other.
-     *
-     * @return contents dropped.
+     * Runs only once every folder was walked in full and every listed file's header read: nothing
+     * else could take the data then. Data the size of an unread file in a skipped folder is kept
+     * (it may be that file, moved), and nothing is dropped while a library folder is hidden here.
      */
     fun dropUnmatched(): Int {
         val since = kept.restoredSince() ?: return 0
+        if (user.hidesFolders()) return 0
         if (!catalog.backupQueries.settledSince(since).executeAsOne()) return 0
         val restored = kept.restoredIds()
         val used = restored.chunked(CHUNK).flatMap { catalog.backupQueries.keysInUse(it).executeAsList() }.toSet()

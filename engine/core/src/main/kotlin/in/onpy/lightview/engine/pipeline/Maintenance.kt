@@ -76,6 +76,9 @@ data class RepairOffer(
  * @param again fetches previews again ([PreviewProcessor.again]).
  * @param previewWindow the capture time before which previews are outside the preview
  *   setting; null when none are (all kept, or only opened ones, which aren't recorded).
+ * @param hidesFolders whether a folder of the library isn't shown here (`UserData.hidesFolders`):
+ *   its files aren't in the catalog, so a gone file's kept data may be theirs too, and none
+ *   is freed meanwhile.
  */
 class Maintenance(
     private val db: CatalogDatabase,
@@ -85,6 +88,7 @@ class Maintenance(
     private val again: (contentKeys: List<String>) -> Unit,
     private val previewWindow: suspend () -> Long?,
     private val clock: Clock,
+    private val hidesFolders: () -> Boolean,
 ) {
     suspend fun offers(target: RepairTarget): List<RepairOffer> =
         when (target) {
@@ -239,12 +243,15 @@ class Maintenance(
                         emptyList(),
                     )
                 }
+                // A folder hidden here may hold any content: as if a file not read yet held it.
+                val hidden = hidesFolders()
                 val rows =
                     ids
                         .chunked(CHUNK)
                         .flatMap { db.previewQueries.goneContent(it).executeAsList() }
-                        .filterNot { waitForMaybe && it.may_be_in_use }
-                val freed = rows.filterNot { it.in_use || it.may_be_in_use }.map { it.content_key }.distinct()
+                        .filterNot { waitForMaybe && (hidden || it.may_be_in_use) }
+                val freed =
+                    rows.filterNot { hidden || it.in_use || it.may_be_in_use }.map { it.content_key }.distinct()
                 val thumbnails = freed.chunked(CHUNK).flatMap { db.previewQueries.thumbnailsOf(it).executeAsList() }
                 rows.map { it.id }.chunked(CHUNK).forEach {
                     db.assetQueries.deleteOfObjects(it)

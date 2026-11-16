@@ -209,10 +209,7 @@ class Folders internal constructor(
         val row =
             database.librarySourceQueries.byId(sourceId).executeAsOneOrNull()
                 ?: return AddFolderResult.FolderUnreadable(SourceError.NotFound)
-        // The library holds the new place in the old one's stead, on every device.
-        userData.reconnectFolder(folderKey(row.kind, row.root), kind, folderId, cryptCheckOf(kind, folderId)) {
-            database.librarySourceQueries.reconnect(kind, folderId, sourceId)
-        }
+        userData.reconnectFolder(folderKey(row.kind, row.root), kind, folderId, cryptCheckOf(kind, folderId))
         changed()
         return AddFolderResult.Added(sourceId)
     }

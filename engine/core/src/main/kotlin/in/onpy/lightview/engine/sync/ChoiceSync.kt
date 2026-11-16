@@ -478,8 +478,8 @@ class ChoiceSync(
     companion object {
         const val FORMAT = "lightview-choice-batch"
 
-        /** 2 carries the library's folders' fields, which version 1 readers skip. */
-        const val VERSION = 2
+        /** 2 carries the library's folders' fields, 3 `movedTo`; older readers keep them unfolded. */
+        const val VERSION = 3
         const val READ_VERSION = 1
 
         /** 8 MiB packs of builds before the pipeline are named `pack-` and a hex HMAC. */
