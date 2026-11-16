@@ -14,6 +14,7 @@ class DeviceEntries(
     private val store: SyncStore,
     private val device: DeviceInfo,
     private val clock: Clock,
+    private val signer: DeviceKeys? = null,
 ) {
     /**
      * Its seq is counted up on the phone first, so no two writes share one, and a reader that saw a
@@ -46,7 +47,8 @@ class DeviceEntries(
             own.fileId?.takeIf { kept != null }?.let { id ->
                 val entry = draft.copy(seq = store.nextEntrySeq())
                 try {
-                    data.update(id, key.seal(logical.name, entry.encode()))
+                    val sealed = key.seal(logical.name, entry.encode())
+                    data.update(id, sealed, signer?.signFile(key.nameOf(logical.name), sealed).orEmpty())
                     id to entry
                 } catch (e: SourceException) {
                     // Gone: the user removed this device, or deleted Light View's data on Drive.
@@ -87,9 +89,10 @@ class DeviceEntries(
                 if (e.error != SourceError.NotFound) throw e
             }
         }
+        val signature = signer?.signFile(name, sealed).orEmpty()
         val fileId =
-            same.firstOrNull()?.id?.also { data.update(it, sealed) }
-                ?: data.create(name, sealed, key.propertiesOf(FileKind.Device, name))
+            same.firstOrNull()?.id?.also { data.update(it, sealed, signature) }
+                ?: data.create(name, sealed, key.propertiesOf(FileKind.Device, name) + signature)
         return fileId to entry
     }
 

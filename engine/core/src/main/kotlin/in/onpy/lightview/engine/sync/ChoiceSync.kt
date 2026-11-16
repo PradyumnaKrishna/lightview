@@ -25,8 +25,10 @@ import java.util.UUID
  * ever inferred from a missing file.
  *
  * A run reads what changed since the last ([UserData.syncState]'s page token; a first run
- * lists everything), classifying each file by its tag ([DataKey.kindOf]): device entries
- * are kept in [store] and checked for a rollback, indexes kept, batches merged. It then
+ * lists everything), classifying each file by its tag ([DataKey.kindOf]): member cards are
+ * read first, device entries are kept in [store] and checked for a rollback, indexes kept,
+ * batches merged. Once the library signs, a file whose writer is no member waits, and one
+ * not signed by its writer is refused ([DataKey.read]). It then
  * publishes this device's unpublished operations as one batch, and writes this device's
  * entry when due ([DeviceEntries]). Failures to reach Drive are
  * [in.onpy.lightview.engine.source.SourceException]s; what was done before one stays done.
@@ -38,8 +40,13 @@ class ChoiceSync(
     private val store: SyncStore,
     device: DeviceInfo,
     private val clock: Clock,
+    /**
+     * This device's keys once the library signs (a keyring of version 2): what it writes is
+     * signed, and what others wrote is checked against the members ([Roster]). Null before.
+     */
+    private val signer: DeviceKeys? = null,
 ) {
-    private val entries = DeviceEntries(data, key, user, store, device, clock)
+    private val entries = DeviceEntries(data, key, user, store, device, clock, signer)
 
     /**
      * What a run did: operations merged from other devices and published from this one, and
@@ -104,8 +111,8 @@ class ChoiceSync(
                 ?: data.startToken().let { token -> AppDataChanges(data.list(), emptyList(), token) }
         val own = ownNames(stream)
         val others = changes.changed.filter { it.name !in own }
-        var damaged = 0
-        var otherKey = 0
+        val tally = Tally()
+        val cards = mutableListOf<AppDataFile>()
         val toRead = mutableListOf<Pair<AppDataFile, FileKind?>>()
         val plain = mutableListOf<Pair<AppDataFile, PlainEntry>>()
         for (file in others) {
@@ -130,13 +137,18 @@ class ChoiceSync(
                     if (!store.knowsIndex(file.id)) toRead += file to kind
                 }
 
+                // Read before the rest, which are checked against the members they name.
+                kind == FileKind.Card -> {
+                    cards += file
+                }
+
                 kind != null -> {
                     toRead += file to kind
                 }
 
                 // Tagged, but not by this library's key: another key's, or forged.
                 file.properties.containsKey(DataKey.TAG) -> {
-                    otherKey++
+                    tally.otherKey++
                 }
 
                 // An untagged batch or snapshot of a build before tags.
@@ -147,82 +159,200 @@ class ChoiceSync(
         }
         store.forgetFiles(changes.removed)
         val next = changes.next
-        var merged = 0
+        readCards(cards, tally)
         progress(0, toRead.size)
         for ((i, pair) in toRead.withIndex()) {
-            if (stopped()) return Pulled(merged, damaged, otherKey, stopped = true)
+            if (stopped()) return Pulled(tally.merged, tally.damaged, tally.otherKey, stopped = true)
             progress(i, toRead.size)
-            val (file, kind) = pair
-            if (kind == FileKind.Device) {
-                if (!readEntry(file, stream)) damaged++
-                continue
-            }
-            if (kind == FileKind.Index) {
-                val index =
-                    data.read(file.id, FileKind.Index.most)?.let { bytes ->
-                        key.openAs(FileKind.Index, file, bytes)?.let { (logical, plain) ->
-                            PackIndex.decode(logical, plain)
-                        }
-                    }
-                if (index == null) damaged++ else store.sawIndex(file.id, index)
-                continue
-            }
-            val bytes = data.read(file.id, kind?.most ?: FileKind.LEGACY_MOST)
-            if (bytes == null) {
-                damaged++
-                continue
-            }
-            when (val opened = key.open(file.name, bytes)) {
-                is DataKey.Opened.Open -> {
-                    val batch = Batch.decode(opened.plain)
-                    if (batch == null || batch.stream == stream) {
-                        if (batch == null) damaged++
-                        continue
-                    }
-                    user.mergeLog(batch.ops, synced = true)
-                    merged += batch.ops.size
-                    Logical.parse(opened.logical)?.takeIf { it.kind == FileKind.Ops }?.let {
-                        store.batchMerged(it.stream, it.n)
-                    }
+            readFile(pair.first, pair.second, stream, tally)
+        }
+        // Files that waited for a card or a generation of the key this run brought: read again.
+        if (signer != null) {
+            for (id in store.waiting(stamp())) {
+                if (stopped()) return Pulled(tally.merged, tally.damaged, tally.otherKey, stopped = true)
+                val file = data.file(id)
+                if (file == null) {
+                    store.doneWaiting(id)
+                    continue
                 }
-
-                DataKey.Opened.OtherKey -> {
-                    otherKey++
-                }
-
-                DataKey.Opened.Damaged -> {
-                    damaged++
-                }
+                val kind = key.kindOf(file)
+                if (kind == FileKind.Card) readCards(listOf(file), tally) else readFile(file, kind, stream, tally)
             }
         }
         plain.forEach { (file, entry) ->
             store.sawPlainEntry(file.id, entry.stream, entry.name, entry.lastSeen, clock.instant())
         }
-        val fromCopies = mergeMissed(stream) ?: return Pulled(merged, damaged + 1, otherKey, stopped = false)
+        val fromCopies =
+            mergeMissed(stream) ?: return Pulled(tally.merged, tally.damaged + 1, tally.otherKey, stopped = false)
         user.setSyncPageToken(next)
         progress(toRead.size, toRead.size)
-        return Pulled(merged + fromCopies, damaged, otherKey, stopped = false)
+        return Pulled(tally.merged + fromCopies, tally.damaged, tally.otherKey, stopped = false)
+    }
+
+    /** What reading files came to so far in a run. */
+    private class Tally(var merged: Int = 0, var damaged: Int = 0, var otherKey: Int = 0)
+
+    /** The members now, once the library signs; null before (a keyring of version 1). */
+    private fun roster(): Roster? = signer?.let { store.roster(key.gen) }
+
+    /** What a file waits under: the generation held and the members at it ([SyncStore.waiting]). */
+    private fun stamp(): String = "${key.gen}|${store.roster(key.gen).stamp}"
+
+    /**
+     * Reads one file of another device's, of [kind] (null for an untagged batch of a build
+     * before tags): an entry kept, an index kept, a batch merged. One that waits ([Read.Waiting],
+     * [Read.OtherKey]) is kept for later ([SyncStore.wait]).
+     */
+    private fun readFile(file: AppDataFile, kind: FileKind?, stream: String, tally: Tally) {
+        store.doneWaiting(file.id)
+        val roster = roster()
+        if (kind == FileKind.Device) {
+            if (!readEntry(file, stream, roster)) tally.damaged++
+            return
+        }
+        val bytes = data.read(file.id, kind?.most ?: FileKind.LEGACY_MOST)
+        if (bytes == null) {
+            tally.damaged++
+            return
+        }
+        if (kind == FileKind.Index) {
+            when (val read = key.read(FileKind.Index, file, bytes, roster)) {
+                is Read.Open -> {
+                    PackIndex.decode(read.logical, read.plain)?.let { store.sawIndex(file.id, it) }
+                        ?: tally.damaged++
+                }
+
+                Read.Waiting -> {
+                    store.wait(file.id, stamp())
+                }
+
+                Read.OtherKey -> {
+                    tally.otherKey++.also { store.wait(file.id, stamp()) }
+                }
+
+                Read.Damaged -> {
+                    tally.damaged++
+                }
+            }
+            return
+        }
+        val batch =
+            if (roster == null) {
+                // Before the library signs: batches and snapshots of builds before alike.
+                when (val opened = key.open(file.name, bytes)) {
+                    is DataKey.Opened.Open -> Logical.parse(opened.logical) to opened.plain
+                    DataKey.Opened.OtherKey -> null.also { tally.otherKey++ }
+                    DataKey.Opened.Damaged -> null.also { tally.damaged++ }
+                }
+            } else {
+                when (val read = key.read(FileKind.Ops, file, bytes, roster)) {
+                    is Read.Open -> {
+                        read.logical to read.plain
+                    }
+
+                    Read.Waiting -> {
+                        null.also { store.wait(file.id, stamp()) }
+                    }
+
+                    Read.OtherKey -> {
+                        null.also {
+                            tally.otherKey++
+                            store.wait(file.id, stamp())
+                        }
+                    }
+
+                    Read.Damaged -> {
+                        null.also { tally.damaged++ }
+                    }
+                }
+            } ?: return
+        val (logical, plain) = batch
+        val decoded = Batch.decode(plain)
+        if (decoded == null) {
+            tally.damaged++
+            return
+        }
+        if (decoded.stream == stream) return
+        user.mergeLog(decoded.ops, synced = true)
+        tally.merged += decoded.ops.size
+        logical?.takeIf { it.kind == FileKind.Ops }?.let { store.batchMerged(it.stream, it.n) }
+    }
+
+    /**
+     * Reads member cards ([Card]) into the store: each must open under the generation it
+     * names and be signed by its own device, or by a member whose own card at that
+     * generation is (the device that rotated the key carries the others over), so
+     * self-signed ones go first. One sealed under a generation not held waits: during a
+     * rotation the cards go up before the keyring, so it is no damage.
+     */
+    private fun readCards(files: List<AppDataFile>, tally: Tally) {
+        val opened = mutableListOf<Triple<AppDataFile, ByteArray, Card>>()
+        for (file in files) {
+            store.doneWaiting(file.id)
+            val bytes = data.read(file.id, FileKind.Card.most)
+            val open = bytes?.let { key.open(file.name, it) }
+            when {
+                open is DataKey.Opened.Open -> {
+                    val card =
+                        Logical
+                            .parse(open.logical)
+                            ?.takeIf { it.kind == FileKind.Card }
+                            ?.let { Card.decode(it, open.plain) }
+                            ?.takeIf { it.gen == open.gen }
+                    if (card == null) tally.damaged++ else opened += Triple(file, bytes, card)
+                }
+
+                open == DataKey.Opened.OtherKey -> {
+                    store.wait(file.id, stamp())
+                }
+
+                else -> {
+                    tally.damaged++
+                }
+            }
+        }
+        for ((file, bytes, card) in opened.sortedBy { it.third.by != it.third.stream }) {
+            val signKey =
+                if (card.by == card.stream) {
+                    card.signKey
+                } else {
+                    store
+                        .roster(card.gen)
+                        .members
+                        .firstOrNull { it.stream == card.by && it.by == it.stream }
+                        ?.signKey
+                }
+            when {
+                signKey == null -> store.wait(file.id, stamp())
+                DeviceKeys.verifyFile(signKey, file, bytes) -> store.sawCard(card)
+                else -> tally.damaged++
+            }
+        }
     }
 
     /**
      * Merges the choices of each other device's newest copy whose batches this device missed
      * (deleted once the copy covered them, before this device read them). Returns the
      * operations merged; null when a copy needed couldn't be read, and the position in
-     * Drive's changes then stays, so the next run tries again.
+     * Drive's changes then stays, so the next run tries again. A device with no card yet
+     * (once the library signs) is passed over: its files wait for it.
      */
     private fun mergeMissed(stream: String): Int? {
         var merged = 0
+        val roster = roster()
         for (peer in store.peers()) {
             val newest = peer.entry?.copies?.maxByOrNull { it.seq } ?: continue
             if (peer.stream == stream || newest.opsNext <= store.mergedThrough(peer.stream)) continue
+            if (roster != null && roster.signKeyOf(peer.stream) == null) continue
             val logical = Logical.copy(peer.stream, newest.seq)
-            val name = key.nameOf(logical.name)
-            val fileId = store.fileNamed(name) ?: return null
+            val fileId = store.fileNamed(key.nameOf(logical.name)) ?: return null
             val copy =
                 try {
-                    data.read(fileId, FileKind.Copy.most)?.let { bytes ->
-                        key.openAs(FileKind.Copy, AppDataFile(fileId, name, 0), bytes)?.let { (l, plain) ->
-                            CopyFile.decode(l, plain)
+                    data.file(fileId)?.let { file ->
+                        data.read(fileId, FileKind.Copy.most)?.let { bytes ->
+                            (key.read(FileKind.Copy, file, bytes, roster) as? Read.Open)?.let {
+                                CopyFile.decode(it.logical, it.plain)
+                            }
                         }
                     }
                 } catch (e: SourceException) {
@@ -238,15 +368,21 @@ class ChoiceSync(
     }
 
     /**
-     * Reads a device's entry into [store]; false when it couldn't be read. This device's
-     * own entry ahead of its count means another install writes the same stream (this one
-     * was copied): this one then starts a new stream.
+     * Reads a device's entry into [store] as [roster] allows; false when it is damaged. One
+     * that waits is read again later; while it is sealed under a generation not held, it is
+     * unreadable, so nothing is expired meanwhile. This device's own entry ahead of its count means another install
+     * writes the same stream (this one was copied): this one then starts a new stream.
      */
-    private fun readEntry(file: AppDataFile, stream: String): Boolean {
-        val decoded =
-            data.read(file.id, FileKind.Device.most)?.let { bytes ->
-                key.openAs(FileKind.Device, file, bytes)?.let { (logical, plain) -> DeviceEntry.decode(logical, plain) }
-            }
+    private fun readEntry(file: AppDataFile, stream: String, roster: Roster?): Boolean {
+        val read = data.read(file.id, FileKind.Device.most)?.let { key.read(FileKind.Device, file, it, roster) }
+        if (read == Read.Waiting || read == Read.OtherKey) {
+            // Under a generation not held yet, it may be a member's: nothing expires meanwhile.
+            // Its writer no member (a removed device's last write), it holds nothing back.
+            if (read == Read.OtherKey) store.unreadable(file.id, FileKind.Device)
+            store.wait(file.id, stamp())
+            return true
+        }
+        val decoded = (read as? Read.Open)?.let { DeviceEntry.decode(it.logical, it.plain) }
         val entry = (decoded as? DeviceEntry.Decoded.Valid)?.entry
         if (entry == null) {
             store.unreadable(file.id, FileKind.Device)
@@ -267,7 +403,7 @@ class ChoiceSync(
         val pending = user.unpublished()
         if (pending.isEmpty()) return 0
         val seq = user.syncState().next_seq
-        data.createSealed(key, Logical.ops(stream, seq), Batch(stream, pending.map { it.second }).encode())
+        data.createSealed(key, Logical.ops(stream, seq), Batch(stream, pending.map { it.second }).encode(), signer)
         user.published(seq + 1, pending.last().first)
         return pending.size
     }

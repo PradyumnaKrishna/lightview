@@ -38,8 +38,13 @@ class CopySync(
     private val device: DeviceInfo,
     private val clock: Clock,
     private val zone: ZoneId = ZoneId.systemDefault(),
+    /** This device's keys once the library signs: its copies and entry are signed, others' copies checked. */
+    private val signer: DeviceKeys? = null,
 ) {
-    private val entries = DeviceEntries(data, key, user, store, device, clock)
+    private val entries = DeviceEntries(data, key, user, store, device, clock, signer)
+
+    /** The members now, once the library signs; null before. */
+    private fun roster(): Roster? = signer?.let { store.roster(key.gen) }
 
     fun copies(): List<CopySummary> =
         store
@@ -98,14 +103,16 @@ class CopySync(
         val name = key.nameOf(logical.name)
         val sealed = key.seal(logical.name, copy.encode())
         if (!budget.spend(sealed.size.toLong())) return Outcome.BudgetSpent
-        val fileId = data.create(name, sealed, key.propertiesOf(FileKind.Copy, name))
+        val fileId =
+            data.create(name, sealed, key.propertiesOf(FileKind.Copy, name) + signer?.signFile(name, sealed).orEmpty())
         val file = AppDataFile(fileId, name, sealed.size.toLong())
+        // This device's own copy, just written: what it holds is checked, not who signed it.
         val back =
             data
                 .read(fileId, FileKind.Copy.most)
                 ?.also { budget.record(it.size.toLong()) }
-                ?.let { key.openAs(FileKind.Copy, file, it) }
-                ?.let { (l, plain) -> CopyFile.decode(l, plain) }
+                ?.let { key.read(FileKind.Copy, file, it, roster = null) as? Read.Open }
+                ?.let { CopyFile.decode(it.logical, it.plain) }
         if (back?.items != items || back.choices.size != copy.choices.size) {
             data.delete(fileId)
             return Outcome.Damaged
@@ -176,22 +183,27 @@ class CopySync(
 
     /** The items copy [logical] lists, read from Drive and kept; null when it can't be read. */
     private fun readItems(logical: Logical): List<String>? {
-        val name = key.nameOf(logical.name)
-        val fileId = store.fileNamed(name) ?: return null
-        val bytes =
+        val fileId = store.fileNamed(key.nameOf(logical.name)) ?: return null
+        val (file, bytes) =
             try {
                 data
                     .file(fileId)
                     ?.takeIf { it.size <= FileKind.Copy.most && budget.spend(it.size) }
-                    ?.let { data.read(fileId, FileKind.Copy.most) }
+                    ?.let { file -> data.read(fileId, FileKind.Copy.most)?.let { file to it } }
             } catch (e: SourceException) {
                 if (e.error != SourceError.NotFound) throw e
                 null
             } ?: return null
+        // One that waits for its writer's card is unreadable for now, as a damaged one is: nothing expires.
         val copy =
-            key.openAs(FileKind.Copy, AppDataFile(fileId, name, bytes.size.toLong()), bytes)?.let { (l, plain) ->
-                CopyFile.decode(l, plain)
-            }
+            (
+                key.read(
+                    FileKind.Copy,
+                    file,
+                    bytes,
+                    roster(),
+                ) as? Read.Open
+            )?.let { CopyFile.decode(it.logical, it.plain) }
         if (copy == null) {
             store.unreadable(fileId, FileKind.Copy)
             return null
@@ -239,16 +251,22 @@ class CopySync(
     fun read(logical: Logical): CopyFile? {
         val name = key.nameOf(logical.name)
         val fileId = store.fileNamed(name) ?: data.list().firstOrNull { it.name == name }?.id ?: return null
-        val bytes =
+        val (file, bytes) =
             try {
-                data.read(fileId, FileKind.Copy.most)?.also { budget.record(it.size.toLong()) } ?: return null
+                val file = data.file(fileId) ?: return null
+                file to (data.read(fileId, FileKind.Copy.most)?.also { budget.record(it.size.toLong()) } ?: return null)
             } catch (e: SourceException) {
                 if (e.error != SourceError.NotFound) throw e
                 return null
             }
-        return key.openAs(FileKind.Copy, AppDataFile(fileId, name, bytes.size.toLong()), bytes)?.let { (l, plain) ->
-            CopyFile.decode(l, plain)
-        }
+        return (
+            key.read(
+                FileKind.Copy,
+                file,
+                bytes,
+                roster(),
+            ) as? Read.Open
+        )?.let { CopyFile.decode(it.logical, it.plain) }
     }
 
     fun finishDeletes() {

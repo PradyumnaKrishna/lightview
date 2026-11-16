@@ -59,6 +59,13 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
 
     fun adopt(passphrase: Passphrase, key: BackupKey) = keep(key, passphrase)
 
+    /** For when another device rotated the library's key: the passphrase stays unknown here until entered. */
+    @Synchronized
+    fun adoptKey(key: BackupKey) {
+        store.save(keyEntry(key, null))
+        cached = null
+    }
+
     /** Whether this phone knows its passphrase, without reading it (no unlock needed). */
     fun passphraseKnown(): Boolean = load()?.let { it.id != null || it.legacy != null } == true
 

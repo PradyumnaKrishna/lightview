@@ -5,7 +5,7 @@ import `in`.onpy.lightview.engine.source.SourceException
 
 /**
  * What Light View's data in Drive takes, in bytes, by what it holds: the user's [choices]
- * (the keyring, device entries and batches of choices), [details] and [previews] (packs of
+ * (the keyring, device entries and cards, and batches of choices), [details] and [previews] (packs of
  * items and their indexes), and dated [copies]; [other] is what can't be told apart (every
  * file before this device holds the library's key). [free] is the account's free space, or
  * null when Drive gives no limit or won't say.
@@ -39,7 +39,8 @@ data class DriveSpace(
                 val kind = key?.kindOf(file)
                 val at =
                     when {
-                        file.name == Keyring.FILE || kind == FileKind.Device || kind == FileKind.Ops -> {
+                        file.name == Keyring.FILE || kind == FileKind.Device || kind == FileKind.Ops ||
+                            kind == FileKind.Card -> {
                             0
                         }
 

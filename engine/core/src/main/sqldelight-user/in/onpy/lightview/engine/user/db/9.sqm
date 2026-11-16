@@ -1,0 +1,16 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- User schema 9 → 10: the library's member cards (keyring version 2) and the files that wait
+-- for their writer's card or a generation of the key not yet held.
+CREATE TABLE sync_card (
+    stream TEXT NOT NULL,
+    gen INTEGER NOT NULL,
+    sign_key BLOB NOT NULL,
+    box_key BLOB NOT NULL,
+    by_stream TEXT NOT NULL,
+    PRIMARY KEY (stream, gen)
+);
+
+CREATE TABLE sync_waiting (
+    file_id TEXT NOT NULL PRIMARY KEY,
+    stamp TEXT NOT NULL
+);

@@ -118,6 +118,7 @@ class SyncStore(private val db: UserDatabase) {
                 q.forgetPeerFile(it)
                 q.forgetUnreadable(it)
                 q.forgetFile(it)
+                q.forgetWaiting(it)
                 q.indexOfFile(it).executeAsOneOrNull()?.let(q::forgetIndex)
             }
         }
@@ -160,8 +161,7 @@ class SyncStore(private val db: UserDatabase) {
             }
         }
 
-    /** A pack as its index described it: its logical name and Drive index file, size, and when it was written. */
-    data class Pack(val name: Logical, val indexFile: String, val bytes: Long, val at: Instant)
+    data class Pack(val name: Logical, val indexFile: String, val bytes: Long, val md5: String, val at: Instant)
 
     fun packs(): List<Pack> =
         q.indexes().executeAsList().map {
@@ -169,6 +169,7 @@ class SyncStore(private val db: UserDatabase) {
                 Logical.parse(it.pack)!!,
                 it.file_id,
                 it.bytes,
+                it.md5,
                 Instant.ofEpochMilli(it.at),
             )
         }
@@ -258,7 +259,34 @@ class SyncStore(private val db: UserDatabase) {
             )
         }
 
-    fun forgetPeer(stream: String) = q.forgetPeer(stream)
+    /** Forgets device [stream]: removed from the library, its cards with it. */
+    fun forgetPeer(stream: String) =
+        db.transaction {
+            q.forgetPeer(stream)
+            q.forgetCards(stream)
+        }
+
+    // The library's members.
+
+    /** Records [card], read and checked: its signer is the device itself or a member at its generation. */
+    fun sawCard(card: Card) = q.putCard(card.stream, card.gen.toLong(), card.signKey, card.boxKey, card.by)
+
+    /** The members at generation [gen]: every card at it. */
+    fun roster(gen: Int): Roster =
+        Roster(
+            q.cardsAt(gen.toLong()).executeAsList().associate {
+                it.stream to Card(it.stream, it.gen.toInt(), it.sign_key, it.box_key, it.by_stream)
+            },
+        )
+
+    /** Forgets every card before generation [gen]: a rotation made them no one's. */
+    fun forgetCardsBefore(gen: Int) = q.forgetCardsBefore(gen.toLong())
+
+    fun wait(fileId: String, stamp: String) = q.putWaiting(fileId, stamp)
+
+    fun waiting(stamp: String): List<String> = q.waitingNot(stamp).executeAsList()
+
+    fun doneWaiting(fileId: String) = q.forgetWaiting(fileId)
 
     fun unreadable(fileId: String, kind: FileKind) = q.putUnreadable(fileId, kind.wire)
 

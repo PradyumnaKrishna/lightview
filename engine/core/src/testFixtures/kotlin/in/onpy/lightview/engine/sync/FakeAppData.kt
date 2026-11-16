@@ -99,9 +99,10 @@ class FakeAppData : AppData {
     }
 
     @Synchronized
-    override fun update(id: String, bytes: ByteArray) {
+    override fun update(id: String, bytes: ByteArray, properties: Map<String, String>) {
         val file = files[id] ?: throw SourceException(SourceError.NotFound, "No file $id")
         files[id] = file.first to bytes
+        this.properties[id] = this.properties[id].orEmpty() + properties
         log += id to false
     }
 

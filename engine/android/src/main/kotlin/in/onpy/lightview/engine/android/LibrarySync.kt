@@ -14,27 +14,25 @@ import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.sync.AppData
-import `in`.onpy.lightview.engine.sync.AppDataFile
 import `in`.onpy.lightview.engine.sync.ChoiceSync
 import `in`.onpy.lightview.engine.sync.ContentSync
 import `in`.onpy.lightview.engine.sync.CopyFile
 import `in`.onpy.lightview.engine.sync.CopySync
-import `in`.onpy.lightview.engine.sync.DataKey
-import `in`.onpy.lightview.engine.sync.DeviceEntries
 import `in`.onpy.lightview.engine.sync.DeviceInfo
 import `in`.onpy.lightview.engine.sync.DriveFull
 import `in`.onpy.lightview.engine.sync.DriveSpace
 import `in`.onpy.lightview.engine.sync.FileKind
+import `in`.onpy.lightview.engine.sync.KeyProblem
 import `in`.onpy.lightview.engine.sync.Keyring
-import `in`.onpy.lightview.engine.sync.KeyringStanding
 import `in`.onpy.lightview.engine.sync.Logical
+import `in`.onpy.lightview.engine.sync.Members
+import `in`.onpy.lightview.engine.sync.Membership
+import `in`.onpy.lightview.engine.sync.NewPassphrase
 import `in`.onpy.lightview.engine.sync.PackView
 import `in`.onpy.lightview.engine.sync.RecordedAppData
 import `in`.onpy.lightview.engine.sync.SyncStore
 import `in`.onpy.lightview.engine.sync.Unlock
 import `in`.onpy.lightview.engine.sync.UnlockKeys
-import `in`.onpy.lightview.engine.sync.readKeyring
-import `in`.onpy.lightview.engine.sync.standing
 import `in`.onpy.lightview.engine.user.UserData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,11 +46,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONException
-import org.json.JSONObject
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
-import java.util.Base64
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -65,12 +61,19 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * **One salt per library.** After joining or starting, this phone's passphrase key is the
  * one the keyring is wrapped with (same salt), so each sync checks cheaply, with no
- * scrypt, how the keyring stands to it ([checkKeyring]):
+ * scrypt, how the keyring stands to it, before anything else ([Members.check]):
  * - wrapped with this phone's key: in step;
  * - unchanged since this phone last saw it, but this phone's passphrase changed since:
- *   the change was made here, so the keyring is wrapped again with the new key;
+ *   the change was made here, so the data key is rotated under the new passphrase (or, on
+ *   a keyring of version 1, the keyring wrapped again);
+ * - a newer generation of the data key, from another member's rotation: taken from this
+ *   phone's box with the new recovery key; with no box, [SyncProblem.KeyChanged] until the
+ *   user enters the new recovery key, and nothing is written under the old key;
  * - otherwise another device changed the passphrase: [SyncProblem.PassphraseChanged] on
  *   every run until the user enters the new one ([turnOn] with it). Never overwritten.
+ *
+ * Once the keyring is at version 2, everything this phone writes is signed with its own key
+ * and what others wrote is checked against the library's members.
  *
  * Its work runs as three of the pipeline's stages: [choices] (in and out, a few KB, not
  * counted against the daily limit), [fetch] (other devices' packs) and [upload] (this
@@ -135,44 +138,38 @@ class LibrarySync internal constructor(
     val status: StateFlow<SyncStatus> = state.asStateFlow()
 
     /**
-     * What this phone keeps while on, as one Keystore entry: the library's data key, the
-     * keyring's Drive file, and the salt the keyring had when this phone last joined or
-     * wrapped it.
+     * What this phone keeps while on ([Membership]), as one Keystore entry in no-backup
+     * storage: the library's data keys, the keyring's Drive file and salt, and this device's
+     * own signing and box keys. Decrypted once: read on every change of choices
+     * ([requestSoon]) and every sync.
      */
-    private class Joining(val key: DataKey, val keyringFile: String, val salt: ByteArray) {
-        fun encode(): String =
-            JSONObject()
-                .put("dataKey", key.encode())
-                .put("keyring", keyringFile)
-                .put("salt", Base64.getEncoder().encodeToString(salt))
-                .toString()
+    @Volatile private var joined: Membership? = null
 
-        companion object {
-            fun decode(text: String): Joining =
-                JSONObject(text).let {
-                    Joining(
-                        DataKey.decode(it.getString("dataKey")),
-                        it.getString("keyring"),
-                        Base64.getDecoder().decode(it.getString("salt")),
-                    )
-                }
-        }
-    }
-
-    /** Decrypted once: read on every change of choices ([requestSoon]) and every sync. */
-    @Volatile private var joined: Joining? = null
-
-    private fun joining(): Joining? =
+    private fun joining(): Membership? =
         joined ?: try {
-            store.load()?.let(Joining::decode)?.also { joined = it }
+            store.load()?.let(Membership::decode)?.also { joined = it }
         } catch (_: JSONException) {
             // Kept by an early build (the data key alone): joined again on the next turn-on.
             null
         }
 
-    private fun keepJoining(joining: Joining) {
-        store.save(joining.encode())
-        joined = joining
+    private fun keepJoining(membership: Membership) {
+        store.save(membership.encode())
+        joined = membership
+    }
+
+    /** The library's members and keys, kept here as they change. */
+    private fun members() = Members(recorded, user, known, device(), clock, ::keepJoining)
+
+    /**
+     * Keeps [new], a recovery key that came with a new generation of the data key (from a
+     * rotation here or another member's box), as this phone's; nothing when it is this
+     * phone's already. Without its passphrase it is kept as the key alone, and the
+     * passphrase reads as unknown here.
+     */
+    private fun adopt(new: NewPassphrase?) {
+        if (new == null || keys.kept()?.sameAs(new.key) == true) return
+        new.passphrase?.let { keys.adopt(it, new.key) } ?: keys.adoptKey(new.key)
     }
 
     /** Off here: the key forgotten, slices cancelled, nothing shown; [lastSynced] kept unless cleared. */
@@ -310,8 +307,8 @@ class LibrarySync internal constructor(
                     when (settled) {
                         is Unlock.State.On -> {
                             val joined = settled.ready
-                            user.joinedLibrary(joined.key.id)?.let(::forgetEntry)
-                            keepJoining(Joining(joined.key, joined.keyring.id, joined.passphraseKey.salt))
+                            user.joinedLibrary(joined.key.libraryId)?.let(::forgetEntry)
+                            keepJoining(Membership(joined.key, joined.keyring.id, joined.passphraseKey.salt))
                             state.update { it.copy(on = true, problem = null) }
                             save()
                             requests.update { it.copy(unlock = false) }
@@ -343,7 +340,7 @@ class LibrarySync internal constructor(
         }
     }
 
-    /** After this phone's passphrase changed: a sync now wraps the keyring with it ([checkKeyring]). */
+    /** After this phone's passphrase changed: a sync now rotates the key under it ([Members.check]). */
     fun passphraseChanged() {
         if (joining() != null) askChoices(Duration.ZERO)
     }
@@ -463,17 +460,25 @@ class LibrarySync internal constructor(
                     var report: ChoiceSync.Report? = null
                     val problem =
                         try {
-                            val keyring = checkKeyring(joining)
-                            ChoiceSync(recorded, joining.key, user, known, device(), clock)
-                                .run(
-                                    progress,
-                                    stopped = { cancelledUpTo >= run || !keepGoing() },
-                                ).also { report = it }
-                                .let {
-                                    keyring ?: it.rolledBack?.let(SyncProblem::Rollback)
-                                        ?: SyncProblem.NeedsUpdate(device().name).takeIf { _ -> it.newerApp }
-                                        ?: problemOf(it.otherKey, it.damaged)
-                                }
+                            val checked = members().check(joining, keys.kept(), ::keptPassphrase)
+                            adopt(checked.newPassphrase)
+                            val keyring = checked.problem?.let(::problemOf)
+                            val now = checked.membership
+                            if (checked.problem == KeyProblem.KeyChanged) {
+                                // The key held is no longer the library's: nothing is written under it.
+                                keyring
+                            } else {
+                                ChoiceSync(recorded, now.key, user, known, device(), clock, now.signer)
+                                    .run(
+                                        progress,
+                                        stopped = { cancelledUpTo >= run || !keepGoing() },
+                                    ).also { report = it }
+                                    .let {
+                                        keyring ?: it.rolledBack?.let(SyncProblem::Rollback)
+                                            ?: SyncProblem.NeedsUpdate(device().name).takeIf { _ -> it.newerApp }
+                                            ?: problemOf(it.otherKey, it.damaged)
+                                    }
+                            }
                         } catch (e: SourceException) {
                             SyncProblem.Unreachable(e.error)
                         } catch (_: DriveFull) {
@@ -611,7 +616,7 @@ class LibrarySync internal constructor(
 
             override suspend fun pending(): Pipeline.Pending? {
                 val level = settings().syncBackup
-                if (level == BackupLevel.Data || user.syncState().stream.isEmpty()) return null
+                if (level == BackupLevel.Data || user.syncState().stream.isEmpty() || keyChanged()) return null
                 val joining = joining() ?: return null
                 return contentSync(joining).toUpload(level).takeIf { it > 0 }?.let { Pipeline.Pending(it) }
             }
@@ -631,13 +636,23 @@ class LibrarySync internal constructor(
                 }
         }
 
-    private fun contentSync(joining: Joining) =
-        ContentSync(appData, joining.key, user, known, backup, budget(), clock, view = packView)
+    private fun contentSync(joining: Membership) =
+        ContentSync(
+            appData,
+            joining.key,
+            user,
+            known,
+            backup,
+            budget(),
+            clock,
+            view = packView,
+            signer = joining.signer,
+        )
 
     private val packView = PackView(known, backup)
 
-    private fun copySync(joining: Joining) =
-        CopySync(appData, joining.key, user, known, backup, budget(), device(), clock)
+    private fun copySync(joining: Membership) =
+        CopySync(appData, joining.key, user, known, backup, budget(), device(), clock, signer = joining.signer)
 
     /** Last of the stages, as the copy is the commit point of what they did. */
     val copy =
@@ -645,7 +660,7 @@ class LibrarySync internal constructor(
             override val id = StageId.Copy
 
             override suspend fun pending(): Pipeline.Pending? {
-                if (user.syncState().stream.isEmpty()) return null
+                if (user.syncState().stream.isEmpty() || keyChanged()) return null
                 val joining = joining() ?: return null
                 val due = copySync(joining).due(settings().backupEvery, requests.get().backupNow)
                 return Pipeline.Pending(null).takeIf { due || known.journaled().isNotEmpty() }
@@ -752,48 +767,19 @@ class LibrarySync internal constructor(
             else -> Pipeline.Slice.Problem(passes = false, "sync: ${problem::class.simpleName}")
         }
 
-    /**
-     * How the keyring stands to this phone's passphrase key (see the class): null when in
-     * step, after wrapping it again when this phone's passphrase changed since it last saw
-     * it; [SyncProblem.PassphraseChanged] when another device changed it. Runs under
-     * [running], so two wraps never cross.
-     *
-     * @throws SourceException when Drive can't be reached.
-     */
-    private fun checkKeyring(joining: Joining): SyncProblem? {
-        val file = keyringFile(joining)
-        val keyring = (readKeyring(recorded, file) as? Keyring.Decoded.Valid)?.keyring ?: return SyncProblem.Damaged(1)
-        val kept = keys.kept() ?: return SyncProblem.PassphraseChanged
-        return when (standing(keyring, kept, joining.salt, joining.key)) {
-            KeyringStanding.InStep -> {
-                null
-            }
+    /** Whether the last check found the data key changed elsewhere: nothing is written under the old one. */
+    private fun keyChanged(): Boolean = state.value.problem == SyncProblem.KeyChanged
 
-            KeyringStanding.Damaged -> {
-                SyncProblem.Damaged(1)
-            }
+    /** The passphrase, when it can be read now: a rotation sends it to the other members. */
+    private fun keptPassphrase(): Passphrase? = (keys.passphrase() as? PassphraseRead.Known)?.passphrase
 
-            KeyringStanding.OtherKey -> {
-                SyncProblem.KeyChanged
-            }
-
-            KeyringStanding.ChangedHere -> {
-                appData.update(file.id, Keyring.wrap(joining.key, kept).encode().toByteArray())
-                keepJoining(Joining(joining.key, file.id, kept.salt))
-                null
-            }
-
-            KeyringStanding.ChangedElsewhere -> {
-                SyncProblem.PassphraseChanged
-            }
+    /** What a keyring not in step means for the user. */
+    private fun problemOf(problem: KeyProblem): SyncProblem =
+        when (problem) {
+            KeyProblem.Damaged -> SyncProblem.Damaged(1)
+            KeyProblem.KeyChanged -> SyncProblem.KeyChanged
+            KeyProblem.PassphraseChanged -> SyncProblem.PassphraseChanged
         }
-    }
-
-    /** The keyring's file: the one joined, or found again when it was replaced. */
-    private fun keyringFile(joining: Joining): AppDataFile =
-        appData.file(joining.keyringFile)
-            ?: appData.list(Keyring.FILE).firstOrNull { it.name == Keyring.FILE }
-            ?: throw SourceException(SourceError.NotFound, "The library's keyring is gone from Drive")
 
     suspend fun devices(): Devices =
         withContext(Dispatchers.IO) {
@@ -818,18 +804,42 @@ class LibrarySync internal constructor(
     /**
      * Removes device [stream] from the library, as the user asked from Devices: its entry
      * and its dated copies are deleted from Drive, so what only it kept is no longer kept.
+     * Once the library signs, the data key is rotated without it under a new recovery key,
+     * drawn here and kept as this phone's; the other members take both from their boxes,
+     * and the removed device opens nothing written from then on ([Members.remove]).
      * Never this device (turning sync off is that).
      */
     suspend fun removeDevice(stream: String): RemoveDevice =
         withContext(Dispatchers.IO) {
             val joining = joining() ?: return@withContext RemoveDevice.NotJoined
             if (stream == user.syncState().stream) return@withContext RemoveDevice.ThisDevice
+            val members = members()
+            // The removed device holds the recovery key too: a new one, drawn here, goes with the new key.
+            val recoveryKey =
+                if (members.rotates(joining)) {
+                    withContext(Dispatchers.Default) {
+                        Passphrase.random().let { NewPassphrase(BackupKey.derive(it), it) }
+                    }
+                } else {
+                    null
+                }
             running.withLock {
                 try {
-                    DeviceEntries(appData, joining.key, user, known, device(), clock).remove(stream)
+                    val now = joining() ?: return@withLock RemoveDevice.NotJoined
+                    // The library began signing since the key was drawn: asked again.
+                    if (members.rotates(now) &&
+                        recoveryKey == null
+                    ) {
+                        return@withLock RemoveDevice.Failed(SourceError.Unknown)
+                    }
+                    val removed = members.remove(now, stream, recoveryKey)
+                    adopt(removed.newPassphrase)
+                    if (removed.problem != null) return@withLock RemoveDevice.Failed(SourceError.Unknown)
                     RemoveDevice.Removed
                 } catch (e: SourceException) {
                     RemoveDevice.Failed(e.error)
+                } catch (_: DriveFull) {
+                    RemoveDevice.Failed(SourceError.Unknown)
                 }
             }
         }

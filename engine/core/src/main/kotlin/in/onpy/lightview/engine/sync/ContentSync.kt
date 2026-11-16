@@ -50,6 +50,7 @@ class ContentSync(
     private val packBytes: Long = PACK_BYTES,
     /** What the packs mean to this device, shared by the stages that ask. */
     private val view: PackView = PackView(store, backup),
+    private val signer: DeviceKeys? = null,
 ) {
     /**
      * What a run did: contents put back from Drive ([received]) and items sent ([sent]),
@@ -94,7 +95,7 @@ class ContentSync(
     ): Report {
         val wanted = wanted(previewsSince, also)
         val files = view.now(key).packFiles
-        val sizes = store.packs().associate { it.name.name to it.bytes }
+        val packs = store.packs().associateBy { it.name.name }
         var damaged = 0
         var done = 0
         val merging = Merging()
@@ -104,7 +105,16 @@ class ContentSync(
         for ((group, items) in byPack) {
             val pack = group.second
             val fileId = files.getValue(pack)
-            for (span in spans(items, sizes.getValue(pack))) {
+            // Packs aren't signed (never read whole): the signed index's MD5 must be Drive's own
+            // for the file, which no one sets, so a pack written over behind its index is refused.
+            if (data.file(fileId)?.md5?.let { it != packs.getValue(pack).md5 } == true) {
+                items.forEach { store.itemUnreadable(it.id, pack) }
+                damaged += items.size
+                done += items.size
+                progress(done, wanted.size)
+                continue
+            }
+            for (span in spans(items, packs.getValue(pack).bytes)) {
                 if (stopped()) return Report(merging.done(), damaged = damaged, stopped = true)
                 val length = span.range.last - span.range.first + 1
                 if (!budget.spend(length)) return Report(merging.done(), damaged = damaged, budgetSpent = true)
@@ -262,7 +272,7 @@ class ContentSync(
                     }
                     val index = PackIndex(pack, built.size, built.md5, clock.instant(), built.items)
                     val indexLogical = Logical.index(stream, pack.n)
-                    val indexId = data.createSealed(key, indexLogical, index.encode())
+                    val indexId = data.createSealed(key, indexLogical, index.encode(), signer)
                     store.sawFile(AppDataFile(fileId, name, built.size), FileKind.Pack)
                     store.sawFile(AppDataFile(indexId, key.nameOf(indexLogical.name), 0), FileKind.Index)
                     store.sawIndex(indexId, index, here = true)

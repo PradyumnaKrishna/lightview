@@ -76,8 +76,7 @@ class DevicesPage extends ConsumerWidget {
     if (!await confirm(
           context,
           title: 'Remove ${device.name}?',
-          message:
-              'Its backups in Drive are deleted. It comes back if it\'s still signed in. Albums and favorites stay.',
+          message: 'Your recovery key changes, so it can\'t read anything new; your other devices take the new key. Its backups in Drive are deleted. Albums and favorites stay.',
           action: 'Remove',
           destructive: true,
         ) ||

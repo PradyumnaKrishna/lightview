@@ -17,6 +17,9 @@ enum class FileKind(val wire: String, val most: Long) {
     Pack("pack", 64L shl 20),
 
     Copy("copy", 64L shl 20),
+
+    /** A member device's card at one generation of the key, `card/<stream>/<gen>` ([Card]). */
+    Card("card", 64L shl 10),
     ;
 
     companion object {
@@ -46,7 +49,9 @@ data class Logical(val kind: FileKind, val stream: String, val n: Long = 0) {
 
         fun copy(stream: String, seq: Long) = Logical(FileKind.Copy, stream, seq)
 
-        private val PATTERN = Regex("(dev|ops|idx|pack|copy)/([^/]+)(?:/([0-9]+))?")
+        fun card(stream: String, gen: Int) = Logical(FileKind.Card, stream, gen.toLong())
+
+        private val PATTERN = Regex("(dev|ops|idx|pack|copy|card)/([^/]+)(?:/([0-9]+))?")
 
         fun parse(name: String): Logical? {
             val match = PATTERN.matchEntire(name) ?: return null
@@ -58,19 +63,40 @@ data class Logical(val kind: FileKind, val stream: String, val n: Long = 0) {
     }
 }
 
-/** Seals [plain] as the file [logical] (§10.2), tagged as its kind, and uploads it; its Drive ID. */
-fun AppData.createSealed(key: DataKey, logical: Logical, plain: ByteArray): String {
+fun AppData.createSealed(key: DataKey, logical: Logical, plain: ByteArray, signer: DeviceKeys? = null): String {
     val name = key.nameOf(logical.name)
-    return create(name, key.seal(logical.name, plain), key.propertiesOf(logical.kind, name))
+    val sealed = key.seal(logical.name, plain)
+    return create(name, sealed, key.propertiesOf(logical.kind, name) + signer?.signFile(name, sealed).orEmpty())
+}
+
+sealed interface Read {
+    class Open(val logical: Logical, val plain: ByteArray) : Read
+
+    /** Its writer has no card in the roster yet (or was removed): read again once the roster changes. */
+    data object Waiting : Read
+
+    data object OtherKey : Read
+
+    data object Damaged : Read
 }
 
 /**
- * Opens [file], read from Drive as [bytes], as a file of [kind]: its logical name and
- * content when it is one; null when it is damaged, under another key, renamed, or another
- * kind of file than its tag says.
+ * Reads [file], read from Drive as [bytes], as a file of [kind]. With a [roster] (the
+ * library signs), its writer, the stream its logical name
+ * names, must have a card there and must have signed it; without one (a keyring of version
+ * 1) nothing is signed and nothing is asked.
  */
-fun DataKey.openAs(kind: FileKind, file: AppDataFile, bytes: ByteArray): Pair<Logical, ByteArray>? {
-    val opened = open(file.name, bytes) as? DataKey.Opened.Open ?: return null
-    val logical = Logical.parse(opened.logical)?.takeIf { it.kind == kind } ?: return null
-    return logical to opened.plain
+fun DataKey.read(kind: FileKind, file: AppDataFile, bytes: ByteArray, roster: Roster?): Read {
+    val opened =
+        when (val o = open(file.name, bytes)) {
+            is DataKey.Opened.Open -> o
+            DataKey.Opened.OtherKey -> return Read.OtherKey
+            DataKey.Opened.Damaged -> return Read.Damaged
+        }
+    val logical = Logical.parse(opened.logical)?.takeIf { it.kind == kind } ?: return Read.Damaged
+    if (roster != null) {
+        val signKey = roster.signKeyOf(logical.stream) ?: return Read.Waiting
+        if (!DeviceKeys.verifyFile(signKey, file, bytes)) return Read.Damaged
+    }
+    return Read.Open(logical, opened.plain)
 }

@@ -98,6 +98,26 @@ CREATE TABLE sync_delete (
     name TEXT NOT NULL
 );
 
+-- Member cards read and checked: each device's public keys at
+-- one generation of the data key, and who signed the card (the device, or the member that
+-- rotated the key). The roster is the cards at the generation this device holds.
+CREATE TABLE sync_card (
+    stream TEXT NOT NULL,
+    gen INTEGER NOT NULL,
+    sign_key BLOB NOT NULL,
+    box_key BLOB NOT NULL,
+    by_stream TEXT NOT NULL,
+    PRIMARY KEY (stream, gen)
+);
+
+-- Files that wait: their writer has no card in the roster, or they are sealed under a
+-- generation not held. Read again once the roster's stamp differs from the one they waited
+-- under.
+CREATE TABLE sync_waiting (
+    file_id TEXT NOT NULL PRIMARY KEY,
+    stamp TEXT NOT NULL
+);
+
 peers:
 SELECT * FROM sync_peer;
 
@@ -210,3 +230,24 @@ SELECT * FROM sync_delete ORDER BY rowid;
 
 deleted:
 DELETE FROM sync_delete WHERE file_id = ?;
+
+putCard:
+INSERT OR REPLACE INTO sync_card(stream, gen, sign_key, box_key, by_stream) VALUES (?, ?, ?, ?, ?);
+
+cardsAt:
+SELECT * FROM sync_card WHERE gen = ?;
+
+forgetCardsBefore:
+DELETE FROM sync_card WHERE gen < ?;
+
+forgetCards:
+DELETE FROM sync_card WHERE stream = ?;
+
+putWaiting:
+INSERT OR REPLACE INTO sync_waiting(file_id, stamp) VALUES (?, ?);
+
+waitingNot:
+SELECT file_id FROM sync_waiting WHERE stamp != ?;
+
+forgetWaiting:
+DELETE FROM sync_waiting WHERE file_id = ?;

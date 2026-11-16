@@ -170,7 +170,12 @@ class ChoiceSyncTest {
         val phone = Device("phone")
         val keyring = (readKeyring(drive, phone.joined.keyring) as Keyring.Decoded.Valid).keyring
         val text = keyring.encode()
-        val wrapped = org.json.JSONObject(text).getString("wrapped")
+        val wrapped =
+            org.json
+                .JSONObject(text)
+                .getJSONArray("keys")
+                .getJSONObject(0)
+                .getString("wrapped")
         val damaged = text.replace(wrapped, wrapped.reversed())
 
         val read = (Keyring.decode(damaged) as Keyring.Decoded.Valid).keyring

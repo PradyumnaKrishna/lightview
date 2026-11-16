@@ -23,7 +23,9 @@ data class Condemned(val pack: String, val since: Instant)
  *
  * [seq] rises with every write, and the writer counts it up on the phone before uploading;
  * [opsNext] is its next batch of choices; [copies] the dated copies it keeps; [condemned]
- * its packs no copy needs, which it deletes after a wait. Readers keep each device's highest
+ * its packs no copy needs, which it deletes after a wait; [keyring] the highest keyring
+ * version its build reads (1 for builds before key rotation), which holds the library's move
+ * to version 2 back until every device in use reads it. Readers keep each device's highest
  * [seq], [opsNext] and newest copy: any of them going backwards is a rollback ([wentBack]).
  */
 data class DeviceEntry(
@@ -34,6 +36,7 @@ data class DeviceEntry(
     val opsNext: Long,
     val copies: List<CopySummary> = emptyList(),
     val condemned: List<Condemned> = emptyList(),
+    val keyring: Int = Keyring.VERSION,
 ) {
     val newestCopy: Long get() = copies.maxOfOrNull { it.seq } ?: -1
 
@@ -52,7 +55,7 @@ data class DeviceEntry(
         JSONObject()
             .put("format", FORMAT)
             .put("version", VERSION)
-            .put("readVersion", VERSION)
+            .put("readVersion", READ_VERSION)
             .put("stream", stream)
             .put("name", info.name)
             .put("model", info.model)
@@ -60,6 +63,7 @@ data class DeviceEntry(
             .put("lastSeen", lastSeen.toString())
             .put("seq", seq)
             .put("opsNext", opsNext)
+            .put("keyring", keyring)
             .put(
                 "copies",
                 JSONArray(
@@ -90,8 +94,12 @@ data class DeviceEntry(
     companion object {
         const val FORMAT = "lightview-device"
 
-        /** Versions 1 and 2 were plain entries of builds before the pipeline (§10.4). */
-        const val VERSION = 3
+        /**
+         * Versions 1 and 2 were plain entries of builds before the pipeline (§10.4); 4 adds
+         * `keyring`, which version 3 readers ignore.
+         */
+        const val VERSION = 4
+        const val READ_VERSION = 3
 
         /**
          * Refused unless it names the device its logical name does, so an entry copied under
@@ -105,11 +113,11 @@ data class DeviceEntry(
                         Decoded.Damaged
                     }
 
-                    DocumentVersion.of(root, VERSION, oldest = VERSION) == DocumentVersion.Newer -> {
+                    DocumentVersion.of(root, VERSION, oldest = READ_VERSION) == DocumentVersion.Newer -> {
                         Decoded.Newer
                     }
 
-                    DocumentVersion.of(root, VERSION, oldest = VERSION) == DocumentVersion.Older -> {
+                    DocumentVersion.of(root, VERSION, oldest = READ_VERSION) == DocumentVersion.Older -> {
                         Decoded.Damaged
                     }
 
@@ -155,6 +163,7 @@ data class DeviceEntry(
                         val c = condemned.getJSONObject(i)
                         Condemned(c.getString("pack"), Instant.parse(c.getString("since")))
                     },
+                keyring = root.optInt("keyring", 1),
             )
         }
 

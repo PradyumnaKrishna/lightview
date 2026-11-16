@@ -85,7 +85,8 @@ interface AppData {
     /** Drive merges them: keys not given keep their values. */
     fun setProperties(id: String, properties: Map<String, String>)
 
-    fun update(id: String, bytes: ByteArray)
+    /** In one request, so a signature never stands beside other bytes. */
+    fun update(id: String, bytes: ByteArray, properties: Map<String, String> = emptyMap())
 
     fun delete(id: String)
 
@@ -339,8 +340,19 @@ class DriveAppData(
         request("$api/files/${encode(id)}?fields=id") { it.patch(body) }
     }
 
-    override fun update(id: String, bytes: ByteArray) {
-        request("$upload/files/${encode(id)}?uploadType=media") { it.patch(bytes.toRequestBody(OCTETS)) }
+    override fun update(id: String, bytes: ByteArray, properties: Map<String, String>) {
+        if (properties.isEmpty()) {
+            request("$upload/files/${encode(id)}?uploadType=media") { it.patch(bytes.toRequestBody(OCTETS)) }
+            return
+        }
+        val body =
+            MultipartBody
+                .Builder()
+                .setType("multipart/related".toMediaType())
+                .addPart(JSONObject().put("appProperties", JSONObject(properties)).toString().toRequestBody(JSON))
+                .addPart(bytes.toRequestBody(OCTETS))
+                .build()
+        request("$upload/files/${encode(id)}?uploadType=multipart&fields=id") { it.patch(body) }
     }
 
     override fun delete(id: String) {

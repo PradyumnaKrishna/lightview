@@ -260,6 +260,8 @@ startStream {
     DELETE FROM sync_merged;
     DELETE FROM sync_copy;
     DELETE FROM sync_delete;
+    DELETE FROM sync_card;
+    DELETE FROM sync_waiting;
 }
 
 setLibrary:
