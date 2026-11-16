@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../domain/models/drive_folders.dart';
+import '../../providers/engine_providers.dart';
+import '../../ui/components/app_button.dart';
+import '../../ui/components/list_row.dart';
+import '../../ui/components/toast.dart';
+
+class NotShownEntry extends ConsumerStatefulWidget {
+  const NotShownEntry({super.key, required this.folder});
+
+  final LibraryOnlyFolder folder;
+
+  @override
+  ConsumerState<NotShownEntry> createState() => _NotShownEntryState();
+}
+
+class _NotShownEntryState extends ConsumerState<NotShownEntry> {
+  bool _busy = false;
+
+  Future<void> _show() async {
+    setState(() => _busy = true);
+    final container = ProviderScope.containerOf(context);
+    final result = await ref.read(sourcesClientProvider).showFolder(widget.folder.key);
+    container
+      ..invalidate(libraryFoldersProvider)
+      ..invalidate(notShownFoldersProvider);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    final problem = switch (result) {
+      ShowFolderResult.shown => null,
+      ShowFolderResult.notFound => 'This folder is no longer in your library',
+      ShowFolderResult.needsConfig => 'Import the rclone crypt config first',
+      ShowFolderResult.configDoesNotFit => 'The crypt config on this phone doesn\'t open this folder',
+    };
+    if (problem != null) showToast(context, problem, kind: ToastKind.error);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListRow(
+    icon: Icons.folder_outlined,
+    title: widget.folder.name,
+    subtitle: widget.folder.encryption == Encryption.crypt ? 'Encrypted' : null,
+    trailing: AppButton(emphasis: ButtonEmphasis.plain, onPressed: _busy ? null : _show, label: 'Show on this phone'),
+  );
+}

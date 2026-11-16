@@ -9,10 +9,10 @@ import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
 import 'package:light_view/presentation/viewer/viewer_page.dart';
 import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
-import 'package:light_view/presentation/viewer/widgets/read_progress.dart';
+import 'package:light_view/presentation/viewer/widgets/download_pill.dart';
 import 'package:light_view/presentation/viewer/widgets/zoomable_image.dart';
 import 'package:light_view/ui/components/media_tile.dart';
-import 'package:light_view/ui/components/toast.dart';
+import 'package:light_view/ui/components/toast_box.dart';
 import 'package:light_view/ui/format.dart';
 
 void main() {

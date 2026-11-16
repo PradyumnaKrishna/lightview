@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/drive_folders.dart';
-import '../../domain/models/library_status.dart';
-import '../../domain/models/outcome.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
@@ -16,17 +12,13 @@ import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
-import '../../ui/components/progress_line.dart';
-import '../../ui/components/spinner.dart';
 import '../../ui/components/toast.dart';
-import '../../ui/format.dart';
-import '../../ui/palette.dart';
-import '../../ui/tokens.dart';
-import '../../ui/typography.dart';
 import '../common_strings.dart';
-import '../settings/settings_strings.dart';
-import 'add_folder_page.dart';
+import 'folder_entry.dart';
+import 'folder_reading_header.dart';
 import 'folders_strings.dart';
+import 'not_shown_entry.dart';
+import 'sign_in.dart';
 
 class CloudFoldersPage extends ConsumerWidget {
   const CloudFoldersPage({super.key});
@@ -60,14 +52,14 @@ class CloudFoldersPage extends ConsumerWidget {
           ..invalidate(accountProvider),
         builder: (context) => ListView(
           children: [
-            _ReadingHeader(status: status.requireValue),
+            FolderReadingHeader(status: status.requireValue),
             const GroupTitle('Folders'),
             if (folders.requireValue.isEmpty)
               ListRow(icon: Icons.add, title: FoldersStrings.addFolder, onTap: () => context.push(Routes.addFolder)),
-            for (final f in folders.requireValue) _FolderEntry(folder: f),
+            for (final f in folders.requireValue) FolderEntry(folder: f),
             if (notShown.isNotEmpty) ...[
               const GroupTitle('In your library'),
-              for (final f in notShown) _NotShownEntry(folder: f),
+              for (final f in notShown) NotShownEntry(folder: f),
             ],
             const GroupTitle('Drive'),
             switch (account.requireValue) {
@@ -110,277 +102,6 @@ class CloudFoldersPage extends ConsumerWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// How the library's reading of Drive goes, in one row from the status stream: a small
-/// state icon, the state and the last check, **Check now**, and **Activity**. The state
-/// reads in the danger colour when the user must act (signed out, storage low).
-class _ReadingHeader extends ConsumerWidget {
-  const _ReadingHeader({required this.status});
-
-  final LibraryStatus status;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final palette = context.palette;
-    final checking = status.state == SyncState.checking;
-    final busy = checking || status.state == SyncState.readingDetails || status.state == SyncState.downloadingPreviews;
-    // Paused or waiting is how the user set it; signed out or short of space needs them.
-    final mustAct = status.state == SyncState.signedOut || status.state == SyncState.storageLow;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.xs, Space.s),
-      child: Row(
-        spacing: Space.s,
-        children: [
-          Icon(
-            switch (status.state) {
-              SyncState.upToDate => Icons.cloud_done_outlined,
-              SyncState.paused || SyncState.waiting => Icons.pause_circle_outline,
-              SyncState.signedOut => Icons.cloud_off_outlined,
-              SyncState.storageLow => Icons.sd_card_alert_outlined,
-              SyncState.checking => Icons.sync,
-              SyncState.readingDetails || SyncState.downloadingPreviews => Icons.downloading,
-            },
-            size: IconSizes.regular,
-            color: mustAct ? palette.danger : palette.accent,
-          ),
-          Expanded(
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(text: SettingsStrings.syncState(status), style: mustAct ? context.textStyles.danger : null),
-                  TextSpan(text: ' · ${_checked(status.lastCheck)}', style: context.textStyles.muted),
-                ],
-              ),
-            ),
-          ),
-          AppButton(
-            emphasis: ButtonEmphasis.plain,
-            onPressed: checking
-                ? null
-                : () async {
-                    if (await ref.read(sourcesClientProvider).checkNow() is Failed && context.mounted) {
-                      showToast(context, CommonStrings.notNow, kind: ToastKind.error);
-                    }
-                  },
-            label: checking ? 'Checking…' : 'Check now',
-          ),
-          // What work is doing, file by file: spinning while it works.
-          IconButton(
-            tooltip: 'Activity',
-            onPressed: () => context.push(Routes.activity),
-            icon: busy ? const Spinner() : const Icon(Icons.timeline),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// "checked 09:12" today, else "checked 3 Nov" (with the year when not this one).
-  static String _checked(DateTime? at) {
-    if (at == null) return 'not checked yet';
-    final now = DateTime.now();
-    if (at.year == now.year && at.month == now.month && at.day == now.day) {
-      return 'checked ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
-    }
-    return 'checked ${formatDay(at, year: at.year != now.year)}';
-  }
-}
-
-/// What a folder row shows of how reading its folder goes.
-enum _Reading {
-  /// Read through: line 2 holds the counts.
-  upToDate,
-
-  /// Listing, or reading the details of what was listed: line 2 holds a progress bar.
-  reading,
-
-  /// Waiting on something that passes by itself (a connection, the next pass): the counts.
-  waiting,
-
-  /// Stuck until the user acts: line 2 holds the instruction, in the danger colour.
-  needsOwner,
-}
-
-/// A library folder, opening its page: the folder icon with a badge for its state, its
-/// name, and under it the counts when idle, a progress bar while reading, or what the
-/// user must do. Screen readers get one button whose label includes the state.
-class _FolderEntry extends StatelessWidget {
-  const _FolderEntry({required this.folder});
-
-  final LibraryFolder folder;
-
-  /// The folder icon's size, its badge on its corner.
-  static const _iconSize = 40.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    // Files awaiting details may include a Live Photo's video, which the counts fold into
-    // its still, so the total covers both.
-    final total = max(folder.photos + folder.videos, folder.awaitingDetails);
-    final read = total - folder.awaitingDetails;
-    final (reading, said) = switch (folder.scan) {
-      ScanListing(waitingFor: null, :final found) => (_Reading.reading, '${formatCount(found)} found'),
-      ScanListing(waitingFor: Cause.offline) ||
-      ScanFailed(cause: Cause.offline) => (_Reading.waiting, 'Waiting for a connection'),
-      ScanListing(waitingFor: Cause.signedOut) ||
-      ScanFailed(cause: Cause.signedOut) => (_Reading.needsOwner, 'Sign in to Drive to read it'),
-      // The folder itself stopped answering: gone from where it was, or no access.
-      ScanListing() ||
-      ScanFailed(cause: Cause.noPermission) => (_Reading.needsOwner, 'Can\'t open it in Drive · Reconnect'),
-      ScanFailed(cause: Cause.unreadable) => (_Reading.needsOwner, 'Can\'t read it with these keys'),
-      ScanFailed(cause: Cause.noSpace) => (_Reading.needsOwner, 'Phone storage is low'),
-      ScanFailed() => (_Reading.needsOwner, 'Couldn\'t read it · Check now'),
-      ScanIncomplete(:final at) => (_Reading.waiting, 'Partly read ${formatWhen(at)}'),
-      ScanComplete() when folder.awaitingDetails > 0 => (
-        _Reading.reading,
-        '${formatCount(read)} of ${formatCount(total)}',
-      ),
-      ScanComplete() => (_Reading.upToDate, 'Up to date'),
-    };
-    final contents = [
-      FoldersStrings.contents(photos: folder.photos, videos: folder.videos, folders: 0),
-      if (folder.encryption == Encryption.crypt) 'Encrypted',
-    ].where((part) => part.isNotEmpty).join(' · ');
-    final (badge, color) = switch (reading) {
-      _Reading.upToDate => (Icons.check, palette.accent),
-      _Reading.reading => (Icons.sync, palette.accent),
-      _Reading.needsOwner => (Icons.priority_high, palette.danger),
-      _Reading.waiting when folder.scan is ScanIncomplete => (Icons.pause, palette.muted),
-      _Reading.waiting => (Icons.cloud_off, palette.muted),
-    };
-    final line = switch (reading) {
-      _Reading.reading => Row(
-        spacing: Space.s,
-        children: [
-          // Listing knows no total yet: the bar moves without one.
-          Expanded(child: ProgressLine(value: folder.scan is ScanComplete ? read / total : null)),
-          Text(said, style: context.textStyles.muted),
-        ],
-      ),
-      _Reading.needsOwner => Text(said, style: context.textStyles.danger),
-      _ when contents.isEmpty => null,
-      _ => Text(contents, style: context.textStyles.muted),
-    };
-    void open() => context.push(Routes.cloudFolder(folder.id));
-    return Semantics(
-      button: true,
-      excludeSemantics: true,
-      label: [
-        folder.name,
-        if (contents.isNotEmpty) contents,
-        reading == _Reading.reading ? 'Reading, $said' : said,
-      ].join(', '),
-      onTap: open,
-      child: InkWell(
-        onTap: open,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.s, Space.m),
-          child: Row(
-            spacing: Space.m,
-            children: [
-              SizedBox.square(
-                dimension: _iconSize,
-                child: Stack(
-                  children: [
-                    Icon(Icons.folder, size: _iconSize, color: palette.accent),
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
-                      child: _Badge(icon: badge, color: color),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: Space.xs,
-                  children: [
-                    Text(
-                      folder.name,
-                      style: Theme.of(context).textTheme.titleMedium,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    ?line,
-                  ],
-                ),
-              ),
-              Icon(Icons.chevron_right, color: palette.muted),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A folder of the library this phone doesn't show, with Show on this phone. An encrypted
-/// one needs the crypt config imported here first, and it must open the folder.
-class _NotShownEntry extends ConsumerStatefulWidget {
-  const _NotShownEntry({required this.folder});
-
-  final LibraryOnlyFolder folder;
-
-  @override
-  ConsumerState<_NotShownEntry> createState() => _NotShownEntryState();
-}
-
-class _NotShownEntryState extends ConsumerState<_NotShownEntry> {
-  /// Showing is under way: the button takes no tap meanwhile.
-  bool _busy = false;
-
-  Future<void> _show() async {
-    setState(() => _busy = true);
-    final container = ProviderScope.containerOf(context);
-    final result = await ref.read(sourcesClientProvider).showFolder(widget.folder.key);
-    container
-      ..invalidate(libraryFoldersProvider)
-      ..invalidate(notShownFoldersProvider);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    final problem = switch (result) {
-      ShowFolderResult.shown => null,
-      ShowFolderResult.notFound => 'This folder is no longer in your library',
-      ShowFolderResult.needsConfig => 'Import the rclone crypt config first',
-      ShowFolderResult.configDoesNotFit => 'The crypt config on this phone doesn\'t open this folder',
-    };
-    if (problem != null) showToast(context, problem, kind: ToastKind.error);
-  }
-
-  @override
-  Widget build(BuildContext context) => ListRow(
-    icon: Icons.folder_outlined,
-    title: widget.folder.name,
-    subtitle: widget.folder.encryption == Encryption.crypt ? 'Encrypted' : null,
-    trailing: AppButton(emphasis: ButtonEmphasis.plain, onPressed: _busy ? null : _show, label: 'Show on this phone'),
-  );
-}
-
-/// A folder's state on its icon: [icon] on a dot of [color], ringed in the page's
-/// background so it stands apart from the folder under it.
-class _Badge extends StatelessWidget {
-  const _Badge({required this.icon, required this.color});
-
-  final IconData icon;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final background = context.palette.background;
-    return Container(
-      width: IconSizes.small,
-      height: IconSizes.small,
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        border: Border.all(color: background, width: 2),
-      ),
-      child: Icon(icon, size: IconSizes.badge, color: background),
     );
   }
 }

@@ -1,44 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../domain/library_index.dart';
 import '../../domain/models/library_day.dart';
-import '../../domain/models/mark.dart';
 import '../../domain/models/media_item.dart';
-import '../../domain/models/repair.dart';
 import '../../domain/models/scope.dart';
 import '../../domain/models/settings.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/selection_provider.dart';
-import '../../routing/routes.dart';
 import '../../ui/components/action_sheet.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/floating_icon_button.dart';
-import '../../ui/components/media_tile.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/format.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../choices/choice_actions.dart';
 import '../common_strings.dart';
-import '../repair/repair_sheet.dart';
-import '../repair/repair_strings.dart';
-import '../viewer/viewer_page.dart';
-import 'selection_strings.dart';
-import 'sliver_timeline.dart';
 import 'timeline_drag_select.dart';
 import 'timeline_layout.dart';
+import 'timeline_list.dart';
+import 'timeline_moving.dart';
 import 'timeline_pinch_zoom.dart';
+import 'timeline_row.dart';
 import 'timeline_scrubber.dart';
-import 'timeline_strings.dart';
+import 'timeline_selection.dart';
 import 'timeline_thumbnails.dart';
 
 /// Every visible item by capture day, newest first.
@@ -91,8 +80,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   /// Orders thumbnail decodes: on screen first, from the edge the timeline moves towards.
   final _thumbnails = ThumbnailQueue();
 
-  /// Items a month brought when it loaded again, which fade in.
-  final _arrivals = _Arrivals();
+  final _arrivals = TimelineArrivals();
 
   final _moving = ValueNotifier(false);
   Timer? _settleTimer;
@@ -366,16 +354,16 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                       child: TimelineDragSelect(
                         controller: _scroll,
                         insets: EdgeInsets.only(
-                          top: media.padding.top + (selecting ? Space.s + _SelectionCount.height : 0),
+                          top: media.padding.top + (selecting ? TimelineSelectionBars.countClearance : 0),
                           bottom: media.padding.bottom + sheet,
                         ),
                         onStart: _dragStart,
                         onMove: _dragMove,
                         onEnd: () => unawaited(_dragEnd()),
                         onCancel: _dragCancel,
-                        child: _Moving(
+                        child: TimelineMoving(
                           notifier: _moving,
-                          child: _Timeline(
+                          child: TimelineList(
                             scope: scope,
                             layout: layout,
                             controller: _scroll,
@@ -388,25 +376,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                   ),
                 ),
               ),
-              // The count and the sheet slide in as selecting starts, and out after (the
-              // sliding selection bar).
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: _SlideIn(
-                  from: const Offset(0, -1),
-                  child: selecting ? _SelectionCount(scope: scope) : null,
-                ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: _SlideIn(
-                  from: const Offset(0, 1),
-                  child: selecting ? _SelectionSheet(scope: scope) : null,
-                ),
+              Positioned.fill(
+                child: TimelineSelectionBars(scope: scope, selecting: selecting),
               ),
             ],
           ),
@@ -424,452 +395,6 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     ),
     _ => const StateView.loading(),
   };
-}
-
-class _Timeline extends StatelessWidget {
-  const _Timeline({
-    required this.scope,
-    required this.layout,
-    required this.controller,
-    required this.thumbnails,
-    required this.arrivals,
-  });
-
-  final Scope scope;
-  final TimelineLayout layout;
-  final ScrollController controller;
-  final ThumbnailQueue thumbnails;
-  final _Arrivals arrivals;
-
-  @override
-  Widget build(BuildContext context) {
-    final padding = MediaQuery.paddingOf(context);
-    final thisYear = DateTime.now().year;
-    final background = context.palette.background;
-    return Stack(
-      children: [
-        CustomScrollView(
-          controller: controller,
-          // Flings add up, and two screens either side
-          // are built ahead, so tiles are there before they scroll in.
-          physics: const _MomentumScrollPhysics(),
-          scrollCacheExtent: const ScrollCacheExtent.viewport(2),
-          slivers: [
-            SliverPadding(
-              padding: EdgeInsets.only(top: padding.top, bottom: padding.bottom),
-              sliver: SliverTimeline(
-                layout: layout,
-                delegate: SliverChildBuilderDelegate(childCount: layout.childCount, (context, index) {
-                  final segment = layout.segmentOfIndex(index);
-                  if (index == segment.firstIndex) return _Header(layout: layout, segment: segment, thisYear: thisYear);
-                  final (first, count) = segment.rowItems(index);
-                  return _PlaceholdersWhileScrubbing(
-                    tileExtent: layout.tileExtent,
-                    count: count,
-                    child: _TileRow(
-                      scope: scope,
-                      layout: layout,
-                      thumbnails: thumbnails,
-                      arrivals: arrivals,
-                      first: first,
-                      count: count,
-                      thisYear: thisYear,
-                    ),
-                  );
-                }),
-              ),
-            ),
-          ],
-        ),
-        // No app bar: a soft gradient keeps the status bar readable over the grid.
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          height: padding.top + Space.l,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [background.withValues(alpha: 0.85), background.withValues(alpha: 0)],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// A segment's header: its month, its day, or both, one above the other.
-class _Header extends StatelessWidget {
-  const _Header({required this.layout, required this.segment, required this.thisYear});
-
-  final TimelineLayout layout;
-  final Segment segment;
-  final int thisYear;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme;
-    final day = layout.days[segment.firstDay].day;
-    Widget line(String text, TextStyle? textStyle, double height) => SizedBox(
-      height: height * layout.textScale,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(Space.m, 0, Space.m, Space.xs),
-        child: Align(
-          alignment: Alignment.bottomLeft,
-          child: Semantics(header: true, child: Text(text, style: textStyle, maxLines: 1)),
-        ),
-      ),
-    );
-    final month = line(TimelineStrings.month(day), style.titleLarge, TimelineLayout.monthHeaderHeight);
-    final dayLine = line(
-      TimelineStrings.day(day, thisYear: thisYear),
-      style.titleSmall,
-      TimelineLayout.dayHeaderHeight,
-    );
-    return switch (segment.header) {
-      HeaderKind.none => const SizedBox.shrink(),
-      HeaderKind.month => month,
-      HeaderKind.day => dayLine,
-      HeaderKind.monthAndDay => Column(children: [month, dayLine]),
-    };
-  }
-}
-
-/// Shows [child] unless the scrubber's thumb is being dragged: a drag across years loads
-/// and decodes only where it stops. Meanwhile the row draws [count] plain placeholder
-/// tiles, so the grid never empties and the images fade in over
-/// tiles already there. A fling shows real tiles all the way;
-/// their thumbnails are small files on the phone, decoded at tile size.
-class _PlaceholdersWhileScrubbing extends StatefulWidget {
-  const _PlaceholdersWhileScrubbing({required this.tileExtent, required this.count, required this.child});
-
-  final double tileExtent;
-  final int count;
-  final Widget child;
-
-  @override
-  State<_PlaceholdersWhileScrubbing> createState() => _PlaceholdersWhileScrubbingState();
-}
-
-class _PlaceholdersWhileScrubbingState extends State<_PlaceholdersWhileScrubbing> {
-  bool _ready = false;
-
-  @override
-  Widget build(BuildContext context) {
-    // Depending on the scrubbing flag rebuilds this row when the thumb stops.
-    final scrubbing = TimelineScrubbing.of(context);
-    if (_ready || !scrubbing) {
-      _ready = true;
-      return widget.child;
-    }
-    final tile = SizedBox.square(
-      dimension: widget.tileExtent,
-      child: ColoredBox(color: context.palette.placeholder),
-    );
-    // The sliver gives the row its height; tiles sit at its top, the gap below them.
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: Space.gap,
-      children: List.filled(widget.count, tile),
-    );
-  }
-}
-
-/// "✕ N" floating at the top left while selecting, level with the date pill, as the
-/// selection's count; tapping it clears the selection.
-class _SelectionCount extends ConsumerWidget {
-  const _SelectionCount({required this.scope});
-
-  final Scope scope;
-
-  static const double height = ControlSizes.compact;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final count = ref.watch(selectionProvider(scope)).length;
-    return Align(
-      alignment: Alignment.topLeft,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(Space.m, MediaQuery.paddingOf(context).top + Space.s, 0, 0),
-        child: Material(
-          color: context.palette.raised,
-          shape: const StadiumBorder(),
-          elevation: Elevations.floating,
-          child: Tooltip(
-            message: 'Clear selection',
-            child: InkWell(
-              customBorder: const StadiumBorder(),
-              onTap: ref.read(selectionProvider(scope).notifier).clear,
-              child: Container(
-                height: height,
-                padding: const EdgeInsets.symmetric(horizontal: Space.m),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: Space.s,
-                  children: [
-                    const Icon(Icons.close_rounded, size: IconSizes.small),
-                    Text(
-                      '$count',
-                      semanticsLabel: SelectionStrings.count(count),
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The selection sheet: every action in one row, and a line
-/// on what the selection holds. Each action applies to the whole selection, then clears it.
-class _SelectionSheet extends ConsumerWidget {
-  const _SelectionSheet({required this.scope});
-
-  final Scope scope;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final summary = ref.watch(selectionSummaryProvider(scope)).value;
-    final hidden = scope.kind == ScopeKind.hidden;
-    final archived = scope.kind == ScopeKind.archived;
-    final allFavorites = summary != null && summary.count > 0 && summary.favorites == summary.count;
-    // Applies to what is selected now, then clears the selection.
-    VoidCallback act(Future<void> Function(Set<String> ids) action) => () async {
-      final selection = ref.read(selectionProvider(scope).notifier);
-      await action(ref.read(selectionProvider(scope)));
-      if (context.mounted) selection.clear();
-    };
-    return ActionSheet(
-      actions: [
-        // Hidden items are neither shared nor saved to Downloads, which other apps can read.
-        if (!hidden) ...[
-          (
-            icon: Icons.share_outlined,
-            label: 'Share',
-            onPressed: act((ids) => shareItems(context, ref, ids, originalBytes: summary?.bytes)),
-          ),
-          (icon: Icons.download_rounded, label: 'Save', onPressed: act((ids) => saveItems(context, ref, ids))),
-          // Sets, not toggles (features 3.13): all favorites already, it unfavorites them.
-          (
-            icon: allFavorites ? Icons.favorite : Icons.favorite_border,
-            label: allFavorites ? 'Unfavorite' : 'Favorite',
-            onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.favorite, on: !allFavorites)),
-          ),
-          if (scope.kind == ScopeKind.album)
-            (
-              icon: Icons.remove_circle_outline,
-              label: 'Remove',
-              onPressed: act((ids) => removeFromAlbum(context, ref, scope.key!, ids)),
-            )
-          else
-            (icon: Icons.library_add_outlined, label: 'Album', onPressed: act((ids) => addToAlbum(context, ref, ids))),
-        ],
-        (
-          icon: hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-          label: hidden ? 'Unhide' : 'Hide',
-          onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.hidden, on: !hidden)),
-        ),
-        // Last but Repair, as in Google Photos.
-        if (!hidden)
-          (
-            icon: archived ? Icons.unarchive_outlined : Icons.archive_outlined,
-            label: archived ? 'Unarchive' : 'Archive',
-            onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.archived, on: !archived)),
-          ),
-        (
-          icon: Icons.sync_rounded,
-          label: 'Repair…',
-          onPressed: () async {
-            final selection = ref.read(selectionProvider(scope).notifier);
-            await showRepairSheet(
-              context,
-              target: ItemsTarget(ref.read(selectionProvider(scope))),
-              title: RepairStrings.repair,
-            );
-            if (context.mounted) selection.clear();
-          },
-        ),
-      ],
-      summary: summary == null ? null : SelectionStrings.summary(summary),
-    );
-  }
-}
-
-/// One row of tiles; each shows its item once that item's month has loaded.
-///
-/// Tiles are keyed by item, so when a month loads again an item that stayed in its place
-/// keeps its tile as it was, and one that moved shows its cached thumbnail at once; only
-/// items new to the month fade in ([_Arrivals]).
-class _TileRow extends ConsumerWidget {
-  const _TileRow({
-    required this.scope,
-    required this.layout,
-    required this.thumbnails,
-    required this.arrivals,
-    required this.first,
-    required this.count,
-    required this.thisYear,
-  });
-
-  final Scope scope;
-  final TimelineLayout layout;
-  final ThumbnailQueue thumbnails;
-  final _Arrivals arrivals;
-  final int first;
-  final int count;
-  final int thisYear;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // Not selecting, a row rebuilds only when selecting starts; while it is, on every change.
-    final selecting = ref.watch(selectionProvider(scope).select((s) => s.isNotEmpty));
-    final selection = selecting ? ref.watch(selectionProvider(scope)) : const <String>{};
-    final moving = _Moving.of(context);
-    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
-    final tiles = <Widget>[];
-    // A row is within one segment, so its items walk forward through a few days at most.
-    var (day, index) = layout.locate(first);
-    DayChunk? chunk;
-    Map<DateTime, List<MediaItem>>? loaded;
-    for (var i = 0; i < count; i++, index++) {
-      final number = first + i;
-      while (index >= layout.days[day].count) {
-        day++;
-        index = 0;
-      }
-      // Looked up once per month the row reaches, not per tile.
-      if (layout.chunks[layout.chunkOfDay[day]] case final at when at != chunk) {
-        chunk = at;
-        loaded = ref.watch(chunkProvider((scope, at))).value;
-        if (loaded != null) arrivals.see(at, loaded);
-      }
-      final items = loaded?[layout.days[day].day];
-      final item = items != null && index < items.length ? items[index] : null;
-      if (tiles.isNotEmpty) tiles.add(const SizedBox(width: Space.gap));
-      tiles.add(
-        SizedBox.square(
-          dimension: layout.tileExtent,
-          child: item == null
-              ? Semantics(
-                  label: 'Loading',
-                  child: ColoredBox(color: context.palette.placeholder),
-                )
-              : _FadeIn(
-                  key: ValueKey(item.id),
-                  fresh: arrivals.take(chunk!, item.id),
-                  child: Semantics(
-                    // A screen reader's long press starts selecting, as a finger's does.
-                    onLongPress: () => ref.read(selectionProvider(scope).notifier).toggle(item.id),
-                    child: QueuedThumbnail(
-                      queue: thumbnails,
-                      order: number,
-                      image: tileThumbnail(item, layout.tileExtent, pixelRatio),
-                      builder: (context, image, waiting) => MediaTile(
-                        image: image,
-                        waiting: waiting,
-                        badges: !moving,
-                        label: TimelineStrings.tile(
-                          video: item.kind == MediaKind.video,
-                          at: item.capturedAt,
-                          thisYear: thisYear,
-                        ),
-                        video: item.kind == MediaKind.video,
-                        // A length not read yet (0) shows nothing rather than "0:00".
-                        duration: switch (item.duration) {
-                          final d? when d > Duration.zero => TimelineStrings.duration(d),
-                          _ => null,
-                        },
-                        // A Live Photo's video is its own item.
-                        badge: item.isMotionPhoto
-                            ? Icons.motion_photos_on_outlined
-                            : item.isLivePhoto && item.kind != MediaKind.video
-                            ? Icons.motion_photos_auto_outlined
-                            : null,
-                        favorite: item.isFavorite,
-                        selecting: selecting,
-                        selected: selection.contains(item.id),
-                        heroTag: ViewerPage.heroTag(item.id),
-                        // While selecting, a tap toggles; otherwise it opens the viewer there.
-                        onTap: selecting
-                            ? () => ref.read(selectionProvider(scope).notifier).toggle(item.id)
-                            : () => context.push(Routes.viewerOf(item.id, number, scope)),
-                      ),
-                    ),
-                  ),
-                ),
-        ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Space.gap),
-      child: Row(children: tiles),
-    );
-  }
-}
-
-/// The items each month brought since the grid last showed it: when a month loads again
-/// (an item added, re-dated or let back in), its new items fade in once, while the
-/// items that stayed show as they were. A month's first load brings nothing new: its
-/// tiles replace placeholders, and their thumbnails fade in as they decode.
-class _Arrivals {
-  /// Each month's items as the grid last showed them.
-  final _shown = <DayChunk, Map<DateTime, List<MediaItem>>>{};
-
-  /// Each month's items new in its latest load that have not faded in yet. Replaced on
-  /// the month's next load, so ones never shown (scrolled past) neither pile up nor fade
-  /// in long after they came.
-  final _fresh = <DayChunk, Set<String>>{};
-
-  /// Notes [items], the month [chunk] as a row shows it; what is new since the last
-  /// value shown becomes fresh. The same value again costs a comparison.
-  void see(DayChunk chunk, Map<DateTime, List<MediaItem>> items) {
-    final before = _shown[chunk];
-    if (identical(before, items)) return;
-    _shown[chunk] = items;
-    if (before == null) return;
-    final had = {
-      for (final day in before.values)
-        for (final item in day) item.id,
-    };
-    _fresh[chunk] = {
-      for (final day in items.values)
-        for (final item in day)
-          if (!had.contains(item.id)) item.id,
-    };
-  }
-
-  /// Whether item [id] of month [chunk] arrived and has not faded in; asking takes it,
-  /// so it fades once.
-  bool take(DayChunk chunk, String id) => _fresh[chunk]?.remove(id) ?? false;
-}
-
-/// Fades [child] in when it first shows, if [fresh]; otherwise, and when animations are
-/// off, shows it as it is. Later builds keep what the first chose: the tween's start
-/// counts only when it begins.
-class _FadeIn extends StatelessWidget {
-  const _FadeIn({super.key, required this.fresh, required this.child});
-
-  final bool fresh;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: fresh ? 0 : 1, end: 1),
-    duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Motion.normal,
-    curve: Motion.standard,
-    builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
-    child: child,
-  );
 }
 
 /// The timeline's menu, at the end of the date pill's row:
@@ -894,50 +419,5 @@ class _TimelineMenu extends ConsumerWidget {
       tooltip: 'Timeline options',
       onPressed: () => controller.isOpen ? controller.close() : controller.open(),
     ),
-  );
-}
-
-/// Whether the timeline flings fast: rows depend on it to leave out badges until it rests.
-class _Moving extends InheritedNotifier<ValueNotifier<bool>> {
-  const _Moving({required ValueNotifier<bool> super.notifier, required super.child});
-
-  static bool of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_Moving>()?.notifier?.value ?? false;
-}
-
-/// A fling during a fling adds up, so long
-/// libraries cross quickly; small drags start sooner.
-class _MomentumScrollPhysics extends ClampingScrollPhysics {
-  const _MomentumScrollPhysics({super.parent});
-
-  @override
-  _MomentumScrollPhysics applyTo(ScrollPhysics? ancestor) => _MomentumScrollPhysics(parent: buildParent(ancestor));
-
-  @override
-  double carriedMomentum(double existingVelocity) =>
-      existingVelocity.sign * math.min(0.000816 * math.pow(existingVelocity.abs(), 1.967).toDouble(), 40000.0);
-
-  @override
-  double get dragStartDistanceMotionThreshold => 3.5;
-}
-
-/// Slides [child] in from [from] (a fraction of its size) when it appears, and out when
-/// it goes; nothing when there is none.
-class _SlideIn extends StatelessWidget {
-  const _SlideIn({required this.from, required this.child});
-
-  final Offset from;
-  final Widget? child;
-
-  @override
-  Widget build(BuildContext context) => AnimatedSwitcher(
-    duration: Motion.normal,
-    switchInCurve: Motion.enter,
-    switchOutCurve: Motion.exit,
-    transitionBuilder: (child, animation) => SlideTransition(
-      position: Tween(begin: from, end: Offset.zero).animate(animation),
-      child: child,
-    ),
-    child: child ?? const SizedBox.shrink(),
   );
 }

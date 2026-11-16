@@ -17,10 +17,11 @@ import '../../timeline/timeline_strings.dart';
 import '../viewer_page.dart';
 import '../viewer_state.dart';
 import '../viewer_strings.dart';
+import 'download_pill.dart';
 import 'motion_clip.dart';
-import 'read_progress.dart';
 import 'video_view.dart';
 import 'viewer_notice.dart';
+import 'viewer_pill.dart';
 import 'zoomable_image.dart';
 
 /// One page of the viewer: [item] fitted to the screen, the timeline's thumbnail at once

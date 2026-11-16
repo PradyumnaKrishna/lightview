@@ -118,6 +118,10 @@ abstract final class BackupStrings {
     BackupEvery.weekly => 'Weekly',
   };
 
+  /// Offered when this device joined with a key whose recovery key it never knew, and in
+  /// the recovery key's group while this device can't show the current one.
+  static const makeNewKey = 'Make a new recovery key';
+
   /// Under the recovery key's field when the one entered doesn't open the library's data or a backup file.
   static const wrongPassphrase = 'Incorrect recovery key';
 

@@ -4,14 +4,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../domain/models/backup.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
-import '../../infrastructure/engine/clients.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
-import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
@@ -21,12 +18,12 @@ import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import '../common_strings.dart';
 import 'also_back_up_dialog.dart';
 import 'backup_strings.dart';
+import 'drive_space_dialog.dart';
 import 'file_backup.dart';
-import 'passphrase_flow.dart';
-import 'sync_join.dart';
+import 'recovery_key_group.dart';
+import 'sync_flows.dart';
 
 /// Settings › Library › Backup: albums and favorites the same on all the user's
 /// devices through Google Drive, with its pushed status, Update now (with Cancel while a run
@@ -113,13 +110,13 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                   : status.problem == SyncProblem.passphraseChanged
                   ? AppButton(
                       emphasis: ButtonEmphasis.plain,
-                      onPressed: () => _join(askFirst: true),
+                      onPressed: () => _follow(joinLibrary(context, ref, askFirst: true)),
                       label: 'Enter new key',
                     )
                   : status.needsKey
                   ? AppButton(
                       emphasis: ButtonEmphasis.plain,
-                      onPressed: () => _join(askFirst: false),
+                      onPressed: () => _follow(joinLibrary(context, ref, askFirst: false)),
                       label: 'Enter key',
                     )
                   : null,
@@ -149,12 +146,16 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             onTap: sizes == null ? null : () => backUpToFile(context, device, backup, sizes),
           ),
           ListRow(title: BackupStrings.restore, onTap: () => restoreFromFile(context, device, backup)),
-          const _RecoveryKey(),
+          const RecoveryKeyGroup(),
           // Unless Drive is known to hold nothing: with no folder grant yet (a fresh install
           // whose recovery key is lost) it can't be known, and this is the way out.
           if (ref.watch(syncDriveDataProvider).value != false) ...[
             const Divider(height: Space.xxl),
-            ListRow(title: 'Delete Light View data in Drive', destructive: true, onTap: _deleteDriveData),
+            ListRow(
+              title: 'Delete Light View data in Drive',
+              destructive: true,
+              onTap: () => _follow(deleteDriveData(context, ref).then((deleted) => deleted ? false : null)),
+            ),
           ],
           Padding(
             padding: const EdgeInsets.all(Space.l),
@@ -182,45 +183,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         AsyncData() || AsyncError() => 'Can\'t tell now',
         _ => null,
       },
-      onTap: space == null ? null : () => _showSpace(space),
-    );
-  }
-
-  /// What Light View's data in Drive holds, part by part when this device can tell them apart.
-  Future<void> _showSpace(DriveSpace s) {
-    final parts = [
-      ('Favorites, albums and folders', s.choices),
-      ('Photo details', s.details),
-      ('Previews', s.previews),
-      ('Backups', s.copies),
-    ].where((p) => p.$2 > 0).toList();
-    final muted = context.textStyles.muted;
-    Widget line(String label, int bytes, {TextStyle? style}) => Row(
-      children: [
-        Expanded(child: Text(label, style: style)),
-        Text(formatBytes(bytes), style: style),
-      ],
-    );
-    return showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Space in Drive'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: Space.s,
-          children: [
-            for (final (label, bytes) in parts) line(label, bytes, style: muted),
-            line('Light View', s.total),
-            if (s.free case final free?) line('Free in Drive', free),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(MaterialLocalizations.of(context).okButtonLabel),
-          ),
-        ],
-      ),
+      onTap: space == null ? null : () => showDriveSpace(context, space),
     );
   }
 
@@ -234,7 +197,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   Future<void> _toggle(bool turnOn) async {
     setState(() => _toggling = true);
     try {
-      await (turnOn ? _turnOn() : _turnOff());
+      await _follow(turnOn ? turnSyncOn(context, ref) : turnSyncOff(context, ref));
     } finally {
       if (mounted) setState(() => _toggling = false);
     }
@@ -252,139 +215,9 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     }
   }
 
-  /// The credential, then what is kept in Drive and what isn't, then what this device also
-  /// backs up there, then joining or starting.
-  Future<void> _turnOn() async {
-    if (!await unlocked(ref.read(deviceClientProvider), 'Back up to Drive') ||
-        !mounted ||
-        !await confirm(
-          context,
-          title: 'Back up to Drive?',
-          message:
-              'Favorites, albums, archive and hidden are kept encrypted in a private folder in your Drive, and your '
-              'other devices get them. Photos aren\'t uploaded.',
-          action: 'Turn on',
-        ) ||
-        !mounted ||
-        await chooseAlsoBackUp(context, ref) == null) {
-      return;
-    }
-    await _join(askFirst: false);
-  }
-
-  /// Joins the library's data in Drive, or starts it ([joinSync]); [askFirst] asks for the
-  /// library's passphrase first, as it was changed on another device.
-  Future<void> _join({required bool askFirst}) async {
-    final joined = await joinSync(context, ref, askFirst: askFirst);
-    if (!mounted) return;
-    switch (joined) {
-      case Joined.on:
-        _show(on: true);
-        showToast(context, askFirst ? 'Recovery key updated' : 'Backup is on');
-        if (!askFirst) await _offerKnownPassphrase();
-      case Joined.forgot:
-        await _forgot();
-      case Joined.stopped:
-        break;
-    }
-  }
-
-  /// The passphrase asked for is forgotten: it can't be recovered, so the way out is to
-  /// delete Light View's data in Drive, then turn on again with a new passphrase.
-  Future<void> _forgot() async {
-    if (!await confirm(
-          context,
-          title: 'Forgot your recovery key?',
-          message: 'It can\'t be recovered. Delete Light View data in Drive to start again with a new key.',
-          action: 'Continue',
-        ) ||
-        !await _deleteDriveData() ||
-        !mounted ||
-        !await confirm(
-          context,
-          title: 'Turn on backup again?',
-          message: 'A new recovery key will be made.',
-          action: 'Turn on',
-        ) ||
-        !mounted ||
-        !await makePassphrase(
-          context,
-          device: ref.read(deviceClientProvider),
-          backup: ref.read(backupClientProvider),
-        )) {
-      return;
-    }
-    // With no library in Drive, turning on starts it with the passphrase just made.
-    await _join(askFirst: false);
-  }
-
-  /// The credential, then what is deleted and what isn't, then deleting; asked to try again
-  /// while it stops part-way. True once deleted, and sync is off here.
-  Future<bool> _deleteDriveData() async {
-    if (!await unlocked(ref.read(deviceClientProvider), 'Delete Light View data in Drive') ||
-        !mounted ||
-        !await confirm(
-          context,
-          title: 'Delete Light View data in Drive?',
-          message: 'Deletes every backup in Drive and turns off backup here. Albums and favorites on this device stay.',
-          action: 'Delete',
-          destructive: true,
-        )) {
-      return false;
-    }
-    while (true) {
-      final outcome = await ref.read(syncClientProvider).deleteDriveData();
-      if (!mounted) return false;
-      switch (outcome) {
-        case DriveDataDeleted():
-          _show(on: false);
-          ref.invalidate(syncDriveDataProvider);
-          showToast(context, 'Deleted', kind: ToastKind.success);
-          return true;
-        case DeleteDriveDataCancelled():
-          return false;
-        case DeleteDriveDataFailed(:final problem):
-          if (!await confirm(
-                context,
-                title: 'Couldn\'t delete everything',
-                message: BackupStrings.syncProblem(problem),
-                action: CommonStrings.tryAgain,
-              ) ||
-              !mounted) {
-            return false;
-          }
-      }
-    }
-  }
-
-  /// Offers a new passphrase when this phone joined with a key kept from before, whose
-  /// passphrase it never knew; sync is on either way.
-  Future<void> _offerKnownPassphrase() async {
-    final backup = ref.read(backupClientProvider);
-    if (await backup.passphraseKnown() || !mounted) return;
-    if (await confirm(
-          context,
-          title: 'Make a new recovery key?',
-          message: 'This device can\'t show the current one. Your other devices aren\'t affected.',
-          action: _makeNew,
-        ) &&
-        mounted) {
-      await makePassphrase(context, device: ref.read(deviceClientProvider), backup: backup);
-    }
-  }
-
-  Future<void> _turnOff() async {
-    if (!await confirm(
-          context,
-          title: 'Turn off backup here?',
-          message: 'Albums and favorites stay here and in Drive.',
-          action: 'Turn off',
-        ) ||
-        !mounted) {
-      return;
-    }
-    await ref.read(syncClientProvider).turnOff();
-    if (mounted) _show(on: false);
+  Future<void> _follow(Future<bool?> flow) async {
+    final on = await flow;
+    if (on != null && mounted) _show(on: on);
   }
 
   void _show({required bool on}) =>
@@ -392,87 +225,3 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 }
 
 bool? _switchedOn(SyncStatus? s) => s == null ? null : s.on || s.unlocking || s.needsKey;
-
-// Offered when this device joined with a key whose recovery key it never knew, and in the
-// recovery key's group while this device can't show the current one.
-const _makeNew = 'Make a new recovery key';
-
-/// Backup's recovery key group: showing it in a dialog after the credential (out of
-/// screenshots while it shows) and changing it, or making one when there is none or this
-/// phone doesn't know its own. Nothing shows until its state is known.
-class _RecoveryKey extends ConsumerStatefulWidget {
-  const _RecoveryKey();
-
-  @override
-  ConsumerState<_RecoveryKey> createState() => _RecoveryKeyState();
-}
-
-class _RecoveryKeyState extends ConsumerState<_RecoveryKey> {
-  late final DeviceClient _device = ref.read(deviceClientProvider);
-
-  @override
-  Widget build(BuildContext context) {
-    final state = ref.watch(passphraseStateProvider).value;
-    if (state == null) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const GroupTitle('Recovery key', subtitle: 'Needed to add a device or restore an encrypted backup.'),
-        ...switch (state) {
-          PassphraseState.none => [
-            ListRow(
-              title: 'Make a recovery key',
-              subtitle: 'Made when you turn on backup or encrypt a backup file.',
-              onTap: _make,
-            ),
-          ],
-          PassphraseState.unknown => [
-            ListRow(title: _makeNew, subtitle: 'This device can\'t show the current one.', onTap: _change),
-          ],
-          PassphraseState.known => [
-            ListRow(title: 'Show recovery key', onTap: _show),
-            ListRow(title: 'Change recovery key', onTap: _change),
-          ],
-        },
-      ],
-    );
-  }
-
-  /// The credential first; then the passphrase in a dialog, out of screenshots while it shows.
-  Future<void> _show() async {
-    if (!await unlocked(_device, 'Show your recovery key')) return;
-    final read = await ref.read(backupClientProvider).passphrase();
-    if (!mounted) return;
-    switch (read) {
-      case PassphraseShown(:final text):
-        await showPassphrase(context, device: _device, passphrase: text);
-      // The unlock expired before it was read (it lasts two minutes): ask again.
-      case PassphraseLocked():
-        showToast(context, 'Unlock again to show your recovery key');
-      // Forgotten since the page loaded (the screen lock was removed): say so as on a fresh load.
-      case PassphraseUnknown():
-        ref.invalidate(passphraseStateProvider);
-    }
-  }
-
-  /// Explains what changing does, then the credential and a new passphrase.
-  Future<void> _change() async {
-    if (!await confirm(
-          context,
-          title: 'Change your recovery key?',
-          message: 'Your other devices will ask for the new key. Older backup files still need the old one.',
-          action: 'Change',
-        ) ||
-        !mounted) {
-      return;
-    }
-    if (!await unlocked(_device, 'Change your recovery key') || !mounted) return;
-    await _make();
-  }
-
-  Future<void> _make() async {
-    if (await makePassphrase(context, device: _device, backup: ref.read(backupClientProvider)) && mounted) {
-      ref.invalidate(passphraseStateProvider);
-    }
-  }
-}

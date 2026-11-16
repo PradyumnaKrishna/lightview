@@ -7,11 +7,10 @@ import '../../domain/models/backup.dart';
 import '../../domain/models/outcome.dart';
 import '../../infrastructure/engine/clients.dart';
 import '../../ui/components/dialogs.dart';
-import '../../ui/components/list_row.dart';
 import '../../ui/components/progress_dialog.dart';
 import '../../ui/components/sheet.dart';
-import '../../ui/components/switch_row.dart';
 import '../../ui/components/toast.dart';
+import 'backup_level_sheet.dart';
 import 'backup_strings.dart';
 import 'passphrase_flow.dart';
 
@@ -30,7 +29,7 @@ Future<void> backUpToFile(
   if (!await unlocked(device, 'Save a backup') || !context.mounted) return;
   final choice = await showSheet<({BackupLevel level, bool encrypt})>(
     context,
-    builder: (context) => _LevelSheet(sizes: sizes),
+    builder: (context) => BackupLevelSheet(sizes: sizes),
   );
   if (choice == null || !context.mounted) return;
   // The passphrase is set up only when it is needed: for the first encrypted backup.
@@ -125,45 +124,6 @@ Future<bool> _confirmRestore(BuildContext context, BackupFile file) => confirm(
   ].join('\n\n'),
   action: BackupStrings.restore,
 );
-
-/// Chooses what a backup holds, each level with its size, and whether it is encrypted
-/// (on by default); pops the choice.
-class _LevelSheet extends StatefulWidget {
-  const _LevelSheet({required this.sizes});
-
-  final Map<BackupLevel, int> sizes;
-
-  @override
-  State<_LevelSheet> createState() => _LevelSheetState();
-}
-
-class _LevelSheetState extends State<_LevelSheet> {
-  bool _encrypt = true;
-
-  // Scrolls on a short screen, where a sheet takes at most about half its height. The
-  // switch comes first: choosing a level starts the backup.
-  @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SwitchRow(
-          value: _encrypt,
-          onChanged: (on) => setState(() => _encrypt = on),
-          title: 'Encrypt with your recovery key',
-          subtitle: 'Without it, anyone with the file can see your hidden items.',
-        ),
-        const Divider(),
-        for (final level in BackupLevel.values)
-          ListRow(
-            title: BackupStrings.level(level),
-            subtitle: BackupStrings.levelDetail(level, widget.sizes[level] ?? 0),
-            onTap: () => Navigator.pop(context, (level: level, encrypt: _encrypt)),
-          ),
-      ],
-    ),
-  );
-}
 
 /// Follows one backup: progress, then closes once with where it was saved, or shows why
 /// it failed with Close. Subscribes once, so a rebuild never starts another backup.

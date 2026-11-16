@@ -7,7 +7,6 @@ import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
 import '../../../domain/models/repair.dart';
 import '../../../providers/engine_providers.dart';
-import '../../../ui/components/icon_action.dart';
 import '../../../ui/components/progress_line.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
@@ -18,9 +17,8 @@ import '../../repair/repair_strings.dart';
 import '../../timeline/timeline_strings.dart';
 import '../viewer_state.dart';
 import '../viewer_strings.dart';
-import 'read_progress.dart';
+import 'download_bar.dart';
 
-/// Whether [item] is [mark]ed, counting marks set in the viewer and not yet applied.
 typedef MarkedOf = bool Function(MediaItem item, Mark mark);
 
 /// Sets or clears [mark] on [item] in the viewer.
@@ -41,7 +39,6 @@ class ViewerTopBar extends ConsumerWidget {
 
   final MediaItem? item;
 
-  /// The item is hidden: it is never shared or added to an album.
   final bool hidden;
   final MarkedOf marked;
   final SetMark onMark;
@@ -109,9 +106,7 @@ class ViewerTopBar extends ConsumerWidget {
   }
 }
 
-/// The download bar while the item's preview downloads as it opens; built only then, so
-/// the engine pushes no activity the rest of the time. An original's download, for
-/// itself, a share or a save, shows in the pill instead: one place per download.
+/// Built only while the preview downloads, so the engine pushes no activity the rest of the time.
 class _Downloading extends ConsumerWidget {
   const _Downloading({required this.item});
 
@@ -158,7 +153,6 @@ class _Title extends ConsumerWidget {
   }
 }
 
-/// Play motion: on as soon as the item is known to move, playable once its clip is.
 class _MotionButton extends ConsumerWidget {
   const _MotionButton({required this.item});
 
@@ -218,93 +212,6 @@ class _More extends ConsumerWidget {
   }
 }
 
-/// Share (not for a hidden item), Hide or Unhide, Archive or Unarchive (not for a hidden
-/// item) and, for photos, Original, solid once the original shows.
-class ViewerBottomBar extends ConsumerWidget {
-  const ViewerBottomBar({super.key, required this.item, required this.marked, required this.onMark});
-
-  final MediaItem? item;
-  final MarkedOf marked;
-  final SetMark onMark;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final item = this.item;
-    final hidden = item != null && marked(item, Mark.hidden);
-    final archived = item != null && marked(item, Mark.archived);
-    final palette = context.palette;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.bottomCenter,
-          end: Alignment.topCenter,
-          colors: [palette.scrim, palette.scrim.withValues(alpha: 0)],
-        ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.only(top: Space.l, bottom: Space.xs),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              if (!hidden)
-                IconAction(
-                  icon: Icons.share_rounded,
-                  label: 'Share',
-                  // A video has no preview to share: its original goes, without asking.
-                  onPressed: item == null
-                      ? null
-                      : () => shareItems(
-                          context,
-                          ref,
-                          {item.id},
-                          originals: item.kind == MediaKind.video ? true : null,
-                          originalBytes: ref.read(itemDetailsProvider(item.id)).value?.sizeBytes,
-                          showsProgress: true,
-                        ),
-                  color: palette.onMedia,
-                ),
-              IconAction(
-                icon: hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                label: hidden ? 'Unhide' : 'Hide',
-                onPressed: item == null ? null : () => onMark(item, Mark.hidden, on: !hidden),
-                color: palette.onMedia,
-              ),
-              if (!hidden)
-                IconAction(
-                  icon: archived ? Icons.unarchive_outlined : Icons.archive_outlined,
-                  label: archived ? 'Unarchive' : 'Archive',
-                  onPressed: item == null ? null : () => onMark(item, Mark.archived, on: !archived),
-                  color: palette.onMedia,
-                ),
-              if (item?.kind == MediaKind.photo) _OriginalButton(item: item!),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _OriginalButton extends ConsumerWidget {
-  const _OriginalButton({required this.item});
-
-  final MediaItem item;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final asked = ref.watch(originalAskedProvider.select((ids) => ids.contains(item.id)));
-    final shown = asked && ref.watch(originalProvider(item.id)).value is OpenedPhoto;
-    return IconAction(
-      icon: shown ? Icons.hd_rounded : Icons.hd_outlined,
-      label: 'Original',
-      onPressed: () => ref.read(originalAskedProvider.notifier).ask(item.id),
-      color: context.palette.onMedia,
-    );
-  }
-}
-
 /// A soft charcoal pill over the photo for the top bar's buttons; one button in it
 /// makes a circle.
 class _Pill extends StatelessWidget {
@@ -322,7 +229,6 @@ class _Pill extends StatelessWidget {
       shape: const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
       child: IconButtonTheme(
-        // Off actions stay visible on the dark pill.
         data: IconButtonThemeData(
           style: IconButton.styleFrom(
             foregroundColor: palette.onMedia,

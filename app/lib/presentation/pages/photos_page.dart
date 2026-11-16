@@ -10,8 +10,8 @@ import '../../ui/components/app_button.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/palette.dart';
 import '../common_strings.dart';
-import '../folders/add_folder_page.dart';
 import '../folders/folders_strings.dart';
+import '../folders/sign_in.dart';
 import '../timeline/timeline_view.dart';
 
 /// The Photos tab: the timeline, which draws under the status bar and keeps its own

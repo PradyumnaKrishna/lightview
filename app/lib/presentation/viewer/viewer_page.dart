@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
-import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,19 +13,20 @@ import '../../infrastructure/engine/clients.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../choices/choice_strings.dart';
 import '../common_strings.dart';
 import 'details/details_sheet.dart';
 import 'viewer_state.dart';
+import 'viewer_swipe.dart';
 import 'widgets/asset_page.dart';
-import 'widgets/viewer_bars.dart';
+import 'widgets/viewer_bottom_bar.dart';
+import 'widgets/viewer_top_bar.dart';
 
 /// One item at a time, full screen, swiping through the list it was opened from.
 /// Laid out as Immich's asset viewer: this page owns paging, the
-/// swipes and the bars; [AssetPage] draws one item; the bars and the details sheet are
-/// widgets of their own.
+/// marks set here and the bars; [ViewerSwipe] follows the swipes down and up;
+/// [AssetPage] draws one item; the bars and the details sheet are widgets of their own.
 ///
 /// The route names the item by [id]; [at] is where its list had it, newest first, and
 /// where paging starts. If the list changes while open (indexing), the viewer stays on
@@ -48,18 +47,12 @@ class ViewerPage extends ConsumerStatefulWidget {
   /// [id] alone.
   final Scope? scope;
 
-  /// How far a vertical swipe goes before it closes the viewer or opens the details.
-  static const double swipe = 75;
-
   /// The [Hero] tag that flies item [id] between its grid tile and the viewer.
   static Object heroTag(String id) => 'item:$id';
 
   @override
   ConsumerState<ViewerPage> createState() => _ViewerPageState();
 }
-
-/// Which way a one-finger vertical swipe goes, decided by its first movement.
-enum _Swipe { undecided, close, details }
 
 class _ViewerPageState extends ConsumerState<ViewerPage> {
   late final _pages = PageController(initialPage: widget.at);
@@ -175,87 +168,12 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     return index == null || !index.contains(number) ? null : viewerItemAt(ref, scope, index, number);
   }
 
-  // --- Swipes ---
-  //
-  // Swipes down (close) and up (details) are followed from raw pointer events, not a drag
-  // recognizer: a recognizer claimed the first finger as soon as it moved, and a pinch
-  // whose second finger landed a moment later never reached the photo's zoom. Pointers
-  // take no part in that contest, so the zoom always sees both fingers.
-
-  final _pointers = <int>{};
-
-  /// Where the one finger down started, while a swipe may still begin.
-  Offset? _swipeStart;
-  _Swipe _swipe = _Swipe.undecided;
-
-  /// Two fingers have been down since the first landed: the pages hold still.
-  bool _pinching = false;
-
-  /// How far a vertical swipe has come: down is positive.
-  double _drag = 0;
-
-  void _onPointerDown(PointerDownEvent event) {
-    _pointers.add(event.pointer);
-    if (_pointers.length == 1) {
-      _swipeStart = event.position;
-      return;
-    }
-    _cancelSwipe(); // a second finger: it is a pinch
-    if (!_pinching) setState(() => _pinching = true);
-    // The pages may have taken the first finger as a swipe before this one landed:
-    // they go back to the photo being zoomed.
+  /// A second finger landed: the pages may have taken the first as a swipe before it,
+  /// and go back to the photo being zoomed.
+  void _onPinch() {
     if (_pages.hasClients && _pages.page != _current.toDouble()) {
       unawaited(_pages.animateToPage(_current, duration: Motion.fast, curve: Motion.standard));
     }
-  }
-
-  void _onPointerMove(PointerMoveEvent event) {
-    final start = _swipeStart;
-    if (start == null || _zoomed || _pointers.length != 1) return;
-    final moved = event.position - start;
-    if (_swipe == _Swipe.undecided) {
-      if (moved.distance < kTouchSlop) return;
-      // Mostly sideways: the pages' swipe.
-      if (moved.dy.abs() <= moved.dx.abs()) {
-        _swipeStart = null;
-        return;
-      }
-      _swipe = moved.dy > 0 ? _Swipe.close : _Swipe.details;
-    }
-    setState(() => _drag = moved.dy);
-  }
-
-  void _onPointerUp(PointerEvent event) {
-    _pointers.remove(event.pointer);
-    if (_pointers.isNotEmpty) return;
-    if (_pinching) setState(() => _pinching = false);
-    final swiping = _swipeStart != null && _swipe != _Swipe.undecided;
-    _swipeStart = null;
-    if (swiping) _endSwipe();
-  }
-
-  void _cancelSwipe() {
-    _swipeStart = null;
-    if (_swipe == _Swipe.undecided && _drag == 0) return;
-    setState(() {
-      _swipe = _Swipe.undecided;
-      _drag = 0;
-    });
-  }
-
-  void _endSwipe() {
-    final (swipe, drag) = (_swipe, _drag);
-    if (swipe == _Swipe.close && drag > ViewerPage.swipe) {
-      // Left where the finger let go, so the photo flies back to the grid from there.
-      _swipe = _Swipe.undecided;
-      Navigator.of(context).pop();
-      return;
-    }
-    setState(() {
-      _swipe = _Swipe.undecided;
-      _drag = 0;
-    });
-    if (swipe == _Swipe.details && drag < -ViewerPage.swipe) _showDetails();
   }
 
   // --- Following the item ---
@@ -311,104 +229,79 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     }
     // The bars read hidden and archived from it once read.
     if (item != null) ref.watch(itemDetailsProvider(item.id));
-    final pull = (_swipe == _Swipe.close ? math.max(0.0, _drag) : 0.0) / MediaQuery.sizeOf(context).height;
-    final shrink = (pull * 2).clamp(0.0, 0.2);
-    // Released short, the page and the black behind it spring back; following the finger, they don't lag.
-    final settle = _swipe == _Swipe.undecided ? Motion.normal : Duration.zero;
-    final bars = _bars && _drag == 0;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        body: Stack(
-          children: [
-            // The grid shows through as the page is pulled down.
-            Positioned.fill(
-              child: AnimatedContainer(
-                duration: settle,
-                curve: Motion.standard,
-                color: context.palette.mediaBackground.withValues(alpha: 1 - shrink / 0.2),
-              ),
+        body: ViewerSwipe(
+          zoomed: _zoomed,
+          onTap: _toggleBars,
+          onClose: () => Navigator.of(context).pop(),
+          onDetails: _showDetails,
+          onPinch: _onPinch,
+          pages: (context, swipe) => NotificationListener<ScrollEndNotification>(
+            onNotification: (notification) {
+              final page = _pages.page?.round();
+              if (notification.depth == 0 && page != null && page != _current) {
+                setState(() {
+                  _current = page;
+                  _zoomed = false;
+                  _shownId = null;
+                });
+                ref.read(motionPlayingProvider.notifier).stop();
+              }
+              return false;
+            },
+            child: PageView.builder(
+              controller: _pages,
+              itemCount: count,
+              // Still while zoomed (drags pan the photo), pinching, and swiping down or up.
+              physics: _zoomed || swipe.holdPages ? const NeverScrollableScrollPhysics() : null,
+              itemBuilder: (context, n) {
+                final item = _itemAt(n);
+                if (item == null) return Semantics(label: 'Loading', child: const SizedBox.expand());
+                return AssetPage(
+                  key: ValueKey(item.id),
+                  item: item,
+                  settled: n == _current,
+                  barsVisible: _bars && !swipe.dragging,
+                  onZoomChanged: (zoomed) {
+                    if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
+                  },
+                  onInfo: _showDetails,
+                );
+              },
             ),
-            Listener(
-              onPointerDown: _onPointerDown,
-              onPointerMove: _onPointerMove,
-              onPointerUp: _onPointerUp,
-              onPointerCancel: _onPointerUp,
-              child: GestureDetector(
-                onTap: _toggleBars,
-                child: AnimatedContainer(
-                  duration: settle,
-                  curve: Motion.standard,
-                  transformAlignment: Alignment.center,
-                  // Pulled down, the page follows the finger and shrinks by up to a fifth.
-                  transform: Matrix4.translationValues(0, _swipe == _Swipe.close ? math.max(0, _drag) : 0, 0)
-                    ..scaleByDouble(1 - shrink, 1 - shrink, 1, 1),
-                  child: NotificationListener<ScrollEndNotification>(
-                    onNotification: (notification) {
-                      final page = _pages.page?.round();
-                      if (notification.depth == 0 && page != null && page != _current) {
-                        setState(() {
-                          _current = page;
-                          _zoomed = false;
-                          _shownId = null;
-                        });
-                        ref.read(motionPlayingProvider.notifier).stop();
-                      }
-                      return false;
-                    },
-                    child: PageView.builder(
-                      controller: _pages,
-                      itemCount: count,
-                      // Still while zoomed (drags pan the photo), pinching, and swiping down or up.
-                      physics: _zoomed || _pinching || _swipe != _Swipe.undecided
-                          ? const NeverScrollableScrollPhysics()
-                          : null,
-                      itemBuilder: (context, n) {
-                        final item = _itemAt(n);
-                        if (item == null) return Semantics(label: 'Loading', child: const SizedBox.expand());
-                        return AssetPage(
-                          key: ValueKey(item.id),
-                          item: item,
-                          settled: n == _current,
-                          barsVisible: bars,
-                          onZoomChanged: (zoomed) {
-                            if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
-                          },
-                          onInfo: _showDetails,
-                        );
-                      },
-                    ),
+          ),
+          overlay: (context, swipe) => Stack(
+            children: [
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: _Fade(
+                  visible: _bars && !swipe.dragging,
+                  child: ViewerTopBar(
+                    item: item,
+                    // Opened from Hidden, or alone and hidden: nothing to share or add to albums.
+                    hidden: scope == null ? item != null && _marked(item, Mark.hidden) : scope.kind == ScopeKind.hidden,
+                    marked: _marked,
+                    onMark: _mark,
+                    onInfo: _showDetails,
                   ),
                 ),
               ),
-            ),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: _Fade(
-                visible: bars,
-                child: ViewerTopBar(
-                  item: item,
-                  // Opened from Hidden, or alone and hidden: nothing to share or add to albums.
-                  hidden: scope == null ? item != null && _marked(item, Mark.hidden) : scope.kind == ScopeKind.hidden,
-                  marked: _marked,
-                  onMark: _mark,
-                  onInfo: _showDetails,
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: _Fade(
+                  visible: _bars && !swipe.dragging,
+                  child: ViewerBottomBar(item: item, marked: _marked, onMark: _mark),
                 ),
               ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: _Fade(
-                visible: bars,
-                child: ViewerBottomBar(item: item, marked: _marked, onMark: _mark),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
