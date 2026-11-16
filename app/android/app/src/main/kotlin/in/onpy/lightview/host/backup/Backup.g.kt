@@ -1076,17 +1076,19 @@ val BackupPigeonMethodCodec = StandardMethodCodec(BackupPigeonCodec())
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface BackupApi {
   /** Where backups are saved, as the user finds it in Files. */
-  fun backupFolder(): String
+  suspend fun backupFolder(): String
   suspend fun hasPassphrase(): Boolean
-  /** A new recovery key (24 characters) to show; nothing is kept until [setPassphrase]. */
-  fun newPassphrase(): String
+  /** Nothing is kept until [setPassphrase]. */
+  suspend fun newPassphrase(): String
   /**
    * Makes the recovery key [newPassphrase] gave last the backup passphrase, kept on this
    * phone; Drive's keyring is wrapped with it when sync is on. Only a key the engine made
-   * is ever set; nothing changes when none was given since.
+   * is ever set; nothing changes when none was given since. True when this phone knows
+   * its recovery key afterwards: its text is kept only within two minutes of the user
+   * unlocking, so the app asks right before.
    */
-  suspend fun setPassphrase()
-  /** Whether this device knows its recovery key, without reading it (no unlock needed). */
+  suspend fun setPassphrase(): Boolean
+  /** No unlock needed. */
   suspend fun passphraseKnown(): Boolean
   /** Readable only for two minutes after the user unlocked with the screen lock. */
   suspend fun passphrase(): PassphraseReadMessage
@@ -1112,12 +1114,14 @@ interface BackupApi {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.BackupApi.backupFolder$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              listOf(api.backupFolder())
-            } catch (exception: Throwable) {
-              BackupPigeonUtils.wrapError(exception)
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.backupFolder())
+              } catch (exception: Throwable) {
+                BackupPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
             }
-            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)
@@ -1144,12 +1148,14 @@ interface BackupApi {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.BackupApi.newPassphrase$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              listOf(api.newPassphrase())
-            } catch (exception: Throwable) {
-              BackupPigeonUtils.wrapError(exception)
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.newPassphrase())
+              } catch (exception: Throwable) {
+                BackupPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
             }
-            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)
@@ -1161,8 +1167,7 @@ interface BackupApi {
           channel.setMessageHandler { _, reply ->
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                api.setPassphrase()
-                listOf(null)
+                listOf(api.setPassphrase())
               } catch (exception: Throwable) {
                 BackupPigeonUtils.wrapError(exception)
               }

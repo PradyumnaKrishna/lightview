@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'package:flutter/services.dart';
+
 import '../../domain/models/backup.dart';
 import '../../domain/models/sync.dart';
 import 'clients.dart';
@@ -63,7 +65,12 @@ class PigeonSync implements SyncClient {
   };
 
   @override
-  Future<SyncProblem?> removeDevice(String stream) async => _maybe(await _api.removeDevice(stream));
+  Future<RemoveDevice> removeDevice(String stream) async => switch (await _api.removeDevice(stream)) {
+    pigeon.DeviceRemovedMessage(keyChanged: false) => const DeviceRemoved(),
+    pigeon.DeviceRemovedMessage(:final newKey?) => DeviceRemovedNewKey(newKey),
+    pigeon.DeviceRemovedMessage() => const DeviceRemovedKeyUnknown(),
+    pigeon.RemoveDeviceFailedMessage(:final problem) => RemoveDeviceFailed(_problem(problem)),
+  };
 
   @override
   Future<List<SyncCopy>> copies() async => [
@@ -106,8 +113,15 @@ class PigeonSync implements SyncClient {
   @override
   Future<bool?> driveDataExists() async => _driveData(await _api.driveData());
 
+  /// A call that fails across the bridge reads as Drive unreachable: the first run goes on.
   @override
-  Future<bool?> findDriveData() async => _driveData(await _api.findDriveData());
+  Future<bool?> findDriveData() async {
+    try {
+      return _driveData(await _api.findDriveData());
+    } on PlatformException {
+      return null;
+    }
+  }
 
   @override
   Future<DeleteDriveData> deleteDriveData() async => switch (await _api.deleteDriveData()) {

@@ -116,6 +116,33 @@ final class DevicesNeedKey extends Devices {
   const DevicesNeedKey();
 }
 
+sealed class RemoveDevice {
+  const RemoveDevice();
+}
+
+/// Removed; the recovery key stays.
+final class DeviceRemoved extends RemoveDevice {
+  const DeviceRemoved();
+}
+
+/// Removed, and the library's key replaced without it under a new recovery key,
+/// [passphrase], to show the user once; the other devices take it on their own.
+final class DeviceRemovedNewKey extends RemoveDevice {
+  const DeviceRemovedNewKey(this.passphrase);
+  final String passphrase;
+}
+
+/// Removed, and the recovery key replaced, but this phone couldn't keep the new one's
+/// text (the screen lock wasn't passed shortly before), so it can't be shown here.
+final class DeviceRemovedKeyUnknown extends RemoveDevice {
+  const DeviceRemovedKeyUnknown();
+}
+
+final class RemoveDeviceFailed extends RemoveDevice {
+  const RemoveDeviceFailed(this.problem);
+  final SyncProblem problem;
+}
+
 /// The way out when the passphrase is lost.
 sealed class DeleteDriveData {
   const DeleteDriveData();

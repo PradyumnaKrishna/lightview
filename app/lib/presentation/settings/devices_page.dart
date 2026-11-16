@@ -18,6 +18,7 @@ import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../common_strings.dart';
 import 'backup_strings.dart';
+import 'passphrase_flow.dart';
 import 'settings_strings.dart';
 
 /// Settings › Devices: every device of the library, as each last said
@@ -71,8 +72,12 @@ class DevicesPage extends ConsumerWidget {
     );
   }
 
-  /// Asks, then removes [device] from the library: its entry and copies in Drive go.
+  /// Asks, then the credential, then removes [device] from the library: its entry and
+  /// copies in Drive go. The library's key is replaced without it under a new recovery key,
+  /// shown once, out of screenshots: the credential comes right before, as this phone keeps
+  /// the new key's text only shortly after an unlock.
   Future<void> _remove(BuildContext context, WidgetRef ref, SyncDevice device) async {
+    final phone = ref.read(deviceClientProvider);
     if (!await confirm(
           context,
           title: 'Remove ${device.name}?',
@@ -80,12 +85,35 @@ class DevicesPage extends ConsumerWidget {
           action: 'Remove',
           destructive: true,
         ) ||
+        !context.mounted ||
+        !await unlocked(phone, 'Remove ${device.name}') ||
         !context.mounted) {
       return;
     }
-    final problem = await ref.read(syncClientProvider).removeDevice(device.stream);
+    final removed = await ref.read(syncClientProvider).removeDevice(device.stream);
     if (!context.mounted) return;
-    ref.invalidate(syncDevicesProvider);
-    if (problem != null) showToast(context, BackupStrings.syncProblem(problem), kind: ToastKind.error);
+    ref
+      ..invalidate(syncDevicesProvider)
+      ..invalidate(passphraseStateProvider);
+    switch (removed) {
+      case DeviceRemoved():
+        break;
+      case DeviceRemovedNewKey(:final passphrase):
+        await showPassphrase(
+          context,
+          device: phone,
+          passphrase: passphrase,
+          title: 'Your new recovery key',
+          message: 'Save it somewhere safe. Your other devices get it on their own.',
+        );
+      case DeviceRemovedKeyUnknown():
+        await tell(
+          context,
+          title: 'Your recovery key changed',
+          message: 'This device couldn\'t keep the new key, so it can\'t show it. Make a new one in Backup.',
+        );
+      case RemoveDeviceFailed(:final problem):
+        showToast(context, BackupStrings.syncProblem(problem), kind: ToastKind.error);
+    }
   }
 }

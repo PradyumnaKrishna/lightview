@@ -91,6 +91,9 @@ Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupCl
       await tell(context, title: _cantRestore, message: BackupStrings.failed(cause));
     case final BackupFile described:
       if (!await _confirmRestore(context, described) || !context.mounted) return;
+      // A recovery key typed for the file becomes this phone's once merged, when it has
+      // none: its text is kept only shortly after an unlock.
+      if (passphrase != null && (!await unlockedToKeep(device, 'Restore a backup') || !context.mounted)) return;
       final merging = backup.restore(file, passphrase: passphrase);
       await showDialog<void>(
         context: context,
@@ -213,11 +216,10 @@ class _RestoreDialogState extends State<_RestoreDialog> {
   void initState() {
     super.initState();
     _progress = widget.progress().listen((now) => setState(() => _last = now));
-    unawaited(
-      widget.merging.whenComplete(() {
-        if (mounted) Navigator.pop(context);
-      }),
-    );
+    // Only closes: restoreFromFile awaits the outcome, a failure included, and says it.
+    widget.merging.whenComplete(() {
+      if (mounted) Navigator.pop(context);
+    }).ignore();
   }
 
   @override

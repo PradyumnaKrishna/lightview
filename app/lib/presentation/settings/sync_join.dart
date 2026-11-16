@@ -25,12 +25,18 @@ enum Joined {
 /// device while sync is on, and joining with it makes it this phone's. [offerForgot] adds
 /// "Forgot recovery key?" under the field, which ends with [Joined.forgot]. A failure is
 /// told here before [Joined.stopped] returns.
+///
+/// Each try comes right after the credential ([unlockedToKeep]): the engine reads this
+/// phone's recovery key, or keeps the one typed, only shortly after an unlock. A failed
+/// credential stops, as cancelling does.
 Future<Joined> joinSync(BuildContext context, WidgetRef ref, {required bool askFirst, bool offerForgot = true}) async {
   // Read once: the page may go while a dialog is open.
   final sync = ref.read(syncClientProvider);
   final backup = ref.read(backupClientProvider);
   final device = ref.read(deviceClientProvider);
-  var outcome = askFirst ? const TurnOnNeedsPassphrase(libraryExists: true) : await sync.turnOn();
+  Future<TurnOn> turnOn([String? passphrase]) async =>
+      await unlockedToKeep(device, 'Back up to Drive') ? sync.turnOn(passphrase: passphrase) : const TurnOnCancelled();
+  var outcome = askFirst ? const TurnOnNeedsPassphrase(libraryExists: true) : await turnOn();
   var made = false;
   while (true) {
     if (!context.mounted) return Joined.stopped;
@@ -76,6 +82,6 @@ Future<Joined> joinSync(BuildContext context, WidgetRef ref, {required bool askF
         if (forgot) return Joined.forgot;
         if (passphrase == null) return Joined.stopped;
     }
-    outcome = await sync.turnOn(passphrase: passphrase);
+    outcome = await turnOn(passphrase);
   }
 }

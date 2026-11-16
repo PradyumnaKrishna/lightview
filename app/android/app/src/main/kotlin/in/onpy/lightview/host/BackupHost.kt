@@ -54,13 +54,19 @@ internal class BackupHost(
     private val requests: ActivityRequests,
     private val resolver: ContentResolver,
 ) : BackupApi {
-    override fun backupFolder(): String = engine().backups.folder
+    override suspend fun backupFolder(): String = io { engine().backups.folder }
 
     override suspend fun hasPassphrase(): Boolean = withContext(Dispatchers.IO) { engine().backups.hasPassphrase() }
 
-    override fun newPassphrase(): String = engine().backups.newPassphrase().text
+    override suspend fun newPassphrase(): String = io { engine().backups.newPassphrase().text }
 
-    override suspend fun setPassphrase() = engine().backups.setPassphrase()
+    override suspend fun setPassphrase(): Boolean =
+        io {
+            engine().backups.run {
+                setPassphrase()
+                passphraseKnown()
+            }
+        }
 
     override suspend fun passphraseKnown(): Boolean = withContext(Dispatchers.IO) { engine().backups.passphraseKnown() }
 

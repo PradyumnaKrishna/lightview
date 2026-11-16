@@ -33,6 +33,7 @@ import `in`.onpy.lightview.host.device.RunTriggerMessage
 import `in`.onpy.lightview.host.device.RunWorkMessage
 import `in`.onpy.lightview.host.device.StorageMessage
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.UUID
 import kotlin.coroutines.resume
 
 /** The phone and the app's own state over contract v2. */
@@ -84,23 +85,43 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
         }
     }
 
+    private var pendingClear: Pair<ClipboardManager.OnPrimaryClipChangedListener, Runnable>? = null
+
+    private val main = Handler(Looper.getMainLooper())
+
     override fun copySecret(text: String) {
+        // The application context, so no screen is held for the minute.
         val clipboard = activity.applicationContext.getSystemService(ClipboardManager::class.java)
+        val token = UUID.randomUUID().toString()
         val clip =
             ClipData.newPlainText(null, text).apply {
-                description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+                description.extras =
+                    PersistableBundle().apply {
+                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                        putString(SECRET_TOKEN, token)
+                    }
             }
-        clipboard.setPrimaryClip(clip)
-        // Cleared after a minute unless something else was copied while the app could tell. The
-        // clipboard can't be read from the background (Android 10+), so a copy seen to replace
-        // it cancels the clear; the application context, so no screen is held for the minute.
-        var replaced = false
-        val watch = ClipboardManager.OnPrimaryClipChangedListener { replaced = true }
-        clipboard.addPrimaryClipChangedListener(watch)
-        Handler(Looper.getMainLooper()).postDelayed({
+        pendingClear?.let { (watch, clear) ->
             clipboard.removePrimaryClipChangedListener(watch)
-            if (!replaced) clipboard.clearPrimaryClip()
-        }, SECRET_KEPT_MS)
+            main.removeCallbacks(clear)
+        }
+        clipboard.setPrimaryClip(clip)
+        // A change is posted later and may be this very copy, so it counts only once the clipboard no longer holds
+        // it. In the background the clipboard can't be read (Android 10+): a change then is someone else's copy.
+        var replaced = false
+        val watch =
+            ClipboardManager.OnPrimaryClipChangedListener {
+                if (clipboard.primaryClipDescription?.extras?.getString(SECRET_TOKEN) != token) replaced = true
+            }
+        val clear =
+            Runnable {
+                clipboard.removePrimaryClipChangedListener(watch)
+                pendingClear = null
+                if (!replaced) clipboard.clearPrimaryClip()
+            }
+        clipboard.addPrimaryClipChangedListener(watch)
+        pendingClear = watch to clear
+        main.postDelayed(clear, SECRET_KEPT_MS)
     }
 
     override fun appVersion(): String =
@@ -132,7 +153,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
     override suspend fun clearOriginalCache(): Long = io { engine().clearOriginalCache() }
 
     override suspend fun previewEstimates(): List<PreviewEstimateMessage> =
-        engine().previewEstimates().map {
+        io { engine().previewEstimates() }.map {
             PreviewEstimateMessage(
                 scope =
                     when (it.scope) {
@@ -148,13 +169,13 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
         }
 
     override suspend fun downloadPreviewsNow(): CauseMessage? =
-        when (engine().downloadPreviewsNow()) {
+        when (io { engine().downloadPreviewsNow() }) {
             Start.Started -> null
             Start.SignedOut -> CauseMessage.SIGNED_OUT
         }
 
     override suspend fun runs(): List<RunMessage> =
-        engine().reliability.runs().map {
+        io { engine().reliability.runs() }.map {
             RunMessage(
                 work =
                     when (it.work) {
@@ -191,6 +212,9 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
 
     private companion object {
         const val SECRET_KEPT_MS = 60_000L
+
+        /** Names the secret this app copied, in its clip's extras, so its own copy isn't taken for another's. */
+        const val SECRET_TOKEN = "in.onpy.lightview.secret"
 
         const val LOCKS = BIOMETRIC_STRONG or DEVICE_CREDENTIAL
     }

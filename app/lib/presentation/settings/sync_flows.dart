@@ -140,7 +140,7 @@ Future<void> _offerKnownPassphrase(BuildContext context, WidgetRef ref) async {
   if (await confirm(
         context,
         title: 'Make a new recovery key?',
-        message: 'This device can\'t show the current one. Your other devices aren\'t affected.',
+        message: 'This device can\'t show the current one. Your other devices will ask for the new key.',
         action: BackupStrings.makeNewKey,
       ) &&
       context.mounted) {

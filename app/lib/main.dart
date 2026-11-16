@@ -46,28 +46,33 @@ class LightViewApp extends ConsumerStatefulWidget {
 class _LightViewAppState extends ConsumerState<LightViewApp> {
   final GoRouter _router = appRouter();
 
+  /// Notification taps, each opening its page. Read from the stream itself, not through a
+  /// provider: a provider drops a value equal to the last, and two taps to one page are two.
+  late final StreamSubscription<Destination> _taps;
+
+  @override
+  void initState() {
+    super.initState();
+    _taps = ref.read(deviceClientProvider).navigation().listen((to) {
+      unawaited(
+        _router.push(switch (to) {
+          Destination.activity => Routes.activity,
+          Destination.health => Routes.health,
+          Destination.backup => Routes.settingsBackup,
+        }),
+      );
+    });
+  }
+
   @override
   void dispose() {
+    unawaited(_taps.cancel());
     _router.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    // A notification's tap opens its page.
-    ref.listen(navigationProvider, (_, next) {
-      switch (next) {
-        case AsyncData(value: Destination.activity):
-          unawaited(_router.push(Routes.activity));
-        // An access alert: Library health says what to do and offers Reconnect.
-        case AsyncData(value: Destination.health):
-          unawaited(_router.push(Routes.health));
-        // A sharing problem the user can fix (sign-in, passphrase changed elsewhere, Drive full).
-        case AsyncData(value: Destination.backup):
-          unawaited(_router.push(Routes.settingsBackup));
-        default:
-      }
-    });
     return MaterialApp.router(
       title: 'Light View',
       theme: appTheme(Brightness.light),

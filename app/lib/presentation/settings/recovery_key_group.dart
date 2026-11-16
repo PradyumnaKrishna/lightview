@@ -73,7 +73,6 @@ class _RecoveryKeyGroupState extends ConsumerState<RecoveryKeyGroup> {
     }
   }
 
-  /// Explains what changing does, then the credential and a new passphrase.
   Future<void> _change() async {
     if (!await confirm(
           context,
@@ -84,7 +83,6 @@ class _RecoveryKeyGroupState extends ConsumerState<RecoveryKeyGroup> {
         !mounted) {
       return;
     }
-    if (!await unlocked(_device, 'Change your recovery key') || !mounted) return;
     await _make();
   }
 

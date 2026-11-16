@@ -16,6 +16,7 @@ import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 import '../common_strings.dart';
 import 'backup_strings.dart';
+import 'passphrase_flow.dart';
 
 /// Settings › Library › Backup › Backups in Drive: how often a dated backup is saved and
 /// Back up now, above the backups they make, every device's, newest first, each with its
@@ -89,10 +90,13 @@ class CopiesPage extends ConsumerWidget {
 
   /// What can be done with [copy]: restore from it, or revert albums and favorites to it.
   /// Restoring merges its albums and favorites at once; its details and previews are only
-  /// queued for background work, so the toast says they follow.
+  /// queued for background work, so the toast says they follow. Either asks for the
+  /// credential first, as restoring a file does: reverting can unhide items, and both
+  /// bring back what was hidden.
   Future<void> _open(BuildContext context, WidgetRef ref, SyncCopy copy) async {
     final sync = ref.read(syncClientProvider);
-    final action = await showDialog<(Future<SyncProblem?> Function(), String)>(
+    final device = ref.read(deviceClientProvider);
+    final action = await showDialog<(Future<SyncProblem?> Function(), String, String)>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(formatWhen(copy.at)),
@@ -103,7 +107,8 @@ class CopiesPage extends ConsumerWidget {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, (() => sync.revertChoices(copy.id), 'Reverted')),
+            onPressed: () =>
+                Navigator.pop(context, (() => sync.revertChoices(copy.id), 'Reverted', 'Revert to a backup in Drive')),
             child: const Text('Revert'),
           ),
           FilledButton(
@@ -114,6 +119,7 @@ class CopiesPage extends ConsumerWidget {
                 BackupLevel.details => 'Restored · photo details follow',
                 BackupLevel.complete => 'Restored · details and previews follow',
               },
+              'Restore a backup in Drive',
             )),
             child: const Text('Restore'),
           ),
@@ -121,7 +127,8 @@ class CopiesPage extends ConsumerWidget {
       ),
     );
     if (action == null) return;
-    final (run, done) = action;
+    final (run, done, reason) = action;
+    if (!await unlocked(device, reason)) return;
     final problem = await run();
     if (!context.mounted) return;
     showToast(

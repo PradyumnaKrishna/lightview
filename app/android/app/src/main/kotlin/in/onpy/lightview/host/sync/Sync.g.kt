@@ -734,6 +734,95 @@ class DevicesNeedKeyMessage  : DevicesMessage() {
 }
 
 /**
+ * Generated class from Pigeon that represents data sent in messages.
+ * This class should not be extended by any user class outside of the generated file.
+ */
+sealed class RemoveDeviceMessage 
+/**
+ * Removed. When the library's key was replaced without the device, under a new recovery
+ * key, [keyChanged]; [newKey] is that key's text, to show the user once, unless this
+ * phone couldn't keep it (the screen lock wasn't passed shortly before).
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class DeviceRemovedMessage (
+  val keyChanged: Boolean,
+  val newKey: String? = null
+) : RemoveDeviceMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): DeviceRemovedMessage {
+      val keyChanged = pigeonVar_list[0] as Boolean
+      val newKey = pigeonVar_list[1] as String?
+      return DeviceRemovedMessage(keyChanged, newKey)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      keyChanged,
+      newKey,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as DeviceRemovedMessage
+    return SyncPigeonUtils.deepEquals(this.keyChanged, other.keyChanged) && SyncPigeonUtils.deepEquals(this.newKey, other.newKey)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SyncPigeonUtils.deepHash(this.keyChanged)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.newKey)
+    return result
+  }
+  override fun toString(): String {
+    return "DeviceRemovedMessage(keyChanged=$keyChanged, newKey=$newKey)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class RemoveDeviceFailedMessage (
+  val problem: SyncProblemMessage
+) : RemoveDeviceMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): RemoveDeviceFailedMessage {
+      val problem = pigeonVar_list[0] as SyncProblemMessage
+      return RemoveDeviceFailedMessage(problem)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      problem,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as RemoveDeviceFailedMessage
+    return SyncPigeonUtils.deepEquals(this.problem, other.problem)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SyncPigeonUtils.deepHash(this.problem)
+    return result
+  }
+  override fun toString(): String {
+    return "RemoveDeviceFailedMessage(problem=$problem)"
+  }
+}
+
+/**
  * [at] in epoch ms.
  *
  * Generated class from Pigeon that represents data sent in messages.
@@ -1057,25 +1146,35 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
       }
       145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SyncCopyMessage.fromList(it)
+          DeviceRemovedMessage.fromList(it)
         }
       }
       146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DriveDataDeletedMessage.fromList(it)
+          RemoveDeviceFailedMessage.fromList(it)
         }
       }
       147.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeleteDriveDataCancelledMessage.fromList(it)
+          SyncCopyMessage.fromList(it)
         }
       }
       148.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeleteDriveDataFailedMessage.fromList(it)
+          DriveDataDeletedMessage.fromList(it)
         }
       }
       149.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DeleteDriveDataCancelledMessage.fromList(it)
+        }
+      }
+      150.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DeleteDriveDataFailedMessage.fromList(it)
+        }
+      }
+      151.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           DriveSpaceMessage.fromList(it)
         }
@@ -1149,24 +1248,32 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is SyncCopyMessage -> {
+      is DeviceRemovedMessage -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is DriveDataDeletedMessage -> {
+      is RemoveDeviceFailedMessage -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataCancelledMessage -> {
+      is SyncCopyMessage -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataFailedMessage -> {
+      is DriveDataDeletedMessage -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is DriveSpaceMessage -> {
+      is DeleteDriveDataCancelledMessage -> {
         stream.write(149)
+        writeValue(stream, value.toList())
+      }
+      is DeleteDriveDataFailedMessage -> {
+        stream.write(150)
+        writeValue(stream, value.toList())
+      }
+      is DriveSpaceMessage -> {
+        stream.write(151)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1194,10 +1301,11 @@ interface SyncApi {
   suspend fun devices(): DevicesMessage
   /**
    * Removes device [stream] from the library: its entry and dated copies in Drive are
-   * deleted. Null once removed, else why not.
+   * deleted, and the library's key may be replaced under a new recovery key, which this
+   * phone keeps only shortly after the screen lock passed (the app asks first).
    */
-  suspend fun removeDevice(stream: String): SyncProblemMessage?
-  /** Every device's dated copies in Drive, newest first; none while sync is off here. */
+  suspend fun removeDevice(stream: String): RemoveDeviceMessage
+  /** Newest first; none while sync is off here. */
   suspend fun copies(): List<SyncCopyMessage>
   /**
    * Restores from copy [id]: its choices merged now, its items fetched for listed files

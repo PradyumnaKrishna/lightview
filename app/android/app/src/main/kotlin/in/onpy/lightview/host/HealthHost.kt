@@ -111,12 +111,15 @@ internal class HealthHost(
     override suspend fun fixCheck(kind: CheckKindMessage): CauseMessage? {
         val check = engine().health.checks().firstOrNull { it.kind == kind.toEngine() } ?: return null
         when (check.action) {
+            // A phone without the screen says so, rather than the tap seeming to work.
             CheckAction.Allow -> {
-                show(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                if (!show(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))) return CauseMessage.UNKNOWN
             }
 
             CheckAction.OpenSettings -> {
-                show(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+                val details =
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+                if (!show(details)) return CauseMessage.UNKNOWN
             }
 
             CheckAction.IndexNow -> {

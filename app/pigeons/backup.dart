@@ -137,20 +137,24 @@ class PassphraseUnknownMessage extends PassphraseReadMessage {}
 @HostApi()
 abstract class BackupApi {
   /// Where backups are saved, as the user finds it in Files.
+  @async
   String backupFolder();
 
   // Reads the Keystore-wrapped key: off the main thread.
   @async
   bool hasPassphrase();
 
-  /// A new recovery key (24 characters) to show; nothing is kept until [setPassphrase].
+  /// Nothing is kept until [setPassphrase].
+  @async
   String newPassphrase();
 
   /// Makes the recovery key [newPassphrase] gave last the backup passphrase, kept on this
   /// phone; Drive's keyring is wrapped with it when sync is on. Only a key the engine made
-  /// is ever set; nothing changes when none was given since.
+  /// is ever set; nothing changes when none was given since. True when this phone knows
+  /// its recovery key afterwards: its text is kept only within two minutes of the user
+  /// unlocking, so the app asks right before.
   @async
-  void setPassphrase();
+  bool setPassphrase();
 
   /// No unlock needed.
   @async

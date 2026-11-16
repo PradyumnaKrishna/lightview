@@ -63,7 +63,7 @@ internal class SourcesHost(
     private val requests: ActivityRequests,
     private val resolver: ContentResolver,
 ) : SourcesApi {
-    override fun account(): String? = engine().drive.account.value
+    override suspend fun account(): String? = io { engine().drive.account.value }
 
     override suspend fun signIn(): SignInMessage =
         when (val result = engine().signIn(requests::consent)) {

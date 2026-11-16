@@ -35,7 +35,14 @@ class HealthPage extends ConsumerWidget {
     Future<void> act(Future<Object?> action) async {
       final outcome = await action;
       container.invalidate(healthProvider);
-      if (outcome is Failed && context.mounted) showToast(context, CommonStrings.notNow, kind: ToastKind.error);
+      if (outcome case Failed(:final cause) when context.mounted) {
+        // Signed out or offline passes; anything else (no settings screen for it on this phone) is said as it is.
+        showToast(
+          context,
+          cause == Cause.offline || cause == Cause.signedOut ? CommonStrings.notNow : HealthStrings.cause(cause),
+          kind: ToastKind.error,
+        );
+      }
     }
 
     final device = ref.read(deviceClientProvider);

@@ -232,10 +232,9 @@ abstract interface class BackupClient {
   /// Kept only once [setPassphrase] is called.
   Future<String> newPassphrase();
 
-  /// Makes the passphrase [newPassphrase] gave last the backup passphrase, kept on this
-  /// phone, once the user saw it; while sync is on, Drive's key is wrapped with it too, so
-  /// new devices join with it. Only a passphrase the engine made is ever set.
-  Future<void> setPassphrase();
+  /// The text is kept only within two minutes of the screen lock passing, so call this right
+  /// after [DeviceClient.authenticate]. False means the key is set but can't be shown here.
+  Future<bool> setPassphrase();
 
   /// Whether this device knows its recovery key, without reading it (no unlock needed).
   Future<bool> passphraseKnown();
@@ -292,9 +291,9 @@ abstract interface class SyncClient {
 
   Future<Devices> devices();
 
-  /// Removes device [stream] from the library: its entry and dated copies in Drive are
-  /// deleted. Null once removed, else why not.
-  Future<SyncProblem?> removeDevice(String stream);
+  /// May replace the library's key under a new recovery key, kept only shortly after the screen
+  /// lock passed: call right after [DeviceClient.authenticate].
+  Future<RemoveDevice> removeDevice(String stream);
 
   /// Every device's dated copies in Drive, newest first; none while sync is off here.
   Future<List<SyncCopy>> copies();

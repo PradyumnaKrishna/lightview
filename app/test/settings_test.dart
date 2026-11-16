@@ -161,6 +161,20 @@ void main() {
     expect(engine.choiceSync.on, isTrue);
   });
 
+  // The phone keeps a key's text only within two minutes of an unlock; the turn-on
+  // credential came before minutes on the key dialog.
+  testWidgets('a recovery key kept long after the credential asks again, so this phone can show it', (tester) async {
+    await openSettings(tester, backupPages);
+    await tap(tester, find.text(sameChoices));
+    await tap(tester, find.text('Turn on'));
+    await keepAlsoBackUp(tester);
+    await tester.pump(const Duration(minutes: 3));
+    await tap(tester, find.text('Got it'));
+
+    expect(await engine.passphraseKnown(), isTrue);
+    expect(engine.choiceSync.on, isTrue);
+  });
+
   testWidgets('data on Drive this app can\'t join leaves sync off and says why', (tester) async {
     await openSettings(tester, backupPages);
     engine
@@ -318,6 +332,48 @@ void main() {
     await openSettings(tester, ['Devices']);
     expect(find.byType(StateView), findsOneWidget);
     await tap(tester, find.text('Open Backup'));
+    expect(find.byType(BackupPage), findsOneWidget);
+  });
+
+  testWidgets('removing a device asks for the credential, then shows the new recovery key this phone keeps', (
+    tester,
+  ) async {
+    await openSettings(tester, ['Devices'], sync: const SyncStatus(on: true));
+    engine.auth = AuthOutcome.failed;
+    await tap(tester, find.text('Remove'));
+    await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Remove')));
+    expect(engine.removedDevices, isEmpty, reason: 'nothing changes without the credential');
+
+    engine.auth = AuthOutcome.passed;
+    await tap(tester, find.text('Remove'));
+    await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Remove')));
+    expect(find.text(BackupStrings.grouped(FakeEngine.removalPassphrase)), findsOneWidget);
+    expect(await engine.passphraseKnown(), isTrue);
+  });
+
+  // Reverting can unhide items, which Hidden guards with the credential on every visit.
+  testWidgets('reverting to a backup in Drive asks for the credential first', (tester) async {
+    await openSettings(tester, [...backupPages, 'Backups in Drive'], sync: const SyncStatus(on: true));
+    engine.auth = AuthOutcome.failed;
+    await tap(tester, find.text(formatWhen(FakeEngine.syncedAt)));
+    await tap(tester, find.text('Revert'));
+    expect(engine.revertedCopies, isEmpty);
+
+    engine.auth = AuthOutcome.passed;
+    await tap(tester, find.text(formatWhen(FakeEngine.syncedAt)));
+    await tap(tester, find.text('Revert'));
+    expect(engine.revertedCopies, isNotEmpty);
+  });
+
+  testWidgets('a second notification tap to the same page opens it again', (tester) async {
+    await openSettings(tester, []);
+    engine.tapNotification(Destination.backup);
+    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('Back'));
+    expect(find.byType(BackupPage), findsNothing);
+
+    engine.tapNotification(Destination.backup);
+    await tester.pumpAndSettle();
     expect(find.byType(BackupPage), findsOneWidget);
   });
 }

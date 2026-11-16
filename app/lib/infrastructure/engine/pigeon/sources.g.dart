@@ -1350,7 +1350,7 @@ class SourcesApi {
 
   final String pigeonVar_messageChannelSuffix;
 
-  /// The signed-in account's email ("" when unknown), or null when signed out.
+  /// "" when unknown, null when signed out. On a cold start it waits for the engine to open.
   Future<String?> account() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SourcesApi.account$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(

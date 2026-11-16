@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../../domain/models/activity.dart';
@@ -98,8 +99,21 @@ class FakeEngine
   /// What asking for the credential gives: for tests.
   AuthOutcome auth;
 
-  /// The last [setSecureScreen], for tests.
-  bool secureScreen = false;
+  /// As the engine's Keystore entry, the recovery key's text is kept only within two minutes
+  /// of this; tests move time with the test clock.
+  DateTime? _unlockedAt;
+
+  /// Always on a phone with no screen lock, which has nothing to bind the key to.
+  bool get _unlocked => switch (_unlockedAt) {
+    _ when auth == AuthOutcome.unavailable => true,
+    final at? => clock.now().difference(at) < const Duration(minutes: 2),
+    null => false,
+  };
+
+  int _secureScreens = 0;
+
+  /// Whether screenshots are blocked now, for tests.
+  bool get secureScreen => _secureScreens > 0;
 
   /// Every item, newest first.
   final List<_Fake> _items = [];
@@ -844,7 +858,7 @@ class FakeEngine
 
   @override
   Future<PassphraseRead> passphrase() async => switch (keptPassphrase) {
-    final text? when knowsPassphrase => PassphraseShown(text),
+    final text? when knowsPassphrase => _unlocked ? PassphraseShown(text) : const PassphraseLocked(),
     _ => const PassphraseUnknown(),
   };
 
@@ -854,14 +868,15 @@ class FakeEngine
   Future<String> newPassphrase() async => _offered = 'K7M29QXAH4TB0WZ1R8CDNP3E';
 
   @override
-  Future<void> setPassphrase() async {
+  Future<bool> setPassphrase() async {
     final passphrase = _offered;
-    if (passphrase == null) return;
+    if (passphrase == null) return knowsPassphrase && keptPassphrase != null;
     _offered = null;
     keptPassphrase = passphrase;
-    knowsPassphrase = true;
-    // Drive's key is wrapped with it while sync is on, as the engine does.
+    // The key is set either way; its text only within the unlock window.
+    knowsPassphrase = _unlocked;
     if (choiceSync.on) libraryPassphrase = passphrase;
+    return knowsPassphrase;
   }
 
   @override
@@ -932,12 +947,15 @@ class FakeEngine
     if (driveDataRefusal case final refusal?) return TurnOnRefused(refusal);
     final library = libraryPassphrase;
     if (library == null) {
-      if (keptPassphrase == null || !knowsPassphrase) return const TurnOnNeedsPassphrase(libraryExists: false);
+      // Started only with a passphrase it can read now, as the engine's Unlock stage.
+      if (keptPassphrase == null || !knowsPassphrase || !_unlocked) {
+        return const TurnOnNeedsPassphrase(libraryExists: false);
+      }
       libraryPassphrase = keptPassphrase;
     } else if (passphrase != null) {
       if (_canonical(passphrase) != library) return const TurnOnWrongPassphrase();
       keptPassphrase = library;
-      knowsPassphrase = true;
+      knowsPassphrase = _unlocked;
     } else if (keptPassphrase != library) {
       return const TurnOnNeedsPassphrase(libraryExists: true);
     }
@@ -994,11 +1012,29 @@ class FakeEngine
             thisDevice: false,
             stale: false,
           ),
+          if (!removedDevices.contains('old'))
+            (stream: 'old', name: 'Galaxy Tab A7', lastSynced: DateTime(2026, 5, 2), thisDevice: false, stale: true),
         ])
       : const DevicesNeedKey();
 
+  /// The devices removed, for tests.
+  final removedDevices = <String>[];
+
+  static const removalPassphrase = 'R3M0VEDKEYQXAH4TB0WZ1R8C';
+
   @override
-  Future<SyncProblem?> removeDevice(String stream) async => null;
+  Future<RemoveDevice> removeDevice(String stream) async {
+    removedDevices.add(stream);
+    final wasKnown = keptPassphrase != null && knowsPassphrase;
+    keptPassphrase = libraryPassphrase = removalPassphrase;
+    // Its text is kept only within the unlock window, as any new key's.
+    knowsPassphrase = _unlocked;
+    return knowsPassphrase
+        ? const DeviceRemovedNewKey(removalPassphrase)
+        : wasKnown
+        ? const DeviceRemovedKeyUnknown()
+        : const DeviceRemoved();
+  }
 
   @override
   Future<List<SyncCopy>> copies() async => choiceSync.on
@@ -1160,8 +1196,13 @@ class FakeEngine
   @override
   Future<Opened> open(String itemId) async => opened[itemId] ?? await Completer<Opened>().future;
 
+  final _taps = StreamController<Destination>.broadcast();
+
+  /// Taps a notification that opens [to], for tests.
+  void tapNotification(Destination to) => _taps.add(to);
+
   @override
-  Stream<Destination> navigation() => const Stream.empty();
+  Stream<Destination> navigation() => _taps.stream;
 
   /// The items whose originals [viewOriginal] was asked for, for tests.
   final List<String> originalsAsked = [];
@@ -1355,10 +1396,13 @@ class FakeEngine
   }
 
   @override
-  Future<AuthOutcome> authenticate(String reason) async => auth;
+  Future<AuthOutcome> authenticate(String reason) async {
+    if (auth == AuthOutcome.passed) _unlockedAt = clock.now();
+    return auth;
+  }
 
   @override
-  Future<void> setSecureScreen({required bool on}) async => secureScreen = on;
+  Future<void> setSecureScreen({required bool on}) async => _secureScreens = max(0, _secureScreens + (on ? 1 : -1));
 
   /// The last secret copied, for tests.
   String? copied;

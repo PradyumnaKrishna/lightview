@@ -965,8 +965,10 @@ class BackupApi {
 
   /// Makes the recovery key [newPassphrase] gave last the backup passphrase, kept on this
   /// phone; Drive's keyring is wrapped with it when sync is on. Only a key the engine made
-  /// is ever set; nothing changes when none was given since.
-  Future<void> setPassphrase() async {
+  /// is ever set; nothing changes when none was given since. True when this phone knows
+  /// its recovery key afterwards: its text is kept only within two minutes of the user
+  /// unlocking, so the app asks right before.
+  Future<bool> setPassphrase() async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.light_view.BackupApi.setPassphrase$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -977,7 +979,12 @@ class BackupApi {
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
-    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
   }
 
   /// No unlock needed.

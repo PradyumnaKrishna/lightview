@@ -1547,9 +1547,9 @@ private open class SourcesPigeonCodec : StandardMessageCodec() {
 
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface SourcesApi {
-  /** The signed-in account's email ("" when unknown), or null when signed out. */
-  fun account(): String?
-  /** Signs in with read-only Drive access, showing Google's consent screen when needed. */
+  /** "" when unknown, null when signed out. On a cold start it waits for the engine to open. */
+  suspend fun account(): String?
+  /** Read-only Drive access; shows Google's consent screen when needed. */
   suspend fun signIn(): SignInMessage
   suspend fun signOut()
   suspend fun cryptRemote(): String?
@@ -1592,12 +1592,14 @@ interface SourcesApi {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.account$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              listOf(api.account())
-            } catch (exception: Throwable) {
-              SourcesPigeonUtils.wrapError(exception)
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.account())
+              } catch (exception: Throwable) {
+                SourcesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
             }
-            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

@@ -98,6 +98,22 @@ class DevicesListedMessage extends DevicesMessage {
 /// Device entries are sealed, so the recovery key comes first.
 class DevicesNeedKeyMessage extends DevicesMessage {}
 
+sealed class RemoveDeviceMessage {}
+
+/// Removed. When the library's key was replaced without the device, under a new recovery
+/// key, [keyChanged]; [newKey] is that key's text, to show the user once, unless this
+/// phone couldn't keep it (the screen lock wasn't passed shortly before).
+class DeviceRemovedMessage extends RemoveDeviceMessage {
+  DeviceRemovedMessage({required this.keyChanged, this.newKey});
+  bool keyChanged;
+  String? newKey;
+}
+
+class RemoveDeviceFailedMessage extends RemoveDeviceMessage {
+  RemoveDeviceFailedMessage({required this.problem});
+  SyncProblemMessage problem;
+}
+
 enum CopyLevelMessage { data, details, complete }
 
 /// [at] in epoch ms.
@@ -188,9 +204,10 @@ abstract class SyncApi {
   DevicesMessage devices();
 
   /// Removes device [stream] from the library: its entry and dated copies in Drive are
-  /// deleted. Null once removed, else why not.
+  /// deleted, and the library's key may be replaced under a new recovery key, which this
+  /// phone keeps only shortly after the screen lock passed (the app asks first).
   @async
-  SyncProblemMessage? removeDevice(String stream);
+  RemoveDeviceMessage removeDevice(String stream);
 
   /// Newest first; none while sync is off here.
   @async

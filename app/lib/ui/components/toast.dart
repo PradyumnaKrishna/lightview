@@ -19,8 +19,24 @@ void showToast(
   (String label, VoidCallback onPressed)? action,
   Future<void>? until,
   ValueListenable<String>? live,
+}) => showToastOver(
+  Overlay.of(context, rootOverlay: true),
+  message,
+  kind: kind,
+  action: action,
+  until: until,
+  live: live,
+);
+
+/// For work that ends after its page closed, which can't look the overlay up any more.
+void showToastOver(
+  OverlayState overlay,
+  String message, {
+  ToastKind kind = ToastKind.info,
+  (String label, VoidCallback onPressed)? action,
+  Future<void>? until,
+  ValueListenable<String>? live,
 }) {
-  final overlay = Overlay.of(context, rootOverlay: true);
   _remove();
   late final OverlayEntry entry;
   entry = OverlayEntry(

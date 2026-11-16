@@ -79,6 +79,10 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
 
   ModalRoute<void>? _route;
 
+  /// The app's root overlay, read while mounted: marks applied on close that fail are said
+  /// there, after the viewer has gone.
+  late OverlayState _overlay;
+
   @override
   void initState() {
     super.initState();
@@ -88,6 +92,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _overlay = Overlay.of(context, rootOverlay: true);
     final route = ModalRoute.of(context) as ModalRoute<void>?;
     if (route == _route) return;
     _route?.animation?.removeStatusListener(_onRouteStatus);
@@ -103,7 +108,15 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
       byChange.putIfAbsent((mark, on), () => {}).add(id);
     }
     for (final MapEntry(key: (mark, on), value: ids) in byChange.entries) {
-      _applied[(mark, on)] = _choices.setMark(ids, mark, on: on).then((r) => r.changed);
+      _applied[(mark, on)] = _choices
+          .setMark(ids, mark, on: on)
+          .then(
+            (r) => r.changed,
+            onError: (Object _) {
+              if (_overlay.mounted) showToastOver(_overlay, 'Couldn\'t save your changes', kind: ToastKind.error);
+              return <String>{};
+            },
+          );
     }
     _pages.dispose();
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));

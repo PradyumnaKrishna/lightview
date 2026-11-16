@@ -6,6 +6,7 @@ import `in`.onpy.lightview.engine.android.DeleteDriveData
 import `in`.onpy.lightview.engine.android.Devices
 import `in`.onpy.lightview.engine.android.DriveData
 import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.android.PassphraseRead
 import `in`.onpy.lightview.engine.android.RemoveDevice
 import `in`.onpy.lightview.engine.android.SignInResult
 import `in`.onpy.lightview.engine.android.SyncProblem
@@ -19,6 +20,7 @@ import `in`.onpy.lightview.host.sync.CopyLevelMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataCancelledMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataFailedMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataMessage
+import `in`.onpy.lightview.host.sync.DeviceRemovedMessage
 import `in`.onpy.lightview.host.sync.DevicesListedMessage
 import `in`.onpy.lightview.host.sync.DevicesMessage
 import `in`.onpy.lightview.host.sync.DevicesNeedKeyMessage
@@ -26,6 +28,8 @@ import `in`.onpy.lightview.host.sync.DriveDataDeletedMessage
 import `in`.onpy.lightview.host.sync.DriveDataMessage
 import `in`.onpy.lightview.host.sync.DriveSpaceMessage
 import `in`.onpy.lightview.host.sync.PigeonEventSink
+import `in`.onpy.lightview.host.sync.RemoveDeviceFailedMessage
+import `in`.onpy.lightview.host.sync.RemoveDeviceMessage
 import `in`.onpy.lightview.host.sync.SyncApi
 import `in`.onpy.lightview.host.sync.SyncCopyMessage
 import `in`.onpy.lightview.host.sync.SyncDeviceMessage
@@ -59,7 +63,7 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
         return io { engine().sync.turnOn(given.passphrase) }.toMessage()
     }
 
-    override suspend fun turnOnOutcome(): TurnOnMessage = engine().sync.turnOnOutcome().toMessage()
+    override suspend fun turnOnOutcome(): TurnOnMessage = io { engine().sync.turnOnOutcome() }.toMessage()
 
     private fun TurnOn.toMessage() =
         when (this) {
@@ -107,7 +111,7 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
         }
 
     override suspend fun driveSpace(): DriveSpaceMessage? =
-        engine().driveSpace()?.let {
+        io { engine().driveSpace() }?.let {
             DriveSpaceMessage(it.total, it.choices, it.details, it.previews, it.copies, it.free)
         }
 
@@ -172,9 +176,10 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
             )
         }
 
-    override suspend fun restoreCopy(id: String): SyncProblemMessage? = engine().sync.restoreCopy(id).toMessage()
+    override suspend fun restoreCopy(id: String): SyncProblemMessage? = io { engine().sync.restoreCopy(id) }.toMessage()
 
-    override suspend fun revertChoices(id: String): SyncProblemMessage? = engine().sync.revertChoices(id).toMessage()
+    override suspend fun revertChoices(id: String): SyncProblemMessage? =
+        io { engine().sync.revertChoices(id) }.toMessage()
 
     private fun CopyAction.toMessage() =
         when (this) {
@@ -184,11 +189,43 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
             is CopyAction.Failed -> problem.toMessage()
         }
 
-    override suspend fun removeDevice(stream: String): SyncProblemMessage? =
-        when (val removed = engine().sync.removeDevice(stream)) {
-            RemoveDevice.Removed -> null
-            RemoveDevice.NotJoined, RemoveDevice.ThisDevice -> SyncProblemMessage.UNKNOWN
-            is RemoveDevice.Failed -> removed.error.toMessage()
+    /**
+     * Removing a device may replace the library's key under a new recovery key, which the
+     * engine keeps as this phone's. It is told apart by reading this phone's recovery key
+     * before and after: the app asked for the screen lock just before, so both read.
+     */
+    override suspend fun removeDevice(stream: String): RemoveDeviceMessage =
+        io {
+            val backups = engine().backups
+            val before = backups.passphrase()
+            when (val removed = engine().sync.removeDevice(stream)) {
+                RemoveDevice.Removed -> {
+                    when (val after = backups.passphrase()) {
+                        is PassphraseRead.Known -> {
+                            val same = (before as? PassphraseRead.Known)?.passphrase?.text == after.passphrase.text
+                            DeviceRemovedMessage(keyChanged = !same, newKey = after.passphrase.text.takeUnless { same })
+                        }
+
+                        // Known before, not now: replaced by a key whose text this phone couldn't keep.
+                        PassphraseRead.Unknown -> {
+                            DeviceRemovedMessage(keyChanged = before is PassphraseRead.Known)
+                        }
+
+                        // Kept here, so Backup shows it after the next unlock, changed or not.
+                        PassphraseRead.Locked -> {
+                            DeviceRemovedMessage(keyChanged = false)
+                        }
+                    }
+                }
+
+                RemoveDevice.NotJoined, RemoveDevice.ThisDevice -> {
+                    RemoveDeviceFailedMessage(SyncProblemMessage.UNKNOWN)
+                }
+
+                is RemoveDevice.Failed -> {
+                    RemoveDeviceFailedMessage(removed.error.toMessage())
+                }
+            }
         }
 }
 

@@ -628,6 +628,93 @@ class DevicesNeedKeyMessage extends DevicesMessage {
   }
 }
 
+sealed class RemoveDeviceMessage {}
+
+/// Removed. When the library's key was replaced without the device, under a new recovery
+/// key, [keyChanged]; [newKey] is that key's text, to show the user once, unless this
+/// phone couldn't keep it (the screen lock wasn't passed shortly before).
+class DeviceRemovedMessage extends RemoveDeviceMessage {
+  DeviceRemovedMessage({required this.keyChanged, this.newKey});
+
+  bool keyChanged;
+
+  String? newKey;
+
+  List<Object?> _toList() {
+    return <Object?>[keyChanged, newKey];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static DeviceRemovedMessage decode(Object result) {
+    result as List<Object?>;
+    return DeviceRemovedMessage(keyChanged: result[0]! as bool, newKey: result[1] as String?);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! DeviceRemovedMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(keyChanged, other.keyChanged) && _deepEquals(newKey, other.newKey);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'DeviceRemovedMessage(keyChanged: $keyChanged, newKey: $newKey)';
+  }
+}
+
+class RemoveDeviceFailedMessage extends RemoveDeviceMessage {
+  RemoveDeviceFailedMessage({required this.problem});
+
+  SyncProblemMessage problem;
+
+  List<Object?> _toList() {
+    return <Object?>[problem];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static RemoveDeviceFailedMessage decode(Object result) {
+    result as List<Object?>;
+    return RemoveDeviceFailedMessage(problem: result[0]! as SyncProblemMessage);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! RemoveDeviceFailedMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(problem, other.problem);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'RemoveDeviceFailedMessage(problem: $problem)';
+  }
+}
+
 /// [at] in epoch ms.
 class SyncCopyMessage {
   SyncCopyMessage({
@@ -943,20 +1030,26 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is DevicesNeedKeyMessage) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is SyncCopyMessage) {
+    } else if (value is DeviceRemovedMessage) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is DriveDataDeletedMessage) {
+    } else if (value is RemoveDeviceFailedMessage) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is DeleteDriveDataCancelledMessage) {
+    } else if (value is SyncCopyMessage) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is DeleteDriveDataFailedMessage) {
+    } else if (value is DriveDataDeletedMessage) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is DriveSpaceMessage) {
+    } else if (value is DeleteDriveDataCancelledMessage) {
       buffer.putUint8(149);
+      writeValue(buffer, value.encode());
+    } else if (value is DeleteDriveDataFailedMessage) {
+      buffer.putUint8(150);
+      writeValue(buffer, value.encode());
+    } else if (value is DriveSpaceMessage) {
+      buffer.putUint8(151);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1003,14 +1096,18 @@ class _PigeonCodec extends StandardMessageCodec {
       case 144:
         return DevicesNeedKeyMessage.decode(readValue(buffer)!);
       case 145:
-        return SyncCopyMessage.decode(readValue(buffer)!);
+        return DeviceRemovedMessage.decode(readValue(buffer)!);
       case 146:
-        return DriveDataDeletedMessage.decode(readValue(buffer)!);
+        return RemoveDeviceFailedMessage.decode(readValue(buffer)!);
       case 147:
-        return DeleteDriveDataCancelledMessage.decode(readValue(buffer)!);
+        return SyncCopyMessage.decode(readValue(buffer)!);
       case 148:
-        return DeleteDriveDataFailedMessage.decode(readValue(buffer)!);
+        return DriveDataDeletedMessage.decode(readValue(buffer)!);
       case 149:
+        return DeleteDriveDataCancelledMessage.decode(readValue(buffer)!);
+      case 150:
+        return DeleteDriveDataFailedMessage.decode(readValue(buffer)!);
+      case 151:
         return DriveSpaceMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1150,8 +1247,9 @@ class SyncApi {
   }
 
   /// Removes device [stream] from the library: its entry and dated copies in Drive are
-  /// deleted. Null once removed, else why not.
-  Future<SyncProblemMessage?> removeDevice(String stream) async {
+  /// deleted, and the library's key may be replaced under a new recovery key, which this
+  /// phone keeps only shortly after the screen lock passed (the app asks first).
+  Future<RemoveDeviceMessage> removeDevice(String stream) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.removeDevice$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -1164,9 +1262,9 @@ class SyncApi {
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
       pigeonVar_replyList,
       pigeonVar_channelName,
-      isNullValid: true,
+      isNullValid: false,
     );
-    return pigeonVar_replyValue as SyncProblemMessage?;
+    return pigeonVar_replyValue! as RemoveDeviceMessage;
   }
 
   /// Newest first; none while sync is off here.

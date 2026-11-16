@@ -233,7 +233,8 @@ enum ShowSubfolderMessage {
 
 @HostApi()
 abstract class SourcesApi {
-  /// The signed-in account's email ("" when unknown), or null when signed out.
+  /// "" when unknown, null when signed out. On a cold start it waits for the engine to open.
+  @async
   String? account();
 
   /// Read-only Drive access; shows Google's consent screen when needed.

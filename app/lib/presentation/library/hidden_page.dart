@@ -32,8 +32,11 @@ class _HiddenPageState extends ConsumerState<HiddenPage> {
   void initState() {
     super.initState();
     // Leaving the app ends the visit: back to this page, from the viewer too, and locked.
+    // Not while the credential is being asked: where the phone asks in a screen of its own,
+    // that hides the app, and asking again then would loop.
     _lifecycle = AppLifecycleListener(
       onHide: () {
+        if (ref.read(_unlockProvider).isLoading) return;
         final route = ModalRoute.of(context);
         Navigator.of(context).popUntil((r) => r == route);
         ref.invalidate(_unlockProvider);

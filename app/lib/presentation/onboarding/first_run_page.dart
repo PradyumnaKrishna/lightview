@@ -76,6 +76,10 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
       final notShown = await ref.read(sourcesClientProvider).notShownFolders();
       if (!mounted) return;
       context.pushReplacement(notShown.isEmpty ? Routes.addFolder : Routes.cloudFolders);
+    } catch (_) {
+      // Back to the buttons rather than a spinner with no way on.
+      if (mounted) setState(() => _gathering = false);
+      rethrow;
     } finally {
       if (mounted) setState(() => _joining = false);
     }
