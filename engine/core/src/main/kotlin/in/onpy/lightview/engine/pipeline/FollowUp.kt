@@ -11,8 +11,15 @@ sealed interface Next {
     /** Try the same run again after a backoff: a failure that may pass. */
     data object Retry : Next
 
-    /** A follow-up run once [network] and the charger ([charging]) allow, not before [delay]. */
-    data class FollowUp(val network: FollowNetwork, val charging: Boolean, val delay: Duration) : Next
+    /** Follow-up [runs], each starting once its own constraints hold; none is looser than another. */
+    data class FollowUps(val runs: List<FollowUp>) : Next
+}
+
+/** A follow-up run once [network] and the charger ([charging]) allow, not before [delay]. */
+data class FollowUp(val network: FollowNetwork, val charging: Boolean, val delay: Duration) {
+    /** Whether this run may start whenever [other] may: it is no stricter in any way. */
+    fun noStricterThan(other: FollowUp): Boolean =
+        network <= other.network && (other.charging || !charging) && delay <= other.delay
 }
 
 /** The network a follow-up run waits for, loosest first. */
@@ -21,9 +28,11 @@ enum class FollowNetwork { None, Connected, Unmetered }
 /**
  * What to queue after a run that ended in [outcome], under [rules], at [now]:
  * - [RunOutcome.More]: a follow-up when the stage left with work may run;
- * - [RunOutcome.WaitFor]: a follow-up constrained to exactly what the waiting stages need,
- *   the loosest of them, so it starts as soon as any of them can run: on the charger only
- *   when every waiting stage waits for it, and at the next day for the daily limit;
+ * - [RunOutcome.WaitFor]: a follow-up for each waiting stage, constrained to exactly what it
+ *   needs (a network, the charger, the next day for the daily limit), keeping only those no
+ *   other is looser than. Constraints are never merged into one run: with one stage waiting
+ *   for the charger and another for the next day, a run needing neither would start at once
+ *   and find both still waiting, again and again;
  * - [RunOutcome.Retry]: a retry with backoff;
  * - [RunOutcome.Paused], [RunOutcome.Idle], [RunOutcome.Busy]: nothing (resuming, a timed
  *   pause's end and the user's taps ask for runs; a busy pipeline queues its own).
@@ -31,28 +40,32 @@ enum class FollowNetwork { None, Connected, Unmetered }
 fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
     when (outcome) {
         is RunOutcome.More -> {
-            followUp(outcome.next, rules, Duration.ZERO)
+            Next.FollowUps(listOf(followUp(outcome.next, rules, Duration.ZERO)))
         }
 
         is RunOutcome.WaitFor -> {
-            outcome.waits
-                .mapNotNull { (stage, wait) ->
-                    when (wait) {
-                        // Follow-ups also wait for the battery not to be low (Scheduler).
-                        Wait.Wifi, Wait.Charger, Wait.Offline, Wait.BatteryLow -> followUp(stage, rules, Duration.ZERO)
+            val each =
+                outcome.waits
+                    .mapNotNull { (stage, wait) ->
+                        when (wait) {
+                            // Follow-ups also wait for the battery not to be low (Scheduler).
+                            Wait.Wifi, Wait.Charger, Wait.Offline, Wait.BatteryLow -> {
+                                followUp(stage, rules, Duration.ZERO)
+                            }
 
-                        is Wait.DailyLimit -> followUp(stage, rules, Duration.between(now, wait.resetsAt))
+                            is Wait.DailyLimit -> {
+                                followUp(stage, rules, Duration.between(now, wait.resetsAt))
+                            }
 
-                        // Only the user releases these: a resume, a sign-in, space, a key.
-                        is Wait.Paused, Wait.SignedOut, Wait.StorageLow, Wait.NeedsPassphrase -> null
-                    }
-                }.reduceOrNull { a, b ->
-                    Next.FollowUp(
-                        minOf(a.network, b.network),
-                        a.charging && b.charging,
-                        minOf(a.delay, b.delay),
-                    )
-                } ?: Next.Nothing
+                            // Only the user releases these: a resume, a sign-in, space, a key.
+                            is Wait.Paused, Wait.SignedOut, Wait.StorageLow, Wait.NeedsPassphrase -> {
+                                null
+                            }
+                        }
+                    }.distinct()
+            // A run that another is looser than adds nothing: the looser one starts first.
+            val runs = each.filter { run -> each.none { it != run && it.noStricterThan(run) } }
+            if (runs.isEmpty()) Next.Nothing else Next.FollowUps(runs)
         }
 
         RunOutcome.Retry -> {
@@ -65,7 +78,7 @@ fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
     }
 
 /** A follow-up for [stage]'s needs under [rules], not before [delay]. */
-private fun followUp(stage: StageId, rules: Rules, delay: Duration): Next.FollowUp {
+private fun followUp(stage: StageId, rules: Rules, delay: Duration): FollowUp {
     val needs = stage.needs
     val network =
         when (needs.network) {
@@ -79,5 +92,5 @@ private fun followUp(stage: StageId, rules: Rules, delay: Duration): Next.Follow
             Charger.Previews -> rules.previewsWhileCharging
             Charger.Backups -> rules.backupsWhileCharging
         }
-    return Next.FollowUp(network, charging, delay.coerceAtLeast(Duration.ZERO))
+    return FollowUp(network, charging, delay.coerceAtLeast(Duration.ZERO))
 }

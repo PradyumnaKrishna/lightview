@@ -39,10 +39,14 @@ internal class WorkNotification(private val context: Context) {
         synchronized(open) { open += this }
     }
 
-    /** Shows [status]: the running stage and how far it is. */
+    /** Shows [status]: the running stage and how far it is; nothing once this handle is dismissed. */
     fun show(status: PipelineStatus) {
         val running = status.running ?: return
-        val changed = synchronized(open) { (shown?.stage != running.stage).also { shown = running } }
+        val changed =
+            synchronized(open) {
+                if (this !in open) return
+                (shown?.stage != running.stage).also { shown = running }
+            }
         post(force = changed)
     }
 
@@ -98,6 +102,13 @@ internal class WorkNotification(private val context: Context) {
 
         /** The tap and Pause intents, made with the channel on first use. */
         @Volatile private var intents: Pair<PendingIntent?, PendingIntent>? = null
+
+        // Left by a process that died mid-run; nothing else would remove it until a later run ends.
+        fun clearLeftOver(context: Context) {
+            synchronized(open) {
+                if (open.isEmpty()) context.getSystemService(NotificationManager::class.java).cancel(ID)
+            }
+        }
 
         /** What the notification says while [stage] runs. */
         fun title(stage: StageId): String =

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.pipeline
 
+import java.time.Duration
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class FollowUpTest {
     private val rules =
@@ -27,7 +29,26 @@ class FollowUpTest {
                 Instant.EPOCH,
             )
 
-        assertEquals(true, assertIs<Next.FollowUp>(onlyUpload).charging)
-        assertEquals(false, assertIs<Next.FollowUp>(alsoPreviews).charging)
+        assertEquals(listOf(true), assertIs<Next.FollowUps>(onlyUpload).runs.map { it.charging })
+        assertEquals(listOf(false), assertIs<Next.FollowUps>(alsoPreviews).runs.map { it.charging })
+    }
+
+    @Test
+    fun `waits for the charger and for the daily limit never give a follow-up that starts at once`() {
+        val now = Instant.EPOCH
+        val next =
+            nextRequest(
+                RunOutcome.WaitFor(
+                    mapOf(
+                        StageId.Details to Wait.DailyLimit(now.plus(Duration.ofHours(5))),
+                        StageId.Previews to Wait.Charger,
+                    ),
+                ),
+                rules.copy(previewsWhileCharging = true),
+                now,
+            )
+
+        val runs = assertIs<Next.FollowUps>(next).runs
+        assertTrue(runs.none { !it.charging && it.delay.isZero }, "$runs")
     }
 }

@@ -2,11 +2,14 @@
 package `in`.onpy.lightview.engine.pipeline
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import java.time.Clock
 import java.time.Instant
@@ -59,6 +62,34 @@ class PipelineTest {
         Pipeline(stages.toList(), { rules }, { conditions }, Clock.systemUTC())
 
     private val forever = Instant.MAX
+
+    @Test
+    fun `a cancelled run ends promptly and releases the pipeline`() =
+        runBlocking<Unit> {
+            val started = CompletableDeferred<Unit>()
+            // Its slices stop with More without suspending, as a stage's file loop does.
+            val spinning =
+                object : Pipeline.Stage {
+                    override val id = StageId.Details
+
+                    override suspend fun pending() = Pipeline.Pending(1)
+
+                    override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice {
+                        started.complete(Unit)
+                        while (keepGoing()) Thread.onSpinWait()
+                        return Pipeline.Slice.More
+                    }
+                }
+            val pipeline = pipeline(spinning)
+            // Outside runBlocking's scope, so a run that never ends fails the test rather than hanging it.
+            val run = CoroutineScope(Dispatchers.Default).launch { pipeline.run(forever) }
+            started.await()
+
+            run.cancel()
+            withTimeout(5_000) { run.join() }
+
+            assertIs<RunOutcome.More>(pipeline.run(Instant.now()))
+        }
 
     @Test
     fun `two runs never do slices at once`() =

@@ -2,6 +2,7 @@
 package `in`.onpy.lightview
 
 import android.app.Application
+import android.util.Log
 import androidx.work.Configuration
 import androidx.work.ExperimentalConfigurationApi
 import `in`.onpy.lightview.engine.android.EngineHost
@@ -21,9 +22,15 @@ class LightViewApplication :
 
     override fun onCreate() {
         super.onCreate()
-        // Built and started off the main thread as the process starts, so the app's first
-        // calls find it ready rather than opening the databases themselves.
-        CoroutineScope(Dispatchers.IO).launch { engine.start() }
+        // Opened early so the app's first calls find it ready. A failure is the next caller's to retry and report:
+        // it must not crash a process started only to run a worker.
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                engine.start()
+            } catch (e: Exception) {
+                Log.w("LightView", "engine start failed; retried on next use", e)
+            }
+        }
     }
 
     // Every pass runs under its JobScheduler job. The greedy scheduler would run it

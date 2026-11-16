@@ -30,6 +30,7 @@ import `in`.onpy.lightview.engine.pipeline.Next
 import `in`.onpy.lightview.engine.pipeline.Rules
 import `in`.onpy.lightview.engine.pipeline.RunOutcome
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
@@ -69,7 +70,11 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
 
     /** Stopped by the system: logged as a pause when the user paused, never as a failure. */
     private suspend fun stopped(run: Reliability.Run, reason: String) {
-        val paused = runCatching { startedEngine(engine).settings().downloadsPaused }.getOrDefault(false)
+        // Read outside the worker's cancelled coroutine, whose IO switch would throw at once.
+        val paused =
+            withContext(NonCancellable) {
+                runCatching { startedEngine(engine).settings().downloadsPaused }.getOrDefault(false)
+            }
         run.finish(if (paused) Reliability.Outcome.Paused else Reliability.Outcome.Stopped, reason)
     }
 }
@@ -88,12 +93,14 @@ internal fun failed(run: Reliability.Run?, e: Exception) {
 
 /**
  * The background schedule, all of it [PipelineWorker] runs: the only place that knows
- * WorkManager's unique names. One-time runs share [PIPELINE]; two periodic runs keep work
- * going with the app closed: every [EVERY], and every [EVERY] on the charger, when Android's
- * job quotas are lifted (usually overnight).
+ * WorkManager's unique names. One-time runs share a unique name per set of constraints
+ * ([ONCE]), so a run never waits in a chain behind one with stricter constraints (a
+ * follow-up for the charger); two periodic runs keep work going with the app closed: every
+ * [EVERY], and every [EVERY] on the charger, when Android's job quotas are lifted (usually
+ * overnight).
  */
 internal object Scheduler {
-    const val PIPELINE = "lightview.pipeline"
+    private const val ONCE = "lightview.pipeline.once"
     const val PERIODIC = "lightview.pipeline.periodic"
     const val CHARGING = "lightview.pipeline.charging"
 
@@ -134,40 +141,61 @@ internal object Scheduler {
      * Blocks; call on an IO thread.
      */
     fun runNow(workManager: WorkManager, rules: Rules, delay: Duration = Duration.ZERO, expedited: Boolean = false) {
-        val request =
-            OneTimeWorkRequestBuilder<PipelineWorker>()
-                .addTag(trigger(if (expedited) RunTrigger.Now else RunTrigger.Asked))
-                .setConstraints(constraints(light(rules), charging = false, batteryNotLow = false))
-                .apply {
-                    if (expedited) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-                    if (!delay.isZero) setInitialDelay(delay.toMillis(), TimeUnit.MILLISECONDS)
-                }.setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
-                .build()
-        enqueue(workManager, request)
+        once(
+            workManager,
+            if (expedited) RunTrigger.Now else RunTrigger.Asked,
+            light(rules),
+            charging = false,
+            batteryNotLow = false,
+        ) {
+            if (expedited) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            if (!delay.isZero) setInitialDelay(delay.toMillis(), TimeUnit.MILLISECONDS)
+        }
     }
 
-    /** Queues what [next] says after a run. Blocks; call on an IO thread. */
+    /** Queues what [next] says after a run: each follow-up on its own. Blocks; call on an IO thread. */
     fun after(workManager: WorkManager, next: Next) {
-        if (next !is Next.FollowUp) return
-        val request =
-            OneTimeWorkRequestBuilder<PipelineWorker>()
-                .addTag(trigger(RunTrigger.FollowUp))
-                .setConstraints(constraints(next.network, next.charging, batteryNotLow = true))
-                .apply { if (!next.delay.isZero) setInitialDelay(next.delay.toMillis(), TimeUnit.MILLISECONDS) }
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
-                .build()
-        enqueue(workManager, request)
+        if (next !is Next.FollowUps) return
+        for (run in next.runs) {
+            once(workManager, RunTrigger.FollowUp, run.network, run.charging, batteryNotLow = true) {
+                if (!run.delay.isZero) setInitialDelay(run.delay.toMillis(), TimeUnit.MILLISECONDS)
+            }
+        }
     }
 
     /**
-     * Queues [request] as the next one-time run: after the run going now (replacing it would
-     * cancel it, maybe the caller), else in place of one waiting, whose constraints may be
-     * stricter than this one's (a follow-up waiting for the charger).
+     * Queues a one-time run tagged [tag] under the unique name of its constraints, set up
+     * further by [setUp]: in place of one waiting there, else after the run going there now
+     * (replacing it would cancel it, maybe the caller). When a run already waits behind that
+     * one, nothing is added: having the same constraints, it finds whatever this one would.
      */
-    private fun enqueue(workManager: WorkManager, request: OneTimeWorkRequest) {
-        val running = workManager.getWorkInfosForUniqueWork(PIPELINE).get().any { it.state == WorkInfo.State.RUNNING }
+    private fun once(
+        workManager: WorkManager,
+        tag: RunTrigger,
+        network: FollowNetwork,
+        charging: Boolean,
+        batteryNotLow: Boolean,
+        setUp: OneTimeWorkRequest.Builder.() -> Unit,
+    ) {
+        val name =
+            listOfNotNull(
+                ONCE,
+                network.name.lowercase(),
+                "charging".takeIf { charging },
+                "battery".takeIf { batteryNotLow },
+            ).joinToString(".")
+        val states = workManager.getWorkInfosForUniqueWork(name).get().map { it.state }
+        val running = WorkInfo.State.RUNNING in states
+        if (running && (WorkInfo.State.ENQUEUED in states || WorkInfo.State.BLOCKED in states)) return
+        val request =
+            OneTimeWorkRequestBuilder<PipelineWorker>()
+                .addTag(trigger(tag))
+                .setConstraints(constraints(network, charging, batteryNotLow))
+                .apply(setUp)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
+                .build()
         val policy = if (running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
-        workManager.enqueueUniqueWork(PIPELINE, policy, request)
+        workManager.enqueueUniqueWork(name, policy, request)
     }
 
     /**

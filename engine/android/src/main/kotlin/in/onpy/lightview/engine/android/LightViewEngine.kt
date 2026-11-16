@@ -69,11 +69,9 @@ import `in`.onpy.lightview.engine.work.Derivations
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -245,26 +243,38 @@ class LightViewEngine internal constructor(
             sync::passphraseChanged,
         )
 
-    /** [startNow], run once, by whichever caller asks first. */
-    private val started = onDemand.async(start = CoroutineStart.LAZY) { startNow() }
+    private val starting = Mutex()
+
+    // Until set, every start tries again, so one failure is not kept for the process.
+    @Volatile private var started = false
 
     /**
-     * Readies the engine for work; every caller that runs work awaits it first, and it runs
-     * once per process, whoever asks first. The constructor does no I/O, so building the
-     * engine never blocks on it; this loads the user's settings into [live] (work must
+     * Readies the engine for work; every caller that runs work awaits it first, and it
+     * succeeds once per process, whoever asks first. The constructor does no I/O, so building
+     * the engine never blocks on it; this loads the user's settings into [live] (work must
      * follow the saved settings, never the defaults: it would otherwise queue copies needing
      * the charger, or spend under the default limit), brings the stores back to a
      * consistent state ([recover]) and puts the schedule in step with the settings.
+     *
+     * @throws Exception what stopped it (a full disk, for one); the next call tries again.
      */
-    suspend fun start() = started.await()
+    suspend fun start() {
+        if (started) return
+        starting.withLock {
+            if (started) return
+            startNow()
+            started = true
+        }
+    }
 
+    // Safe to run again after it threw: every step is idempotent.
     private suspend fun startNow() {
         live.value = settingsStore.current()
-        onDemand.launch { settingsStore.settings.collect { live.value = it } }
         withContext(Dispatchers.IO) {
             sync.start()
             recover()
         }
+        onDemand.launch { settingsStore.settings.collect { live.value = it } }
     }
 
     // Anything open when a process dies is closed here, before any work runs.
@@ -274,7 +284,9 @@ class LightViewEngine internal constructor(
         // Checks for crypt folders kept before the library held them, for other devices' configs.
         onDemand.launch { folders.recordCryptChecks() }
         attempts.closeInterrupted()
-        // The stages' current versions, so status counts are right before any run.
+        // The previous process's work notification is ongoing, so the user cannot swipe it.
+        WorkNotification.clearLeftOver(context)
+        // So status counts are right before any run.
         Derivations().record(database)
         onDemand.launch { reliability.recordExits() }
         onDemand.launch { alerts.check() }

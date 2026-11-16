@@ -77,53 +77,74 @@ fun interface UserJobs {
  * Runs the [TransferJobs] job: the pipeline, for up to [TRANSFER_JOB_PASS], waiting its
  * turn while another run holds it; then the job ends, its follow-up queued. A failure
  * that may pass asks the system to reschedule it.
+ *
+ * Android keeps one service instance for every start of the job, and scheduling the job
+ * again while it runs stops the old start and begins a new one. Each start keeps its own
+ * state ([Execution]), so the old one ending never touches the new one's.
  */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class TransferJobService : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val running = AtomicReference<Job?>()
-    private val run = AtomicReference<Reliability.Run?>()
-    private val notification = AtomicReference<WorkNotification?>()
+
+    /** The start the system has not stopped: only it calls [jobFinished]. */
+    private val current = AtomicReference<Execution?>()
+
+    /** One start of the job: its notification handle, its coroutine, and its run log once begun. */
+    private class Execution(val notification: WorkNotification) {
+        lateinit var job: Job
+        val run = AtomicReference<Reliability.Run?>()
+    }
 
     override fun onStartJob(params: JobParameters): Boolean {
-        val shown = WorkNotification(this).also { notification.set(it) }
+        val execution = Execution(WorkNotification(this))
+        val shown = execution.notification
         // Detached at the end: the notification goes when the run's handle is dismissed.
         setNotification(params, shown.id, shown.build(), JOB_END_NOTIFICATION_POLICY_DETACH)
-        // Started once recorded, so its own finally always finds itself in [running].
-        val job =
+        // Started once recorded, so its own finally always finds itself in [current].
+        execution.job =
             scope.launch(start = CoroutineStart.LAZY) {
-                // Every exit calls jobFinished: a job left unfinished holds its notification
-                // and blocks the next request until the system times it out.
+                // Every exit the system did not stop calls jobFinished: a job left unfinished
+                // holds its notification and blocks the next request until the system times
+                // it out.
                 var reschedule = false
                 try {
                     val engine = applicationContext.startedEngine()
                     val log = engine.reliability.begin(Reliability.Work.Pipeline, RunTrigger.Job, foreground = true)
-                    run.set(log)
+                    execution.run.set(log)
                     val outcome =
                         engine.runInBackground(Instant.now().plus(TRANSFER_JOB_PASS), log, shown, waitWhileBusy = true)
-                    run.set(null)
+                    execution.run.set(null)
                     reschedule = outcome == RunOutcome.Retry
                 } catch (e: CancellationException) {
                     throw e // onStopJob logged it and the system reschedules
                 } catch (e: Exception) {
-                    failed(run.getAndSet(null), e)
+                    failed(execution.run.getAndSet(null), e)
                     reschedule = true
                 } finally {
-                    notification.getAndSet(null)?.dismiss()
-                    run.set(null)
-                    if (running.getAndSet(null) != null) jobFinished(params, reschedule)
+                    shown.dismiss()
+                    execution.run.set(null)
+                    if (current.compareAndSet(execution, null)) jobFinished(params, reschedule)
                 }
             }
-        running.set(job)
-        job.start()
+        current.set(execution)
+        execution.job.start()
         return true
     }
 
-    /** The system stopped the job (a constraint lost, thermal pressure): it is rescheduled. */
+    /**
+     * The system stopped the job (a constraint lost, thermal pressure, a new start): it is
+     * rescheduled. The run log is written off the main thread, where a catalog transaction
+     * holding the database could otherwise stall it.
+     */
     override fun onStopJob(params: JobParameters): Boolean {
-        running.getAndSet(null)?.cancel()
-        run.getAndSet(null)?.finish(Reliability.Outcome.Stopped, Reliability.stopReason(params.stopReason))
-        notification.getAndSet(null)?.dismiss()
+        val execution = current.getAndSet(null) ?: return true
+        execution.job.cancel()
+        execution.notification.dismiss()
+        execution.run.getAndSet(null)?.let { log ->
+            val reason = Reliability.stopReason(params.stopReason)
+            // Not in [scope]: onDestroy may cancel it before the write runs.
+            CoroutineScope(Dispatchers.IO).launch { log.finish(Reliability.Outcome.Stopped, reason) }
+        }
         return true
     }
 

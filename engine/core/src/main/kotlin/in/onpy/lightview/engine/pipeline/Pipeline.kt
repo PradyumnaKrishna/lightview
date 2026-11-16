@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.pipeline
 
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -136,7 +137,7 @@ class Pipeline(
      * (for the run log). While another run holds the pipeline, returns [RunOutcome.Busy] at
      * once, or with [waitTurn] waits for it, and the run holding it ends within one file (as
      * [RunOutcome.More]). Anything asked for while the loop was ending is looked at before
-     * returning.
+     * returning. Cancelling the caller ends the run within one file, releasing the pipeline.
      */
     suspend fun run(
         deadline: Instant,
@@ -174,6 +175,9 @@ class Pipeline(
         val held = mutableMapOf<StageId, Wait>()
         var retry = false
         while (true) {
+            // A cancelled run's slices end at once as More without suspending: without this
+            // check the loop would take the same stage again forever, holding the pipeline.
+            currentCoroutineContext().ensureActive()
             asked.set(false)
             requested.getAndSet(emptySet()).forEach {
                 settled -= it
