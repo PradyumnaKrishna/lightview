@@ -90,7 +90,7 @@ object ChoiceLogFile {
         when (DocumentVersion.of(root, VERSION, oldest = READ_VERSION)) {
             DocumentVersion.Readable -> Unit
             DocumentVersion.Newer -> return Decoded.Invalid(BackupRefusal.MadeByNewer)
-            DocumentVersion.Older -> return Decoded.Invalid(BackupRefusal.Damaged)
+            DocumentVersion.Older -> return Decoded.Invalid(BackupRefusal.MadeBefore050)
         }
         val array = root.optJSONArray("ops") ?: return Decoded.Invalid(BackupRefusal.Damaged)
         val (ops, skipped) = opsFromJson(array)

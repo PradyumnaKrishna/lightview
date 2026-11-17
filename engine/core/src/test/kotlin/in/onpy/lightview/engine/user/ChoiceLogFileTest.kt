@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.backup.BackupCipher
 import `in`.onpy.lightview.engine.backup.BackupKey
+import `in`.onpy.lightview.engine.backup.BackupRefusal
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.testUser
 import java.io.ByteArrayOutputStream
@@ -58,5 +59,15 @@ class ChoiceLogFileTest {
         val text = """{"format": "lightview-choices", "version": 5, "readVersion": 5, "ops": []}"""
 
         assertIs<ChoiceLogFile.Decoded.Invalid>(ChoiceLogFile.decode(text))
+    }
+
+    @Test
+    fun `a log of a version too old to read is refused as such, not as damaged`() {
+        val text = """{"format": "lightview-choices", "version": 1, "readVersion": 1, "ops": []}"""
+
+        assertEquals(
+            ChoiceLogFile.Decoded.Invalid(BackupRefusal.MadeBefore050),
+            ChoiceLogFile.decode(text),
+        )
     }
 }
