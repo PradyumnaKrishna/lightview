@@ -1,0 +1,494 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.sync
+
+import `in`.onpy.lightview.engine.backup.BackupKey
+import `in`.onpy.lightview.engine.backup.Passphrase
+import `in`.onpy.lightview.engine.io.DocumentVersion
+import `in`.onpy.lightview.engine.io.toHex
+import org.json.JSONException
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.AEADBadTagException
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+class Member(val stream: String, val signKey: ByteArray, val boxKey: ByteArray)
+
+/**
+ * One key epoch of the library: an immutable file in app
+ * data named `epoch-<id>`, where [id] is the SHA-256 of its bytes, so it can't change
+ * without its name changing, and writing it twice gives the same file.
+ *
+ * Its body holds the [parent] epoch, its author's stream ([by]), the streams it [removed],
+ * its [members] with their public keys, the key it adds ([keyId]) and every key its author
+ * held, wrapped by the recovery key's passphrase key (whose salt it records, for future
+ * joiners), and one box per member but the author holding that passphrase key. The author
+ * signs the body with its device key; nothing in it is trusted before the signature is
+ * checked against the parent's roster ([EpochTree]).
+ *
+ * The **genesis** has no parent, author, members, boxes or signature: it is made from the
+ * library's keyring when the library moves to epochs, deterministically, so two devices
+ * making it at once make the same file.
+ */
+class Epoch private constructor(
+    val id: String,
+    val bytes: ByteArray,
+    private val body: ByteArray,
+    private val signature: ByteArray?,
+    val library: String,
+    val parent: String?,
+    val by: String?,
+    val removed: Set<String>,
+    val members: List<Member>,
+    val keyId: String,
+    /** The salt of the passphrase key every key is wrapped with. */
+    val salt: ByteArray,
+    private val wraps: List<Pair<String, ByteArray>>,
+    private val boxes: List<ByteArray>,
+) {
+    /** Its name in app data. */
+    val name: String get() = PREFIX + id
+
+    /** The IDs of every key it wraps. */
+    val keyIds: Set<String> get() = wraps.mapTo(mutableSetOf()) { it.first }
+
+    fun signedBy(signKey: ByteArray): Boolean =
+        signature != null && DeviceKeys.verify(signKey, SIGNED + body, signature)
+
+    fun wrappedWith(passphraseKey: BackupKey): Boolean =
+        passphraseKey.salt.contentEquals(salt) && passphraseKey.logN == BackupKey.LOG_N
+
+    fun keys(passphraseKey: BackupKey): DataKey? {
+        if (!wrappedWith(passphraseKey)) return null
+        val keys =
+            try {
+                wraps.map { (id, wrapped) -> DataKey.generation(id, unwrap(passphraseKey, id, wrapped)) }
+            } catch (_: AEADBadTagException) {
+                return null
+            }
+        val root = keys.firstOrNull { it.id == library } ?: return null
+        return DataKey(listOf(root) + keys, keyId)
+    }
+
+    fun open(own: DeviceKeys): NewPassphrase? {
+        val associated = boxAssociated(keyId)
+        for (box in boxes) {
+            val plain = own.openBox(box, associated) ?: continue
+            return try {
+                val o = JSONObject(String(plain))
+                NewPassphrase(
+                    BackupKey.decode(unb64(o.getString("passphraseKey"))),
+                    o.optString("passphrase").ifEmpty { null }?.let(Passphrase::parse),
+                ).takeIf { wrappedWith(it.key) }
+            } catch (_: JSONException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
+        return null
+    }
+
+    private fun unwrap(passphraseKey: BackupKey, id: String, wrapped: ByteArray): ByteArray =
+        Cipher
+            .getInstance("AES/GCM/NoPadding")
+            .apply {
+                init(
+                    Cipher.DECRYPT_MODE,
+                    SecretKeySpec(passphraseKey.bytes, "AES"),
+                    GCMParameterSpec(TAG_BITS, wrapped.copyOf(NONCE_BYTES)),
+                )
+                updateAAD(wrapAssociated(library, id))
+            }.doFinal(wrapped, NONCE_BYTES, wrapped.size - NONCE_BYTES)
+
+    companion object {
+        const val FORMAT = "lightview-epoch"
+        const val VERSION = 1
+
+        /** Every epoch's name, and every card's, starts so: one listing finds them all. */
+        const val PREFIX = "epoch-"
+
+        /** An epoch holds a few KB; one larger is damaged, and not read. */
+        const val MOST = 64L shl 10
+
+        private const val MOST_KEYS = 256
+        private const val MOST_MEMBERS = 64
+        private const val SALT_BYTES = 16
+        private const val NONCE_BYTES = 12
+        private const val TAG_BITS = 128
+        private val HEX_ID = Regex("[0-9a-f]{64}")
+        private val KEY_ID = Regex("[0-9a-f-]{36}")
+        private val SIGNED = "lightview-epoch".toByteArray() + 0.toByte()
+
+        fun isEpoch(name: String): Boolean = name.startsWith(PREFIX) && HEX_ID.matches(name.substring(PREFIX.length))
+
+        /**
+         * The genesis of a library whose keys are [key] (its current key the genesis's),
+         * wrapped by [passphraseKey]: the same bytes on every device, as the nonces derive
+         * from the passphrase key and each key's ID (a key is only ever wrapped so with
+         * itself as plaintext, so no nonce is used twice for two plaintexts).
+         */
+        fun genesis(key: DataKey, passphraseKey: BackupKey): Epoch {
+            val wraps =
+                key.generations.map { g ->
+                    val nonce = hmac(passphraseKey.bytes, "lightview-genesis ${g.id}".toByteArray()).copyOf(NONCE_BYTES)
+                    g.id to wrap(passphraseKey, key.libraryId, g.id, g.bytes, nonce)
+                }
+            val body =
+                body(key.libraryId, null, null, emptySet(), emptyList(), key.id, passphraseKey, wraps, emptyList())
+            return assemble(body, null)
+        }
+
+        /**
+         * A new epoch on [parent] by device [by], signed with [signer]: [key]'s current key is
+         * the one it adds, and every key in [key] is wrapped by [recovery]'s passphrase key;
+         * [members] each get a box with it, but [by] itself; [removed] are the streams it removes.
+         */
+        fun make(
+            parent: Epoch,
+            by: String,
+            signer: DeviceKeys,
+            key: DataKey,
+            recovery: NewPassphrase,
+            removed: Set<String>,
+            members: List<Member>,
+        ): Epoch {
+            val random = SecureRandom()
+            val wraps =
+                key.generations.map { g ->
+                    g.id to
+                        wrap(
+                            recovery.key,
+                            parent.library,
+                            g.id,
+                            g.bytes,
+                            ByteArray(NONCE_BYTES).also(random::nextBytes),
+                        )
+                }
+            val gift =
+                JSONObject()
+                    .put("passphraseKey", b64(recovery.key.encode()))
+                    .apply { recovery.passphrase?.let { put("passphrase", it.text) } }
+                    .toString()
+                    .toByteArray()
+            val boxes =
+                members.filter { it.stream != by }.map { DeviceKeys.box(it.boxKey, gift, boxAssociated(key.id)) }
+            val body = body(parent.library, parent.id, by, removed, members, key.id, recovery.key, wraps, boxes)
+            return assemble(body, signer.sign(SIGNED + body.toByteArray()))
+        }
+
+        fun parse(name: String, bytes: ByteArray): Epoch? {
+            if (bytes.size > MOST || name != PREFIX + sha256(bytes)) return null
+            return try {
+                val file = JSONObject(String(bytes))
+                val bodyText = file.getString("body")
+                val signature = file.optString("sig").ifEmpty { null }?.let(::unb64)
+                val o = JSONObject(bodyText)
+                if (o.optString("format") != FORMAT ||
+                    DocumentVersion.of(o, VERSION, oldest = VERSION) != DocumentVersion.Readable
+                ) {
+                    return null
+                }
+                val scrypt = o.getJSONObject("scrypt")
+                val salt = unb64(scrypt.getString("salt"))
+                if (scrypt.getInt("logN") != BackupKey.LOG_N || salt.size != SALT_BYTES) return null
+                val keys = o.getJSONArray("keys")
+                val members = o.getJSONArray("members")
+                val boxes = o.getJSONArray("boxes")
+                val removed = o.getJSONArray("removed")
+                if (keys.length() > MOST_KEYS ||
+                    members.length() > MOST_MEMBERS ||
+                    boxes.length() > MOST_MEMBERS ||
+                    removed.length() > MOST_MEMBERS
+                ) {
+                    return null
+                }
+                val wraps =
+                    (0 until keys.length()).map {
+                        keys.getJSONObject(it).let { k -> k.getString("id") to unb64(k.getString("wrapped")) }
+                    }
+                val keyId = o.getString("key")
+                val library = o.getString("library")
+                if (wraps.any { !KEY_ID.matches(it.first) || it.second.size != NONCE_BYTES + DataKey.KEY_BYTES + 16 } ||
+                    wraps.none { it.first == keyId } ||
+                    wraps.none { it.first == library }
+                ) {
+                    return null
+                }
+                val parent = o.optString("parent").ifEmpty { null }
+                val by = o.optString("by").ifEmpty { null }
+                // The genesis alone is unsigned, and has neither parent nor author.
+                if ((parent == null) != (signature == null) || (parent == null) != (by == null)) return null
+                Epoch(
+                    id = sha256(bytes),
+                    bytes = bytes,
+                    body = bodyText.toByteArray(),
+                    signature = signature,
+                    library = library,
+                    parent = parent,
+                    by = by,
+                    removed = (0 until removed.length()).mapTo(mutableSetOf()) { removed.getString(it) },
+                    members =
+                        (0 until members.length()).map {
+                            members.getJSONObject(it).let { m ->
+                                Member(
+                                    m.getString("stream"),
+                                    unb64(m.getString("signKey")),
+                                    unb64(m.getString("boxKey")),
+                                )
+                            }
+                        },
+                    keyId = keyId,
+                    salt = salt,
+                    wraps = wraps,
+                    boxes = (0 until boxes.length()).map { unb64(boxes.getString(it)) },
+                )
+            } catch (_: JSONException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
+
+        private fun assemble(body: String, signature: ByteArray?): Epoch {
+            val file =
+                buildString {
+                    append("{\"body\":").append(JSONObject.quote(body))
+                    signature?.let { append(",\"sig\":").append(JSONObject.quote(b64(it))) }
+                    append("}")
+                }.toByteArray()
+            return checkNotNull(parse(PREFIX + sha256(file), file)) { "An epoch made here reads back" }
+        }
+
+        /** The body's JSON, written field by field in a fixed order, so the genesis is the same everywhere. */
+        private fun body(
+            library: String,
+            parent: String?,
+            by: String?,
+            removed: Set<String>,
+            members: List<Member>,
+            keyId: String,
+            passphraseKey: BackupKey,
+            wraps: List<Pair<String, ByteArray>>,
+            boxes: List<ByteArray>,
+        ): String {
+            fun q(text: String) = JSONObject.quote(text)
+            return buildString {
+                append("{\"format\":").append(q(FORMAT))
+                append(",\"version\":$VERSION,\"readVersion\":$VERSION")
+                append(",\"library\":").append(q(library))
+                parent?.let { append(",\"parent\":").append(q(it)) }
+                by?.let { append(",\"by\":").append(q(it)) }
+                append(",\"removed\":[").append(removed.sorted().joinToString(",") { q(it) }).append("]")
+                append(",\"members\":[")
+                append(
+                    members.sortedBy { it.stream }.joinToString(",") {
+                        "{\"stream\":${q(it.stream)},\"signKey\":${q(b64(it.signKey))},\"boxKey\":${q(b64(it.boxKey))}}"
+                    },
+                )
+                append("]")
+                append(",\"key\":").append(q(keyId))
+                append(
+                    ",\"scrypt\":{\"salt\":${q(
+                        b64(passphraseKey.salt),
+                    )},\"logN\":${passphraseKey.logN},\"r\":8,\"p\":1}",
+                )
+                append(",\"keys\":[")
+                append(wraps.joinToString(",") { (id, w) -> "{\"id\":${q(id)},\"wrapped\":${q(b64(w))}}" })
+                append("]")
+                append(",\"boxes\":[").append(boxes.joinToString(",") { q(b64(it)) }).append("]")
+                append("}")
+            }
+        }
+
+        private fun wrap(passphraseKey: BackupKey, library: String, id: String, bytes: ByteArray, nonce: ByteArray) =
+            nonce +
+                Cipher
+                    .getInstance("AES/GCM/NoPadding")
+                    .apply {
+                        init(
+                            Cipher.ENCRYPT_MODE,
+                            SecretKeySpec(passphraseKey.bytes, "AES"),
+                            GCMParameterSpec(TAG_BITS, nonce),
+                        )
+                        updateAAD(wrapAssociated(library, id))
+                    }.doFinal(bytes)
+
+        private fun wrapAssociated(library: String, id: String) = "lightview-epoch $library $id".toByteArray()
+
+        private fun boxAssociated(keyId: String) = "lightview-epoch-box $keyId".toByteArray()
+
+        internal fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
+    }
+}
+
+/** Sealed under the epoch's key, so only a holder of it wrote one, and signed by the device's own key. */
+object EpochCard {
+    const val FORMAT = "lightview-card"
+
+    /** Version 2: cards by epoch; version 1 (by generation) was never read again. */
+    const val VERSION = 2
+
+    /** A card holds a few hundred bytes. */
+    const val MOST = 64L shl 10
+
+    private fun logical(stream: String, epoch: String) = "card/$stream/$epoch"
+
+    /** `epoch-<epoch>-<name>`, so it lists with the epochs. */
+    fun name(key: DataKey, stream: String, epoch: String): String =
+        "${Epoch.PREFIX}$epoch-${key.nameOf(logical(stream, epoch))}"
+
+    fun epochOf(name: String): String? =
+        name
+            .removePrefix(Epoch.PREFIX)
+            .takeIf { name.startsWith(Epoch.PREFIX) && it.length == 129 && it[64] == '-' }
+            ?.substring(0, 64)
+
+    fun write(data: AppData, key: DataKey, epoch: Epoch, stream: String, signer: DeviceKeys): String {
+        check(key.id == epoch.keyId) { "A card is sealed under its epoch's key" }
+        val name = name(key, stream, epoch.id)
+        val plain =
+            JSONObject()
+                .put("format", FORMAT)
+                .put("version", VERSION)
+                .put("readVersion", VERSION)
+                .put("stream", stream)
+                .put("epoch", epoch.id)
+                .put("signKey", b64(signer.signKey))
+                .put("boxKey", b64(signer.boxKey))
+                .toString()
+                .toByteArray()
+        val sealed = key.seal(logical(stream, epoch.id), plain)
+        return data.create(name, sealed, signer.signFile(name, sealed))
+    }
+
+    fun read(key: DataKey, epoch: Epoch, file: AppDataFile, bytes: ByteArray): Member? {
+        val hashed = file.name.substringAfterLast('-')
+        val opened = key.open(hashed, bytes, MOST) as? DataKey.Opened.Open ?: return null
+        if (opened.keyId != epoch.keyId) return null
+        return try {
+            val o = JSONObject(String(opened.plain))
+            val member = Member(o.getString("stream"), unb64(o.getString("signKey")), unb64(o.getString("boxKey")))
+            member.takeIf {
+                o.optString("format") == FORMAT &&
+                    DocumentVersion.of(o, VERSION, oldest = VERSION) == DocumentVersion.Readable &&
+                    o.getString("epoch") == epoch.id &&
+                    opened.logical == logical(it.stream, epoch.id) &&
+                    DeviceKeys.verifyFile(it.signKey, file, bytes)
+            }
+        } catch (_: JSONException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+}
+
+/**
+ * The library's epochs as one tree, from [root], and the head
+ * every device computes alike from it:
+ *
+ * - a child is **valid** when its author signed it with the key the parent's roster knows
+ *   it by, and doesn't remove itself;
+ * - a child whose author an epoch on another branch removes (a removed device's late fork,
+ *   or one written beside its removal) is overruled, and everything built on it: a removal
+ *   wins over whatever its target writes beside it; of two that remove each other's
+ *   authors, the smaller ID stands;
+ * - from the root, the **head** follows the valid child with the smallest ID at each fork.
+ *
+ * The root is trusted: the epoch this device took last, or one the user's recovery key
+ * opens, followed up its parents as far as they are in Drive.
+ */
+class EpochTree(private val epochs: Map<String, Epoch>, private val cards: Map<String, List<Member>>, rootId: String) {
+    val root: Epoch = epochs.getValue(rootId)
+
+    private val children = epochs.values.groupBy { it.parent }
+
+    /**
+     * Those its author named, and those that joined it since with a card (a removed device
+     * included, once the user gave it the new key).
+     */
+    fun roster(epoch: Epoch): Map<String, Member> =
+        (epoch.members.filter { it.stream !in epoch.removed } + cards[epoch.id].orEmpty()).associateBy { it.stream }
+
+    /** Epochs whose author signed them as a member of their parent, from the root down. */
+    private val signed: Set<String> =
+        buildSet {
+            add(root.id)
+            val queue = ArrayDeque(listOf(root))
+            while (queue.isNotEmpty()) {
+                val parent = queue.removeFirst()
+                val members = roster(parent)
+                for (child in children[parent.id].orEmpty()) {
+                    val signKey = child.by?.let { members[it]?.signKey } ?: continue
+                    if (child.library != root.library || child.by in child.removed || !child.signedBy(signKey)) continue
+                    add(child.id)
+                    queue += child
+                }
+            }
+        }
+
+    fun descends(epoch: String, ancestor: String): Boolean {
+        var at: String? = epoch
+        while (at != null) {
+            if (at == ancestor) return true
+            at = epochs[at]?.parent
+        }
+        return false
+    }
+
+    /**
+     * Signed epochs whose author is removed by a standing signed epoch on another branch
+     * (neither built on the other): a removed device's fork, or one written beside its
+     * removal. Two that remove each other's authors: the one with the smaller ID stands.
+     * Taken in ID order until nothing changes, so every device overrules the same ones.
+     */
+    private val overruled: Set<String> =
+        buildSet {
+            val authored = signed.map(epochs::getValue).filter { it.by != null }.sortedBy { it.id }
+
+            fun standing(id: String) = none { descends(id, it) }
+            var changed = true
+            while (changed) {
+                changed = false
+                for (epoch in authored) {
+                    if (epoch.id in this) continue
+                    val beaten =
+                        authored.any { other ->
+                            other.id != epoch.id &&
+                                epoch.by in other.removed &&
+                                !descends(other.id, epoch.id) &&
+                                !descends(epoch.id, other.id) &&
+                                !(other.by in epoch.removed && epoch.id < other.id) &&
+                                standing(other.id)
+                        }
+                    if (beaten) changed = add(epoch.id)
+                }
+            }
+        }
+
+    /** Whether [epoch] is valid: signed, and neither it nor a parent overruled. */
+    fun valid(epoch: String): Boolean = epoch in signed && overruled.none { descends(epoch, it) }
+
+    val chain: List<Epoch> =
+        buildList {
+            var at = root
+            add(at)
+            while (true) {
+                at = children[at.id].orEmpty().filter { valid(it.id) }.minByOrNull { it.id } ?: break
+                add(at)
+            }
+        }.asReversed()
+
+    val head: Epoch get() = chain.first()
+
+    companion object {
+        /** The oldest of [start]'s parents still among [epochs]: the root to compute from. */
+        fun rootOf(epochs: Map<String, Epoch>, start: String): String {
+            var at = start
+            while (true) at = epochs[at]?.parent?.takeIf { it in epochs } ?: return at
+        }
+    }
+}

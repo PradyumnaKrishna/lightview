@@ -39,8 +39,8 @@ data class DriveSpace(
                 val kind = key?.kindOf(file)
                 val at =
                     when {
-                        file.name == Keyring.FILE || kind == FileKind.Device || kind == FileKind.Ops ||
-                            kind == FileKind.Card -> {
+                        file.name == Keyring.FILE || file.name.startsWith(Epoch.PREFIX) ||
+                            kind == FileKind.Device || kind == FileKind.Ops || kind == FileKind.Card -> {
                             0
                         }
 

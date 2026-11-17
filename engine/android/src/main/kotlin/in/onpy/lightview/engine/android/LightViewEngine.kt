@@ -415,7 +415,7 @@ class LightViewEngine internal constructor(
     val pipeline: Pipeline =
         Pipeline(
             listOf(
-                sync.unlock,
+                sync.keysStage,
                 sync.choices,
                 stages.walk,
                 sync.fetch,

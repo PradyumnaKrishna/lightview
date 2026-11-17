@@ -205,7 +205,7 @@ enum class WaitReasonMessage(val raw: Int) {
 
 /** In the order they run. */
 enum class StageMessage(val raw: Int) {
-  UNLOCK(0),
+  KEYS(0),
   CHOICES(1),
   WALK(2),
   FETCH(3),

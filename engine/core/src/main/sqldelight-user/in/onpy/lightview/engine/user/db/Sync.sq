@@ -20,14 +20,13 @@ CREATE TABLE sync_peer (
     rolled_back INTEGER NOT NULL
 );
 
--- Each device's highest entry values (seq, next batch, newest copy), never lowered, and
--- kept when its entry's file goes: an older entry put back in its place is a rollback.
--- Only removing the device (forgetPeer) or starting afresh (startStream) forgets them.
+-- Never lowered, and kept when the entry's file goes: an older entry put back is a rollback.
 CREATE TABLE sync_top (
     stream TEXT NOT NULL PRIMARY KEY,
     seq INTEGER NOT NULL,
     ops INTEGER NOT NULL,
-    copy INTEGER NOT NULL
+    copy INTEGER NOT NULL,
+    head TEXT
 );
 
 -- While any file here can't be opened, nothing is expired, as what it says can't be known.
@@ -98,9 +97,9 @@ CREATE TABLE sync_delete (
     name TEXT NOT NULL
 );
 
--- Member cards read and checked: each device's public keys at
--- one generation of the data key, and who signed the card (the device, or the member that
--- rotated the key). The roster is the cards at the generation this device holds.
+-- Member cards of keyring version 2, as builds before key epochs read them: each device's
+-- public keys at one generation of the data key. Until the library moves to epochs, the
+-- roster is the cards at the newest generation; never written again.
 CREATE TABLE sync_card (
     stream TEXT NOT NULL,
     gen INTEGER NOT NULL,
@@ -110,9 +109,23 @@ CREATE TABLE sync_card (
     PRIMARY KEY (stream, gen)
 );
 
--- Files that wait: their writer has no card in the roster, or they are sealed under a
--- generation not held. Read again once the roster's stamp differs from the one they waited
--- under.
+CREATE TABLE sync_epoch (
+    id TEXT NOT NULL PRIMARY KEY,
+    file_id TEXT NOT NULL,
+    parent TEXT,
+    bytes BLOB NOT NULL,
+    first_seen INTEGER NOT NULL
+);
+
+CREATE TABLE sync_epoch_card (
+    file_id TEXT NOT NULL PRIMARY KEY,
+    epoch TEXT NOT NULL,
+    stream TEXT NOT NULL,
+    sign_key BLOB NOT NULL,
+    box_key BLOB NOT NULL
+);
+
+-- Read again once the roster's stamp differs from the one they waited under.
 CREATE TABLE sync_waiting (
     file_id TEXT NOT NULL PRIMARY KEY,
     stamp TEXT NOT NULL
@@ -146,7 +159,7 @@ top:
 SELECT * FROM sync_top WHERE stream = ?;
 
 putTop:
-INSERT OR REPLACE INTO sync_top(stream, seq, ops, copy) VALUES (?, ?, ?, ?);
+INSERT OR REPLACE INTO sync_top(stream, seq, ops, copy, head) VALUES (?, ?, ?, ?, ?);
 
 putUnreadable:
 INSERT OR REPLACE INTO sync_unreadable(file_id, kind) VALUES (?, ?);
@@ -231,14 +244,8 @@ SELECT * FROM sync_delete ORDER BY rowid;
 deleted:
 DELETE FROM sync_delete WHERE file_id = ?;
 
-putCard:
-INSERT OR REPLACE INTO sync_card(stream, gen, sign_key, box_key, by_stream) VALUES (?, ?, ?, ?, ?);
-
-cardsAt:
-SELECT * FROM sync_card WHERE gen = ?;
-
-forgetCardsBefore:
-DELETE FROM sync_card WHERE gen < ?;
+legacyRoster:
+SELECT * FROM sync_card WHERE gen = (SELECT max(gen) FROM sync_card);
 
 forgetCards:
 DELETE FROM sync_card WHERE stream = ?;
@@ -251,3 +258,26 @@ SELECT file_id FROM sync_waiting WHERE stamp != ?;
 
 forgetWaiting:
 DELETE FROM sync_waiting WHERE file_id = ?;
+
+epochs:
+SELECT * FROM sync_epoch;
+
+putEpoch:
+INSERT OR IGNORE INTO sync_epoch(id, file_id, parent, bytes, first_seen) VALUES (?, ?, ?, ?, ?);
+
+epochParent:
+SELECT parent FROM sync_epoch WHERE id = ?;
+
+forgetEpoch {
+    DELETE FROM sync_epoch WHERE id = :id;
+    DELETE FROM sync_epoch_card WHERE epoch = :id;
+}
+
+epochCards:
+SELECT * FROM sync_epoch_card;
+
+putEpochCard:
+INSERT OR REPLACE INTO sync_epoch_card(file_id, epoch, stream, sign_key, box_key) VALUES (?, ?, ?, ?, ?);
+
+forgetEpochCard:
+DELETE FROM sync_epoch_card WHERE file_id = ?;

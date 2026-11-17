@@ -21,46 +21,35 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * The library's data keys: one random key per generation, the
- * same on every member device, never stored unwrapped outside the phone's Keystore.
- * Everything Light View keeps in Drive's app data is sealed under keys derived from them.
+ * Never stored unwrapped outside the phone's Keystore. Each key epoch adds one.
  *
- * - **Sealing** uses the current (highest) generation; **opening** the generation the file's
- *   header names ([Opened.OtherKey] when this device doesn't hold it), so files sealed before
- *   a rotation still open for members.
- * - **Names, tags and item IDs** derive from generation 1, the library's root, through every
- *   rotation: nothing is renamed or sent again when the key changes, and every device
+ * - **Sealing** uses the current key, the head epoch's; **opening** the key the file's
+ *   header names ([Opened.OtherKey] when this device doesn't hold it), so files sealed
+ *   before a new epoch still open for members.
+ * - **Names, tags and item IDs** derive from the first key, the library's root, through
+ *   every epoch: nothing is renamed or sent again when the key changes, and every device
  *   computes the same item IDs. A device removed still tells files apart; it reads none
  *   sealed after it was removed.
- *
- * [id] names the current generation; [libraryId] (generation 1's) names the library.
  */
-class DataKey internal constructor(generations: List<Generation>) {
-    /** One generation of the key: its number [gen] (from 1), random [id] and bytes. */
-    class Generation internal constructor(val gen: Int, val id: String, internal val bytes: ByteArray)
+class DataKey internal constructor(keys: List<Generation>, currentId: String = keys.last().id) {
+    class Generation internal constructor(val id: String, internal val bytes: ByteArray)
 
-    /** Every generation held, oldest first: 1 to [gen], none missing. */
-    val generations: List<Generation> = generations.sortedBy { it.gen }
+    /** The root first, then in the order this device took them. */
+    val generations: List<Generation> = keys.distinctBy { it.id }
 
     init {
-        require(this.generations.map { it.gen } == (1..this.generations.size).toList()) {
-            "Generations run from 1 with none missing"
-        }
+        require(generations.any { it.id == currentId }) { "The current key is held" }
     }
 
-    private val root = this.generations.first()
+    private val root = generations.first()
 
-    /** The generation new files are sealed under. */
-    private val current = this.generations.last()
+    private val current = generations.first { it.id == currentId }
 
-    /** The current generation's ID. */
     val id: String get() = current.id
 
-    /** The current generation's number. */
-    val gen: Int get() = current.gen
-
-    /** The library's ID: its first generation's, the same through every rotation. */
     val libraryId: String get() = root.id
+
+    fun holds(keyId: String): Boolean = generations.any { it.id == keyId }
 
     private val sealKeys =
         this.generations.associate {
@@ -153,10 +142,8 @@ class DataKey internal constructor(generations: List<Generation>) {
     }
 
     sealed interface Opened {
-        /** [logical] its name, as sealed; [plain] its content; [gen] the generation that sealed it. */
-        class Open(val logical: String, val plain: ByteArray, val gen: Int) : Opened
+        class Open(val logical: String, val plain: ByteArray, val keyId: String) : Opened
 
-        /** Sealed under a key this device doesn't hold: a newer generation, or another library's. */
         data object OtherKey : Opened
 
         data object Damaged : Opened
@@ -194,7 +181,7 @@ class DataKey internal constructor(generations: List<Generation>) {
             val split = unpacked.indexOf(0)
             val logical = JSONObject(String(unpacked, 0, split)).getString("name")
             if (nameOf(logical) != driveName) return Opened.Damaged
-            return Opened.Open(logical, unpacked.copyOfRange(split + 1, unpacked.size), generation.gen)
+            return Opened.Open(logical, unpacked.copyOfRange(split + 1, unpacked.size), generation.id)
         } catch (_: AEADBadTagException) {
             return Opened.Damaged
         } catch (_: JSONException) {
@@ -214,38 +201,42 @@ class DataKey internal constructor(generations: List<Generation>) {
             updateAAD(MAGIC + byteArrayOf(VERSION) + keyId.toByteArray())
         }
 
-    /** These keys and one generation more, random: a rotation's. */
-    fun rotated(): DataKey = DataKey(generations + Generation(gen + 1, UUID.randomUUID().toString(), randomKey()))
+    fun rotated(): DataKey = DataKey(generations + Generation(UUID.randomUUID().toString(), randomKey()))
 
-    /** Whether this holds every generation [other] holds, alike. */
+    fun plus(other: DataKey): DataKey = DataKey(generations + other.generations, id)
+
+    fun current(keyId: String): DataKey = DataKey(generations, keyId)
+
     fun holdsAllOf(other: DataKey): Boolean =
         other.generations.all { theirs ->
-            generations.getOrNull(theirs.gen - 1)?.let { it.id == theirs.id && it.bytes.contentEquals(theirs.bytes) } ==
-                true
+            generations.firstOrNull { it.id == theirs.id }?.bytes?.contentEquals(theirs.bytes) == true
         }
 
-    /** Whether this and [other] hold the same generations, alike. */
-    fun sameAs(other: DataKey): Boolean = gen == other.gen && holdsAllOf(other)
+    fun sameAs(other: DataKey): Boolean =
+        id == other.id && generations.size == other.generations.size && holdsAllOf(other)
 
-    /** The keys as a device keeps them (under its Keystore): each generation's number, ID and bytes. */
-    fun encode(): String = generations.joinToString(";") { "${it.gen}:${it.id}:${b64(it.bytes)}" }
+    fun encode(): String = "@$id;" + generations.joinToString(";") { "${it.id}:${b64(it.bytes)}" }
 
     companion object {
-        /** A new data key, for a library's first device: generation 1 alone. */
-        fun random(): DataKey = DataKey(listOf(Generation(1, UUID.randomUUID().toString(), randomKey())))
+        fun random(): DataKey = DataKey(listOf(Generation(UUID.randomUUID().toString(), randomKey())))
 
-        /** Keys [encode] wrote; one written before generations (`<id>:<bytes>`) is generation 1. */
-        fun decode(kept: String): DataKey =
-            DataKey(
-                kept.split(';').map { part ->
-                    val fields = part.split(':')
-                    if (fields.size == 2) {
-                        Generation(1, fields[0], unb64(fields[1]))
-                    } else {
-                        Generation(fields[0].toInt(), fields[1], unb64(fields[2]))
-                    }
-                },
-            )
+        /**
+         * Keys [encode] wrote. Builds before key epochs wrote `<gen>:<id>:<bytes>` per
+         * generation (the newest current), and before generations `<id>:<bytes>` alone.
+         */
+        fun decode(kept: String): DataKey {
+            val parts = kept.split(';')
+            val current = parts.first().takeIf { it.startsWith("@") }?.drop(1)
+            val keys =
+                parts
+                    .filterNot { it.startsWith("@") }
+                    .map { it.split(':') }
+                    .sortedBy { if (it.size == 3) it[0].toInt() else 0 }
+                    .map { if (it.size == 3) Generation(it[1], unb64(it[2])) else Generation(it[0], unb64(it[1])) }
+            return DataKey(keys, current ?: keys.last().id)
+        }
+
+        internal fun generation(id: String, bytes: ByteArray) = Generation(id, bytes)
 
         private fun randomKey() = ByteArray(KEY_BYTES).also(random::nextBytes)
 
@@ -273,11 +264,13 @@ class DataKey internal constructor(generations: List<Generation>) {
 /**
  * The library's `keyring.json` in Drive's app data: every
  * generation of the data key, each wrapped by the key the user's passphrase derives, with
- * the scrypt parameters to derive it; from version 2, also one [members] box per member
- * device holding the current generation ([MemberBox]). Not secret on its own: a device with
- * the passphrase unwraps it to join; a member takes a new generation from its box.
+ * the scrypt parameters to derive it. Not secret on its own: a device with the passphrase
+ * unwraps it to join.
  *
- * Version 1 holds generation 1 alone and no boxes, as builds before key rotation write it.
+ * A library on key epochs (§10.9) keeps its keyring as it was when its first epoch was
+ * made, for builds before epochs, and never writes it again. Before, it is the library's
+ * key: version 1 holds generation 1 alone, as builds before key rotation write it; version
+ * 2 every generation (and boxes, left by builds that rotated it in place, never read).
  */
 class Keyring internal constructor(
     val version: Int,
@@ -285,8 +278,6 @@ class Keyring internal constructor(
     val logN: Int,
     /** Every generation, oldest first. */
     val keys: List<Wrapped>,
-    /** One box per member device for the current generation; none in version 1. */
-    val members: List<ByteArray>,
 ) {
     /** Generation [gen]'s key, named [keyId], wrapped by the passphrase key. */
     class Wrapped internal constructor(val gen: Int, val keyId: String, internal val wrapped: ByteArray)
@@ -321,7 +312,7 @@ class Keyring internal constructor(
                             },
                         ),
                     )
-                    put("members", JSONArray(members.map(::b64)))
+                    put("members", JSONArray())
                 }
             }.toString(1)
 
@@ -345,7 +336,7 @@ class Keyring internal constructor(
                                 )
                                 updateAAD(aad(version, it.keyId, it.gen))
                             }.doFinal(it.wrapped, NONCE_BYTES, it.wrapped.size - NONCE_BYTES)
-                    DataKey.Generation(it.gen, it.keyId, plain)
+                    DataKey.generation(it.keyId, plain)
                 },
             )
         } catch (_: AEADBadTagException) {
@@ -363,8 +354,15 @@ class Keyring internal constructor(
     companion object {
         const val FORMAT = "lightview-keyring"
 
-        /** Version 2 holds every generation and the members' boxes (key rotation). */
+        /** Version 2 holds every generation; the highest version written. */
         const val VERSION = 2
+
+        /**
+         * The highest keyring version a build reads, as its device entry says: 3 for builds
+         * that read key epochs (§10.9), which hold the move to them back until every device
+         * in use reads them.
+         */
+        const val READS = 3
 
         /** The file's name in app data: fixed, so a joining device finds it. */
         const val FILE = "keyring.json"
@@ -372,23 +370,18 @@ class Keyring internal constructor(
         /** A keyring is a few KB at most; one larger is damaged, and not read. */
         const val MOST = 64L shl 10
 
-        /** The most generations and boxes a keyring holds; more is damaged. */
+        /** The most generations a keyring holds; more is damaged. */
         private const val MOST_KEYS = 64
 
         /**
-         * Wraps every generation of [key] with [passphraseKey], whose salt and cost the
-         * keyring records, beside [members]' boxes. Version 1 (for a library not yet moved
-         * on) holds generation 1 alone and no boxes.
+         * Wraps every key of [key] with [passphraseKey], whose salt and cost the keyring
+         * records, as generations in the order held. Version 1 holds generation 1 alone.
          */
-        fun wrap(
-            key: DataKey,
-            passphraseKey: BackupKey,
-            members: List<ByteArray> = emptyList(),
-            version: Int = VERSION,
-        ): Keyring {
-            require(version == VERSION || (key.gen == 1 && members.isEmpty())) { "Version 1 holds one key" }
+        fun wrap(key: DataKey, passphraseKey: BackupKey, version: Int = VERSION): Keyring {
+            require(version == VERSION || key.generations.size == 1) { "Version 1 holds one key" }
             val keys =
-                key.generations.map {
+                key.generations.mapIndexed { i, it ->
+                    val gen = i + 1
                     val nonce = ByteArray(NONCE_BYTES).also(SecureRandom()::nextBytes)
                     val sealed =
                         Cipher
@@ -399,11 +392,11 @@ class Keyring internal constructor(
                                     SecretKeySpec(passphraseKey.bytes, "AES"),
                                     GCMParameterSpec(TAG_BITS, nonce),
                                 )
-                                updateAAD(aad(version, it.id, it.gen))
+                                updateAAD(aad(version, it.id, gen))
                             }.doFinal(it.bytes)
-                    Wrapped(it.gen, it.id, nonce + sealed)
+                    Wrapped(gen, it.id, nonce + sealed)
                 }
-            return Keyring(version, passphraseKey.salt, passphraseKey.logN, keys, members)
+            return Keyring(version, passphraseKey.salt, passphraseKey.logN, keys)
         }
 
         fun decode(text: String): Decoded =
@@ -440,28 +433,25 @@ class Keyring internal constructor(
                     listOf(Wrapped(1, root.getString("keyId"), unb64(root.getString("wrapped"))))
                 } else {
                     root.getJSONArray("keys").let { a ->
-                        (0 until a.length()).map { i ->
+                        (0 until minOf(a.length(), MOST_KEYS + 1)).map { i ->
                             a.getJSONObject(i).let {
                                 Wrapped(it.getInt("gen"), it.getString("keyId"), unb64(it.getString("wrapped")))
                             }
                         }
                     }
                 }
-            val members =
-                root.optJSONArray("members")?.let { a -> (0 until a.length()).map { unb64(a.getString(it)) } }.orEmpty()
             val ok =
                 scrypt.getInt("logN") == BackupKey.LOG_N &&
                     scrypt.optInt("r", 8) == 8 &&
                     scrypt.optInt("p", 1) == 1 &&
                     salt.size == SALT_BYTES &&
                     keys.size in 1..MOST_KEYS &&
-                    members.size <= MOST_KEYS &&
                     keys.map { it.gen } == (1..keys.size).toList() &&
                     keys.all {
                         it.wrapped.size == NONCE_BYTES + DataKey.KEY_BYTES + TAG_BITS / 8 && KEY_ID.matches(it.keyId)
                     }
             return if (ok) {
-                Decoded.Valid(Keyring(version, salt, BackupKey.LOG_N, keys, members))
+                Decoded.Valid(Keyring(version, salt, BackupKey.LOG_N, keys))
             } else {
                 DAMAGED
             }
@@ -478,7 +468,7 @@ class Keyring internal constructor(
     }
 }
 
-private fun hmac(key: ByteArray, data: ByteArray): ByteArray =
+internal fun hmac(key: ByteArray, data: ByteArray): ByteArray =
     Mac.getInstance("HmacSHA256").run {
         init(SecretKeySpec(key, "HmacSHA256"))
         doFinal(data)
@@ -532,9 +522,16 @@ enum class TurnOnRefusal { NewerApp, Damaged }
  *
  * @param startWith the key of a passphrase the user has been shown and can enter on
  *   another device; null when there is none, and then starting a library needs one first.
+ * @param derive derives a passphrase's key with a salt (scrypt).
  * @throws in.onpy.lightview.engine.source.SourceException when Drive can't be reached.
  */
-fun joinLibrary(data: AppData, kept: BackupKey?, passphrase: Passphrase?, startWith: BackupKey?): Joined {
+fun joinLibrary(
+    data: AppData,
+    kept: BackupKey?,
+    passphrase: Passphrase?,
+    startWith: BackupKey?,
+    derive: (Passphrase, ByteArray) -> BackupKey = { p, salt -> BackupKey.derive(p, salt) },
+): Joined {
     var keyrings = keyrings(data)
     if (keyrings.isEmpty()) {
         val passphraseKey = startWith ?: return Joined.NeedsPassphrase(libraryExists = false)
@@ -559,7 +556,7 @@ fun joinLibrary(data: AppData, kept: BackupKey?, passphrase: Passphrase?, startW
         keyring.unwrap(k)?.let { return Joined.Ready(it, created = false, k, file) }
     }
     val given = passphrase ?: return Joined.NeedsPassphrase(libraryExists = true)
-    val derived = BackupKey.derive(given, keyring.salt, keyring.logN)
+    val derived = derive(given, keyring.salt)
     return keyring.unwrap(derived)?.let { Joined.Ready(it, created = false, derived, file) } ?: Joined.WrongPassphrase
 }
 
@@ -618,7 +615,7 @@ fun standing(keyring: Keyring, kept: BackupKey, joinedSalt: ByteArray, joined: D
             when {
                 inside == null -> KeyringStanding.Damaged
                 inside.sameAs(joined) -> KeyringStanding.InStep
-                inside.gen > joined.gen && inside.holdsAllOf(joined) -> KeyringStanding.Newer
+                inside.generations.size > joined.generations.size && inside.holdsAllOf(joined) -> KeyringStanding.Newer
                 else -> KeyringStanding.OtherKey
             }
         }

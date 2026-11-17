@@ -43,17 +43,16 @@ class SyncStore(private val db: UserDatabase) {
     fun peers(): List<Peer> = q.peers().executeAsList().map(::peerOf)
 
     /**
-     * Records [entry], read from Drive file [fileId]; true when it went back from the
-     * highest values seen of its device (a rollback): then only that is recorded, never
-     * its older values, so nothing is undone on its word. The highest values outlive the
-     * entry's file ([forgetFiles]), so an older entry put back after it was deleted is
-     * caught too.
+     * On a rollback only that is recorded, never its older values, so nothing is undone on its
+     * word. The highest values outlive the entry's file, so an older entry put back is caught too.
+     * An epoch on another branch is a fork the device moved off, not a rollback.
      */
     fun sawEntry(fileId: String, entry: DeviceEntry): Boolean =
         db.transactionWithResult {
             val known = q.peer(entry.stream).executeAsOneOrNull()
-            val top = q.top(entry.stream).executeAsOneOrNull()?.let { DeviceEntry.Top(it.seq, it.ops, it.copy) }
-            val back = top != null && entry.wentBack(top)
+            val row = q.top(entry.stream).executeAsOneOrNull()
+            val top = row?.let { DeviceEntry.Top(it.seq, it.ops, it.copy) }
+            val back = (top != null && entry.wentBack(top)) || olderEpoch(entry.head, row?.head)
             if (back) {
                 // Known here, or only by its highest values once its file went.
                 q.putPeer(
@@ -61,11 +60,21 @@ class SyncStore(private val db: UserDatabase) {
                 )
             } else {
                 val highest = (top ?: DeviceEntry.Top(-1, -1, -1)).max(entry)
-                q.putTop(entry.stream, highest.seq, highest.opsNext, highest.newestCopy)
+                q.putTop(entry.stream, highest.seq, highest.opsNext, highest.newestCopy, entry.head ?: row?.head)
                 q.putPeer(peerRow(fileId, entry, highest))
             }
             back
         }
+
+    private fun olderEpoch(said: String?, seen: String?): Boolean {
+        if (said == null || seen == null || said == seen) return false
+        var at: String? = q.epochParent(seen).executeAsOneOrNull()?.parent
+        while (at != null) {
+            if (at == said) return true
+            at = q.epochParent(at).executeAsOneOrNull()?.parent
+        }
+        return false
+    }
 
     private fun peerRow(fileId: String, entry: DeviceEntry, top: DeviceEntry.Top) =
         Sync_peer(
@@ -259,28 +268,51 @@ class SyncStore(private val db: UserDatabase) {
             )
         }
 
-    /** Forgets device [stream]: removed from the library, its cards with it. */
+    /** Forgets device [stream]: removed from the library, its legacy cards with it. */
     fun forgetPeer(stream: String) =
         db.transaction {
             q.forgetPeer(stream)
             q.forgetCards(stream)
         }
 
-    // The library's members.
+    // The library's key epochs and members.
 
-    /** Records [card], read and checked: its signer is the device itself or a member at its generation. */
-    fun sawCard(card: Card) = q.putCard(card.stream, card.gen.toLong(), card.signKey, card.boxKey, card.by)
+    /**
+     * The members at the newest generation of keyring version 2, as builds before key
+     * epochs read them; null when there are none (version 1: nothing is signed).
+     */
+    fun legacyRoster(): Roster? =
+        q
+            .legacyRoster()
+            .executeAsList()
+            .associate { it.stream to it.sign_key }
+            .takeIf { it.isNotEmpty() }
+            ?.let(::Roster)
 
-    /** The members at generation [gen]: every card at it. */
-    fun roster(gen: Int): Roster =
-        Roster(
-            q.cardsAt(gen.toLong()).executeAsList().associate {
-                it.stream to Card(it.stream, it.gen.toInt(), it.sign_key, it.box_key, it.by_stream)
-            },
-        )
+    /** An epoch file as read: its Drive file, bytes, and when this device first saw it. */
+    data class EpochFile(val id: String, val fileId: String, val bytes: ByteArray, val firstSeen: Instant)
 
-    /** Forgets every card before generation [gen]: a rotation made them no one's. */
-    fun forgetCardsBefore(gen: Int) = q.forgetCardsBefore(gen.toLong())
+    fun epochs(): Map<String, EpochFile> =
+        q.epochs().executeAsList().associate {
+            it.id to EpochFile(it.id, it.file_id, it.bytes, Instant.ofEpochMilli(it.first_seen))
+        }
+
+    fun sawEpoch(epoch: Epoch, fileId: String, now: Instant) =
+        q.putEpoch(epoch.id, fileId, epoch.parent, epoch.bytes, now.toEpochMilli())
+
+    fun forgetEpoch(id: String) = q.forgetEpoch(id)
+
+    data class EpochCardFile(val fileId: String, val epoch: String, val member: Member)
+
+    fun epochCards(): List<EpochCardFile> =
+        q.epochCards().executeAsList().map {
+            EpochCardFile(it.file_id, it.epoch, Member(it.stream, it.sign_key, it.box_key))
+        }
+
+    fun sawEpochCard(fileId: String, epoch: String, member: Member) =
+        q.putEpochCard(fileId, epoch, member.stream, member.signKey, member.boxKey)
+
+    fun forgetEpochCard(fileId: String) = q.forgetEpochCard(fileId)
 
     fun wait(fileId: String, stamp: String) = q.putWaiting(fileId, stamp)
 

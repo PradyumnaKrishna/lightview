@@ -18,7 +18,10 @@ enum class FileKind(val wire: String, val most: Long) {
 
     Copy("copy", 64L shl 20),
 
-    /** A member device's card at one generation of the key, `card/<stream>/<gen>` ([Card]). */
+    /**
+     * A member device's card at one generation of keyring version 2, `card/<stream>/<gen>`:
+     * left by builds before key epochs, never read again (epochs' cards are [EpochCard]s).
+     */
     Card("card", 64L shl 10),
     ;
 
@@ -48,8 +51,6 @@ data class Logical(val kind: FileKind, val stream: String, val n: Long = 0) {
         fun pack(stream: String, n: Long) = Logical(FileKind.Pack, stream, n)
 
         fun copy(stream: String, seq: Long) = Logical(FileKind.Copy, stream, seq)
-
-        fun card(stream: String, gen: Int) = Logical(FileKind.Card, stream, gen.toLong())
 
         private val PATTERN = Regex("(dev|ops|idx|pack|copy|card)/([^/]+)(?:/([0-9]+))?")
 

@@ -25,10 +25,10 @@ import java.util.UUID
  * ever inferred from a missing file.
  *
  * A run reads what changed since the last ([UserData.syncState]'s page token; a first run
- * lists everything), classifying each file by its tag ([DataKey.kindOf]): member cards are
- * read first, device entries are kept in [store] and checked for a rollback, indexes kept,
- * batches merged. Once the library signs, a file whose writer is no member waits, and one
- * not signed by its writer is refused ([DataKey.read]). It then
+ * lists everything), classifying each file by its tag ([DataKey.kindOf]): device entries
+ * are kept in [store] and checked for a rollback, indexes kept, batches merged. Once the
+ * library signs, a file whose writer is no member waits, and one not signed by its writer
+ * is refused ([DataKey.read]). It then
  * publishes this device's unpublished operations as one batch, and writes this device's
  * entry when due ([DeviceEntries]). Failures to reach Drive are
  * [in.onpy.lightview.engine.source.SourceException]s; what was done before one stays done.
@@ -40,13 +40,16 @@ class ChoiceSync(
     private val store: SyncStore,
     device: DeviceInfo,
     private val clock: Clock,
-    /**
-     * This device's keys once the library signs (a keyring of version 2): what it writes is
-     * signed, and what others wrote is checked against the members ([Roster]). Null before.
-     */
+    /** This device's keys once the library signs: what it writes is signed. Null before. */
     private val signer: DeviceKeys? = null,
+    /**
+     * The members now, once the library signs (the head epoch's, §10.9): what others wrote
+     * is checked against them. Null before, when nothing is signed.
+     */
+    private val roster: Roster? = null,
+    head: String? = null,
 ) {
-    private val entries = DeviceEntries(data, key, user, store, device, clock, signer)
+    private val entries = DeviceEntries(data, key, user, store, device, clock, signer, head)
 
     /**
      * What a run did: operations merged from other devices and published from this one, and
@@ -112,13 +115,13 @@ class ChoiceSync(
         val own = ownNames(stream)
         val others = changes.changed.filter { it.name !in own }
         val tally = Tally()
-        val cards = mutableListOf<AppDataFile>()
         val toRead = mutableListOf<Pair<AppDataFile, FileKind?>>()
         val plain = mutableListOf<Pair<AppDataFile, PlainEntry>>()
         for (file in others) {
             val kind = key.kindOf(file)
             when {
-                file.name == Keyring.FILE -> {}
+                // The library's keys: the Keys stage's.
+                file.name == Keyring.FILE || file.name.startsWith(Epoch.PREFIX) -> {}
 
                 // Taken once this run's batches are merged ([SyncStore.sawPlainEntry]).
                 file.name.startsWith(DeviceEntries.PLAIN_PREFIX) -> {
@@ -137,10 +140,8 @@ class ChoiceSync(
                     if (!store.knowsIndex(file.id)) toRead += file to kind
                 }
 
-                // Read before the rest, which are checked against the members they name.
-                kind == FileKind.Card -> {
-                    cards += file
-                }
+                // Cards of keyring version 2, by generation: never read again.
+                kind == FileKind.Card -> {}
 
                 kind != null -> {
                     toRead += file to kind
@@ -159,15 +160,14 @@ class ChoiceSync(
         }
         store.forgetFiles(changes.removed)
         val next = changes.next
-        readCards(cards, tally)
         progress(0, toRead.size)
         for ((i, pair) in toRead.withIndex()) {
             if (stopped()) return Pulled(tally.merged, tally.damaged, tally.otherKey, stopped = true)
             progress(i, toRead.size)
             readFile(pair.first, pair.second, stream, tally)
         }
-        // Files that waited for a card or a generation of the key this run brought: read again.
-        if (signer != null) {
+        // Files that waited for a member or a key the Keys stage brought since: read again.
+        if (roster != null) {
             for (id in store.waiting(stamp())) {
                 if (stopped()) return Pulled(tally.merged, tally.damaged, tally.otherKey, stopped = true)
                 val file = data.file(id)
@@ -175,8 +175,7 @@ class ChoiceSync(
                     store.doneWaiting(id)
                     continue
                 }
-                val kind = key.kindOf(file)
-                if (kind == FileKind.Card) readCards(listOf(file), tally) else readFile(file, kind, stream, tally)
+                readFile(file, key.kindOf(file), stream, tally)
             }
         }
         plain.forEach { (file, entry) ->
@@ -192,11 +191,7 @@ class ChoiceSync(
     /** What reading files came to so far in a run. */
     private class Tally(var merged: Int = 0, var damaged: Int = 0, var otherKey: Int = 0)
 
-    /** The members now, once the library signs; null before (a keyring of version 1). */
-    private fun roster(): Roster? = signer?.let { store.roster(key.gen) }
-
-    /** What a file waits under: the generation held and the members at it ([SyncStore.waiting]). */
-    private fun stamp(): String = "${key.gen}|${store.roster(key.gen).stamp}"
+    private fun stamp(): String = "${key.id}|${roster?.stamp}"
 
     /**
      * Reads one file of another device's, of [kind] (null for an untagged batch of a build
@@ -205,7 +200,6 @@ class ChoiceSync(
      */
     private fun readFile(file: AppDataFile, kind: FileKind?, stream: String, tally: Tally) {
         store.doneWaiting(file.id)
-        val roster = roster()
         if (kind == FileKind.Device) {
             if (!readEntry(file, stream, roster)) tally.damaged++
             return
@@ -279,58 +273,6 @@ class ChoiceSync(
     }
 
     /**
-     * Reads member cards ([Card]) into the store: each must open under the generation it
-     * names and be signed by its own device, or by a member whose own card at that
-     * generation is (the device that rotated the key carries the others over), so
-     * self-signed ones go first. One sealed under a generation not held waits: during a
-     * rotation the cards go up before the keyring, so it is no damage.
-     */
-    private fun readCards(files: List<AppDataFile>, tally: Tally) {
-        val opened = mutableListOf<Triple<AppDataFile, ByteArray, Card>>()
-        for (file in files) {
-            store.doneWaiting(file.id)
-            val bytes = data.read(file.id, FileKind.Card.most)
-            val open = bytes?.let { key.open(file.name, it, FileKind.Card.most) }
-            when {
-                open is DataKey.Opened.Open -> {
-                    val card =
-                        Logical
-                            .parse(open.logical)
-                            ?.takeIf { it.kind == FileKind.Card }
-                            ?.let { Card.decode(it, open.plain) }
-                            ?.takeIf { it.gen == open.gen }
-                    if (card == null) tally.damaged++ else opened += Triple(file, bytes, card)
-                }
-
-                open == DataKey.Opened.OtherKey -> {
-                    store.wait(file.id, stamp())
-                }
-
-                else -> {
-                    tally.damaged++
-                }
-            }
-        }
-        for ((file, bytes, card) in opened.sortedBy { it.third.by != it.third.stream }) {
-            val signKey =
-                if (card.by == card.stream) {
-                    card.signKey
-                } else {
-                    store
-                        .roster(card.gen)
-                        .members
-                        .firstOrNull { it.stream == card.by && it.by == it.stream }
-                        ?.signKey
-                }
-            when {
-                signKey == null -> store.wait(file.id, stamp())
-                DeviceKeys.verifyFile(signKey, file, bytes) -> store.sawCard(card)
-                else -> tally.damaged++
-            }
-        }
-    }
-
-    /**
      * Merges the choices of each other device's newest copy whose batches this device missed
      * (deleted once the copy covered them, before this device read them). Returns the
      * operations merged; null when a copy needed couldn't be read, and the position in
@@ -339,7 +281,6 @@ class ChoiceSync(
      */
     private fun mergeMissed(stream: String): Int? {
         var merged = 0
-        val roster = roster()
         for (peer in store.peers()) {
             val newest = peer.entry?.copies?.maxByOrNull { it.seq } ?: continue
             if (peer.stream == stream || newest.opsNext <= store.mergedThrough(peer.stream)) continue

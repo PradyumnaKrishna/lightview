@@ -3,11 +3,7 @@ package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.backup.Passphrase
 
-/**
- * What the user asked of the library's keys that the pipeline's Unlock stage publishes:
- * decided on the phone when the user acted, published to Drive later, and done once Drive
- * shows it done ([KeyIntents.satisfied]).
- */
+/** Decided on the phone when the user acts, published to Drive later, and done once Drive shows it done. */
 sealed interface KeyIntent {
     val id: Long
 
@@ -25,7 +21,6 @@ sealed interface KeyIntent {
     data class ChangeKey(override val id: Long, val newRecoveryKey: NewPassphrase) : KeyIntent
 }
 
-/** The key intents waiting for the Unlock stage, and how it reports on each. */
 interface KeyIntents {
     fun pending(): List<KeyIntent>
 

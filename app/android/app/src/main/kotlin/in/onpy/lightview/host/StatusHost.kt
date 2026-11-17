@@ -69,7 +69,7 @@ private fun LibraryStatus.toMessage() =
 // Translations only: Pigeon files can't share the engine's types.
 private fun StageId.toMessage() =
     when (this) {
-        StageId.Unlock -> StageMessage.UNLOCK
+        StageId.Keys -> StageMessage.KEYS
         StageId.Choices -> StageMessage.CHOICES
         StageId.Walk -> StageMessage.WALK
         StageId.Fetch -> StageMessage.FETCH

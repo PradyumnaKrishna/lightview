@@ -270,6 +270,8 @@ startStream {
     DELETE FROM sync_delete;
     DELETE FROM sync_card;
     DELETE FROM sync_waiting;
+    DELETE FROM sync_epoch;
+    DELETE FROM sync_epoch_card;
 }
 
 setLibrary:

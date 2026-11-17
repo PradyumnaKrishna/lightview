@@ -17,7 +17,7 @@ enum SyncStateMessage { signedOut, paused, storageLow, checking, readingDetails,
 enum WaitReasonMessage { charger, wifi, dailyLimit }
 
 /// The background pipeline's stages, in the order they run.
-enum StageMessage { unlock, choices, walk, fetch, details, local, previews, upload, copy }
+enum StageMessage { keys, choices, walk, fetch, details, local, previews, upload, copy }
 
 /// Why a stage with work waits.
 enum WaitMessage { paused, signedOut, storageLow, offline, wifi, charger, dailyLimit, needsPassphrase, batteryLow }

@@ -38,13 +38,12 @@ class CopySync(
     private val device: DeviceInfo,
     private val clock: Clock,
     private val zone: ZoneId = ZoneId.systemDefault(),
-    /** This device's keys once the library signs: its copies and entry are signed, others' copies checked. */
     private val signer: DeviceKeys? = null,
+    private val roster: Roster? = null,
+    /** The key epoch this device took last, which its entry says. */
+    head: String? = null,
 ) {
-    private val entries = DeviceEntries(data, key, user, store, device, clock, signer)
-
-    /** The members now, once the library signs; null before. */
-    private fun roster(): Roster? = signer?.let { store.roster(key.gen) }
+    private val entries = DeviceEntries(data, key, user, store, device, clock, signer, head)
 
     fun copies(): List<CopySummary> =
         store
@@ -201,7 +200,7 @@ class CopySync(
                     FileKind.Copy,
                     file,
                     bytes,
-                    roster(),
+                    roster,
                 ) as? Read.Open
             )?.let { CopyFile.decode(it.logical, it.plain) }
         if (copy == null) {
@@ -264,7 +263,7 @@ class CopySync(
                 FileKind.Copy,
                 file,
                 bytes,
-                roster(),
+                roster,
             ) as? Read.Open
         )?.let { CopyFile.decode(it.logical, it.plain) }
     }

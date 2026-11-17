@@ -113,7 +113,7 @@ internal class WorkNotification(private val context: Context) {
         /** What the notification says while [stage] runs. */
         fun title(stage: StageId): String =
             when (stage) {
-                StageId.Unlock -> "Checking your recovery key"
+                StageId.Keys -> "Checking the library's keys"
                 StageId.Choices -> "Updating albums and favorites"
                 StageId.Walk -> "Checking your folders"
                 StageId.Fetch -> "Downloading from your backup"

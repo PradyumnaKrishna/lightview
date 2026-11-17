@@ -1,0 +1,22 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- User schema 14 → 15: the library's key epochs and members' own cards as read from Drive,
+-- so each run reads only the new ones, knows when it first
+-- saw each (their clean-up waits 30 days from then) and which epoch each builds on; and
+-- each device's newest head seen in its entry, an older one of which is a rollback.
+CREATE TABLE sync_epoch (
+    id TEXT NOT NULL PRIMARY KEY,
+    file_id TEXT NOT NULL,
+    parent TEXT,
+    bytes BLOB NOT NULL,
+    first_seen INTEGER NOT NULL
+);
+
+CREATE TABLE sync_epoch_card (
+    file_id TEXT NOT NULL PRIMARY KEY,
+    epoch TEXT NOT NULL,
+    stream TEXT NOT NULL,
+    sign_key BLOB NOT NULL,
+    box_key BLOB NOT NULL
+);
+
+ALTER TABLE sync_top ADD COLUMN head TEXT;

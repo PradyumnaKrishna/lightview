@@ -55,7 +55,7 @@ class PigeonLibrary implements LibraryClient {
   );
 
   static Stage _stage(pigeon.StageMessage s) => switch (s) {
-    pigeon.StageMessage.unlock => Stage.unlock,
+    pigeon.StageMessage.keys => Stage.unlock,
     pigeon.StageMessage.choices => Stage.choices,
     pigeon.StageMessage.walk => Stage.walk,
     pigeon.StageMessage.fetch => Stage.fetch,

@@ -14,8 +14,11 @@ import java.time.Instant
  * follows Details so tiles appear; Upload comes after everything that makes kept data.
  */
 enum class StageId(val needs: Needs) {
-    /** Turning sync on: the passphrase's key and the library's keyring. */
-    Unlock(Needs(Network.Light)),
+    /**
+     * The library's keys: turning sync on, the head key epoch taken, and the user's key
+     * intents (Remove device, a new recovery key) published as epochs.
+     */
+    Keys(Needs(Network.Light)),
 
     /** The user's choices in and out; not counted against the daily limit. */
     Choices(Needs(Network.Light)),
