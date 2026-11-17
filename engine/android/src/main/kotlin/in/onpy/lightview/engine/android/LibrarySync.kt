@@ -16,12 +16,16 @@ import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.sync.AppData
 import `in`.onpy.lightview.engine.sync.ChoiceSync
 import `in`.onpy.lightview.engine.sync.ContentSync
-import `in`.onpy.lightview.engine.sync.CopyFile
+import `in`.onpy.lightview.engine.sync.CopyIntent
 import `in`.onpy.lightview.engine.sync.CopySync
 import `in`.onpy.lightview.engine.sync.DeviceInfo
 import `in`.onpy.lightview.engine.sync.DriveFull
 import `in`.onpy.lightview.engine.sync.DriveSpace
 import `in`.onpy.lightview.engine.sync.FileKind
+import `in`.onpy.lightview.engine.sync.IntentKind
+import `in`.onpy.lightview.engine.sync.IntentState
+import `in`.onpy.lightview.engine.sync.Intents
+import `in`.onpy.lightview.engine.sync.KeyIntent
 import `in`.onpy.lightview.engine.sync.KeyProblem
 import `in`.onpy.lightview.engine.sync.Keyring
 import `in`.onpy.lightview.engine.sync.Logical
@@ -30,6 +34,7 @@ import `in`.onpy.lightview.engine.sync.Membership
 import `in`.onpy.lightview.engine.sync.NewPassphrase
 import `in`.onpy.lightview.engine.sync.PackView
 import `in`.onpy.lightview.engine.sync.RecordedAppData
+import `in`.onpy.lightview.engine.sync.SyncProblem
 import `in`.onpy.lightview.engine.sync.SyncStore
 import `in`.onpy.lightview.engine.sync.TurnOnRefusal
 import `in`.onpy.lightview.engine.sync.Unlock
@@ -102,6 +107,8 @@ class LibrarySync internal constructor(
     /** The earliest capture time in the preview scope; [Long.MAX_VALUE] for none. */
     private val previewsSince: () -> Long,
     private val requests: PipelineRequests,
+    /** Each user action writes an intent and asks for the stage that publishes it; none talks to Drive. */
+    private val intents: Intents,
     /** Asks the pipeline for a stage's work, and for a run; see [LightViewEngine]. */
     private val ask: (StageId) -> Unit,
     /** Asks the pipeline for choices once [Duration] has passed: a burst of changes goes in one batch. */
@@ -183,7 +190,8 @@ class LibrarySync internal constructor(
         store.delete()
         joined = null
         turningOn.cancel()
-        requests.update { it.copy(choicesAt = null, unlock = false) }
+        requests.update { it.copy(choicesAt = null) }
+        intents.clear()
         state.update {
             SyncStatus(
                 on = false,
@@ -228,8 +236,8 @@ class LibrarySync internal constructor(
      * kept with the library's salt, so it is the one shown and used for backups from now on.
      */
     fun turnOn(passphrase: Passphrase?): TurnOn {
+        intents.turnOn(passphrase)
         turningOn.request(passphrase)
-        requests.update { it.copy(unlock = true) }
         showTurningOn()
         ask(StageId.Unlock)
         return TurnOn.Started
@@ -278,60 +286,114 @@ class LibrarySync internal constructor(
         }.filterNotNull().first()
 
     /**
-     * Turning sync on ([turnOn]): the keyring read and the passphrase's key derived. A
-     * recovery key needed holds it ([Wait.NeedsPassphrase]) until the user gives one.
+     * The user's key intents, published ([Intents]): turning sync on ([turnOn]: the keyring
+     * read and the passphrase's key derived; a recovery key needed holds it,
+     * [Wait.NeedsPassphrase], until the user gives one), removing a device ([removeDevice])
+     * and a new recovery key ([keyChanged]). Each stays until Drive shows it done, and is
+     * tried again after a failure, which its intent records for the app to show.
      */
     val unlock =
         object : Pipeline.Stage {
             override val id = StageId.Unlock
 
-            override suspend fun pending() = Pipeline.Pending(null).takeIf { requests.get().unlock }
+            override suspend fun pending() =
+                Pipeline.Pending(null).takeIf {
+                    intents.pending().any { it is KeyIntent.TurnOn || joining() != null }
+                }
 
             override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
                 running.withLock {
-                    when (turningOn.state.value) {
-                        is Unlock.State.NeedsKey -> {
-                            return@withLock Pipeline.Slice.Waiting(Wait.NeedsPassphrase)
-                        }
-
-                        // Asked before the process ended: tried again with this phone's own key.
-                        null -> {
-                            turningOn.request(null)
-                        }
-
-                        else -> {}
+                    var slice: Pipeline.Slice = Pipeline.Slice.Done
+                    for (intent in intents.pending()) {
+                        val done =
+                            when (intent) {
+                                is KeyIntent.TurnOn -> join(intent)
+                                is KeyIntent.Remove, is KeyIntent.ChangeKey -> publish(intent)
+                            }
+                        if (done != Pipeline.Slice.Done) slice = done
                     }
-                    val settled =
-                        try {
-                            turningOn.join()
-                        } catch (e: SourceException) {
-                            return@withLock Pipeline.Slice.Problem(passes = true, "unlock: ${e.error.name}")
-                        } finally {
-                            showTurningOn()
-                        }
-                    when (settled) {
-                        is Unlock.State.On -> {
-                            val joined = settled.ready
-                            user.joinedLibrary(joined.key.libraryId)?.let(::forgetEntry)
-                            keepJoining(Membership(joined.key, joined.keyring.id, joined.passphraseKey.salt))
-                            state.update { it.copy(on = true, problem = null) }
-                            save()
-                            requests.update { it.copy(unlock = false) }
-                            askChoices(Duration.ZERO)
-                            Pipeline.Slice.Done
-                        }
-
-                        is Unlock.State.NeedsKey -> {
-                            Pipeline.Slice.Waiting(Wait.NeedsPassphrase)
-                        }
-
-                        else -> {
-                            requests.update { it.copy(unlock = false) }
-                            Pipeline.Slice.Done
-                        }
-                    }
+                    slice
                 }
         }
+
+    /** Turns sync on as [intent] asks: joins or starts the library; a recovery key needed holds it. */
+    private fun join(intent: KeyIntent.TurnOn): Pipeline.Slice {
+        when (turningOn.state.value) {
+            is Unlock.State.NeedsKey -> {
+                return Pipeline.Slice.Waiting(Wait.NeedsPassphrase)
+            }
+
+            // Asked before the process ended: tried again with what the intent holds.
+            null -> {
+                turningOn.request(intent.passphrase)
+            }
+
+            else -> {}
+        }
+        val settled =
+            try {
+                turningOn.join()
+            } catch (e: SourceException) {
+                intents.failed(intent.id, SyncProblem.Unreachable(e.error))
+                return Pipeline.Slice.Problem(passes = true, "unlock: ${e.error.name}")
+            } finally {
+                showTurningOn()
+            }
+        return when (settled) {
+            is Unlock.State.On -> {
+                val joined = settled.ready
+                user.joinedLibrary(joined.key.libraryId)?.let(::forgetEntry)
+                keepJoining(Membership(joined.key, joined.keyring.id, joined.passphraseKey.salt))
+                state.update { it.copy(on = true, problem = null) }
+                save()
+                intents.satisfied(intent.id)
+                askChoices(Duration.ZERO)
+                Pipeline.Slice.Done
+            }
+
+            is Unlock.State.NeedsKey -> {
+                Pipeline.Slice.Waiting(Wait.NeedsPassphrase)
+            }
+
+            // Refused or failed for good: the outcome is the user's to see; nothing to try again.
+            else -> {
+                intents.satisfied(intent.id)
+                Pipeline.Slice.Done
+            }
+        }
+    }
+
+    /**
+     * Publishes a removal or a new recovery key ([intent]) to Drive; done once the keyring
+     * holds it, else its failure is recorded on it and it is tried again on a later run.
+     */
+    private fun publish(intent: KeyIntent): Pipeline.Slice {
+        val joining = joining() ?: return Pipeline.Slice.Done
+        return try {
+            val members = members()
+            val checked =
+                when (intent) {
+                    is KeyIntent.Remove -> members.remove(joining, intent.stream, intent.newRecoveryKey)
+                    else -> members.check(joining, keys.kept(), ::keptPassphrase)
+                }
+            adopt(members, checked)
+            val problem = checked.problem?.let(::problemOf)
+            if (problem == null) {
+                intents.satisfied(intent.id)
+                Pipeline.Slice.Done
+            } else {
+                intents.failed(intent.id, problem)
+                sliceOf(problem)
+            }
+        } catch (e: SourceException) {
+            SyncProblem.Unreachable(e.error).also { intents.failed(intent.id, it) }.let(::sliceOf)
+        } catch (_: DriveFull) {
+            SyncProblem.DriveFull.also { intents.failed(intent.id, it) }.let(::sliceOf)
+        }
+    }
+
+    /** The user's asks not done yet, as the pipeline's status shows them. */
+    fun intentStates(): List<IntentState> = intents.states()
 
     /**
      * Deletes this device's entry from a sync state started afresh, so the library's
@@ -345,9 +407,14 @@ class LibrarySync internal constructor(
         }
     }
 
-    /** After this phone's passphrase changed: a sync now rotates the key under it ([Members.check]). */
-    fun passphraseChanged() {
-        if (joining() != null) askChoices(Duration.ZERO)
+    /**
+     * This phone's recovery key was changed to [new] by the user (and is kept here already):
+     * while sync is on, an intent makes it the library's ([unlock]).
+     */
+    fun keyChanged(new: NewPassphrase) {
+        if (joining() == null) return
+        intents.changeKey(new)
+        ask(StageId.Unlock)
     }
 
     /** Stops syncing here: forgets the key; the data on Drive and this device's choices stay. */
@@ -455,7 +522,10 @@ class LibrarySync internal constructor(
         object : Pipeline.Stage {
             override val id = StageId.Choices
 
-            override suspend fun pending() = Pipeline.Pending(null).takeIf { joining() != null && choicesDue() }
+            override suspend fun pending() =
+                Pipeline.Pending(null).takeIf {
+                    joining() != null && (choicesDue() || intents.copyIntents().isNotEmpty())
+                }
 
             override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
                 running.withLock {
@@ -482,7 +552,7 @@ class LibrarySync internal constructor(
                                         keyring ?: it.rolledBack?.let(SyncProblem::Rollback)
                                             ?: SyncProblem.NeedsUpdate(device().name).takeIf { _ -> it.newerApp }
                                             ?: problemOf(it.otherKey, it.damaged)
-                                    }
+                                    }.also { if (!(report?.stopped ?: true)) copyIntents(now) }
                             }
                         } catch (e: SourceException) {
                             SyncProblem.Unreachable(e.error)
@@ -566,49 +636,59 @@ class LibrarySync internal constructor(
             ?.toSet()
             .orEmpty()
 
-    /**
-     * Restores from dated copy [id] ([SyncCopy.id]), merging as a file restore does: its
-     * choices now (the newest change per item wins, so nothing made since is undone), then
-     * the pipeline's Fetch takes its items for the files this device lists, within the daily
-     * limit, previews included whatever the preview scope.
-     */
-    suspend fun restoreCopy(id: String): CopyAction =
-        withCopy(id) { copy ->
-            user.mergeLog(copy.choices, synced = true)
-            requests.update { it.copy(restoreCopy = id) }
-            // Nothing of it to fetch: done already, as Fetch would find.
-            joining()?.let { restoreFetched(contentSync(it)) }
-            ask(StageId.Fetch)
-        }
+    /** The newest change per item wins, so nothing made since is undone. */
+    fun restoreCopy(id: String): CopyAction = askCopy(id, intents::restore)
 
     /**
-     * Makes the choices what dated copy [id] says, by writing new operations
-     * ([UserData.revertTo]): they sync like any change, and can themselves be reverted.
+     * Makes the choices what dated copy [id] says, by new operations the Choices stage
+     * writes ([UserData.revertTo]): they sync like any change, and can themselves be
+     * reverted. Returns once asked.
      */
-    suspend fun revertChoices(id: String): CopyAction =
-        withCopy(id) { copy ->
-            user.revertTo(copy.choices)
-            askChoices(SOON)
-        }
+    fun revertChoices(id: String): CopyAction = askCopy(id, intents::revert)
 
-    /** Reads copy [id] and does [act] with it, as one sync step; why not, when it can't. */
-    private suspend fun withCopy(id: String, act: (CopyFile) -> Unit): CopyAction =
-        withContext(Dispatchers.IO) {
-            val joining = joining() ?: return@withContext CopyAction.NotJoined
-            val logical =
-                Logical.parse(id)?.takeIf { it.kind == FileKind.Copy } ?: return@withContext CopyAction.NoSuchCopy
-            running.withLock {
+    private fun askCopy(id: String, ask: (String) -> Long): CopyAction {
+        joining() ?: return CopyAction.NotJoined
+        Logical.parse(id)?.takeIf { it.kind == FileKind.Copy } ?: return CopyAction.NoSuchCopy
+        ask(id)
+        askChoices(Duration.ZERO)
+        return CopyAction.Done
+    }
+
+    /**
+     * Does the copy intents waiting ([restoreCopy], [revertChoices]) under [membership], in
+     * the Choices stage; one whose copy can't be read now records why and is tried again.
+     */
+    private fun copyIntents(membership: Membership) {
+        for (intent in intents.copyIntents()) {
+            val logical = Logical.parse(intent.copy) ?: continue
+            val copy =
                 try {
-                    val copy =
-                        copySync(joining).read(logical) ?: return@withLock CopyAction.Failed(SyncProblem.Damaged(1))
-                    known.sawCopy(logical.name, copy.items)
-                    act(copy)
-                    CopyAction.Done
+                    copySync(membership).read(logical)
                 } catch (e: SourceException) {
-                    CopyAction.Failed(SyncProblem.Unreachable(e.error))
+                    intents.failed(intent.id, SyncProblem.Unreachable(e.error))
+                    continue
+                }
+            if (copy == null) {
+                intents.failed(intent.id, SyncProblem.Damaged(1))
+                continue
+            }
+            known.sawCopy(logical.name, copy.items)
+            when (intent) {
+                is CopyIntent.Restore -> {
+                    user.mergeLog(copy.choices, synced = true)
+                    requests.update { it.copy(restoreCopy = intent.copy) }
+                    restoreFetched(contentSync(membership))
+                    ask(StageId.Fetch)
+                }
+
+                is CopyIntent.Revert -> {
+                    user.revertTo(copy.choices)
+                    askChoices(SOON)
                 }
             }
+            intents.satisfied(intent.id)
         }
+    }
 
     fun covered(): Set<String> {
         if (user.syncState().stream.isEmpty()) return emptySet()
@@ -791,6 +871,7 @@ class LibrarySync internal constructor(
             if (joining() == null) return@withContext Devices.NeedsKey
             val own = user.syncState().stream
             val now = clock.instant()
+            val removing = intents.states().filter { it.kind == IntentKind.Remove }.associateBy { it.target }
             Devices.Listed(
                 known
                     .peers()
@@ -801,52 +882,42 @@ class LibrarySync internal constructor(
                             lastSeen = it.lastSeen,
                             thisDevice = it.stream == own,
                             stale = it.stream != own && Duration.between(it.lastSeen, now) >= STALE,
+                            removing = it.stream in removing,
+                            removeProblem = removing[it.stream]?.problem,
                         )
                     }.sortedByDescending { it.lastSeen },
             )
         }
 
     /**
-     * Removes device [stream] from the library, as the user asked from Devices: its entry
-     * and its dated copies are deleted from Drive, so what only it kept is no longer kept.
-     * Once the library signs, the data key is rotated without it under a new recovery key,
-     * drawn here and kept as this phone's; the other members take both from their boxes,
-     * and the removed device opens nothing written from then on ([Members.remove]).
-     * Never this device (turning sync off is that).
+     * Removes device [stream] from the library, as the user asked from Devices: decided
+     * here, published by the Unlock stage ([unlock]), which deletes its entry and dated
+     * copies from Drive, so what only it kept is no longer kept. Once the library signs, the
+     * data key goes on without it under a new recovery key, drawn here and kept as this
+     * phone's at once, while the user's screen lock is fresh (the app asks first), and
+     * returned to be shown; the other members take it with the new data key. Devices lists
+     * the device as being removed until Drive shows it gone. Asked again while pending, the
+     * same key is returned. Never this device (turning sync off is that).
      */
     suspend fun removeDevice(stream: String): RemoveDevice =
         withContext(Dispatchers.IO) {
             val joining = joining() ?: return@withContext RemoveDevice.NotJoined
             if (stream == user.syncState().stream) return@withContext RemoveDevice.ThisDevice
-            val members = members()
             // The removed device holds the recovery key too: a new one, drawn here, goes with the new key.
-            val recoveryKey =
-                if (members.rotates(joining)) {
+            val drawn =
+                if (members().rotates(joining)) {
                     withContext(Dispatchers.Default) {
                         Passphrase.random().let { NewPassphrase(BackupKey.derive(it), it) }
                     }
                 } else {
                     null
                 }
-            running.withLock {
-                try {
-                    val now = joining() ?: return@withLock RemoveDevice.NotJoined
-                    // The library began signing since the key was drawn: asked again.
-                    if (members.rotates(now) &&
-                        recoveryKey == null
-                    ) {
-                        return@withLock RemoveDevice.Failed(SourceError.Unknown)
-                    }
-                    val removed = members.remove(now, stream, recoveryKey)
-                    adopt(members, removed)
-                    if (removed.problem != null) return@withLock RemoveDevice.Failed(SourceError.Unknown)
-                    RemoveDevice.Removed
-                } catch (e: SourceException) {
-                    RemoveDevice.Failed(e.error)
-                } catch (_: DriveFull) {
-                    RemoveDevice.Failed(SourceError.Unknown)
-                }
+            val key = intents.remove(stream, drawn)
+            if (key != null && keys.kept()?.sameAs(key.key) != true) {
+                key.passphrase?.let { keys.adopt(it, key.key) } ?: keys.adoptKey(key.key)
             }
+            ask(StageId.Unlock)
+            RemoveDevice.Removed(key?.passphrase)
         }
 
     private fun problemOf(otherKey: Int, damaged: Int): SyncProblem? =
@@ -916,47 +987,12 @@ sealed interface CopyAction {
 }
 
 sealed interface RemoveDevice {
-    data object Removed : RemoveDevice
+    /** [newKey] is null when the library doesn't sign yet and removing only tidies. */
+    data class Removed(val newKey: Passphrase?) : RemoveDevice
 
     data object NotJoined : RemoveDevice
 
     data object ThisDevice : RemoveDevice
-
-    data class Failed(val error: SourceError) : RemoveDevice
-}
-
-/** Why the last sync did not finish cleanly. */
-sealed interface SyncProblem {
-    /** Drive could not be reached or refused: [error] says why (signed out, offline). */
-    data class Unreachable(val error: SourceError) : SyncProblem {
-        /** Whether it passes on its own (offline, rate limited), so a later try may work. */
-        val passes: Boolean get() = error == SourceError.Offline || error == SourceError.RateLimited
-    }
-
-    /** The user's Drive storage is full: this device's choices or copies couldn't be uploaded. */
-    data object DriveFull : SyncProblem
-
-    /** Another device replaced the library's key (a device was removed): enter the passphrase again. */
-    data object KeyChanged : SyncProblem
-
-    /** The passphrase was changed on another device: this phone still shows and backs up with the old one. */
-    data object PassphraseChanged : SyncProblem
-
-    /** [files] files on Drive were damaged or altered, and were left out. */
-    data class Damaged(val files: Int) : SyncProblem
-
-    /**
-     * Light View's data in Drive from [device] went back to an older state: nothing was
-     * undone here, but newer changes from that device may be missing.
-     */
-    data class Rollback(val device: String) : SyncProblem
-
-    /**
-     * Light View on [device] must be updated to keep backing up: an older build there would
-     * download every pack, or (this device named) another device wrote what only a newer
-     * build reads.
-     */
-    data class NeedsUpdate(val device: String) : SyncProblem
 }
 
 sealed interface TurnOn {
@@ -990,7 +1026,9 @@ sealed interface DeleteDriveData {
 
 /**
  * A device of the library: its [stream] (its ID), [name], when it was [lastSeen], whether
- * it is [thisDevice], and whether it is [stale] (not seen for months; the user may remove it).
+ * it is [thisDevice], whether it is [stale] (not seen for months; the user may remove it),
+ * and whether the user asked to remove it ([removing]) and it isn't gone from Drive yet,
+ * with why the last try failed ([removeProblem]; it is tried again).
  */
 data class SyncDevice(
     val stream: String,
@@ -998,4 +1036,6 @@ data class SyncDevice(
     val lastSeen: Instant,
     val thisDevice: Boolean,
     val stale: Boolean,
+    val removing: Boolean = false,
+    val removeProblem: SyncProblem? = null,
 )

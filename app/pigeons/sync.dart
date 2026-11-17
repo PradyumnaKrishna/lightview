@@ -72,7 +72,9 @@ class TurnOnFailedMessage extends TurnOnMessage {
 }
 
 /// A device of the library: its ID ([stream]), name, when it was last seen (epoch ms),
-/// whether it is this one, and whether it was not seen for months ([stale]).
+/// whether it is this one, whether it was not seen for months ([stale]), and whether the
+/// user asked to remove it and it isn't gone from Drive yet ([removing]), with why the
+/// last try failed ([removeProblem]; it is tried again).
 class SyncDeviceMessage {
   SyncDeviceMessage({
     required this.stream,
@@ -80,12 +82,16 @@ class SyncDeviceMessage {
     required this.lastSeen,
     required this.thisDevice,
     required this.stale,
+    required this.removing,
+    this.removeProblem,
   });
   String stream;
   String name;
   int lastSeen;
   bool thisDevice;
   bool stale;
+  bool removing;
+  SyncProblemMessage? removeProblem;
 }
 
 sealed class DevicesMessage {}
@@ -100,9 +106,8 @@ class DevicesNeedKeyMessage extends DevicesMessage {}
 
 sealed class RemoveDeviceMessage {}
 
-/// Removed. When the library's key was replaced without the device, under a new recovery
-/// key, [keyChanged]; [newKey] is that key's text, to show the user once, unless this
-/// phone couldn't keep it (the screen lock wasn't passed shortly before).
+/// [newKey]: when the library goes on under a new recovery key, its text, already this phone's, to
+/// show the user now.
 class DeviceRemovedMessage extends RemoveDeviceMessage {
   DeviceRemovedMessage({required this.keyChanged, this.newKey});
   bool keyChanged;
@@ -203,9 +208,8 @@ abstract class SyncApi {
   @async
   DevicesMessage devices();
 
-  /// Removes device [stream] from the library: its entry and dated copies in Drive are
-  /// deleted, and the library's key may be replaced under a new recovery key, which this
-  /// phone keeps only shortly after the screen lock passed (the app asks first).
+  /// Returns at once; the work runs in the background. A new recovery key, if the library needs one,
+  /// is drawn right after the screen lock passed, so the app asks first.
   @async
   RemoveDeviceMessage removeDevice(String stream);
 
@@ -213,12 +217,11 @@ abstract class SyncApi {
   @async
   List<SyncCopyMessage> copies();
 
-  /// Restores from copy [id]: its choices merged now, its items fetched for listed files
-  /// in the background. Null once started, else why not.
+  /// Null once asked, else why not.
   @async
   SyncProblemMessage? restoreCopy(String id);
 
-  /// Makes the choices what copy [id] says, by new changes that sync. Null once done, else why not.
+  /// Applied as new changes that sync. Null once asked, else why not.
   @async
   SyncProblemMessage? revertChoices(String id);
 

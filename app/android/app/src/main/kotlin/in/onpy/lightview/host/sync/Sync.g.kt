@@ -601,7 +601,9 @@ data class TurnOnFailedMessage (
 
 /**
  * A device of the library: its ID ([stream]), name, when it was last seen (epoch ms),
- * whether it is this one, and whether it was not seen for months ([stale]).
+ * whether it is this one, whether it was not seen for months ([stale]), and whether the
+ * user asked to remove it and it isn't gone from Drive yet ([removing]), with why the
+ * last try failed ([removeProblem]; it is tried again).
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -610,7 +612,9 @@ data class SyncDeviceMessage (
   val name: String,
   val lastSeen: Long,
   val thisDevice: Boolean,
-  val stale: Boolean
+  val stale: Boolean,
+  val removing: Boolean,
+  val removeProblem: SyncProblemMessage? = null
 )
  {
   companion object {
@@ -620,7 +624,9 @@ data class SyncDeviceMessage (
       val lastSeen = pigeonVar_list[2] as Long
       val thisDevice = pigeonVar_list[3] as Boolean
       val stale = pigeonVar_list[4] as Boolean
-      return SyncDeviceMessage(stream, name, lastSeen, thisDevice, stale)
+      val removing = pigeonVar_list[5] as Boolean
+      val removeProblem = pigeonVar_list[6] as SyncProblemMessage?
+      return SyncDeviceMessage(stream, name, lastSeen, thisDevice, stale, removing, removeProblem)
     }
   }
   fun toList(): List<Any?> {
@@ -630,6 +636,8 @@ data class SyncDeviceMessage (
       lastSeen,
       thisDevice,
       stale,
+      removing,
+      removeProblem,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -640,7 +648,7 @@ data class SyncDeviceMessage (
       return true
     }
     val other = other as SyncDeviceMessage
-    return SyncPigeonUtils.deepEquals(this.stream, other.stream) && SyncPigeonUtils.deepEquals(this.name, other.name) && SyncPigeonUtils.deepEquals(this.lastSeen, other.lastSeen) && SyncPigeonUtils.deepEquals(this.thisDevice, other.thisDevice) && SyncPigeonUtils.deepEquals(this.stale, other.stale)
+    return SyncPigeonUtils.deepEquals(this.stream, other.stream) && SyncPigeonUtils.deepEquals(this.name, other.name) && SyncPigeonUtils.deepEquals(this.lastSeen, other.lastSeen) && SyncPigeonUtils.deepEquals(this.thisDevice, other.thisDevice) && SyncPigeonUtils.deepEquals(this.stale, other.stale) && SyncPigeonUtils.deepEquals(this.removing, other.removing) && SyncPigeonUtils.deepEquals(this.removeProblem, other.removeProblem)
   }
 
   override fun hashCode(): Int {
@@ -650,10 +658,12 @@ data class SyncDeviceMessage (
     result = 31 * result + SyncPigeonUtils.deepHash(this.lastSeen)
     result = 31 * result + SyncPigeonUtils.deepHash(this.thisDevice)
     result = 31 * result + SyncPigeonUtils.deepHash(this.stale)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.removing)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.removeProblem)
     return result
   }
   override fun toString(): String {
-    return "SyncDeviceMessage(stream=$stream, name=$name, lastSeen=$lastSeen, thisDevice=$thisDevice, stale=$stale)"
+    return "SyncDeviceMessage(stream=$stream, name=$name, lastSeen=$lastSeen, thisDevice=$thisDevice, stale=$stale, removing=$removing, removeProblem=$removeProblem)"
   }
 }
 
@@ -739,9 +749,8 @@ class DevicesNeedKeyMessage  : DevicesMessage() {
  */
 sealed class RemoveDeviceMessage 
 /**
- * Removed. When the library's key was replaced without the device, under a new recovery
- * key, [keyChanged]; [newKey] is that key's text, to show the user once, unless this
- * phone couldn't keep it (the screen lock wasn't passed shortly before).
+ * [newKey]: when the library goes on under a new recovery key, its text, already this phone's, to
+ * show the user now.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -1300,19 +1309,15 @@ interface SyncApi {
   /** As each last said when this phone synced. */
   suspend fun devices(): DevicesMessage
   /**
-   * Removes device [stream] from the library: its entry and dated copies in Drive are
-   * deleted, and the library's key may be replaced under a new recovery key, which this
-   * phone keeps only shortly after the screen lock passed (the app asks first).
+   * Returns at once; the work runs in the background. A new recovery key, if the library needs one,
+   * is drawn right after the screen lock passed, so the app asks first.
    */
   suspend fun removeDevice(stream: String): RemoveDeviceMessage
   /** Newest first; none while sync is off here. */
   suspend fun copies(): List<SyncCopyMessage>
-  /**
-   * Restores from copy [id]: its choices merged now, its items fetched for listed files
-   * in the background. Null once started, else why not.
-   */
+  /** Null once asked, else why not. */
   suspend fun restoreCopy(id: String): SyncProblemMessage?
-  /** Makes the choices what copy [id] says, by new changes that sync. Null once done, else why not. */
+  /** Applied as new changes that sync. Null once asked, else why not. */
   suspend fun revertChoices(id: String): SyncProblemMessage?
   /**
    * What Light View's data in Drive takes, and the account's free space; read only. Null

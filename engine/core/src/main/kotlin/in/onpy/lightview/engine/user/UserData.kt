@@ -87,15 +87,13 @@ class UserData(
     enum class MirrorSync { Unchanged, Refilled }
 
     /**
-     * Makes the catalog's copy match `user.db`; run when the engine opens. A build that
-     * folds more fields than the log was last folded with folds it all again first
-     * ([foldNewFields]), before a catalog kept from before is adopted.
+     * Brings `user.db` up to this build ([migrate]), then makes the catalog's copy match it;
+     * run once when the engine opens, before anything reads either.
      */
     fun syncMirror(): MirrorSync =
         synchronized(lock) {
-            val refolded = foldNewFields()
-            adoptFolders()
-            if (!refolded && mirror.generation().executeAsOne() == choices.generation().executeAsOne()) {
+            val migrated = migrate()
+            if (!migrated && mirror.generation().executeAsOne() == choices.generation().executeAsOne()) {
                 return MirrorSync.Unchanged
             }
             refill()
@@ -103,19 +101,55 @@ class UserData(
         }
 
     /**
-     * Folds the whole log again, in `user.db` alone, when this build folds fields the last
-     * fold didn't ([FOLD_VERSION]): an older build keeps operations on fields it doesn't know
-     * in the log, unfolded ([mergeLog]), and they take effect here. True when it folded; the
-     * catalog's copy then follows, once adoption ran, so nothing is copied from a half state.
+     * The engine-start step that brings an older store up to this build, once, in one
+     * `user.db` transaction, before the catalog is projected from it ([refill]):
+     * 1. a store made before the library's folders were kept here takes in its catalog's
+     *    folders ([adoptCatalogFolders]). This is the only time the catalog is read as a
+     *    source; from then on it is a projection of `user.db`.
+     * 2. the whole log is folded again when it was last folded with fewer fields than this
+     *    build knows ([FOLD_VERSION]), so the operations an older build kept unfolded take effect.
+     *
+     * Folding is pure ([FolderFold]), so neither the order of these steps nor the order the
+     * operations arrived in changes the outcome. True when anything changed.
      */
-    private fun foldNewFields(): Boolean {
-        if (choices.foldedWith().executeAsOne() >= FOLD_VERSION) return false
+    private fun migrate(): Boolean {
+        val adopt = choices.migrated().executeAsOne() < MIGRATE_VERSION
+        val refold = choices.foldedWith().executeAsOne() < FOLD_VERSION
+        if (!adopt && !refold) return false
         user.transaction {
+            if (adopt) adoptCatalogFolders()
+            choices.setMigrated(MIGRATE_VERSION)
             fold(choices.keys().executeAsList().map { it.subject to it.field_ })
             choices.setFoldedWith(FOLD_VERSION)
             choices.bumpGeneration()
         }
         return true
+    }
+
+    /**
+     * Takes in the folders of a catalog kept before the library's folders were kept here
+     * ([migrate]): an upgraded device keeps its library as it was, and sync then shares it.
+     * Each is shown here, with the folders hidden inside it; one the log names already
+     * (another device upgraded first) keeps the log's operations, the others get theirs.
+     */
+    private fun adoptCatalogFolders() {
+        val folders = catalog.librarySourceQueries
+        val known = choices.folderKeys().executeAsList().toSet()
+        val ops =
+            folders.all().executeAsList().flatMap { row ->
+                val key = folderKey(row.kind, row.root)
+                if (!choices.hasShownChoice(key).executeAsOne()) choices.show(key)
+                folders.skippedPaths(row.id).executeAsList().forEach { choices.skipHere(key, it) }
+                if (key in known) {
+                    emptyList()
+                } else {
+                    listOf(
+                        Op(key, FOLDER, value = row.kind),
+                        Op(key, FOLDER_NAME, value = folderName(row.display_name, row.root)),
+                    )
+                }
+            }
+        log(ops, synced = false)
     }
 
     /** Sets or clears [mark] on [fingerprints]. */
@@ -553,28 +587,7 @@ class UserData(
             val generation =
                 user.transactionWithResult {
                     local?.invoke()
-                    val stamp = Stamp(choices.clock().executeAsOne())
-                    for (op in ops) {
-                        // An operation from elsewhere keeps its own time under its ID, so every
-                        // replica ranks it alike; this phone's clock moves past it, so a change
-                        // made here afterwards still wins, even over one stamped by a clock ahead.
-                        val (at, n) = op.at?.let { stamp.receive(it, op.n) } ?: stamp.tick(clock.millis())
-                        choices.putOp(
-                            Choice_op(
-                                id = op.id ?: UUID.randomUUID().toString(),
-                                at = at,
-                                n = n,
-                                origin = op.origin ?: stamp.origin,
-                                subject = op.subject,
-                                field_ = op.field,
-                                item = op.obj,
-                                value_ = op.value,
-                            ),
-                        )
-                    }
-                    stamp.save()
-                    if (synced) ops.forEach { op -> op.id?.let(choices::markReceived) }
-                    fold(ops.map { it.subject to it.field })
+                    log(ops, synced)
                     choices.bumpGeneration()
                     choices.generation().executeAsOne()
                 }
@@ -583,6 +596,33 @@ class UserData(
                 mirror.setGeneration(generation)
             }
         }
+
+    /** Must run inside a `user.db` transaction. */
+    private fun log(ops: List<Op>, synced: Boolean) {
+        if (ops.isEmpty()) return
+        val stamp = Stamp(choices.clock().executeAsOne())
+        for (op in ops) {
+            // An operation from elsewhere keeps its own time under its ID, so every
+            // replica ranks it alike; this phone's clock moves past it, so a change
+            // made here afterwards still wins, even over one stamped by a clock ahead.
+            val (at, n) = op.at?.let { stamp.receive(it, op.n) } ?: stamp.tick(clock.millis())
+            choices.putOp(
+                Choice_op(
+                    id = op.id ?: UUID.randomUUID().toString(),
+                    at = at,
+                    n = n,
+                    origin = op.origin ?: stamp.origin,
+                    subject = op.subject,
+                    field_ = op.field,
+                    item = op.obj,
+                    value_ = op.value,
+                ),
+            )
+        }
+        stamp.save()
+        if (synced) ops.forEach { op -> op.id?.let(choices::markReceived) }
+        fold(ops.map { it.subject to it.field })
+    }
 
     /**
      * The hybrid logical clock: a local operation is stamped after every one seen, even
@@ -629,20 +669,10 @@ class UserData(
             .forEach(::foldFolder)
     }
 
-    /**
-     * A folder's row as its winning operations have it. One removed from the library goes,
-     * and so does showing it here: every device stops showing it. Its operations stay. One
-     * that moved ([movedTo]) and was shown here is followed: its new place is shown here
-     * instead, with the folders hidden inside it. Folding it again finds it unshown, so
-     * nothing moves twice.
-     */
+    /** A removed folder loses its row; its operations and this device's choices about it stay for [folded]. */
     private fun foldFolder(key: String) {
         val kind = choices.winner(key, FOLDER, "").executeAsOneOrNull()?.value_
         if (kind == null) {
-            movedTo(key)?.takeIf { choices.isShown(key).executeAsOne() }?.let { to ->
-                choices.show(to)
-                choices.moveSkipped(to, key)
-            }
             choices.removeLibraryFolder(key)
             return
         }
@@ -722,18 +752,43 @@ class UserData(
     // The folder list, names, crypt checks and everywhere-exclusions are operations, so they sync and
     // survive a catalog rebuild; what this device shows or hides inside stays here. library_source is a copy.
 
-    /**
-     * Whether a folder of the library isn't shown here: its files aren't in the catalog,
-     * so what no file listed here holds may still be theirs. Kept data and choices are
-     * freed only while this is false.
-     */
-    fun hidesFolders(): Boolean = choices.hidesFolders().executeAsOne()
+    fun folded(): FolderFold {
+        val excluded = choices.excluded().executeAsList().groupBy({ it.folder }, { it.dir })
+        return FolderFold(
+            library =
+                choices.libraryFolders().executeAsList().associate {
+                    it.folder to LibraryFolder(it.folder, it.kind, it.name, it.crypt_check, shown = false)
+                },
+            excluded = excluded.mapValues { it.value.toSet() },
+            removed =
+                choices
+                    .fieldWinners(FOLDER)
+                    .executeAsList()
+                    .filter { it.value_ == null }
+                    .mapTo(mutableSetOf()) { it.subject },
+            movedTo =
+                choices
+                    .fieldWinners(MOVED_TO)
+                    .executeAsList()
+                    .mapNotNull { w ->
+                        w.value_?.let { w.subject to it }
+                    }.toMap(),
+            choices = choices.shownChoices().executeAsList().associate { it.folder to (it.shown != 0L) },
+            skipped =
+                choices
+                    .skippedHere()
+                    .executeAsList()
+                    .groupBy(
+                        { it.folder },
+                        { it.path },
+                    ).mapValues { it.value.toSet() },
+        )
+    }
 
-    /** Every folder of the library, by name, with whether this device shows it. */
-    fun libraryFolders(): List<LibraryFolder> =
-        choices.libraryFolders().executeAsList().map {
-            LibraryFolder(it.folder, it.kind, it.name, it.crypt_check, it.shown)
-        }
+    /** A hidden folder's files aren't in the catalog, so kept data and choices are freed only while false. */
+    fun hidesFolders(): Boolean = folded().let { fold -> fold.library.keys.any { it !in fold.shown } }
+
+    fun libraryFolders(): List<LibraryFolder> = folded().folders.sortedBy { it.name }
 
     /** Also shows the folder here; one already in the library keeps its name. */
     fun addFolder(kind: String, root: String, name: String, cryptCheck: String?) =
@@ -753,10 +808,7 @@ class UserData(
     fun renameFolder(key: String, name: AlbumName): Boolean =
         folderWrite(key) { listOf(Op(key, FOLDER_NAME, value = name.value)) }
 
-    /**
-     * Stops showing folder [key] here; [fromLibrary] also removes it from the library, so no
-     * device shows it. Choices and backed-up data stay. False when it is not in the library.
-     */
+    /** [fromLibrary] also removes it from the library, so no device shows it; choices and backed-up data stay. */
     fun removeFolder(key: String, fromLibrary: Boolean): Boolean =
         synchronized(lock) {
             if (choices.libraryFolder(key).executeAsOneOrNull() == null) return@synchronized false
@@ -784,24 +836,27 @@ class UserData(
         folderWrite(key) { listOf(Op(key, EXCLUDED, dir, if (excluded) ON else OFF)) }
 
     /**
-     * Hides the files directly in folder [path] (below the root, as walks name it) of library
-     * folder [key] on this device ([skipped]), or shows them; the folders inside keep their own.
+     * [path] is below the root, as walks name it; folders inside keep their own choice. Showing also clears
+     * the choice in the places [key] moved from.
      */
     fun skipHere(key: String, path: String, skipped: Boolean) {
         require(path.isNotEmpty()) { "The library folder itself can't be skipped" }
         write(
             emptyList(),
             copy = ::copyFolders,
-            local = { if (skipped) choices.skipHere(key, path) else choices.unskipHere(key, path) },
+            local = {
+                if (skipped) {
+                    choices.skipHere(key, path)
+                } else {
+                    (listOf(key) + folded().earlierPlacesOf(key)).forEach { choices.unskipHere(it, path) }
+                }
+            },
         )
     }
 
     /**
-     * Folder [from] moved in its backend to [root], read as [kind]: the library holds the
-     * new place in its stead, with its name and the folders hidden everywhere inside it, and
-     * records the move ([MOVED_TO]), so every device that showed [from] shows the new place,
-     * with what it hid there ([foldFolder]), and points its catalog's folder at it, keeping
-     * its files to be matched by the next walk ([copyFolders]).
+     * Records the move ([MOVED_TO]) so every device that showed [from] shows the new place with what it hid
+     * there, and its catalog folder keeps its files for the next walk to match.
      */
     fun reconnectFolder(from: String, kind: String, root: String, cryptCheck: String?) =
         synchronized(lock) {
@@ -818,7 +873,7 @@ class UserData(
                     Op(key, FOLDER_NAME, value = old.name),
                     cryptCheck?.let { Op(key, CRYPT_CHECK, value = it) },
                 ) + excluded.map { Op(key, EXCLUDED, it.item, ON) }
-            write(ops, copy = ::copyFolders, local = { choices.show(key) })
+            write(ops, copy = ::copyFolders)
         }
 
     private fun folderWrite(key: String, ops: () -> List<Op>): Boolean =
@@ -829,57 +884,24 @@ class UserData(
         }
 
     /**
-     * Takes in, once, the folders of a catalog kept before the library's folders were kept
-     * here, with their names and the folders hidden in them: an upgraded device keeps its
-     * library as it was, and sync then shares the list.
-     */
-    private fun adoptFolders() {
-        if (choices.adopted().executeAsOne() == 1L) return
-        val folders = catalog.librarySourceQueries
-        val rows = folders.all().executeAsList()
-        val known = choices.folderKeys().executeAsList().toSet()
-        val skipped = rows.associate { it.id to folders.skippedPaths(it.id).executeAsList() }
-        val ops =
-            rows.filter { folderKey(it.kind, it.root) !in known }.flatMap {
-                val key = folderKey(it.kind, it.root)
-                listOf(
-                    Op(key, FOLDER, value = it.kind),
-                    Op(key, FOLDER_NAME, value = folderName(it.display_name, it.root)),
-                )
-            }
-        write(
-            ops,
-            copy = ::copyFolders,
-            local = {
-                rows.forEach { row ->
-                    val key = folderKey(row.kind, row.root)
-                    choices.show(key)
-                    skipped[row.id].orEmpty().forEach { choices.skipHere(key, it) }
-                }
-                choices.setAdopted()
-            },
-        )
-    }
-
-    /**
-     * Makes the catalog's folders the ones shown here, with their names, kinds and hidden
-     * folders. A catalog folder goes, with its files, only when the folded choices say so:
-     * it is in the library but not shown here, or its winning `folder` operation removed it
-     * from the library. One whose state isn't known (never named in the log: a test's own)
-     * stays.
+     * Projects the folded folders ([folded]) onto the catalog: its folders become the ones
+     * shown here, with their names, kinds and hidden folders. A catalog folder the fold says
+     * is not shown here goes, with its files, unless it moved to a place shown here, which
+     * then keeps its files to be matched by the next walk. Since [migrate] made every folder
+     * of an older catalog a choice of this device's before the first fold, "not shown" only
+     * ever comes from an operation (taken out of the library, moved) or the user's choice
+     * here, never from something missing. A folder the log has never named stays (no
+     * decision is known about it). Idempotent: running it again changes nothing.
      */
     private fun copyFolders() {
         val folders = catalog.librarySourceQueries
-        val listed = choices.libraryFolders().executeAsList()
-        val wanted = listed.filter { it.shown }.associateBy { it.folder }
-        val inLibrary = listed.mapTo(mutableSetOf()) { it.folder }
+        val fold = folded()
         val rows = folders.all().executeAsList().associateByTo(mutableMapOf()) { folderKey(it.kind, it.root) }
         for ((key, row) in rows.toMap()) {
-            if (key in wanted || (key !in inLibrary && !removedFromLibrary(key))) continue
-            // Moved: the folder shown at its new place keeps this one's files, matched by the next walk.
-            val to = movedTo(key)?.takeIf { it in wanted && it !in rows }
+            if (key in fold.shown || (key !in fold.library && key !in fold.removed)) continue
+            val to = fold.placeOf(key)?.takeIf { key in fold.removed && it in fold.shown && it !in rows }
             if (to != null) {
-                val kind = wanted.getValue(to).kind
+                val kind = fold.library.getValue(to).kind
                 folders.reconnect(kind, to.substringAfter(':'), row.id)
                 rows.remove(key)
                 rows[to] = row.copy(kind = kind, root = to.substringAfter(':'))
@@ -888,9 +910,8 @@ class UserData(
                 folders.delete(row.id)
             }
         }
-        val skipped = choices.skippedHere().executeAsList().groupBy({ it.folder }, { it.path })
-        val excluded = choices.excluded().executeAsList().groupBy({ it.folder }, { it.dir })
-        for ((key, folder) in wanted) {
+        for (key in fold.shown) {
+            val folder = fold.library.getValue(key)
             val row = rows[key]
             val id =
                 if (row == null) {
@@ -903,28 +924,11 @@ class UserData(
                     row.id
                 }
             folders.clearSkipped(id)
-            skipped[key].orEmpty().forEach { folders.skip(id, it) }
+            fold.skippedIn(key).forEach { folders.skip(id, it) }
             folders.clearExcluded(id)
-            excluded[key].orEmpty().forEach { folders.exclude(id, it) }
+            fold.excluded[key].orEmpty().forEach { folders.exclude(id, it) }
         }
     }
-
-    /**
-     * Where folder [key], removed from the library, moved to: its winning [MOVED_TO], followed
-     * while that place moved on too; null when it didn't move.
-     */
-    private fun movedTo(key: String): String? {
-        val seen = mutableSetOf(key)
-        var to = choices.winner(key, MOVED_TO, "").executeAsOneOrNull()?.value_ ?: return null
-        while (removedFromLibrary(to) && seen.add(to)) {
-            to = choices.winner(to, MOVED_TO, "").executeAsOneOrNull()?.value_ ?: break
-        }
-        return to
-    }
-
-    /** Whether folder [key]'s winning `folder` operation took it out of the library. */
-    private fun removedFromLibrary(key: String): Boolean =
-        choices.winner(key, FOLDER, "").executeAsOneOrNull()?.let { it.value_ == null } == true
 
     private fun folderName(raw: String, root: String): String =
         raw
@@ -938,11 +942,15 @@ class UserData(
         const val CHUNK = 500
 
         /**
-         * The fields this build folds, as a number raised whenever [FIELDS] grows: a log
-         * last folded with a lower one is folded again ([foldNewFields]). 1: marks, albums
-         * and the library's folders; 2: folders moved ([MOVED_TO]).
+         * What this build folds, as a number raised whenever [FIELDS] grows or the fold
+         * changes: a log last folded with a lower one is folded again ([migrate]). 1: marks,
+         * albums and the library's folders; 2: folders moved ([MOVED_TO]); 3: the fold no
+         * longer writes this device's choices ([FolderFold]).
          */
-        const val FOLD_VERSION = 2L
+        const val FOLD_VERSION = 3L
+
+        /** How far [migrate] brings a store: 1, the catalog's folders taken in. */
+        const val MIGRATE_VERSION = 1L
 
         val AHEAD: Duration = Duration.ofDays(1)
         const val ON = "1"

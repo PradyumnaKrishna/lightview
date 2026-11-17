@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import `in`.onpy.lightview.engine.android.work.NotificationTap
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.sync.SyncProblem
 
 /**
  * What the user sees of sync outside the app beside background work's progress (one

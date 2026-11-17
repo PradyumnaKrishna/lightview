@@ -61,6 +61,8 @@ import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.sync.DeviceInfo
 import `in`.onpy.lightview.engine.sync.DriveAppData
 import `in`.onpy.lightview.engine.sync.DriveSpace
+import `in`.onpy.lightview.engine.sync.IntentSecrets
+import `in`.onpy.lightview.engine.sync.Intents
 import `in`.onpy.lightview.engine.sync.SyncStore
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
@@ -222,6 +224,7 @@ class LightViewEngine internal constructor(
             budget = { budget },
             previewsSince = { previewsSince(live.value) },
             requests = requests,
+            intents = Intents(user, intentSecrets(context), clock),
             ask = ::ask,
             askLater = ::askLater,
             pipeline = { pipeline.status },
@@ -240,7 +243,7 @@ class LightViewEngine internal constructor(
             clock,
             appVersion(context),
             OwnerTasks(context),
-            sync::passphraseChanged,
+            sync::keyChanged,
         )
 
     private val starting = Mutex()
@@ -426,6 +429,7 @@ class LightViewEngine internal constructor(
             conditions = ::conditions,
             clock = clock,
             failed = { stage, e -> Log.e("LightView", "stage $stage failed", e) },
+            intents = sync::intentStates,
         )
 
     private val statusFeed =
@@ -915,4 +919,14 @@ private fun deviceInfo(context: Context): DeviceInfo {
     val model = Build.MODEL.orEmpty()
     val name = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
     return DeviceInfo(name?.takeIf { it.isNotBlank() } ?: model, model, appVersion(context))
+}
+
+/** Where the secrets of the user's sync intents are kept: under the Keystore, readable in the background. */
+private fun intentSecrets(context: Context): IntentSecrets {
+    val store = SecretStore(File(context.noBackupFilesDir, "sync.intents.enc"))
+    return object : IntentSecrets {
+        override fun load() = store.load()
+
+        override fun save(text: String) = store.save(text)
+    }
 }

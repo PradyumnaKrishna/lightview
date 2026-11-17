@@ -12,6 +12,7 @@ import `in`.onpy.lightview.engine.backup.BackupRefusal
 import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.source.Cause
+import `in`.onpy.lightview.engine.sync.NewPassphrase
 import `in`.onpy.lightview.engine.user.UserData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,8 +44,8 @@ class Backups internal constructor(
     private val appVersion: String,
     /** Holds the app in the foreground while a backup or restore runs. */
     private val tasks: OwnerTasks,
-    /** Told after the passphrase changes, so Drive's keyring is wrapped again. */
-    private val passphraseChanged: () -> Unit = {},
+    /** Told the new passphrase once it is this phone's, so sync makes it the library's. */
+    private val passphraseChanged: (NewPassphrase) -> Unit = {},
 ) {
     private val writing = Mutex()
     private val writingProgress = MutableStateFlow<BackupProgress?>(null)
@@ -59,8 +60,7 @@ class Backups internal constructor(
      * wrapped with it when sync is on. Backup files made before still need the old one.
      */
     suspend fun setPassphrase() {
-        keys.setPassphrase() ?: return
-        passphraseChanged()
+        passphraseChanged(keys.setPassphrase() ?: return)
     }
 
     /** The backup passphrase, to show the user after their screen lock; null when this phone doesn't know it. */

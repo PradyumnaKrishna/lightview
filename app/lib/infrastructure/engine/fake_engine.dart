@@ -1004,16 +1004,34 @@ class FakeEngine
   @override
   Future<Devices> devices() async => choiceSync.on
       ? DevicesListed([
-          (stream: 'pixel', name: 'Pixel 9a', lastSynced: syncedAt, thisDevice: true, stale: false),
+          (
+            stream: 'pixel',
+            name: 'Pixel 9a',
+            lastSynced: syncedAt,
+            thisDevice: true,
+            stale: false,
+            removing: false,
+            removeProblem: null,
+          ),
           (
             stream: 'tab',
             name: 'Galaxy Tab S9',
             lastSynced: DateTime(2026, 11, 9, 21, 5),
             thisDevice: false,
             stale: false,
+            removing: removedDevices.contains('tab'),
+            removeProblem: null,
           ),
-          if (!removedDevices.contains('old'))
-            (stream: 'old', name: 'Galaxy Tab A7', lastSynced: DateTime(2026, 5, 2), thisDevice: false, stale: true),
+          // Listed while its removal waits for Drive, as the engine lists it.
+          (
+            stream: 'old',
+            name: 'Galaxy Tab A7',
+            lastSynced: DateTime(2026, 5, 2),
+            thisDevice: false,
+            stale: true,
+            removing: removedDevices.contains('old'),
+            removeProblem: null,
+          ),
         ])
       : const DevicesNeedKey();
 
@@ -1025,15 +1043,10 @@ class FakeEngine
   @override
   Future<RemoveDevice> removeDevice(String stream) async {
     removedDevices.add(stream);
-    final wasKnown = keptPassphrase != null && knowsPassphrase;
+    // Drawn and kept here at once, while the screen lock is fresh; published later.
     keptPassphrase = libraryPassphrase = removalPassphrase;
-    // Its text is kept only within the unlock window, as any new key's.
-    knowsPassphrase = _unlocked;
-    return knowsPassphrase
-        ? const DeviceRemovedNewKey(removalPassphrase)
-        : wasKnown
-        ? const DeviceRemovedKeyUnknown()
-        : const DeviceRemoved();
+    knowsPassphrase = true;
+    return const DeviceRemovedNewKey(removalPassphrase);
   }
 
   @override

@@ -107,17 +107,20 @@ class CopiesPage extends ConsumerWidget {
         ),
         actions: [
           TextButton(
-            onPressed: () =>
-                Navigator.pop(context, (() => sync.revertChoices(copy.id), 'Reverted', 'Revert to a backup in Drive')),
+            onPressed: () => Navigator.pop(context, (
+              () => sync.revertChoices(copy.id),
+              'Reverting…',
+              'Revert to a backup in Drive',
+            )),
             child: const Text('Revert'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, (
               () => sync.restoreCopy(copy.id),
               switch (copy.level) {
-                BackupLevel.data => 'Restored',
-                BackupLevel.details => 'Restored · photo details follow',
-                BackupLevel.complete => 'Restored · details and previews follow',
+                BackupLevel.data => 'Restoring…',
+                BackupLevel.details => 'Restoring… photo details follow',
+                BackupLevel.complete => 'Restoring… details and previews follow',
               },
               'Restore a backup in Drive',
             )),

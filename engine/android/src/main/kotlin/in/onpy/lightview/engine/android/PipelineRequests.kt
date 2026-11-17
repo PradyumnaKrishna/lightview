@@ -17,7 +17,6 @@ import java.time.Instant
  *   changes goes in one batch), at once on Sync now.
  * @property previewsNow the user tapped Download previews now: previews run whatever the
  *   charging setting, until none is left.
- * @property unlock the user turned sync on, and it hasn't joined yet (LibrarySync.turnOn).
  * @property backupNow the user tapped Back up now: a dated copy is due whatever the schedule.
  * @property restoreCopy the copy the user asked to restore from (its logical name): its
  *   choices are merged, then its items fetched for listed files.
@@ -27,7 +26,6 @@ internal data class Asks(
     val walkSince: Instant? = null,
     val choicesAt: Instant? = null,
     val previewsNow: Boolean = false,
-    val unlock: Boolean = false,
     val oldWorkCancelled: Boolean = false,
     val backupNow: Boolean = false,
     val restoreCopy: String? = null,
@@ -57,7 +55,6 @@ internal class PipelineRequests(private val file: File) {
                 walkSince = json.optLong("walkSince", -1).takeIf { it >= 0 }?.let(Instant::ofEpochMilli),
                 choicesAt = json.optLong("choicesAt", -1).takeIf { it >= 0 }?.let(Instant::ofEpochMilli),
                 previewsNow = json.optBoolean("previewsNow"),
-                unlock = json.optBoolean("unlock"),
                 oldWorkCancelled = json.optBoolean("oldWorkCancelled"),
                 backupNow = json.optBoolean("backupNow"),
                 restoreCopy = json.optString("restoreCopy").ifEmpty { null },
@@ -74,7 +71,6 @@ internal class PipelineRequests(private val file: File) {
                 .putOpt("walkSince", asks.walkSince?.toEpochMilli())
                 .putOpt("choicesAt", asks.choicesAt?.toEpochMilli())
                 .put("previewsNow", asks.previewsNow)
-                .put("unlock", asks.unlock)
                 .put("oldWorkCancelled", asks.oldWorkCancelled)
                 .put("backupNow", asks.backupNow)
                 .putOpt("restoreCopy", asks.restoreCopy)

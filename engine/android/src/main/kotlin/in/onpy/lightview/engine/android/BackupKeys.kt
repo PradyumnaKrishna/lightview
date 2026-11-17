@@ -6,6 +6,7 @@ import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.BackupRefusal
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.io.readBytesUpTo
+import `in`.onpy.lightview.engine.sync.NewPassphrase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -46,14 +47,15 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
     /**
      * Only a strong passphrase the engine made is ever set anew, never one passed in.
      *
-     * @return the key; null when none was offered since (nothing changes).
+     * @return null when none was offered since (nothing changes).
      */
-    suspend fun setPassphrase(): BackupKey? {
+    suspend fun setPassphrase(): NewPassphrase? {
         val passphrase = offered?.takeIf { it.isStrong() } ?: return null
         return withContext(Dispatchers.Default) {
-            BackupKey.derive(passphrase).also {
+            BackupKey.derive(passphrase).let {
                 keep(it, passphrase)
                 offered = null
+                NewPassphrase(it, passphrase)
             }
         }
     }

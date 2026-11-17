@@ -485,7 +485,9 @@ class TurnOnFailedMessage extends TurnOnMessage {
 }
 
 /// A device of the library: its ID ([stream]), name, when it was last seen (epoch ms),
-/// whether it is this one, and whether it was not seen for months ([stale]).
+/// whether it is this one, whether it was not seen for months ([stale]), and whether the
+/// user asked to remove it and it isn't gone from Drive yet ([removing]), with why the
+/// last try failed ([removeProblem]; it is tried again).
 class SyncDeviceMessage {
   SyncDeviceMessage({
     required this.stream,
@@ -493,6 +495,8 @@ class SyncDeviceMessage {
     required this.lastSeen,
     required this.thisDevice,
     required this.stale,
+    required this.removing,
+    this.removeProblem,
   });
 
   String stream;
@@ -505,8 +509,12 @@ class SyncDeviceMessage {
 
   bool stale;
 
+  bool removing;
+
+  SyncProblemMessage? removeProblem;
+
   List<Object?> _toList() {
-    return <Object?>[stream, name, lastSeen, thisDevice, stale];
+    return <Object?>[stream, name, lastSeen, thisDevice, stale, removing, removeProblem];
   }
 
   Object encode() {
@@ -521,6 +529,8 @@ class SyncDeviceMessage {
       lastSeen: result[2]! as int,
       thisDevice: result[3]! as bool,
       stale: result[4]! as bool,
+      removing: result[5]! as bool,
+      removeProblem: result[6] as SyncProblemMessage?,
     );
   }
 
@@ -537,7 +547,9 @@ class SyncDeviceMessage {
         _deepEquals(name, other.name) &&
         _deepEquals(lastSeen, other.lastSeen) &&
         _deepEquals(thisDevice, other.thisDevice) &&
-        _deepEquals(stale, other.stale);
+        _deepEquals(stale, other.stale) &&
+        _deepEquals(removing, other.removing) &&
+        _deepEquals(removeProblem, other.removeProblem);
   }
 
   @override
@@ -546,7 +558,7 @@ class SyncDeviceMessage {
 
   @override
   String toString() {
-    return 'SyncDeviceMessage(stream: $stream, name: $name, lastSeen: $lastSeen, thisDevice: $thisDevice, stale: $stale)';
+    return 'SyncDeviceMessage(stream: $stream, name: $name, lastSeen: $lastSeen, thisDevice: $thisDevice, stale: $stale, removing: $removing, removeProblem: $removeProblem)';
   }
 }
 
@@ -630,9 +642,8 @@ class DevicesNeedKeyMessage extends DevicesMessage {
 
 sealed class RemoveDeviceMessage {}
 
-/// Removed. When the library's key was replaced without the device, under a new recovery
-/// key, [keyChanged]; [newKey] is that key's text, to show the user once, unless this
-/// phone couldn't keep it (the screen lock wasn't passed shortly before).
+/// [newKey]: when the library goes on under a new recovery key, its text, already this phone's, to
+/// show the user now.
 class DeviceRemovedMessage extends RemoveDeviceMessage {
   DeviceRemovedMessage({required this.keyChanged, this.newKey});
 
@@ -1246,9 +1257,8 @@ class SyncApi {
     return pigeonVar_replyValue! as DevicesMessage;
   }
 
-  /// Removes device [stream] from the library: its entry and dated copies in Drive are
-  /// deleted, and the library's key may be replaced under a new recovery key, which this
-  /// phone keeps only shortly after the screen lock passed (the app asks first).
+  /// Returns at once; the work runs in the background. A new recovery key, if the library needs one,
+  /// is drawn right after the screen lock passed, so the app asks first.
   Future<RemoveDeviceMessage> removeDevice(String stream) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.removeDevice$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1286,8 +1296,7 @@ class SyncApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<SyncCopyMessage>();
   }
 
-  /// Restores from copy [id]: its choices merged now, its items fetched for listed files
-  /// in the background. Null once started, else why not.
+  /// Null once asked, else why not.
   Future<SyncProblemMessage?> restoreCopy(String id) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.restoreCopy$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1306,7 +1315,7 @@ class SyncApi {
     return pigeonVar_replyValue as SyncProblemMessage?;
   }
 
-  /// Makes the choices what copy [id] says, by new changes that sync. Null once done, else why not.
+  /// Applied as new changes that sync. Null once asked, else why not.
   Future<SyncProblemMessage?> revertChoices(String id) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.revertChoices$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(

@@ -45,10 +45,17 @@ class DevicesPage extends ConsumerWidget {
               for (final d in devices)
                 ListRow(
                   title: d.name,
-                  subtitle: d.stale ? 'Not seen since ${formatDay(d.lastSynced)}' : 'Seen ${formatWhen(d.lastSynced)}',
+                  subtitle: d.removing
+                      ? switch (d.removeProblem) {
+                          null => 'Removing…',
+                          final problem => 'Removing… ${BackupStrings.syncProblem(problem)}. Trying again.',
+                        }
+                      : d.stale
+                      ? 'Not seen since ${formatDay(d.lastSynced)}'
+                      : 'Seen ${formatWhen(d.lastSynced)}',
                   trailing: d.thisDevice
                       ? Text('This device', style: context.textStyles.muted)
-                      : d.stale
+                      : d.stale && !d.removing
                       ? AppButton(
                           emphasis: ButtonEmphasis.plain,
                           onPressed: () => _remove(context, ref, d),
@@ -72,10 +79,8 @@ class DevicesPage extends ConsumerWidget {
     );
   }
 
-  /// Asks, then the credential, then removes [device] from the library: its entry and
-  /// copies in Drive go. The library's key is replaced without it under a new recovery key,
-  /// shown once, out of screenshots: the credential comes right before, as this phone keeps
-  /// the new key's text only shortly after an unlock.
+  /// Removing a device draws a new recovery key, kept and shown at once. The credential comes
+  /// right before, as this phone keeps a key's text only shortly after an unlock.
   Future<void> _remove(BuildContext context, WidgetRef ref, SyncDevice device) async {
     final phone = ref.read(deviceClientProvider);
     if (!await confirm(
@@ -105,12 +110,6 @@ class DevicesPage extends ConsumerWidget {
           passphrase: passphrase,
           title: 'Your new recovery key',
           message: 'Save it somewhere safe. Your other devices get it on their own.',
-        );
-      case DeviceRemovedKeyUnknown():
-        await tell(
-          context,
-          title: 'Your recovery key changed',
-          message: 'This device couldn\'t keep the new key, so it can\'t show it. Make a new one in Backup.',
         );
       case RemoveDeviceFailed(:final problem):
         showToast(context, BackupStrings.syncProblem(problem), kind: ToastKind.error);

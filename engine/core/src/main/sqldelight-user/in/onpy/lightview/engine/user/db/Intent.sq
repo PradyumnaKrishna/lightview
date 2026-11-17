@@ -1,0 +1,35 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- What the user asked of the library and the pipeline hasn't done yet (sync.Intents): kind
+-- 'turnOn', 'remove' (target: the device's stream), 'changeKey', 'restore' or 'revert'
+-- (target: the copy's logical name). A row goes once its stage finds it done. secret names
+-- its secret, kept under the Keystore before the row is written; problem holds why the
+-- last try failed, and the stage tries again.
+CREATE TABLE sync_intent (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    target TEXT,
+    at INTEGER NOT NULL,
+    secret TEXT,
+    problem TEXT
+);
+
+add:
+INSERT INTO sync_intent(kind, target, at, secret) VALUES (?, ?, ?, ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+all:
+SELECT * FROM sync_intent ORDER BY id;
+
+ofKind:
+SELECT * FROM sync_intent WHERE kind = ? ORDER BY id;
+
+failed:
+UPDATE sync_intent SET problem = ? WHERE id = ?;
+
+done:
+DELETE FROM sync_intent WHERE id = ?;
+
+doneOfKind:
+DELETE FROM sync_intent WHERE kind = ?;

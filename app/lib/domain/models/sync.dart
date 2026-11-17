@@ -94,8 +94,18 @@ final class TurnOnFailed extends TurnOn {
 typedef SyncTrouble = ({SyncProblem problem, String? device});
 
 /// A device of the library: its ID ([stream]), [name], when it [lastSynced], whether it is
-/// [thisDevice], and whether it was not seen for months ([stale]: the user may remove it).
-typedef SyncDevice = ({String stream, String name, DateTime lastSynced, bool thisDevice, bool stale});
+/// [thisDevice], whether it was not seen for months ([stale]: the user may remove it), and
+/// whether the user asked to remove it and it isn't gone yet ([removing]), with why the
+/// last try failed ([removeProblem]; it is tried again).
+typedef SyncDevice = ({
+  String stream,
+  String name,
+  DateTime lastSynced,
+  bool thisDevice,
+  bool stale,
+  bool removing,
+  SyncProblem? removeProblem,
+});
 
 /// A dated copy in Drive (the automatic backup): its [id], when it was made ([at], by the
 /// maker's clock), the [device] that made it, its [level] and size, and whether this device
@@ -120,22 +130,15 @@ sealed class RemoveDevice {
   const RemoveDevice();
 }
 
-/// Removed; the recovery key stays.
+/// The recovery key stays: the library doesn't change keys yet.
 final class DeviceRemoved extends RemoveDevice {
   const DeviceRemoved();
 }
 
-/// Removed, and the library's key replaced without it under a new recovery key,
-/// [passphrase], to show the user once; the other devices take it on their own.
+/// [passphrase] is the new recovery key, already this device's; the others take it on their own.
 final class DeviceRemovedNewKey extends RemoveDevice {
   const DeviceRemovedNewKey(this.passphrase);
   final String passphrase;
-}
-
-/// Removed, and the recovery key replaced, but this phone couldn't keep the new one's
-/// text (the screen lock wasn't passed shortly before), so it can't be shown here.
-final class DeviceRemovedKeyUnknown extends RemoveDevice {
-  const DeviceRemovedKeyUnknown();
 }
 
 final class RemoveDeviceFailed extends RemoveDevice {

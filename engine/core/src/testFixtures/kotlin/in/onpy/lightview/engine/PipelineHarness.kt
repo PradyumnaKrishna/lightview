@@ -114,7 +114,7 @@ class PipelineHarness(
 
     fun maintenance(tuning: Tuning = Tuning(), window: Long? = null) =
         Maintenance(catalog.db, kept, files, tuning.derivations, previews(tuning)::again, { window }, clock) {
-            user.userQueries.hidesFolders().executeAsOne()
+            UserData(user, catalog.db, clock).hidesFolders()
         }
 
     suspend fun indexed(vararg names: String) {

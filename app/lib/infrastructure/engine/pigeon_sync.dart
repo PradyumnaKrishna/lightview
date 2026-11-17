@@ -59,6 +59,8 @@ class PigeonSync implements SyncClient {
           lastSynced: DateTime.fromMillisecondsSinceEpoch(d.lastSeen),
           thisDevice: d.thisDevice,
           stale: d.stale,
+          removing: d.removing,
+          removeProblem: d.removeProblem == null ? null : _problem(d.removeProblem!),
         ),
     ]),
     pigeon.DevicesNeedKeyMessage() => const DevicesNeedKey(),
@@ -66,9 +68,8 @@ class PigeonSync implements SyncClient {
 
   @override
   Future<RemoveDevice> removeDevice(String stream) async => switch (await _api.removeDevice(stream)) {
-    pigeon.DeviceRemovedMessage(keyChanged: false) => const DeviceRemoved(),
     pigeon.DeviceRemovedMessage(:final newKey?) => DeviceRemovedNewKey(newKey),
-    pigeon.DeviceRemovedMessage() => const DeviceRemovedKeyUnknown(),
+    pigeon.DeviceRemovedMessage() => const DeviceRemoved(),
     pigeon.RemoveDeviceFailedMessage(:final problem) => RemoveDeviceFailed(_problem(problem)),
   };
 

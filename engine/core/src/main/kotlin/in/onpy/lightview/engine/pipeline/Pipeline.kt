@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.pipeline
 
+import `in`.onpy.lightview.engine.sync.IntentState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -53,6 +54,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * @param rules the user's settings as the gate reads them, read at each step.
  * @param conditions the phone's state, read at each step and before each file.
  * @param failed hears each exception a stage threw, for the log.
+ * @param intents the user's asks not done yet ([IntentState]), read at each step for [status].
  */
 class Pipeline(
     private val stages: List<Stage>,
@@ -61,6 +63,7 @@ class Pipeline(
     private val clock: Clock,
     private val sliceLength: Duration = SLICE,
     private val failed: (StageId, Exception) -> Unit = { _, _ -> },
+    private val intents: () -> List<IntentState> = { emptyList() },
 ) {
     init {
         require(stages.zipWithNext().all { (a, b) -> a.id < b.id }) { "Stages run in StageId order, each once" }
@@ -203,7 +206,7 @@ class Pipeline(
                 states += StageState(stage.id, pending.left, wait)
                 if (next == null && wait == null && stage.id !in settled && !holding) next = stage
             }
-            state.value = PipelineStatus(running = null, stages = states)
+            state.value = PipelineStatus(running = null, stages = states, intents = intents())
             if (next == null) {
                 val waits = states.mapNotNull { s -> s.waiting?.let { s.id to it } }.toMap()
                 return when {
@@ -306,7 +309,12 @@ data class Running(val stage: StageId, val done: Int, val total: Int)
 data class StageState(val id: StageId, val left: Int?, val waiting: Wait?)
 
 /**
- * What the pipeline is doing: the stage [running], if any, and every stage with work
- * ([stages], in order) with what holds it.
+ * What the pipeline is doing: the stage [running], if any, every stage with work
+ * ([stages], in order) with what holds it, and the user's asks it hasn't done yet
+ * ([intents]: a device being removed, a new recovery key not yet published).
  */
-data class PipelineStatus(val running: Running?, val stages: List<StageState>)
+data class PipelineStatus(
+    val running: Running?,
+    val stages: List<StageState>,
+    val intents: List<IntentState> = emptyList(),
+)

@@ -1,0 +1,14 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- User schema 12 → 13: what the user asked of the library and the pipeline hasn't done yet
+-- (Intents): turning sync on, removing a device, a new recovery key, restoring from or
+-- reverting to a copy. Each is written in one transaction when the user acts, and goes
+-- once its stage finds it done in Drive; secret names its secret, kept under the Keystore
+-- before the row is written; problem holds why the last try failed.
+CREATE TABLE sync_intent (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    target TEXT,
+    at INTEGER NOT NULL,
+    secret TEXT,
+    problem TEXT
+);
