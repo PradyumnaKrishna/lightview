@@ -573,24 +573,19 @@ class LibrarySync internal constructor(
                 }
         }
 
-    /** Ends the restore asked for ([restoreCopy]) once nothing of its copy is left to fetch. */
     private fun restoreFetched(contents: ContentSync) {
-        val restoring = restoring()
-        if (requests.get().restoreCopy != null &&
-            contents.wanted(previewsSince(), restoring).none { it.id in restoring }
-        ) {
-            requests.update { it.copy(restoreCopy = null) }
-        }
+        val asked = requests.get().restoreCopies
+        if (asked.isEmpty()) return
+        val wanted = contents.wanted(previewsSince(), restoring()).mapTo(mutableSetOf()) { it.id }
+        val done = asked.filterTo(mutableSetOf()) { copy -> known.copyItems(copy).orEmpty().none { it in wanted } }
+        if (done.isNotEmpty()) requests.update { it.copy(restoreCopies = it.restoreCopies - done) }
     }
 
-    /** The items of the copy a restore asked for ([restoreCopy]): fetched for listed files whatever the preview scope. */
     private fun restoring(): Set<String> =
         requests
             .get()
-            .restoreCopy
-            ?.let(known::copyItems)
-            ?.toSet()
-            .orEmpty()
+            .restoreCopies
+            .flatMapTo(mutableSetOf()) { known.copyItems(it).orEmpty() }
 
     /** The newest change per item wins, so nothing made since is undone. */
     fun restoreCopy(id: String): CopyAction = askCopy(id, intents::restore)
@@ -631,7 +626,7 @@ class LibrarySync internal constructor(
             when (intent) {
                 is CopyIntent.Restore -> {
                     user.mergeLog(copy.choices, synced = true)
-                    requests.update { it.copy(restoreCopy = intent.copy) }
+                    requests.update { it.copy(restoreCopies = it.restoreCopies + intent.copy) }
                     restoreFetched(contentSync(membership))
                     ask(StageId.Fetch)
                 }

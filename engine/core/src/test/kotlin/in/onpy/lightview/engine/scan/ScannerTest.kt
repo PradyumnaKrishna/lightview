@@ -11,7 +11,10 @@ import `in`.onpy.lightview.engine.source.Token
 import `in`.onpy.lightview.engine.source.TokenProvider
 import kotlinx.coroutines.test.runTest
 import java.nio.file.Files
+import java.time.Clock
+import java.time.Duration
 import java.time.Instant
+import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -38,6 +41,20 @@ class ScannerTest {
 
             assertFalse(scanner.needsWalk(catalog.sourceId, freshSince = requested))
             assertTrue(scanner.needsWalk(catalog.sourceId, freshSince = System.currentTimeMillis() + 1))
+        }
+
+    @Test
+    fun `a complete walk is repeated within a day, not every few hours`() =
+        runTest {
+            source.put("2024/a.jpg")
+            val walked = Instant.parse("2026-11-13T08:00:00Z")
+            Scanner(catalog.db, Clock.fixed(walked, ZoneOffset.UTC)).scan(catalog.sourceId, source)
+
+            fun dueAfter(hours: Long) =
+                Scanner(catalog.db, Clock.fixed(walked.plus(Duration.ofHours(hours)), ZoneOffset.UTC))
+                    .needsWalk(catalog.sourceId)
+            assertFalse(dueAfter(7))
+            assertTrue(dueAfter(21))
         }
 
     @Test

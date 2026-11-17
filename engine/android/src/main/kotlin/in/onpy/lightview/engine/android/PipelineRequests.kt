@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android
 
+import android.util.AtomicFile
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
@@ -18,8 +20,9 @@ import java.time.Instant
  * @property previewsNow the user tapped Download previews now: previews run whatever the
  *   charging setting, until none is left.
  * @property backupNow the user tapped Back up now: a dated copy is due whatever the schedule.
- * @property restoreCopy the copy the user asked to restore from (its logical name): its
- *   choices are merged, then its items fetched for listed files.
+ * @property restoreCopies the copies the user asked to restore from (their logical names):
+ *   their choices are merged, then their items fetched for listed files; each stays until
+ *   nothing of it is left to fetch, so a second restore adds to the first.
  * @property oldWorkCancelled the scheduled work of builds before the pipeline was cancelled.
  */
 internal data class Asks(
@@ -28,16 +31,24 @@ internal data class Asks(
     val previewsNow: Boolean = false,
     val oldWorkCancelled: Boolean = false,
     val backupNow: Boolean = false,
-    val restoreCopy: String? = null,
+    val restoreCopies: Set<String> = emptySet(),
 )
 
-/** The pipeline's [Asks], in [file]; read on first use, so call it on an IO thread. */
-internal class PipelineRequests(private val file: File) {
+/**
+ * The pipeline's [Asks], in [file]; read on first use, so call it on an IO thread. Each change
+ * is written whole and synced before it replaces the file ([AtomicFile]), so a crash leaves
+ * the asks before or after it, never a torn file.
+ */
+internal class PipelineRequests(file: File) {
+    private val file = AtomicFile(file)
+
     @Volatile private var asks: Asks? = null
 
     fun get(): Asks = asks ?: synchronized(this) { asks ?: load().also { asks = it } }
 
-    /** Changes the asks with [change] and keeps them; the asks now. */
+    /**
+     * @throws IOException when they can't be written; the asks stay as they were.
+     */
     fun update(change: (Asks) -> Asks): Asks =
         synchronized(this) {
             val changed = change(get())
@@ -50,19 +61,22 @@ internal class PipelineRequests(private val file: File) {
 
     private fun load(): Asks =
         try {
-            val json = JSONObject(file.readText())
+            val json = JSONObject(file.readFully().decodeToString())
             Asks(
                 walkSince = json.optLong("walkSince", -1).takeIf { it >= 0 }?.let(Instant::ofEpochMilli),
                 choicesAt = json.optLong("choicesAt", -1).takeIf { it >= 0 }?.let(Instant::ofEpochMilli),
                 previewsNow = json.optBoolean("previewsNow"),
                 oldWorkCancelled = json.optBoolean("oldWorkCancelled"),
                 backupNow = json.optBoolean("backupNow"),
-                restoreCopy = json.optString("restoreCopy").ifEmpty { null },
+                restoreCopies =
+                    json.optJSONArray("restoreCopies")?.let { list -> List(list.length(), list::getString).toSet() }
+                        // Kept by builds that restored one copy at a time.
+                        ?: setOfNotNull(json.optString("restoreCopy").ifEmpty { null }),
             )
         } catch (_: IOException) {
             Asks() // none kept yet
         } catch (_: JSONException) {
-            Asks() // cut short by a crash mid-write: asking again is harmless
+            Asks() // damaged: asking again is harmless
         }
 
     private fun save(asks: Asks) {
@@ -73,9 +87,14 @@ internal class PipelineRequests(private val file: File) {
                 .put("previewsNow", asks.previewsNow)
                 .put("oldWorkCancelled", asks.oldWorkCancelled)
                 .put("backupNow", asks.backupNow)
-                .putOpt("restoreCopy", asks.restoreCopy)
-        val temp = File(file.path + ".tmp")
-        temp.writeText(json.toString())
-        temp.renameTo(file)
+                .put("restoreCopies", JSONArray(asks.restoreCopies))
+        val out = file.startWrite()
+        try {
+            out.write(json.toString().toByteArray())
+            file.finishWrite(out)
+        } catch (e: IOException) {
+            file.failWrite(out)
+            throw e
+        }
     }
 }

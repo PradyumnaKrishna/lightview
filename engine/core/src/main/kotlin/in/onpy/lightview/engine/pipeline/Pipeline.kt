@@ -143,7 +143,7 @@ class Pipeline(
      * (for the run log). While another run holds the pipeline, returns [RunOutcome.Busy] at
      * once, or with [waitTurn] waits for it, and the run holding it ends within one file (as
      * [RunOutcome.More]). Anything asked for while the loop was ending is looked at before
-     * returning. Cancelling the caller ends the run within one file, releasing the pipeline.
+     * returning, or, past [deadline], ends the run as [RunOutcome.More]. Cancelling the caller ends the run within one file, releasing the pipeline.
      */
     suspend fun run(
         deadline: Instant,
@@ -168,7 +168,13 @@ class Pipeline(
                 state.update { it.copy(running = null) }
                 lock.unlock()
             }
-            if (!asked.get() || outcome is RunOutcome.More || !clock.instant().isBefore(deadline)) break
+            if (!asked.get() || outcome is RunOutcome.More || outcome is RunOutcome.Paused) break
+            if (!clock.instant().isBefore(deadline)) {
+                // Asked for as the run ended past its deadline: ended as More, its follow-up
+                // takes it, where Idle or WaitFor would queue nothing for it.
+                requested.get().minOrNull()?.let { outcome = RunOutcome.More(it) }
+                break
+            }
             // Taken by another meanwhile: it sees what was asked for.
             if (!lock.tryLock()) break
         }

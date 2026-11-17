@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.user
 
+import app.cash.sqldelight.db.QueryResult
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.testUser
@@ -69,6 +70,34 @@ class ChoiceLogTest {
         assertEquals(emptyList(), before)
         assertEquals(listOf(a), favorites())
     }
+
+    @Test
+    fun `merging a log brings its marks and album items to the catalog, keeping the rest`() {
+        choices.mark(setOf(b), Mark.Hidden, on = true)
+        val album = choices.createAlbum(AlbumName.parse("Goa")!!)
+        val at = clock.millis()
+
+        val report =
+            choices.mergeLog(
+                otherLog(a, at) +
+                    UserData.LoggedOp("other:item", at, 1, "other", album, "item", a.hex, "1"),
+            )
+
+        assertEquals(1, report.marksAdded)
+        assertEquals(1, report.albumItemsAdded)
+        assertEquals(
+            setOf("${a.hex}:favorite", "${b.hex}:hidden", "$album:${a.hex}"),
+            catalogRows("SELECT fingerprint || ':' || kind FROM user_mark") +
+                catalogRows("SELECT album_id || ':' || fingerprint FROM user_album_item"),
+        )
+    }
+
+    private fun catalogRows(sql: String): Set<String> =
+        catalog.driver
+            .executeQuery(null, sql, { cursor ->
+                QueryResult.Value(buildSet { while (cursor.next().value) add(cursor.getString(0)!!) })
+            }, 0)
+            .value
 
     @Test
     fun `a deleted album's items stay in the log, and the choices equal a full refold`() {

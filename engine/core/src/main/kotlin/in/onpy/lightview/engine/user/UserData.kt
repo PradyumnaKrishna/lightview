@@ -433,28 +433,64 @@ class UserData(
         }
 
     /**
-     * Logs [ops] and reports what the user gains, counted on the choices themselves: the
-     * log may grow (the same fact under another operation's ID) while nothing changes.
+     * Counts gains on the choices, not the log, which may grow while nothing changes. Only the keys [ops]
+     * touch are counted and copied: a joining device merges many batches, each would refill everything.
      */
-    private fun merged(ops: List<Op>, fingerprints: List<String>, synced: Boolean): MergeReport {
-        val before = snapshot()
-        write(ops, copy = ::copyAll, synced = synced)
-        val after = snapshot()
-        val added = { of: (UserState) -> Set<Any> -> (of(after) - of(before)).size }
-        val matched =
-            fingerprints.chunked(CHUNK).sumOf {
-                catalog.assetMetadataQueries
-                    .referencedFingerprints(it)
-                    .executeAsList()
-                    .size
-            }
-        return MergeReport(
-            marksAdded = added { st -> st.marks.map { it.fingerprint to it.mark }.toSet() },
-            albumsAdded = added { st -> st.albums.map { it.id }.toSet() },
-            albumItemsAdded = added { st -> st.albums.flatMap { a -> a.items.map { a.id to it.fingerprint } }.toSet() },
-            matched = matched,
-            waiting = fingerprints.size - matched,
+    private fun merged(ops: List<Op>, fingerprints: List<String>, synced: Boolean): MergeReport =
+        synchronized(lock) {
+            val keys = ops.map { it.subject to it.field }
+            val before = touchedState(keys)
+            write(ops, copy = { copyKeys(keys) }, synced = synced)
+            val after = touchedState(keys)
+            val matched =
+                fingerprints.chunked(CHUNK).sumOf {
+                    catalog.assetMetadataQueries
+                        .referencedFingerprints(it)
+                        .executeAsList()
+                        .size
+                }
+            MergeReport(
+                marksAdded = (after.marks - before.marks).size,
+                albumsAdded = (after.albums - before.albums).size,
+                albumItemsAdded = (after.albumItems - before.albumItems).size,
+                matched = matched,
+                waiting = fingerprints.size - matched,
+            )
+        }
+
+    private data class Touched(
+        val marks: Set<Pair<String, String>>,
+        val albums: Set<String>,
+        val albumItems: Set<Pair<String, String>>,
+    )
+
+    private fun touchedState(keys: List<Pair<String, String>>): Touched {
+        val marked = keys.filter { it.second in MARK_FIELDS }.toSet()
+        val albums = keys.filter { it.second in ALBUM_FIELDS }.mapTo(mutableSetOf()) { it.first }
+        val present = albums.filterTo(mutableSetOf()) { choices.album(it).executeAsOneOrNull() != null }
+        return Touched(
+            marks =
+                marked
+                    .map { it.first }
+                    .distinct()
+                    .chunked(CHUNK)
+                    .flatMap { choices.marksFor(it).executeAsList() }
+                    .map { it.fingerprint to it.kind }
+                    .filterTo(mutableSetOf()) { it in marked },
+            albums = present,
+            albumItems =
+                present.flatMapTo(mutableSetOf()) { id ->
+                    choices.itemsOfAlbum(id).executeAsList().map { id to it.fingerprint }
+                },
         )
+    }
+
+    private fun copyKeys(keys: List<Pair<String, String>>) {
+        copyChoicesOf(
+            keys.filter { it.second in MARK_FIELDS }.map { it.first }.distinct(),
+            keys.filter { it.second in ALBUM_FIELDS }.map { it.first },
+        )
+        if (keys.any { it.second in FOLDER_FIELDS }) copyFolders()
     }
 
     // Drive sync's view of the log (ChoiceSync); its state lives in user.db beside the log.
@@ -569,7 +605,7 @@ class UserData(
                     now
                         .filter { (key, op) -> key !in want && key.second in SWITCHED && op.value == ON }
                         .map { (key, _) -> Op(key.first, key.second, key.third, OFF, at = asOf.at, n = asOf.n) }
-            write(ops, copy = ::copyAll)
+            write(ops, copy = { copyKeys(ops.map { it.subject to it.field }) })
             ops.size
         }
 

@@ -466,17 +466,20 @@ class LightViewEngine internal constructor(
             backupsWhileCharging = settings.backupsWhileChargingOnly,
         )
 
+    /** The network and power, as Android's callbacks report them: read before every file. */
+    private val signals by lazy { PhoneSignals(context) }
+
     private fun conditions(): Conditions {
-        val connectivity = context.getSystemService(ConnectivityManager::class.java)
         val low = storage.check()
         storagePause.value = low
+        val phone = signals.now.value
         return Conditions(
             signedIn = drive.account.value != null || !folders.hasDriveFolders(),
-            online = connectivity.activeNetwork != null,
-            metered = connectivity.isActiveNetworkMetered,
-            onCharger = context.isOnPower(),
+            online = phone.online,
+            metered = phone.metered,
+            onCharger = phone.onCharger,
             storageLow = low != null,
-            batteryLow = context.isBatteryLow(),
+            batteryLow = phone.batteryLow,
             budgetLeft = budget.roomToday(),
             budgetResetsAt = dailyLimit().resetsAt,
         )
@@ -694,7 +697,8 @@ class LightViewEngine internal constructor(
      * it is the surest window Android gives. The user's job takes its turn at once: the
      * app's run yields to it ([Pipeline.run]), and finds it busy until it ends.
      * It runs while the app is in front ([followTheApp]) and is cancelled when it leaves;
-     * a background run then goes on with what is left.
+     * a background run is then queued for what is left, under what it waits for, as after a
+     * worker's run, and none when nothing is.
      */
     private suspend fun workWhileOpen() {
         try {
@@ -713,7 +717,17 @@ class LightViewEngine internal constructor(
                 if (outcome !is RunOutcome.More) withTimeoutOrNull(OPEN_IDLE.toMillis()) { wake.receive() }
             }
         } finally {
-            withContext(NonCancellable) { Scheduler.runNow(workManager, rules(live.value)) }
+            withContext(NonCancellable) {
+                // A look at what is left, slicing nothing: its deadline has passed.
+                val left =
+                    try {
+                        pipeline.run(clock.instant())
+                    } catch (e: Exception) {
+                        Log.e("LightView", "app's last look failed", e)
+                        RunOutcome.More(StageId.Keys)
+                    }
+                Scheduler.after(workManager, nextRequest(left, rules(live.value), clock.instant()))
+            }
         }
     }
 

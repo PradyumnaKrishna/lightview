@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Not [BatteryManager.isCharging], which is false once a plugged-in battery is full, so a phone
@@ -16,11 +24,55 @@ internal fun isOnPower(batteryChanged: Intent?): Boolean =
 internal fun Context.isOnPower(): Boolean =
     isOnPower(registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
 
-/**
- * Whether the battery is low and the phone not on power, as JobScheduler's "battery not
- * low" judges it: Android's own low flag, so background work and its constraint agree.
- */
-internal fun Context.isBatteryLow(): Boolean {
-    val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-    return !isOnPower(battery) && battery?.getBooleanExtra(BatteryManager.EXTRA_BATTERY_LOW, false) == true
+// Android's own low flag, as JobScheduler's "battery not low" uses, so work and its constraint agree.
+private fun isBatteryLow(batteryChanged: Intent?): Boolean =
+    !isOnPower(batteryChanged) && batteryChanged?.getBooleanExtra(BatteryManager.EXTRA_BATTERY_LOW, false) == true
+
+// Kept current by Android's callbacks, so the gate before each file reads a field.
+internal class PhoneSignals(context: Context) {
+    /**
+     * Whether there is a default network and whether it is [metered]; whether the phone is
+     * [onCharger] ([isOnPower]) and its battery low off the charger ([batteryLow]).
+     */
+    data class State(val online: Boolean, val metered: Boolean, val onCharger: Boolean, val batteryLow: Boolean)
+
+    private val state: MutableStateFlow<State>
+
+    val now: StateFlow<State>
+
+    init {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        val current = context.registerReceiver(null, filter)
+        state =
+            MutableStateFlow(
+                State(
+                    online = connectivity.activeNetwork != null,
+                    metered = connectivity.isActiveNetworkMetered,
+                    onCharger = isOnPower(current),
+                    batteryLow = isBatteryLow(current),
+                ),
+            )
+        now = state.asStateFlow()
+        context.registerReceiver(
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    state.update { it.copy(onCharger = isOnPower(intent), batteryLow = isBatteryLow(intent)) }
+                }
+            },
+            filter,
+        )
+        connectivity.registerDefaultNetworkCallback(
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    val metered = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                    state.update { it.copy(online = true, metered = metered) }
+                }
+
+                override fun onLost(network: Network) {
+                    state.update { it.copy(online = false) }
+                }
+            },
+        )
+    }
 }

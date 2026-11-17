@@ -130,6 +130,31 @@ class PipelineTest {
         }
 
     @Test
+    fun `a request as a run ends past its deadline ends the run as More`() =
+        runBlocking {
+            val choices = Items(StageId.Choices, 0)
+            lateinit var pipeline: Pipeline
+            val details =
+                object : Pipeline.Stage {
+                    override val id = StageId.Details
+
+                    override suspend fun pending(): Pipeline.Pending? {
+                        if (choices.items == 0) {
+                            choices.items = 1
+                            pipeline.request(StageId.Choices)
+                        }
+                        return null
+                    }
+
+                    override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit) =
+                        Pipeline.Slice.Done
+                }
+            pipeline = pipeline(choices, details)
+
+            assertEquals(RunOutcome.More(StageId.Choices), pipeline.run(Instant.now().minusSeconds(1)))
+        }
+
+    @Test
     fun `a pause returns Paused, and a run after resuming finishes the work`() =
         runBlocking {
             val details = Items(StageId.Details, 3) { left -> if (left == 2) rules = rules.copy(paused = true) }
