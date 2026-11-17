@@ -48,6 +48,9 @@ data class LibraryFolder(
 /** `drive:<Drive folder ID>`, alike whether the folder is read plain or through crypt. */
 fun folderKey(kind: String, root: String): String = "${kind.substringBefore('-')}:$root"
 
+/** Wall time [at] (epoch ms) and a counter [n] within it. */
+data class ClockTime(val at: Long, val n: Long)
+
 /**
  * The only writer of `user.db` and of its copy in the catalog.
  *
@@ -71,7 +74,8 @@ class UserData(
     /**
      * One operation: [field] of [subject] (and [obj] for an album's item) set to [value].
      * [id] and [at] are given for operations from elsewhere (an import, a carried choice),
-     * so the same operation always has the same ID; local ones get both here.
+     * so the same operation always has the same ID; local ones get both here, but a
+     * revert's, dated when the user asked ([revertTo]).
      */
     private data class Op(
         val subject: String,
@@ -525,14 +529,23 @@ class UserData(
             LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
         }
 
+    /** After every operation logged or seen here and before any logged later, so a revert runs as of the tap. */
+    fun clockNow(): ClockTime =
+        synchronized(lock) {
+            user.transactionWithResult {
+                val stamp = Stamp(choices.clock().executeAsOne())
+                val (at, n) = stamp.tick(clock.millis())
+                stamp.save()
+                ClockTime(at, n)
+            }
+        }
+
     /**
-     * Makes the choices what [target] (a copy's winning operations) says, by writing new
-     * operations: nothing is undone in the log, so the revert syncs like any change and can
-     * itself be reverted. The library's folders stay as they are. A choice [target] doesn't hold (made after the copy) is cleared: a
-     * mark taken off, an album or album item removed; names and covers of such albums stay
-     * as they are, unseen while the album is gone. Returns the operations written.
+     * Writes new operations dated [asOf] instead of undoing the log, so a revert syncs, can be reverted, and
+     * loses to later changes anywhere; repeating it writes nothing. Folders stay; a choice [target] lacks is
+     * cleared, but the names and covers of albums it removes stay, unseen.
      */
-    fun revertTo(target: List<LoggedOp>): Int =
+    fun revertTo(target: List<LoggedOp>, asOf: ClockTime): Int =
         synchronized(lock) {
             // The folder list is left as it is: a revert is about marks and albums.
             fun winners(ops: List<LoggedOp>) =
@@ -543,17 +556,19 @@ class UserData(
             val want = winners(target)
             val now =
                 winners(
-                    choices.allOps().executeAsList().map {
-                        LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
-                    },
+                    choices
+                        .allOps()
+                        .executeAsList()
+                        .filter { it.at < asOf.at || (it.at == asOf.at && it.n <= asOf.n) }
+                        .map { LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_) },
                 )
             val ops =
                 want.filter { (key, op) -> now[key]?.value != op.value }.map { (key, op) ->
-                    Op(key.first, key.second, key.third, op.value)
+                    Op(key.first, key.second, key.third, op.value, at = asOf.at, n = asOf.n)
                 } +
                     now
                         .filter { (key, op) -> key !in want && key.second in SWITCHED && op.value == ON }
-                        .map { (key, _) -> Op(key.first, key.second, key.third, OFF) }
+                        .map { (key, _) -> Op(key.first, key.second, key.third, OFF, at = asOf.at, n = asOf.n) }
             write(ops, copy = ::copyAll)
             ops.size
         }

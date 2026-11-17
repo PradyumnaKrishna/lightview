@@ -1,20 +1,22 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- What the user asked of the library and the pipeline hasn't done yet (sync.Intents): kind
--- 'turnOn', 'remove' (target: the device's stream), 'changeKey', 'restore' or 'revert'
--- (target: the copy's logical name). A row goes once its stage finds it done. secret names
--- its secret, kept under the Keystore before the row is written; problem holds why the
--- last try failed, and the stage tries again.
+-- A row goes once its stage finds it done. secret is kept in the Keystore before the row is
+-- written. A revert keeps the hybrid-logical-clock time of the tap, as of which it is done.
 CREATE TABLE sync_intent (
     id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,
     target TEXT,
     at INTEGER NOT NULL,
     secret TEXT,
-    problem TEXT
+    problem TEXT,
+    tries INTEGER NOT NULL DEFAULT 0,
+    retry_at INTEGER,
+    gave_up INTEGER NOT NULL DEFAULT 0,
+    clock_at INTEGER,
+    clock_n INTEGER
 );
 
 add:
-INSERT INTO sync_intent(kind, target, at, secret) VALUES (?, ?, ?, ?);
+INSERT INTO sync_intent(kind, target, at, secret, clock_at, clock_n) VALUES (?, ?, ?, ?, ?, ?);
 
 lastId:
 SELECT last_insert_rowid();
@@ -25,8 +27,17 @@ SELECT * FROM sync_intent ORDER BY id;
 ofKind:
 SELECT * FROM sync_intent WHERE kind = ? ORDER BY id;
 
-failed:
-UPDATE sync_intent SET problem = ? WHERE id = ?;
+byId:
+SELECT * FROM sync_intent WHERE id = ?;
+
+retryLater:
+UPDATE sync_intent SET problem = ?, tries = tries + 1, retry_at = ? WHERE id = ?;
+
+gaveUp:
+UPDATE sync_intent SET problem = ?, gave_up = 1, retry_at = NULL WHERE id = ?;
+
+retryNow:
+UPDATE sync_intent SET problem = NULL, tries = 0, retry_at = NULL, gave_up = 0 WHERE id = ?;
 
 done:
 DELETE FROM sync_intent WHERE id = ?;

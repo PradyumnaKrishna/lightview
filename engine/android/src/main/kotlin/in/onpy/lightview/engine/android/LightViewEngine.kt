@@ -677,9 +677,10 @@ class LightViewEngine internal constructor(
             }
 
             is RunOutcome.WaitFor -> {
-                outcome.waits.entries.joinToString { (stage, wait) ->
-                    "${stage.name} waits: ${wait::class.simpleName}"
-                }
+                (
+                    outcome.waits.map { (stage, wait) -> "${stage.name} waits: ${wait::class.simpleName}" } +
+                        outcome.later.keys.map { "${it.name} held back" }
+                ).joinToString()
             }
 
             else -> {
@@ -921,12 +922,32 @@ private fun deviceInfo(context: Context): DeviceInfo {
     return DeviceInfo(name?.takeIf { it.isNotBlank() } ?: model, model, appVersion(context))
 }
 
-/** Where the secrets of the user's sync intents are kept: under the Keystore, readable in the background. */
+// One file per intent under the Keystore, so one that can't be read never costs another.
 private fun intentSecrets(context: Context): IntentSecrets {
-    val store = SecretStore(File(context.noBackupFilesDir, "sync.intents.enc"))
-    return object : IntentSecrets {
-        override fun load() = store.load()
+    val dir = File(context.noBackupFilesDir, "sync.intents")
+    // The one file every secret shared before; never released.
+    File(context.noBackupFilesDir, "sync.intents.enc").delete()
 
-        override fun save(text: String) = store.save(text)
+    fun store(name: String) = SecretStore(File(dir, "$name$SECRET"))
+    return object : IntentSecrets {
+        override fun load(name: String) = store(name).load()
+
+        override fun save(name: String, text: String) {
+            dir.mkdirs()
+            store(name).save(text)
+        }
+
+        override fun delete(name: String) = store(name).delete()
+
+        override fun names(): Set<String> =
+            dir
+                .listFiles()
+                .orEmpty()
+                .map { it.name }
+                .filter { it.endsWith(SECRET) }
+                .map { it.removeSuffix(SECRET) }
+                .toSet()
     }
 }
+
+private const val SECRET = ".enc"

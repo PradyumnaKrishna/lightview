@@ -218,6 +218,20 @@ enum class SyncProblemMessage(val raw: Int) {
   }
 }
 
+enum class SyncIntentKindMessage(val raw: Int) {
+  TURN_ON(0),
+  REMOVE(1),
+  CHANGE_KEY(2),
+  RESTORE(3),
+  REVERT(4);
+
+  companion object {
+    fun ofRaw(raw: Int): SyncIntentKindMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 enum class TurnOnRefusalMessage(val raw: Int) {
   NEWER_APP(0),
   DAMAGED(1);
@@ -254,11 +268,71 @@ enum class DriveDataMessage(val raw: Int) {
 }
 
 /**
+ * A user's ask the background work hasn't done yet: its [id] (to cancel it), [kind],
+ * what it is about ([target]: a device's stream, or a copy's id), why its last try failed
+ * ([problem]), and whether it [failed] for good: it is then never tried again, and stays
+ * until cancelled.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class SyncIntentMessage (
+  val id: Long,
+  val kind: SyncIntentKindMessage,
+  val target: String? = null,
+  val problem: SyncProblemMessage? = null,
+  val failed: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): SyncIntentMessage {
+      val id = pigeonVar_list[0] as Long
+      val kind = pigeonVar_list[1] as SyncIntentKindMessage
+      val target = pigeonVar_list[2] as String?
+      val problem = pigeonVar_list[3] as SyncProblemMessage?
+      val failed = pigeonVar_list[4] as Boolean
+      return SyncIntentMessage(id, kind, target, problem, failed)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      id,
+      kind,
+      target,
+      problem,
+      failed,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as SyncIntentMessage
+    return SyncPigeonUtils.deepEquals(this.id, other.id) && SyncPigeonUtils.deepEquals(this.kind, other.kind) && SyncPigeonUtils.deepEquals(this.target, other.target) && SyncPigeonUtils.deepEquals(this.problem, other.problem) && SyncPigeonUtils.deepEquals(this.failed, other.failed)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SyncPigeonUtils.deepHash(this.id)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.kind)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.target)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.problem)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.failed)
+    return result
+  }
+  override fun toString(): String {
+    return "SyncIntentMessage(id=$id, kind=$kind, target=$target, problem=$problem, failed=$failed)"
+  }
+}
+
+/**
  * Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem],
  * with the device it is about ([problemDevice], for a rollback or an update needed).
  * The run under way, and how far it is, come with the library's status (status.dart).
  * While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
- * user's recovery key.
+ * user's recovery key. [intents]: the user's asks not done yet, oldest first.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -268,7 +342,8 @@ data class SyncStatusMessage (
   val problem: SyncProblemMessage? = null,
   val problemDevice: String? = null,
   val unlocking: Boolean,
-  val needsKey: Boolean
+  val needsKey: Boolean,
+  val intents: List<SyncIntentMessage>
 )
  {
   companion object {
@@ -279,7 +354,8 @@ data class SyncStatusMessage (
       val problemDevice = pigeonVar_list[3] as String?
       val unlocking = pigeonVar_list[4] as Boolean
       val needsKey = pigeonVar_list[5] as Boolean
-      return SyncStatusMessage(on, lastSynced, problem, problemDevice, unlocking, needsKey)
+      val intents = pigeonVar_list[6] as List<SyncIntentMessage>
+      return SyncStatusMessage(on, lastSynced, problem, problemDevice, unlocking, needsKey, intents)
     }
   }
   fun toList(): List<Any?> {
@@ -290,6 +366,7 @@ data class SyncStatusMessage (
       problemDevice,
       unlocking,
       needsKey,
+      intents,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -300,7 +377,7 @@ data class SyncStatusMessage (
       return true
     }
     val other = other as SyncStatusMessage
-    return SyncPigeonUtils.deepEquals(this.on, other.on) && SyncPigeonUtils.deepEquals(this.lastSynced, other.lastSynced) && SyncPigeonUtils.deepEquals(this.problem, other.problem) && SyncPigeonUtils.deepEquals(this.problemDevice, other.problemDevice) && SyncPigeonUtils.deepEquals(this.unlocking, other.unlocking) && SyncPigeonUtils.deepEquals(this.needsKey, other.needsKey)
+    return SyncPigeonUtils.deepEquals(this.on, other.on) && SyncPigeonUtils.deepEquals(this.lastSynced, other.lastSynced) && SyncPigeonUtils.deepEquals(this.problem, other.problem) && SyncPigeonUtils.deepEquals(this.problemDevice, other.problemDevice) && SyncPigeonUtils.deepEquals(this.unlocking, other.unlocking) && SyncPigeonUtils.deepEquals(this.needsKey, other.needsKey) && SyncPigeonUtils.deepEquals(this.intents, other.intents)
   }
 
   override fun hashCode(): Int {
@@ -311,10 +388,11 @@ data class SyncStatusMessage (
     result = 31 * result + SyncPigeonUtils.deepHash(this.problemDevice)
     result = 31 * result + SyncPigeonUtils.deepHash(this.unlocking)
     result = 31 * result + SyncPigeonUtils.deepHash(this.needsKey)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.intents)
     return result
   }
   override fun toString(): String {
-    return "SyncStatusMessage(on=$on, lastSynced=$lastSynced, problem=$problem, problemDevice=$problemDevice, unlocking=$unlocking, needsKey=$needsKey)"
+    return "SyncStatusMessage(on=$on, lastSynced=$lastSynced, problem=$problem, problemDevice=$problemDevice, unlocking=$unlocking, needsKey=$needsKey, intents=$intents)"
   }
 }
 
@@ -600,10 +678,8 @@ data class TurnOnFailedMessage (
 }
 
 /**
- * A device of the library: its ID ([stream]), name, when it was last seen (epoch ms),
- * whether it is this one, whether it was not seen for months ([stale]), and whether the
- * user asked to remove it and it isn't gone from Drive yet ([removing]), with why the
- * last try failed ([removeProblem]; it is tried again).
+ * [lastSeen] in epoch ms; [stale] when not seen for months. One being removed stays listed until
+ * Drive shows it gone.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -612,9 +688,7 @@ data class SyncDeviceMessage (
   val name: String,
   val lastSeen: Long,
   val thisDevice: Boolean,
-  val stale: Boolean,
-  val removing: Boolean,
-  val removeProblem: SyncProblemMessage? = null
+  val stale: Boolean
 )
  {
   companion object {
@@ -624,9 +698,7 @@ data class SyncDeviceMessage (
       val lastSeen = pigeonVar_list[2] as Long
       val thisDevice = pigeonVar_list[3] as Boolean
       val stale = pigeonVar_list[4] as Boolean
-      val removing = pigeonVar_list[5] as Boolean
-      val removeProblem = pigeonVar_list[6] as SyncProblemMessage?
-      return SyncDeviceMessage(stream, name, lastSeen, thisDevice, stale, removing, removeProblem)
+      return SyncDeviceMessage(stream, name, lastSeen, thisDevice, stale)
     }
   }
   fun toList(): List<Any?> {
@@ -636,8 +708,6 @@ data class SyncDeviceMessage (
       lastSeen,
       thisDevice,
       stale,
-      removing,
-      removeProblem,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -648,7 +718,7 @@ data class SyncDeviceMessage (
       return true
     }
     val other = other as SyncDeviceMessage
-    return SyncPigeonUtils.deepEquals(this.stream, other.stream) && SyncPigeonUtils.deepEquals(this.name, other.name) && SyncPigeonUtils.deepEquals(this.lastSeen, other.lastSeen) && SyncPigeonUtils.deepEquals(this.thisDevice, other.thisDevice) && SyncPigeonUtils.deepEquals(this.stale, other.stale) && SyncPigeonUtils.deepEquals(this.removing, other.removing) && SyncPigeonUtils.deepEquals(this.removeProblem, other.removeProblem)
+    return SyncPigeonUtils.deepEquals(this.stream, other.stream) && SyncPigeonUtils.deepEquals(this.name, other.name) && SyncPigeonUtils.deepEquals(this.lastSeen, other.lastSeen) && SyncPigeonUtils.deepEquals(this.thisDevice, other.thisDevice) && SyncPigeonUtils.deepEquals(this.stale, other.stale)
   }
 
   override fun hashCode(): Int {
@@ -658,12 +728,10 @@ data class SyncDeviceMessage (
     result = 31 * result + SyncPigeonUtils.deepHash(this.lastSeen)
     result = 31 * result + SyncPigeonUtils.deepHash(this.thisDevice)
     result = 31 * result + SyncPigeonUtils.deepHash(this.stale)
-    result = 31 * result + SyncPigeonUtils.deepHash(this.removing)
-    result = 31 * result + SyncPigeonUtils.deepHash(this.removeProblem)
     return result
   }
   override fun toString(): String {
-    return "SyncDeviceMessage(stream=$stream, name=$name, lastSeen=$lastSeen, thisDevice=$thisDevice, stale=$stale, removing=$removing, removeProblem=$removeProblem)"
+    return "SyncDeviceMessage(stream=$stream, name=$name, lastSeen=$lastSeen, thisDevice=$thisDevice, stale=$stale)"
   }
 }
 
@@ -1080,110 +1148,120 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
       }
       130.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          TurnOnRefusalMessage.ofRaw(it.toInt())
+          SyncIntentKindMessage.ofRaw(it.toInt())
         }
       }
       131.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          CopyLevelMessage.ofRaw(it.toInt())
+          TurnOnRefusalMessage.ofRaw(it.toInt())
         }
       }
       132.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          DriveDataMessage.ofRaw(it.toInt())
+          CopyLevelMessage.ofRaw(it.toInt())
         }
       }
       133.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          SyncStatusMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          DriveDataMessage.ofRaw(it.toInt())
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnStartedMessage.fromList(it)
+          SyncIntentMessage.fromList(it)
         }
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnWaitingMessage.fromList(it)
+          SyncStatusMessage.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnedOnMessage.fromList(it)
+          TurnOnStartedMessage.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnNeedsPassphraseMessage.fromList(it)
+          TurnOnWaitingMessage.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnWrongPassphraseMessage.fromList(it)
+          TurnedOnMessage.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnCancelledMessage.fromList(it)
+          TurnOnNeedsPassphraseMessage.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnRefusedMessage.fromList(it)
+          TurnOnWrongPassphraseMessage.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TurnOnFailedMessage.fromList(it)
+          TurnOnCancelledMessage.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SyncDeviceMessage.fromList(it)
+          TurnOnRefusedMessage.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DevicesListedMessage.fromList(it)
+          TurnOnFailedMessage.fromList(it)
         }
       }
       144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DevicesNeedKeyMessage.fromList(it)
+          SyncDeviceMessage.fromList(it)
         }
       }
       145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeviceRemovedMessage.fromList(it)
+          DevicesListedMessage.fromList(it)
         }
       }
       146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          RemoveDeviceFailedMessage.fromList(it)
+          DevicesNeedKeyMessage.fromList(it)
         }
       }
       147.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SyncCopyMessage.fromList(it)
+          DeviceRemovedMessage.fromList(it)
         }
       }
       148.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DriveDataDeletedMessage.fromList(it)
+          RemoveDeviceFailedMessage.fromList(it)
         }
       }
       149.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeleteDriveDataCancelledMessage.fromList(it)
+          SyncCopyMessage.fromList(it)
         }
       }
       150.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeleteDriveDataFailedMessage.fromList(it)
+          DriveDataDeletedMessage.fromList(it)
         }
       }
       151.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DeleteDriveDataCancelledMessage.fromList(it)
+        }
+      }
+      152.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DeleteDriveDataFailedMessage.fromList(it)
+        }
+      }
+      153.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           DriveSpaceMessage.fromList(it)
         }
@@ -1197,92 +1275,100 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is TurnOnRefusalMessage -> {
+      is SyncIntentKindMessage -> {
         stream.write(130)
         writeValue(stream, value.raw.toLong())
       }
-      is CopyLevelMessage -> {
+      is TurnOnRefusalMessage -> {
         stream.write(131)
         writeValue(stream, value.raw.toLong())
       }
-      is DriveDataMessage -> {
+      is CopyLevelMessage -> {
         stream.write(132)
         writeValue(stream, value.raw.toLong())
       }
-      is SyncStatusMessage -> {
+      is DriveDataMessage -> {
         stream.write(133)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is TurnOnStartedMessage -> {
+      is SyncIntentMessage -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is TurnOnWaitingMessage -> {
+      is SyncStatusMessage -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is TurnedOnMessage -> {
+      is TurnOnStartedMessage -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is TurnOnNeedsPassphraseMessage -> {
+      is TurnOnWaitingMessage -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is TurnOnWrongPassphraseMessage -> {
+      is TurnedOnMessage -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is TurnOnCancelledMessage -> {
+      is TurnOnNeedsPassphraseMessage -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is TurnOnRefusedMessage -> {
+      is TurnOnWrongPassphraseMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is TurnOnFailedMessage -> {
+      is TurnOnCancelledMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is SyncDeviceMessage -> {
+      is TurnOnRefusedMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is DevicesListedMessage -> {
+      is TurnOnFailedMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is DevicesNeedKeyMessage -> {
+      is SyncDeviceMessage -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is DeviceRemovedMessage -> {
+      is DevicesListedMessage -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is RemoveDeviceFailedMessage -> {
+      is DevicesNeedKeyMessage -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is SyncCopyMessage -> {
+      is DeviceRemovedMessage -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is DriveDataDeletedMessage -> {
+      is RemoveDeviceFailedMessage -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataCancelledMessage -> {
+      is SyncCopyMessage -> {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataFailedMessage -> {
+      is DriveDataDeletedMessage -> {
         stream.write(150)
         writeValue(stream, value.toList())
       }
-      is DriveSpaceMessage -> {
+      is DeleteDriveDataCancelledMessage -> {
         stream.write(151)
+        writeValue(stream, value.toList())
+      }
+      is DeleteDriveDataFailedMessage -> {
+        stream.write(152)
+        writeValue(stream, value.toList())
+      }
+      is DriveSpaceMessage -> {
+        stream.write(153)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1319,10 +1405,9 @@ interface SyncApi {
   suspend fun restoreCopy(id: String): SyncProblemMessage?
   /** Applied as new changes that sync. Null once asked, else why not. */
   suspend fun revertChoices(id: String): SyncProblemMessage?
-  /**
-   * What Light View's data in Drive takes, and the account's free space; read only. Null
-   * when Drive can't be asked now (offline, or no leave for the folder yet).
-   */
+  /** Pending or failed; what it already did stays done. */
+  suspend fun cancelIntent(id: Long)
+  /** Null when Drive can't be asked now (offline, or no leave for the folder yet). */
   suspend fun driveSpace(): DriveSpaceMessage?
   suspend fun driveData(): DriveDataMessage
   /**
@@ -1533,6 +1618,26 @@ interface SyncApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.revertChoices(idArg))
+              } catch (exception: Throwable) {
+                SyncPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.cancelIntent$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val idArg = args[0] as Long
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                api.cancelIntent(idArg)
+                listOf(null)
               } catch (exception: Throwable) {
                 SyncPigeonUtils.wrapError(exception)
               }

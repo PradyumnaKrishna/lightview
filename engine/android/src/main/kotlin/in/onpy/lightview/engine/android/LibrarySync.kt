@@ -301,6 +301,8 @@ class LibrarySync internal constructor(
                     intents.pending().any { it is KeyIntent.TurnOn || joining() != null }
                 }
 
+            override suspend fun later() = intents.nextTry(KEY_INTENTS)
+
             override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
                 running.withLock {
                     var slice: Pipeline.Slice = Pipeline.Slice.Done
@@ -394,6 +396,13 @@ class LibrarySync internal constructor(
 
     /** The user's asks not done yet, as the pipeline's status shows them. */
     fun intentStates(): List<IntentState> = intents.states()
+
+    fun cancelIntent(id: Long): Boolean {
+        val kind = intents.states().firstOrNull { it.id == id }?.kind ?: return false
+        if (!intents.cancel(id)) return false
+        ask(if (kind in COPY_INTENTS) StageId.Choices else StageId.Unlock)
+        return true
+    }
 
     /**
      * Deletes this device's entry from a sync state started afresh, so the library's
@@ -527,6 +536,8 @@ class LibrarySync internal constructor(
                     joining() != null && (choicesDue() || intents.copyIntents().isNotEmpty())
                 }
 
+            override suspend fun later() = if (joining() != null) intents.nextTry(COPY_INTENTS) else null
+
             override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
                 running.withLock {
                     val joining = joining() ?: return@withLock Pipeline.Slice.Done
@@ -640,11 +651,10 @@ class LibrarySync internal constructor(
     fun restoreCopy(id: String): CopyAction = askCopy(id, intents::restore)
 
     /**
-     * Makes the choices what dated copy [id] says, by new operations the Choices stage
-     * writes ([UserData.revertTo]): they sync like any change, and can themselves be
-     * reverted. Returns once asked.
+     * By new operations, so they sync like any change and can themselves be reverted; a change made
+     * before the stage runs still wins.
      */
-    fun revertChoices(id: String): CopyAction = askCopy(id, intents::revert)
+    fun revertChoices(id: String): CopyAction = askCopy(id) { intents.revert(it, user.clockNow()) }
 
     private fun askCopy(id: String, ask: (String) -> Long): CopyAction {
         joining() ?: return CopyAction.NotJoined
@@ -654,13 +664,13 @@ class LibrarySync internal constructor(
         return CopyAction.Done
     }
 
-    /**
-     * Does the copy intents waiting ([restoreCopy], [revertChoices]) under [membership], in
-     * the Choices stage; one whose copy can't be read now records why and is tried again.
-     */
     private fun copyIntents(membership: Membership) {
         for (intent in intents.copyIntents()) {
-            val logical = Logical.parse(intent.copy) ?: continue
+            val logical = Logical.parse(intent.copy)
+            if (logical == null) {
+                intents.failed(intent.id, SyncProblem.Damaged(1))
+                continue
+            }
             val copy =
                 try {
                     copySync(membership).read(logical)
@@ -682,7 +692,7 @@ class LibrarySync internal constructor(
                 }
 
                 is CopyIntent.Revert -> {
-                    user.revertTo(copy.choices)
+                    user.revertTo(copy.choices, intent.asOf ?: user.clockNow())
                     askChoices(SOON)
                 }
             }
@@ -871,7 +881,6 @@ class LibrarySync internal constructor(
             if (joining() == null) return@withContext Devices.NeedsKey
             val own = user.syncState().stream
             val now = clock.instant()
-            val removing = intents.states().filter { it.kind == IntentKind.Remove }.associateBy { it.target }
             Devices.Listed(
                 known
                     .peers()
@@ -882,8 +891,6 @@ class LibrarySync internal constructor(
                             lastSeen = it.lastSeen,
                             thisDevice = it.stream == own,
                             stale = it.stream != own && Duration.between(it.lastSeen, now) >= STALE,
-                            removing = it.stream in removing,
-                            removeProblem = removing[it.stream]?.problem,
                         )
                     }.sortedByDescending { it.lastSeen },
             )
@@ -947,6 +954,10 @@ class LibrarySync internal constructor(
         val SOON: Duration = Duration.ofSeconds(30)
 
         val STALE: Duration = Duration.ofDays(90)
+
+        /** The intents the Unlock stage publishes, and those the Choices stage does. */
+        val KEY_INTENTS = setOf(IntentKind.TurnOn, IntentKind.Remove, IntentKind.ChangeKey)
+        val COPY_INTENTS = setOf(IntentKind.Restore, IntentKind.Revert)
     }
 }
 
@@ -1024,18 +1035,10 @@ sealed interface DeleteDriveData {
     data class Failed(val error: SourceError) : DeleteDriveData
 }
 
-/**
- * A device of the library: its [stream] (its ID), [name], when it was [lastSeen], whether
- * it is [thisDevice], whether it is [stale] (not seen for months; the user may remove it),
- * and whether the user asked to remove it ([removing]) and it isn't gone from Drive yet,
- * with why the last try failed ([removeProblem]; it is tried again).
- */
 data class SyncDevice(
     val stream: String,
     val name: String,
     val lastSeen: Instant,
     val thisDevice: Boolean,
     val stale: Boolean,
-    val removing: Boolean = false,
-    val removeProblem: SyncProblem? = null,
 )

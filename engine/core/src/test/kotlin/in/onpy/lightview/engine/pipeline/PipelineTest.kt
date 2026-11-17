@@ -171,6 +171,26 @@ class PipelineTest {
         }
 
     @Test
+    fun `a stage held back after it threw gets a follow-up when its backoff ends`() =
+        runBlocking {
+            val broken =
+                object : Pipeline.Stage {
+                    override val id = StageId.Choices
+
+                    override suspend fun pending() = Pipeline.Pending(1)
+
+                    override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
+                        throw IllegalStateException("a bug")
+                }
+            val now = Instant.now()
+
+            val next = nextRequest(pipeline(broken).run(forever), rules, now)
+
+            val run = assertIs<Next.FollowUps>(next).runs.single()
+            assertEquals(Pipeline.FAILED_BACKOFF.toMinutes(), run.delay.plusSeconds(30).toMinutes())
+        }
+
+    @Test
     fun `a run that waits its turn gets the pipeline from the run holding it`() =
         runBlocking(Dispatchers.Default) {
             val started = CompletableDeferred<Unit>()

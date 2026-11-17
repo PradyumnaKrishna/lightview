@@ -100,17 +100,82 @@ enum SyncProblemMessage {
   unknown,
 }
 
+/// What the user asked of the library.
+enum SyncIntentKindMessage { turnOn, remove, changeKey, restore, revert }
+
 enum TurnOnRefusalMessage { newerApp, damaged }
 
 enum CopyLevelMessage { data, details, complete }
 
 enum DriveDataMessage { exists, none, unknown }
 
+/// A user's ask the background work hasn't done yet: its [id] (to cancel it), [kind],
+/// what it is about ([target]: a device's stream, or a copy's id), why its last try failed
+/// ([problem]), and whether it [failed] for good: it is then never tried again, and stays
+/// until cancelled.
+class SyncIntentMessage {
+  SyncIntentMessage({required this.id, required this.kind, this.target, this.problem, required this.failed});
+
+  int id;
+
+  SyncIntentKindMessage kind;
+
+  String? target;
+
+  SyncProblemMessage? problem;
+
+  bool failed;
+
+  List<Object?> _toList() {
+    return <Object?>[id, kind, target, problem, failed];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static SyncIntentMessage decode(Object result) {
+    result as List<Object?>;
+    return SyncIntentMessage(
+      id: result[0]! as int,
+      kind: result[1]! as SyncIntentKindMessage,
+      target: result[2] as String?,
+      problem: result[3] as SyncProblemMessage?,
+      failed: result[4]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SyncIntentMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) &&
+        _deepEquals(kind, other.kind) &&
+        _deepEquals(target, other.target) &&
+        _deepEquals(problem, other.problem) &&
+        _deepEquals(failed, other.failed);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SyncIntentMessage(id: $id, kind: $kind, target: $target, problem: $problem, failed: $failed)';
+  }
+}
+
 /// Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem],
 /// with the device it is about ([problemDevice], for a rollback or an update needed).
 /// The run under way, and how far it is, come with the library's status (status.dart).
 /// While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
-/// user's recovery key.
+/// user's recovery key. [intents]: the user's asks not done yet, oldest first.
 class SyncStatusMessage {
   SyncStatusMessage({
     required this.on,
@@ -119,6 +184,7 @@ class SyncStatusMessage {
     this.problemDevice,
     required this.unlocking,
     required this.needsKey,
+    required this.intents,
   });
 
   bool on;
@@ -133,8 +199,10 @@ class SyncStatusMessage {
 
   bool needsKey;
 
+  List<SyncIntentMessage> intents;
+
   List<Object?> _toList() {
-    return <Object?>[on, lastSynced, problem, problemDevice, unlocking, needsKey];
+    return <Object?>[on, lastSynced, problem, problemDevice, unlocking, needsKey, intents];
   }
 
   Object encode() {
@@ -150,6 +218,7 @@ class SyncStatusMessage {
       problemDevice: result[3] as String?,
       unlocking: result[4]! as bool,
       needsKey: result[5]! as bool,
+      intents: (result[6]! as List<Object?>).cast<SyncIntentMessage>(),
     );
   }
 
@@ -167,7 +236,8 @@ class SyncStatusMessage {
         _deepEquals(problem, other.problem) &&
         _deepEquals(problemDevice, other.problemDevice) &&
         _deepEquals(unlocking, other.unlocking) &&
-        _deepEquals(needsKey, other.needsKey);
+        _deepEquals(needsKey, other.needsKey) &&
+        _deepEquals(intents, other.intents);
   }
 
   @override
@@ -176,7 +246,7 @@ class SyncStatusMessage {
 
   @override
   String toString() {
-    return 'SyncStatusMessage(on: $on, lastSynced: $lastSynced, problem: $problem, problemDevice: $problemDevice, unlocking: $unlocking, needsKey: $needsKey)';
+    return 'SyncStatusMessage(on: $on, lastSynced: $lastSynced, problem: $problem, problemDevice: $problemDevice, unlocking: $unlocking, needsKey: $needsKey, intents: $intents)';
   }
 }
 
@@ -484,10 +554,8 @@ class TurnOnFailedMessage extends TurnOnMessage {
   }
 }
 
-/// A device of the library: its ID ([stream]), name, when it was last seen (epoch ms),
-/// whether it is this one, whether it was not seen for months ([stale]), and whether the
-/// user asked to remove it and it isn't gone from Drive yet ([removing]), with why the
-/// last try failed ([removeProblem]; it is tried again).
+/// [lastSeen] in epoch ms; [stale] when not seen for months. One being removed stays listed until
+/// Drive shows it gone.
 class SyncDeviceMessage {
   SyncDeviceMessage({
     required this.stream,
@@ -495,8 +563,6 @@ class SyncDeviceMessage {
     required this.lastSeen,
     required this.thisDevice,
     required this.stale,
-    required this.removing,
-    this.removeProblem,
   });
 
   String stream;
@@ -509,12 +575,8 @@ class SyncDeviceMessage {
 
   bool stale;
 
-  bool removing;
-
-  SyncProblemMessage? removeProblem;
-
   List<Object?> _toList() {
-    return <Object?>[stream, name, lastSeen, thisDevice, stale, removing, removeProblem];
+    return <Object?>[stream, name, lastSeen, thisDevice, stale];
   }
 
   Object encode() {
@@ -529,8 +591,6 @@ class SyncDeviceMessage {
       lastSeen: result[2]! as int,
       thisDevice: result[3]! as bool,
       stale: result[4]! as bool,
-      removing: result[5]! as bool,
-      removeProblem: result[6] as SyncProblemMessage?,
     );
   }
 
@@ -547,9 +607,7 @@ class SyncDeviceMessage {
         _deepEquals(name, other.name) &&
         _deepEquals(lastSeen, other.lastSeen) &&
         _deepEquals(thisDevice, other.thisDevice) &&
-        _deepEquals(stale, other.stale) &&
-        _deepEquals(removing, other.removing) &&
-        _deepEquals(removeProblem, other.removeProblem);
+        _deepEquals(stale, other.stale);
   }
 
   @override
@@ -558,7 +616,7 @@ class SyncDeviceMessage {
 
   @override
   String toString() {
-    return 'SyncDeviceMessage(stream: $stream, name: $name, lastSeen: $lastSeen, thisDevice: $thisDevice, stale: $stale, removing: $removing, removeProblem: $removeProblem)';
+    return 'SyncDeviceMessage(stream: $stream, name: $name, lastSeen: $lastSeen, thisDevice: $thisDevice, stale: $stale)';
   }
 }
 
@@ -996,71 +1054,77 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is SyncProblemMessage) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    } else if (value is TurnOnRefusalMessage) {
+    } else if (value is SyncIntentKindMessage) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    } else if (value is CopyLevelMessage) {
+    } else if (value is TurnOnRefusalMessage) {
       buffer.putUint8(131);
       writeValue(buffer, value.index);
-    } else if (value is DriveDataMessage) {
+    } else if (value is CopyLevelMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.index);
-    } else if (value is SyncStatusMessage) {
+    } else if (value is DriveDataMessage) {
       buffer.putUint8(133);
-      writeValue(buffer, value.encode());
-    } else if (value is TurnOnStartedMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is SyncIntentMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is TurnOnWaitingMessage) {
+    } else if (value is SyncStatusMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is TurnedOnMessage) {
+    } else if (value is TurnOnStartedMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is TurnOnNeedsPassphraseMessage) {
+    } else if (value is TurnOnWaitingMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is TurnOnWrongPassphraseMessage) {
+    } else if (value is TurnedOnMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is TurnOnCancelledMessage) {
+    } else if (value is TurnOnNeedsPassphraseMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is TurnOnRefusedMessage) {
+    } else if (value is TurnOnWrongPassphraseMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is TurnOnFailedMessage) {
+    } else if (value is TurnOnCancelledMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is SyncDeviceMessage) {
+    } else if (value is TurnOnRefusedMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is DevicesListedMessage) {
+    } else if (value is TurnOnFailedMessage) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is DevicesNeedKeyMessage) {
+    } else if (value is SyncDeviceMessage) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is DeviceRemovedMessage) {
+    } else if (value is DevicesListedMessage) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is RemoveDeviceFailedMessage) {
+    } else if (value is DevicesNeedKeyMessage) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is SyncCopyMessage) {
+    } else if (value is DeviceRemovedMessage) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is DriveDataDeletedMessage) {
+    } else if (value is RemoveDeviceFailedMessage) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is DeleteDriveDataCancelledMessage) {
+    } else if (value is SyncCopyMessage) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    } else if (value is DeleteDriveDataFailedMessage) {
+    } else if (value is DriveDataDeletedMessage) {
       buffer.putUint8(150);
       writeValue(buffer, value.encode());
-    } else if (value is DriveSpaceMessage) {
+    } else if (value is DeleteDriveDataCancelledMessage) {
       buffer.putUint8(151);
+      writeValue(buffer, value.encode());
+    } else if (value is DeleteDriveDataFailedMessage) {
+      buffer.putUint8(152);
+      writeValue(buffer, value.encode());
+    } else if (value is DriveSpaceMessage) {
+      buffer.putUint8(153);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1075,50 +1139,55 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : SyncProblemMessage.values[value];
       case 130:
         final value = readValue(buffer) as int?;
-        return value == null ? null : TurnOnRefusalMessage.values[value];
+        return value == null ? null : SyncIntentKindMessage.values[value];
       case 131:
         final value = readValue(buffer) as int?;
-        return value == null ? null : CopyLevelMessage.values[value];
+        return value == null ? null : TurnOnRefusalMessage.values[value];
       case 132:
         final value = readValue(buffer) as int?;
-        return value == null ? null : DriveDataMessage.values[value];
+        return value == null ? null : CopyLevelMessage.values[value];
       case 133:
-        return SyncStatusMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : DriveDataMessage.values[value];
       case 134:
-        return TurnOnStartedMessage.decode(readValue(buffer)!);
+        return SyncIntentMessage.decode(readValue(buffer)!);
       case 135:
-        return TurnOnWaitingMessage.decode(readValue(buffer)!);
+        return SyncStatusMessage.decode(readValue(buffer)!);
       case 136:
-        return TurnedOnMessage.decode(readValue(buffer)!);
+        return TurnOnStartedMessage.decode(readValue(buffer)!);
       case 137:
-        return TurnOnNeedsPassphraseMessage.decode(readValue(buffer)!);
+        return TurnOnWaitingMessage.decode(readValue(buffer)!);
       case 138:
-        return TurnOnWrongPassphraseMessage.decode(readValue(buffer)!);
+        return TurnedOnMessage.decode(readValue(buffer)!);
       case 139:
-        return TurnOnCancelledMessage.decode(readValue(buffer)!);
+        return TurnOnNeedsPassphraseMessage.decode(readValue(buffer)!);
       case 140:
-        return TurnOnRefusedMessage.decode(readValue(buffer)!);
+        return TurnOnWrongPassphraseMessage.decode(readValue(buffer)!);
       case 141:
-        return TurnOnFailedMessage.decode(readValue(buffer)!);
+        return TurnOnCancelledMessage.decode(readValue(buffer)!);
       case 142:
-        return SyncDeviceMessage.decode(readValue(buffer)!);
+        return TurnOnRefusedMessage.decode(readValue(buffer)!);
       case 143:
-        return DevicesListedMessage.decode(readValue(buffer)!);
+        return TurnOnFailedMessage.decode(readValue(buffer)!);
       case 144:
-        return DevicesNeedKeyMessage.decode(readValue(buffer)!);
+        return SyncDeviceMessage.decode(readValue(buffer)!);
       case 145:
-        return DeviceRemovedMessage.decode(readValue(buffer)!);
+        return DevicesListedMessage.decode(readValue(buffer)!);
       case 146:
-        return RemoveDeviceFailedMessage.decode(readValue(buffer)!);
+        return DevicesNeedKeyMessage.decode(readValue(buffer)!);
       case 147:
-        return SyncCopyMessage.decode(readValue(buffer)!);
+        return DeviceRemovedMessage.decode(readValue(buffer)!);
       case 148:
-        return DriveDataDeletedMessage.decode(readValue(buffer)!);
+        return RemoveDeviceFailedMessage.decode(readValue(buffer)!);
       case 149:
-        return DeleteDriveDataCancelledMessage.decode(readValue(buffer)!);
+        return SyncCopyMessage.decode(readValue(buffer)!);
       case 150:
-        return DeleteDriveDataFailedMessage.decode(readValue(buffer)!);
+        return DriveDataDeletedMessage.decode(readValue(buffer)!);
       case 151:
+        return DeleteDriveDataCancelledMessage.decode(readValue(buffer)!);
+      case 152:
+        return DeleteDriveDataFailedMessage.decode(readValue(buffer)!);
+      case 153:
         return DriveSpaceMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1332,6 +1401,20 @@ class SyncApi {
       isNullValid: true,
     );
     return pigeonVar_replyValue as SyncProblemMessage?;
+  }
+
+  /// Pending or failed; what it already did stays done.
+  Future<void> cancelIntent(int id) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.cancelIntent$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
   /// Null when Drive can't be asked now (offline, or no leave for the folder yet).

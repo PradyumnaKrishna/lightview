@@ -28,10 +28,15 @@ enum SyncProblem {
   bool get needsOwner => this != offline && this != unknown;
 }
 
-/// Whether this phone keeps its choices in step through Drive ([on]), when it last
-/// finished a sync ([lastSynced], null before the first), why the last one didn't
-/// finish cleanly ([problem], null when it did). The run under way, and how far it is,
-/// come with the library's status (`LibraryStatus.running`).
+/// What the user asked of the library that background work does ([SyncIntent]).
+enum SyncIntentKind { turnOn, remove, changeKey, restore, revert }
+
+/// A user's ask not done yet: its [id] (to cancel it, [SyncClient.cancelIntent]), [kind],
+/// what it is about ([target]: a device's stream, or a copy's id), why its last try failed
+/// ([problem]), and whether it [failed] for good: it is then never tried again, and stays
+/// until cancelled. One not failed is tried again on its own.
+typedef SyncIntent = ({int id, SyncIntentKind kind, String? target, SyncProblem? problem, bool failed});
+
 final class SyncStatus {
   const SyncStatus({
     required this.on,
@@ -40,6 +45,7 @@ final class SyncStatus {
     this.problemDevice,
     this.unlocking = false,
     this.needsKey = false,
+    this.intents = const [],
   });
 
   static const off = SyncStatus(on: false);
@@ -54,6 +60,8 @@ final class SyncStatus {
   final bool unlocking;
 
   final bool needsKey;
+
+  final List<SyncIntent> intents;
 }
 
 sealed class TurnOn {
@@ -93,19 +101,8 @@ final class TurnOnFailed extends TurnOn {
 /// A sync problem the user must see, with the device it is about, if any.
 typedef SyncTrouble = ({SyncProblem problem, String? device});
 
-/// A device of the library: its ID ([stream]), [name], when it [lastSynced], whether it is
-/// [thisDevice], whether it was not seen for months ([stale]: the user may remove it), and
-/// whether the user asked to remove it and it isn't gone yet ([removing]), with why the
-/// last try failed ([removeProblem]; it is tried again).
-typedef SyncDevice = ({
-  String stream,
-  String name,
-  DateTime lastSynced,
-  bool thisDevice,
-  bool stale,
-  bool removing,
-  SyncProblem? removeProblem,
-});
+/// A device being removed stays listed until gone; [SyncStatus.intents] holds the ask.
+typedef SyncDevice = ({String stream, String name, DateTime lastSynced, bool thisDevice, bool stale});
 
 /// A dated copy in Drive (the automatic backup): its [id], when it was made ([at], by the
 /// maker's clock), the [device] that made it, its [level] and size, and whether this device

@@ -27,11 +27,13 @@ sealed interface KeyIntent {
 
 /** The key intents waiting for the Unlock stage, and how it reports on each. */
 interface KeyIntents {
-    /** Every key intent not done yet, oldest first; one that failed is tried again. */
     fun pending(): List<KeyIntent>
 
     fun satisfied(id: Long)
 
-    /** The last try at intent [id] failed for [problem]; it stays, to be tried again. */
+    /**
+     * A problem that passes (Drive unreachable or full) is tried again after a backoff; any other
+     * fails it for good.
+     */
     fun failed(id: Long, problem: SyncProblem)
 }

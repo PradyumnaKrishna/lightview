@@ -59,8 +59,6 @@ class PigeonSync implements SyncClient {
           lastSynced: DateTime.fromMillisecondsSinceEpoch(d.lastSeen),
           thisDevice: d.thisDevice,
           stale: d.stale,
-          removing: d.removing,
-          removeProblem: d.removeProblem == null ? null : _problem(d.removeProblem!),
         ),
     ]),
     pigeon.DevicesNeedKeyMessage() => const DevicesNeedKey(),
@@ -95,6 +93,9 @@ class PigeonSync implements SyncClient {
 
   @override
   Future<SyncProblem?> revertChoices(String id) async => _maybe(await _api.revertChoices(id));
+
+  @override
+  Future<void> cancelIntent(int id) => _api.cancelIntent(id);
 
   static SyncProblem? _maybe(pigeon.SyncProblemMessage? p) => p == null ? null : _problem(p);
 
@@ -144,6 +145,25 @@ class PigeonSync implements SyncClient {
     problemDevice: m.problemDevice,
     unlocking: m.unlocking,
     needsKey: m.needsKey,
+    intents: [
+      for (final i in m.intents)
+        (
+          id: i.id,
+          kind: switch (i.kind) {
+            pigeon.SyncIntentKindMessage.turnOn => SyncIntentKind.turnOn,
+            pigeon.SyncIntentKindMessage.remove => SyncIntentKind.remove,
+            pigeon.SyncIntentKindMessage.changeKey => SyncIntentKind.changeKey,
+            pigeon.SyncIntentKindMessage.restore => SyncIntentKind.restore,
+            pigeon.SyncIntentKindMessage.revert => SyncIntentKind.revert,
+          },
+          target: i.target,
+          problem: switch (i.problem) {
+            final p? => _problem(p),
+            null => null,
+          },
+          failed: i.failed,
+        ),
+    ],
   );
 
   static bool? _driveData(pigeon.DriveDataMessage m) => switch (m) {

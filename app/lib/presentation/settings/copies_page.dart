@@ -6,6 +6,7 @@ import '../../domain/models/backup.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
 import '../../providers/engine_providers.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/list_row.dart';
@@ -21,7 +22,9 @@ import 'passphrase_flow.dart';
 /// Settings › Library › Backup › Backups in Drive: how often a dated backup is saved and
 /// Back up now, above the backups they make, every device's, newest first, each with its
 /// device, what it holds and its size. Tapping one opens a dialog to restore from it
-/// (merging: nothing made since is undone) or to revert albums and favorites to it.
+/// (merging: nothing made since is undone) or to revert albums and favorites to it. A
+/// restore or revert asked and not done yet shows above them, with why it failed, and
+/// Cancel.
 class CopiesPage extends ConsumerWidget {
   const CopiesPage({super.key});
 
@@ -29,6 +32,10 @@ class CopiesPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final copies = ref.watch(syncCopiesProvider);
     final every = ref.watch(settingsProvider).value?.backupEvery;
+    final asked = [
+      for (final i in ref.watch(syncStatusProvider).value?.intents ?? const <SyncIntent>[])
+        if (i.kind == SyncIntentKind.restore || i.kind == SyncIntentKind.revert) i,
+    ];
     return PageScaffold(
       title: 'Backups in Drive',
       body: Column(
@@ -41,6 +48,7 @@ class CopiesPage extends ConsumerWidget {
               onTap: () => _chooseEvery(context, ref, every),
             ),
           ListRow(title: 'Back up now', onTap: () => _backUpNow(context, ref)),
+          for (final i in asked) _asked(ref, i, copies.value),
           const Divider(height: 1),
           Expanded(
             child: AsyncBody(
@@ -64,6 +72,27 @@ class CopiesPage extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// A restore or revert asked and not done yet: what it waits for or why it stopped, and Cancel.
+  Widget _asked(WidgetRef ref, SyncIntent intent, List<SyncCopy>? copies) {
+    final at = copies?.where((c) => c.id == intent.target).firstOrNull?.at;
+    final backup = at == null ? 'a backup' : 'the backup of ${formatWhen(at)}';
+    final problem = intent.problem;
+    return ListRow(
+      title: intent.kind == SyncIntentKind.restore ? 'Restoring from $backup' : 'Reverting to $backup',
+      subtitle: switch ((intent.failed, problem)) {
+        (true, SyncProblem.damaged) => 'Stopped · this backup can\'t be read any more',
+        (true, final p) => 'Stopped · ${BackupStrings.syncProblem(p ?? SyncProblem.unknown)}',
+        (false, final p?) => '${BackupStrings.syncProblem(p)} · trying again soon',
+        (false, null) => 'Waiting to run',
+      },
+      trailing: AppButton(
+        emphasis: ButtonEmphasis.plain,
+        onPressed: () => ref.read(syncClientProvider).cancelIntent(intent.id),
+        label: 'Cancel',
       ),
     );
   }

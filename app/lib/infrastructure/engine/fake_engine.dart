@@ -1004,34 +1004,15 @@ class FakeEngine
   @override
   Future<Devices> devices() async => choiceSync.on
       ? DevicesListed([
-          (
-            stream: 'pixel',
-            name: 'Pixel 9a',
-            lastSynced: syncedAt,
-            thisDevice: true,
-            stale: false,
-            removing: false,
-            removeProblem: null,
-          ),
+          (stream: 'pixel', name: 'Pixel 9a', lastSynced: syncedAt, thisDevice: true, stale: false),
           (
             stream: 'tab',
             name: 'Galaxy Tab S9',
             lastSynced: DateTime(2026, 11, 9, 21, 5),
             thisDevice: false,
             stale: false,
-            removing: removedDevices.contains('tab'),
-            removeProblem: null,
           ),
-          // Listed while its removal waits for Drive, as the engine lists it.
-          (
-            stream: 'old',
-            name: 'Galaxy Tab A7',
-            lastSynced: DateTime(2026, 5, 2),
-            thisDevice: false,
-            stale: true,
-            removing: removedDevices.contains('old'),
-            removeProblem: null,
-          ),
+          (stream: 'old', name: 'Galaxy Tab A7', lastSynced: DateTime(2026, 5, 2), thisDevice: false, stale: true),
         ])
       : const DevicesNeedKey();
 
@@ -1043,6 +1024,7 @@ class FakeEngine
   @override
   Future<RemoveDevice> removeDevice(String stream) async {
     removedDevices.add(stream);
+    _ask(SyncIntentKind.remove, stream);
     // Drawn and kept here at once, while the screen lock is fresh; published later.
     keptPassphrase = libraryPassphrase = removalPassphrase;
     knowsPassphrase = true;
@@ -1070,14 +1052,42 @@ class FakeEngine
   @override
   Future<SyncProblem?> restoreCopy(String id) async {
     restoredCopies.add(id);
+    _ask(SyncIntentKind.restore, id);
     return null;
   }
 
   @override
   Future<SyncProblem?> revertChoices(String id) async {
     revertedCopies.add(id);
+    _ask(SyncIntentKind.revert, id);
     return null;
   }
+
+  int _intentIds = 0;
+
+  /// Keeps an ask of [kind] about [target] pending, as the engine does until its stage runs.
+  void _ask(SyncIntentKind kind, String target) => _pushIntents([
+    ...choiceSync.intents,
+    (id: ++_intentIds, kind: kind, target: target, problem: null, failed: false),
+  ]);
+
+  void _pushIntents(List<SyncIntent> intents) => pushSyncStatus(
+    SyncStatus(
+      on: choiceSync.on,
+      lastSynced: choiceSync.lastSynced,
+      problem: choiceSync.problem,
+      problemDevice: choiceSync.problemDevice,
+      unlocking: choiceSync.unlocking,
+      needsKey: choiceSync.needsKey,
+      intents: intents,
+    ),
+  );
+
+  @override
+  Future<void> cancelIntent(int id) async => _pushIntents([
+    for (final i in choiceSync.intents)
+      if (i.id != id) i,
+  ]);
 
   /// Whether Light View's data in Drive was deleted, for tests.
   bool driveDataDeleted = false;

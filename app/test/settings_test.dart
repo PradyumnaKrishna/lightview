@@ -365,6 +365,23 @@ void main() {
     expect(engine.revertedCopies, isNotEmpty);
   });
 
+  testWidgets('a restore that failed for good shows on Backups in Drive until cancelled', (tester) async {
+    await openSettings(
+      tester,
+      [...backupPages, 'Backups in Drive'],
+      sync: const SyncStatus(
+        on: true,
+        intents: [
+          (id: 1, kind: SyncIntentKind.restore, target: 'copy/pixel/12', problem: SyncProblem.damaged, failed: true),
+        ],
+      ),
+    );
+
+    await tap(tester, find.text('Cancel'));
+
+    expect(find.text('Cancel'), findsNothing);
+  });
+
   testWidgets('a second notification tap to the same page opens it again', (tester) async {
     await openSettings(tester, []);
     engine.tapNotification(Destination.backup);

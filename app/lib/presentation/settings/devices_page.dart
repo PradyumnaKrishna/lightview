@@ -21,16 +21,27 @@ import 'backup_strings.dart';
 import 'passphrase_flow.dart';
 import 'settings_strings.dart';
 
-/// Settings › Devices: every device of the library, as each last said
-/// when this phone synced, with when each was last seen and this phone marked. A device not
-/// seen for months is marked, with Remove; nothing is removed on its own. Entries are
-/// sealed in Drive, so before the recovery key is entered here there is nothing to list.
+/// A device unseen for months is only marked; nothing is removed on its own. Entries are
+/// sealed in Drive, so nothing can be listed before the recovery key is entered here.
 class DevicesPage extends ConsumerWidget {
   const DevicesPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final devices = ref.watch(syncDevicesProvider);
+    final removals = {
+      for (final i in ref.watch(syncStatusProvider).value?.intents ?? const <SyncIntent>[])
+        if (i.kind == SyncIntentKind.remove && i.target != null) i.target!: i,
+    };
+    ref.listen(
+      syncStatusProvider.select(
+        (s) => [
+          for (final i in s.value?.intents ?? const <SyncIntent>[])
+            if (i.kind == SyncIntentKind.remove) i.id,
+        ].join(','),
+      ),
+      (_, _) => ref.invalidate(syncDevicesProvider),
+    );
     return PageScaffold(
       title: SettingsStrings.devices,
       body: AsyncBody(
@@ -45,23 +56,30 @@ class DevicesPage extends ConsumerWidget {
               for (final d in devices)
                 ListRow(
                   title: d.name,
-                  subtitle: d.removing
-                      ? switch (d.removeProblem) {
-                          null => 'Removing…',
-                          final problem => 'Removing… ${BackupStrings.syncProblem(problem)}. Trying again.',
-                        }
-                      : d.stale
-                      ? 'Not seen since ${formatDay(d.lastSynced)}'
-                      : 'Seen ${formatWhen(d.lastSynced)}',
-                  trailing: d.thisDevice
-                      ? Text('This device', style: context.textStyles.muted)
-                      : d.stale && !d.removing
-                      ? AppButton(
-                          emphasis: ButtonEmphasis.plain,
-                          onPressed: () => _remove(context, ref, d),
-                          label: 'Remove',
-                        )
-                      : null,
+                  subtitle: switch (removals[d.stream]) {
+                    (failed: true, :final problem, id: _, kind: _, target: _) =>
+                      'Couldn\'t remove · ${BackupStrings.syncProblem(problem ?? SyncProblem.unknown)}',
+                    (problem: final problem?, failed: false, id: _, kind: _, target: _) =>
+                      'Removing… ${BackupStrings.syncProblem(problem)} · trying again soon',
+                    _? => 'Removing…',
+                    null when d.stale => 'Not seen since ${formatDay(d.lastSynced)}',
+                    null => 'Seen ${formatWhen(d.lastSynced)}',
+                  },
+                  trailing: switch (removals[d.stream]) {
+                    _ when d.thisDevice => Text('This device', style: context.textStyles.muted),
+                    // Only once it failed for good: a removal under way already changed the key here.
+                    final removal? when removal.failed => AppButton(
+                      emphasis: ButtonEmphasis.plain,
+                      onPressed: () => ref.read(syncClientProvider).cancelIntent(removal.id),
+                      label: 'Cancel',
+                    ),
+                    null when d.stale => AppButton(
+                      emphasis: ButtonEmphasis.plain,
+                      onPressed: () => _remove(context, ref, d),
+                      label: 'Remove',
+                    ),
+                    _ => null,
+                  },
                 ),
             ],
           ),

@@ -3,17 +3,26 @@ package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.user.ClockTime
+import `in`.onpy.lightview.engine.user.db.Sync_intent
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import org.json.JSONException
 import org.json.JSONObject
 import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 
-/** Where the secrets of pending intents are kept: under the Keystore, readable in the background. */
+/** One secret that can't be read never touches another. */
 interface IntentSecrets {
-    fun load(): String?
+    fun load(name: String): String?
 
-    fun save(text: String)
+    /** Whole or not at all. */
+    fun save(name: String, text: String)
+
+    fun delete(name: String)
+
+    fun names(): Set<String>
 }
 
 enum class IntentKind(val wire: String) {
@@ -27,8 +36,16 @@ enum class IntentKind(val wire: String) {
 /**
  * A user's ask not done yet, as the app shows it: its [kind], what it is about ([target]:
  * a device's stream, or a copy's logical name) and why its last try failed ([problem]).
+ * One that [failed] for good is never tried again; it stays until the user cancels it
+ * ([Intents.cancel], by [id]).
  */
-data class IntentState(val kind: IntentKind, val target: String?, val problem: SyncProblem?)
+data class IntentState(
+    val id: Long,
+    val kind: IntentKind,
+    val target: String?,
+    val problem: SyncProblem?,
+    val failed: Boolean,
+)
 
 sealed interface CopyIntent {
     val id: Long
@@ -36,19 +53,18 @@ sealed interface CopyIntent {
 
     data class Restore(override val id: Long, override val copy: String) : CopyIntent
 
-    data class Revert(override val id: Long, override val copy: String) : CopyIntent
+    /**
+     * Done as of [asOf], the user's tap, so a change made since still wins; null for one
+     * asked before taps were dated, done as of when it runs.
+     */
+    data class Revert(override val id: Long, override val copy: String, val asOf: ClockTime?) : CopyIntent
 }
 
 /**
- * The user's asks of the library, kept in `user.db` (`sync_intent`) until the pipeline
- * stage that publishes them finds them done: a user action never talks to Drive, it writes
- * an intent here in one transaction and asks for that stage.
- *
- * Secrets go with an intent but never into `user.db`: a new recovery key is kept in
- * [secrets] (under the Keystore) before its intent is written, so an intent never lacks
- * its key; one left without an intent by a crash in between is never read. The passphrase
- * given to turn sync on is held in memory only, as it always was: after the process ends,
- * turning on is tried with this device's own key.
+ * A user action never talks to Drive: it writes an intent here in one transaction and asks for the
+ * stage that publishes it. Secrets never go into `user.db`: a new recovery key is kept in [secrets]
+ * before its intent, so an intent never lacks its key. The passphrase given to turn sync on is held
+ * in memory only.
  */
 class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val clock: Clock) : KeyIntents {
     private val q = db.intentQueries
@@ -70,8 +86,15 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
      */
     @Synchronized
     fun remove(stream: String, newKey: NewPassphrase?): NewPassphrase? {
-        q.ofKind(IntentKind.Remove.wire).executeAsList().firstOrNull { it.target == stream }?.let {
-            return secretOf(it.secret)
+        q.ofKind(IntentKind.Remove.wire).executeAsList().firstOrNull { it.target == stream }?.let { row ->
+            val kept = row.secret?.let(::secretOf)
+            if (row.secret == null || kept != null) {
+                // Asked again after it failed for good: it is tried once more.
+                q.retryNow(row.id)
+                return kept
+            }
+            // Its key can't be read any more: asked afresh, under the key drawn now.
+            satisfied(row.id)
         }
         add(IntentKind.Remove, stream, newKey)
         return newKey
@@ -84,98 +107,141 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
     @Synchronized
     fun restore(copy: String): Long = add(IntentKind.Restore, copy)
 
-    /** Asks to revert the choices to dated copy [copy] (its logical name). */
     @Synchronized
-    fun revert(copy: String): Long = add(IntentKind.Revert, copy)
+    fun revert(copy: String, asOf: ClockTime): Long = add(IntentKind.Revert, copy, asOf = asOf)
 
     /** Forgets every key intent and its secret, as turning sync off does; copy intents go too. */
     @Synchronized
     fun clear() {
         IntentKind.entries.forEach { q.doneOfKind(it.wire) }
         given.clear()
-        secrets.save(JSONObject().toString())
+        secrets.names().forEach(secrets::delete)
     }
 
     @Synchronized
+    fun cancel(id: Long): Boolean {
+        q.byId(id).executeAsOneOrNull() ?: return false
+        satisfied(id)
+        return true
+    }
+
+    @Synchronized
+    fun nextTry(kinds: Set<IntentKind>): Instant? =
+        q
+            .all()
+            .executeAsList()
+            .filter { row -> row.gave_up == 0L && kinds.any { it.wire == row.kind } }
+            .mapNotNull { it.retry_at }
+            .filter { it > clock.millis() }
+            .minOrNull()
+            ?.let(Instant::ofEpochMilli)
+
+    @Synchronized
     override fun pending(): List<KeyIntent> =
-        q.all().executeAsList().mapNotNull { row ->
+        due().mapNotNull { row ->
+            val secret = row.secret?.let { secretOf(it) ?: return@mapNotNull lost(row.id) }
             when (row.kind) {
                 IntentKind.TurnOn.wire -> KeyIntent.TurnOn(row.id, given[row.id])
-                IntentKind.Remove.wire -> KeyIntent.Remove(row.id, row.target.orEmpty(), secretOf(row.secret))
-                IntentKind.ChangeKey.wire -> secretOf(row.secret)?.let { KeyIntent.ChangeKey(row.id, it) }
+                IntentKind.Remove.wire -> KeyIntent.Remove(row.id, row.target.orEmpty(), secret)
+                IntentKind.ChangeKey.wire -> secret?.let { KeyIntent.ChangeKey(row.id, it) } ?: lost(row.id)
                 else -> null
             }
         }
 
+    private fun lost(id: Long): KeyIntent? {
+        failed(id, SyncProblem.Damaged(1))
+        return null
+    }
+
     @Synchronized
     fun copyIntents(): List<CopyIntent> =
-        q.all().executeAsList().mapNotNull { row ->
+        due().mapNotNull { row ->
             val copy = row.target ?: return@mapNotNull null
             when (row.kind) {
-                IntentKind.Restore.wire -> CopyIntent.Restore(row.id, copy)
-                IntentKind.Revert.wire -> CopyIntent.Revert(row.id, copy)
-                else -> null
+                IntentKind.Restore.wire -> {
+                    CopyIntent.Restore(row.id, copy)
+                }
+
+                IntentKind.Revert.wire -> {
+                    CopyIntent.Revert(row.id, copy, row.clock_at?.let { ClockTime(it, row.clock_n ?: 0) })
+                }
+
+                else -> {
+                    null
+                }
             }
         }
 
     @Synchronized
     override fun satisfied(id: Long) {
-        val secret =
-            q
-                .all()
-                .executeAsList()
-                .firstOrNull { it.id == id }
-                ?.secret
+        val secret = q.byId(id).executeAsOneOrNull()?.secret
         q.done(id)
         given.remove(id)
-        val kept = keptSecrets()
-        if (secret != null && kept.has(secret)) secrets.save(kept.apply { remove(secret) }.toString())
+        secret?.let(secrets::delete)
     }
 
     @Synchronized
     override fun failed(id: Long, problem: SyncProblem) {
-        q.failed(encode(problem), id)
+        val row = q.byId(id).executeAsOneOrNull() ?: return
+        if (problem is SyncProblem.Unreachable || problem == SyncProblem.DriveFull) {
+            val wait = RETRY_FIRST.multipliedBy(1L shl row.tries.toInt().coerceAtMost(RETRY_DOUBLINGS))
+            q.retryLater(encode(problem), clock.millis() + minOf(wait, RETRY_MOST).toMillis(), id)
+        } else {
+            q.gaveUp(encode(problem), id)
+        }
     }
 
     @Synchronized
     fun states(): List<IntentState> =
         q.all().executeAsList().mapNotNull { row ->
             IntentKind.entries.firstOrNull { it.wire == row.kind }?.let {
-                IntentState(it, row.target, row.problem?.let(::decode))
+                IntentState(row.id, it, row.target, row.problem?.let(::decode), failed = row.gave_up != 0L)
             }
         }
 
-    /**
-     * Keeps [secret] first, under a name of its own, then writes the intent naming it, so an
-     * intent never lacks its key; a secret a crash left without an intent is never read.
-     */
-    private fun add(kind: IntentKind, target: String?, secret: NewPassphrase? = null): Long {
+    private fun due(): List<Sync_intent> =
+        q.all().executeAsList().filter { row ->
+            row.gave_up == 0L && (row.retry_at ?: Long.MIN_VALUE) <= clock.millis()
+        }
+
+    /** Secrets a crash left without an intent go first. */
+    private fun add(kind: IntentKind, target: String?, secret: NewPassphrase? = null, asOf: ClockTime? = null): Long {
         val name = secret?.let { UUID.randomUUID().toString() }
-        if (secret != null) secrets.save(keptSecrets().put(name, secret.toJson()).toString())
+        if (name != null) {
+            val named =
+                q
+                    .all()
+                    .executeAsList()
+                    .mapNotNull { it.secret }
+                    .toSet()
+            (secrets.names() - named).forEach(secrets::delete)
+            secrets.save(name, secret.toJson().toString())
+        }
         return q.transactionWithResult {
-            q.add(kind.wire, target, clock.millis(), name)
+            q.add(kind.wire, target, clock.millis(), name, asOf?.at, asOf?.n)
             q.lastId().executeAsOne()
         }
     }
 
-    private fun secretOf(name: String?): NewPassphrase? =
-        name?.let(keptSecrets()::optJSONObject)?.let {
+    private fun secretOf(name: String): NewPassphrase? =
+        secrets.load(name)?.let {
             try {
-                NewPassphrase.fromJson(it)
+                NewPassphrase.fromJson(JSONObject(it))
             } catch (_: JSONException) {
+                null
+            } catch (_: IllegalArgumentException) {
                 null
             }
         }
 
-    private fun keptSecrets(): JSONObject =
-        try {
-            secrets.load()?.let(::JSONObject) ?: JSONObject()
-        } catch (_: JSONException) {
-            JSONObject()
-        }
+    companion object {
+        val RETRY_FIRST: Duration = Duration.ofMinutes(2)
 
-    private companion object {
-        fun encode(problem: SyncProblem): String =
+        val RETRY_MOST: Duration = Duration.ofHours(1)
+
+        private const val RETRY_DOUBLINGS = 10
+
+        private fun encode(problem: SyncProblem): String =
             when (problem) {
                 is SyncProblem.Unreachable -> "unreachable:${problem.error.name}"
                 SyncProblem.DriveFull -> "driveFull"
@@ -186,7 +252,7 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
                 is SyncProblem.NeedsUpdate -> "needsUpdate:${problem.device}"
             }
 
-        fun decode(text: String): SyncProblem {
+        private fun decode(text: String): SyncProblem {
             val detail = text.substringAfter(':', "")
             return when (text.substringBefore(':')) {
                 "unreachable" -> {

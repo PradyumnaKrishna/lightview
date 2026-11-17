@@ -15,11 +15,27 @@ import 'package:pigeon/pigeon.dart';
 /// Why the last sync didn't finish cleanly.
 enum SyncProblemMessage { signedOut, offline, noSpace, keyChanged, passphraseChanged, damaged, rollback, needsUpdate, unknown }
 
+/// What the user asked of the library.
+enum SyncIntentKindMessage { turnOn, remove, changeKey, restore, revert }
+
+/// A user's ask the background work hasn't done yet: its [id] (to cancel it), [kind],
+/// what it is about ([target]: a device's stream, or a copy's id), why its last try failed
+/// ([problem]), and whether it [failed] for good: it is then never tried again, and stays
+/// until cancelled.
+class SyncIntentMessage {
+  SyncIntentMessage({required this.id, required this.kind, this.target, this.problem, required this.failed});
+  int id;
+  SyncIntentKindMessage kind;
+  String? target;
+  SyncProblemMessage? problem;
+  bool failed;
+}
+
 /// Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem],
 /// with the device it is about ([problemDevice], for a rollback or an update needed).
 /// The run under way, and how far it is, come with the library's status (status.dart).
 /// While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
-/// user's recovery key.
+/// user's recovery key. [intents]: the user's asks not done yet, oldest first.
 class SyncStatusMessage {
   SyncStatusMessage({
     required this.on,
@@ -28,6 +44,7 @@ class SyncStatusMessage {
     this.problemDevice,
     required this.unlocking,
     required this.needsKey,
+    required this.intents,
   });
   bool on;
   int? lastSynced;
@@ -35,6 +52,7 @@ class SyncStatusMessage {
   String? problemDevice;
   bool unlocking;
   bool needsKey;
+  List<SyncIntentMessage> intents;
 }
 
 sealed class TurnOnMessage {}
@@ -71,10 +89,8 @@ class TurnOnFailedMessage extends TurnOnMessage {
   SyncProblemMessage problem;
 }
 
-/// A device of the library: its ID ([stream]), name, when it was last seen (epoch ms),
-/// whether it is this one, whether it was not seen for months ([stale]), and whether the
-/// user asked to remove it and it isn't gone from Drive yet ([removing]), with why the
-/// last try failed ([removeProblem]; it is tried again).
+/// [lastSeen] in epoch ms; [stale] when not seen for months. One being removed stays listed until
+/// Drive shows it gone.
 class SyncDeviceMessage {
   SyncDeviceMessage({
     required this.stream,
@@ -82,16 +98,12 @@ class SyncDeviceMessage {
     required this.lastSeen,
     required this.thisDevice,
     required this.stale,
-    required this.removing,
-    this.removeProblem,
   });
   String stream;
   String name;
   int lastSeen;
   bool thisDevice;
   bool stale;
-  bool removing;
-  SyncProblemMessage? removeProblem;
 }
 
 sealed class DevicesMessage {}
@@ -224,6 +236,10 @@ abstract class SyncApi {
   /// Applied as new changes that sync. Null once asked, else why not.
   @async
   SyncProblemMessage? revertChoices(String id);
+
+  /// Pending or failed; what it already did stays done.
+  @async
+  void cancelIntent(int id);
 
   /// Null when Drive can't be asked now (offline, or no leave for the folder yet).
   @async

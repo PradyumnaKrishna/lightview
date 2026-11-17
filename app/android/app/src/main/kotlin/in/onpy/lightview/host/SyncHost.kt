@@ -12,6 +12,8 @@ import `in`.onpy.lightview.engine.android.SyncStatus
 import `in`.onpy.lightview.engine.android.TurnOn
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.sync.IntentKind
+import `in`.onpy.lightview.engine.sync.IntentState
 import `in`.onpy.lightview.engine.sync.SyncProblem
 import `in`.onpy.lightview.engine.sync.TurnOnRefusal
 import `in`.onpy.lightview.engine.sync.Unlock
@@ -32,6 +34,8 @@ import `in`.onpy.lightview.host.sync.RemoveDeviceMessage
 import `in`.onpy.lightview.host.sync.SyncApi
 import `in`.onpy.lightview.host.sync.SyncCopyMessage
 import `in`.onpy.lightview.host.sync.SyncDeviceMessage
+import `in`.onpy.lightview.host.sync.SyncIntentKindMessage
+import `in`.onpy.lightview.host.sync.SyncIntentMessage
 import `in`.onpy.lightview.host.sync.SyncProblemMessage
 import `in`.onpy.lightview.host.sync.SyncStatusMessage
 import `in`.onpy.lightview.host.sync.SyncStatusStreamHandler
@@ -46,6 +50,8 @@ import `in`.onpy.lightview.host.sync.TurnOnWaitingMessage
 import `in`.onpy.lightview.host.sync.TurnOnWrongPassphraseMessage
 import `in`.onpy.lightview.host.sync.TurnedOnMessage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /** Drive sync of choices over contract v2. */
@@ -138,7 +144,15 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
         }
     }
 
-    override suspend fun syncNow(): SyncStatusMessage = io { engine().sync.syncNow() }.toMessage()
+    override suspend fun syncNow(): SyncStatusMessage =
+        io { engine().sync.syncNow() }.toMessage(
+            engine()
+                .pipeline.status.value.intents,
+        )
+
+    override suspend fun cancelIntent(id: Long) {
+        io { engine().sync.cancelIntent(id) }
+    }
 
     override suspend fun cancelSync() = io { engine().sync.cancel() }
 
@@ -155,8 +169,6 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
                             it.lastSeen.toEpochMilli(),
                             it.thisDevice,
                             it.stale,
-                            it.removing,
-                            it.removeProblem?.toMessage(),
                         )
                     },
                 )
@@ -209,12 +221,16 @@ internal class SyncStatusHost(scope: CoroutineScope, private val engine: () -> L
     private val streaming = Streaming(scope)
 
     override fun onListen(p0: Any?, sink: PigeonEventSink<SyncStatusMessage>) =
-        // Paced: a run reports each file it reads, faster than a page needs to redraw.
+        // Paced: a run reports each file it reads, faster than a page needs to redraw. The
+        // user's asks come from the pipeline's status, which updates at each of its steps.
         streaming.start({
-            engine()
-                .sync.status
-                .paced()
-                .map { it.toMessage() }
+            val engine = engine()
+            combine(
+                engine.sync.status,
+                engine.pipeline.status
+                    .map { it.intents }
+                    .distinctUntilChanged(),
+            ) { status, intents -> status.toMessage(intents) }.paced()
         }, sink::success) {
             sink.error("engine", it.message, null)
         }
@@ -222,7 +238,7 @@ internal class SyncStatusHost(scope: CoroutineScope, private val engine: () -> L
     override fun onCancel(p0: Any?) = streaming.stop()
 }
 
-private fun SyncStatus.toMessage() =
+private fun SyncStatus.toMessage(intents: List<IntentState>) =
     SyncStatusMessage(
         on = on,
         lastSynced = lastSynced?.toEpochMilli(),
@@ -235,6 +251,23 @@ private fun SyncStatus.toMessage() =
             },
         unlocking = turningOn == Unlock.State.Asked,
         needsKey = turningOn is Unlock.State.NeedsKey,
+        intents = intents.map { it.toMessage() },
+    )
+
+private fun IntentState.toMessage() =
+    SyncIntentMessage(
+        id = id,
+        kind =
+            when (kind) {
+                IntentKind.TurnOn -> SyncIntentKindMessage.TURN_ON
+                IntentKind.Remove -> SyncIntentKindMessage.REMOVE
+                IntentKind.ChangeKey -> SyncIntentKindMessage.CHANGE_KEY
+                IntentKind.Restore -> SyncIntentKindMessage.RESTORE
+                IntentKind.Revert -> SyncIntentKindMessage.REVERT
+            },
+        target = target,
+        problem = problem?.toMessage(),
+        failed = failed,
     )
 
 private fun SyncProblem.toMessage() =

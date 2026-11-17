@@ -305,6 +305,8 @@ abstract interface class SyncClient {
   /// Makes the choices what copy [id] says, by new changes that sync. Null once done, else why not.
   Future<SyncProblem?> revertChoices(String id);
 
+  Future<void> cancelIntent(int id);
+
   /// Asks for Google's leave for Light View's folder, then deletes everything Light View
   /// keeps in Drive (the choices and the device list) and turns sync off here: the way
   /// out when the passphrase is lost. Nothing else in Drive and no choice on this phone

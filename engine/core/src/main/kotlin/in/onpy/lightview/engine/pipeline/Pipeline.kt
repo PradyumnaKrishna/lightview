@@ -85,6 +85,9 @@ class Pipeline(
          * the slice's total, as it goes.
          */
         suspend fun slice(keepGoing: () -> Boolean, progress: (done: Int, total: Int) -> Unit): Slice
+
+        /** When work waiting out a backoff may be tried again. Asked with [pending], so it must be cheap. */
+        suspend fun later(): Instant? = null
     }
 
     /** A stage's work left: [left] items, or null when it can't be counted (folders to list). */
@@ -177,6 +180,8 @@ class Pipeline(
         val settled = mutableSetOf<StageId>()
         val held = mutableMapOf<StageId, Wait>()
         var retry = false
+        // Stages held back until a time: a run ending with them must come back then.
+        val later = mutableMapOf<StageId, Instant>()
         while (true) {
             // A cancelled run's slices end at once as More without suspending: without this
             // check the loop would take the same stage again forever, holding the pipeline.
@@ -190,18 +195,22 @@ class Pipeline(
             val conditions = conditions()
             val states = mutableListOf<StageState>()
             var next: Stage? = null
+            later.clear()
             for (stage in stages) {
                 val holding = failing[stage.id]?.until?.isAfter(clock.instant()) == true
                 val pending =
                     try {
+                        stage.later()?.let { later[stage.id] = it }
                         stage.pending()
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         // Reported once per backoff, not at every step.
                         if (!holding) threw(stage.id, e, onSlice)
+                        failing[stage.id]?.let { later[stage.id] = it.until }
                         null
                     } ?: continue
+                if (holding) failing[stage.id]?.let { later[stage.id] = it.until }
                 val wait = Gate.waitFor(stage.id.needs, conditions, rules) ?: held[stage.id]
                 states += StageState(stage.id, pending.left, wait)
                 if (next == null && wait == null && stage.id !in settled && !holding) next = stage
@@ -212,7 +221,7 @@ class Pipeline(
                 return when {
                     rules.paused && states.isNotEmpty() -> RunOutcome.Paused(rules.pausedUntil)
                     retry -> RunOutcome.Retry
-                    waits.isNotEmpty() -> RunOutcome.WaitFor(waits)
+                    waits.isNotEmpty() || later.isNotEmpty() -> RunOutcome.WaitFor(waits, later.toMap())
                     else -> RunOutcome.Idle
                 }
             }
@@ -290,8 +299,8 @@ sealed interface RunOutcome {
 
     data class More(val next: StageId) : RunOutcome
 
-    /** Every stage with work waits: [waits] says for what, stage by stage. */
-    data class WaitFor(val waits: Map<StageId, Wait>) : RunOutcome
+    /** [later]: stages held back until a time, so a run comes back then, not at the next periodic run. */
+    data class WaitFor(val waits: Map<StageId, Wait>, val later: Map<StageId, Instant> = emptyMap()) : RunOutcome
 
     /** A stage failed for a reason that may pass: try again after a while. */
     data object Retry : RunOutcome

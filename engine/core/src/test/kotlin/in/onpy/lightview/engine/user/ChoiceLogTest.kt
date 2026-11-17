@@ -153,9 +153,21 @@ class ChoiceLogTest {
         val before = ops()
 
         clock.advance(Duration.ofMinutes(1))
-        choices.revertTo(copy)
+        choices.revertTo(copy, choices.clockNow())
 
         assertEquals(listOf(a), favorites())
         assertTrue(ops() > before)
+    }
+
+    @Test
+    fun `a revert done later never undoes a change made after it was asked`() {
+        val copy = choices.snapshotOps()
+        val asked = choices.clockNow()
+        clock.advance(Duration.ofMinutes(1))
+        choices.mark(setOf(a), Mark.Favorite, on = true)
+
+        choices.revertTo(copy, asked)
+
+        assertEquals(listOf(a), favorites())
     }
 }

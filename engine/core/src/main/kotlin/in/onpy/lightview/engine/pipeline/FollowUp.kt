@@ -32,7 +32,8 @@ enum class FollowNetwork { None, Connected, Unmetered }
  *   needs (a network, the charger, the next day for the daily limit), keeping only those no
  *   other is looser than. Constraints are never merged into one run: with one stage waiting
  *   for the charger and another for the next day, a run needing neither would start at once
- *   and find both still waiting, again and again;
+ *   and find both still waiting, again and again. A stage held back until a time gets a
+ *   follow-up then, under its own needs;
  * - [RunOutcome.Retry]: a retry with backoff;
  * - [RunOutcome.Paused], [RunOutcome.Idle], [RunOutcome.Busy]: nothing (resuming, a timed
  *   pause's end and the user's taps ask for runs; a busy pipeline queues its own).
@@ -44,7 +45,7 @@ fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
         }
 
         is RunOutcome.WaitFor -> {
-            val each =
+            val waiting =
                 outcome.waits
                     .mapNotNull { (stage, wait) ->
                         when (wait) {
@@ -62,7 +63,9 @@ fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
                                 null
                             }
                         }
-                    }.distinct()
+                    }
+            val held = outcome.later.map { (stage, at) -> followUp(stage, rules, Duration.between(now, at)) }
+            val each = (waiting + held).distinct()
             // A run that another is looser than adds nothing: the looser one starts first.
             val runs = each.filter { run -> each.none { it != run && it.noStricterThan(run) } }
             if (runs.isEmpty()) Next.Nothing else Next.FollowUps(runs)
