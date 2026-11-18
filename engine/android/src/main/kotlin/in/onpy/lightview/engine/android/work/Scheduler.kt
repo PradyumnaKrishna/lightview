@@ -27,6 +27,7 @@ import `in`.onpy.lightview.engine.android.startedEngine
 import `in`.onpy.lightview.engine.io.LocalStorage
 import `in`.onpy.lightview.engine.pipeline.FollowNetwork
 import `in`.onpy.lightview.engine.pipeline.Next
+import `in`.onpy.lightview.engine.pipeline.RETRY_AFTER
 import `in`.onpy.lightview.engine.pipeline.Rules
 import `in`.onpy.lightview.engine.pipeline.RunOutcome
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,10 @@ import kotlin.coroutines.cancellation.CancellationException
  * ([JOB_PASS]), in the foreground too when allowed ([promoteIfAllowed]). The run logs itself
  * ([Reliability]) and queues its own follow-up ([Scheduler.after]); a failure that may pass
  * is retried with backoff. Removes its notification however it ends.
+ *
+ * While another run holds the pipeline, it ends at once, neither in the foreground nor with
+ * a notification, and comes back after a while ([RunOutcome.Busy]) in case that run never
+ * queues its own follow-up.
  */
 class PipelineWorker(context: Context, params: WorkerParameters, private val engine: () -> LightViewEngine) :
     CoroutineWorker(context, params) {
@@ -50,6 +55,15 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
         var run: Reliability.Run? = null
         return try {
             val engine = startedEngine(engine)
+            if (engine.pipeline.busy) {
+                withContext(Dispatchers.IO) {
+                    engine.reliability
+                        .begin(Reliability.Work.Pipeline, triggerOf(tags), foreground = false)
+                        .finish(Reliability.Outcome.Done, "joined the run under way")
+                    engine.queueFollowUp(RunOutcome.Busy)
+                }
+                return Result.success()
+            }
             val foreground = promoteIfAllowed(notification, engine.settings().workInForeground)
             run =
                 withContext(
@@ -105,7 +119,7 @@ internal object Scheduler {
     const val CHARGING = "lightview.pipeline.charging"
 
     /** Waits before retrying a run a failure cut short, doubling each time. */
-    private const val RETRY_BACKOFF_MINUTES = 5L
+    private val RETRY_BACKOFF_MINUTES = RETRY_AFTER.toMinutes()
     private val EVERY: Duration = Duration.ofHours(6)
     private val FLEX: Duration = Duration.ofHours(2)
 

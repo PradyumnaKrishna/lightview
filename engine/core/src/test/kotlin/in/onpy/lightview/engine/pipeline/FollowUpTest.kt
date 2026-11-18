@@ -51,4 +51,18 @@ class FollowUpTest {
         val runs = assertIs<Next.FollowUps>(next).runs
         assertTrue(runs.none { !it.charging && it.delay.isZero }, "$runs")
     }
+
+    @Test
+    fun `a run that found the pipeline busy comes back after a while`() {
+        val next = nextRequest(RunOutcome.Busy, rules, Instant.EPOCH)
+
+        assertTrue(assertIs<Next.FollowUps>(next).runs.single().delay > Duration.ZERO)
+    }
+
+    @Test
+    fun `a run that may pass comes back after the backoff under the light network`() {
+        val next = nextRequest(RunOutcome.Retry, rules, Instant.EPOCH)
+
+        assertEquals(listOf(FollowUp(FollowNetwork.Connected, false, RETRY_AFTER)), assertIs<Next.FollowUps>(next).runs)
+    }
 }

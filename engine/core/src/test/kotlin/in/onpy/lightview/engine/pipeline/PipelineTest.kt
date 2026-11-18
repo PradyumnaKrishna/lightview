@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.pipeline
 
+import `in`.onpy.lightview.engine.MutableClock
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
@@ -232,5 +234,81 @@ class PipelineTest {
 
             assertIs<RunOutcome.More>(app.await())
             assertEquals(RunOutcome.Idle, owner)
+        }
+
+    @Test
+    fun `a stage whose later time comes during a run is taken again in that run`() =
+        runBlocking {
+            val clock = MutableClock()
+            var dueAt: Instant? = null
+            var syncs = 0
+            // Synced once, then asked for again a few minutes on, as choices soon after a change.
+            val choices =
+                object : Pipeline.Stage {
+                    override val id = StageId.Choices
+
+                    override suspend fun pending() =
+                        Pipeline.Pending(null).takeIf { syncs == 0 || dueAt?.isAfter(clock.instant()) == false }
+
+                    override suspend fun later() = dueAt?.takeIf { it.isAfter(clock.instant()) }
+
+                    override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice {
+                        syncs++
+                        dueAt = null
+                        return Pipeline.Slice.Done
+                    }
+                }
+            val previews =
+                Items(StageId.Previews, 10) { left ->
+                    clock.advance(Duration.ofMinutes(1))
+                    if (left == 8) dueAt = clock.instant().plus(Duration.ofMinutes(3))
+                }
+            val pipeline = Pipeline(listOf(choices, previews), { rules }, { conditions }, clock)
+
+            pipeline.run(forever)
+
+            assertEquals(2, syncs)
+        }
+
+    @Test
+    fun `what is left while a slice is in flight gives a follow-up for its stage`() =
+        runBlocking<Unit>(Dispatchers.Default) {
+            val inFlight = CompletableDeferred<Unit>()
+            val finish = CompletableDeferred<Unit>()
+            val details =
+                Items(StageId.Details, 2) {
+                    inFlight.complete(Unit)
+                    finish.await()
+                }
+            val pipeline = pipeline(details)
+            val run = launch { pipeline.run(forever) }
+            inFlight.await()
+
+            val next = nextRequest(pipeline.left(), rules, Instant.now())
+
+            finish.complete(Unit)
+            run.join()
+            assertIs<Next.FollowUps>(next)
+        }
+
+    @Test
+    fun `what is left counts a stage's time asked for since the loop last looked`() =
+        runBlocking<Unit> {
+            var dueAt: Instant? = null
+            val choices =
+                object : Pipeline.Stage {
+                    override val id = StageId.Choices
+
+                    override suspend fun pending() = null
+
+                    override suspend fun later() = dueAt
+
+                    override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit) = Pipeline.Slice.Done
+                }
+            val pipeline = pipeline(choices)
+            pipeline.run(forever)
+            dueAt = Instant.now().plusSeconds(5)
+
+            assertIs<Next.FollowUps>(nextRequest(pipeline.left(), rules, Instant.now()))
         }
 }

@@ -111,9 +111,8 @@ class LibrarySync internal constructor(
     private val intents: Intents,
     /** Asks the pipeline for a stage's work, and for a run; see [LightViewEngine]. */
     private val ask: (StageId) -> Unit,
-    /** Asks the pipeline for choices once [Duration] has passed: a burst of changes goes in one batch. */
-    private val askLater: (Duration) -> Unit,
-    /** What the pipeline is doing, for how turning on goes. */
+    /** Choices are asked later so a burst of changes goes in one batch. */
+    private val askLater: (StageId, Duration) -> Unit,
     private val pipeline: () -> StateFlow<PipelineStatus>,
     private val dailyLimit: () -> Wait.DailyLimit,
 ) {
@@ -521,7 +520,7 @@ class LibrarySync internal constructor(
 
     private fun askChoices(after: Duration) {
         requests.update { it.copy(choicesAt = clock.instant().plus(after)) }
-        if (after.isZero) ask(StageId.Choices) else askLater(after)
+        if (after.isZero) ask(StageId.Choices) else askLater(StageId.Choices, after)
     }
 
     /** Slices started after this aren't affected. */

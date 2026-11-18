@@ -8,9 +8,6 @@ import java.time.Instant
 sealed interface Next {
     data object Nothing : Next
 
-    /** Try the same run again after a backoff: a failure that may pass. */
-    data object Retry : Next
-
     /** Follow-up [runs], each starting once its own constraints hold; none is looser than another. */
     data class FollowUps(val runs: List<FollowUp>) : Next
 }
@@ -34,9 +31,13 @@ enum class FollowNetwork { None, Connected, Unmetered }
  *   for the charger and another for the next day, a run needing neither would start at once
  *   and find both still waiting, again and again. A stage held back until a time gets a
  *   follow-up then, under its own needs;
- * - [RunOutcome.Retry]: a retry with backoff;
- * - [RunOutcome.Paused], [RunOutcome.Idle], [RunOutcome.Busy]: nothing (resuming, a timed
- *   pause's end and the user's taps ask for runs; a busy pipeline queues its own).
+ * - [RunOutcome.Retry]: a run after [RETRY_AFTER] under the light stages' network. A worker
+ *   or job also retries itself with backoff; this one is for the app's run, which doesn't;
+ * - [RunOutcome.Busy]: a run after [BUSY_AGAIN]: the run holding the pipeline queues its own
+ *   follow-up as it ends, but this one comes back if it never does (its process frozen or
+ *   killed while holding it);
+ * - [RunOutcome.Paused], [RunOutcome.Idle]: nothing (resuming, a timed pause's end and the
+ *   user's taps ask for runs).
  */
 fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
     when (outcome) {
@@ -71,14 +72,25 @@ fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
             if (runs.isEmpty()) Next.Nothing else Next.FollowUps(runs)
         }
 
+        // Under the network a run asked for now waits for (the light stages').
         RunOutcome.Retry -> {
-            Next.Retry
+            Next.FollowUps(listOf(followUp(StageId.Keys, rules, RETRY_AFTER)))
         }
 
-        is RunOutcome.Paused, RunOutcome.Idle, RunOutcome.Busy -> {
+        RunOutcome.Busy -> {
+            Next.FollowUps(listOf(followUp(StageId.Keys, rules, BUSY_AGAIN)))
+        }
+
+        is RunOutcome.Paused, RunOutcome.Idle -> {
             Next.Nothing
         }
     }
+
+/** How long a run that may pass waits before trying again, doubling on a worker's own retries. */
+val RETRY_AFTER: Duration = Duration.ofMinutes(5)
+
+/** How long a run that found the pipeline busy waits before coming back ([nextRequest]). */
+val BUSY_AGAIN: Duration = Duration.ofMinutes(5)
 
 /** A follow-up for [stage]'s needs under [rules], not before [delay]. */
 private fun followUp(stage: StageId, rules: Rules, delay: Duration): FollowUp {

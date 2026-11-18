@@ -39,9 +39,11 @@ import kotlin.coroutines.cancellation.CancellationException
  *   finds it; resuming is asking for a run.
  *
  * A stage that ends a slice with nothing more it can do now ([Slice.Done]), or that found
- * a reason to wait or a problem, is not taken again in the same run unless it is asked for:
- * its pending count may stay above zero (items waiting out a backoff), and running it again
- * would only spin.
+ * a reason to wait or a problem, is set aside: its pending count may stay above zero (items
+ * waiting out a backoff), and running it again would only spin. It is taken again when it is
+ * asked for ([request]), when the time its [Stage.later] gave comes, or after [RECHECK], so a
+ * run as long as the app is open (one run while it is in front) neither spins on it nor
+ * leaves it behind.
  *
  * **A stage's bug stays its own.** An exception from a stage's [Stage.pending] or
  * [Stage.slice] (a bug, or a failure nothing classified) never leaves [run]: the stage
@@ -113,6 +115,12 @@ class Pipeline(
 
     private val lock = Mutex()
 
+    /** Whether a run holds the pipeline now: a run started now would be [RunOutcome.Busy] unless it waits its turn. */
+    val busy: Boolean get() = lock.isLocked
+
+    /** What a run ending at the loop's last step would have left; see [left]. */
+    @Volatile private var lastLook: RunOutcome = RunOutcome.Idle
+
     /** Stages asked for since the loop last looked. */
     private val requested = AtomicReference<Set<StageId>>(emptySet())
 
@@ -128,6 +136,12 @@ class Pipeline(
     private class Backoff(val times: Int, val until: Instant)
 
     /**
+     * A stage set aside in a run until [until], with the [wait] its slice found, or [retry]
+     * when it stopped on a problem that may pass.
+     */
+    private data class SetAside(val until: Instant, val wait: Wait? = null, val retry: Boolean = false)
+
+    /**
      * Asks for [stage]'s work to be looked at: its stores changed (choices made, a walk asked
      * for, sync turned on). A running slice of a later stage yields to it within one file.
      * Starting a run, if none runs, is the caller's.
@@ -136,6 +150,36 @@ class Pipeline(
         failing.remove(stage)
         requested.updateAndGet { it + stage }
         asked.set(true)
+    }
+
+    /**
+     * For queuing a follow-up while a cancelled app run finishes its file. [Stage.later] is asked
+     * afresh, as work asked for soon (choices after a change) may come after the loop's last look.
+     */
+    suspend fun left(): RunOutcome {
+        requested
+            .get()
+            .minOrNull()
+            ?.takeIf { asked.get() }
+            ?.let { return RunOutcome.More(it) }
+        val look = lastLook
+        if (look !is RunOutcome.Idle && look !is RunOutcome.WaitFor) return look
+        val later =
+            stages.mapNotNull { stage ->
+                try {
+                    stage.later()?.let { stage.id to it }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // The loop reports a stage's failures; the follow-up goes without its time.
+                    null
+                }
+            }
+        return when {
+            look is RunOutcome.WaitFor -> look.copy(later = look.later + later)
+            later.isEmpty() -> look
+            else -> RunOutcome.WaitFor(emptyMap(), later.toMap())
+        }
     }
 
     /**
@@ -182,10 +226,8 @@ class Pipeline(
     }
 
     private suspend fun loop(deadline: Instant, onSlice: (StageId, Slice) -> Unit): RunOutcome {
-        // Stages not taken again this run (see the class), and the waits slices found.
-        val settled = mutableSetOf<StageId>()
-        val held = mutableMapOf<StageId, Wait>()
-        var retry = false
+        // Stages set aside (see the class), with the waits and problems their slices found.
+        val settled = mutableMapOf<StageId, SetAside>()
         // Stages held back until a time: a run ending with them must come back then.
         val later = mutableMapOf<StageId, Instant>()
         while (true) {
@@ -193,20 +235,26 @@ class Pipeline(
             // check the loop would take the same stage again forever, holding the pipeline.
             currentCoroutineContext().ensureActive()
             asked.set(false)
-            requested.getAndSet(emptySet()).forEach {
-                settled -= it
-                held -= it
-            }
+            requested.getAndSet(emptySet()).forEach { settled -= it }
             val rules = rules()
             val conditions = conditions()
             val states = mutableListOf<StageState>()
             var next: Stage? = null
+            var first: StageId? = null
             later.clear()
+            val now = clock.instant()
+            settled.values.removeIf { !it.until.isAfter(now) }
             for (stage in stages) {
-                val holding = failing[stage.id]?.until?.isAfter(clock.instant()) == true
+                val holding = failing[stage.id]?.until?.isAfter(now) == true
                 val pending =
                     try {
-                        stage.later()?.let { later[stage.id] = it }
+                        stage.later()?.let { at ->
+                            later[stage.id] = at
+                            // Set aside, it comes back when its time comes; a time gone by
+                            // brings back nothing, or a stage that leaves it so would spin.
+                            val aside = settled[stage.id]?.takeIf { at.isAfter(now) }
+                            if (aside != null) settled[stage.id] = aside.copy(until = minOf(aside.until, at))
+                        }
                         stage.pending()
                     } catch (e: CancellationException) {
                         throw e
@@ -217,20 +265,25 @@ class Pipeline(
                         null
                     } ?: continue
                 if (holding) failing[stage.id]?.let { later[stage.id] = it.until }
-                val wait = Gate.waitFor(stage.id.needs, conditions, rules) ?: held[stage.id]
+                val wait = Gate.waitFor(stage.id.needs, conditions, rules) ?: settled[stage.id]?.wait
                 states += StageState(stage.id, pending.left, wait)
-                if (next == null && wait == null && stage.id !in settled && !holding) next = stage
+                if (wait == null && !holding) {
+                    if (first == null) first = stage.id
+                    if (next == null && stage.id !in settled) next = stage
+                }
             }
             state.value = PipelineStatus(running = null, stages = states, intents = intents())
-            if (next == null) {
-                val waits = states.mapNotNull { s -> s.waiting?.let { s.id to it } }.toMap()
-                return when {
+            val waits = states.mapNotNull { s -> s.waiting?.let { s.id to it } }.toMap()
+            val ending =
+                when {
                     rules.paused && states.isNotEmpty() -> RunOutcome.Paused(rules.pausedUntil)
-                    retry -> RunOutcome.Retry
+                    settled.values.any { it.retry } -> RunOutcome.Retry
                     waits.isNotEmpty() || later.isNotEmpty() -> RunOutcome.WaitFor(waits, later.toMap())
                     else -> RunOutcome.Idle
                 }
-            }
+            // Leaving now, stages set aside with work still want a run: a follow-up takes them afresh.
+            lastLook = first?.let { RunOutcome.More(it) } ?: ending
+            if (next == null) return ending
             if (!clock.instant().isBefore(deadline) || waiters.get() > 0) return RunOutcome.More(next.id)
             val stage = next
             val sliceEnd = minOf(deadline, clock.instant().plus(sliceLength))
@@ -251,27 +304,18 @@ class Pipeline(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    settled += stage.id
+                    settled[stage.id] = SetAside(clock.instant().plus(RECHECK))
                     threw(stage.id, e, onSlice)
                     continue
                 }
             onSlice(stage.id, slice)
-            when (slice) {
-                Slice.More -> {}
-
-                Slice.Done -> {
-                    settled += stage.id
-                }
-
-                is Slice.Waiting -> {
-                    settled += stage.id
-                    held[stage.id] = slice.why
-                }
-
-                is Slice.Problem -> {
-                    settled += stage.id
-                    if (slice.passes) retry = true
-                }
+            if (slice != Slice.More) {
+                settled[stage.id] =
+                    SetAside(
+                        clock.instant().plus(RECHECK),
+                        wait = (slice as? Slice.Waiting)?.why,
+                        retry = (slice as? Slice.Problem)?.passes == true,
+                    )
             }
         }
     }
@@ -288,6 +332,9 @@ class Pipeline(
     companion object {
         /** A slice's longest run before the loop looks again from the first stage. */
         val SLICE: Duration = Duration.ofSeconds(60)
+
+        /** A stage set aside is looked at again this often, as its wait or failure may have passed. */
+        val RECHECK: Duration = Duration.ofMinutes(5)
 
         /** How long a stage that threw is held back the first time; doubled each time in a row. */
         val FAILED_BACKOFF: Duration = Duration.ofMinutes(5)

@@ -13,6 +13,7 @@ import android.os.storage.StorageManager
 import android.provider.Settings
 import android.util.Log
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -72,7 +73,6 @@ import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -500,8 +500,17 @@ class LightViewEngine internal constructor(
     /** Wakes the app's loop ([workWhileOpen]) when something is asked for. */
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
-    /** Whether the app is in front, where its own loop runs the pipeline ([followTheApp]). */
-    @Volatile private var inFront = false
+    /**
+     * Whether the app is in front, where its own loop runs the pipeline ([followTheApp]): as
+     * Android reports it the moment it comes and goes, not when its loop starts or ends, a
+     * file later.
+     */
+    private val inFront: Boolean
+        get() =
+            ProcessLifecycleOwner
+                .get()
+                .lifecycle.currentState
+                .isAtLeast(Lifecycle.State.STARTED)
 
     /**
      * Asks for [stage]'s work: a running slice of a later stage yields to it, the app's loop
@@ -514,16 +523,17 @@ class LightViewEngine internal constructor(
     }
 
     /**
-     * Asks for a run once [after] has passed: choices soon after a change. In front, the
-     * app's loop wakes then; closed, a background run is queued for then. A run ending
-     * before then queues its own follow-up for it (the stage's [Pipeline.Stage.later]), so
-     * leaving the app, or the process ending, loses nothing.
+     * Asks for [stage]'s work once [after] has passed: choices soon after a change. Then it
+     * is asked for ([ask]), with the app in front or not by then; closed now, a background
+     * run is queued for then too, in case the process is frozen meanwhile. A run ending, or
+     * the app leaving, before then queues a follow-up for it (the stage's
+     * [Pipeline.Stage.later], which [Pipeline.left] asks afresh), so nothing is lost.
      */
-    private fun askLater(after: Duration) {
+    private fun askLater(stage: StageId, after: Duration) {
         onDemand.launch {
             if (!inFront) Scheduler.runNow(workManager, rules(live.value), delay = after)
             delay(after.toMillis())
-            wake.trySend(Unit)
+            ask(stage)
         }
     }
 
@@ -631,8 +641,9 @@ class LightViewEngine internal constructor(
      * Runs the pipeline as background work until [deadline], showing its progress in
      * [notification]: a worker's run, or the user's job's ([waitWhileBusy]: it waits its
      * turn, and the run holding the pipeline, the app's loop or a worker's, yields to it). Logs how it ended in [log], a pause
-     * never as a failure, and queues the follow-up the outcome calls for ([nextRequest]);
-     * a retry is the caller's.
+     * never as a failure, and queues the follow-up the outcome calls for ([queueFollowUp]),
+     * except a retry: both callers, a worker and the job, retry themselves with backoff.
+     * Ending, it wakes the app's loop, which found the pipeline busy.
      */
     internal suspend fun runInBackground(
         deadline: Instant,
@@ -654,6 +665,7 @@ class LightViewEngine internal constructor(
                     }
             } finally {
                 shown.cancel()
+                wake.trySend(Unit)
             }
             log.finish(
                 when (outcome) {
@@ -664,11 +676,20 @@ class LightViewEngine internal constructor(
                 },
                 (slices.distinct() + listOfNotNull(waits(outcome))).joinToString(" · ").ifEmpty { null },
             )
-            withContext(Dispatchers.IO) {
-                Scheduler.after(workManager, nextRequest(outcome, rules(live.value), clock.instant()))
-            }
+            if (outcome != RunOutcome.Retry) withContext(Dispatchers.IO) { queueFollowUp(outcome) }
             outcome
         }
+
+    /**
+     * Queues the follow-up a run that ended in [outcome] calls for ([nextRequest]). None while
+     * the app is in front: its loop goes on with the work, and queues the follow-up for what
+     * is left as the app leaves ([followTheApp]), so a worker's run neither chains another
+     * nor comes back while the app is open. Blocks; call on an IO thread.
+     */
+    internal fun queueFollowUp(outcome: RunOutcome) {
+        if (inFront) return
+        Scheduler.after(workManager, nextRequest(outcome, rules(live.value), clock.instant()))
+    }
 
     /** A slice in the run log: the stage, and how it ended unless it finished. */
     private fun note(stage: StageId, slice: Pipeline.Slice): String =
@@ -698,13 +719,12 @@ class LightViewEngine internal constructor(
         }
 
     /**
-     * Runs the pipeline while the app is on screen, in short runs, and waits for something
-     * to be asked for (or a minute) when nothing can run: the open app has no job quota, so
-     * it is the surest window Android gives. The user's job takes its turn at once: the
-     * app's run yields to it ([Pipeline.run]), and finds it busy until it ends.
-     * It runs while the app is in front ([followTheApp]) and is cancelled when it leaves;
-     * a background run is then queued for what is left, under what it waits for, as after a
-     * worker's run, and none when nothing is.
+     * Runs the pipeline while the app is on screen, in one run for as long as it has work,
+     * and waits for something to be asked for (or a minute) when nothing can run: the open
+     * app has no job quota, so it is the surest window Android gives. The user's job takes
+     * its turn at once: the app's run yields to it ([Pipeline.run]), and finds it busy until
+     * it ends. It runs while the app is in front ([followTheApp]) and is cancelled when it
+     * leaves; a background run is then queued for what is left ([followTheApp]).
      */
     private suspend fun workWhileOpen() {
         // The same notification background runs show, kept across back-to-back runs so it
@@ -717,7 +737,7 @@ class LightViewEngine internal constructor(
                     coroutineScope {
                         val showing = launch { pipeline.status.collect(shown::show) }
                         try {
-                            pipeline.run(clock.instant().plus(OPEN_PASS))
+                            pipeline.run(Instant.MAX)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -737,36 +757,34 @@ class LightViewEngine internal constructor(
             }
         } finally {
             notification?.dismiss()
-            withContext(NonCancellable) {
-                // A look at what is left, slicing nothing: its deadline has passed.
-                val left =
-                    try {
-                        pipeline.run(clock.instant())
-                    } catch (e: Exception) {
-                        Log.e("LightView", "app's last look failed", e)
-                        RunOutcome.More(StageId.Keys)
-                    }
-                Scheduler.after(workManager, nextRequest(left, rules(live.value), clock.instant()))
-            }
         }
     }
 
     /**
      * Works while any of the app's screens is started, as Android reports it, so neither
      * the UI nor the contract starts or stops it.
+     *
+     * As the app leaves, a background run is queued for what is left ([Pipeline.left]), under
+     * what it waits for, as after a worker's run, and none when nothing is: then, not when
+     * the loop ends, as a cancelled run finishes its file first and the process may be frozen
+     * before then, still holding the pipeline. A background run queued then finds it busy and
+     * comes back later ([RunOutcome.Busy]); its job unfreezes the process, so the file ends.
+     * Coming back meanwhile, the loop starts again once the old one has ended, as
+     * [repeatOnLifecycle] runs one block at a time.
      */
     private fun followTheApp() {
         onDemand.launch(Dispatchers.Main) {
             start()
-            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                inFront = true
-                try {
-                    withContext(Dispatchers.IO) {
-                        sync.opened()
-                        workWhileOpen()
-                    }
-                } finally {
-                    inFront = false
+            val lifecycle = ProcessLifecycleOwner.get().lifecycle
+            lifecycle.addObserver(
+                LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_STOP) onDemand.launch { queueFollowUp(pipeline.left()) }
+                },
+            )
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                withContext(Dispatchers.IO) {
+                    sync.opened()
+                    workWhileOpen()
                 }
             }
         }
@@ -898,9 +916,6 @@ class LightViewEngine internal constructor(
     }
 
     companion object {
-        /** A run while the app is open: short, so the user's job gets its turn. */
-        private val OPEN_PASS = Duration.ofMinutes(2)
-
         /** How long the open app waits for something to be asked before looking for work again. */
         private val OPEN_IDLE = Duration.ofMinutes(1)
 
