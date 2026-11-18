@@ -84,13 +84,16 @@ class Keys(
     private val refused = mutableSetOf<String>()
 
     /**
-     * One run of the stage.
+     * One run of the stage. A change to the keys a sync of choices met ([SyncStore.keysDue])
+     * is taken once it ends: the head now in Drive, or the problem that stops this device.
      *
      * @param join whether a turn-on intent is tried: false while the user is still to give
      *   a recovery key the last try asked for.
-     * @throws SourceException when Drive can't be reached for now.
+     * @throws SourceException when Drive can't be reached for now; the change stays due.
      */
-    fun run(join: Boolean = true): Report {
+    fun run(join: Boolean = true): Report = runOnce(join).also { if (store.keysDue) store.keysDue = false }
+
+    private fun runOnce(join: Boolean): Report {
         before = store.epochs()
         replaced = false
         var m = local.membership()

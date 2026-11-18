@@ -355,6 +355,18 @@ class SyncStore(private val db: UserDatabase) {
 
     fun anyUnreadable(): Boolean = q.unreadable().executeAsList().isNotEmpty()
 
+    /**
+     * Whether a sync of choices met a change to the library's keys in Drive (an epoch, a
+     * card, the keyring) that the Keys stage hasn't taken yet: until it has, nothing is
+     * written under the key held. Kept, so a restart loses neither the change nor the stop.
+     * Set by [ChoiceSync], cleared by [Keys] once a run of it ends.
+     */
+    var keysDue: Boolean
+        get() = state.syncState().executeAsOne().keys_due != 0L
+        set(due) {
+            state.setKeysDue(if (due) 1 else 0)
+        }
+
     data class OwnEntry(val seq: Long, val fileId: String?, val at: Instant?, val kept: DeviceEntry?)
 
     fun ownEntry(): OwnEntry =

@@ -201,7 +201,9 @@ class LibrarySync internal constructor(
      * keeps this phone from syncing as it should; null when nothing. Whether it was
      * [SyncProblem.KeyChanged] is kept ([UserData.keyChanged]), so after a restart Upload and
      * Copy still write nothing under the old key; a deleted library is found again by the
-     * Keys stage's first run in each process, before them.
+     * Keys stage's first run in each process, before them. A change to the keys the Choices
+     * stage met and the Keys stage hasn't taken ([SyncStore.keysDue]) stops writes too
+     * ([stopped]).
      */
     @Volatile private var keysProblem: SyncProblem? = null
 
@@ -212,7 +214,7 @@ class LibrarySync internal constructor(
         if (user.keyChanged != changed) user.keyChanged = changed
     }
 
-    /** When the Keys stage last ran in this process: while the key changed elsewhere, choices are due from then. */
+    /** It runs once in each process, then every [EVERY]; while the key changed elsewhere, choices are due from then. */
     @Volatile private var keysRanAt: Instant? = null
 
     private val turnOnWait = MutableStateFlow<Wait?>(null)
@@ -313,8 +315,12 @@ class LibrarySync internal constructor(
      * until the user gives one), the head epoch taken, and the user's key intents
      * published: removing a device ([removeDevice]) and a new recovery key ([keyChanged]).
      * Each intent stays until Drive shows it done, and is tried again after a failure, which
-     * it records for the app to show. Runs before every sync of choices, which uses the key
-     * it leaves.
+     * it records for the app to show.
+     *
+     * Runs once in each process before the other stages (so a restarted one meets a mark of
+     * deletion before writing), for its intents, when the Choices stage met a change to the
+     * keys ([SyncStore.keysDue], which it then asks for the Choices stage again), and every
+     * [EVERY]; not before every sync of choices.
      */
     val keysStage =
         object : Pipeline.Stage {
@@ -323,15 +329,18 @@ class LibrarySync internal constructor(
             override suspend fun pending() =
                 Pipeline.Pending(null).takeIf {
                     val wanted = intents.pending()
+                    val ran = keysRanAt
                     wanted.any { it is KeyIntent.TurnOn } ||
                         (
                             joining() != null &&
-                                (keysRanAt == null || wanted.isNotEmpty() || choicesDue() || copyIntentsDue())
+                                (
+                                    wanted.isNotEmpty() || known.keysDue || ran == null ||
+                                        Duration.between(ran, clock.instant()) >= EVERY
+                                )
                         )
                 }
 
-            override suspend fun later() =
-                listOfNotNull(intents.nextTry(KEY_INTENTS), choicesLater().takeIf { joining() != null }).minOrNull()
+            override suspend fun later() = intents.nextTry(KEY_INTENTS)
 
             override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
                 running.withLock {
@@ -342,6 +351,7 @@ class LibrarySync internal constructor(
                     // Asked before the process ended: tried again with what the intent holds.
                     if (asked == null && intents.pending().any { it is KeyIntent.TurnOn }) turningOn.request()
                     keysRanAt = clock.instant()
+                    val changed = known.keysDue
                     val report =
                         try {
                             keyStage.run(join = asked !is Unlock.State.NeedsKey)
@@ -365,6 +375,8 @@ class LibrarySync internal constructor(
                         askChoices(Duration.ZERO)
                     }
                     keysFound(report.problem)
+                    // The change the Choices stage stopped for is taken: it goes on.
+                    if (changed) ask(StageId.Choices)
                     if (report.keyReplaced) {
                         keys.markReplaced(true)
                         state.update { it.copy(keyReplaced = true) }
@@ -545,7 +557,10 @@ class LibrarySync internal constructor(
     /** Not while writes are stopped, as no copy opens. */
     private fun copyIntentsDue(): Boolean = !stopped() && intents.copyIntents().isNotEmpty()
 
-    /** Choices in and out: other devices' batches merged, this device's published. */
+    /**
+     * Meeting a change to the keys, it publishes nothing and asks for the Keys stage, which asks
+     * for it again once it has taken the change.
+     */
     val choices =
         object : Pipeline.Stage {
             override val id = StageId.Choices
@@ -589,7 +604,7 @@ class LibrarySync internal constructor(
                                             ?: it.rolledBack?.let(SyncProblem::Rollback)
                                             ?: SyncProblem.NeedsUpdate(device().name).takeIf { _ -> it.newerApp }
                                             ?: problemOf(it.otherKey, it.damaged)
-                                    }.also { if (!(report?.stopped ?: true)) copyIntents(joining) }
+                                    }.also { if (report?.stopped == false && !known.keysDue) copyIntents(joining) }
                             }
                         } catch (e: SourceException) {
                             SyncProblem.Unreachable(e.error)
@@ -598,7 +613,9 @@ class LibrarySync internal constructor(
                         }
                     val ran = report
                     if (ran?.deleted != null) keysFound(problem)
-                    val stopped = ran?.stopped == true
+                    if (ran?.keysDue == true) ask(StageId.Keys)
+                    // Stopped, or for the Keys stage: it didn't finish.
+                    val stopped = ran?.stopped == true || ran?.keysDue == true
                     val on = joining() != null
                     state.update {
                         when {
@@ -613,8 +630,10 @@ class LibrarySync internal constructor(
                     save()
                     notifications.problem(state.value.problem)
                     when {
-                        // Cancelled by the user: the next run goes on from there.
-                        stopped && cancelledUpTo >= run -> {
+                        // Cancelled by the user: the next run goes on from there. Or set aside
+                        // for the Keys stage, which asks for it again, so it doesn't spin while
+                        // the Keys stage can't run.
+                        stopped && (cancelledUpTo >= run || ran?.keysDue == true) -> {
                             Pipeline.Slice.Done
                         }
 
@@ -899,9 +918,10 @@ class LibrarySync internal constructor(
 
     /**
      * Whether the Keys stage found the data key changed elsewhere, or the library deleted from
-     * Drive ([SyncProblem.stopsWrites]): nothing is written to it.
+     * Drive ([SyncProblem.stopsWrites]), or the Choices stage met a change to the keys the
+     * Keys stage hasn't taken yet ([SyncStore.keysDue]): nothing is written to it.
      */
-    private fun stopped(): Boolean = keysProblem?.stopsWrites == true
+    private fun stopped(): Boolean = keysProblem?.stopsWrites == true || known.keysDue
 
     suspend fun devices(): Devices =
         withContext(Dispatchers.IO) {

@@ -96,10 +96,13 @@ CREATE TABLE sync_state (
     pack_next INTEGER NOT NULL DEFAULT 0,
     -- 1 while the Keys stage last found the library's data key changed elsewhere: nothing is
     -- written under the key held, after a restart too, until it finds otherwise.
-    key_changed INTEGER NOT NULL DEFAULT 0
+    key_changed INTEGER NOT NULL DEFAULT 0,
+    -- 1 once a sync of choices met a change to the library's keys in Drive (an epoch, a card,
+    -- the keyring) that the Keys stage hasn't taken yet: nothing is written until it has.
+    keys_due INTEGER NOT NULL DEFAULT 0
 );
 
-INSERT INTO sync_state VALUES (0, '', 0, 0, NULL, 0, 0, NULL, NULL, 0, NULL, 0, NULL, NULL, NULL, 0, 0);
+INSERT INTO sync_state VALUES (0, '', 0, 0, NULL, 0, 0, NULL, NULL, 0, NULL, 0, NULL, NULL, NULL, 0, 0, 0);
 
 -- Operations merged from other devices through sync: never published again from here.
 CREATE TABLE sync_received (
@@ -308,6 +311,9 @@ UPDATE sync_state SET last_synced = :at WHERE id = 0;
 
 setKeyChanged:
 UPDATE sync_state SET key_changed = :changed WHERE id = 0;
+
+setKeysDue:
+UPDATE sync_state SET keys_due = :due WHERE id = 0;
 
 unpublished:
 SELECT rowid AS row, * FROM choice_op

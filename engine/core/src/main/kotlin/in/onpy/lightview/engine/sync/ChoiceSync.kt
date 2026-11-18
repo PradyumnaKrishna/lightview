@@ -33,7 +33,11 @@ import java.util.UUID
  * publishes this device's unpublished operations as one batch, and writes this device's
  * entry when due ([DeviceEntries]). A mark that the library was deleted ([Deletion]) ends
  * the run before anything is read or published, and keeps the run's place before it, so
- * every later run meets it too. Failures to reach Drive are
+ * every later run meets it too. A change to the library's keys the Keys stage hasn't read
+ * (an epoch, a card, the keyring) is kept as due ([SyncStore.keysDue]) and ends the run
+ * after its page, publishing nothing: another device may have removed this one or rotated
+ * the key, and nothing is written under a key that may be superseded until the Keys stage
+ * has run. Failures to reach Drive are
  * [in.onpy.lightview.engine.source.SourceException]s; what was done before one stays done.
  */
 class ChoiceSync(
@@ -60,7 +64,9 @@ class ChoiceSync(
      * [rolledBack] names a device whose entry went back to an older state; [newerApp] when a
      * file (an entry, batch, index or copy) was written by a newer app than this one, which
      * can't read it: not counted as [damaged]. [deleted] is the mark that the library was
-     * deleted, met in the changes: nothing was published, and nothing may be.
+     * deleted, met in the changes: nothing was published, and nothing may be. [keysDue] when
+     * the library's keys changed in Drive since the Keys stage last ran ([SyncStore.keysDue]):
+     * nothing was published, and the Keys stage is to run before the next run.
      */
     data class Report(
         val merged: Int,
@@ -71,6 +77,7 @@ class ChoiceSync(
         val rolledBack: String? = null,
         val newerApp: Boolean = false,
         val deleted: Deletion? = null,
+        val keysDue: Boolean = false,
     )
 
     private var deleted: Deletion? = null
@@ -97,6 +104,7 @@ class ChoiceSync(
         if (!finished) {
             return Report(tally.merged, 0, tally.damaged, tally.otherKey, stopped = true, rolledBack = rolledBack)
         }
+        if (store.keysDue) return Report(tally.merged, 0, tally.damaged, tally.otherKey, keysDue = true)
         // A copy of this install elsewhere wrote this stream's entry past this phone's count:
         // this phone starts a stream of its own, so the two never write over each other.
         if (user.syncState().stream != stream) return run(progress, stopped)
@@ -115,7 +123,8 @@ class ChoiceSync(
     /**
      * Merges every file other devices wrote since the last run, a page of Drive's changes at
      * a time, keeping the position after each page (a first run lists everything first), then
-     * what waited and the copies of devices whose batches were missed ([mergeMissed]). False
+     * what waited and the copies of devices whose batches were missed ([mergeMissed]). A page
+     * that brings a change to the library's keys ([SyncStore.keysDue]) is the last. False
      * when [stopped] part-way.
      */
     private fun pull(
@@ -128,7 +137,7 @@ class ChoiceSync(
             user.syncState().page_token
                 // The token first: a file written while listing shows in the changes after it, never missed.
                 ?: data.startToken().also { start ->
-                    if (!take(data.list(), emptyList(), stream, tally, progress, stopped)) return false
+                    if (!take(data.list(), emptyList(), stream, tally, progress, stopped, listing = true)) return false
                     // This stream was started afresh (its entry was ahead): the run starts over.
                     if (user.syncState().stream != stream) return true
                     user.setSyncPageToken(start)
@@ -139,8 +148,9 @@ class ChoiceSync(
             if (user.syncState().stream != stream) return true
             user.setSyncPageToken(page.next)
             token = page.next
-        } while (page.more)
-        // Files that waited for a member or a key the Keys stage brought since: read again.
+        } while (page.more && !store.keysDue)
+        // The keys changed: what waited, and missed copies, are read under the members and key the Keys stage takes.
+        if (store.keysDue) return true
         if (roster != null) {
             for (id in store.waiting(stamp())) {
                 if (stopped()) return false
@@ -162,8 +172,11 @@ class ChoiceSync(
      * Takes one page of changes, or a first run's listing: files [changed] read as their tag
      * says ([DataKey.kindOf]) and files [removed] forgotten. Batches merged before
      * ([SyncStore.mergedBatches]) and indexes read before aren't read again, so a page or
-     * listing taken again after a stop costs little. False when [stopped] part-way, or the
-     * library's mark of deletion is among them ([deleted]), before anything is read.
+     * listing taken again after a stop costs little. An epoch or card the Keys stage hasn't
+     * read, or the keyring changed (not in a first run's [listing]: the Keys stage read it
+     * as this device joined), is kept as due ([SyncStore.keysDue]) before the page's place
+     * is, so the change is never lost. False when [stopped] part-way, or the library's mark
+     * of deletion is among them ([deleted]), before anything is read.
      */
     private fun take(
         changed: List<AppDataFile>,
@@ -172,6 +185,7 @@ class ChoiceSync(
         tally: Tally,
         progress: (done: Int, total: Int) -> Unit,
         stopped: () -> Boolean,
+        listing: Boolean = false,
     ): Boolean {
         val own = ownNames(stream)
         changed.firstOrNull { Deletion.libraryOf(it.name) == key.libraryId }?.let {
@@ -179,14 +193,22 @@ class ChoiceSync(
             return false
         }
         val merged by lazy { store.mergedBatches().map { (s, seq) -> key.nameOf(Logical.ops(s, seq).name) }.toSet() }
+        val epochs by lazy { store.epochs().keys }
+        val cards by lazy { store.epochCards().mapTo(mutableSetOf()) { it.fileId } }
         val toRead = mutableListOf<Pair<AppDataFile, FileKind?>>()
         val plain = mutableListOf<Pair<AppDataFile, PlainEntry>>()
         for (file in changed) {
             if (file.name in own) continue
             val kind = key.kindOf(file)
             when {
-                // The library's keys: the Keys stage's.
-                file.name == Keyring.FILE || file.name.startsWith(Epoch.PREFIX) -> {}
+                // The library's keys, the Keys stage's: due again when they changed since it read them.
+                file.name == Keyring.FILE -> {
+                    if (!listing) store.keysDue = true
+                }
+
+                file.name.startsWith(Epoch.PREFIX) -> {
+                    if (file.name.removePrefix(Epoch.PREFIX) !in epochs && file.id !in cards) store.keysDue = true
+                }
 
                 // Taken once this page's batches are merged ([SyncStore.sawPlainEntry]).
                 file.name.startsWith(DeviceEntries.PLAIN_PREFIX) -> {

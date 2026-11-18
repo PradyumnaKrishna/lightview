@@ -1,0 +1,4 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- User schema 16 → 17: whether a sync of choices met a change to the library's keys that the
+-- Keys stage hasn't taken yet, so nothing is written under the old key, after a restart too.
+ALTER TABLE sync_state ADD COLUMN keys_due INTEGER NOT NULL DEFAULT 0;
