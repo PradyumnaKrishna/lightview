@@ -70,12 +70,20 @@ class FakeAppData : AppData {
     }
 
     @Synchronized
-    override fun create(name: String, bytes: ByteArray, properties: Map<String, String>): String =
-        put(name, bytes, properties)
+    override fun create(
+        name: String,
+        bytes: ByteArray,
+        properties: Map<String, String>,
+        sent: (bytes: Long) -> Unit,
+    ): String = put(name, bytes, properties).also { sent(bytes.size.toLong()) }
 
     @Synchronized
-    override fun create(name: String, content: File, properties: Map<String, String>): String =
-        put(name, content.readBytes(), properties)
+    override fun create(
+        name: String,
+        content: File,
+        properties: Map<String, String>,
+        sent: (bytes: Long) -> Unit,
+    ): String = create(name, content.readBytes(), properties, sent)
 
     private fun put(name: String, bytes: ByteArray, properties: Map<String, String>): String {
         val id = "f${nextId++}"

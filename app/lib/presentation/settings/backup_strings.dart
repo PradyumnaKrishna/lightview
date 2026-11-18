@@ -63,12 +63,12 @@ abstract final class BackupStrings {
   // "albums and favorites" for what the user made; "recovery key" after Signal and Ente.
   // The switch's subtitle says that photos aren't uploaded.
 
-  /// Under Update now: paused; the sync stage running in the background ([library]) and how
-  /// far it is; a problem only the user can fix; why sync's work waits; or when it last
+  /// Under Update now: paused; the sync stage running in the background ([library]) and what
+  /// is left of it; a problem only the user can fix; why sync's work waits; or when it last
   /// finished.
   static String syncState(SyncStatus s, LibraryStatus? library, {required bool paused}) {
     if (paused) return 'Paused';
-    if (library?.running case (:final stage, :final done, :final total) when stage.isSync) {
+    if (library?.running case final stage? when stage.isSync) {
       final what = switch (stage) {
         Stage.keys => 'Checking the library\'s keys',
         Stage.fetch => 'Downloading from your backup',
@@ -76,7 +76,8 @@ abstract final class BackupStrings {
         Stage.copy => 'Saving today\'s backup',
         _ => 'Updating albums and favorites',
       };
-      return total > 0 ? '$what · ${formatCount(done)} of ${formatCount(total)}' : what;
+      final left = library!.runningLeft;
+      return left != null ? '$what · ${formatCount(left)} left' : what;
     }
     if (s.problem case final problem? when problem.needsOwner) {
       return syncProblem(problem, s.problemDevice, s.problemAt);

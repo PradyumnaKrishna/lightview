@@ -111,13 +111,12 @@ internal class LibraryStages(
 
             override suspend fun pending() = due().size.takeIf { it > 0 }?.let { Pipeline.Pending(it) }
 
-            override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice {
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                 val asked = requests.get().walkSince
                 val due = due()
                 val scanner = Scanner(database, clock, activity = activity)
                 var failed: SourceError? = null
-                for ((i, sourceId) in due.withIndex()) {
-                    progress(i, due.size)
+                for (sourceId in due) {
                     if (!keepGoing()) return Pipeline.Slice.More
                     if (!stillPresent(sourceId)) continue
                     val report =
@@ -152,7 +151,7 @@ internal class LibraryStages(
 
             override suspend fun pending() = left().takeIf { it > 0 }?.let { Pipeline.Pending(it) }
 
-            override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice {
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                 val processor =
                     MetadataProcessor(
                         database,
@@ -165,16 +164,13 @@ internal class LibraryStages(
                         ZoneId.systemDefault(),
                         storage = storage,
                     )
-                val total = left()
                 val leave = covered()
-                var done = 0
                 var failed: SourceError? = null
                 try {
                     for (source in sources()) {
                         val report =
                             processor.process(source.id, sourceOf(source.id), budget(), leave) {
                                 reads.awaitIdle()
-                                progress(done++, total)
                                 keepGoing()
                             }
                         localDue = localDue || report.processed > 0
@@ -217,17 +213,13 @@ internal class LibraryStages(
                 return if (localDue || left > 0) Pipeline.Pending(left) else null
             }
 
-            override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice {
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                 localDue = false
                 maintenance.deleteLongGone()
                 PlaceProcessor(database, loadPlaces = ::places).process(keepGoing)
                 backup.dropUnmatched()
-                val total = thumbnailsLeft()
-                var made = 0
                 for (source in sources()) {
                     val report = previewProcessor.deriveThumbnails(source.id, keepGoing)
-                    made += report.fromMasters + report.fromEmbedded
-                    progress(made, total)
                     report.storageFull?.let { return storageFull(it) }
                     if (!report.finished) return Pipeline.Slice.More
                 }
@@ -242,10 +234,8 @@ internal class LibraryStages(
             override suspend fun pending(): Pipeline.Pending? =
                 counts().masters.takeIf { it > 0 }?.let { Pipeline.Pending(it.toInt()) }
 
-            override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice {
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                 val since = previewsSince()
-                val total = pending()?.left ?: 0
-                var kept = 0
                 var failed: SourceError? = null
                 for (source in sources()) {
                     val report =
@@ -259,9 +249,7 @@ internal class LibraryStages(
                                 reads.awaitIdle()
                                 keepGoing() && previewsSince() == since
                             },
-                            onProgress = { progress(kept + it.kept, total) },
                         )
-                    kept += report.kept
                     when (val stop = report.stop) {
                         StopReason.Done -> {}
 

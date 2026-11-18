@@ -83,10 +83,9 @@ class Pipeline(
 
         /**
          * Does some of the work: one file at a time, asking [keepGoing] before each and
-         * stopping (with [Slice.More]) once it gives false. [progress] reports files done of
-         * the slice's total, as it goes.
+         * stopping (with [Slice.More]) once it gives false.
          */
-        suspend fun slice(keepGoing: () -> Boolean, progress: (done: Int, total: Int) -> Unit): Slice
+        suspend fun slice(keepGoing: () -> Boolean): Slice
 
         /** When work waiting out a backoff may be tried again. Asked with [pending], so it must be cheap. */
         suspend fun later(): Instant? = null
@@ -295,12 +294,10 @@ class Pipeline(
                     waiters.get() == 0 &&
                     Gate.waitFor(stage.id.needs, conditions(), rules()) == null
             }
+            state.update { it.copy(running = stage.id) }
             val slice =
                 try {
-                    stage
-                        .slice(keepGoing) { done, total ->
-                            state.update { it.copy(running = Running(stage.id, done, total)) }
-                        }.also { failing.remove(stage.id) }
+                    stage.slice(keepGoing).also { failing.remove(stage.id) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -364,9 +361,6 @@ sealed interface RunOutcome {
     data object Busy : RunOutcome
 }
 
-/** The stage running now: [done] of [total] in its slice. */
-data class Running(val stage: StageId, val done: Int, val total: Int)
-
 /** A stage with work: [left] items (null when uncounted), and what it waits for, if anything. */
 data class StageState(val id: StageId, val left: Int?, val waiting: Wait?)
 
@@ -376,7 +370,14 @@ data class StageState(val id: StageId, val left: Int?, val waiting: Wait?)
  * ([intents]: a device being removed, a new recovery key not yet published).
  */
 data class PipelineStatus(
-    val running: Running?,
+    val running: StageId?,
     val stages: List<StageState>,
     val intents: List<IntentState> = emptyList(),
-)
+) {
+    /**
+     * What is left of the [running] stage's work, as counted when its slice began: it never
+     * restarts with a slice or a run, as a slice's own count would. Null when nothing runs or
+     * the stage's work isn't counted.
+     */
+    val runningLeft: Int? get() = stages.firstOrNull { it.id == running }?.left
+}

@@ -2,7 +2,7 @@
 package `in`.onpy.lightview.engine.library
 
 import `in`.onpy.lightview.engine.pipeline.PipelineStatus
-import `in`.onpy.lightview.engine.pipeline.Running
+import `in`.onpy.lightview.engine.pipeline.StageId
 import `in`.onpy.lightview.engine.pipeline.StageState
 import java.time.Instant
 
@@ -49,9 +49,7 @@ data class LibraryStatus(
     val usedTodayBytes: Long,
     val needsOwner: Int,
     val libraryGeneration: Long,
-    /** The pipeline's stage running now, with how far its slice is. */
-    val running: Running? = null,
-    /** Every stage with work, in order, with what holds it. */
+    val running: StageId? = null,
     val stages: List<StageState> = emptyList(),
 ) {
     companion object {

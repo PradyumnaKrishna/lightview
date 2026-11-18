@@ -64,8 +64,8 @@ internal class StatusFeed(
             status.copy(
                 folders = status.folders.map { it.with(bySource[it.id]) },
                 keptMasterBytes = masterBytes,
-                indexing = pipeline.running?.stage in INDEXING,
-                downloadingPreviews = pipeline.running?.stage == StageId.Previews,
+                indexing = pipeline.running in INDEXING,
+                downloadingPreviews = pipeline.running == StageId.Previews,
                 pipeline = pipeline,
                 problemFiles = problems,
                 unlistedFolders = unlisted,

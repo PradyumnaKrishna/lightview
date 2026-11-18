@@ -12,7 +12,6 @@ import android.os.SystemClock
 import `in`.onpy.lightview.engine.android.Notifications
 import `in`.onpy.lightview.engine.android.startedEngine
 import `in`.onpy.lightview.engine.pipeline.PipelineStatus
-import `in`.onpy.lightview.engine.pipeline.Running
 import `in`.onpy.lightview.engine.pipeline.StageId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,8 +20,9 @@ import java.text.NumberFormat
 
 /**
  * The one notification for background work: titled by the pipeline's running stage
- * ("Downloading from your backup", "Reading details", "Backing up to Drive"), with its N of M
- * and a bar, a **Pause** action that pauses all background work
+ * ("Downloading from your backup", "Reading details", "Backing up to Drive"), with what is
+ * left of its work ("1,160 left", as the stage counted it when its slice began) and a bar
+ * without an end (a slice's own count restarted at every slice), a **Pause** action that pauses all background work
  * ([PauseDownloadsReceiver]), and a tap that opens the app.
  *
  * Each run (a worker, a job) holds its own handle; the notification shows while any handle
@@ -39,13 +39,13 @@ internal class WorkNotification(private val context: Context) {
         synchronized(open) { open += this }
     }
 
-    /** Shows [status]: the running stage and how far it is; nothing once this handle is dismissed. */
+    /** Shows [status]: the running stage and what is left of it; nothing once this handle is dismissed. */
     fun show(status: PipelineStatus) {
         val running = status.running ?: return
         val changed =
             synchronized(open) {
                 if (this !in open) return
-                (shown?.stage != running.stage).also { shown = running }
+                (shown?.running != running).also { shown = status }
             }
         post(force = changed)
     }
@@ -76,14 +76,12 @@ internal class WorkNotification(private val context: Context) {
     private fun manager() = context.getSystemService(NotificationManager::class.java)
 
     private fun notification(): Notification {
-        val running = synchronized(open) { shown }
-        val builder = builder(context).setContentTitle(running?.stage?.let(::title) ?: "Updating your library")
-        if (running != null && running.total > 0) {
-            val numbers = NumberFormat.getIntegerInstance()
-            builder
-                .setContentText("${numbers.format(running.done)} of ${numbers.format(running.total)}")
-                .setProgress(running.total, running.done.coerceAtMost(running.total), false)
-        }
+        val status = synchronized(open) { shown }
+        val builder =
+            builder(context)
+                .setContentTitle(status?.running?.let(::title) ?: "Updating your library")
+                .setProgress(0, 0, true)
+        status?.runningLeft?.let { builder.setContentText("${NumberFormat.getIntegerInstance().format(it)} left") }
         return builder.build()
     }
 
@@ -97,8 +95,8 @@ internal class WorkNotification(private val context: Context) {
         private val open = LinkedHashSet<WorkNotification>()
         private var lastShown = 0L
 
-        /** The stage shown, and how far it is. */
-        private var shown: Running? = null
+        /** The status shown: its running stage, and what is left of it. */
+        private var shown: PipelineStatus? = null
 
         /** The tap and Pause intents, made with the channel on first use. */
         @Volatile private var intents: Pair<PendingIntent?, PendingIntent>? = null

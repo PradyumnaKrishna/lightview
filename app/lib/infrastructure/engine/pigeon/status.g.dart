@@ -153,8 +153,6 @@ class StatusMessage {
     required this.needsOwner,
     required this.libraryGeneration,
     this.running,
-    this.done,
-    this.total,
     required this.stages,
   });
 
@@ -182,12 +180,7 @@ class StatusMessage {
   /// Bumped whenever what the library shows may have changed; pages refetch on it.
   int libraryGeneration;
 
-  /// The pipeline's stage running now, if any: [done] of [total] in its slice.
   StageMessage? running;
-
-  int? done;
-
-  int? total;
 
   List<StageStatusMessage> stages;
 
@@ -205,8 +198,6 @@ class StatusMessage {
       needsOwner,
       libraryGeneration,
       running,
-      done,
-      total,
       stages,
     ];
   }
@@ -230,9 +221,7 @@ class StatusMessage {
       needsOwner: result[9]! as int,
       libraryGeneration: result[10]! as int,
       running: result[11] as StageMessage?,
-      done: result[12] as int?,
-      total: result[13] as int?,
-      stages: (result[14]! as List<Object?>).cast<StageStatusMessage>(),
+      stages: (result[12]! as List<Object?>).cast<StageStatusMessage>(),
     );
   }
 
@@ -257,8 +246,6 @@ class StatusMessage {
         _deepEquals(needsOwner, other.needsOwner) &&
         _deepEquals(libraryGeneration, other.libraryGeneration) &&
         _deepEquals(running, other.running) &&
-        _deepEquals(done, other.done) &&
-        _deepEquals(total, other.total) &&
         _deepEquals(stages, other.stages);
   }
 
@@ -268,7 +255,7 @@ class StatusMessage {
 
   @override
   String toString() {
-    return 'StatusMessage(state: $state, waitingFor: $waitingFor, detailsLeft: $detailsLeft, previewsLeft: $previewsLeft, thumbnailsLeft: $thumbnailsLeft, tilesWaiting: $tilesWaiting, lastCheck: $lastCheck, nextCheck: $nextCheck, usedTodayBytes: $usedTodayBytes, needsOwner: $needsOwner, libraryGeneration: $libraryGeneration, running: $running, done: $done, total: $total, stages: $stages)';
+    return 'StatusMessage(state: $state, waitingFor: $waitingFor, detailsLeft: $detailsLeft, previewsLeft: $previewsLeft, thumbnailsLeft: $thumbnailsLeft, tilesWaiting: $tilesWaiting, lastCheck: $lastCheck, nextCheck: $nextCheck, usedTodayBytes: $usedTodayBytes, needsOwner: $needsOwner, libraryGeneration: $libraryGeneration, running: $running, stages: $stages)';
   }
 }
 

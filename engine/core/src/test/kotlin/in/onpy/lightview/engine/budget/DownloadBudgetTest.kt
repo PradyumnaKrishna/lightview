@@ -15,7 +15,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class DownloadBudgetTest {
     private val catalog = TestCatalog()
@@ -91,7 +90,6 @@ class DownloadBudgetTest {
         budget.record(Long.MAX_VALUE / 2)
 
         assertNotNull(budget.reserve(Long.MAX_VALUE / 2))
-        assertTrue(budget.spend(Long.MAX_VALUE / 4))
     }
 
     // Each read receives a whole 1 kB block, as crypt does, however little it asks for.

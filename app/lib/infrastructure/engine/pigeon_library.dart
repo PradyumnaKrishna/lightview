@@ -47,7 +47,7 @@ class PigeonLibrary implements LibraryClient {
       needsOwner: m.needsOwner,
       libraryGeneration: m.libraryGeneration,
       running: switch (m.running) {
-        final stage? => (stage: _stage(stage), done: m.done ?? 0, total: m.total ?? 0),
+        final stage? => _stage(stage),
         null => null,
       },
       stages: [for (final s in m.stages) (stage: _stage(s.stage), left: s.left, waiting: _wait(s.waiting))],

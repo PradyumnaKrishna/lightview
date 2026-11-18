@@ -107,7 +107,12 @@ class KeySimulationTest {
 
         override fun read(id: String, most: Long) = reach().let { drive.read(id, most) }
 
-        override fun create(name: String, bytes: ByteArray, properties: Map<String, String>): String {
+        override fun create(
+            name: String,
+            bytes: ByteArray,
+            properties: Map<String, String>,
+            sent: (bytes: Long) -> Unit,
+        ): String {
             // Another device publishes between this one's listing and its epoch: a fork.
             if (world.crashes && !world.nested && Epoch.isEpoch(name) && world.random.nextInt(3) == 0) {
                 world.nested = true
@@ -121,7 +126,7 @@ class KeySimulationTest {
                 }
             }
             if (Epoch.isEpoch(name)) saw(Epoch.parse(name, bytes)!!)
-            return write { drive.create(name, bytes, properties).also { world.creator[it] = device } }
+            return write { drive.create(name, bytes, properties, sent).also { world.creator[it] = device } }
         }
 
         private fun saw(epoch: Epoch) {
@@ -142,8 +147,12 @@ class KeySimulationTest {
             world.last[device] = epoch.id
         }
 
-        override fun create(name: String, content: File, properties: Map<String, String>) =
-            write { drive.create(name, content, properties).also { world.creator[it] = device } }
+        override fun create(
+            name: String,
+            content: File,
+            properties: Map<String, String>,
+            sent: (bytes: Long) -> Unit,
+        ) = write { drive.create(name, content, properties, sent).also { world.creator[it] = device } }
 
         override fun update(id: String, bytes: ByteArray, properties: Map<String, String>) =
             write { drive.update(id, bytes, properties) }

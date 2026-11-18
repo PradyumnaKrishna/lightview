@@ -85,12 +85,11 @@ class ChoiceSync(
     private var newerApp = false
 
     /**
-     * @param progress files read of those to read in the page of changes at hand, as each is read.
      * @param stopped asked before each file; true ends the run there, and nothing is published.
      *   What was merged stays, and so does the position in Drive's changes after each page
      *   taken whole: the next run reads on from the page in hand (merging twice changes nothing).
      */
-    fun run(progress: (done: Int, total: Int) -> Unit = { _, _ -> }, stopped: () -> Boolean = { false }): Report {
+    fun run(stopped: () -> Boolean = { false }): Report {
         if (user.syncState().stream.isEmpty()) user.startSyncStream(UUID.randomUUID().toString())
         val stream = user.syncState().stream
         newerApp = false
@@ -98,7 +97,7 @@ class ChoiceSync(
         // Choices held back as dated ahead whose time came, from earlier runs.
         user.releaseHeld()
         val tally = Tally()
-        val finished = pull(stream, tally, progress, stopped)
+        val finished = pull(stream, tally, stopped)
         val rolledBack = store.rolledBack()?.name
         deleted?.let { return Report(tally.merged, 0, tally.damaged, tally.otherKey, deleted = it) }
         if (!finished) {
@@ -107,7 +106,7 @@ class ChoiceSync(
         if (store.keysDue) return Report(tally.merged, 0, tally.damaged, tally.otherKey, keysDue = true)
         // A copy of this install elsewhere wrote this stream's entry past this phone's count:
         // this phone starts a stream of its own, so the two never write over each other.
-        if (user.syncState().stream != stream) return run(progress, stopped)
+        if (user.syncState().stream != stream) return run(stopped)
         val published = push(stream)
         entries.write()
         return Report(
@@ -127,24 +126,19 @@ class ChoiceSync(
      * that brings a change to the library's keys ([SyncStore.keysDue]) is the last. False
      * when [stopped] part-way.
      */
-    private fun pull(
-        stream: String,
-        tally: Tally,
-        progress: (done: Int, total: Int) -> Unit,
-        stopped: () -> Boolean,
-    ): Boolean {
+    private fun pull(stream: String, tally: Tally, stopped: () -> Boolean): Boolean {
         var token =
             user.syncState().page_token
                 // The token first: a file written while listing shows in the changes after it, never missed.
                 ?: data.startToken().also { start ->
-                    if (!take(data.list(), emptyList(), stream, tally, progress, stopped, listing = true)) return false
+                    if (!take(data.list(), emptyList(), stream, tally, stopped, listing = true)) return false
                     // This stream was started afresh (its entry was ahead): the run starts over.
                     if (user.syncState().stream != stream) return true
                     user.setSyncPageToken(start)
                 }
         do {
             val page = data.changes(token)
-            if (!take(page.changed, page.removed, stream, tally, progress, stopped)) return false
+            if (!take(page.changed, page.removed, stream, tally, stopped)) return false
             if (user.syncState().stream != stream) return true
             user.setSyncPageToken(page.next)
             token = page.next
@@ -183,7 +177,6 @@ class ChoiceSync(
         removed: List<String>,
         stream: String,
         tally: Tally,
-        progress: (done: Int, total: Int) -> Unit,
         stopped: () -> Boolean,
         listing: Boolean = false,
     ): Boolean {
@@ -249,16 +242,13 @@ class ChoiceSync(
             }
         }
         store.forgetFiles(removed)
-        progress(0, toRead.size)
-        for ((i, pair) in toRead.withIndex()) {
+        for (pair in toRead) {
             if (stopped()) return false
-            progress(i, toRead.size)
             readFile(pair.first, pair.second, stream, tally)
         }
         plain.forEach { (file, entry) ->
             store.sawPlainEntry(file.id, entry.stream, entry.name, entry.lastSeen, clock.instant())
         }
-        progress(toRead.size, toRead.size)
         return true
     }
 

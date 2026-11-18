@@ -12,25 +12,22 @@ import `in`.onpy.lightview.engine.source.SourceDir
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Daily limit on data background work uses: bytes read from originals, and packs of kept
- * data copied to and from Drive, so the initial backfill is spread over days instead of
- * downloading the library in one burst. Days follow the device's local calendar. With no
- * limit set, nothing is refused; usage is still counted.
+ * Daily data limit for background work, so the initial backfill is spread over days instead
+ * of downloading the library in one burst. The user's own reads are counted but never limited.
  *
- * Background reads never overshoot the limit, however many run at once or however long
- * they read:
- * - before a background read, [reserve] holds its expected bytes, or refuses when they
- *   do not fit beside today's usage and the other reservations;
- * - the read goes through [Reservation.meter], which grows the reservation when the
- *   read needs more, and refuses the read when today has no room left;
- * - [Reservation.settle] then counts the bytes received as used and frees the rest,
- *   whether the read finished, failed or was cancelled.
+ * Background reads never overshoot the limit however many run at once: each [reserve]s its
+ * expected bytes first, grows the reservation as it reads ([Reservation.meter]), and
+ * [settles][Reservation.settle] for what it received. Reservations live in memory, one budget
+ * per process; usage is saved once [flushBytes] are unsaved or no read holds a reservation, so
+ * only a process killed mid-read leaves up to that much uncounted.
  *
  * @param limit bytes, or null for none; read at each reservation, so a settings change applies at once.
  */
@@ -71,19 +68,14 @@ class DownloadBudget(
         return Reservation(this, day, bytes)
     }
 
-    /**
-     * Counts a background transfer of a known size, [bytes], when it fits beside today's
-     * usage and the reservations: a pack of kept data to or from Drive's app data, which
-     * shares the one daily limit with reads of originals. The caller transfers only on
-     * true; a transfer that then fails stays counted.
-     */
-    @Synchronized
-    fun spend(bytes: Long): Boolean {
-        require(bytes >= 0) { "Negative transfer: $bytes" }
-        val day = today()
-        if (bytes > roomOn(day)) return false
-        count(day, bytes)
-        return true
+    /** @return null, without running [transfer], when [bytes] do not fit today. */
+    inline fun <T> reserving(bytes: Long, transfer: (Reservation) -> T): T? {
+        val reservation = reserve(bytes) ?: return null
+        try {
+            return transfer(reservation)
+        } finally {
+            reservation.settle()
+        }
     }
 
     @Synchronized
@@ -168,10 +160,23 @@ class Reservation internal constructor(
             }
         }
 
-    /**
-     * Counts the bytes read through [meter] as used and frees the rest of the
-     * reservation. Call once the read ends, however it ends; later calls do nothing.
-     */
+    fun meter(input: InputStream): InputStream =
+        object : FilterInputStream(input) {
+            override fun read(): Int = super.read().also { if (it >= 0) transferred(1) }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int =
+                super.read(b, off, len).also { if (it > 0) transferred(it.toLong()) }
+
+            override fun skip(n: Long): Long = super.skip(n).also { if (it > 0) transferred(it) }
+        }
+
+    /** Bytes past the reservation are counted too: they moved. */
+    @Synchronized
+    fun transferred(bytes: Long) {
+        if (!settled) claimed += bytes
+    }
+
+    /** Call once the read ends, however it ends; later calls do nothing. */
     @Synchronized
     fun settle() {
         if (settled) return

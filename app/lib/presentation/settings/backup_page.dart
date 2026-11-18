@@ -63,10 +63,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     // Sync runs as stages of background work: the one running, and what they wait for.
     final library = ref.watch(statusProvider).value;
     final paused = settings != null && settings.pause is! Running;
-    final progress = switch (library?.running) {
-      final running? when running.stage.isSync => running,
-      _ => null,
-    };
+    final syncing = library?.running?.isSync ?? false;
     // Once the pushed status agrees, it alone decides again. Turned on and still joining in
     // the background (or waiting for the recovery key) shows as on.
     ref.listen(syncStatusProvider.select((s) => _switchedOn(s.value)), (_, on) {
@@ -90,18 +87,18 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             ListRow(
               icon: paused
                   ? Icons.play_arrow
-                  : status.problem == null || progress != null
+                  : status.problem == null || syncing
                   ? Icons.sync
                   : Icons.error_outline,
               title: paused ? 'Resume' : 'Update now',
               subtitle: BackupStrings.syncState(status, library, paused: paused),
               onTap: paused
                   ? () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running()))
-                  : progress == null && !_starting
+                  : !syncing && !_starting
                   ? _syncNow
                   : null,
               // While it runs, Cancel stops it; there is no pause, the next sync goes on from there.
-              trailing: progress != null
+              trailing: syncing
                   ? AppButton(
                       emphasis: ButtonEmphasis.plain,
                       onPressed: ref.read(syncClientProvider).cancelSync,
@@ -121,10 +118,11 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                     )
                   : null,
             ),
-            if (progress != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Space.l),
-                child: ProgressLine(value: progress.total > 0 ? progress.done / progress.total : null),
+            // No end to show: what is left is counted afresh at every slice, in the subtitle.
+            if (syncing)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: Space.l),
+                child: ProgressLine(),
               ),
             if (alsoBackUp != null)
               ListRow(

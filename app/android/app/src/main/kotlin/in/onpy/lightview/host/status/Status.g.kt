@@ -304,10 +304,7 @@ data class StatusMessage (
   val needsOwner: Long,
   /** Bumped whenever what the library shows may have changed; pages refetch on it. */
   val libraryGeneration: Long,
-  /** The pipeline's stage running now, if any: [done] of [total] in its slice. */
   val running: StageMessage? = null,
-  val done: Long? = null,
-  val total: Long? = null,
   /** Every stage with work, in order, with what holds it. */
   val stages: List<StageStatusMessage>
 )
@@ -326,10 +323,8 @@ data class StatusMessage (
       val needsOwner = pigeonVar_list[9] as Long
       val libraryGeneration = pigeonVar_list[10] as Long
       val running = pigeonVar_list[11] as StageMessage?
-      val done = pigeonVar_list[12] as Long?
-      val total = pigeonVar_list[13] as Long?
-      val stages = pigeonVar_list[14] as List<StageStatusMessage>
-      return StatusMessage(state, waitingFor, detailsLeft, previewsLeft, thumbnailsLeft, tilesWaiting, lastCheck, nextCheck, usedTodayBytes, needsOwner, libraryGeneration, running, done, total, stages)
+      val stages = pigeonVar_list[12] as List<StageStatusMessage>
+      return StatusMessage(state, waitingFor, detailsLeft, previewsLeft, thumbnailsLeft, tilesWaiting, lastCheck, nextCheck, usedTodayBytes, needsOwner, libraryGeneration, running, stages)
     }
   }
   fun toList(): List<Any?> {
@@ -346,8 +341,6 @@ data class StatusMessage (
       needsOwner,
       libraryGeneration,
       running,
-      done,
-      total,
       stages,
     )
   }
@@ -359,7 +352,7 @@ data class StatusMessage (
       return true
     }
     val other = other as StatusMessage
-    return StatusPigeonUtils.deepEquals(this.state, other.state) && StatusPigeonUtils.deepEquals(this.waitingFor, other.waitingFor) && StatusPigeonUtils.deepEquals(this.detailsLeft, other.detailsLeft) && StatusPigeonUtils.deepEquals(this.previewsLeft, other.previewsLeft) && StatusPigeonUtils.deepEquals(this.thumbnailsLeft, other.thumbnailsLeft) && StatusPigeonUtils.deepEquals(this.tilesWaiting, other.tilesWaiting) && StatusPigeonUtils.deepEquals(this.lastCheck, other.lastCheck) && StatusPigeonUtils.deepEquals(this.nextCheck, other.nextCheck) && StatusPigeonUtils.deepEquals(this.usedTodayBytes, other.usedTodayBytes) && StatusPigeonUtils.deepEquals(this.needsOwner, other.needsOwner) && StatusPigeonUtils.deepEquals(this.libraryGeneration, other.libraryGeneration) && StatusPigeonUtils.deepEquals(this.running, other.running) && StatusPigeonUtils.deepEquals(this.done, other.done) && StatusPigeonUtils.deepEquals(this.total, other.total) && StatusPigeonUtils.deepEquals(this.stages, other.stages)
+    return StatusPigeonUtils.deepEquals(this.state, other.state) && StatusPigeonUtils.deepEquals(this.waitingFor, other.waitingFor) && StatusPigeonUtils.deepEquals(this.detailsLeft, other.detailsLeft) && StatusPigeonUtils.deepEquals(this.previewsLeft, other.previewsLeft) && StatusPigeonUtils.deepEquals(this.thumbnailsLeft, other.thumbnailsLeft) && StatusPigeonUtils.deepEquals(this.tilesWaiting, other.tilesWaiting) && StatusPigeonUtils.deepEquals(this.lastCheck, other.lastCheck) && StatusPigeonUtils.deepEquals(this.nextCheck, other.nextCheck) && StatusPigeonUtils.deepEquals(this.usedTodayBytes, other.usedTodayBytes) && StatusPigeonUtils.deepEquals(this.needsOwner, other.needsOwner) && StatusPigeonUtils.deepEquals(this.libraryGeneration, other.libraryGeneration) && StatusPigeonUtils.deepEquals(this.running, other.running) && StatusPigeonUtils.deepEquals(this.stages, other.stages)
   }
 
   override fun hashCode(): Int {
@@ -376,13 +369,11 @@ data class StatusMessage (
     result = 31 * result + StatusPigeonUtils.deepHash(this.needsOwner)
     result = 31 * result + StatusPigeonUtils.deepHash(this.libraryGeneration)
     result = 31 * result + StatusPigeonUtils.deepHash(this.running)
-    result = 31 * result + StatusPigeonUtils.deepHash(this.done)
-    result = 31 * result + StatusPigeonUtils.deepHash(this.total)
     result = 31 * result + StatusPigeonUtils.deepHash(this.stages)
     return result
   }
   override fun toString(): String {
-    return "StatusMessage(state=$state, waitingFor=$waitingFor, detailsLeft=$detailsLeft, previewsLeft=$previewsLeft, thumbnailsLeft=$thumbnailsLeft, tilesWaiting=$tilesWaiting, lastCheck=$lastCheck, nextCheck=$nextCheck, usedTodayBytes=$usedTodayBytes, needsOwner=$needsOwner, libraryGeneration=$libraryGeneration, running=$running, done=$done, total=$total, stages=$stages)"
+    return "StatusMessage(state=$state, waitingFor=$waitingFor, detailsLeft=$detailsLeft, previewsLeft=$previewsLeft, thumbnailsLeft=$thumbnailsLeft, tilesWaiting=$tilesWaiting, lastCheck=$lastCheck, nextCheck=$nextCheck, usedTodayBytes=$usedTodayBytes, needsOwner=$needsOwner, libraryGeneration=$libraryGeneration, running=$running, stages=$stages)"
   }
 }
 private open class StatusPigeonCodec : StandardMessageCodec() {

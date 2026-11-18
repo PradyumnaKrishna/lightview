@@ -8,9 +8,14 @@ import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.budget.DownloadBudget
+import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceException
 import kotlinx.coroutines.test.runTest
+import java.io.File
+import java.io.InputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -19,8 +24,11 @@ class ContentSyncTest {
     private val passphrase = Passphrase.parse("123456789012345678901234567890")!!
     private val source = FakeMediaSource()
 
-    /** One install over the shared library [source] and [drive], with its own daily [limit]. */
-    private inner class Phone(packBytes: Long = ContentSync.PACK_BYTES) {
+    private inner class Phone(
+        packBytes: Long = ContentSync.PACK_BYTES,
+        data: AppData = drive,
+        spanBytes: Long = ContentSync.SPAN_BYTES,
+    ) {
         val library = PipelineHarness(source = source)
         var limit = Long.MAX_VALUE
         val budget = DownloadBudget(library.catalog.db, { limit }, library.clock)
@@ -32,7 +40,7 @@ class ContentSyncTest {
             ).key
         val contents =
             ContentSync(
-                drive,
+                data,
                 key,
                 user,
                 store,
@@ -40,18 +48,15 @@ class ContentSyncTest {
                 budget,
                 library.clock,
                 packBytes,
+                spanBytes = spanBytes,
             )
 
         fun choices() = ChoiceSync(drive, key, user, store, DeviceInfo("phone", "phone", "test"), library.clock).run()
 
-        fun sync(
-            level: BackupLevel = BackupLevel.Details,
-            progress: (Int, Int) -> Unit = { _, _ -> },
-            stopped: () -> Boolean = { false },
-        ): ContentSync.Report {
+        fun sync(level: BackupLevel = BackupLevel.Details, stopped: () -> Boolean = { false }): ContentSync.Report {
             choices()
-            val fetched = contents.fetch(Long.MIN_VALUE, progress = progress, stopped = stopped)
-            return if (level == BackupLevel.Data) fetched else contents.upload(level, progress, stopped)
+            val fetched = contents.fetch(Long.MIN_VALUE, stopped = stopped)
+            return if (level == BackupLevel.Data) fetched else contents.upload(level, stopped)
         }
     }
 
@@ -125,9 +130,10 @@ class ContentSyncTest {
         runTest {
             val phone = Phone(packBytes = 1)
             phone.library.indexed("a.jpg", "b.jpg", "c.jpg")
-            var sent = 0
+            // Asked before each pack: the second ask stops the run.
+            var asked = 0
 
-            val cancelled = phone.sync(progress = { done, _ -> sent = done }, stopped = { sent >= 1 })
+            val cancelled = phone.sync(stopped = { asked++ >= 1 })
 
             assertTrue(cancelled.stopped)
             assertEquals(1, cancelled.sent)
@@ -187,10 +193,111 @@ class ContentSyncTest {
             val phone = Phone(packBytes = 1)
             phone.library.indexed("a.jpg", "b.jpg")
 
-            // Once the first pack is sent, today has no room left.
-            val report = phone.sync(progress = { done, _ -> if (done == 1) phone.limit = phone.budget.usedToday() })
+            // Once the first pack is sent (asked before the second), today has no room left.
+            var asked = 0
+            val report =
+                phone.sync(stopped = {
+                    if (asked++ == 1) phone.limit = phone.budget.usedToday()
+                    false
+                })
 
             assertTrue(report.budgetSpent)
             assertEquals(1, report.sent)
+        }
+
+    @Test
+    fun `a fetch cut off part-way counts only the bytes received`() =
+        runTest {
+            val phone = Phone()
+            phone.library.indexed("a.jpg", "b.jpg")
+            phone.sync()
+            val cutOff =
+                object : AppData by drive {
+                    override fun open(id: String, range: LongRange): InputStream =
+                        cutAfter(drive.open(id, range), bytes = 100)
+                }
+
+            val tablet = Phone(data = cutOff)
+            tablet.library.list()
+            tablet.choices()
+            assertFailsWith<SourceException> { tablet.contents.fetch(Long.MIN_VALUE) }
+
+            assertEquals(100, tablet.budget.usedToday())
+        }
+
+    @Test
+    fun `a fetch whose pack is gone counts nothing`() =
+        runTest {
+            val phone = Phone()
+            phone.library.indexed("a.jpg")
+            phone.sync()
+            val tablet = Phone()
+            tablet.library.list()
+            tablet.choices()
+            tablet.store.packs().forEach { drive.delete(tablet.store.fileNamed(tablet.key.nameOf(it.name.name))!!) }
+
+            tablet.contents.fetch(Long.MIN_VALUE)
+
+            assertEquals(0, tablet.budget.usedToday())
+        }
+
+    @Test
+    fun `an upload that fails counts only what Drive accepted`() =
+        runTest {
+            val failing =
+                object : AppData by drive {
+                    override fun create(
+                        name: String,
+                        content: File,
+                        properties: Map<String, String>,
+                        sent: (bytes: Long) -> Unit,
+                    ): String {
+                        sent(1000)
+                        throw SourceException(SourceError.Offline, "connection lost")
+                    }
+                }
+            val phone = Phone(data = failing)
+            phone.library.indexed("a.jpg")
+            phone.choices()
+
+            assertFailsWith<SourceException> { phone.contents.upload(BackupLevel.Details) }
+
+            assertEquals(1000, phone.budget.usedToday())
+        }
+
+    @Test
+    fun `no read of a pack is longer than a span`() =
+        runTest {
+            val phone = Phone()
+            phone.library.indexed("a.jpg", "b.jpg", "c.jpg")
+            phone.sync()
+            val longest = phone.store.items().maxOf { it.length }
+            val ranges = mutableListOf<LongRange>()
+            val watched =
+                object : AppData by drive {
+                    override fun open(id: String, range: LongRange): InputStream {
+                        ranges += range
+                        return drive.open(id, range)
+                    }
+                }
+
+            val tablet = Phone(data = watched, spanBytes = longest)
+            tablet.library.list()
+            tablet.sync(BackupLevel.Data)
+
+            assertTrue(ranges.size > 1)
+            assertTrue(ranges.all { it.last - it.first + 1 <= longest })
+        }
+
+    private fun cutAfter(input: InputStream, bytes: Int) =
+        object : InputStream() {
+            var left = bytes
+
+            override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 0xff }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (left <= 0) throw SourceException(SourceError.Offline, "connection lost")
+                return input.read(b, off, minOf(len, left)).also { if (it > 0) left -= it }
+            }
         }
 }

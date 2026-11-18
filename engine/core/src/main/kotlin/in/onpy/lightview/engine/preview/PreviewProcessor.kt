@@ -152,7 +152,7 @@ class PreviewProcessor(
 
     /**
      * Fetches masters for library folder [sourceId], newest first, until done, out of
-     * budget or time. [onProgress] receives the running totals after each item.
+     * budget or time.
      *
      * @param since only items captured from then (wall clock read as UTC, as
      *   `local_date_time`): the user's preview scope.
@@ -163,9 +163,8 @@ class PreviewProcessor(
         budget: DownloadBudget?,
         since: Long = Long.MIN_VALUE,
         shouldContinue: suspend () -> Boolean = { true },
-        onProgress: (MasterReport) -> Unit = {},
     ): MasterReport =
-        fetch({ source }, budget, shouldContinue, onProgress) { skipped ->
+        fetch({ source }, budget, shouldContinue) { skipped ->
             catalog.previewQueries
                 .pendingMasters(sourceId, since, clock.millis(), batchSize + skipped.size, ::MasterItem)
                 .executeAsList()
@@ -307,7 +306,6 @@ class PreviewProcessor(
         sources: (sourceId: Long) -> MediaSource,
         budget: DownloadBudget?,
         shouldContinue: suspend () -> Boolean,
-        onProgress: (MasterReport) -> Unit,
         pending: (skipped: Set<String>) -> List<MasterItem>,
     ): MasterReport {
         // Failures an older decoder recorded get one more try with this one, unless the
@@ -340,7 +338,6 @@ class PreviewProcessor(
                             report.copy(undecodable = report.undecodable + 1)
                         }
                     }
-                onProgress(report)
             }
         return report.copy(stop = run.stop)
     }

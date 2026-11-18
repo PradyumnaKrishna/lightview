@@ -94,9 +94,16 @@ class CopySync(
             )
         val name = key.nameOf(logical.name)
         val sealed = key.seal(logical.name, copy.encode())
-        if (!budget.spend(sealed.size.toLong())) return Outcome.BudgetSpent
+        // Counts what Drive accepted of it, even when the upload fails part-way.
         val fileId =
-            data.create(name, sealed, key.propertiesOf(FileKind.Copy, name) + signer?.signFile(name, sealed).orEmpty())
+            budget.reserving(sealed.size.toLong()) { reservation ->
+                data.create(
+                    name,
+                    sealed,
+                    key.propertiesOf(FileKind.Copy, name) + signer?.signFile(name, sealed).orEmpty(),
+                    reservation::transferred,
+                )
+            } ?: return Outcome.BudgetSpent
         val file = AppDataFile(fileId, name, sealed.size.toLong())
         // This device's own copy, just written: what it holds is checked, not who signed it.
         val back =
@@ -189,15 +196,19 @@ class CopySync(
         return live
     }
 
-    /** The items copy [logical] lists, read from Drive and kept; null when it can't be read. */
+    /** A read that fails counts nothing, as [AppData.read] says nothing of what it received. */
     private fun readItems(logical: Logical): List<String>? {
         val fileId = store.fileNamed(key.nameOf(logical.name)) ?: return null
         val (file, bytes) =
             try {
-                data
-                    .file(fileId)
-                    ?.takeIf { it.size <= FileKind.Copy.most && budget.spend(it.size) }
-                    ?.let { file -> data.read(fileId, FileKind.Copy.most)?.let { file to it } }
+                data.file(fileId)?.takeIf { it.size <= FileKind.Copy.most }?.let { file ->
+                    budget.reserving(file.size) { reservation ->
+                        data.read(fileId, FileKind.Copy.most)?.let {
+                            reservation.transferred(it.size.toLong())
+                            file to it
+                        }
+                    }
+                }
             } catch (e: SourceException) {
                 if (e.error != SourceError.NotFound) throw e
                 null

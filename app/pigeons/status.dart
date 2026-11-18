@@ -41,8 +41,6 @@ class StatusMessage {
     required this.needsOwner,
     required this.libraryGeneration,
     this.running,
-    this.done,
-    this.total,
     required this.stages,
   });
 
@@ -61,13 +59,7 @@ class StatusMessage {
 
   /// Bumped whenever what the library shows may have changed; pages refetch on it.
   int libraryGeneration;
-
-  /// The pipeline's stage running now, if any: [done] of [total] in its slice.
   StageMessage? running;
-  int? done;
-  int? total;
-
-  /// Every stage with work, in order, with what holds it.
   List<StageStatusMessage> stages;
 }
 

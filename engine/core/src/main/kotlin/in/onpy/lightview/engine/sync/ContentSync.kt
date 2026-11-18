@@ -18,26 +18,10 @@ import java.security.MessageDigest
 import java.time.Clock
 
 /**
- * Keeps what devices keep (details, and previews at Complete) in Drive's app data as items
- * in packs, so a new device or a reinstall takes them from
- * there instead of downloading originals.
- *
- * - **Items** hold one content's details or preview, each sealed on its own, and are
- *   named by an ID every device computes alike ([DataKey.itemId]), so what Drive carries
- *   is known by ID.
- * - **Packs** (`pack/<stream>/<n>`) hold items of one kind and capture month, up to about
- *   [PACK_BYTES], padded to a whole MiB; each has an **index** (`idx/<stream>/<n>`) that
- *   every device reads once ([ChoiceSync]) and keeps ([SyncStore]).
- * - **Fetching** takes only what this device lacks of what it keeps: details of the files
- *   it lists, and previews within its preview scope ([wanted]), by range reads, merged as a
- *   file restore merges contents. A device that takes previews only when opened downloads
- *   none. Details of a file an index covers are left to fetching ([covered]).
- * - **Uploading** sends what this device keeps at its level that no live pack carries,
- *   verifies each pack's MD5 against Drive's own, then writes its index.
- *
- * Packs both ways count against the daily limit ([DownloadBudget.spend]): a run stops at the
- * first that doesn't fit, and the next goes on from there. Failures to reach Drive are
- * [SourceException]s; what was done before one stays done.
+ * Packs hold items of one kind and capture month, so a new device or a reinstall takes details and
+ * previews from Drive instead of downloading originals. Items are named by an ID every device
+ * computes alike, so what Drive carries is known by ID. Transfers count against the daily limit by
+ * the bytes that moved, so one cut short counts only what went.
  */
 class ContentSync(
     private val data: AppData,
@@ -48,7 +32,7 @@ class ContentSync(
     private val budget: DownloadBudget,
     private val clock: Clock,
     private val packBytes: Long = PACK_BYTES,
-    /** What the packs mean to this device, shared by the stages that ask. */
+    private val spanBytes: Long = SPAN_BYTES,
     private val view: PackView = PackView(store, backup),
     private val signer: DeviceKeys? = null,
 ) {
@@ -82,24 +66,18 @@ class ContentSync(
 
     /**
      * Fetches what [wanted] gives, within the daily limit: a pack's wanted items by range
-     * reads (neighbours in one), or the whole pack when most of it is wanted.
+     * reads of at most [SPAN_BYTES] (neighbours in one), or the whole pack, in such reads,
+     * when most of it is wanted. Each read counts the bytes it received, so a read cut short
+     * loses at most its span, and a pack found gone counts nothing.
      *
-     * @param progress items fetched of those wanted.
      * @param stopped asked before each read; true ends the run there, keeping what it did.
      */
-    fun fetch(
-        previewsSince: Long,
-        also: Set<String> = emptySet(),
-        progress: (done: Int, total: Int) -> Unit = { _, _ -> },
-        stopped: () -> Boolean = { false },
-    ): Report {
+    fun fetch(previewsSince: Long, also: Set<String> = emptySet(), stopped: () -> Boolean = { false }): Report {
         val wanted = wanted(previewsSince, also)
         val files = view.now(key).packFiles
         val packs = store.packs().associateBy { it.name.name }
         var damaged = 0
-        var done = 0
         val merging = Merging()
-        progress(0, wanted.size)
         // Details first: a preview merges only into content kept already.
         val byPack = wanted.groupBy { it.kind to it.pack }.entries.sortedBy { it.key.first }
         for ((group, items) in byPack) {
@@ -111,41 +89,37 @@ class ContentSync(
             if (data.file(fileId)?.let { it.md5 == null || it.md5 != packs.getValue(pack).md5 } == true) {
                 items.forEach { store.itemUnreadable(it.id, pack) }
                 damaged += items.size
-                done += items.size
-                progress(done, wanted.size)
                 continue
             }
             for (span in spans(items, packs.getValue(pack).bytes)) {
                 if (stopped()) return Report(merging.done(), damaged = damaged, stopped = true)
-                val length = span.range.last - span.range.first + 1
-                if (!budget.spend(length)) return Report(merging.done(), damaged = damaged, budgetSpent = true)
-                val stream =
-                    try {
-                        data.open(fileId, span.range)
-                    } catch (e: SourceException) {
-                        // Gone since its index was read: its items are taken from elsewhere, or read from originals.
-                        if (e.error != SourceError.NotFound) throw e
-                        null
-                    }
-                // Items are read one at a time as they arrive, so a span is never held whole.
-                stream.use { input ->
-                    var at = span.range.first
-                    for (item in span.items) {
-                        val sealed = input?.let { sealedAt(it, item.start - at, item.length) }
-                        at = item.start + item.length
-                        val plain = sealed?.let { key.openItem(pack, item.id, it) }
-                        if (plain == null) {
-                            store.itemUnreadable(item.id, pack)
-                            damaged++
-                        } else {
-                            merging.add(item, plain)
+                budget.reserving(span.range.last - span.range.first + 1) { reservation ->
+                    val stream =
+                        try {
+                            reservation.meter(data.open(fileId, span.range))
+                        } catch (e: SourceException) {
+                            // Gone since its index was read: its items are taken from elsewhere, or read from originals.
+                            if (e.error != SourceError.NotFound) throw e
+                            null
+                        }
+                    // Items are read one at a time as they arrive, so a span is never held whole.
+                    stream.use { input ->
+                        var at = span.range.first
+                        for (item in span.items) {
+                            val sealed = input?.let { sealedAt(it, item.start - at, item.length) }
+                            at = item.start + item.length
+                            val plain = sealed?.let { key.openItem(pack, item.id, it) }
+                            if (plain == null) {
+                                store.itemUnreadable(item.id, pack)
+                                damaged++
+                            } else {
+                                merging.add(item, plain)
+                            }
                         }
                     }
-                }
+                } ?: return Report(merging.done(), damaged = damaged, budgetSpent = true)
             }
             merging.flush()
-            done += items.size
-            progress(done, wanted.size)
         }
         return Report(merging.done(), damaged = damaged)
     }
@@ -193,17 +167,15 @@ class ContentSync(
 
     private class Span(val range: LongRange, val items: List<SyncStore.Item>)
 
-    /** The reads that bring [items] of a pack of [packSize] bytes: neighbours in one, or the whole pack when most is wanted. */
     private fun spans(items: List<SyncStore.Item>, packSize: Long): List<Span> {
         val sorted = items.sortedBy { it.start }
-        if (sorted.sumOf { it.length } > packSize * WHOLE_PACK_PERCENT / 100) {
-            return listOf(Span(0L until sorted.maxOf { it.start + it.length }, sorted))
-        }
+        val whole = sorted.sumOf { it.length } > packSize * WHOLE_PACK_PERCENT / 100
         val spans = mutableListOf<Span>()
         var current = mutableListOf(sorted.first())
         for (item in sorted.drop(1)) {
             val last = current.last()
-            if (item.start == last.start + last.length) {
+            val joins = whole || item.start == last.start + last.length
+            if (joins && item.start + item.length - current.first().start <= spanBytes) {
                 current += item
             } else {
                 spans += spanOf(current)
@@ -221,19 +193,15 @@ class ContentSync(
 
     /**
      * Uploads what no live pack carries at [level] as packs within the daily limit: details
-     * at [BackupLevel.Details], details and previews at Complete. Each pack is checked
+     * at [BackupLevel.Details], details and previews at Complete. Each pack counts the bytes
+     * Drive accepted of it, so one cut short counts only what went. Each pack is checked
      * against Drive's MD5 of it before its index goes up; one that doesn't match is deleted
      * and the run stops. Runs after [ChoiceSync.run], which starts this device's stream and
      * reads the indexes. Nothing is sent while a device of an older build is in use.
      *
-     * @param progress items sent of those to send.
      * @param stopped asked before each pack; true ends the run there, keeping what it did.
      */
-    fun upload(
-        level: BackupLevel,
-        progress: (done: Int, total: Int) -> Unit = { _, _ -> },
-        stopped: () -> Boolean = { false },
-    ): Report {
+    fun upload(level: BackupLevel, stopped: () -> Boolean = { false }): Report {
         require(level != BackupLevel.Data) { "Nothing to upload beside choices" }
         store.holdingBack(clock.instant())?.let { return Report(heldBack = it.name) }
         val stream = stream()
@@ -249,7 +217,6 @@ class ContentSync(
                 ).map { source to it }
             }
         var sent = 0
-        progress(0, todo.size)
         for (group in todo.groupBy { it.second to it.first.month }.values) {
             val left = ArrayDeque(group)
             while (left.isNotEmpty()) {
@@ -263,9 +230,16 @@ class ContentSync(
                         sent += built.skipped
                         continue
                     }
-                    if (!budget.spend(built.size)) return Report(sent = sent, budgetSpent = true)
                     val name = key.nameOf(pack.name)
-                    val fileId = data.create(name, built.file, key.propertiesOf(FileKind.Pack, name))
+                    val fileId =
+                        budget.reserving(built.size) { reservation ->
+                            data.create(
+                                name,
+                                built.file,
+                                key.propertiesOf(FileKind.Pack, name),
+                                reservation::transferred,
+                            )
+                        } ?: return Report(sent = sent, budgetSpent = true)
                     if (data.file(fileId)?.md5 != built.md5) {
                         // Not what was sent: never listed, so never counted on.
                         data.delete(fileId)
@@ -278,7 +252,6 @@ class ContentSync(
                     store.sawFile(AppDataFile(indexId, key.nameOf(indexLogical.name), 0), FileKind.Index)
                     store.sawIndex(indexId, index, here = true)
                     sent += built.items.size + built.skipped
-                    progress(sent, todo.size)
                 } finally {
                     built.file.delete()
                 }
@@ -360,6 +333,9 @@ class ContentSync(
 
         /** Packs are padded to a multiple of this, so sizes say little. */
         private const val PAD = 1 shl 20
+
+        /** The longest read of a pack: a read cut short loses at most this much. */
+        const val SPAN_BYTES = 8L shl 20
 
         /** A pack this much wanted is read whole rather than by parts. */
         private const val WHOLE_PACK_PERCENT = 60

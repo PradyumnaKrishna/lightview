@@ -342,11 +342,10 @@ class LibrarySync internal constructor(
 
             override suspend fun later() = intents.nextTry(KEY_INTENTS)
 
-            override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
                 running.withLock {
                     // Paused or out of time: one run of the Keys stage is never cut part-way.
                     if (!keepGoing()) return@withLock Pipeline.Slice.More
-                    progress(0, 1)
                     val asked = turningOn.state.value
                     // Asked before the process ended: tried again with what the intent holds.
                     if (asked == null && intents.pending().any { it is KeyIntent.TurnOn }) turningOn.request()
@@ -571,7 +570,7 @@ class LibrarySync internal constructor(
             override suspend fun later() =
                 joining()?.let { listOfNotNull(intents.nextTry(COPY_INTENTS), choicesLater()).minOrNull() }
 
-            override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
                 running.withLock {
                     val joining = joining() ?: return@withLock Pipeline.Slice.Done
                     val run = runs.incrementAndGet()
@@ -594,10 +593,8 @@ class LibrarySync internal constructor(
                                     joining.signer,
                                     roster(joining),
                                     joining.head,
-                                ).run(
-                                    progress,
-                                    stopped = { cancelledUpTo >= run || !keepGoing() },
-                                ).also { report = it }
+                                ).run(stopped = { cancelledUpTo >= run || !keepGoing() })
+                                    .also { report = it }
                                     .let {
                                         it.deleted?.let { d -> SyncProblem.LibraryDeleted(d.device, d.at) }
                                             ?: keyring
@@ -666,9 +663,9 @@ class LibrarySync internal constructor(
                 return wanted.size.takeIf { it > 0 }?.let { Pipeline.Pending(it) }
             }
 
-            override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
                 copies(keepGoing) { contents, stopped ->
-                    contents.fetch(previewsSince(), restoring(), progress = progress, stopped = stopped).also {
+                    contents.fetch(previewsSince(), restoring(), stopped = stopped).also {
                         restoreFetched(contents)
                     }
                 }
@@ -757,17 +754,13 @@ class LibrarySync internal constructor(
                 return contentSync(joining).toUpload(level).takeIf { it > 0 }?.let { Pipeline.Pending(it) }
             }
 
-            override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
                 copies(keepGoing) { contents, stopped ->
                     val level = settings().syncBackup
                     if (level == BackupLevel.Data) {
                         ContentSync.Report()
                     } else {
-                        contents.upload(
-                            level,
-                            progress,
-                            stopped,
-                        )
+                        contents.upload(level, stopped)
                     }
                 }
         }
@@ -814,11 +807,10 @@ class LibrarySync internal constructor(
                 return Pipeline.Pending(null).takeIf { due || known.journaled().isNotEmpty() }
             }
 
-            override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
                 running.withLock {
                     val joining = joining() ?: return@withLock Pipeline.Slice.Done
                     val asked = requests.get().backupNow
-                    progress(0, 1)
                     val problem =
                         try {
                             val copies = copySync(joining)

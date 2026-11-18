@@ -60,9 +60,7 @@ private fun LibraryStatus.toMessage() =
         usedTodayBytes = usedTodayBytes,
         needsOwner = needsOwner.toLong(),
         libraryGeneration = libraryGeneration,
-        running = running?.stage?.toMessage(),
-        done = running?.done?.toLong(),
-        total = running?.total?.toLong(),
+        running = running?.toMessage(),
         stages = stages.map { StageStatusMessage(it.id.toMessage(), it.left?.toLong(), it.waiting?.toMessage()) },
     )
 

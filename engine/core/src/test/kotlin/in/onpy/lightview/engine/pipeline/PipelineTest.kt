@@ -49,7 +49,7 @@ class PipelineTest {
         Pipeline.Stage {
         override suspend fun pending() = Pipeline.Pending(items).takeIf { items > 0 }
 
-        override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice {
+        override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
             while (items > 0) {
                 if (!keepGoing()) return Pipeline.Slice.More
                 items--
@@ -76,7 +76,7 @@ class PipelineTest {
 
                     override suspend fun pending() = Pipeline.Pending(1)
 
-                    override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice {
+                    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                         started.complete(Unit)
                         while (keepGoing()) Thread.onSpinWait()
                         return Pipeline.Slice.More
@@ -91,6 +91,27 @@ class PipelineTest {
             withTimeout(5_000) { run.join() }
 
             assertIs<RunOutcome.More>(pipeline.run(Instant.now()))
+        }
+
+    @Test
+    fun `while a stage runs, the status names it with what is left of its work, not of a slice`() =
+        runBlocking<Unit> {
+            lateinit var pipeline: Pipeline
+            val seen = mutableListOf<Pair<StageId?, Int?>>()
+            val details =
+                Items(StageId.Details, 3) {
+                    seen += pipeline.status.value.let { it.running to it.runningLeft }
+                    // Asking for an earlier stage ends the slice: the next starts with 2 left.
+                    if (it == 2) pipeline.request(StageId.Choices)
+                }
+            pipeline = pipeline(Items(StageId.Choices, 0), details)
+
+            pipeline.run(forever)
+
+            assertEquals(
+                listOf<Pair<StageId?, Int?>>(StageId.Details to 3, StageId.Details to 2, StageId.Details to 2),
+                seen,
+            )
         }
 
     @Test
@@ -148,8 +169,7 @@ class PipelineTest {
                         return null
                     }
 
-                    override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit) =
-                        Pipeline.Slice.Done
+                    override suspend fun slice(keepGoing: () -> Boolean) = Pipeline.Slice.Done
                 }
             pipeline = pipeline(choices, details)
 
@@ -181,7 +201,7 @@ class PipelineTest {
 
                     override suspend fun pending() = Pipeline.Pending(1)
 
-                    override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice {
+                    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                         tries++
                         throw IllegalStateException("a bug")
                     }
@@ -206,7 +226,7 @@ class PipelineTest {
 
                     override suspend fun pending() = Pipeline.Pending(1)
 
-                    override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
+                    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
                         throw IllegalStateException("a bug")
                 }
             val now = Instant.now()
@@ -252,7 +272,7 @@ class PipelineTest {
 
                     override suspend fun later() = dueAt?.takeIf { it.isAfter(clock.instant()) }
 
-                    override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice {
+                    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                         syncs++
                         dueAt = null
                         return Pipeline.Slice.Done
@@ -303,7 +323,7 @@ class PipelineTest {
 
                     override suspend fun later() = dueAt
 
-                    override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit) = Pipeline.Slice.Done
+                    override suspend fun slice(keepGoing: () -> Boolean) = Pipeline.Slice.Done
                 }
             val pipeline = pipeline(choices)
             pipeline.run(forever)

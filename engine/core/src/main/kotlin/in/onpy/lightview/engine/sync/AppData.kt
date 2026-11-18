@@ -78,17 +78,22 @@ interface AppData {
     fun open(id: String, range: LongRange): InputStream
 
     /**
-     * Creates a file named [name] with [properties]; returns its ID. Names need not be unique
-     * in Drive. A large file goes up in chunks ([CHUNK]), each tried again on its own when a
-     * connection drops, so a failure costs a chunk, not the file.
+     * Names need not be unique in Drive. A large file goes up in chunks, each tried again on its
+     * own, so a failure costs a chunk, not the file; [sent] hears bytes as Drive accepts them.
      */
-    fun create(name: String, bytes: ByteArray, properties: Map<String, String> = emptyMap()): String
+    fun create(
+        name: String,
+        bytes: ByteArray,
+        properties: Map<String, String> = emptyMap(),
+        sent: (bytes: Long) -> Unit = {},
+    ): String
 
-    /**
-     * Creates a file named [name] with [content]'s bytes, as [create] does, reading them a
-     * chunk at a time: a large file is never held whole in memory.
-     */
-    fun create(name: String, content: File, properties: Map<String, String> = emptyMap()): String
+    fun create(
+        name: String,
+        content: File,
+        properties: Map<String, String> = emptyMap(),
+        sent: (bytes: Long) -> Unit = {},
+    ): String
 
     /** Drive merges them: keys not given keep their values. */
     fun setProperties(id: String, properties: Map<String, String>)
@@ -225,10 +230,15 @@ class DriveAppData(
         return stream
     }
 
-    override fun create(name: String, bytes: ByteArray, properties: Map<String, String>): String {
+    override fun create(
+        name: String,
+        bytes: ByteArray,
+        properties: Map<String, String>,
+        sent: (bytes: Long) -> Unit,
+    ): String {
         val metadata = metadataOf(name, properties)
         if (bytes.size > AppData.CHUNK) {
-            return createResumable(metadata, bytes.size.toLong()) { from, length ->
+            return createResumable(metadata, bytes.size.toLong(), sent) { from, length ->
                 bytes.copyOfRange(from.toInt(), from.toInt() + length)
             }
         }
@@ -239,13 +249,20 @@ class DriveAppData(
                 .addPart(metadata.toRequestBody(JSON))
                 .addPart(bytes.toRequestBody(OCTETS))
                 .build()
-        return json(request("$upload/files?uploadType=multipart&fields=id") { it.post(body) }).getString("id")
+        return json(request("$upload/files?uploadType=multipart&fields=id") { it.post(body) })
+            .getString("id")
+            .also { sent(bytes.size.toLong()) }
     }
 
-    override fun create(name: String, content: File, properties: Map<String, String>): String {
-        if (content.length() <= AppData.CHUNK) return create(name, content.readBytes(), properties)
+    override fun create(
+        name: String,
+        content: File,
+        properties: Map<String, String>,
+        sent: (bytes: Long) -> Unit,
+    ): String {
+        if (content.length() <= AppData.CHUNK) return create(name, content.readBytes(), properties, sent)
         return RandomAccessFile(content, "r").use { file ->
-            createResumable(metadataOf(name, properties), file.length()) { from, length ->
+            createResumable(metadataOf(name, properties), file.length(), sent) { from, length ->
                 ByteArray(length).also {
                     file.seek(from)
                     file.readFully(it)
@@ -262,11 +279,15 @@ class DriveAppData(
             .toString()
 
     /**
-     * Drive's resumable upload: a session, then [AppData.CHUNK]s. A chunk whose connection
-     * drops is asked about (how much Drive has) and sent again from there, up to
-     * [CHUNK_TRIES] times in a row; any other failure ends the upload, and the session with it.
+     * A chunk whose connection drops is asked about and sent again from where Drive is, up to
+     * [CHUNK_TRIES] times in a row.
      */
-    private fun createResumable(metadata: String, total: Long, part: (from: Long, length: Int) -> ByteArray): String {
+    private fun createResumable(
+        metadata: String,
+        total: Long,
+        sent: (bytes: Long) -> Unit,
+        part: (from: Long, length: Int) -> ByteArray,
+    ): String {
         val session =
             call(
                 Request
@@ -276,20 +297,30 @@ class DriveAppData(
                     .header("X-Upload-Content-Length", "$total")
                     .post(metadata.toRequestBody(JSON)),
             ) { it.header("Location") } ?: throw SourceException(SourceError.Unknown, "Drive gave no upload session")
-        var sent = 0L
+        var held = 0L
         var tries = 0
         while (true) {
-            val end = minOf(sent + AppData.CHUNK, total)
+            val end = minOf(held + AppData.CHUNK, total)
             val step =
                 try {
-                    chunk(session, part(sent, (end - sent).toInt()), "bytes $sent-${end - 1}/$total")
+                    chunk(session, part(held, (end - held).toInt()), "bytes $held-${end - 1}/$total")
                 } catch (e: SourceException) {
                     if (e.error != SourceError.Offline || ++tries > CHUNK_TRIES) throw e
                     chunk(session, ByteArray(0), "bytes */$total")
                 }
             when (step) {
-                is Chunked.Done -> return step.id
-                is Chunked.Received -> if (step.upTo > sent) tries = 0.also { sent = step.upTo }
+                is Chunked.Done -> {
+                    sent(total - held)
+                    return step.id
+                }
+
+                is Chunked.Received -> {
+                    if (step.upTo > held) {
+                        sent(step.upTo - held)
+                        held = step.upTo
+                        tries = 0
+                    }
+                }
             }
         }
     }

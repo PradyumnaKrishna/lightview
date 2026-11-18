@@ -42,8 +42,11 @@ class LibraryStatus {
   /// Moves whenever what the library shows may have changed: grids refetch on it.
   final int libraryGeneration;
 
-  /// The background stage running now, and how far its slice is; null between runs.
-  final ({Stage stage, int done, int total})? running;
+  /// The background stage running now, null between runs; what is left of it is in [stages].
+  final Stage? running;
+
+  /// As counted when its slice began; null when nothing runs or its work isn't counted.
+  int? get runningLeft => stages.where((s) => s.stage == running).firstOrNull?.left;
 
   /// In the order they run.
   final List<StageStatus> stages;
