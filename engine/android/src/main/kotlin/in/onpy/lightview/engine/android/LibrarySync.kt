@@ -73,7 +73,9 @@ import java.util.concurrent.atomic.AtomicLong
  * ([Intents]: Remove device, a new recovery key) as epochs; the head's recovery key becomes
  * this phone's. While this phone can't take the head ([SyncProblem.KeyChanged]: it was
  * removed, or the recovery key changed while it was away) nothing is written under the key
- * it holds, until the user enters the new recovery key ([turnOn] with it). Before the
+ * it holds, until the user enters the new recovery key ([turnOn] with it). Nor while the
+ * library was deleted from Drive ([SyncProblem.LibraryDeleted], [SyncProblem.LibraryGone]),
+ * until the user turns sync on again, which starts or joins another library. Before the
  * library has epochs, its keyring is checked as builds before epochs did.
  *
  * Once the library has epochs, everything this phone writes is signed with its own key and
@@ -196,9 +198,11 @@ class LibrarySync internal constructor(
     private val rosters = Memo<Pair<Long, Membership>, Roster?> { (_, membership) -> keyStage.roster(membership) }
 
     /**
-     * What the last Keys stage found that keeps this phone from syncing as it should; null
-     * when nothing. Whether it was [SyncProblem.KeyChanged] is kept ([UserData.keyChanged]),
-     * so after a restart Upload and Copy still write nothing under the old key.
+     * What the last Keys stage (or Choices, meeting the library's mark of deletion) found that
+     * keeps this phone from syncing as it should; null when nothing. Whether it was
+     * [SyncProblem.KeyChanged] is kept ([UserData.keyChanged]), so after a restart Upload and
+     * Copy still write nothing under the old key; a deleted library is found again by the
+     * Keys stage's first run in each process, before them.
      */
     @Volatile private var keysProblem: SyncProblem? = null
 
@@ -321,7 +325,10 @@ class LibrarySync internal constructor(
                 Pipeline.Pending(null).takeIf {
                     val wanted = intents.pending()
                     wanted.any { it is KeyIntent.TurnOn } ||
-                        (joining() != null && (wanted.isNotEmpty() || choicesDue() || copyIntentsDue()))
+                        (
+                            joining() != null &&
+                                (keysRanAt == null || wanted.isNotEmpty() || choicesDue() || copyIntentsDue())
+                        )
                 }
 
             override suspend fun later() =
@@ -523,22 +530,21 @@ class LibrarySync internal constructor(
     }
 
     /**
-     * Whether choices are due: asked for and its time come, never synced, or not for [EVERY].
-     * While the key changed elsewhere no sync finishes, so [EVERY] counts from the last Keys
-     * run instead: Drive is asked again every few hours, not at every step.
+     * While writes are stopped no sync finishes, so [EVERY] counts from the last Keys run: Drive is
+     * asked again every few hours, not at every step.
      */
     private fun choicesDue(): Boolean {
         val now = clock.instant()
         val asked = requests.get().choicesAt
-        val last = (if (keyChanged()) keysRanAt else null) ?: state.value.lastSynced
+        val last = (if (stopped()) keysRanAt else null) ?: state.value.lastSynced
         return (asked != null && !asked.isAfter(now)) || last == null || Duration.between(last, now) >= EVERY
     }
 
     /** A run ending first comes back then. */
     private fun choicesLater(): Instant? = requests.get().choicesAt?.takeIf { it.isAfter(clock.instant()) }
 
-    /** Whether restores or reverts wait for the Choices stage: not while the key changed elsewhere, as no copy opens. */
-    private fun copyIntentsDue(): Boolean = !keyChanged() && intents.copyIntents().isNotEmpty()
+    /** Not while writes are stopped, as no copy opens. */
+    private fun copyIntentsDue(): Boolean = !stopped() && intents.copyIntents().isNotEmpty()
 
     /** Choices in and out: other devices' batches merged, this device's published. */
     val choices =
@@ -560,8 +566,8 @@ class LibrarySync internal constructor(
                     val problem =
                         try {
                             val keyring = keysProblem
-                            if (keyring == SyncProblem.KeyChanged) {
-                                // The key held is no longer the library's: nothing is written under it.
+                            if (keyring?.stopsWrites == true) {
+                                // The key held is no longer the library's, or the library is gone: nothing is written.
                                 keyring
                             } else {
                                 ChoiceSync(
@@ -579,7 +585,9 @@ class LibrarySync internal constructor(
                                     stopped = { cancelledUpTo >= run || !keepGoing() },
                                 ).also { report = it }
                                     .let {
-                                        keyring ?: it.rolledBack?.let(SyncProblem::Rollback)
+                                        it.deleted?.let { d -> SyncProblem.LibraryDeleted(d.device, d.at) }
+                                            ?: keyring
+                                            ?: it.rolledBack?.let(SyncProblem::Rollback)
                                             ?: SyncProblem.NeedsUpdate(device().name).takeIf { _ -> it.newerApp }
                                             ?: problemOf(it.otherKey, it.damaged)
                                     }.also { if (!(report?.stopped ?: true)) copyIntents(joining) }
@@ -590,6 +598,7 @@ class LibrarySync internal constructor(
                             SyncProblem.DriveFull
                         }
                     val ran = report
+                    if (ran?.deleted != null) keysFound(problem)
                     val stopped = ran?.stopped == true
                     val on = joining() != null
                     state.update {
@@ -597,7 +606,7 @@ class LibrarySync internal constructor(
                             // Stopped: it didn't finish, so when it last did stays as it was.
                             stopped -> it.copy(on = on)
 
-                            ran == null -> it.copy(on = on, problem = problem)
+                            ran == null || ran.deleted != null -> it.copy(on = on, problem = problem)
 
                             else -> SyncStatus(on, lastSynced = clock.instant(), problem, keyReplaced = it.keyReplaced)
                         }
@@ -725,7 +734,7 @@ class LibrarySync internal constructor(
 
             override suspend fun pending(): Pipeline.Pending? {
                 val level = settings().syncBackup
-                if (level == BackupLevel.Data || user.syncState().stream.isEmpty() || keyChanged()) return null
+                if (level == BackupLevel.Data || user.syncState().stream.isEmpty() || stopped()) return null
                 val joining = joining() ?: return null
                 return contentSync(joining).toUpload(level).takeIf { it > 0 }?.let { Pipeline.Pending(it) }
             }
@@ -781,7 +790,7 @@ class LibrarySync internal constructor(
             override val id = StageId.Copy
 
             override suspend fun pending(): Pipeline.Pending? {
-                if (user.syncState().stream.isEmpty() || keyChanged()) return null
+                if (user.syncState().stream.isEmpty() || stopped()) return null
                 val joining = joining() ?: return null
                 val due = copySync(joining).due(settings().backupEvery, requests.get().backupNow)
                 return Pipeline.Pending(null).takeIf { due || known.journaled().isNotEmpty() }
@@ -889,8 +898,11 @@ class LibrarySync internal constructor(
             else -> Pipeline.Slice.Problem(passes = false, "sync: ${problem::class.simpleName}")
         }
 
-    /** Whether the Keys stage found the data key changed elsewhere: nothing is written under the old one. */
-    private fun keyChanged(): Boolean = keysProblem == SyncProblem.KeyChanged
+    /**
+     * Whether the Keys stage found the data key changed elsewhere, or the library deleted from
+     * Drive ([SyncProblem.stopsWrites]): nothing is written to it.
+     */
+    private fun stopped(): Boolean = keysProblem?.stopsWrites == true
 
     suspend fun devices(): Devices =
         withContext(Dispatchers.IO) {

@@ -78,7 +78,9 @@ abstract final class BackupStrings {
       };
       return total > 0 ? '$what · ${formatCount(done)} of ${formatCount(total)}' : what;
     }
-    if (s.problem case final problem? when problem.needsOwner) return syncProblem(problem, s.problemDevice);
+    if (s.problem case final problem? when problem.needsOwner) {
+      return syncProblem(problem, s.problemDevice, s.problemAt);
+    }
     final waiting = library?.stages.where((st) => st.stage.isSync && st.waiting != null).firstOrNull?.waiting;
     return switch ((waiting, s.problem, s.lastSynced)) {
       (final wait?, _, _) => switch (wait) {
@@ -92,14 +94,15 @@ abstract final class BackupStrings {
         StageWait.dailyLimit => 'Today\'s data limit reached',
         StageWait.needsPassphrase => 'Needs your recovery key',
       },
-      (null, final problem?, _) => syncProblem(problem, s.problemDevice),
+      (null, final problem?, _) => syncProblem(problem, s.problemDevice, s.problemAt),
       (null, null, final at?) => 'Last backed up ${formatWhen(at)}',
       (null, null, null) => 'Not backed up yet',
     };
   }
 
-  /// The user's words for [p]; [device] names the device it is about, when it is about one.
-  static String syncProblem(SyncProblem p, [String? device]) => switch (p) {
+  /// The user's words for [p]; [device] names the device it is about, when it is about one,
+  /// and [at] when it happened, when known.
+  static String syncProblem(SyncProblem p, [String? device, DateTime? at]) => switch (p) {
     SyncProblem.signedOut => 'Signed out of Google',
     SyncProblem.offline => 'Waiting for a connection',
     SyncProblem.noSpace => 'Google Drive is full',
@@ -108,6 +111,10 @@ abstract final class BackupStrings {
     SyncProblem.damaged => 'Some backup data couldn\'t be read',
     SyncProblem.needsUpdate => 'Update Light View on ${device ?? 'your other device'} to keep backing up',
     SyncProblem.rollback => '${device ?? 'A device'}\'s backup went back to an older state',
+    SyncProblem.libraryDeleted =>
+      'Backup in Drive was deleted from ${device ?? 'another device'}'
+          '${at == null ? '' : ' on ${formatDay(at, year: false)}'}. Albums and favorites here stay.',
+    SyncProblem.libraryGone => 'Light View\'s data in Drive is gone. Nothing was changed here.',
     SyncProblem.unknown => 'Couldn\'t back up · will try again',
   };
 

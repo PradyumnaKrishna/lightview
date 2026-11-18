@@ -177,10 +177,8 @@ final syncProblemProvider = Provider.autoDispose<SyncTrouble?>(
   (ref) => ref.watch(
     syncStatusProvider.select(
       (s) => switch (s.value) {
-        SyncStatus(on: true, problem: final problem?, :final problemDevice) when problem.needsOwner => (
-          problem: problem,
-          device: problemDevice,
-        ),
+        SyncStatus(on: true, problem: final problem?, :final problemDevice, :final problemAt) when problem.needsOwner =>
+          (problem: problem, device: problemDevice, at: problemAt),
         _ => null,
       },
     ),

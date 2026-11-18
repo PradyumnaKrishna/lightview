@@ -31,7 +31,9 @@ import java.util.UUID
  * library signs, a file whose writer is no member waits, and one not signed by its writer
  * is refused ([DataKey.read]). It then
  * publishes this device's unpublished operations as one batch, and writes this device's
- * entry when due ([DeviceEntries]). Failures to reach Drive are
+ * entry when due ([DeviceEntries]). A mark that the library was deleted ([Deletion]) ends
+ * the run before anything is read or published, and keeps the run's place before it, so
+ * every later run meets it too. Failures to reach Drive are
  * [in.onpy.lightview.engine.source.SourceException]s; what was done before one stays done.
  */
 class ChoiceSync(
@@ -57,7 +59,8 @@ class ChoiceSync(
      * files refused; [stopped] when it was cancelled while reading, and nothing was published.
      * [rolledBack] names a device whose entry went back to an older state; [newerApp] when a
      * file (an entry, batch, index or copy) was written by a newer app than this one, which
-     * can't read it: not counted as [damaged].
+     * can't read it: not counted as [damaged]. [deleted] is the mark that the library was
+     * deleted, met in the changes: nothing was published, and nothing may be.
      */
     data class Report(
         val merged: Int,
@@ -67,7 +70,10 @@ class ChoiceSync(
         val stopped: Boolean = false,
         val rolledBack: String? = null,
         val newerApp: Boolean = false,
+        val deleted: Deletion? = null,
     )
+
+    private var deleted: Deletion? = null
 
     private var newerApp = false
 
@@ -81,11 +87,13 @@ class ChoiceSync(
         if (user.syncState().stream.isEmpty()) user.startSyncStream(UUID.randomUUID().toString())
         val stream = user.syncState().stream
         newerApp = false
+        deleted = null
         // Choices held back as dated ahead whose time came, from earlier runs.
         user.releaseHeld()
         val tally = Tally()
         val finished = pull(stream, tally, progress, stopped)
         val rolledBack = store.rolledBack()?.name
+        deleted?.let { return Report(tally.merged, 0, tally.damaged, tally.otherKey, deleted = it) }
         if (!finished) {
             return Report(tally.merged, 0, tally.damaged, tally.otherKey, stopped = true, rolledBack = rolledBack)
         }
@@ -154,7 +162,8 @@ class ChoiceSync(
      * Takes one page of changes, or a first run's listing: files [changed] read as their tag
      * says ([DataKey.kindOf]) and files [removed] forgotten. Batches merged before
      * ([SyncStore.mergedBatches]) and indexes read before aren't read again, so a page or
-     * listing taken again after a stop costs little. False when [stopped] part-way.
+     * listing taken again after a stop costs little. False when [stopped] part-way, or the
+     * library's mark of deletion is among them ([deleted]), before anything is read.
      */
     private fun take(
         changed: List<AppDataFile>,
@@ -165,6 +174,10 @@ class ChoiceSync(
         stopped: () -> Boolean,
     ): Boolean {
         val own = ownNames(stream)
+        changed.firstOrNull { Deletion.libraryOf(it.name) == key.libraryId }?.let {
+            deleted = Deletion.read(data, it)
+            return false
+        }
         val merged by lazy { store.mergedBatches().map { (s, seq) -> key.nameOf(Logical.ops(s, seq).name) }.toSet() }
         val toRead = mutableListOf<Pair<AppDataFile, FileKind?>>()
         val plain = mutableListOf<Pair<AppDataFile, PlainEntry>>()

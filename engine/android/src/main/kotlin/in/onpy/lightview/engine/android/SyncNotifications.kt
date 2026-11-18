@@ -70,6 +70,16 @@ internal class SyncNotifications(private val context: Context) {
                     "Nothing was undone here; newer changes from that device may be missing."
             }
 
+            is SyncProblem.LibraryDeleted -> {
+                "Backup in Drive was deleted${problem.device?.let { " from $it" }.orEmpty()}" to
+                    "Albums and favorites here stay. Turn Back up to Drive off and on to start again."
+            }
+
+            SyncProblem.LibraryGone -> {
+                "Light View's data in Drive is gone" to
+                    "Nothing was changed here. Turn Back up to Drive off and on to start again."
+            }
+
             is SyncProblem.Unreachable -> {
                 when (problem.error) {
                     // An expired sign-in is the library's too: its access alert asks once for both.

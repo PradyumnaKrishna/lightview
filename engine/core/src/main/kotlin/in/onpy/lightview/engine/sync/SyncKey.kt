@@ -518,7 +518,8 @@ enum class TurnOnRefusal { NewerApp, Damaged }
  * new data key, wrapped with [startWith], uploaded as [Keyring.FILE].
  *
  * Two devices starting a library at once each upload a keyring; both then follow the one
- * with the smallest key ID, and the other is deleted by the device that made it.
+ * with the smallest key ID, and the other is deleted by the device that made it. Keyrings of
+ * the libraries [deleted] ([Deletion]) are passed over, as if gone.
  *
  * @param startWith the key of a passphrase the user has been shown and can enter on
  *   another device; null when there is none, and then starting a library needs one first.
@@ -531,13 +532,14 @@ fun joinLibrary(
     passphrase: Passphrase?,
     startWith: BackupKey?,
     derive: (Passphrase, ByteArray) -> BackupKey = { p, salt -> BackupKey.derive(p, salt) },
+    deleted: Set<String> = emptySet(),
 ): Joined {
-    var keyrings = keyrings(data)
+    var keyrings = keyrings(data, deleted)
     if (keyrings.isEmpty()) {
         val passphraseKey = startWith ?: return Joined.NeedsPassphrase(libraryExists = false)
         val key = DataKey.random()
         val id = data.create(Keyring.FILE, Keyring.wrap(key, passphraseKey).encode().toByteArray())
-        keyrings = keyrings(data)
+        keyrings = keyrings(data, deleted)
         val ours = keyrings.firstOrNull { it.first.id == id }
         if (ours != null && ours == keyrings.first()) {
             return Joined.Ready(key, created = true, passphraseKey, ours.first)
@@ -562,13 +564,15 @@ fun joinLibrary(
 
 /**
  * The library's keyrings in [data] with what each holds, the one every device follows
- * first: valid ones by key ID, then damaged ones. Normally there is exactly one.
+ * first: valid ones by key ID, then damaged ones; none of a library [deleted]. Normally
+ * there is exactly one.
  */
-private fun keyrings(data: AppData): List<Pair<AppDataFile, Keyring.Decoded>> =
+private fun keyrings(data: AppData, deleted: Set<String>): List<Pair<AppDataFile, Keyring.Decoded>> =
     data
         .list(Keyring.FILE)
         .filter { it.name == Keyring.FILE }
         .map { it to readKeyring(data, it) }
+        .filterNot { (it.second as? Keyring.Decoded.Valid)?.keyring?.libraryId?.let(deleted::contains) == true }
         .sortedWith(
             compareBy({
                 it.second !is Keyring.Decoded.Valid

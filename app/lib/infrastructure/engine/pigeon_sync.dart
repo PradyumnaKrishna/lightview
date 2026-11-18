@@ -143,6 +143,10 @@ class PigeonSync implements SyncClient {
       null => null,
     },
     problemDevice: m.problemDevice,
+    problemAt: switch (m.problemAt) {
+      final ms? => DateTime.fromMillisecondsSinceEpoch(ms),
+      null => null,
+    },
     unlocking: m.unlocking,
     needsKey: m.needsKey,
     keyReplaced: m.keyReplaced,
@@ -182,6 +186,8 @@ class PigeonSync implements SyncClient {
     pigeon.SyncProblemMessage.damaged => SyncProblem.damaged,
     pigeon.SyncProblemMessage.rollback => SyncProblem.rollback,
     pigeon.SyncProblemMessage.needsUpdate => SyncProblem.needsUpdate,
+    pigeon.SyncProblemMessage.libraryDeleted => SyncProblem.libraryDeleted,
+    pigeon.SyncProblemMessage.libraryGone => SyncProblem.libraryGone,
     pigeon.SyncProblemMessage.unknown => SyncProblem.unknown,
   };
 }

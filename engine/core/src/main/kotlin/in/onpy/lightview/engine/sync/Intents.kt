@@ -242,12 +242,23 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
         private fun encode(problem: SyncProblem): String =
             when (problem) {
                 is SyncProblem.Unreachable -> "unreachable:${problem.error.name}"
+
                 SyncProblem.DriveFull -> "driveFull"
+
                 SyncProblem.KeyChanged -> "keyChanged"
+
                 SyncProblem.PassphraseChanged -> "passphraseChanged"
+
                 is SyncProblem.Damaged -> "damaged:${problem.files}"
+
                 is SyncProblem.Rollback -> "rollback:${problem.device}"
+
                 is SyncProblem.NeedsUpdate -> "needsUpdate:${problem.device}"
+
+                // When is left out: an intent shows only why it failed.
+                is SyncProblem.LibraryDeleted -> "libraryDeleted:${problem.device.orEmpty()}"
+
+                SyncProblem.LibraryGone -> "libraryGone"
             }
 
         private fun decode(text: String): SyncProblem {
@@ -281,6 +292,14 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
 
                 "needsUpdate" -> {
                     SyncProblem.NeedsUpdate(detail)
+                }
+
+                "libraryDeleted" -> {
+                    SyncProblem.LibraryDeleted(detail.ifEmpty { null }, at = null)
+                }
+
+                "libraryGone" -> {
+                    SyncProblem.LibraryGone
                 }
 
                 else -> {

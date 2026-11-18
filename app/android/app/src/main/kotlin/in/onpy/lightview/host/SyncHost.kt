@@ -247,8 +247,10 @@ private fun SyncStatus.toMessage(intents: List<IntentState>) =
             when (val p = problem) {
                 is SyncProblem.Rollback -> p.device
                 is SyncProblem.NeedsUpdate -> p.device
+                is SyncProblem.LibraryDeleted -> p.device
                 else -> null
             },
+        problemAt = (problem as? SyncProblem.LibraryDeleted)?.at?.toEpochMilli(),
         unlocking = turningOn == Unlock.State.Asked,
         needsKey = turningOn is Unlock.State.NeedsKey,
         intents = intents.map { it.toMessage() },
@@ -280,6 +282,8 @@ private fun SyncProblem.toMessage() =
         SyncProblem.DriveFull -> SyncProblemMessage.NO_SPACE
         is SyncProblem.Rollback -> SyncProblemMessage.ROLLBACK
         is SyncProblem.NeedsUpdate -> SyncProblemMessage.NEEDS_UPDATE
+        is SyncProblem.LibraryDeleted -> SyncProblemMessage.LIBRARY_DELETED
+        SyncProblem.LibraryGone -> SyncProblemMessage.LIBRARY_GONE
     }
 
 // A translation only: core judges the errors, and Pigeon files can't share enums.

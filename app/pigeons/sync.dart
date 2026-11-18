@@ -12,8 +12,19 @@ import 'package:pigeon/pigeon.dart';
     copyrightHeader: 'pigeons/copyright.txt',
   ),
 )
-/// Why the last sync didn't finish cleanly.
-enum SyncProblemMessage { signedOut, offline, noSpace, keyChanged, passphraseChanged, damaged, rollback, needsUpdate, unknown }
+enum SyncProblemMessage {
+  signedOut,
+  offline,
+  noSpace,
+  keyChanged,
+  passphraseChanged,
+  damaged,
+  rollback,
+  needsUpdate,
+  libraryDeleted,
+  libraryGone,
+  unknown,
+}
 
 /// What the user asked of the library.
 enum SyncIntentKindMessage { turnOn, remove, changeKey, restore, revert }
@@ -32,7 +43,8 @@ class SyncIntentMessage {
 }
 
 /// Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem],
-/// with the device it is about ([problemDevice], for a rollback or an update needed).
+/// with the device it is about ([problemDevice], for a rollback, an update needed, or the
+/// library deleted) and when ([problemAt], epoch ms, for the library deleted).
 /// The run under way, and how far it is, come with the library's status (status.dart).
 /// While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
 /// user's recovery key. [intents]: the user's asks not done yet, oldest first.
@@ -44,6 +56,7 @@ class SyncStatusMessage {
     this.lastSynced,
     this.problem,
     this.problemDevice,
+    this.problemAt,
     required this.unlocking,
     required this.needsKey,
     required this.intents,
@@ -53,6 +66,7 @@ class SyncStatusMessage {
   int? lastSynced;
   SyncProblemMessage? problem;
   String? problemDevice;
+  int? problemAt;
   bool unlocking;
   bool needsKey;
   List<SyncIntentMessage> intents;
@@ -194,11 +208,7 @@ class DriveSpaceMessage {
 
 @HostApi()
 abstract class SyncApi {
-
-  /// Asks for Google's leave to use the hidden folder (once), checks [passphrase]'s form,
-  /// then asks the engine to join or start the library's data with this device's
-  /// passphrase key or [passphrase], and returns [TurnOnStartedMessage] at once: deriving
-  /// the key takes seconds, in the background. [turnOnOutcome] says how it ended.
+  /// Returns at once: deriving the key takes seconds, in the background. [turnOnOutcome] says how it ended.
   @async
   TurnOnMessage turnOn(String? passphrase);
 
