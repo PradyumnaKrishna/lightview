@@ -707,22 +707,36 @@ class LightViewEngine internal constructor(
      * worker's run, and none when nothing is.
      */
     private suspend fun workWhileOpen() {
+        // The same notification background runs show, kept across back-to-back runs so it
+        // doesn't flicker, and gone once the loop has nothing it can run.
+        var notification: WorkNotification? = null
         try {
             while (true) {
+                val shown = notification ?: WorkNotification(context).also { notification = it }
                 val outcome =
-                    try {
-                        pipeline.run(clock.instant().plus(OPEN_PASS))
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        // Stages' own failures stay in the pipeline; this is the loop's (the
-                        // phone's state unreadable): the loop waits and looks again.
-                        Log.e("LightView", "app's run failed", e)
-                        RunOutcome.Idle
+                    coroutineScope {
+                        val showing = launch { pipeline.status.collect(shown::show) }
+                        try {
+                            pipeline.run(clock.instant().plus(OPEN_PASS))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // Stages' own failures stay in the pipeline; this is the loop's (the
+                            // phone's state unreadable): the loop waits and looks again.
+                            Log.e("LightView", "app's run failed", e)
+                            RunOutcome.Idle
+                        } finally {
+                            showing.cancel()
+                        }
                     }
-                if (outcome !is RunOutcome.More) withTimeoutOrNull(OPEN_IDLE.toMillis()) { wake.receive() }
+                if (outcome !is RunOutcome.More) {
+                    shown.dismiss()
+                    notification = null
+                    withTimeoutOrNull(OPEN_IDLE.toMillis()) { wake.receive() }
+                }
             }
         } finally {
+            notification?.dismiss()
             withContext(NonCancellable) {
                 // A look at what is left, slicing nothing: its deadline has passed.
                 val left =
