@@ -252,6 +252,7 @@ private fun SyncStatus.toMessage(intents: List<IntentState>) =
         unlocking = turningOn == Unlock.State.Asked,
         needsKey = turningOn is Unlock.State.NeedsKey,
         intents = intents.map { it.toMessage() },
+        keyReplaced = keyReplaced,
     )
 
 private fun IntentState.toMessage() =

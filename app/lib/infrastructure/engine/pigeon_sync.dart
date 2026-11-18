@@ -145,6 +145,7 @@ class PigeonSync implements SyncClient {
     problemDevice: m.problemDevice,
     unlocking: m.unlocking,
     needsKey: m.needsKey,
+    keyReplaced: m.keyReplaced,
     intents: [
       for (final i in m.intents)
         (

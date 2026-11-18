@@ -21,7 +21,9 @@ import java.util.UUID
  *
  * Two entries, because they need different protection:
  * - [store] (readable in the background): `{"key": <BackupKey, base64>, "id": <random>}`,
- *   what backups and sync use. Nothing in the background needs the passphrase itself.
+ *   what backups and sync use, with `"replaced": true` while the user is still to see a
+ *   key that replaced theirs from another device ([markReplaced]). Nothing in the
+ *   background needs the passphrase itself.
  * - [passphrases] (readable only shortly after the user unlocks): `{"id": …, "text": …}`,
  *   the passphrase as shown, for Settings › Recovery key and for entering it on another
  *   device. It never leaves the phone.
@@ -33,8 +35,11 @@ import java.util.UUID
  * read after an unlock. One from an early build is the key alone: its passphrase was never kept.
  */
 internal class BackupKeys(private val store: SecretStore, private val passphrases: UnlockedSecretStore) {
-    /** The kept key, the id of its passphrase, and the passphrase of an entry from beta02. */
-    private class Kept(val key: BackupKey, val id: String?, val legacy: Passphrase?)
+    /**
+     * The kept key, the id of its passphrase, the passphrase of an entry from beta02, and
+     * whether it replaced the user's from another device unseen.
+     */
+    private class Kept(val key: BackupKey, val id: String?, val legacy: Passphrase?, val replaced: Boolean)
 
     @Volatile private var cached: Kept? = null
 
@@ -65,7 +70,17 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
     /** For when another device rotated the library's key: the passphrase stays unknown here until entered. */
     @Synchronized
     fun adoptKey(key: BackupKey) {
-        store.save(keyEntry(key, null))
+        store.save(keyEntry(key, null, stillReplaced(key)))
+        cached = null
+    }
+
+    fun replaced(): Boolean = load()?.replaced == true
+
+    /** Keeping another key clears the mark; keeping the same one again (its passphrase now known) doesn't. */
+    @Synchronized
+    fun markReplaced(replaced: Boolean) {
+        val kept = load()?.takeIf { it.replaced != replaced } ?: return
+        store.save(keyEntry(kept.key, kept.id, replaced))
         cached = null
     }
 
@@ -77,7 +92,7 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
         val kept = load() ?: return PassphraseRead.Unknown
         kept.legacy?.let { legacy ->
             // From beta02: moved under the unlock-bound key now that the user unlocked.
-            if (passphrases.save(entry(ID_LEGACY, legacy))) store.save(keyEntry(kept.key, ID_LEGACY))
+            if (passphrases.save(entry(ID_LEGACY, legacy))) store.save(keyEntry(kept.key, ID_LEGACY, kept.replaced))
             cached = null
             return PassphraseRead.Known(legacy)
         }
@@ -108,18 +123,22 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
     private fun keep(key: BackupKey, passphrase: Passphrase) {
         val id = UUID.randomUUID().toString()
         val known = passphrases.save(entry(id, passphrase))
-        store.save(keyEntry(key, id.takeIf { known }))
+        store.save(keyEntry(key, id.takeIf { known }, stillReplaced(key)))
         cached = null
     }
+
+    private fun stillReplaced(key: BackupKey) = load()?.takeIf { it.key.sameAs(key) }?.replaced == true
 
     private fun entry(id: String, passphrase: Passphrase) =
         JSONObject().put("id", id).put("text", passphrase.text).toString()
 
-    private fun keyEntry(key: BackupKey, id: String?) =
+    private fun keyEntry(key: BackupKey, id: String?, replaced: Boolean = false) =
         JSONObject()
             .put("key", Base64.getEncoder().encodeToString(key.encode()))
-            .apply { if (id != null) put("id", id) }
-            .toString()
+            .apply {
+                if (id != null) put("id", id)
+                if (replaced) put("replaced", true)
+            }.toString()
 
     private fun decode(text: String): Kept =
         if (text.startsWith("{")) {
@@ -128,9 +147,10 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
                 BackupKey.decode(Base64.getDecoder().decode(o.getString("key"))),
                 o.optString("id").ifEmpty { null },
                 Passphrase.parse(o.optString("passphrase")),
+                o.optBoolean("replaced"),
             )
         } else {
-            Kept(BackupKey.decode(Base64.getDecoder().decode(text)), null, null)
+            Kept(BackupKey.decode(Base64.getDecoder().decode(text)), null, null, replaced = false)
         }
 
     sealed interface Plain {

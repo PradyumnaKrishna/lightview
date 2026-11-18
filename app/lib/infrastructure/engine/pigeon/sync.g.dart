@@ -176,6 +176,8 @@ class SyncIntentMessage {
 /// The run under way, and how far it is, come with the library's status (status.dart).
 /// While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
 /// user's recovery key. [intents]: the user's asks not done yet, oldest first.
+/// [keyReplaced]: the recovery key here replaced the user's, asked for on another device,
+/// and they haven't been shown it since.
 class SyncStatusMessage {
   SyncStatusMessage({
     required this.on,
@@ -185,6 +187,7 @@ class SyncStatusMessage {
     required this.unlocking,
     required this.needsKey,
     required this.intents,
+    required this.keyReplaced,
   });
 
   bool on;
@@ -201,8 +204,10 @@ class SyncStatusMessage {
 
   List<SyncIntentMessage> intents;
 
+  bool keyReplaced;
+
   List<Object?> _toList() {
-    return <Object?>[on, lastSynced, problem, problemDevice, unlocking, needsKey, intents];
+    return <Object?>[on, lastSynced, problem, problemDevice, unlocking, needsKey, intents, keyReplaced];
   }
 
   Object encode() {
@@ -219,6 +224,7 @@ class SyncStatusMessage {
       unlocking: result[4]! as bool,
       needsKey: result[5]! as bool,
       intents: (result[6]! as List<Object?>).cast<SyncIntentMessage>(),
+      keyReplaced: result[7]! as bool,
     );
   }
 
@@ -237,7 +243,8 @@ class SyncStatusMessage {
         _deepEquals(problemDevice, other.problemDevice) &&
         _deepEquals(unlocking, other.unlocking) &&
         _deepEquals(needsKey, other.needsKey) &&
-        _deepEquals(intents, other.intents);
+        _deepEquals(intents, other.intents) &&
+        _deepEquals(keyReplaced, other.keyReplaced);
   }
 
   @override
@@ -246,7 +253,7 @@ class SyncStatusMessage {
 
   @override
   String toString() {
-    return 'SyncStatusMessage(on: $on, lastSynced: $lastSynced, problem: $problem, problemDevice: $problemDevice, unlocking: $unlocking, needsKey: $needsKey, intents: $intents)';
+    return 'SyncStatusMessage(on: $on, lastSynced: $lastSynced, problem: $problem, problemDevice: $problemDevice, unlocking: $unlocking, needsKey: $needsKey, intents: $intents, keyReplaced: $keyReplaced)';
   }
 }
 

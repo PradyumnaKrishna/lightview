@@ -36,6 +36,8 @@ class SyncIntentMessage {
 /// The run under way, and how far it is, come with the library's status (status.dart).
 /// While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
 /// user's recovery key. [intents]: the user's asks not done yet, oldest first.
+/// [keyReplaced]: the recovery key here replaced the user's, asked for on another device,
+/// and they haven't been shown it since.
 class SyncStatusMessage {
   SyncStatusMessage({
     required this.on,
@@ -45,6 +47,7 @@ class SyncStatusMessage {
     required this.unlocking,
     required this.needsKey,
     required this.intents,
+    required this.keyReplaced,
   });
   bool on;
   int? lastSynced;
@@ -53,6 +56,7 @@ class SyncStatusMessage {
   bool unlocking;
   bool needsKey;
   List<SyncIntentMessage> intents;
+  bool keyReplaced;
 }
 
 sealed class TurnOnMessage {}

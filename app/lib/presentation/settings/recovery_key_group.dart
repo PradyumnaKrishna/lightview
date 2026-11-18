@@ -14,7 +14,8 @@ import 'passphrase_flow.dart';
 
 /// Backup's recovery key group: showing it in a dialog after the credential (out of
 /// screenshots while it shows) and changing it, or making one when there is none or this
-/// phone doesn't know its own. Nothing shows until its state is known.
+/// phone doesn't know its own. Nothing shows until its state is known. A key that replaced
+/// the user's from another device is pointed out until they are shown it.
 class RecoveryKeyGroup extends ConsumerStatefulWidget {
   const RecoveryKeyGroup({super.key});
 
@@ -49,7 +50,11 @@ class _RecoveryKeyGroupState extends ConsumerState<RecoveryKeyGroup> {
             ),
           ],
           PassphraseState.known => [
-            ListRow(title: 'Show recovery key', onTap: _show),
+            ListRow(
+              title: 'Show recovery key',
+              subtitle: ref.watch(syncStatusProvider).value?.keyReplaced == true ? 'Changed on another device' : null,
+              onTap: _show,
+            ),
             ListRow(title: 'Change recovery key', onTap: _change),
           ],
         },

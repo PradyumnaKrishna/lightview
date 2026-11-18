@@ -333,6 +333,8 @@ data class SyncIntentMessage (
  * The run under way, and how far it is, come with the library's status (status.dart).
  * While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
  * user's recovery key. [intents]: the user's asks not done yet, oldest first.
+ * [keyReplaced]: the recovery key here replaced the user's, asked for on another device,
+ * and they haven't been shown it since.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -343,7 +345,8 @@ data class SyncStatusMessage (
   val problemDevice: String? = null,
   val unlocking: Boolean,
   val needsKey: Boolean,
-  val intents: List<SyncIntentMessage>
+  val intents: List<SyncIntentMessage>,
+  val keyReplaced: Boolean
 )
  {
   companion object {
@@ -355,7 +358,8 @@ data class SyncStatusMessage (
       val unlocking = pigeonVar_list[4] as Boolean
       val needsKey = pigeonVar_list[5] as Boolean
       val intents = pigeonVar_list[6] as List<SyncIntentMessage>
-      return SyncStatusMessage(on, lastSynced, problem, problemDevice, unlocking, needsKey, intents)
+      val keyReplaced = pigeonVar_list[7] as Boolean
+      return SyncStatusMessage(on, lastSynced, problem, problemDevice, unlocking, needsKey, intents, keyReplaced)
     }
   }
   fun toList(): List<Any?> {
@@ -367,6 +371,7 @@ data class SyncStatusMessage (
       unlocking,
       needsKey,
       intents,
+      keyReplaced,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -377,7 +382,7 @@ data class SyncStatusMessage (
       return true
     }
     val other = other as SyncStatusMessage
-    return SyncPigeonUtils.deepEquals(this.on, other.on) && SyncPigeonUtils.deepEquals(this.lastSynced, other.lastSynced) && SyncPigeonUtils.deepEquals(this.problem, other.problem) && SyncPigeonUtils.deepEquals(this.problemDevice, other.problemDevice) && SyncPigeonUtils.deepEquals(this.unlocking, other.unlocking) && SyncPigeonUtils.deepEquals(this.needsKey, other.needsKey) && SyncPigeonUtils.deepEquals(this.intents, other.intents)
+    return SyncPigeonUtils.deepEquals(this.on, other.on) && SyncPigeonUtils.deepEquals(this.lastSynced, other.lastSynced) && SyncPigeonUtils.deepEquals(this.problem, other.problem) && SyncPigeonUtils.deepEquals(this.problemDevice, other.problemDevice) && SyncPigeonUtils.deepEquals(this.unlocking, other.unlocking) && SyncPigeonUtils.deepEquals(this.needsKey, other.needsKey) && SyncPigeonUtils.deepEquals(this.intents, other.intents) && SyncPigeonUtils.deepEquals(this.keyReplaced, other.keyReplaced)
   }
 
   override fun hashCode(): Int {
@@ -389,10 +394,11 @@ data class SyncStatusMessage (
     result = 31 * result + SyncPigeonUtils.deepHash(this.unlocking)
     result = 31 * result + SyncPigeonUtils.deepHash(this.needsKey)
     result = 31 * result + SyncPigeonUtils.deepHash(this.intents)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.keyReplaced)
     return result
   }
   override fun toString(): String {
-    return "SyncStatusMessage(on=$on, lastSynced=$lastSynced, problem=$problem, problemDevice=$problemDevice, unlocking=$unlocking, needsKey=$needsKey, intents=$intents)"
+    return "SyncStatusMessage(on=$on, lastSynced=$lastSynced, problem=$problem, problemDevice=$problemDevice, unlocking=$unlocking, needsKey=$needsKey, intents=$intents, keyReplaced=$keyReplaced)"
   }
 }
 

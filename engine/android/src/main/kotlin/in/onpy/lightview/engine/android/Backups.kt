@@ -46,6 +46,7 @@ class Backups internal constructor(
     private val tasks: OwnerTasks,
     /** Told the new passphrase once it is this phone's, so sync makes it the library's. */
     private val passphraseChanged: (NewPassphrase) -> Unit = {},
+    private val passphraseShown: () -> Unit = {},
 ) {
     private val writing = Mutex()
     private val writingProgress = MutableStateFlow<BackupProgress?>(null)
@@ -63,8 +64,7 @@ class Backups internal constructor(
         passphraseChanged(keys.setPassphrase() ?: return)
     }
 
-    /** The backup passphrase, to show the user after their screen lock; null when this phone doesn't know it. */
-    fun passphrase(): PassphraseRead = keys.passphrase()
+    fun passphrase(): PassphraseRead = keys.passphrase().also { if (it is PassphraseRead.Known) passphraseShown() }
 
     fun passphraseKnown(): Boolean = keys.passphraseKnown()
 

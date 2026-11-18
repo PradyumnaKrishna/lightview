@@ -65,9 +65,16 @@ class Keys(
     /**
      * What a run left: this device's [membership] (null when sync is off), the [problem] that
      * keeps it from syncing as it should ([SyncProblem.KeyChanged]: nothing may be written),
-     * and how turning on settled when it was asked ([turnOn]).
+     * how turning on settled when it was asked ([turnOn]), and whether the recovery key kept
+     * here gave way to a newer one the user asked for on another device ([keyReplaced]): the
+     * user is told once, as this device now shows that one.
      */
-    data class Report(val membership: Membership?, val problem: SyncProblem?, val turnOn: Unlock.State?)
+    data class Report(
+        val membership: Membership?,
+        val problem: SyncProblem?,
+        val turnOn: Unlock.State?,
+        val keyReplaced: Boolean = false,
+    )
 
     /** Files under [Epoch.PREFIX] that aren't an epoch or a card: not read again in this process. */
     private val refused = mutableSetOf<String>()
@@ -81,6 +88,7 @@ class Keys(
      */
     fun run(join: Boolean = true): Report {
         before = store.epochs()
+        replaced = false
         var m = local.membership()
         val pending = intents.pending()
         var turnOn: Unlock.State? = null
@@ -106,7 +114,7 @@ class Keys(
         val joined = m ?: return Report(null, null, turnOn)
         val wanted = pending.filterNot { it is KeyIntent.TurnOn }
         val (after, problem) = if (joined.head == null) legacy(joined, wanted) else epochs(joined, wanted)
-        return Report(after, problem, turnOn)
+        return Report(after, problem, turnOn, replaced)
     }
 
     /**
@@ -416,7 +424,7 @@ class Keys(
             tree = tree(view(), m)
         }
         val waiting = settle(m, tree, keyed)
-        adopt(m, waiting)
+        adopt(m, keyed, waiting)
         view = view()
         collect(view, tree)
         m = prune(m, tree, view)
@@ -672,16 +680,19 @@ class Keys(
     }
 
     /**
-     * Keeps the head's recovery key as this device's, with its passphrase when known: never
-     * while a key the user was shown here waits to be published ([waiting]), and again
-     * while the passphrase couldn't be kept (the phone was locked).
+     * Never while a key the user was shown here waits to be published; again while the passphrase
+     * couldn't be kept (the phone was locked).
      */
-    private fun adopt(m: Membership, waiting: List<KeyIntent>) {
+    private fun adopt(m: Membership, wanted: List<KeyIntent>, waiting: List<KeyIntent>) {
         val recovery = m.recovery ?: return
         if (waiting.any { keyOf(it) != null }) return
         val kept = local.passphraseKey()
         if (kept == null || !kept.sameAs(recovery.key) || (recovery.passphrase != null && !local.passphraseKnown())) {
             local.adopt(recovery)
+            val askedHere = wanted.mapNotNull(::keyOf) + m.authored.map { it.recovery }
+            if (kept != null && !kept.sameAs(recovery.key) && askedHere.none { it.key.sameAs(recovery.key) }) {
+                replaced = true
+            }
         }
     }
 
@@ -783,6 +794,8 @@ class Keys(
     private var before: Map<String, SyncStore.EpochFile> = emptyMap()
 
     private var putBack = false
+
+    private var replaced = false
 
     /**
      * From the head up, each epoch with nothing built on it first seen less than [GRACE] ago, as a

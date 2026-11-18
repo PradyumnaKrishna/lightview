@@ -232,6 +232,7 @@ class LibrarySync internal constructor(
                 on = false,
                 lastSynced = it.lastSynced.takeUnless { clearLastSynced },
                 problem = null,
+                keyReplaced = it.keyReplaced,
             )
         }
         save()
@@ -358,6 +359,10 @@ class LibrarySync internal constructor(
                         askChoices(Duration.ZERO)
                     }
                     keysFound(report.problem)
+                    if (report.keyReplaced) {
+                        keys.markReplaced(true)
+                        state.update { it.copy(keyReplaced = true) }
+                    }
                     report.problem?.let { problem ->
                         state.update { it.copy(problem = problem) }
                         notifications.problem(problem)
@@ -409,9 +414,16 @@ class LibrarySync internal constructor(
     }
 
     fun keyChanged(new: NewPassphrase) {
+        state.update { it.copy(keyReplaced = false) }
         if (joining() == null) return
         intents.changeKey(new, user.clockNow())
         ask(StageId.Keys)
+    }
+
+    fun keyShown() {
+        if (!state.value.keyReplaced) return
+        keys.markReplaced(false)
+        state.update { it.copy(keyReplaced = false) }
     }
 
     suspend fun turnOff() =
@@ -587,7 +599,7 @@ class LibrarySync internal constructor(
 
                             ran == null -> it.copy(on = on, problem = problem)
 
-                            else -> SyncStatus(on, lastSynced = clock.instant(), problem)
+                            else -> SyncStatus(on, lastSynced = clock.instant(), problem, keyReplaced = it.keyReplaced)
                         }
                     }
                     save()
@@ -939,6 +951,7 @@ class LibrarySync internal constructor(
             on = store.load() != null,
             lastSynced = user.lastSynced,
             problem = keysProblem,
+            keyReplaced = keys.replaced(),
         )
 
     private fun save() {
@@ -972,6 +985,7 @@ data class SyncStatus(
     val lastSynced: Instant?,
     val problem: SyncProblem?,
     val turningOn: Unlock.State? = null,
+    val keyReplaced: Boolean = false,
 )
 
 sealed interface Devices {

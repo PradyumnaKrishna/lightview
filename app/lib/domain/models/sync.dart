@@ -46,6 +46,7 @@ final class SyncStatus {
     this.unlocking = false,
     this.needsKey = false,
     this.intents = const [],
+    this.keyReplaced = false,
   });
 
   static const off = SyncStatus(on: false);
@@ -62,6 +63,9 @@ final class SyncStatus {
   final bool needsKey;
 
   final List<SyncIntent> intents;
+
+  /// Set until the user is shown the newer key another device asked for.
+  final bool keyReplaced;
 }
 
 sealed class TurnOn {

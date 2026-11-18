@@ -244,6 +244,7 @@ class LightViewEngine internal constructor(
             appVersion(context),
             OwnerTasks(context),
             sync::keyChanged,
+            sync::keyShown,
         )
 
     private val starting = Mutex()
