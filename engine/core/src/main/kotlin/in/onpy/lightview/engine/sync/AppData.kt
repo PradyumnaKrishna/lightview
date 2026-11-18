@@ -36,8 +36,13 @@ data class AppDataFile(
 /** Classified here, not as a [SourceError], since nothing else Light View does with Drive writes. */
 class DriveFull : Exception("The user's Drive storage is full")
 
-/** What changed in app data since a page token: files added or rewritten, files removed, and the token to ask from next. */
-data class AppDataChanges(val changed: List<AppDataFile>, val removed: List<String>, val next: String)
+/** [more] when [next] is the next page's; otherwise it starts the changes after these. */
+data class AppDataChanges(
+    val changed: List<AppDataFile>,
+    val removed: List<String>,
+    val next: String,
+    val more: Boolean,
+)
 
 /**
  * The only place Light View ever writes: its token has only the `drive.appdata` scope, and every
@@ -51,7 +56,10 @@ interface AppData {
 
     fun startToken(): String
 
-    /** What changed since [token]. */
+    /**
+     * A reader that keeps each page's [AppDataChanges.next] once it has taken the page loses at
+     * most the page in hand.
+     */
     fun changes(token: String): AppDataChanges
 
     fun file(id: String): AppDataFile?
@@ -96,6 +104,9 @@ interface AppData {
     companion object {
         /** The chunk of a resumable upload: Drive asks for multiples of 256 KiB. */
         const val CHUNK = 8 shl 20
+
+        /** The most changes [changes] gives at once. */
+        const val CHANGES_PAGE = 100
     }
 }
 
@@ -144,30 +155,27 @@ class DriveAppData(
         json(request("$api/changes/startPageToken?spaces=$SPACE")).getString("startPageToken")
 
     override fun changes(token: String): AppDataChanges {
+        val answer =
+            json(
+                request(
+                    "$api/changes?spaces=$SPACE&pageSize=${AppData.CHANGES_PAGE}&pageToken=${encode(token)}" +
+                        "&fields=nextPageToken,newStartPageToken,changes(fileId,removed,file($FIELDS,trashed))",
+                ),
+            )
         val changed = mutableListOf<AppDataFile>()
         val removed = mutableListOf<String>()
-        var page = token
-        while (true) {
-            val answer =
-                json(
-                    request(
-                        "$api/changes?spaces=$SPACE&pageSize=1000&pageToken=${encode(page)}" +
-                            "&fields=nextPageToken,newStartPageToken,changes(fileId,removed,file($FIELDS,trashed))",
-                    ),
-                )
-            val all = answer.optJSONArray("changes")
-            for (i in 0 until (all?.length() ?: 0)) {
-                val change = all!!.getJSONObject(i)
-                val file = change.optJSONObject("file")
-                if (change.optBoolean("removed") || file == null || file.optBoolean("trashed")) {
-                    removed += change.getString("fileId")
-                } else {
-                    changed += fileOf(file)
-                }
+        val all = answer.optJSONArray("changes")
+        for (i in 0 until (all?.length() ?: 0)) {
+            val change = all!!.getJSONObject(i)
+            val file = change.optJSONObject("file")
+            if (change.optBoolean("removed") || file == null || file.optBoolean("trashed")) {
+                removed += change.getString("fileId")
+            } else {
+                changed += fileOf(file)
             }
-            answer.optString("newStartPageToken").ifEmpty { null }?.let { return AppDataChanges(changed, removed, it) }
-            page = answer.getString("nextPageToken")
         }
+        val start = answer.optString("newStartPageToken").ifEmpty { null }
+        return AppDataChanges(changed, removed, start ?: answer.getString("nextPageToken"), more = start == null)
     }
 
     override fun file(id: String): AppDataFile? =

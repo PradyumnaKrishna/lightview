@@ -44,7 +44,14 @@ class CopySyncTest {
         var head: String? = null
         val copies get() = CopySync(drive, key, user, store, backup, budget, device, clock, ZoneOffset.UTC, head = head)
 
-        fun choices() = ChoiceSync(drive, key, user, store, device, clock).run()
+        fun choices(key: DataKey = this.key) = ChoiceSync(drive, key, user, store, device, clock).run()
+
+        fun copyUnder(newer: DataKey): String {
+            val copy = drive.list().single { key.kindOf(it) == FileKind.Copy }
+            val opened = assertIs<DataKey.Opened.Open>(key.open(copy.name, drive.read(copy.id, Long.MAX_VALUE)!!))
+            drive.update(copy.id, newer.seal(opened.logical, opened.plain))
+            return copy.id
+        }
 
         suspend fun sendAndForget(vararg names: String) {
             library.indexed(*names)
@@ -79,6 +86,40 @@ class CopySyncTest {
 
         assertEquals(setOf(a), tablet.user.marked(setOf(a), Mark.Favorite))
         assertTrue(drive.list().none { phone.key.kindOf(it) == FileKind.Ops })
+    }
+
+    @Test
+    fun `a peer's copy under a key not held yet is read once, and other peers' choices still come in`() {
+        val b = Fingerprint("b".repeat(64))
+        val phone = Phone("phone")
+        phone.user.mark(setOf(a), Mark.Favorite, on = true)
+        phone.backUp()
+        val copy = phone.copyUnder(phone.key.rotated())
+        val laptop = Phone("laptop")
+        laptop.user.mark(setOf(b), Mark.Favorite, on = true)
+        laptop.backUp()
+        val readBefore = drive.reads[copy] ?: 0
+
+        val tablet = Phone("tablet")
+        repeat(2) { tablet.choices() }
+
+        assertEquals(setOf(b), tablet.user.marked(setOf(a, b), Mark.Favorite))
+        assertEquals(1, drive.reads.getValue(copy) - readBefore)
+    }
+
+    @Test
+    fun `a peer's copy that can be read only later brings its choices then`() {
+        val phone = Phone("phone")
+        phone.user.mark(setOf(a), Mark.Favorite, on = true)
+        phone.backUp()
+        val newer = phone.key.rotated()
+        phone.copyUnder(newer)
+        val tablet = Phone("tablet")
+        tablet.choices()
+
+        tablet.choices(newer)
+
+        assertEquals(setOf(a), tablet.user.marked(setOf(a), Mark.Favorite))
     }
 
     private fun Phone.packs() = drive.list().count { key.kindOf(it) == FileKind.Pack }

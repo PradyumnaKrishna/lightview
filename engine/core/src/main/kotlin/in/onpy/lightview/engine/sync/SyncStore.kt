@@ -222,6 +222,16 @@ class SyncStore(private val db: UserDatabase) {
         return next
     }
 
+    /**
+     * Every batch whose choices came in here, by itself or through a copy covering it, as its
+     * device's stream and seq: what is never read again.
+     */
+    fun mergedBatches(): Sequence<Pair<String, Long>> =
+        q.mergedStreams().executeAsList().asSequence().flatMap { stream ->
+            val upto = q.mergedUpTo(stream).executeAsOneOrNull() ?: 0
+            ((0 until upto).asSequence() + q.batchesFrom(stream, upto).executeAsList()).map { stream to it }
+        }
+
     /** Kept, as copies never change. */
     fun sawCopy(name: String, items: Collection<String>) =
         q.putCopy(name, items.sorted().flatMap { hex -> hex.chunked(2).map { it.toInt(HEX).toByte() } }.toByteArray())
@@ -334,6 +344,8 @@ class SyncStore(private val db: UserDatabase) {
     fun wait(fileId: String, stamp: String) = q.putWaiting(fileId, stamp)
 
     fun waiting(stamp: String): List<String> = q.waitingNot(stamp).executeAsList()
+
+    fun waitsUnder(fileId: String, stamp: String): Boolean = q.waitsUnder(fileId, stamp).executeAsOneOrNull() != null
 
     fun doneWaiting(fileId: String) = q.forgetWaiting(fileId)
 

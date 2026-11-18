@@ -6,12 +6,7 @@ import `in`.onpy.lightview.engine.source.SourceException
 import java.io.File
 import java.io.InputStream
 
-/**
- * Drive's app data in memory, shared by the devices of one test as one Google account's
- * would be: names need not be unique, and every write is a change [changes] reports. Files
- * list with their MD5, as Drive computes it; range reads give the part asked for, and every
- * byte read is counted ([bytesRead]).
- */
+/** Shared by the devices of one test as one account's app data would be; names need not be unique. */
 class FakeAppData : AppData {
     private val files = linkedMapOf<String, Pair<String, ByteArray>>()
     private val properties = mutableMapOf<String, Map<String, String>>()
@@ -24,6 +19,9 @@ class FakeAppData : AppData {
 
     @Volatile var bytesRead = 0L
         private set
+
+    val reads: Map<String, Int> get() = synchronized(this) { readCounts.toMap() }
+    private val readCounts = mutableMapOf<String, Int>()
 
     private fun fileOf(id: String, f: Pair<String, ByteArray>) =
         AppDataFile(id, f.first, f.second.size.toLong(), properties[id].orEmpty(), md5(f.second))
@@ -42,17 +40,13 @@ class FakeAppData : AppData {
 
     @Synchronized
     override fun changes(token: String): AppDataChanges {
-        val since = log.drop(token.toInt())
-        val removed = since.filter { it.second }.map { it.first }.toSet()
-        val changed =
-            since
-                .filter { !it.second && it.first !in removed }
-                .map { it.first }
-                .distinct()
-                .mapNotNull { id ->
-                    files[id]?.let { fileOf(id, it) }
-                }
-        return AppDataChanges(changed, removed.toList(), log.size.toString())
+        val from = token.toInt()
+        val to = minOf(from + AppData.CHANGES_PAGE, log.size)
+        // As Drive: a file shows once, at its latest change.
+        val latest = log.withIndex().associate { (i, change) -> change.first to i }
+        val page = (from until to).filter { latest[log[it].first] == it }.map { log[it] }
+        val changed = page.filter { !it.second }.mapNotNull { (id, _) -> files[id]?.let { fileOf(id, it) } }
+        return AppDataChanges(changed, page.filter { it.second }.map { it.first }, to.toString(), more = to < log.size)
     }
 
     @Synchronized
@@ -63,6 +57,7 @@ class FakeAppData : AppData {
         val bytes = files[id]?.second ?: throw SourceException(SourceError.NotFound, "No file $id")
         if (bytes.size > most) return null
         bytesRead += bytes.size
+        readCounts.merge(id, 1, Int::plus)
         return bytes
     }
 

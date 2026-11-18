@@ -24,8 +24,9 @@ import java.util.UUID
  * operation per key wins, so files read twice or out of order change nothing. Nothing is
  * ever inferred from a missing file.
  *
- * A run reads what changed since the last ([UserData.syncState]'s page token; a first run
- * lists everything), classifying each file by its tag ([DataKey.kindOf]): device entries
+ * A run reads what changed since the last, a page at a time, keeping its place after each
+ * ([UserData.syncState]'s page token; a first run lists everything), classifying each file
+ * by its tag ([DataKey.kindOf]): device entries
  * are kept in [store] and checked for a rollback, indexes kept, batches merged. Once the
  * library signs, a file whose writer is no member waits, and one not signed by its writer
  * is refused ([DataKey.read]). It then
@@ -55,7 +56,8 @@ class ChoiceSync(
      * What a run did: operations merged from other devices and published from this one, and
      * files refused; [stopped] when it was cancelled while reading, and nothing was published.
      * [rolledBack] names a device whose entry went back to an older state; [newerApp] when a
-     * device's entry was written by a newer app than this one, which can't read it.
+     * file (an entry, batch, index or copy) was written by a newer app than this one, which
+     * can't read it: not counted as [damaged].
      */
     data class Report(
         val merged: Int,
@@ -67,17 +69,13 @@ class ChoiceSync(
         val newerApp: Boolean = false,
     )
 
-    /** A newer app's entry was met in this run. */
     private var newerApp = false
 
-    /** What reading other devices' files gave. */
-    private class Pulled(val merged: Int, val damaged: Int, val otherKey: Int, val stopped: Boolean)
-
     /**
-     * @param progress files read of those to read from other devices, as each is read.
-     * @param stopped asked before each file; true ends the run there. What was merged
-     *   stays; the position in Drive's changes isn't moved, so the next run reads the rest
-     *   (merging an operation twice changes nothing).
+     * @param progress files read of those to read in the page of changes at hand, as each is read.
+     * @param stopped asked before each file; true ends the run there, and nothing is published.
+     *   What was merged stays, and so does the position in Drive's changes after each page
+     *   taken whole: the next run reads on from the page in hand (merging twice changes nothing).
      */
     fun run(progress: (done: Int, total: Int) -> Unit = { _, _ -> }, stopped: () -> Boolean = { false }): Report {
         if (user.syncState().stream.isEmpty()) user.startSyncStream(UUID.randomUUID().toString())
@@ -85,10 +83,11 @@ class ChoiceSync(
         newerApp = false
         // Choices held back as dated ahead whose time came, from earlier runs.
         user.releaseHeld()
-        val pulled = pull(stream, progress, stopped)
+        val tally = Tally()
+        val finished = pull(stream, tally, progress, stopped)
         val rolledBack = store.rolledBack()?.name
-        if (pulled.stopped) {
-            return Report(pulled.merged, 0, pulled.damaged, pulled.otherKey, stopped = true, rolledBack = rolledBack)
+        if (!finished) {
+            return Report(tally.merged, 0, tally.damaged, tally.otherKey, stopped = true, rolledBack = rolledBack)
         }
         // A copy of this install elsewhere wrote this stream's entry past this phone's count:
         // this phone starts a stream of its own, so the two never write over each other.
@@ -96,34 +95,87 @@ class ChoiceSync(
         val published = push(stream)
         entries.write()
         return Report(
-            pulled.merged,
+            tally.merged,
             published,
-            pulled.damaged,
-            pulled.otherKey,
+            tally.damaged,
+            tally.otherKey,
             rolledBack = rolledBack,
             newerApp = newerApp,
         )
     }
 
-    /** Merges every file other devices wrote since the last run, and keeps every device's entry. */
-    private fun pull(stream: String, progress: (done: Int, total: Int) -> Unit, stopped: () -> Boolean): Pulled {
-        val state = user.syncState()
-        val changes =
-            state.page_token?.let { token -> data.changes(token) }
-                // The token first: a file written while listing shows again next time, never missed.
-                ?: data.startToken().let { token -> AppDataChanges(data.list(), emptyList(), token) }
+    /**
+     * Merges every file other devices wrote since the last run, a page of Drive's changes at
+     * a time, keeping the position after each page (a first run lists everything first), then
+     * what waited and the copies of devices whose batches were missed ([mergeMissed]). False
+     * when [stopped] part-way.
+     */
+    private fun pull(
+        stream: String,
+        tally: Tally,
+        progress: (done: Int, total: Int) -> Unit,
+        stopped: () -> Boolean,
+    ): Boolean {
+        var token =
+            user.syncState().page_token
+                // The token first: a file written while listing shows in the changes after it, never missed.
+                ?: data.startToken().also { start ->
+                    if (!take(data.list(), emptyList(), stream, tally, progress, stopped)) return false
+                    // This stream was started afresh (its entry was ahead): the run starts over.
+                    if (user.syncState().stream != stream) return true
+                    user.setSyncPageToken(start)
+                }
+        do {
+            val page = data.changes(token)
+            if (!take(page.changed, page.removed, stream, tally, progress, stopped)) return false
+            if (user.syncState().stream != stream) return true
+            user.setSyncPageToken(page.next)
+            token = page.next
+        } while (page.more)
+        // Files that waited for a member or a key the Keys stage brought since: read again.
+        if (roster != null) {
+            for (id in store.waiting(stamp())) {
+                if (stopped()) return false
+                val file = data.file(id)
+                val kind = file?.let(key::kindOf)
+                // Gone, or a copy, which [mergeMissed] reads again as its stamp changed.
+                if (file == null || kind == FileKind.Copy) {
+                    store.doneWaiting(id)
+                    continue
+                }
+                readFile(file, kind, stream, tally)
+            }
+        }
+        mergeMissed(stream, tally)
+        return true
+    }
+
+    /**
+     * Takes one page of changes, or a first run's listing: files [changed] read as their tag
+     * says ([DataKey.kindOf]) and files [removed] forgotten. Batches merged before
+     * ([SyncStore.mergedBatches]) and indexes read before aren't read again, so a page or
+     * listing taken again after a stop costs little. False when [stopped] part-way.
+     */
+    private fun take(
+        changed: List<AppDataFile>,
+        removed: List<String>,
+        stream: String,
+        tally: Tally,
+        progress: (done: Int, total: Int) -> Unit,
+        stopped: () -> Boolean,
+    ): Boolean {
         val own = ownNames(stream)
-        val others = changes.changed.filter { it.name !in own }
-        val tally = Tally()
+        val merged by lazy { store.mergedBatches().map { (s, seq) -> key.nameOf(Logical.ops(s, seq).name) }.toSet() }
         val toRead = mutableListOf<Pair<AppDataFile, FileKind?>>()
         val plain = mutableListOf<Pair<AppDataFile, PlainEntry>>()
-        for (file in others) {
+        for (file in changed) {
+            if (file.name in own) continue
             val kind = key.kindOf(file)
             when {
                 // The library's keys: the Keys stage's.
                 file.name == Keyring.FILE || file.name.startsWith(Epoch.PREFIX) -> {}
 
-                // Taken once this run's batches are merged ([SyncStore.sawPlainEntry]).
+                // Taken once this page's batches are merged ([SyncStore.sawPlainEntry]).
                 file.name.startsWith(DeviceEntries.PLAIN_PREFIX) -> {
                     PlainEntry.of(file.properties)?.let { plain += file to it }
                 }
@@ -143,6 +195,9 @@ class ChoiceSync(
                 // Cards of keyring version 2, by generation: never read again.
                 kind == FileKind.Card -> {}
 
+                // A batch's (stream, seq) is the batch: one merged is never read again.
+                kind == FileKind.Ops && file.name in merged -> {}
+
                 kind != null -> {
                     toRead += file to kind
                 }
@@ -158,34 +213,18 @@ class ChoiceSync(
                 }
             }
         }
-        store.forgetFiles(changes.removed)
-        val next = changes.next
+        store.forgetFiles(removed)
         progress(0, toRead.size)
         for ((i, pair) in toRead.withIndex()) {
-            if (stopped()) return Pulled(tally.merged, tally.damaged, tally.otherKey, stopped = true)
+            if (stopped()) return false
             progress(i, toRead.size)
             readFile(pair.first, pair.second, stream, tally)
-        }
-        // Files that waited for a member or a key the Keys stage brought since: read again.
-        if (roster != null) {
-            for (id in store.waiting(stamp())) {
-                if (stopped()) return Pulled(tally.merged, tally.damaged, tally.otherKey, stopped = true)
-                val file = data.file(id)
-                if (file == null) {
-                    store.doneWaiting(id)
-                    continue
-                }
-                readFile(file, key.kindOf(file), stream, tally)
-            }
         }
         plain.forEach { (file, entry) ->
             store.sawPlainEntry(file.id, entry.stream, entry.name, entry.lastSeen, clock.instant())
         }
-        val fromCopies =
-            mergeMissed(stream) ?: return Pulled(tally.merged, tally.damaged + 1, tally.otherKey, stopped = false)
-        user.setSyncPageToken(next)
         progress(toRead.size, toRead.size)
-        return Pulled(tally.merged + fromCopies, tally.damaged, tally.otherKey, stopped = false)
+        return true
     }
 
     /** What reading files came to so far in a run. */
@@ -196,10 +235,21 @@ class ChoiceSync(
     /**
      * Reads one file of another device's, of [kind] (null for an untagged batch of a build
      * before tags): an entry kept, an index kept, a batch merged. One that waits ([Read.Waiting],
-     * [Read.OtherKey]) is kept for later ([SyncStore.wait]).
+     * [Read.OtherKey]) is kept for later ([SyncStore.wait]). One gone since it was listed (its
+     * writer deleted it) is forgotten, as the change saying so would.
      */
     private fun readFile(file: AppDataFile, kind: FileKind?, stream: String, tally: Tally) {
         store.doneWaiting(file.id)
+        try {
+            readPresent(file, kind, stream, tally)
+        } catch (e: SourceException) {
+            if (e.error != SourceError.NotFound) throw e
+            store.forgetFiles(listOf(file.id))
+        }
+    }
+
+    /** [readFile] of a file still there; a [SourceException] when it is gone. */
+    private fun readPresent(file: AppDataFile, kind: FileKind?, stream: String, tally: Tally) {
         if (kind == FileKind.Device) {
             if (!readEntry(file, stream, roster)) tally.damaged++
             return
@@ -213,7 +263,7 @@ class ChoiceSync(
             when (val read = key.read(FileKind.Index, file, bytes, roster)) {
                 is Read.Open -> {
                     PackIndex.decode(read.logical, read.plain)?.let { store.sawIndex(file.id, it) }
-                        ?: tally.damaged++
+                        ?: unreadable(read.plain, PackIndex.VERSION, tally)
                 }
 
                 Read.Waiting -> {
@@ -263,7 +313,7 @@ class ChoiceSync(
         val (logical, plain) = batch
         val decoded = Batch.decode(plain)
         if (decoded == null) {
-            tally.damaged++
+            unreadable(plain, VERSION, tally)
             return
         }
         if (decoded.stream == stream) return
@@ -273,39 +323,70 @@ class ChoiceSync(
     }
 
     /**
-     * Merges the choices of each other device's newest copy whose batches this device missed
-     * (deleted once the copy covered them, before this device read them). Returns the
-     * operations merged; null when a copy needed couldn't be read, and the position in
-     * Drive's changes then stays, so the next run tries again. A device with no card yet
-     * (once the library signs) is passed over: its files wait for it.
+     * Counts a document that opened but didn't decode: one a newer app wrote ([DocumentVersion.Newer]
+     * than [version]) needs this app updated; any other is damaged.
      */
-    private fun mergeMissed(stream: String): Int? {
-        var merged = 0
+    private fun unreadable(plain: ByteArray, version: Int, tally: Tally) {
+        val newer =
+            try {
+                DocumentVersion.of(JSONObject(String(plain)), version, oldest = 0) == DocumentVersion.Newer
+            } catch (_: JSONException) {
+                false
+            }
+        if (newer) newerApp = true else tally.damaged++
+    }
+
+    /**
+     * A copy that can't be read holds back nothing else: its device stays behind, so a later run
+     * tries again. One that opened to nothing waits until the key or the members change, as copies
+     * never change.
+     */
+    private fun mergeMissed(stream: String, tally: Tally) {
         for (peer in store.peers()) {
             val newest = peer.entry?.copies?.maxByOrNull { it.seq } ?: continue
             if (peer.stream == stream || newest.opsNext <= store.mergedThrough(peer.stream)) continue
             if (roster != null && roster.signKeyOf(peer.stream) == null) continue
             val logical = Logical.copy(peer.stream, newest.seq)
-            val fileId = store.fileNamed(key.nameOf(logical.name)) ?: return null
-            val copy =
+            val name = key.nameOf(logical.name)
+            // Not among the files seen (listed before this device kept them): asked of Drive by name.
+            val file =
+                store.fileNamed(name)?.let(data::file) ?: data.list(name).firstOrNull { it.name == name } ?: continue
+            if (store.waitsUnder(file.id, stamp())) continue
+            val bytes =
                 try {
-                    data.file(fileId)?.let { file ->
-                        data.read(fileId, FileKind.Copy.most)?.let { bytes ->
-                            (key.read(FileKind.Copy, file, bytes, roster) as? Read.Open)?.let {
-                                CopyFile.decode(it.logical, it.plain)
-                            }
-                        }
-                    }
+                    data.read(file.id, FileKind.Copy.most)
                 } catch (e: SourceException) {
                     if (e.error != SourceError.NotFound) throw e
-                    null
-                } ?: return null
+                    store.forgetFiles(listOf(file.id))
+                    continue
+                }
+            val read = bytes?.let { key.read(FileKind.Copy, file, it, roster) }
+            val copy = (read as? Read.Open)?.let { CopyFile.decode(it.logical, it.plain) }
+            if (copy == null) {
+                store.wait(file.id, stamp())
+                when (read) {
+                    Read.Waiting -> {}
+
+                    Read.OtherKey -> {
+                        tally.otherKey++
+                    }
+
+                    is Read.Open -> {
+                        unreadable(read.plain, CopyFile.VERSION, tally)
+                    }
+
+                    Read.Damaged, null -> {
+                        tally.damaged++
+                    }
+                }
+                continue
+            }
+            store.doneWaiting(file.id)
             user.mergeLog(copy.choices, synced = true)
             store.sawCopy(logical.name, copy.items)
             store.mergedUpTo(peer.stream, copy.opsNext)
-            merged += copy.choices.size
+            tally.merged += copy.choices.size
         }
-        return merged
     }
 
     /**

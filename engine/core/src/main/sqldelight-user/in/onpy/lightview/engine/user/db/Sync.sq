@@ -222,6 +222,9 @@ SELECT seq FROM sync_batch WHERE stream = ? AND seq >= ? ORDER BY seq;
 mergedUpTo:
 SELECT upto FROM sync_merged WHERE stream = ?;
 
+mergedStreams:
+SELECT stream FROM sync_merged UNION SELECT stream FROM sync_batch;
+
 setMergedUpTo:
 INSERT INTO sync_merged(stream, upto) VALUES (:stream, :upto)
 ON CONFLICT(stream) DO UPDATE SET upto = max(upto, excluded.upto);
@@ -255,6 +258,9 @@ INSERT OR REPLACE INTO sync_waiting(file_id, stamp) VALUES (?, ?);
 
 waitingNot:
 SELECT file_id FROM sync_waiting WHERE stamp != ?;
+
+waitsUnder:
+SELECT 1 FROM sync_waiting WHERE file_id = ? AND stamp = ?;
 
 forgetWaiting:
 DELETE FROM sync_waiting WHERE file_id = ?;

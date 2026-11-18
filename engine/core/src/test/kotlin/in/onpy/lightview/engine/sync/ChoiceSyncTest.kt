@@ -23,7 +23,7 @@ class ChoiceSyncTest {
     private val a = Fingerprint("a".repeat(64))
 
     /** One install of the library: its own choices, joined to [drive] with the passphrase. */
-    private inner class Device(name: String) {
+    private inner class Device(name: String, data: AppData = drive) {
         val db = testUser()
         val choices = UserData(db, TestCatalog().db, clock).also { it.syncMirror() }
         val store = SyncStore(db)
@@ -31,7 +31,7 @@ class ChoiceSyncTest {
             assertIs<Joined.Ready>(
                 joinLibrary(drive, kept = null, passphrase = passphrase, startWith = BackupKey.derive(passphrase)),
             )
-        val sync = ChoiceSync(drive, joined.key, choices, store, DeviceInfo(name, name, "test"), clock)
+        val sync = ChoiceSync(data, joined.key, choices, store, DeviceInfo(name, name, "test"), clock)
 
         fun favorites() = choices.marked(setOf(a), Mark.Favorite)
     }
@@ -100,6 +100,46 @@ class ChoiceSyncTest {
 
         tablet.sync.run()
         assertEquals(setOf(a), tablet.favorites())
+    }
+
+    @Test
+    fun `a pull longer than a slice finishes over several, reading each batch once`() {
+        val phone = Device("phone")
+        val tablet = Device("tablet")
+        tablet.sync.run()
+        val items = (0 until 250).map { Fingerprint("%064x".format(it)) }.toSet()
+        items.forEach {
+            phone.choices.mark(setOf(it), Mark.Favorite, on = true)
+            phone.sync.run()
+        }
+
+        var slices = 0
+        do {
+            val before = drive.reads.values.sum()
+            val slice = tablet.sync.run(stopped = { drive.reads.values.sum() - before >= 40 })
+        } while (slice.stopped && ++slices < 20)
+
+        assertEquals(items, tablet.choices.marked(items, Mark.Favorite))
+        val batches = drive.list().filter { phone.joined.key.kindOf(it) == FileKind.Ops }.map { it.id }
+        assertEquals(batches.size, batches.sumOf { drive.reads[it] ?: 0 })
+    }
+
+    @Test
+    fun `a file deleted between listing and reading counts as removed, not as a failure`() {
+        val phone = Device("phone")
+        phone.choices.mark(setOf(a), Mark.Favorite, on = true)
+        phone.sync.run()
+        val batch = drive.list().single { phone.joined.key.kindOf(it) == FileKind.Ops }
+        // Its writer deletes it (a copy covers it) right after this device listed it.
+        val deletedAfterListing =
+            object : AppData by drive {
+                override fun list(prefix: String) =
+                    drive.list(prefix).also { drive.file(batch.id)?.let { drive.delete(it.id) } }
+            }
+
+        val report = Device("tablet", deletedAfterListing).sync.run()
+
+        assertEquals(0, report.damaged)
     }
 
     @Test
