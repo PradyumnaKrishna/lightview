@@ -78,14 +78,11 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
     }
 
     /**
-     * Asks to remove device [stream], going on under [newKey] (null before the library signs).
-     * Asked again while one is pending, the first ask stands and its key is returned, so the
-     * user is never shown two keys for one removal.
-     *
-     * @return the recovery key the library goes on under: the user is shown it now.
+     * Asked again while one is pending, the first ask stands and its key is returned, so the user
+     * is never shown two keys for one removal.
      */
     @Synchronized
-    fun remove(stream: String, newKey: NewPassphrase?): NewPassphrase? {
+    fun remove(stream: String, newKey: NewPassphrase?, asOf: ClockTime): NewPassphrase? {
         q.ofKind(IntentKind.Remove.wire).executeAsList().firstOrNull { it.target == stream }?.let { row ->
             val kept = row.secret?.let(::secretOf)
             if (row.secret == null || kept != null) {
@@ -96,13 +93,12 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
             // Its key can't be read any more: asked afresh, under the key drawn now.
             satisfied(row.id)
         }
-        add(IntentKind.Remove, stream, newKey)
+        add(IntentKind.Remove, stream, newKey, asOf)
         return newKey
     }
 
-    /** Asks to make [newKey], already this device's, the library's recovery key. */
     @Synchronized
-    fun changeKey(newKey: NewPassphrase): Long = add(IntentKind.ChangeKey, null, newKey)
+    fun changeKey(newKey: NewPassphrase, asOf: ClockTime): Long = add(IntentKind.ChangeKey, null, newKey, asOf)
 
     @Synchronized
     fun restore(copy: String): Long = add(IntentKind.Restore, copy)
@@ -140,10 +136,12 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
     override fun pending(): List<KeyIntent> =
         due().mapNotNull { row ->
             val secret = row.secret?.let { secretOf(it) ?: return@mapNotNull lost(row.id) }
+            // Asked before taps were dated: as of when it was asked.
+            val at = ClockTime(row.clock_at ?: row.at, row.clock_n ?: 0)
             when (row.kind) {
                 IntentKind.TurnOn.wire -> KeyIntent.TurnOn(row.id, given[row.id])
-                IntentKind.Remove.wire -> KeyIntent.Remove(row.id, row.target.orEmpty(), secret)
-                IntentKind.ChangeKey.wire -> secret?.let { KeyIntent.ChangeKey(row.id, it) } ?: lost(row.id)
+                IntentKind.Remove.wire -> KeyIntent.Remove(row.id, row.target.orEmpty(), secret, at)
+                IntentKind.ChangeKey.wire -> secret?.let { KeyIntent.ChangeKey(row.id, it, at) } ?: lost(row.id)
                 else -> null
             }
         }

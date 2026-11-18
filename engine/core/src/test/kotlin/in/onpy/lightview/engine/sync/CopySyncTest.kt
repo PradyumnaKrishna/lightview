@@ -188,6 +188,7 @@ class CopySyncTest {
                     signer,
                     phone.key,
                     recovery,
+                    at = null,
                     removed = setOf(tabletStream),
                     members = listOf(Member(phoneStream, signer.signKey, signer.boxKey)),
                 )

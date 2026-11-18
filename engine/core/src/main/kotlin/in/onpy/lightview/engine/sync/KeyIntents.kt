@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.backup.Passphrase
+import `in`.onpy.lightview.engine.user.ClockTime
 
 /** Decided on the phone when the user acts, published to Drive later, and done once Drive shows it done. */
 sealed interface KeyIntent {
@@ -13,12 +14,18 @@ sealed interface KeyIntent {
     /**
      * Remove device [stream] from the library. [newRecoveryKey] is the recovery key drawn when
      * the user asked, already this device's and shown to the user, under which the library
-     * goes on; null before the library signs, when removing only tidies.
+     * goes on (before key epochs, from the first); null for one asked by a build that drew no
+     * key before epochs, which only tidies. [at] is the user's
+     * tap: of two recovery keys asked on two devices, the newer is the library's.
      */
-    data class Remove(override val id: Long, val stream: String, val newRecoveryKey: NewPassphrase?) : KeyIntent
+    data class Remove(
+        override val id: Long,
+        val stream: String,
+        val newRecoveryKey: NewPassphrase?,
+        val at: ClockTime,
+    ) : KeyIntent
 
-    /** Make [newRecoveryKey], already this device's and shown to the user, the library's. */
-    data class ChangeKey(override val id: Long, val newRecoveryKey: NewPassphrase) : KeyIntent
+    data class ChangeKey(override val id: Long, val newRecoveryKey: NewPassphrase, val at: ClockTime) : KeyIntent
 }
 
 interface KeyIntents {

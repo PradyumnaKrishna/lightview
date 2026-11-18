@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.io.DocumentVersion
 import `in`.onpy.lightview.engine.io.toHex
+import `in`.onpy.lightview.engine.user.ClockTime
 import org.json.JSONException
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -24,7 +25,9 @@ class Member(val stream: String, val signKey: ByteArray, val boxKey: ByteArray)
  * Its body holds the [parent] epoch, its author's stream ([by]), the streams it [removed],
  * its [members] with their public keys, the key it adds ([keyId]) and every key its author
  * held, wrapped by the recovery key's passphrase key (whose salt it records, for future
- * joiners), and one box per member but the author holding that passphrase key. The author
+ * joiners), when the user asked for that recovery key ([at], the tap's hybrid-logical-clock
+ * time, so the newest ask wins on every device), and one box per member but the author
+ * holding that passphrase key. The author
  * signs the body with its device key; nothing in it is trusted before the signature is
  * checked against the parent's roster ([EpochTree]).
  *
@@ -43,7 +46,7 @@ class Epoch private constructor(
     val removed: Set<String>,
     val members: List<Member>,
     val keyId: String,
-    /** The salt of the passphrase key every key is wrapped with. */
+    val at: ClockTime?,
     val salt: ByteArray,
     private val wraps: List<Pair<String, ByteArray>>,
     private val boxes: List<ByteArray>,
@@ -137,21 +140,28 @@ class Epoch private constructor(
                     g.id to wrap(passphraseKey, key.libraryId, g.id, g.bytes, nonce)
                 }
             val body =
-                body(key.libraryId, null, null, emptySet(), emptyList(), key.id, passphraseKey, wraps, emptyList())
+                body(
+                    key.libraryId,
+                    null,
+                    null,
+                    emptySet(),
+                    emptyList(),
+                    key.id,
+                    null,
+                    passphraseKey,
+                    wraps,
+                    emptyList(),
+                )
             return assemble(body, null)
         }
 
-        /**
-         * A new epoch on [parent] by device [by], signed with [signer]: [key]'s current key is
-         * the one it adds, and every key in [key] is wrapped by [recovery]'s passphrase key;
-         * [members] each get a box with it, but [by] itself; [removed] are the streams it removes.
-         */
         fun make(
             parent: Epoch,
             by: String,
             signer: DeviceKeys,
             key: DataKey,
             recovery: NewPassphrase,
+            at: ClockTime?,
             removed: Set<String>,
             members: List<Member>,
         ): Epoch {
@@ -175,7 +185,7 @@ class Epoch private constructor(
                     .toByteArray()
             val boxes =
                 members.filter { it.stream != by }.map { DeviceKeys.box(it.boxKey, gift, boxAssociated(key.id)) }
-            val body = body(parent.library, parent.id, by, removed, members, key.id, recovery.key, wraps, boxes)
+            val body = body(parent.library, parent.id, by, removed, members, key.id, at, recovery.key, wraps, boxes)
             return assemble(body, signer.sign(SIGNED + body.toByteArray()))
         }
 
@@ -241,6 +251,7 @@ class Epoch private constructor(
                             }
                         },
                     keyId = keyId,
+                    at = o.optJSONArray("at")?.let { ClockTime(it.getLong(0), it.getLong(1)) },
                     salt = salt,
                     wraps = wraps,
                     boxes = (0 until boxes.length()).map { unb64(boxes.getString(it)) },
@@ -270,6 +281,7 @@ class Epoch private constructor(
             removed: Set<String>,
             members: List<Member>,
             keyId: String,
+            at: ClockTime?,
             passphraseKey: BackupKey,
             wraps: List<Pair<String, ByteArray>>,
             boxes: List<ByteArray>,
@@ -290,6 +302,7 @@ class Epoch private constructor(
                 )
                 append("]")
                 append(",\"key\":").append(q(keyId))
+                at?.let { append(",\"at\":[${it.at},${it.n}]") }
                 append(
                     ",\"scrypt\":{\"salt\":${q(
                         b64(passphraseKey.salt),
@@ -387,21 +400,31 @@ object EpochCard {
 }
 
 /**
- * The library's epochs as one tree, from [root], and the head
- * every device computes alike from it:
+ * The library's epochs as one tree, from [root], and the head every device computes alike from
+ * the tree alone: neither the order epochs arrive in nor the order they are looked at changes
+ * which stand.
  *
- * - a child is **valid** when its author signed it with the key the parent's roster knows
- *   it by, and doesn't remove itself;
- * - a child whose author an epoch on another branch removes (a removed device's late fork,
- *   or one written beside its removal) is overruled, and everything built on it: a removal
- *   wins over whatever its target writes beside it; of two that remove each other's
- *   authors, the smaller ID stands;
- * - from the root, the **head** follows the valid child with the smallest ID at each fork.
+ * - a child is **signed** when its author is one of the parent's [authors] (the members the
+ *   parent's author named; at the genesis, which names nobody, its cards), signed it with
+ *   the key the parent knows it by, and doesn't remove itself. A card lets a device read
+ *   and be boxed, never author, until an epoch names it;
+ * - at each fork, a child is **overruled** when an epoch on another child's branch removes
+ *   an author of its own branch: a removal beats the branch its target wrote, whatever the
+ *   IDs. When each of two branches removes an author of the other, both are;
+ * - from the root, the **head** follows the signed child with the smallest ID that isn't
+ *   overruled. Where every signed child is overruled, the library is [contested]: the head
+ *   stops at their parent, unless the user chose a branch with the recovery key they were
+ *   shown ([chosen]: an epoch that key opens).
  *
  * The root is trusted: the epoch this device took last, or one the user's recovery key
  * opens, followed up its parents as far as they are in Drive.
  */
-class EpochTree(private val epochs: Map<String, Epoch>, private val cards: Map<String, List<Member>>, rootId: String) {
+class EpochTree(
+    private val epochs: Map<String, Epoch>,
+    private val cards: Map<String, List<Member>>,
+    rootId: String,
+    private val chosen: String? = null,
+) {
     val root: Epoch = epochs.getValue(rootId)
 
     private val children = epochs.values.groupBy { it.parent }
@@ -410,22 +433,58 @@ class EpochTree(private val epochs: Map<String, Epoch>, private val cards: Map<S
      * Those its author named, and those that joined it since with a card (a removed device
      * included, once the user gave it the new key).
      */
-    fun roster(epoch: Epoch): Map<String, Member> =
-        (epoch.members.filter { it.stream !in epoch.removed } + cards[epoch.id].orEmpty()).associateBy { it.stream }
+    fun roster(epoch: Epoch): Map<String, Member> = named(epoch) + cards[epoch.id].orEmpty().associateBy { it.stream }
 
-    /** Epochs whose author signed them as a member of their parent, from the root down. */
+    fun authors(epoch: Epoch): Map<String, Member> = if (epoch.by == null) roster(epoch) else named(epoch)
+
+    private fun named(epoch: Epoch) = epoch.members.filter { it.stream !in epoch.removed }.associateBy { it.stream }
+
     private val signed: Set<String> =
         buildSet {
             add(root.id)
             val queue = ArrayDeque(listOf(root))
             while (queue.isNotEmpty()) {
                 val parent = queue.removeFirst()
-                val members = roster(parent)
+                val authors = authors(parent)
                 for (child in children[parent.id].orEmpty()) {
-                    val signKey = child.by?.let { members[it]?.signKey } ?: continue
+                    val signKey = child.by?.let { authors[it]?.signKey } ?: continue
                     if (child.library != root.library || child.by in child.removed || !child.signedBy(signKey)) continue
                     add(child.id)
                     queue += child
+                }
+            }
+        }
+
+    private fun signedChildren(id: String) = children[id].orEmpty().filter { it.id in signed }
+
+    private fun branch(epoch: Epoch): List<Epoch> =
+        buildList {
+            val queue = ArrayDeque(listOf(epoch))
+            while (queue.isNotEmpty()) {
+                val at = queue.removeFirst()
+                add(at)
+                queue += signedChildren(at.id)
+            }
+        }
+
+    /**
+     * Signed epochs overruled at their fork. Each fork is judged on the whole of its branches
+     * at once, so nothing depends on the order epochs are looked at.
+     */
+    private val overruled: Set<String> =
+        buildSet {
+            for (id in signed) {
+                val forks = signedChildren(id).takeIf { it.size > 1 } ?: continue
+                val branches = forks.map(::branch)
+                val authors = branches.map { b -> b.mapNotNullTo(mutableSetOf()) { it.by } }
+                val removes = branches.map { b -> b.flatMapTo(mutableSetOf()) { it.removed } }
+                forks.forEachIndexed { i, child ->
+                    if (forks.indices.any { j ->
+                            j != i && (removes[j] intersect authors[i]).isNotEmpty()
+                        }
+                    ) {
+                        add(child.id)
+                    }
                 }
             }
         }
@@ -439,56 +498,29 @@ class EpochTree(private val epochs: Map<String, Epoch>, private val cards: Map<S
         return false
     }
 
-    /**
-     * Signed epochs whose author is removed by a standing signed epoch on another branch
-     * (neither built on the other): a removed device's fork, or one written beside its
-     * removal. Two that remove each other's authors: the one with the smaller ID stands.
-     * Taken in ID order until nothing changes, so every device overrules the same ones.
-     */
-    private val overruled: Set<String> =
-        buildSet {
-            val authored = signed.map(epochs::getValue).filter { it.by != null }.sortedBy { it.id }
-
-            fun standing(id: String) = none { descends(id, it) }
-            var changed = true
-            while (changed) {
-                changed = false
-                for (epoch in authored) {
-                    if (epoch.id in this) continue
-                    val beaten =
-                        authored.any { other ->
-                            other.id != epoch.id &&
-                                epoch.by in other.removed &&
-                                !descends(other.id, epoch.id) &&
-                                !descends(epoch.id, other.id) &&
-                                !(other.by in epoch.removed && epoch.id < other.id) &&
-                                standing(other.id)
-                        }
-                    if (beaten) changed = add(epoch.id)
-                }
-            }
-        }
-
-    /** Whether [epoch] is valid: signed, and neither it nor a parent overruled. */
-    fun valid(epoch: String): Boolean = epoch in signed && overruled.none { descends(epoch, it) }
-
     val chain: List<Epoch> =
         buildList {
             var at = root
             add(at)
             while (true) {
-                at = children[at.id].orEmpty().filter { valid(it.id) }.minByOrNull { it.id } ?: break
+                val forks = signedChildren(at.id)
+                at = forks.filter { it.id !in overruled }.minByOrNull { it.id }
+                    ?: forks.firstOrNull { c -> chosen != null && descends(chosen, c.id) }
+                    ?: break
                 add(at)
             }
         }.asReversed()
 
     val head: Epoch get() = chain.first()
 
+    /** Every branch at the head is overruled and the user chose none: no head is agreed. */
+    val contested: Boolean get() = signedChildren(head.id).isNotEmpty()
+
     companion object {
-        /** The oldest of [start]'s parents still among [epochs]: the root to compute from. */
-        fun rootOf(epochs: Map<String, Epoch>, start: String): String {
+        fun rootOf(epochs: Map<String, Epoch>, start: String, highest: String? = null): String {
             var at = start
-            while (true) at = epochs[at]?.parent?.takeIf { it in epochs } ?: return at
+            while (at != highest) at = epochs[at]?.parent?.takeIf { it in epochs } ?: return at
+            return at
         }
     }
 }

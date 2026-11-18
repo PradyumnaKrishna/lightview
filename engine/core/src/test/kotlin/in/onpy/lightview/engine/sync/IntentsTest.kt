@@ -61,9 +61,9 @@ class IntentsTest {
 
     @Test
     fun `a secret that can't be read fails only its own intent`() {
-        intents.remove("tab", newKey())
+        intents.remove("tab", newKey(), ClockTime(1, 0))
         val kept = newKey()
-        intents.remove("phone", kept)
+        intents.remove("phone", kept, ClockTime(2, 0))
 
         secrets.kept[secrets.kept.keys.first()] = "not a secret"
 

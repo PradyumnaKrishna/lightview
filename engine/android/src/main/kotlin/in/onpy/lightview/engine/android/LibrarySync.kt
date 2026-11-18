@@ -410,7 +410,7 @@ class LibrarySync internal constructor(
 
     fun keyChanged(new: NewPassphrase) {
         if (joining() == null) return
-        intents.changeKey(new)
+        intents.changeKey(new, user.clockNow())
         ask(StageId.Keys)
     }
 
@@ -903,29 +903,26 @@ class LibrarySync internal constructor(
     /**
      * Removes device [stream] from the library, as the user asked from Devices: decided
      * here, published by the Keys stage ([keysStage]), which deletes its entry and dated
-     * copies from Drive, so what only it kept is no longer kept. Once the library has key
-     * epochs, the data key goes on without it under a new recovery key, drawn here while the
-     * user's screen lock is fresh (the app asks first), kept with the intent and returned to
-     * be shown; this phone and the other members take it once its epoch is the head. Devices lists
+     * copies from Drive, so what only it kept is no longer kept. The data key goes on without
+     * it under a new recovery key (before key epochs, once the library moves to them), drawn
+     * here while the user's screen lock is fresh (the app asks first), kept with the intent
+     * and returned to be shown; this phone and the other members take it once its epoch is the head. Devices lists
      * the device as being removed until Drive shows it gone. Asked again while pending, the
      * same key is returned. Never this device (turning sync off is that).
      */
     suspend fun removeDevice(stream: String): RemoveDevice =
         withContext(Dispatchers.IO) {
-            val joining = joining() ?: return@withContext RemoveDevice.NotJoined
+            joining() ?: return@withContext RemoveDevice.NotJoined
             if (stream == user.syncState().stream) return@withContext RemoveDevice.ThisDevice
-            // The removed device holds the recovery key too: a new one, drawn here, goes with the new key.
+            // The removed device holds the recovery key too: a new one, drawn here, goes with the
+            // new key (before epochs, with the first epoch: the removal waits for it).
             val drawn =
-                if (joining.head != null) {
-                    withContext(Dispatchers.Default) {
-                        Passphrase.random().let { NewPassphrase(BackupKey.derive(it), it) }
-                    }
-                } else {
-                    null
+                withContext(Dispatchers.Default) {
+                    Passphrase.random().let { NewPassphrase(BackupKey.derive(it), it) }
                 }
             // Shown now, kept in the intent; this phone takes it as its own only once the Keys
             // stage publishes it, so a removal cancelled after failing changes nothing.
-            val key = intents.remove(stream, drawn)
+            val key = intents.remove(stream, drawn, user.clockNow())
             ask(StageId.Keys)
             RemoveDevice.Removed(key?.passphrase)
         }

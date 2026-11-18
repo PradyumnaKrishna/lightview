@@ -6,12 +6,14 @@ import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.testUser
+import `in`.onpy.lightview.engine.user.ClockTime
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.engine.user.UserData
 import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * A library on keyring version 1 moves to key epochs only
@@ -30,11 +32,15 @@ class KeyMigrationTest {
         val store = SyncStore(db)
         val info = DeviceInfo(name, name, "test")
         var membership: Membership? = null
+        var recovery = NewPassphrase(key, passphrase)
+        val asked = mutableListOf<KeyIntent>()
         val intents =
             object : KeyIntents {
-                override fun pending() = emptyList<KeyIntent>()
+                override fun pending() = asked.toList()
 
-                override fun satisfied(id: Long) = Unit
+                override fun satisfied(id: Long) {
+                    asked.removeAll { it.id == id }
+                }
 
                 override fun failed(id: Long, problem: SyncProblem) = Unit
             }
@@ -46,18 +52,20 @@ class KeyMigrationTest {
                     this@Device.membership = membership
                 }
 
-                override fun passphraseKey() = key
+                override fun passphraseKey() = recovery.key
 
-                override fun passphrase() = passphrase
+                override fun passphrase() = recovery.passphrase
 
                 override fun passphraseKnown() = true
 
-                override fun adopt(recovery: NewPassphrase) = Unit
+                override fun adopt(recovery: NewPassphrase) {
+                    this@Device.recovery = recovery
+                }
             }
 
         init {
             val joined = joinLibrary(drive, key, null, startWith = null) as Joined.Ready
-            membership = Membership(joined.key, keyringFile = joined.keyring.id, salt = key.salt)
+            membership = Membership(joined.key, keyringFile = joined.keyring.id, salt = key.salt, keyringKey = key)
         }
 
         private val keys get() = Keys(drive, user, store, { info }, clock, local, intents, ::derive)
@@ -74,29 +82,37 @@ class KeyMigrationTest {
 
     @Test
     fun `a version 1 library moves to one genesis once every device reads epochs`() {
-        drive.create(Keyring.FILE, Keyring.wrap(DataKey.random(), key, version = 1).encode().toByteArray())
+        val keyring = Keyring.wrap(DataKey.random(), key, version = 1)
+        drive.create(Keyring.FILE, keyring.encode().toByteArray())
         val phone = Device("phone")
         val tablet = Device("tablet")
         tablet.sync(older = true)
         repeat(2) { phone.sync() }
         assertEquals(0, drive.list(Epoch.PREFIX).count { Epoch.isEpoch(it.name) })
+        // The user changes the recovery key on the phone while the library moves.
+        val changed = Passphrase.random().let { NewPassphrase(derive(it, ByteArray(16) { 1 }), it) }
+        phone.recovery = changed
+        phone.asked += KeyIntent.ChangeKey(1, changed, ClockTime(clock.millis(), 0))
 
         tablet.user.mark(setOf(favorite), Mark.Favorite, on = true)
         repeat(3) { listOf(phone, tablet).forEach { it.sync() } }
 
+        // Each device makes the genesis from the keyring as it is in Drive, so both make the
+        // same one; the new key comes in the first epoch on it, which both take.
+        val genesis = Epoch.genesis(keyring.unwrap(key)!!, key)
+        val epochs = drive.list(Epoch.PREFIX).filter { Epoch.isEpoch(it.name) }
         assertEquals(
-            1,
-            drive
-                .list(Epoch.PREFIX)
-                .filter { Epoch.isEpoch(it.name) }
-                .map { it.name }
-                .toSet()
-                .size,
+            listOf(genesis.name),
+            epochs
+                .filter {
+                    drive.read(it.id, Epoch.MOST)!!.let { b ->
+                        Epoch.parse(it.name, b)!!.parent ==
+                            null
+                    }
+                }.map { it.name },
         )
         assertEquals(phone.membership!!.head, tablet.membership!!.head)
-        // Two devices moving at once make the same file.
-        val keys = phone.membership!!.key
-        assertEquals(Epoch.genesis(keys, key).name, Epoch.genesis(keys, key).name)
+        assertTrue(tablet.recovery.key.sameAs(changed.key))
         assertEquals(setOf(favorite), phone.user.marked(setOf(favorite), Mark.Favorite))
     }
 

@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.user.ClockTime
 import `in`.onpy.lightview.engine.user.UserData
 import java.time.Clock
 import java.time.Duration
@@ -79,6 +80,7 @@ class Keys(
      * @throws SourceException when Drive can't be reached for now.
      */
     fun run(join: Boolean = true): Report {
+        before = store.epochs()
         var m = local.membership()
         val pending = intents.pending()
         var turnOn: Unlock.State? = null
@@ -116,7 +118,7 @@ class Keys(
         val head = membership.head ?: return membership.signer?.let { store.legacyRoster() }
         val view = view()
         val epoch = view.epochs[head] ?: return Roster(emptyMap())
-        return Roster(tree(view, head).roster(epoch).mapValues { it.value.signKey })
+        return Roster(tree(view, membership).roster(epoch).mapValues { it.value.signKey })
     }
 
     private class Joining(val membership: Membership?, val state: Unlock.State)
@@ -163,6 +165,7 @@ class Keys(
                         signedIn = same?.signedIn,
                         keyringFile = joined.keyring.id,
                         salt = joined.passphraseKey.salt,
+                        keyringKey = joined.passphraseKey,
                     ).also(local::keep)
                 Joining(membership, Unlock.State.On(joined.created))
             }
@@ -189,22 +192,34 @@ class Keys(
     private fun joinEpochs(m: Membership?, kept: BackupKey?, tried: Passphrase?, typed: Boolean): Joining {
         val view = refresh(null)
         val epochs = view.epochs.values
+        // A key kept here, not typed now, takes only the epochs this device knows; and no
+        // epoch without a parent is taken but the genesis this device knows, if it knows one.
+        val known = listOfNotNull(m?.head, m?.genesis).takeIf { !typed && m != null }
+        val candidates =
+            epochs.filter { e ->
+                (known == null || e.id in known) && (e.parent != null || m?.genesis == null || e.id == m.genesis)
+            }
         // Epochs nothing builds on first: the head is one, and today's recovery key opens it.
-        val ordered = epochs.sortedBy { e -> epochs.any { it.parent == e.id } }
-        var start: Pair<Epoch, NewPassphrase>? =
-            kept?.let { k ->
-                ordered.firstOrNull { it.keys(k) != null }?.let {
-                    it to
-                        NewPassphrase(k, local.passphrase())
-                }
+        val ordered = candidates.sortedBy { e -> epochs.any { it.parent == e.id } }
+
+        fun opened(k: BackupKey, text: Passphrase?) =
+            ordered.firstOrNull { it.keys(k) != null }?.let {
+                it to
+                    NewPassphrase(k, text)
             }
-        if (start == null && tried != null) {
-            for (salt in ordered.map { it.salt }.distinctBy { b64(it) }.take(MOST_DERIVED)) {
-                val k = derive(tried, salt)
-                start = ordered.firstOrNull { it.keys(k) != null }?.let { it to NewPassphrase(k, tried) } ?: continue
-                break
-            }
-        }
+
+        fun derived(text: Passphrase) =
+            ordered
+                .map {
+                    it.salt
+                }.distinctBy { b64(it) }
+                .take(MOST_DERIVED)
+                .firstNotNullOfOrNull { opened(derive(text, it), text) }
+        // A key the user typed now comes first: where the library is contested, its branch is the one followed.
+        val start =
+            (if (typed) tried?.let(::derived) else null)
+                ?: kept?.let { opened(it, local.passphrase()) }
+                ?: tried?.takeIf { !typed }?.let(::derived)
         val (epoch, recovery) =
             start
                 ?: return Joining(null, Unlock.State.NeedsKey(libraryExists = true, wrong = typed))
@@ -218,10 +233,12 @@ class Keys(
                 head = epoch.id,
                 headAt = clock.instant(),
                 recovery = recovery,
+                chosen = if (typed) epoch.id else m?.chosen,
             )
-        val (joined, _) =
+        val (followed, tree) =
             follow(provisional, emptyList(), tried)
                 ?: return Joining(null, Unlock.State.NeedsKey(libraryExists = true, wrong = typed))
+        val joined = followed.copy(genesis = m?.genesis ?: tree.root.takeIf { it.parent == null }?.id)
         started(joined.key.libraryId)
         local.keep(joined)
         joined.recovery?.let { r -> if (kept == null || !kept.sameAs(r.key)) local.adopt(r) }
@@ -245,25 +262,24 @@ class Keys(
 
     /**
      * The keyring checked as builds before epochs did: in step; a newer generation another
-     * build added, taken; this device's passphrase changed here (a key intent), the keyring
-     * wrapped again (the one write in place left, before epochs); or changed elsewhere, which
-     * the user settles. Removing a device only tidies it. Once in step and every device in
-     * use reads epochs ([mayMoveOn]), the library moves to them.
+     * build added, taken; or its passphrase changed elsewhere, which the user settles. The
+     * keyring is left as it is: a recovery key changed here, or a removal (which draws one),
+     * waits for the first epoch, so every device makes the same genesis from the keyring in
+     * Drive. Once in step and every device in use reads epochs ([mayMoveOn]), the library
+     * moves to them; once another device moved it, this one follows to the genesis it makes
+     * from the keyring too, and to no other epoch.
      */
     private fun legacy(m0: Membership, wanted: List<KeyIntent>): Pair<Membership, SyncProblem?> {
         var m = m0
-        // Another device moved the library to epochs: joined with the key kept here.
-        if (data.list(Epoch.PREFIX).any { Epoch.isEpoch(it.name) }) {
-            val joined = joinEpochs(m, local.passphraseKey(), local.passphrase(), typed = false).membership
-            return joined?.let { epochs(it, wanted) } ?: (m to SyncProblem.PassphraseChanged)
-        }
+        val moved = data.list(Epoch.PREFIX).any { Epoch.isEpoch(it.name) }
         val file =
             m.keyringFile?.let(data::file)
                 ?: data.list(Keyring.FILE).firstOrNull { it.name == Keyring.FILE }
                 ?: throw SourceException(SourceError.NotFound, "The library's keyring is gone from Drive")
         var keyring = (readKeyring(data, file) as? Keyring.Decoded.Valid)?.keyring ?: return m to SyncProblem.Damaged(1)
         if (file.id != m.keyringFile) m = m.copy(keyringFile = file.id).also(local::keep)
-        val kept = local.passphraseKey() ?: return m to SyncProblem.PassphraseChanged
+        // Kept before builds kept the keyring's key: this device's, which it was then.
+        val kept = m.keyringKey ?: local.passphraseKey() ?: return m to SyncProblem.PassphraseChanged
         val problem =
             when (standing(keyring, kept, m.salt ?: keyring.salt, m.key)) {
                 KeyringStanding.InStep -> {
@@ -275,12 +291,14 @@ class Keys(
                     null
                 }
 
+                // A key changed here by a build that wrapped the keyring again: done as it did,
+                // once, and the library moves on in a later run, from the keyring as written.
                 KeyringStanding.ChangedHere -> {
-                    // The genesis below is made from the keyring as it now is in Drive, wrapped with the new key.
+                    if (moved) return m to SyncProblem.KeyChanged
                     keyring = Keyring.wrap(m.key, kept, version = keyring.version)
                     data.update(file.id, keyring.encode().toByteArray())
-                    m = m.copy(salt = kept.salt).also(local::keep)
-                    null
+                    m = m.copy(salt = kept.salt, keyringKey = kept).also(local::keep)
+                    return m to null
                 }
 
                 KeyringStanding.ChangedElsewhere, KeyringStanding.OtherKey -> {
@@ -291,18 +309,20 @@ class Keys(
                     SyncProblem.Damaged(1)
                 }
             }
-        if (problem == null && mayMoveOn()) return genesis(m, keyring, kept, wanted)
+        if (problem == null && m.keyringKey == null) m = m.copy(keyringKey = kept).also(local::keep)
+        if (problem == null && (moved || mayMoveOn())) return genesis(m, keyring, kept, wanted, create = !moved)
         for (intent in wanted) {
             when (intent) {
-                // Before epochs a removal only tidies: the removed device keeps the key it holds.
+                // Asked by a build before removals drew a key: it only tidies.
                 is KeyIntent.Remove -> {
-                    tidy(m, intent.stream)
-                    intents.satisfied(intent.id)
+                    if (intent.newRecoveryKey == null) {
+                        tidy(m, intent.stream)
+                        intents.satisfied(intent.id)
+                    }
                 }
 
-                // The keyring is wrapped with this device's key, the new one, once in step.
                 is KeyIntent.ChangeKey -> {
-                    if (problem == null) intents.satisfied(intent.id) else intents.failed(intent.id, problem)
+                    problem?.let { intents.failed(intent.id, it) }
                 }
 
                 is KeyIntent.TurnOn -> {}
@@ -312,28 +332,37 @@ class Keys(
     }
 
     /**
-     * Moves the library to epochs: the genesis made from [keyring], the same file on every
-     * device ([Epoch.genesis]), uploaded unless it is there already; the keyring is never
-     * written again.
+     * Moves the library to epochs: the genesis made from [keyring] with [kept], its key, the
+     * same file on every device ([Epoch.genesis]); uploaded when [create] and it isn't there
+     * already. Another device having moved first ([create] false), only that file is taken;
+     * any other is the user's to settle with the recovery key. The keyring is never written
+     * again, and recovery keys asked here since are published on the genesis.
      */
     private fun genesis(
         m: Membership,
         keyring: Keyring,
         kept: BackupKey,
         wanted: List<KeyIntent>,
+        create: Boolean,
     ): Pair<Membership, SyncProblem?> {
         val keys = keyring.unwrap(kept)!!
         val genesis = Epoch.genesis(keys, kept)
-        if (data.list(Epoch.PREFIX).none { it.name == genesis.name }) data.create(genesis.name, genesis.bytes)
+        if (data.list(Epoch.PREFIX).none { it.name == genesis.name }) {
+            if (!create) return m to SyncProblem.KeyChanged
+            data.create(genesis.name, genesis.bytes)
+        }
+        val text = local.passphrase()?.takeIf { local.passphraseKey()?.sameAs(kept) == true }
         val moved =
             m
                 .copy(
                     key = keys.plus(m.key).current(genesis.keyId),
                     keyringFile = null,
                     salt = null,
+                    keyringKey = null,
+                    genesis = genesis.id,
                     head = genesis.id,
                     headAt = clock.instant(),
-                    recovery = NewPassphrase(kept, local.passphrase()),
+                    recovery = NewPassphrase(kept, text),
                 ).also(local::keep)
         return epochs(moved, wanted)
     }
@@ -353,10 +382,7 @@ class Keys(
                 .all { it.sealed && (it.entry?.keyring ?: 1) >= Keyring.READS }
     }
 
-    // On epochs.
-
-    /** What publishing must bring about: these members [removed], under [recovery]. */
-    private class Plan(val removed: Set<String>, val recovery: NewPassphrase)
+    private class Plan(val removed: Set<String>, val recovery: NewPassphrase, val at: ClockTime?)
 
     private fun epochs(m0: Membership, wanted: List<KeyIntent>): Pair<Membership, SyncProblem?> {
         val stream = ownStream()
@@ -371,58 +397,80 @@ class Keys(
                     true
                 }
             }
-        var view = refresh(m0.key)
-        if (m0.head !in view.epochs) {
-            // Within the grace period nothing deletes the head: the epochs went back.
-            if (m0.headAt?.let { Duration.between(it, clock.instant()) < GRACE } != false) {
-                return m0 to SyncProblem.Damaged(1)
-            }
-            // Away for longer: joined again with the recovery key kept here.
-            val again = joinEpochs(m0, m0.recovery?.key ?: local.passphraseKey(), null, typed = false).membership
-            return again?.let { epochs(it, wanted) } ?: (m0 to SyncProblem.KeyChanged)
-        }
+        var view = refresh(m0.key, m0.head)
+        // Gone though put back when deleted while the head: superseded and collected while
+        // this device was away. Nothing in Drive can be checked against what it took, and a
+        // removed device may know the recovery key kept here: the user gives it.
+        if (m0.head !in view.epochs) return m0 to keyChanged(keyed)
+        val rollback = rollback(view, m0.head!!)
         var (m, tree) = follow(m0, keyed, null) ?: return m0 to keyChanged(keyed)
         m = finishPending(m, tree)
         m = signIn(m, tree, stream)
-        tree = tree(view(), m.head!!)
+        tree = tree(view(), m)
         var tries = 0
         while (tries++ < MOST_TRIES) {
             val plan = plan(m, tree, keyed, stream) ?: break
             m = publish(m, tree, plan, stream)
             val followed = follow(m, keyed, null) ?: return m to keyChanged(keyed)
             m = signIn(followed.first, followed.second, stream)
-            tree = tree(view(), m.head!!)
+            tree = tree(view(), m)
         }
         val waiting = settle(m, tree, keyed)
         adopt(m, waiting)
         view = view()
         collect(view, tree)
         m = prune(m, tree, view)
-        return m to null
+        return m to rollback
     }
+
+    /**
+     * Epochs deleted that nothing collects yet: this device's
+     * head, put back by [refresh] from what it read ([putBack]), or the head a device seen in
+     * the last [GRACE] says it took, gone from Drive with nothing built on it.
+     */
+    private fun rollback(view: View, head: String): SyncProblem? {
+        if (putBack) {
+            return SyncProblem.Rollback(
+                view.epochs[head]
+                    ?.by
+                    ?.let(::nameOf)
+                    .orEmpty(),
+            )
+        }
+        val now = clock.instant()
+        val gone =
+            store.peers().firstOrNull { peer ->
+                val said = peer.entry?.head ?: return@firstOrNull false
+                Duration.between(peer.lastSeen, now) < GRACE && said !in view.epochs &&
+                    view.epochs.values.none { it.parent == said }
+            }
+        return gone?.let { SyncProblem.Rollback(it.name) }
+    }
+
+    private fun nameOf(stream: String): String? = store.peers().firstOrNull { it.stream == stream }?.name
 
     /** This device can't take the head: nothing is written under the key it holds, and [wanted] wait. */
     private fun keyChanged(wanted: List<KeyIntent>): SyncProblem =
         SyncProblem.KeyChanged.also { problem -> wanted.forEach { intents.failed(it.id, problem) } }
 
     /**
-     * Follows the head from [m]'s: reads what is new, computes the head and takes it, again
-     * while that brings keys that open more cards. Null when this device can't take the head
-     * (it was removed, or the recovery key changed while it was away).
+     * Null when this device can't take the head (it was removed, or the recovery key changed while
+     * it was away), or the library is contested.
      */
     private fun follow(m: Membership, wanted: List<KeyIntent>, passphrase: Passphrase?): Pair<Membership, EpochTree>? {
         var at = m
         repeat(MOST_TRIES) {
-            val tree = tree(refresh(at.key), at.head!!)
-            val taken = take(at, tree, wanted, passphrase) ?: return null
-            if (taken === at) {
+            val tree = tree(refresh(at.key, at.head), at)
+            if (tree.contested) return null
+            val taken = (take(at, tree, wanted, passphrase) ?: return null).copy(root = tree.root.id)
+            if (taken.head == at.head && taken.key.id == at.key.id && taken.root == at.root) {
                 if (at !== m) local.keep(at)
                 return at to tree
             }
             at = taken
         }
         if (at !== m) local.keep(at)
-        return at to tree(view(), at.head!!)
+        return at to tree(view(), at)
     }
 
     private fun take(m: Membership, tree: EpochTree, wanted: List<KeyIntent>, passphrase: Passphrase?): Membership? {
@@ -490,33 +538,44 @@ class Keys(
     }
 
     /**
-     * What is left to publish on [tree]'s head, or null when nothing is: the user's key
-     * intents not yet done in the head's chain; removals of this device's that lost a fork;
-     * and keys this device holds that the head lacks (it sealed under a head that lost a
-     * fork, or published one that did), so every member can open what was sealed under
-     * them. Every stream a pending removal names is left out, whatever the epoch is for, so
-     * no device being removed is given a new key; the recovery key is the newest the user
-     * was shown, or, for a lost removal, the one it was made under (never one a member being
-     * removed holds), else the head's.
+     * Every stream a pending removal names is left out, so no device being removed is given a new
+     * key. The recovery key is the one asked for last, by the tap's clock on any device.
      */
     private fun plan(m: Membership, tree: EpochTree, wanted: List<KeyIntent>, stream: String): Plan? {
         val head = tree.head
+        val authors = tree.authors(head).keys
+        if (stream !in authors) return null
         val roster = tree.roster(head).keys
-        val open = wanted.filterNot { done(it, tree, wanted) }
+        val open = wanted.filterNot { done(it, tree) }
         val lost =
             m.authored.filter { a -> tree.chain.none { it.id == a.epoch } && (a.removed intersect roster).isNotEmpty() }
         val missing = m.key.generations.any { it.id !in head.keyIds }
-        if (open.isEmpty() && lost.isEmpty() && !missing) return null
+        val unnamed = (roster - authors).isNotEmpty()
+        if (open.isEmpty() && lost.isEmpty() && !missing && !unnamed) return null
         val removed =
             (wanted.filterIsInstance<KeyIntent.Remove>().map { it.stream } + lost.flatMap { it.removed })
                 .filter { it in roster && it != stream }
                 .toSet()
-        val recovery =
-            open.mapNotNull(::keyOf).lastOrNull()
-                ?: lost.lastOrNull { (it.removed intersect roster).isNotEmpty() }?.recovery
-                ?: m.recovery
-                ?: return null
-        return Plan(removed, recovery)
+        // A removal needs a key no member being removed holds: one asked here that no epoch in
+        // Drive is wrapped with yet (a later one done since included), or a lost removal's of them.
+        val asked =
+            if (removed.isEmpty()) {
+                listOfNotNull(m.recovery?.let { it to head.at }) +
+                    lost.map { it.recovery to it.at } +
+                    open.mapNotNull { intent -> keyOf(intent)?.let { it to atOf(intent) } }
+            } else {
+                val epochs = parsed().values
+                lost.filter { it.removed.containsAll(removed) }.map { it.recovery to it.at } +
+                    wanted.mapNotNull { intent ->
+                        keyOf(intent)
+                            ?.takeIf { k ->
+                                epochs.none { it.keys(k.key) != null }
+                            }?.let { it to atOf(intent) }
+                    }
+            }
+        // The last asked wins; of two asked at once, the later here.
+        val (recovery, at) = asked.reduceOrNull { a, b -> if (newer(a.second, b.second)) a else b } ?: return null
+        return Plan(removed, recovery, at)
     }
 
     /** Kept first, with its key and as pending, so a crash after the upload loses neither. */
@@ -524,13 +583,13 @@ class Keys(
         val head = tree.head
         val next = m.key.rotated()
         val members = tree.roster(head).values.filter { it.stream !in plan.removed }
-        val epoch = Epoch.make(head, stream, m.device!!, next, plan.recovery, plan.removed, members)
+        val epoch = Epoch.make(head, stream, m.device!!, next, plan.recovery, plan.at, plan.removed, members)
         val kept =
             m
                 .copy(
                     key = next.current(m.key.id),
                     pending = epoch.bytes,
-                    authored = m.authored + Authored(epoch.id, next.id, plan.removed, plan.recovery),
+                    authored = m.authored + Authored(epoch.id, next.id, plan.removed, plan.recovery, plan.at),
                 ).also(local::keep)
         data.create(epoch.name, epoch.bytes)
         return kept.copy(pending = null).also(local::keep)
@@ -566,30 +625,46 @@ class Keys(
             is KeyIntent.TurnOn -> null
         }
 
-    /**
-     * Whether [intent] holds in [tree]'s chain: an epoch there is wrapped with its recovery
-     * key, or with that of an intent asked after it on this device (whose key superseded
-     * it); a removal also holds once the device is no member and an epoch there removed it.
-     */
-    private fun done(intent: KeyIntent, tree: EpochTree, wanted: List<KeyIntent>): Boolean {
-        fun published(key: NewPassphrase?) = key != null && tree.chain.any { it.wrappedWith(key.key) }
-        if (wanted.any { it.id >= intent.id && published(keyOf(it)) }) return true
-        return intent is KeyIntent.Remove &&
-            intent.stream !in tree.roster(tree.head) &&
-            tree.chain.any { intent.stream in it.removed }
-    }
+    private fun atOf(intent: KeyIntent): ClockTime? =
+        when (intent) {
+            is KeyIntent.Remove -> intent.at
+            is KeyIntent.ChangeKey -> intent.at
+            is KeyIntent.TurnOn -> null
+        }
+
+    /** The genesis's (null) is the oldest. */
+    private fun newer(a: ClockTime?, b: ClockTime?): Boolean =
+        a != null && (b == null || a.at > b.at || (a.at == b.at && a.n > b.n))
 
     /**
-     * Marks each intent done in [tree]'s chain as satisfied (a removed device's entry and
-     * copies deleted first); the others stay, to be published again. Returns those.
+     * Done when its key opens an epoch in the chain or a later ask is there (the user's last ask
+     * wins); a removal also once the device is gone from the head.
      */
-    private fun settle(m: Membership, tree: EpochTree, wanted: List<KeyIntent>): List<KeyIntent> =
-        wanted.filter { intent ->
-            if (!done(intent, tree, wanted)) return@filter true
+    private fun done(intent: KeyIntent, tree: EpochTree): Boolean {
+        val key = keyOf(intent) ?: return false
+        val at = atOf(intent)
+        val keyed = tree.chain.any { newer(it.at, at) || it.keys(key.key) != null }
+        return keyed &&
+            (
+                intent !is KeyIntent.Remove ||
+                    intent.stream !in tree.roster(tree.head) ||
+                    tree.chain.any { intent.stream in it.removed }
+            )
+    }
+
+    /** While a removal waits, so do keys asked here that no epoch is wrapped with yet: the removal may need one. */
+    private fun settle(m: Membership, tree: EpochTree, wanted: List<KeyIntent>): List<KeyIntent> {
+        val removing = wanted.any { it is KeyIntent.Remove && !done(it, tree) }
+        val epochs = parsed().values
+        return wanted.filter { intent ->
+            if (!done(intent, tree)) return@filter true
+            val key = keyOf(intent)
+            if (removing && key != null && epochs.none { it.keys(key.key) != null }) return@filter true
             if (intent is KeyIntent.Remove) tidy(m, intent.stream)
             intents.satisfied(intent.id)
             false
         }
+    }
 
     private fun tidy(m: Membership, stream: String) {
         if (stream == user.syncState().stream) return
@@ -667,19 +742,25 @@ class Keys(
     /**
      * Lists the epochs and cards in Drive and reads what is new: every epoch (each read once),
      * and the cards [key] opens (each kept once checked). What is gone from Drive is
-     * forgotten.
+     * forgotten, but what nothing may collect yet ([kept]), which goes back up: an epoch's
+     * file is its bytes, so the same file. Whether [head] went back up is [putBack].
      */
-    private fun refresh(key: DataKey?): View {
+    private fun refresh(key: DataKey?, head: String? = null): View {
         listed = data.list(Epoch.PREFIX)
         val now = clock.instant()
         val known = store.epochs()
         val epochFiles = listed.filter { Epoch.isEpoch(it.name) }
         val present = epochFiles.mapTo(mutableSetOf()) { it.name.removePrefix(Epoch.PREFIX) }
-        known.keys.filterNot { it in present }.forEach(store::forgetEpoch)
         for (file in epochFiles) {
             if (file.name.removePrefix(Epoch.PREFIX) in known || file.id in refused) continue
             val epoch = data.read(file.id, Epoch.MOST)?.let { Epoch.parse(file.name, it) }
             if (epoch == null) refused += file.id else store.sawEpoch(epoch, file.id, now)
+        }
+        val gone = known.keys.filterNot { it in present }
+        val kept = head?.takeIf { gone.isNotEmpty() }?.let { kept(it, before, now) }.orEmpty()
+        putBack = head in gone && head in kept
+        for (id in gone) {
+            if (id in kept) data.create(Epoch.PREFIX + id, known.getValue(id).bytes) else store.forgetEpoch(id)
         }
         val epochs = parsed()
         val cardFiles = listed.filter { EpochCard.epochOf(it.name) != null }
@@ -697,6 +778,29 @@ class Keys(
             }
         }
         return view()
+    }
+
+    private var before: Map<String, SyncStore.EpochFile> = emptyMap()
+
+    private var putBack = false
+
+    /**
+     * From the head up, each epoch with nothing built on it first seen less than [GRACE] ago, as a
+     * device may still be at it.
+     */
+    private fun kept(head: String, known: Map<String, SyncStore.EpochFile>, now: Instant): Set<String> {
+        val epochs = parsed()
+
+        fun recent(id: String) = known[id]?.let { Duration.between(it.firstSeen, now) < GRACE } == true
+        return buildSet {
+            var at: String? = head
+            while (at != null && at in epochs) {
+                val built = epochs.values.filter { it.parent == at }
+                if (built.isNotEmpty() && built.none { recent(it.id) }) break
+                add(at)
+                at = epochs.getValue(at).parent
+            }
+        }
     }
 
     private var listed: List<AppDataFile> = emptyList()
@@ -725,8 +829,9 @@ class Keys(
         )
     }
 
-    private fun tree(view: View, start: String): EpochTree =
-        EpochTree(view.epochs, view.cards, EpochTree.rootOf(view.epochs, start))
+    /** Rooted no higher than before: an epoch put back above that changes nothing. */
+    private fun tree(view: View, m: Membership): EpochTree =
+        EpochTree(view.epochs, view.cards, EpochTree.rootOf(view.epochs, m.head!!, m.root), m.chosen)
 
     companion object {
         /**
