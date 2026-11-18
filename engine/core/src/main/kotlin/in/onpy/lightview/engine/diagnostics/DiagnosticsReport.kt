@@ -42,16 +42,15 @@ class DiagnosticsReport(title: String, generatedAt: Instant) {
                 .executeAsList()
                 .map { "${it.error}: ${it.folders}" },
         )
-        val metadata = db.assetMetadataQueries.progress().executeAsList()
-        val previews = db.previewQueries.progress(previewsSince).executeAsList()
+        val progress = db.workQueries.folderProgress(previewsSince).executeAsList()
         section(
             "Work left",
             listOf(
-                "Details to read: ${metadata.sumOf { it.pending ?: 0 }}",
-                "Details unreadable: ${metadata.sumOf { it.unreadable ?: 0 }}",
-                "Thumbnails to make: ${previews.sumOf { it.pending_thumbnails }}",
-                "Previews to download (in scope): ${previews.sumOf { it.pending_masters }}",
-                "Tiles waiting for their preview: ${previews.sumOf { it.tiles_waiting }}",
+                "Details to read: ${progress.sumOf { it.pending }}",
+                "Details unreadable: ${progress.sumOf { it.unreadable }}",
+                "Thumbnails to make: ${progress.sumOf { it.pending_thumbnails }}",
+                "Previews to download (in scope): ${progress.sumOf { it.pending_masters }}",
+                "Tiles waiting for their preview: ${progress.sumOf { it.tiles_waiting }}",
             ),
         )
         section(

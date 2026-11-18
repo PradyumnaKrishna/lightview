@@ -234,6 +234,27 @@ SELECT
            SELECT 1 FROM work_attempt w WHERE w.stage = 'master' AND w.content_key = m.content_key AND w.parked
        )) AS masters;
 
+-- tiles_waiting: nothing to make a tile from (no embedded preview) until a master is downloaded.
+folderProgress:
+SELECT s.id AS source_id,
+       CAST(coalesce(d.pending, 0) AS INTEGER) AS pending,
+       CAST(coalesce(d.unreadable, 0) AS INTEGER) AS unreadable,
+       (SELECT count(*) FROM thumbnail_due t WHERE t.source_id = s.id) AS pending_thumbnails,
+       (SELECT count(*) FROM master_due m WHERE m.source_id = s.id AND m.local_date_time >= :since) AS pending_masters,
+       (SELECT count(*) FROM master_due m JOIN preview_state p ON p.content_key = m.content_key
+        WHERE m.source_id = s.id AND p.thumb_tier IS NULL) AS tiles_waiting
+FROM library_source s
+LEFT JOIN (
+    SELECT ac.source_id,
+           sum(EXISTS (SELECT 1 FROM metadata_due md WHERE md.asset_id = ac.asset_id)) AS pending,
+           sum(ps.error IS NOT NULL AND ps.extractor_version >= t.extractor_version) AS unreadable
+    FROM asset_content ac
+    JOIN work_target t
+    LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
+    WHERE ac.asset_id NOT IN (SELECT a.id FROM asset a JOIN skipped_object k ON k.id = a.source_object_id)
+    GROUP BY ac.source_id
+) d ON d.source_id = s.id;
+
 -- The content keys of details due but not set aside: Details leaves those an index in Drive
 -- covers to Fetch.
 workableDetailKeys:

@@ -616,10 +616,10 @@ class LightViewEngine internal constructor(
     /** What the user's job may download, for the system to size it: details left, and previews within the limit. */
     private suspend fun ownerJobBytes(settings: EngineSettings): Long {
         val details =
-            database.assetMetadataQueries
-                .progress()
+            database.workQueries
+                .folderProgress(previewsSince(settings))
                 .executeAsList()
-                .sumOf { it.pending ?: 0L }
+                .sumOf { it.pending }
         val previews = previewEstimates().first { it.scope == settings.previewScope }.downloadBytes
         return minOf(details * TYPICAL_HEADER_BYTES + previews, budget.roomToday())
     }
