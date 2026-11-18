@@ -93,10 +93,13 @@ CREATE TABLE sync_state (
     entry_at INTEGER,
     entry_kept TEXT,
     -- The number of this device's next pack in the Drive layout (ContentSync).
-    pack_next INTEGER NOT NULL DEFAULT 0
+    pack_next INTEGER NOT NULL DEFAULT 0,
+    -- 1 while the Keys stage last found the library's data key changed elsewhere: nothing is
+    -- written under the key held, after a restart too, until it finds otherwise.
+    key_changed INTEGER NOT NULL DEFAULT 0
 );
 
-INSERT INTO sync_state VALUES (0, '', 0, 0, NULL, 0, 0, NULL, NULL, 0, NULL, 0, NULL, NULL, NULL, 0);
+INSERT INTO sync_state VALUES (0, '', 0, 0, NULL, 0, 0, NULL, NULL, 0, NULL, 0, NULL, NULL, NULL, 0, 0);
 
 -- Operations merged from other devices through sync: never published again from here.
 CREATE TABLE sync_received (
@@ -302,6 +305,9 @@ UPDATE sync_state SET next_pack = 0, device_file = NULL WHERE id = 0;
 
 setLastSynced:
 UPDATE sync_state SET last_synced = :at WHERE id = 0;
+
+setKeyChanged:
+UPDATE sync_state SET key_changed = :changed WHERE id = 0;
 
 unpublished:
 SELECT rowid AS row, * FROM choice_op

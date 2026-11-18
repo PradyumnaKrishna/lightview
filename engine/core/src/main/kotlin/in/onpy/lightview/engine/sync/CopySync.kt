@@ -18,15 +18,9 @@ enum class BackupEvery(val period: Duration) {
 }
 
 /**
- * Dated copies of this device's library in Drive's app data:
- * the automatic backup, and what lets its choice batches go.
- *
- * A copy is committed in order ([commit]): written, read back and opened, then listed in
- * this device's entry; only then are its copies past [Retention] and the batches the copy
- * covers deleted. Deletes go through a journal on the phone ([SyncStore.journal]), so a
- * run stopped part-way finishes them next time; every delete is of this device's own files.
- *
- * Failures to reach Drive are [SourceException]s; what was done before one stays done.
+ * A copy is written, read back and listed in this device's entry before anything it replaces is
+ * deleted. Deletes go through a journal on the phone, so a run stopped part-way finishes them next
+ * time.
  */
 class CopySync(
     private val data: AppData,
@@ -40,8 +34,7 @@ class CopySync(
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val signer: DeviceKeys? = null,
     private val roster: Roster? = null,
-    /** The key epoch this device took last, which its entry says. */
-    head: String? = null,
+    private val head: String? = null,
 ) {
     private val entries = DeviceEntries(data, key, user, store, device, clock, signer, head)
 
@@ -129,15 +122,14 @@ class CopySync(
     }
 
     /**
-     * Pack collection: an item lives while any device's kept
-     * copy lists it. This device's packs none of whose items live are condemned in its entry
-     * once [PackGc.CONDEMN_AFTER] old, and deleted (index first) only after [PackGc.WAIT] and
-     * when still dead. Nothing is decided when what some device keeps can't be known
-     * ([liveSet] null): absence is never evidence.
+     * Nothing is decided when what some device keeps can't be known: absence is never evidence. A
+     * removed device's packs would stay forever, so one member collects them as its own
+     * ([orphaned]).
      */
     private fun collect(stream: String, now: Instant) {
         val live = liveSet() ?: return
-        val own = store.packs().filter { it.name.stream == stream }
+        val orphaned = orphaned(stream, now)
+        val own = store.packs().filter { it.name.stream == stream || it.name.stream in orphaned }
         val condemned =
             store
                 .ownEntry()
@@ -159,10 +151,27 @@ class CopySync(
             )
         for (name in plan.delete) {
             val pack = own.first { it.name.name == name }
-            store.journal(pack.indexFile, key.nameOf(Logical.index(stream, pack.name.n).name))
+            store.journal(pack.indexFile, key.nameOf(Logical.index(pack.name.stream, pack.name.n).name))
             store.fileNamed(key.nameOf(name))?.let { store.journal(it, key.nameOf(name)) }
         }
         if (plan.condemned != condemned) entries.write(force = true) { it.copy(condemned = plan.condemned) }
+    }
+
+    /**
+     * The streams whose packs this device collects as its own, besides its own [stream]:
+     * those the head epoch's chain removed at least [Keys.GRACE] ago (time for a removed
+     * device to have stopped writing, and for every member to follow), when this device is
+     * the head's member with the lowest stream, so two devices never race to delete them.
+     * None before the library has epochs.
+     */
+    private fun orphaned(stream: String, now: Instant): Set<String> {
+        val head = head ?: return emptySet()
+        val epoch = store.epochs()[head]?.let { Epoch.parse(Epoch.PREFIX + head, it.bytes) } ?: return emptySet()
+        if (epoch.members.minOfOrNull { it.stream } != stream) return emptySet()
+        return store
+            .removedBy(head)
+            .filterValues { Duration.between(it, now) >= Keys.GRACE }
+            .keys - stream
     }
 
     private fun liveSet(): Set<String>? {

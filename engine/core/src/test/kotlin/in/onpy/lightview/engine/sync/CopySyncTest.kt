@@ -39,7 +39,10 @@ class CopySyncTest {
         private val budget = DownloadBudget(library.catalog.db, { Long.MAX_VALUE }, clock)
         private val backup = LibraryBackup(library.catalog.db, library.kept, user, library.files, clock)
         val contents = ContentSync(drive, key, user, store, backup, budget, clock)
-        val copies = CopySync(drive, key, user, store, backup, budget, device, clock, ZoneOffset.UTC)
+
+        /** The key epoch this phone took last; none before the library has epochs. */
+        var head: String? = null
+        val copies get() = CopySync(drive, key, user, store, backup, budget, device, clock, ZoneOffset.UTC, head = head)
 
         fun choices() = ChoiceSync(drive, key, user, store, device, clock).run()
 
@@ -160,6 +163,41 @@ class CopySyncTest {
             phone.sendAndForget("a.jpg")
             phone.days(22)
 
+            assertEquals(0, phone.packs())
+        }
+
+    @Test
+    fun `a removed device's packs no copy lists are collected by one member, once its removal stands`() =
+        runTest {
+            val phone = Phone("phone")
+            val tablet = Phone("tablet")
+            tablet.sendAndForget("a.jpg")
+            phone.backUp()
+            val phoneStream = phone.user.syncState().stream
+            val tabletStream = tablet.user.syncState().stream
+            DeviceEntries(drive, phone.key, phone.user, phone.store, DeviceInfo("phone", "phone", "test"), clock)
+                .remove(tabletStream)
+            // The epoch removing the tablet, which the phone took; the phone is its only member.
+            val recovery = NewPassphrase(BackupKey.derive(passphrase), null)
+            val signer = DeviceKeys.random()
+            val genesis = Epoch.genesis(phone.key, recovery.key)
+            val removal =
+                Epoch.make(
+                    genesis,
+                    phoneStream,
+                    signer,
+                    phone.key,
+                    recovery,
+                    removed = setOf(tabletStream),
+                    members = listOf(Member(phoneStream, signer.signKey, signer.boxKey)),
+                )
+            listOf(genesis, removal).forEach { phone.store.sawEpoch(it, it.id, clock.instant()) }
+            phone.head = removal.id
+
+            phone.days(25)
+            assertEquals(1, phone.packs())
+
+            phone.days(20)
             assertEquals(0, phone.packs())
         }
 

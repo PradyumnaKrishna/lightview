@@ -30,8 +30,8 @@ class HealthPage extends ConsumerWidget {
     final container = ProviderScope.containerOf(context);
     final health = ref.watch(healthProvider);
     final syncProblem = ref.watch(syncProblemProvider);
-    // The engine's count, and a sync problem as one more.
-    final needsOwner = (ref.watch(statusProvider).value?.needsOwner ?? 0) + (syncProblem == null ? 0 : 1);
+    final needsOwner =
+        ref.watch(statusProvider.select((s) => s.value?.needsOwner ?? 0)) + (syncProblem == null ? 0 : 1);
     Future<void> act(Future<Object?> action) async {
       final outcome = await action;
       container.invalidate(healthProvider);

@@ -1,0 +1,4 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- User schema 15 → 16: whether the Keys stage last found the library's data key changed
+-- elsewhere, so after a restart nothing is written under the old key before it runs again.
+ALTER TABLE sync_state ADD COLUMN key_changed INTEGER NOT NULL DEFAULT 0;

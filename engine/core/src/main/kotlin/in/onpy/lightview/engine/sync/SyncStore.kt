@@ -24,6 +24,8 @@ class SyncStore(private val db: UserDatabase) {
 
     val changes = TableChanges(q.items(), q.indexes(), q.peers(), q.filesOf(""))
 
+    val epochChanges = TableChanges(q.epochs(), q.epochCards())
+
     /**
      * A device of the library as its entry says: [sealed] when written by a build of this
      * layout, which alone says [entry]; [rolledBack] when its entry went back to an older
@@ -299,6 +301,21 @@ class SyncStore(private val db: UserDatabase) {
 
     fun sawEpoch(epoch: Epoch, fileId: String, now: Instant) =
         q.putEpoch(epoch.id, fileId, epoch.parent, epoch.bytes, now.toEpochMilli())
+
+    /** Signatures are not checked: [head] is one this device took. */
+    fun removedBy(head: String): Map<String, Instant> {
+        val epochs = epochs()
+        val removed = mutableMapOf<String, Instant>()
+        var id: String? = head
+        while (id != null) {
+            val file = epochs[id] ?: break
+            val epoch = Epoch.parse(Epoch.PREFIX + id, file.bytes) ?: break
+            // Walked from the head back, so the earliest removal is seen last.
+            epoch.removed.forEach { removed[it] = file.firstSeen }
+            id = epoch.parent
+        }
+        return removed
+    }
 
     fun forgetEpoch(id: String) = q.forgetEpoch(id)
 

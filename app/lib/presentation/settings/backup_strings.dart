@@ -70,7 +70,7 @@ abstract final class BackupStrings {
     if (paused) return 'Paused';
     if (library?.running case (:final stage, :final done, :final total) when stage.isSync) {
       final what = switch (stage) {
-        Stage.unlock => 'Checking your recovery key',
+        Stage.keys => 'Checking the library\'s keys',
         Stage.fetch => 'Downloading from your backup',
         Stage.upload => 'Backing up to Drive',
         Stage.copy => 'Saving today\'s backup',

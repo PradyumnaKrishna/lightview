@@ -13,6 +13,7 @@ import `in`.onpy.lightview.engine.pipeline.StageId
 import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.store.Memo
 import `in`.onpy.lightview.engine.sync.AppData
 import `in`.onpy.lightview.engine.sync.ChoiceSync
 import `in`.onpy.lightview.engine.sync.ContentSync
@@ -35,6 +36,7 @@ import `in`.onpy.lightview.engine.sync.Membership
 import `in`.onpy.lightview.engine.sync.NewPassphrase
 import `in`.onpy.lightview.engine.sync.PackView
 import `in`.onpy.lightview.engine.sync.RecordedAppData
+import `in`.onpy.lightview.engine.sync.Roster
 import `in`.onpy.lightview.engine.sync.SyncProblem
 import `in`.onpy.lightview.engine.sync.SyncStore
 import `in`.onpy.lightview.engine.sync.TurnOnRefusal
@@ -51,6 +53,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONException
 import java.time.Clock
 import java.time.Duration
@@ -135,6 +138,7 @@ class LibrarySync internal constructor(
     internal fun start() {
         // Left by early builds, which kept sync's state there before user.db did.
         context.deleteSharedPreferences("library_sync")
+        keysProblem = SyncProblem.KeyChanged.takeIf { user.keyChanged }
         state.value = load()
     }
 
@@ -182,16 +186,45 @@ class LibrarySync internal constructor(
     /** The library's keys: the Keys stage's work. */
     private val keyStage = Keys(recorded, user, known, device, clock, localKeys, intents)
 
-    /** What the last Keys stage found that keeps this phone from syncing as it should; null when nothing. */
+    /**
+     * Asked at every step, and each verifies every epoch's signature, so it is memoised on the
+     * epochs read and the membership.
+     */
+    private fun roster(membership: Membership): Roster? =
+        if (membership.head == null) keyStage.roster(membership) else rosters[known.epochChanges.count to membership]
+
+    private val rosters = Memo<Pair<Long, Membership>, Roster?> { (_, membership) -> keyStage.roster(membership) }
+
+    /**
+     * What the last Keys stage found that keeps this phone from syncing as it should; null
+     * when nothing. Whether it was [SyncProblem.KeyChanged] is kept ([UserData.keyChanged]),
+     * so after a restart Upload and Copy still write nothing under the old key.
+     */
     @Volatile private var keysProblem: SyncProblem? = null
 
-    /** Off here: the key forgotten, slices cancelled, nothing shown; [lastSynced] kept unless cleared. */
+    /** Records what the Keys stage found ([keysProblem]), keeping whether the key changed. */
+    private fun keysFound(problem: SyncProblem?) {
+        keysProblem = problem
+        val changed = problem == SyncProblem.KeyChanged
+        if (user.keyChanged != changed) user.keyChanged = changed
+    }
+
+    /** When the Keys stage last ran in this process: while the key changed elsewhere, choices are due from then. */
+    @Volatile private var keysRanAt: Instant? = null
+
+    private val turnOnWait = MutableStateFlow<Wait?>(null)
+
+    /**
+     * Called holding [running], so a slice under way (a Keys stage keeping what it joined) ends
+     * first and can't turn sync back on.
+     */
     private fun switchOff(clearLastSynced: Boolean) {
         cancel()
         store.delete()
         joined = null
-        keysProblem = null
+        keysFound(null)
         turningOn.cancel()
+        turnOnWait.value = null
         requests.update { it.copy(choicesAt = null) }
         intents.clear()
         state.update {
@@ -225,53 +258,50 @@ class LibrarySync internal constructor(
      */
     fun turnOn(passphrase: Passphrase?): TurnOn {
         intents.turnOn(passphrase)
+        turnOnWait.value = null
         turningOn.request()
         showTurningOn()
         ask(StageId.Keys)
         return TurnOn.Started
     }
 
-    /**
-     * How the turning on asked last ([turnOn]) ended, once it has: joined, or the recovery
-     * key needed, or refused; or [TurnOn.Waiting] when the Keys stage waits for the phone
-     * (a pause, Wi-Fi), as the Sync now row then says.
-     */
     suspend fun turnOnOutcome(): TurnOn =
-        combine(turningOn.state, pipeline()) { asked, pipeline ->
-            when (asked) {
-                null -> {
-                    TurnOn.Failed(SourceError.Unknown)
-                }
+        withTimeoutOrNull(OUTCOME_WAIT.toMillis()) {
+            combine(turningOn.state, pipeline(), turnOnWait) { asked, pipeline, unreached ->
+                when (asked) {
+                    null -> {
+                        TurnOn.Failed(SourceError.Unknown)
+                    }
 
-                Unlock.State.Asked -> {
-                    pipeline.stages.firstOrNull { it.id == StageId.Keys }?.waiting?.let(
-                        TurnOn::Waiting,
-                    )
-                }
+                    Unlock.State.Asked -> {
+                        (pipeline.stages.firstOrNull { it.id == StageId.Keys }?.waiting ?: unreached)
+                            ?.let(TurnOn::Waiting)
+                    }
 
-                is Unlock.State.On -> {
-                    TurnOn.Done(asked.created)
-                }
+                    is Unlock.State.On -> {
+                        TurnOn.Done(asked.created)
+                    }
 
-                is Unlock.State.NeedsKey -> {
-                    if (asked.wrong) {
-                        TurnOn.WrongPassphrase
-                    } else {
-                        TurnOn.NeedsPassphrase(
-                            asked.libraryExists,
-                        )
+                    is Unlock.State.NeedsKey -> {
+                        if (asked.wrong) {
+                            TurnOn.WrongPassphrase
+                        } else {
+                            TurnOn.NeedsPassphrase(
+                                asked.libraryExists,
+                            )
+                        }
+                    }
+
+                    is Unlock.State.Refused -> {
+                        TurnOn.Refused(asked.refusal)
+                    }
+
+                    is Unlock.State.Failed -> {
+                        TurnOn.Failed(asked.error)
                     }
                 }
-
-                is Unlock.State.Refused -> {
-                    TurnOn.Refused(asked.refusal)
-                }
-
-                is Unlock.State.Failed -> {
-                    TurnOn.Failed(asked.error)
-                }
-            }
-        }.filterNotNull().first()
+            }.filterNotNull().first()
+        } ?: TurnOn.Waiting(null)
 
     /**
      * The library's keys ([Keys]): turning sync on ([turnOn]: the library read and the
@@ -290,27 +320,29 @@ class LibrarySync internal constructor(
                 Pipeline.Pending(null).takeIf {
                     val wanted = intents.pending()
                     wanted.any { it is KeyIntent.TurnOn } ||
-                        (
-                            joining() != null &&
-                                (wanted.isNotEmpty() || choicesDue() || intents.copyIntents().isNotEmpty())
-                        )
+                        (joining() != null && (wanted.isNotEmpty() || choicesDue() || copyIntentsDue()))
                 }
 
-            override suspend fun later() = intents.nextTry(KEY_INTENTS)
+            override suspend fun later() =
+                listOfNotNull(intents.nextTry(KEY_INTENTS), choicesLater().takeIf { joining() != null }).minOrNull()
 
             override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
                 running.withLock {
                     // Paused or out of time: one run of the Keys stage is never cut part-way.
                     if (!keepGoing()) return@withLock Pipeline.Slice.More
+                    progress(0, 1)
                     val asked = turningOn.state.value
                     // Asked before the process ended: tried again with what the intent holds.
                     if (asked == null && intents.pending().any { it is KeyIntent.TurnOn }) turningOn.request()
+                    keysRanAt = clock.instant()
                     val report =
                         try {
                             keyStage.run(join = asked !is Unlock.State.NeedsKey)
                         } catch (e: SourceException) {
                             val problem = SyncProblem.Unreachable(e.error)
-                            intents.pending().forEach { intents.failed(it.id, problem) }
+                            val pending = intents.pending()
+                            pending.forEach { intents.failed(it.id, problem) }
+                            turnOnUnreached(pending, problem)
                             return@withLock sliceOf(problem)
                         } catch (_: DriveFull) {
                             intents.pending().forEach { intents.failed(it.id, SyncProblem.DriveFull) }
@@ -325,7 +357,7 @@ class LibrarySync internal constructor(
                         save()
                         askChoices(Duration.ZERO)
                     }
-                    keysProblem = report.problem
+                    keysFound(report.problem)
                     report.problem?.let { problem ->
                         state.update { it.copy(problem = problem) }
                         notifications.problem(problem)
@@ -336,6 +368,23 @@ class LibrarySync internal constructor(
                     }
                 }
         }
+
+    /**
+     * A turn-on asked for ([turnOn]) found Drive unreachable: for now (offline, rate
+     * limited), it waits for its intent's backoff, as [turnOnOutcome] then says; otherwise it
+     * failed, and isn't tried again behind the user's back.
+     */
+    private fun turnOnUnreached(pending: List<KeyIntent>, problem: SyncProblem.Unreachable) {
+        val intent = pending.filterIsInstance<KeyIntent.TurnOn>().lastOrNull() ?: return
+        if (turningOn.state.value != Unlock.State.Asked) return
+        if (problem.passes) {
+            turnOnWait.value = Wait.Offline
+        } else {
+            intents.satisfied(intent.id)
+            turningOn.settle(Unlock.State.Failed(problem.error))
+            showTurningOn()
+        }
+    }
 
     /** The user's asks not done yet, as the pipeline's status shows them. */
     fun intentStates(): List<IntentState> = intents.states()
@@ -365,8 +414,12 @@ class LibrarySync internal constructor(
         ask(StageId.Keys)
     }
 
-    /** Stops syncing here: forgets the key; the data on Drive and this device's choices stay. */
-    fun turnOff() = switchOff(clearLastSynced = false)
+    suspend fun turnOff() =
+        withContext(Dispatchers.IO) {
+            // A slice under way stops before its next file; a Keys stage ends first.
+            cancel()
+            running.withLock { switchOff(clearLastSynced = false) }
+        }
 
     /**
      * Deletes everything Light View keeps in Drive's hidden folder (the keyring, every
@@ -457,13 +510,23 @@ class LibrarySync internal constructor(
         cancelledUpTo = runs.get()
     }
 
-    /** Whether choices are due: asked for and its time come, never synced, or not for [EVERY]. */
+    /**
+     * Whether choices are due: asked for and its time come, never synced, or not for [EVERY].
+     * While the key changed elsewhere no sync finishes, so [EVERY] counts from the last Keys
+     * run instead: Drive is asked again every few hours, not at every step.
+     */
     private fun choicesDue(): Boolean {
         val now = clock.instant()
         val asked = requests.get().choicesAt
-        val last = state.value.lastSynced
+        val last = (if (keyChanged()) keysRanAt else null) ?: state.value.lastSynced
         return (asked != null && !asked.isAfter(now)) || last == null || Duration.between(last, now) >= EVERY
     }
+
+    /** A run ending first comes back then. */
+    private fun choicesLater(): Instant? = requests.get().choicesAt?.takeIf { it.isAfter(clock.instant()) }
+
+    /** Whether restores or reverts wait for the Choices stage: not while the key changed elsewhere, as no copy opens. */
+    private fun copyIntentsDue(): Boolean = !keyChanged() && intents.copyIntents().isNotEmpty()
 
     /** Choices in and out: other devices' batches merged, this device's published. */
     val choices =
@@ -471,11 +534,10 @@ class LibrarySync internal constructor(
             override val id = StageId.Choices
 
             override suspend fun pending() =
-                Pipeline.Pending(null).takeIf {
-                    joining() != null && (choicesDue() || intents.copyIntents().isNotEmpty())
-                }
+                Pipeline.Pending(null).takeIf { joining() != null && (choicesDue() || copyIntentsDue()) }
 
-            override suspend fun later() = if (joining() != null) intents.nextTry(COPY_INTENTS) else null
+            override suspend fun later() =
+                joining()?.let { listOfNotNull(intents.nextTry(COPY_INTENTS), choicesLater()).minOrNull() }
 
             override suspend fun slice(keepGoing: () -> Boolean, progress: (Int, Int) -> Unit): Pipeline.Slice =
                 running.withLock {
@@ -498,7 +560,7 @@ class LibrarySync internal constructor(
                                     device(),
                                     clock,
                                     joining.signer,
-                                    keyStage.roster(joining),
+                                    roster(joining),
                                     joining.head,
                                 ).run(
                                     progress,
@@ -697,7 +759,7 @@ class LibrarySync internal constructor(
             device(),
             clock,
             signer = joining.signer,
-            roster = keyStage.roster(joining),
+            roster = roster(joining),
             head = joining.head,
         )
 
@@ -717,6 +779,7 @@ class LibrarySync internal constructor(
                 running.withLock {
                     val joining = joining() ?: return@withLock Pipeline.Slice.Done
                     val asked = requests.get().backupNow
+                    progress(0, 1)
                     val problem =
                         try {
                             val copies = copySync(joining)
@@ -878,7 +941,7 @@ class LibrarySync internal constructor(
         SyncStatus(
             on = store.load() != null,
             lastSynced = user.lastSynced,
-            problem = null,
+            problem = keysProblem,
         )
 
     private fun save() {
@@ -892,6 +955,8 @@ class LibrarySync internal constructor(
         /** Other devices' changes arrive within this; the user's own go out within [SOON]. */
         val EVERY: Duration = Duration.ofHours(6)
         val SOON: Duration = Duration.ofSeconds(30)
+
+        val OUTCOME_WAIT: Duration = Duration.ofMinutes(1)
 
         val STALE: Duration = Duration.ofDays(90)
 
@@ -949,8 +1014,8 @@ sealed interface RemoveDevice {
 sealed interface TurnOn {
     data object Started : TurnOn
 
-    /** Asked for, and the Keys stage waits for the phone ([why]): it joins once it may run. */
-    data class Waiting(val why: Wait) : TurnOn
+    /** [why] is null while still under way. */
+    data class Waiting(val why: Wait?) : TurnOn
 
     data class Done(val created: Boolean) : TurnOn
 

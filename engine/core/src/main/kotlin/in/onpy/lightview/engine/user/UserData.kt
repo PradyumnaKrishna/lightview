@@ -559,6 +559,17 @@ class UserData(
             choices.setLastSynced(at?.toEpochMilli())
         }
 
+    /**
+     * Whether the library's data key was last found changed elsewhere (the Keys stage's
+     * [in.onpy.lightview.engine.sync.SyncProblem.KeyChanged]): kept, so nothing is written
+     * under the old key after a restart either.
+     */
+    var keyChanged: Boolean
+        get() = syncState().key_changed != 0L
+        set(changed) {
+            choices.setKeyChanged(if (changed) 1 else 0)
+        }
+
     /** Every key's winning operation, tombstones included, and each album's first. */
     fun snapshotOps(): List<LoggedOp> =
         choices.snapshotOps().executeAsList().map {

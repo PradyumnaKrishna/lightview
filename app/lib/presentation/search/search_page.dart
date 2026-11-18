@@ -155,7 +155,7 @@ class _Results extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final count = ref.watch(daysProvider(scope)).value?.fold(0, (sum, d) => sum + d.count) ?? 0;
-    final detailsLeft = ref.watch(statusProvider).value?.detailsLeft ?? 0;
+    final detailsLeft = ref.watch(statusProvider.select((s) => s.value?.detailsLeft ?? 0));
     final text = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

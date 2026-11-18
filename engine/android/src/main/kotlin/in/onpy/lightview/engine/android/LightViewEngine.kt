@@ -512,10 +512,15 @@ class LightViewEngine internal constructor(
         if (!inFront) onDemand.launch { Scheduler.runNow(workManager, rules(live.value)) }
     }
 
-    /** Asks for a run once [after] has passed: choices soon after a change. */
+    /**
+     * Asks for a run once [after] has passed: choices soon after a change. In front, the
+     * app's loop wakes then; closed, a background run is queued for then. A run ending
+     * before then queues its own follow-up for it (the stage's [Pipeline.Stage.later]), so
+     * leaving the app, or the process ending, loses nothing.
+     */
     private fun askLater(after: Duration) {
         onDemand.launch {
-            Scheduler.runNow(workManager, rules(live.value), delay = after)
+            if (!inFront) Scheduler.runNow(workManager, rules(live.value), delay = after)
             delay(after.toMillis())
             wake.trySend(Unit)
         }

@@ -30,10 +30,11 @@ class LibraryPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final status = ref.watch(statusProvider);
     // Everything here reads the engine's state: a spinner until its first status, and why
-    // when it gave none.
-    if (!status.hasValue) {
+    // when it gave none. Once it has one, only the fields shown are watched: the status
+    // changes every second while work runs.
+    if (!ref.watch(statusProvider.select((s) => s.hasValue))) {
+      final status = ref.watch(statusProvider);
       return PageScaffold(
         body: status.hasError
             ? StateView.error(
@@ -45,8 +46,9 @@ class LibraryPage extends ConsumerWidget {
       );
     }
     final folders = ref.watch(libraryFoldersProvider).value;
-    // A sync problem counts as one more, as Library health lists it with the rest.
-    final needsOwner = status.requireValue.needsOwner + (ref.watch(syncProblemProvider) == null ? 0 : 1);
+    final needsOwner =
+        ref.watch(statusProvider.select((s) => s.requireValue.needsOwner)) +
+        (ref.watch(syncProblemProvider) == null ? 0 : 1);
     final tiles = [
       GridTileItem(
         icon: Icons.favorite_border,
@@ -94,9 +96,9 @@ class LibraryPage extends ConsumerWidget {
 
   /// The one card that applies now, the most pressing first.
   static Widget? _card(BuildContext context, WidgetRef ref) {
-    final status = ref.watch(statusProvider).value;
+    final state = ref.watch(statusProvider.select((s) => s.value?.state));
     final settings = ref.watch(settingsProvider).value;
-    if (status == null || settings == null) return null;
+    if (state == null || settings == null) return null;
     if (settings.pause is! Running) {
       return StatusCard(
         icon: Icons.pause_circle_outline,
@@ -115,14 +117,15 @@ class LibraryPage extends ConsumerWidget {
         onTap: () => context.push(Routes.settingsBackup),
       );
     }
-    return switch (status.state) {
+    return switch (state) {
       SyncState.storageLow => const StatusCard(
         icon: Icons.sd_card_alert_outlined,
         text: 'Background data waits: the phone has under 500 MB free',
       ),
       SyncState.checking || SyncState.readingDetails || SyncState.downloadingPreviews => StatusCard(
         icon: Icons.sync,
-        text: SettingsStrings.syncState(status),
+        // Its progress, so the whole status, only while it shows.
+        text: SettingsStrings.syncState(ref.watch(statusProvider).requireValue),
         onTap: () => context.push(Routes.activity),
       ),
       _ => null,

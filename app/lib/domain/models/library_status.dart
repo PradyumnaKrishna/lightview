@@ -53,7 +53,7 @@ enum WaitReason { charging, wifi, dailyLimit }
 
 /// The stages of background work, in the order they run.
 enum Stage {
-  unlock,
+  keys,
   choices,
   walk,
   fetch,
@@ -63,8 +63,8 @@ enum Stage {
   upload,
   copy;
 
-  /// The stages that are sync's: turning it on, choices, kept data both ways, and dated copies.
-  bool get isSync => this == unlock || this == choices || this == fetch || this == upload || this == copy;
+  /// The stages that are sync's: the library's keys, choices, kept data both ways, and dated copies.
+  bool get isSync => this == keys || this == choices || this == fetch || this == upload || this == copy;
 }
 
 /// Why a stage with work waits.
