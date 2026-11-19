@@ -18,6 +18,7 @@ import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../common_strings.dart';
+import '../settings/backup_strings.dart';
 import '../settings/settings_strings.dart';
 import 'activity_strings.dart';
 
@@ -63,6 +64,9 @@ class _Body extends ConsumerWidget {
       if (status.tilesWaiting > 0)
         ActivityStrings.tilesWaiting(status.tilesWaiting, onlyOpened: settings.previewScope == PreviewScope.openedOnly),
     ];
+    // Sync's stages with work, one line each with what holds it; the card's title names the one running.
+    final sync = status.stages.where((s) => s.stage.isSync).toList();
+    final running = status.running;
     final now = activity?.now ?? const [];
     final recent = activity?.recent ?? const [];
     return ListView(
@@ -78,7 +82,15 @@ class _Body extends ConsumerWidget {
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text(SettingsStrings.syncState(status), style: text.titleMedium)),
+                    Expanded(
+                      child: Text(
+                        // One stage runs at a time: a sync stage running means indexing is idle.
+                        running != null && running.isSync
+                            ? BackupStrings.syncWork(running, null)
+                            : SettingsStrings.syncState(status),
+                        style: text.titleMedium,
+                      ),
+                    ),
                     // Pausing is set in Settings › Library, which asks for how long; here only
                     // a pause already set can be lifted.
                     if (paused)
@@ -98,10 +110,19 @@ class _Body extends ConsumerWidget {
           ),
         ),
         const SectionHeader('Left to do'),
-        if (left.isEmpty)
+        if (left.isEmpty && sync.isEmpty)
           ListRow(title: 'Nothing left to do.', subtitle: SettingsStrings.nextCheck(status.nextCheck))
-        else
+        else ...[
           for (final line in left) ListRow(title: line),
+          for (final s in sync)
+            ListRow(
+              title: BackupStrings.syncWork(s.stage, s.left),
+              subtitle: switch (s.waiting) {
+                final wait? => BackupStrings.waits(wait),
+                null => null,
+              },
+            ),
+        ],
         if (now.isNotEmpty) ...[const SectionHeader('Now'), for (final w in now) _Working(work: w)],
         if (recent.isNotEmpty) ...[
           const SectionHeader('Recently'),

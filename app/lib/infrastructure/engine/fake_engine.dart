@@ -982,6 +982,18 @@ class FakeEngine
 
   @override
   Future<SyncStatus> syncNow() async {
+    setStatus(
+      LibraryStatus(
+        state: _status.state,
+        lastCheck: _status.lastCheck,
+        usedTodayBytes: _status.usedTodayBytes,
+        running: Stage.upload,
+        stages: [
+          (stage: Stage.upload, left: itemCount, waiting: null),
+          (stage: Stage.copy, left: null, waiting: StageWait.charger),
+        ],
+      ),
+    );
     pushSyncStatus(SyncStatus(on: choiceSync.on, lastSynced: syncedAt));
     return choiceSync;
   }

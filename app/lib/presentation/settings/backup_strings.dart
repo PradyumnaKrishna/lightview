@@ -68,38 +68,49 @@ abstract final class BackupStrings {
   /// finished.
   static String syncState(SyncStatus s, LibraryStatus? library, {required bool paused}) {
     if (paused) return 'Paused';
-    if (library?.running case final stage? when stage.isSync) {
-      final what = switch (stage) {
-        Stage.keys => 'Checking the library\'s keys',
-        Stage.fetch => 'Downloading from your backup',
-        Stage.upload => 'Backing up to Drive',
-        Stage.copy => 'Saving today\'s backup',
-        _ => 'Updating albums and favorites',
-      };
-      final left = library!.runningLeft;
-      return left != null ? '$what · ${formatCount(left)} left' : what;
-    }
+    if (library?.running case final stage? when stage.isSync) return syncWork(stage, library!.runningLeft);
     if (s.problem case final problem? when problem.needsOwner) {
       return syncProblem(problem, s.problemDevice);
     }
     final waiting = library?.stages.where((st) => st.stage.isSync && st.waiting != null).firstOrNull?.waiting;
     return switch ((waiting, s.problem, s.lastSynced)) {
-      (final wait?, _, _) => switch (wait) {
-        StageWait.paused => 'Paused',
-        StageWait.signedOut => 'Signed out of Google',
-        StageWait.storageLow => 'Waiting for storage space',
-        StageWait.batteryLow => 'Waiting for the battery to charge',
-        StageWait.offline => 'Waiting for a connection',
-        StageWait.wifi => 'Waiting for Wi-Fi',
-        StageWait.charger => 'Waiting for the charger',
-        StageWait.dailyLimit => 'Today\'s data limit reached',
-        StageWait.needsPassphrase => 'Needs your recovery key',
-      },
+      (final wait?, _, _) => waits(wait),
       (null, final problem?, _) => syncProblem(problem, s.problemDevice),
       (null, null, final at?) => 'Last backed up ${formatWhen(at)}',
       (null, null, null) => 'Not backed up yet',
     };
   }
+
+  /// A sync [stage]'s work, as the work notification titles it, with what is [left] of it when counted.
+  ///
+  /// [stage] must be one of sync's ([Stage.isSync]); any other throws an [ArgumentError].
+  static String syncWork(Stage stage, int? left) {
+    final what = switch (stage) {
+      Stage.keys => 'Checking the library\'s keys',
+      Stage.choices => 'Updating albums and favorites',
+      Stage.fetch => 'Downloading from your backup',
+      Stage.upload => 'Backing up to Drive',
+      Stage.copy => 'Saving today\'s backup',
+      Stage.walk ||
+      Stage.details ||
+      Stage.local ||
+      Stage.previews => throw ArgumentError.value(stage, 'stage', 'not sync\'s'),
+    };
+    return left != null ? '$what · ${formatCount(left)} left' : what;
+  }
+
+  /// What a stage with work waits for.
+  static String waits(StageWait w) => switch (w) {
+    StageWait.paused => 'Paused',
+    StageWait.signedOut => 'Signed out of Google',
+    StageWait.storageLow => 'Waiting for storage space',
+    StageWait.batteryLow => 'Waiting for the battery to charge',
+    StageWait.offline => 'Waiting for a connection',
+    StageWait.wifi => 'Waiting for Wi-Fi',
+    StageWait.charger => 'Waiting for the charger',
+    StageWait.dailyLimit => 'Today\'s data limit reached',
+    StageWait.needsPassphrase => 'Needs your recovery key',
+  };
 
   /// The user's words for [p]; [device] names the device it is about, when it is about one.
   static String syncProblem(SyncProblem p, [String? device]) => switch (p) {
