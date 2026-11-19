@@ -26,7 +26,9 @@ data class Condemned(val pack: String, val since: Instant)
  * its packs no copy needs, which it deletes after a wait; [keyring] the highest keyring
  * version its build reads (1 for builds before key rotation, 3 from key epochs), which holds
  * the library's move to key epochs back until every device in use reads them; [head] the
- * key epoch it last took (§10.9). Readers keep each device's highest [seq], [opsNext], newest
+ * key epoch it last took (§10.9); [marks] whether its build reads marks of deletion
+ * ([Deletion.READS]; 0 when its entry doesn't say), which holds a deletion of Drive's data
+ * back while a device in use doesn't. Readers keep each device's highest [seq], [opsNext], newest
  * copy and head: any of them going backwards is a rollback ([wentBack],
  * [SyncStore.sawEntry]).
  */
@@ -40,6 +42,7 @@ data class DeviceEntry(
     val condemned: List<Condemned> = emptyList(),
     val keyring: Int = Keyring.READS,
     val head: String? = null,
+    val marks: Int = Deletion.READS,
 ) {
     val newestCopy: Long get() = copies.maxOfOrNull { it.seq } ?: -1
 
@@ -72,6 +75,7 @@ data class DeviceEntry(
             .put("opsNext", opsNext)
             .put("keyring", keyring)
             .apply { head?.let { put("head", it) } }
+            .put("marks", marks)
             .put(
                 "copies",
                 JSONArray(
@@ -104,9 +108,9 @@ data class DeviceEntry(
 
         /**
          * Versions 1 and 2 were plain entries of builds before the pipeline (§10.4); 4 adds
-         * `keyring`, 5 `head`, which version 3 readers ignore.
+         * `keyring`, 5 `head`, 6 `marks`, which version 3 readers ignore.
          */
-        const val VERSION = 5
+        const val VERSION = 6
         const val READ_VERSION = 3
 
         /**
@@ -173,6 +177,7 @@ data class DeviceEntry(
                     },
                 keyring = root.optInt("keyring", 1),
                 head = root.optString("head").ifEmpty { null },
+                marks = root.optInt("marks", 0),
             )
         }
 

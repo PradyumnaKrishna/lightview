@@ -940,11 +940,13 @@ class FakeEngine
   static final syncedAt = DateTime(2026, 11, 11, 18, 40);
 
   /// Joins the library's data with this phone's passphrase or [passphrase], or starts it
-  /// with this phone's, as the engine does; Google's consent always passes. The first
+  /// with this phone's, as the engine does, once a deletion under way is done; Google's consent always passes. The first
   /// sync "runs in the background": it is pushed done at once.
   @override
   Future<TurnOn> turnOn({String? passphrase}) async {
     if (driveDataRefusal case final refusal?) return TurnOnRefused(refusal);
+    // As the engine's Keys stage: a deletion of Drive's data under way finishes first.
+    await _deleting?.future;
     final library = libraryPassphrase;
     if (library == null) {
       // Started only with a passphrase it can read now, as the engine's Unlock stage.
@@ -1067,7 +1069,7 @@ class FakeEngine
 
   void _ask(SyncIntentKind kind, String? target) => _pushIntents([
     ...choiceSync.intents,
-    (id: ++_intentIds, kind: kind, target: target, problem: null, failed: false),
+    (id: ++_intentIds, kind: kind, target: target, problem: null, failed: false, left: null),
   ]);
 
   void _pushIntents(List<SyncIntent> intents) => pushSyncStatus(
@@ -1083,16 +1085,32 @@ class FakeEngine
   );
 
   @override
-  Future<void> cancelIntent(int id) async => _pushIntents([
-    for (final i in choiceSync.intents)
-      if (i.id != id) i,
-  ]);
+  Future<void> cancelIntent(int id) async {
+    if (id == _deletingId) _deleted();
+    _pushIntents([
+      for (final i in choiceSync.intents)
+        if (i.id != id) i,
+    ]);
+  }
 
   /// Whether deleting Light View's data in Drive was asked, for tests.
   bool driveDataDeleted = false;
 
   /// The device whose older version refuses [deleteDriveData], for tests; null allows it.
   String? deleteRefusedBy;
+
+  /// How long a deletion of Drive's data takes in the background; tests may change it.
+  Duration deleteTakes = const Duration(seconds: 2);
+
+  int? _deletingId;
+  Timer? _deleteTimer;
+  Completer<void>? _deleting;
+
+  void _deleted() {
+    _deleteTimer?.cancel();
+    _deleting?.complete();
+    _deleteTimer = _deleting = _deletingId = null;
+  }
 
   @override
   Future<bool?> driveDataExists() async => driveAccess ? libraryPassphrase != null || choiceSync.on : null;
@@ -1124,14 +1142,19 @@ class FakeEngine
   }
 
   /// Asks to delete the library's data on Drive and turns sync off here, as the engine does;
-  /// Google's consent always passes. The deletion stays pending, as one under way.
+  /// Google's consent always passes. The deletion is pending for [deleteTakes], then done;
+  /// asked again meanwhile, the one under way stands.
   @override
-  Future<DeleteDriveData> deleteDriveData() async {
-    if (deleteRefusedBy case final device?) return DeleteDriveDataRefused(device);
+  Future<DeleteDriveData> deleteDriveData({bool force = false}) async {
+    if (deleteRefusedBy case final device? when !force) return DeleteDriveDataRefused(device);
+    if (_deletingId != null) return const DeleteDriveDataStarted();
     libraryPassphrase = null;
     driveDataDeleted = true;
     pushSyncStatus(SyncStatus.off);
     _ask(SyncIntentKind.deleteAll, null);
+    final id = _deletingId = _intentIds;
+    _deleting = Completer();
+    _deleteTimer = Timer(deleteTakes, () => cancelIntent(id));
     return const DeleteDriveDataStarted();
   }
 

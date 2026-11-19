@@ -33,11 +33,9 @@ enum SyncProblem {
 
 enum SyncIntentKind { turnOn, remove, changeKey, restore, revert, deleteAll }
 
-/// A user's ask not done yet: its [id] (to cancel it, [SyncClient.cancelIntent]), [kind],
-/// what it is about ([target]: a device's stream, or a copy's id), why its last try failed
-/// ([problem]), and whether it [failed] for good: it is then never tried again, and stays
-/// until cancelled. One not failed is tried again on its own.
-typedef SyncIntent = ({int id, SyncIntentKind kind, String? target, SyncProblem? problem, bool failed});
+/// A [failed] intent is never tried again and stays until cancelled; others retry on their own.
+/// [left] is null for other kinds and before the first count.
+typedef SyncIntent = ({int id, SyncIntentKind kind, String? target, SyncProblem? problem, bool failed, int? left});
 
 final class SyncStatus {
   const SyncStatus({

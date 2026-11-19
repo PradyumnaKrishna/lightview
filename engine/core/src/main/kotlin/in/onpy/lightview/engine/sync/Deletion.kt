@@ -24,12 +24,13 @@ class Deletion(val libraryId: String, val device: String?) {
         const val MOST = 4L shl 10
 
         /**
-         * The last version whose builds don't read marks: a device of it would put a deleted
+         * The version of marks a build reads, as its device entry says ([DeviceEntry.marks]):
+         * an entry without it is of a build that doesn't read them, which would put a deleted
          * library back, so Drive's data isn't deleted while one is in use ([holdingBack]).
          */
-        const val LAST_UNAWARE = "0.5.0-beta10"
+        const val READS = 1
 
-        /** Deletes run this many at a time; Drive has no batch delete in its REST API v3. */
+        /** Drive has HTTP batch requests; parallel single deletes are simpler and resume as well. */
         private const val PARALLEL = 8
 
         fun libraryOf(name: String): String? =
@@ -50,37 +51,13 @@ class Deletion(val libraryId: String, val device: String?) {
             )
 
         /**
-         * Whether a build of [appVersion] (its version name) reads marks:
-         * one after [LAST_UNAWARE]. A version that can't be read is taken as one that doesn't.
-         */
-        fun readBy(appVersion: String): Boolean {
-            val order = orderOf(appVersion) ?: return false
-            return order > orderOf(LAST_UNAWARE)!!
-        }
-
-        /** [version] as a string that sorts as versions do: a release after its pre-releases. */
-        private fun orderOf(version: String): String? {
-            val (major, minor, patch, label, n) = VERSION.matchEntire(version)?.destructured ?: return null
-            // '~' sorts after every label, as a release comes after its betas.
-            return "%06d.%06d.%06d.%s.%06d".format(
-                major.toInt(),
-                minor.toInt(),
-                patch.toInt(),
-                label.ifEmpty { "~" },
-                n.ifEmpty { "0" }.toInt(),
-            )
-        }
-
-        private val VERSION = Regex("""(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-([a-z]+)(\d{1,6}))?(?:\+.*)?""")
-
-        /**
          * A device of the library seen in the last 30 days, other than [own] (this device's
-         * stream), whose build doesn't read marks ([readBy]); null when none. Only devices
-         * whose entries this device read count: with none read (sync off, its recovery key
-         * lost), none holds back.
+         * stream), whose entry doesn't say its build reads marks ([READS]); null when none.
+         * Only devices whose entries this device read count: with none read (sync off, its
+         * recovery key lost), none holds back.
          */
         fun holdingBack(store: SyncStore, own: String, now: Instant): SyncStore.Peer? =
-            store.holdingBack(now, own) { !it.sealed || !readBy(it.appVersion) }
+            store.holdingBack(now, own) { (it.entry?.marks ?: 0) < READS }
 
         /**
          * Deletes every file in [data] but marks, [PARALLEL] at a time, the keys (keyring,

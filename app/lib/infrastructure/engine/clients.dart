@@ -311,8 +311,10 @@ abstract interface class SyncClient {
   /// View keeps in Drive (the choices and the device list), turns sync off here and returns
   /// at once: the way out when the passphrase is lost. The deletion runs in the background,
   /// as a [SyncIntentKind.deleteAll] intent in [syncStatus]. Nothing else in Drive and no
-  /// choice on this phone changes. Refused while another device runs an older version.
-  Future<DeleteDriveData> deleteDriveData();
+  /// choice on this phone changes. Refused while another device runs an older version,
+  /// unless [force]d, as the user may choose once told which. Asked again while one is
+  /// under way or failed, that one is tried again at once.
+  Future<DeleteDriveData> deleteDriveData({bool force = false});
 
   /// Null when Drive can't be asked now.
   Future<DriveSpace?> driveSpace();

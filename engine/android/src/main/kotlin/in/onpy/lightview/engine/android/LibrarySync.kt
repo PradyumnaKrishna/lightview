@@ -139,6 +139,10 @@ class LibrarySync internal constructor(
     internal fun start() {
         // Left by early builds, which kept sync's state there before user.db did.
         context.deleteSharedPreferences("library_sync")
+        // A deletion of Drive's data asked before the process ended, sync not yet off: off now.
+        if (intents.states().any { it.kind == IntentKind.DeleteAll } && joining() != null) {
+            switchOff(clearLastSynced = true)
+        }
         state.value = load()
     }
 
@@ -304,8 +308,7 @@ class LibrarySync internal constructor(
 
             override suspend fun pending(): Pipeline.Pending? {
                 val wanted = intents.pending()
-                // Deleting Drive's data: the files left, as its last slice counted them.
-                if (wanted.any { it is KeyIntent.DeleteAll }) return Pipeline.Pending(deleteLeft)
+                if (wanted.any { it is KeyIntent.DeleteAll }) return Pipeline.Pending(null)
                 val ran = keysRanAt
                 return Pipeline.Pending(null).takeIf {
                     wanted.any { it is KeyIntent.TurnOn } ||
@@ -397,8 +400,8 @@ class LibrarySync internal constructor(
         }
     }
 
-    /** The user's asks not done yet, as the pipeline's status shows them. */
-    fun intentStates(): List<IntentState> = intents.states()
+    fun intentStates(): List<IntentState> =
+        intents.states().map { if (it.kind == IntentKind.DeleteAll) it.copy(left = deleteLeft) else it }
 
     fun cancelIntent(id: Long): Boolean {
         val kind = intents.states().firstOrNull { it.id == id }?.kind ?: return false
@@ -438,19 +441,24 @@ class LibrarySync internal constructor(
      * meanwhile waits for it, then starts a new library, and other devices join it as new.
      *
      * Refused, with nothing changed, while a device seen in the last 30 days runs a build
-     * that doesn't read the mark ([Deletion.holdingBack]): it would put the library back.
+     * that doesn't read the mark ([Deletion.holdingBack]): it would put the library back,
+     * unless [force]d, as the user may choose once told which device. Asked again while one
+     * is under way or failed, that one is tried again at once.
      */
-    suspend fun deleteDriveData(): DeleteDriveData =
+    suspend fun deleteDriveData(force: Boolean): DeleteDriveData =
         withContext(Dispatchers.IO) {
             // A slice under way stops before its next file, rather than this waiting for it.
             cancel()
             running.withLock {
-                Deletion.holdingBack(known, user.syncState().stream, clock.instant())?.let {
-                    return@withLock DeleteDriveData.NeedsUpdate(it.name)
+                if (!force) {
+                    Deletion.holdingBack(known, user.syncState().stream, clock.instant())?.let {
+                        return@withLock DeleteDriveData.Refused(it.name)
+                    }
                 }
-                val library = joining()?.key?.libraryId
+                // The intent first: while one is pending, sync stays off ([start]), so a
+                // crash before it is switched off here is safe.
+                intents.deleteAll(joining()?.key?.libraryId)
                 switchOff(clearLastSynced = true)
-                intents.deleteAll(library)
                 deleteLeft = null
                 ask(StageId.Keys)
                 DeleteDriveData.Started
@@ -469,7 +477,7 @@ class LibrarySync internal constructor(
         withContext(Dispatchers.IO) {
             if (joining() != null) return@withContext DriveData.Exists
             try {
-                if (appData.isEmpty()) DriveData.None else DriveData.Exists
+                if (appData.isEmpty(except = Deletion.PREFIX)) DriveData.None else DriveData.Exists
             } catch (_: SourceException) {
                 DriveData.Unknown
             }
@@ -1051,7 +1059,7 @@ sealed interface DeleteDriveData {
     data object Started : DeleteDriveData
 
     /** Refused: [device], seen in the last 30 days, runs a build that would put the library back. */
-    data class NeedsUpdate(val device: String) : DeleteDriveData
+    data class Refused(val device: String) : DeleteDriveData
 }
 
 data class SyncDevice(

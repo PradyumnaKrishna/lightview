@@ -97,7 +97,8 @@ Future<bool?> forgotRecoveryKey(BuildContext context, WidgetRef ref) async {
 
 /// The credential, then what is deleted and what isn't, then the ask to delete, which
 /// returns at once: Backup shows the deletion going on. True once asked, and sync is off
-/// here; a device on an older version refuses it, and the user is told which.
+/// here. A device on an older version refuses it: the user is told which and the risk,
+/// and may delete anyway.
 Future<bool> deleteDriveData(BuildContext context, WidgetRef ref) async {
   if (!await unlocked(ref.read(deviceClientProvider), 'Delete Light View data in Drive') ||
       !context.mounted ||
@@ -111,19 +112,27 @@ Future<bool> deleteDriveData(BuildContext context, WidgetRef ref) async {
     return false;
   }
   if (!context.mounted) return false;
-  final outcome = await ref.read(syncClientProvider).deleteDriveData();
+  var outcome = await ref.read(syncClientProvider).deleteDriveData();
+  if (outcome case DeleteDriveDataRefused(:final device) when context.mounted) {
+    if (!await confirm(
+          context,
+          title: '$device needs an update',
+          message:
+              '$device may put the old backup back until Light View is updated there. '
+              'Update it first, or turn backup off there.',
+          action: 'Delete anyway',
+          destructive: true,
+        ) ||
+        !context.mounted) {
+      return false;
+    }
+    outcome = await ref.read(syncClientProvider).deleteDriveData(force: true);
+  }
   if (!context.mounted) return false;
   switch (outcome) {
     case DeleteDriveDataStarted():
       return true;
-    case DeleteDriveDataCancelled():
-      return false;
-    case DeleteDriveDataRefused(:final device):
-      await tell(
-        context,
-        title: 'Couldn\'t delete',
-        message: 'Update Light View on $device first, or turn backup off there.',
-      );
+    case DeleteDriveDataCancelled() || DeleteDriveDataRefused():
       return false;
     case DeleteDriveDataFailed(:final problem):
       await tell(context, title: 'Couldn\'t delete', message: BackupStrings.syncProblem(problem));

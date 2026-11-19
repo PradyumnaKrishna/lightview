@@ -132,16 +132,16 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
             is SignInResult.Failed, is SignInResult.OtherAccount -> DriveDataMessage.UNKNOWN
         }
 
-    override suspend fun deleteDriveData(): DeleteDriveDataMessage {
+    override suspend fun deleteDriveData(force: Boolean): DeleteDriveDataMessage {
         when (val allowed = engine().drive.allowAppData(requests::consent)) {
             is SignInResult.SignedIn -> Unit
             SignInResult.Cancelled -> return DeleteDriveDataCancelledMessage()
             is SignInResult.Failed -> return DeleteDriveDataFailedMessage(allowed.error.toMessage())
             is SignInResult.OtherAccount -> return DeleteDriveDataFailedMessage(SyncProblemMessage.SIGNED_OUT)
         }
-        return when (val asked = io { engine().sync.deleteDriveData() }) {
+        return when (val asked = io { engine().sync.deleteDriveData(force) }) {
             DeleteDriveData.Started -> DeleteDriveDataStartedMessage()
-            is DeleteDriveData.NeedsUpdate -> DeleteDriveDataRefusedMessage(asked.device)
+            is DeleteDriveData.Refused -> DeleteDriveDataRefusedMessage(asked.device)
         }
     }
 
@@ -272,6 +272,7 @@ private fun IntentState.toMessage() =
         target = target,
         problem = problem?.toMessage(),
         failed = failed,
+        left = left?.toLong(),
     )
 
 private fun SyncProblem.toMessage() =

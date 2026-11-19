@@ -13,6 +13,7 @@ import `in`.onpy.lightview.engine.android.Notifications
 import `in`.onpy.lightview.engine.android.startedEngine
 import `in`.onpy.lightview.engine.pipeline.PipelineStatus
 import `in`.onpy.lightview.engine.pipeline.StageId
+import `in`.onpy.lightview.engine.sync.IntentKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -20,7 +21,8 @@ import java.text.NumberFormat
 
 /**
  * The one notification for background work: titled by the pipeline's running stage
- * ("Downloading from your backup", "Reading details", "Backing up to Drive"), with what is
+ * ("Downloading from your backup", "Reading details", "Backing up to Drive"; the Keys stage
+ * deleting Light View's data in Drive says that, with its intent's count), with what is
  * left of its work ("1,160 left", as the stage counted it when its slice began) and a bar
  * without an end (a slice's own count restarted at every slice), a **Pause** action that pauses all background work
  * ([PauseDownloadsReceiver]), and a tap that opens the app.
@@ -77,11 +79,26 @@ internal class WorkNotification(private val context: Context) {
 
     private fun notification(): Notification {
         val status = synchronized(open) { shown }
+        val deleting =
+            status?.intents?.firstOrNull { it.kind == IntentKind.DeleteAll }?.takeIf {
+                status.running ==
+                    StageId.Keys
+            }
         val builder =
             builder(context)
-                .setContentTitle(status?.running?.let(::title) ?: "Updating your library")
-                .setProgress(0, 0, true)
-        status?.runningLeft?.let { builder.setContentText("${NumberFormat.getIntegerInstance().format(it)} left") }
+                .setContentTitle(
+                    if (deleting !=
+                        null
+                    ) {
+                        "Deleting Light View data in Drive"
+                    } else {
+                        status?.running?.let(::title)
+                            ?: "Updating your library"
+                    },
+                ).setProgress(0, 0, true)
+        (if (deleting != null) deleting.left else status?.runningLeft)?.let {
+            builder.setContentText("${NumberFormat.getIntegerInstance().format(it)} left")
+        }
         return builder.build()
     }
 

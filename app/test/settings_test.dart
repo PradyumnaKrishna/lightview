@@ -274,6 +274,43 @@ void main() {
     expect(engine.driveDataDeleted, isTrue);
     expect(engine.choiceSync.on, isFalse);
     expect(find.text('Deleting Light View data in Drive'), findsOneWidget);
+
+    await tester.pumpAndSettle(engine.deleteTakes);
+    expect(find.text('Deleting Light View data in Drive'), findsNothing);
+  });
+
+  testWidgets('a deletion refused for an old device goes ahead once the user chooses to', (tester) async {
+    await openSettings(tester, backupPages, sync: const SyncStatus(on: true));
+    engine.deleteRefusedBy = 'Galaxy Tab';
+    await tester.scrollUntilVisible(
+      find.text('Delete Light View data in Drive'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tap(tester, find.text('Delete Light View data in Drive'));
+    await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Delete')));
+    expect(engine.driveDataDeleted, isFalse, reason: 'refused until the user deletes anyway');
+
+    await tap(tester, find.text('Delete anyway'));
+    expect(engine.driveDataDeleted, isTrue);
+    await tester.pumpAndSettle(engine.deleteTakes);
+  });
+
+  testWidgets('a deletion under way can be cancelled, and backup stays off', (tester) async {
+    await openSettings(tester, backupPages, sync: const SyncStatus(on: true));
+    await tester.scrollUntilVisible(
+      find.text('Delete Light View data in Drive'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tap(tester, find.text('Delete Light View data in Drive'));
+    await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Delete')));
+
+    await tap(tester, find.text('Cancel'));
+    await tap(tester, find.text('Stop deleting'));
+
+    expect(find.text('Deleting Light View data in Drive'), findsNothing);
+    expect(engine.choiceSync.on, isFalse);
   });
 
   /// Scrolls to the end of the page, where Delete Light View data in Drive is when offered.
@@ -375,7 +412,14 @@ void main() {
       sync: const SyncStatus(
         on: true,
         intents: [
-          (id: 1, kind: SyncIntentKind.restore, target: 'copy/pixel/12', problem: SyncProblem.damaged, failed: true),
+          (
+            id: 1,
+            kind: SyncIntentKind.restore,
+            target: 'copy/pixel/12',
+            problem: SyncProblem.damaged,
+            failed: true,
+            left: null,
+          ),
         ],
       ),
     );

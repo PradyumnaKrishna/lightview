@@ -4,12 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../domain/models/library_status.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
+import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
@@ -160,11 +160,23 @@ class _BackupPageState extends ConsumerState<BackupPage> {
               subtitle: switch ((deleting.failed, deleting.problem)) {
                 (true, final p) => 'Stopped · ${BackupStrings.syncProblem(p ?? SyncProblem.unknown)}',
                 (false, final p?) => '${BackupStrings.syncProblem(p)} · trying again soon',
-                (false, null) => switch (library?.stages.where((s) => s.stage == Stage.keys).firstOrNull?.left) {
-                  final left? => '$left left',
+                (false, null) => switch (deleting.left) {
+                  final left? => '${formatCount(left)} left',
                   null => 'Starting…',
                 },
               },
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (deleting.problem != null)
+                    AppButton(emphasis: ButtonEmphasis.plain, onPressed: _deleteNow, label: 'Try now'),
+                  AppButton(
+                    emphasis: ButtonEmphasis.plain,
+                    onPressed: () => _stopDeleting(deleting.id),
+                    label: MaterialLocalizations.of(context).cancelButtonLabel,
+                  ),
+                ],
+              ),
             ),
           ]
           // Unless Drive is known to hold nothing: with no folder grant yet (a fresh install
@@ -212,6 +224,30 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     final latest = copies?.firstOrNull?.at;
     final parts = [if (every != null) BackupStrings.every(every), if (latest != null) 'latest ${formatWhen(latest)}'];
     return parts.isEmpty ? null : parts.join(' · ');
+  }
+
+  Future<void> _deleteNow() async {
+    final outcome = await ref.read(syncClientProvider).deleteDriveData(force: true);
+    if (outcome is DeleteDriveDataFailed && mounted) {
+      showToast(context, BackupStrings.syncProblem(outcome.problem), kind: ToastKind.error);
+    }
+  }
+
+  /// Cancels the deletion of Drive's data (intent [id]) once the user agrees. Backup stays off.
+  Future<void> _stopDeleting(int id) async {
+    if (!await confirm(
+          context,
+          title: 'Stop deleting?',
+          message:
+              'What\'s deleted stays deleted, and once deleting started your other devices '
+              'stop backing up. Backup stays off here. To finish, delete again; to start '
+              'afresh, turn backup on.',
+          action: 'Stop deleting',
+        ) ||
+        !mounted) {
+      return;
+    }
+    await ref.read(syncClientProvider).cancelIntent(id);
   }
 
   Future<void> _toggle(bool turnOn) async {

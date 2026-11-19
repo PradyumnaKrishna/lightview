@@ -97,7 +97,7 @@ class KeySimulationTest {
 
         override fun list(prefix: String) = reach().let { drive.list(prefix) }
 
-        override fun isEmpty() = reach().let { drive.isEmpty() }
+        override fun isEmpty(except: String) = reach().let { drive.isEmpty(except) }
 
         override fun startToken() = reach().let { drive.startToken() }
 

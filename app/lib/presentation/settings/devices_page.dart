@@ -57,9 +57,9 @@ class DevicesPage extends ConsumerWidget {
                 ListRow(
                   title: d.name,
                   subtitle: switch (removals[d.stream]) {
-                    (failed: true, :final problem, id: _, kind: _, target: _) =>
+                    (failed: true, :final problem, id: _, kind: _, target: _, left: _) =>
                       'Couldn\'t remove · ${BackupStrings.syncProblem(problem ?? SyncProblem.unknown)}',
-                    (problem: final problem?, failed: false, id: _, kind: _, target: _) =>
+                    (problem: final problem?, failed: false, id: _, kind: _, target: _, left: _) =>
                       'Removing… ${BackupStrings.syncProblem(problem)} · trying again soon',
                     _? => 'Removing…',
                     null when d.stale => 'Not seen since ${formatDay(d.lastSynced)}',

@@ -33,18 +33,13 @@ enum class IntentKind(val wire: String) {
     DeleteAll("deleteAll"),
 }
 
-/**
- * A user's ask not done yet, as the app shows it: its [kind], what it is about ([target]:
- * a device's stream, or a copy's logical name) and why its last try failed ([problem]).
- * One that [failed] for good is never tried again; it stays until the user cancels it
- * ([Intents.cancel], by [id]).
- */
 data class IntentState(
     val id: Long,
     val kind: IntentKind,
     val target: String?,
     val problem: SyncProblem?,
     val failed: Boolean,
+    val left: Int? = null,
 )
 
 sealed interface CopyIntent {

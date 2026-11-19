@@ -270,10 +270,8 @@ enum class DriveDataMessage(val raw: Int) {
 }
 
 /**
- * A user's ask the background work hasn't done yet: its [id] (to cancel it), [kind],
- * what it is about ([target]: a device's stream, or a copy's id), why its last try failed
- * ([problem]), and whether it [failed] for good: it is then never tried again, and stays
- * until cancelled.
+ * [failed] for good: never tried again, it stays until cancelled. [left]: what a deletion of
+ * Drive's data has left, as last counted.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -282,7 +280,8 @@ data class SyncIntentMessage (
   val kind: SyncIntentKindMessage,
   val target: String? = null,
   val problem: SyncProblemMessage? = null,
-  val failed: Boolean
+  val failed: Boolean,
+  val left: Long? = null
 )
  {
   companion object {
@@ -292,7 +291,8 @@ data class SyncIntentMessage (
       val target = pigeonVar_list[2] as String?
       val problem = pigeonVar_list[3] as SyncProblemMessage?
       val failed = pigeonVar_list[4] as Boolean
-      return SyncIntentMessage(id, kind, target, problem, failed)
+      val left = pigeonVar_list[5] as Long?
+      return SyncIntentMessage(id, kind, target, problem, failed, left)
     }
   }
   fun toList(): List<Any?> {
@@ -302,6 +302,7 @@ data class SyncIntentMessage (
       target,
       problem,
       failed,
+      left,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -312,7 +313,7 @@ data class SyncIntentMessage (
       return true
     }
     val other = other as SyncIntentMessage
-    return SyncPigeonUtils.deepEquals(this.id, other.id) && SyncPigeonUtils.deepEquals(this.kind, other.kind) && SyncPigeonUtils.deepEquals(this.target, other.target) && SyncPigeonUtils.deepEquals(this.problem, other.problem) && SyncPigeonUtils.deepEquals(this.failed, other.failed)
+    return SyncPigeonUtils.deepEquals(this.id, other.id) && SyncPigeonUtils.deepEquals(this.kind, other.kind) && SyncPigeonUtils.deepEquals(this.target, other.target) && SyncPigeonUtils.deepEquals(this.problem, other.problem) && SyncPigeonUtils.deepEquals(this.failed, other.failed) && SyncPigeonUtils.deepEquals(this.left, other.left)
   }
 
   override fun hashCode(): Int {
@@ -322,10 +323,11 @@ data class SyncIntentMessage (
     result = 31 * result + SyncPigeonUtils.deepHash(this.target)
     result = 31 * result + SyncPigeonUtils.deepHash(this.problem)
     result = 31 * result + SyncPigeonUtils.deepHash(this.failed)
+    result = 31 * result + SyncPigeonUtils.deepHash(this.left)
     return result
   }
   override fun toString(): String {
-    return "SyncIntentMessage(id=$id, kind=$kind, target=$target, problem=$problem, failed=$failed)"
+    return "SyncIntentMessage(id=$id, kind=$kind, target=$target, problem=$problem, failed=$failed, left=$left)"
   }
 }
 
@@ -1000,7 +1002,8 @@ class DeleteDriveDataStartedMessage  : DeleteDriveDataMessage() {
 
 /**
  * Refused, nothing changed: [device], seen in the last 30 days, runs a build that would put
- * the data back; it must be updated, or backup turned off there, first.
+ * the data back; it must be updated, or backup turned off there, first, unless the user
+ * asks again with `force`.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -1457,9 +1460,11 @@ interface SyncApi {
   /**
    * Asks to delete everything Light View keeps in Drive's hidden folder, turns sync off
    * here and returns at once: the way out when the passphrase is lost. Asks for Google's
-   * leave for the folder first. The deletion runs in the background, as an intent.
+   * leave for the folder first. The deletion runs in the background, as an intent; asked
+   * again meanwhile, it is tried again at once. [force]: even while a device in use runs a
+   * build that would put the data back, as the user chose once told which.
    */
-  suspend fun deleteDriveData(): DeleteDriveDataMessage
+  suspend fun deleteDriveData(force: Boolean): DeleteDriveDataMessage
 
   companion object {
     /** The codec used by SyncApi. */
@@ -1742,10 +1747,12 @@ interface SyncApi {
       run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.deleteDriveData$separatedMessageChannelSuffix", codec)
         if (api != null) {
-          channel.setMessageHandler { _, reply ->
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val forceArg = args[0] as Boolean
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.deleteDriveData())
+                listOf(api.deleteDriveData(forceArg))
               } catch (exception: Throwable) {
                 SyncPigeonUtils.wrapError(exception)
               }

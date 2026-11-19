@@ -109,12 +109,10 @@ enum CopyLevelMessage { data, details, complete }
 
 enum DriveDataMessage { exists, none, unknown }
 
-/// A user's ask the background work hasn't done yet: its [id] (to cancel it), [kind],
-/// what it is about ([target]: a device's stream, or a copy's id), why its last try failed
-/// ([problem]), and whether it [failed] for good: it is then never tried again, and stays
-/// until cancelled.
+/// [failed] for good: never tried again, it stays until cancelled. [left]: what a deletion of
+/// Drive's data has left, as last counted.
 class SyncIntentMessage {
-  SyncIntentMessage({required this.id, required this.kind, this.target, this.problem, required this.failed});
+  SyncIntentMessage({required this.id, required this.kind, this.target, this.problem, required this.failed, this.left});
 
   int id;
 
@@ -126,8 +124,10 @@ class SyncIntentMessage {
 
   bool failed;
 
+  int? left;
+
   List<Object?> _toList() {
-    return <Object?>[id, kind, target, problem, failed];
+    return <Object?>[id, kind, target, problem, failed, left];
   }
 
   Object encode() {
@@ -142,6 +142,7 @@ class SyncIntentMessage {
       target: result[2] as String?,
       problem: result[3] as SyncProblemMessage?,
       failed: result[4]! as bool,
+      left: result[5] as int?,
     );
   }
 
@@ -158,7 +159,8 @@ class SyncIntentMessage {
         _deepEquals(kind, other.kind) &&
         _deepEquals(target, other.target) &&
         _deepEquals(problem, other.problem) &&
-        _deepEquals(failed, other.failed);
+        _deepEquals(failed, other.failed) &&
+        _deepEquals(left, other.left);
   }
 
   @override
@@ -167,7 +169,7 @@ class SyncIntentMessage {
 
   @override
   String toString() {
-    return 'SyncIntentMessage(id: $id, kind: $kind, target: $target, problem: $problem, failed: $failed)';
+    return 'SyncIntentMessage(id: $id, kind: $kind, target: $target, problem: $problem, failed: $failed, left: $left)';
   }
 }
 
@@ -894,7 +896,8 @@ class DeleteDriveDataStartedMessage extends DeleteDriveDataMessage {
 }
 
 /// Refused, nothing changed: [device], seen in the last 30 days, runs a build that would put
-/// the data back; it must be updated, or backup turned off there, first.
+/// the data back; it must be updated, or backup turned off there, first, unless the user
+/// asks again with `force`.
 class DeleteDriveDataRefusedMessage extends DeleteDriveDataMessage {
   DeleteDriveDataRefusedMessage({required this.device});
 
@@ -1518,8 +1521,10 @@ class SyncApi {
 
   /// Asks to delete everything Light View keeps in Drive's hidden folder, turns sync off
   /// here and returns at once: the way out when the passphrase is lost. Asks for Google's
-  /// leave for the folder first. The deletion runs in the background, as an intent.
-  Future<DeleteDriveDataMessage> deleteDriveData() async {
+  /// leave for the folder first. The deletion runs in the background, as an intent; asked
+  /// again meanwhile, it is tried again at once. [force]: even while a device in use runs a
+  /// build that would put the data back, as the user chose once told which.
+  Future<DeleteDriveDataMessage> deleteDriveData(bool force) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.light_view.SyncApi.deleteDriveData$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1527,7 +1532,7 @@ class SyncApi {
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[force]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(

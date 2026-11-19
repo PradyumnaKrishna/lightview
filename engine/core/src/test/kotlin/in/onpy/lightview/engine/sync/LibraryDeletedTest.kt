@@ -9,6 +9,7 @@ import `in`.onpy.lightview.engine.testUser
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.engine.user.UserData
+import org.json.JSONObject
 import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -236,15 +237,16 @@ class LibraryDeletedTest {
     }
 
     @Test
-    fun `deleting is held back by a device seen in 30 days whose build doesn't read the mark`() {
+    fun `deleting is held back by a device seen in 30 days whose entry doesn't say it reads the mark`() {
         val store = SyncStore(testUser())
-
-        fun seen(version: String) =
-            store.sawEntry("f1", DeviceEntry("tablet", DeviceInfo("tablet", "", version), clock.instant(), 0, 0))
-        seen("0.5.0-beta10")
+        val entry = DeviceEntry("tablet", DeviceInfo("tablet", "", ""), clock.instant(), 0, 0)
+        // As a build before marks wrote it: no `marks` field.
+        val old = JSONObject(String(entry.encode())).apply { remove("marks") }
+        val decoded = DeviceEntry.decode(Logical(FileKind.Device, "tablet"), old.toString().toByteArray())
+        store.sawEntry("f1", assertIs<DeviceEntry.Decoded.Valid>(decoded).entry)
         assertEquals("tablet", Deletion.holdingBack(store, own = "phone", clock.instant())?.name)
 
-        seen("0.5.0-beta11")
+        store.sawEntry("f1", entry.copy(seq = 1))
         assertNull(Deletion.holdingBack(store, own = "phone", clock.instant()))
     }
 
