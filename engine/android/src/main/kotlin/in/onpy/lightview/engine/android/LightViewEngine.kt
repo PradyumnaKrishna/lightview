@@ -408,6 +408,7 @@ class LightViewEngine internal constructor(
             previewsSince = { previewsSince(live.value) },
             dailyLimit = ::dailyLimit,
             covered = sync::covered,
+            freshen = sync::freshen,
             storagePaused = { storagePause.value = it },
             alert = { alerts.check() },
         )

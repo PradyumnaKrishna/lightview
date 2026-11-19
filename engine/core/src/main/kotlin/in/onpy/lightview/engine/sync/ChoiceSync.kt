@@ -167,7 +167,7 @@ class ChoiceSync(
      * says ([DataKey.kindOf]) and files [removed] forgotten. Batches merged before
      * ([SyncStore.mergedBatches]) and indexes read before aren't read again, so a page or
      * listing taken again after a stop costs little. An epoch or card the Keys stage hasn't
-     * read, or the keyring changed (not in a first run's [listing]: the Keys stage read it
+     * read nor refused ([SyncStore.keyRefused]), or the keyring changed (not in a first run's [listing]: the Keys stage read it
      * as this device joined), is kept as due ([SyncStore.keysDue]) before the page's place
      * is, so the change is never lost. False when [stopped] part-way, or the library's mark
      * of deletion is among them ([deleted]), before anything is read.
@@ -199,8 +199,12 @@ class ChoiceSync(
                     if (!listing) store.keysDue = true
                 }
 
+                // An epoch or card the Keys stage hasn't read, nor refused; it reads no other name.
                 file.name.startsWith(Epoch.PREFIX) -> {
-                    if (file.name.removePrefix(Epoch.PREFIX) !in epochs && file.id !in cards) store.keysDue = true
+                    val unread =
+                        (Epoch.isEpoch(file.name) && file.name.removePrefix(Epoch.PREFIX) !in epochs) ||
+                            (EpochCard.epochOf(file.name) != null && file.id !in cards)
+                    if (unread && !store.keyRefused(file.id)) store.keysDue = true
                 }
 
                 // Taken once this page's batches are merged ([SyncStore.sawPlainEntry]).

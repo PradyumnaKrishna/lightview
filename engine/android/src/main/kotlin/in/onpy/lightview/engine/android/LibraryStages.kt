@@ -57,7 +57,8 @@ internal class LibraryStages(
     private val previewsSince: () -> Long,
     private val dailyLimit: () -> Wait.DailyLimit,
     private val covered: () -> Set<String>,
-    /** Records that work stopped because a write found storage full; cleared once the gate finds space. */
+    /** Asks for the Choices stage first when [covered] may be old; true when it asked ([LibrarySync.freshen]). */
+    private val freshen: () -> Boolean,
     private val storagePaused: (StorageFull) -> Unit,
     private val alert: suspend () -> Unit,
 ) {
@@ -139,10 +140,7 @@ internal class LibraryStages(
             }
         }
 
-    /**
-     * Reading details from originals, but for files whose details an index in Drive lists
-     * ([covered]): Fetch takes those, so nothing is downloaded twice, and the rest go on.
-     */
+    /** Files an index in Drive covers are left to Fetch, so nothing is downloaded twice. */
     val details =
         object : Pipeline.Stage {
             override val id = StageId.Details
@@ -152,6 +150,7 @@ internal class LibraryStages(
             override suspend fun pending() = left().takeIf { it > 0 }?.let { Pipeline.Pending(it) }
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
+                if (freshen()) return Pipeline.Slice.More
                 val processor =
                     MetadataProcessor(
                         database,

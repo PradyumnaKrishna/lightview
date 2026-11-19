@@ -738,6 +738,21 @@ class LibrarySync internal constructor(
         return joining()?.let { contentSync(it).covered() }.orEmpty()
     }
 
+    /**
+     * Asks for the Choices stage first when this device's view of Drive's packs is old
+     * ([PackView.stale]): before Upload packs, or Details reads originals, another device may
+     * have packed the same content. True when it asked: the stage ends its slice, Choices
+     * runs before it (an earlier stage asked for), and it goes on with a fresh view. False
+     * while there is no view to bring up to date (not joined, no stream yet), or Choices
+     * would write nothing ([stopped]).
+     */
+    fun freshen(): Boolean {
+        if (joining() == null || user.syncState().stream.isEmpty() || stopped()) return false
+        if (!packView.stale(state.value.lastSynced, clock.instant())) return false
+        askChoices(Duration.ZERO)
+        return true
+    }
+
     val upload =
         object : Pipeline.Stage {
             override val id = StageId.Upload
@@ -749,8 +764,10 @@ class LibrarySync internal constructor(
                 return contentSync(joining).toUpload(level).takeIf { it > 0 }?.let { Pipeline.Pending(it) }
             }
 
-            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
-                copies(keepGoing) { contents, stopped ->
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
+                // Packing by an old view may send what another device just sent.
+                if (freshen()) return Pipeline.Slice.More
+                return copies(keepGoing) { contents, stopped ->
                     val level = settings().syncBackup
                     if (level == BackupLevel.Data) {
                         ContentSync.Report()
@@ -758,6 +775,7 @@ class LibrarySync internal constructor(
                         contents.upload(level, stopped)
                     }
                 }
+            }
         }
 
     private fun contentSync(joining: Membership) =

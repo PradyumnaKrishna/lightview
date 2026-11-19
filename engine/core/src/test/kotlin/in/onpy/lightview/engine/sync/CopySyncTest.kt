@@ -214,27 +214,7 @@ class CopySyncTest {
             val tablet = Phone("tablet")
             tablet.sendAndForget("a.jpg")
             phone.backUp()
-            val phoneStream = phone.user.syncState().stream
-            val tabletStream = tablet.user.syncState().stream
-            DeviceEntries(drive, phone.key, phone.user, phone.store, DeviceInfo("phone", "phone", "test"), clock)
-                .remove(tabletStream)
-            // The epoch removing the tablet, which the phone took; the phone is its only member.
-            val recovery = NewPassphrase(BackupKey.derive(passphrase), null)
-            val signer = DeviceKeys.random()
-            val genesis = Epoch.genesis(phone.key, recovery.key)
-            val removal =
-                Epoch.make(
-                    genesis,
-                    phoneStream,
-                    signer,
-                    phone.key,
-                    recovery,
-                    at = null,
-                    removed = setOf(tabletStream),
-                    members = listOf(Member(phoneStream, signer.signKey, signer.boxKey)),
-                )
-            listOf(genesis, removal).forEach { phone.store.sawEpoch(it, it.id, clock.instant()) }
-            phone.head = removal.id
+            phone.removes(tablet, members = listOf(phone))
 
             phone.days(25)
             assertEquals(1, phone.packs())
@@ -242,6 +222,47 @@ class CopySyncTest {
             phone.days(20)
             assertEquals(0, phone.packs())
         }
+
+    @Test
+    fun `a removed device's packs are collected by the next member when the lowest isn't seen for 30 days`() =
+        runTest {
+            // Both seen once; the member with the lowest stream then never runs again.
+            val (gone, phone) =
+                listOf(Phone("one"), Phone("two"))
+                    .onEach { it.choices() }
+                    .sortedBy { it.user.syncState().stream }
+            val tablet = Phone("tablet")
+            tablet.sendAndForget("a.jpg")
+            phone.backUp()
+            phone.removes(tablet, members = listOf(gone, phone))
+
+            phone.days(45)
+            assertEquals(0, phone.packs())
+        }
+
+    private fun Phone.removes(tablet: Phone, members: List<Phone>) {
+        val tabletStream = tablet.user.syncState().stream
+        DeviceEntries(drive, key, user, store, DeviceInfo("phone", "phone", "test"), clock).remove(tabletStream)
+        val recovery = NewPassphrase(BackupKey.derive(passphrase), null)
+        val genesis = Epoch.genesis(key, recovery.key)
+        val removal =
+            Epoch.make(
+                genesis,
+                user.syncState().stream,
+                DeviceKeys.random(),
+                key,
+                recovery,
+                at = null,
+                removed = setOf(tabletStream),
+                members =
+                    members.map {
+                        val signer = DeviceKeys.random()
+                        Member(it.user.syncState().stream, signer.signKey, signer.boxKey)
+                    },
+            )
+        listOf(genesis, removal).forEach { store.sawEpoch(it, it.id, clock.instant()) }
+        head = removal.id
+    }
 
     @Test
     fun `retention keeps the newest of the last 7 days and of the 4 weeks before, and always the newest copy`() {

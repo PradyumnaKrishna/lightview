@@ -13,9 +13,11 @@ import `in`.onpy.lightview.engine.source.SourceException
 import kotlinx.coroutines.test.runTest
 import java.io.File
 import java.io.InputStream
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -38,18 +40,9 @@ class ContentSyncTest {
             assertIs<Joined.Ready>(
                 joinLibrary(drive, kept = null, passphrase = passphrase, startWith = BackupKey.derive(passphrase)),
             ).key
+        val backup = LibraryBackup(library.catalog.db, library.kept, user, library.files, library.clock)
         val contents =
-            ContentSync(
-                data,
-                key,
-                user,
-                store,
-                LibraryBackup(library.catalog.db, library.kept, user, library.files, library.clock),
-                budget,
-                library.clock,
-                packBytes,
-                spanBytes = spanBytes,
-            )
+            ContentSync(data, key, user, store, backup, budget, library.clock, packBytes, spanBytes = spanBytes)
 
         fun choices() = ChoiceSync(drive, key, user, store, DeviceInfo("phone", "phone", "test"), library.clock).run()
 
@@ -124,6 +117,18 @@ class ContentSyncTest {
 
             assertEquals(0, tablet.sync().sent)
         }
+
+    @Test
+    fun `a stage asks for choices before packing or reading originals by a view older than FRESH, once per FRESH`() {
+        val view = Phone().let { PackView(it.store, it.backup) }
+        val now = Instant.now()
+
+        assertFalse(view.stale(read = now.minus(PackView.FRESH).plusSeconds(1), now))
+        assertTrue(view.stale(read = now.minus(PackView.FRESH), now))
+        // Choices couldn't run: the stage goes on with the view it has until FRESH has passed again.
+        assertFalse(view.stale(read = now.minus(PackView.FRESH), now.plusSeconds(60)))
+        assertTrue(view.stale(read = null, now.plus(PackView.FRESH)))
+    }
 
     @Test
     fun `a cancelled run keeps the packs it sent, and the next sends only the rest`() =

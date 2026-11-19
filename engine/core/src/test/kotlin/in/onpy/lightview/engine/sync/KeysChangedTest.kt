@@ -129,6 +129,21 @@ class KeysChangedTest {
         assertFalse(old.store.keysDue)
     }
 
+    @Test
+    fun `a key file the Keys stage refused doesn't make it due again when it shows up in the changes again`() {
+        oldRemoved()
+        tablet.keys.run()
+        tablet.choices()
+        val forged = drive.create(Epoch.PREFIX + "f".repeat(64), "not an epoch".toByteArray(), emptyMap())
+        tablet.choices()
+        tablet.keys.run()
+
+        drive.update(forged, "still not an epoch".toByteArray(), emptyMap())
+        tablet.choices()
+
+        assertFalse(tablet.store.keysDue)
+    }
+
     private companion object {
         fun recoveryKey(): NewPassphrase =
             Passphrase.random().let { NewPassphrase(derive(it, ByteArray(16).also(java.util.Random()::nextBytes)), it) }

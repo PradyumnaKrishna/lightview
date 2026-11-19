@@ -165,16 +165,19 @@ class CopySync(
     }
 
     /**
-     * The streams whose packs this device collects as its own, besides its own [stream]:
-     * those the head epoch's chain removed at least [Keys.GRACE] ago (time for a removed
-     * device to have stopped writing, and for every member to follow), when this device is
-     * the head's member with the lowest stream, so two devices never race to delete them.
-     * None before the library has epochs.
+     * One member collects at a time: the lowest stream among the head's members seen within
+     * [Keys.GRACE]. Two that briefly both collect delete only what no kept copy lists, as each
+     * would alone.
      */
     private fun orphaned(stream: String, now: Instant): Set<String> {
         val head = head ?: return emptySet()
         val epoch = store.epochs()[head]?.let { Epoch.parse(Epoch.PREFIX + head, it.bytes) } ?: return emptySet()
-        if (epoch.members.minOfOrNull { it.stream } != stream) return emptySet()
+        val seen =
+            store
+                .peers()
+                .filter { Duration.between(it.lastSeen, now) < Keys.GRACE }
+                .mapTo(mutableSetOf(stream)) { it.stream }
+        if (epoch.members.filter { it.stream in seen }.minOfOrNull { it.stream } != stream) return emptySet()
         return store
             .removedBy(head)
             .filterValues { Duration.between(it, now) >= Keys.GRACE }
