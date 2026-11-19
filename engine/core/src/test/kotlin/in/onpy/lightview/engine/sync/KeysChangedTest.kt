@@ -5,6 +5,8 @@ import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.Passphrase
+import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.testUser
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
@@ -12,6 +14,7 @@ import `in`.onpy.lightview.engine.user.UserData
 import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -142,6 +145,34 @@ class KeysChangedTest {
         tablet.choices()
 
         assertFalse(tablet.store.keysDue)
+    }
+
+    @Test
+    fun `a change to the keys stays due when the Keys stage can't reach Drive`() {
+        oldRemoved()
+        tablet.choices()
+        val offline =
+            object : AppData by drive {
+                override fun list(prefix: String): List<AppDataFile> =
+                    throw SourceException(SourceError.Offline, "offline")
+            }
+        val keys = Keys(offline, tablet.user, tablet.store, { tablet.info }, clock, tablet.local, tablet.intents)
+
+        assertFailsWith<SourceException> { keys.run() }
+
+        assertTrue(tablet.store.keysDue)
+    }
+
+    @Test
+    fun `a change to the keys stays due when the Keys stage found the keyring damaged`() {
+        phone.asked += KeyIntent.TurnOn(1, null)
+        phone.keys.run()
+        drive.update(drive.list(Keyring.FILE).single().id, "damaged".toByteArray(), emptyMap())
+        phone.store.keysDue = true
+
+        assertEquals(SyncProblem.Damaged(1), phone.keys.run().problem)
+
+        assertTrue(phone.store.keysDue)
     }
 
     private companion object {

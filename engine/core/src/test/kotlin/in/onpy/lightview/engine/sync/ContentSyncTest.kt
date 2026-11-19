@@ -34,7 +34,7 @@ class ContentSyncTest {
         val library = PipelineHarness(source = source)
         var limit = Long.MAX_VALUE
         val budget = DownloadBudget(library.catalog.db, { limit }, library.clock)
-        private val user = library.catalog.userData(library.user)
+        val user = library.catalog.userData(library.user)
         val store = SyncStore(library.user)
         val key =
             assertIs<Joined.Ready>(
@@ -244,6 +244,47 @@ class ContentSyncTest {
             tablet.contents.fetch(Long.MIN_VALUE)
 
             assertEquals(0, tablet.budget.usedToday())
+        }
+
+    @Test
+    fun `after a restart, an upload sends nothing into a library marked deleted`() =
+        runTest {
+            val phone = Phone()
+            phone.library.indexed("a.jpg")
+            Deletion.write(drive, phone.key.libraryId, "tablet", phone.library.clock.instant())
+            phone.choices()
+            val before = drive.names
+
+            // A new process: nothing in memory says the library was deleted.
+            val restarted =
+                ContentSync(
+                    drive,
+                    phone.key,
+                    phone.user,
+                    SyncStore(phone.library.user),
+                    phone.backup,
+                    phone.budget,
+                    phone.library.clock,
+                )
+            restarted.upload(BackupLevel.Details)
+
+            assertEquals(before, drive.names)
+        }
+
+    @Test
+    fun `a fetch in a library marked deleted finds nothing damaged`() =
+        runTest {
+            val phone = Phone()
+            phone.library.indexed("a.jpg")
+            phone.sync()
+            val tablet = Phone()
+            tablet.library.list()
+            tablet.choices()
+            Deletion.write(drive, tablet.key.libraryId, "phone", tablet.library.clock.instant())
+            drive.list().filter { Deletion.libraryOf(it.name) == null }.forEach { drive.delete(it.id) }
+            tablet.choices()
+
+            assertEquals(0, tablet.contents.fetch(Long.MIN_VALUE).damaged)
         }
 
     @Test

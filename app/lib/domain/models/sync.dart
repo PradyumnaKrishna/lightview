@@ -22,14 +22,8 @@ enum SyncProblem {
 
   needsUpdate,
 
-  /// The library's data in Drive was deleted, from [SyncStatus.problemDevice] at
-  /// [SyncStatus.problemAt] when known: nothing is written to it from here, and the choices
-  /// here stay. Turning sync off and on starts again.
+  /// Nothing is written to Drive from here and the choices here stay; turning sync off and on starts again.
   libraryDeleted,
-
-  /// The library's data is gone from Drive, with no word of who deleted it: nothing is put
-  /// back from here. Turning sync off and on starts again.
-  libraryGone,
 
   unknown;
 
@@ -51,7 +45,6 @@ final class SyncStatus {
     this.lastSynced,
     this.problem,
     this.problemDevice,
-    this.problemAt,
     this.unlocking = false,
     this.needsKey = false,
     this.intents = const [],
@@ -65,9 +58,6 @@ final class SyncStatus {
   final SyncProblem? problem;
 
   final String? problemDevice;
-
-  /// When [problem] happened, when it says (the library deleted).
-  final DateTime? problemAt;
 
   final bool unlocking;
 
@@ -113,8 +103,7 @@ final class TurnOnFailed extends TurnOn {
   final SyncProblem problem;
 }
 
-/// A sync problem the user must see, with the device it is about and when, if it says.
-typedef SyncTrouble = ({SyncProblem problem, String? device, DateTime? at});
+typedef SyncTrouble = ({SyncProblem problem, String? device});
 
 /// A device being removed stays listed until gone; [SyncStatus.intents] holds the ask.
 typedef SyncDevice = ({String stream, String name, DateTime lastSynced, bool thisDevice, bool stale});

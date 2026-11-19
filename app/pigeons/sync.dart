@@ -22,7 +22,6 @@ enum SyncProblemMessage {
   rollback,
   needsUpdate,
   libraryDeleted,
-  libraryGone,
   unknown,
 }
 
@@ -41,21 +40,14 @@ class SyncIntentMessage {
   bool failed;
 }
 
-/// Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem],
-/// with the device it is about ([problemDevice], for a rollback, an update needed, or the
-/// library deleted) and when ([problemAt], epoch ms, for the library deleted).
-/// The run under way, and how far it is, come with the library's status (status.dart).
-/// While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
-/// user's recovery key. [intents]: the user's asks not done yet, oldest first.
-/// [keyReplaced]: the recovery key here replaced the user's, asked for on another device,
-/// and they haven't been shown it since.
+/// [lastSynced] in epoch ms. [keyReplaced]: this phone's recovery key replaced the user's,
+/// asked for on another device, and they haven't been shown it since.
 class SyncStatusMessage {
   SyncStatusMessage({
     required this.on,
     this.lastSynced,
     this.problem,
     this.problemDevice,
-    this.problemAt,
     required this.unlocking,
     required this.needsKey,
     required this.intents,
@@ -65,7 +57,6 @@ class SyncStatusMessage {
   int? lastSynced;
   SyncProblemMessage? problem;
   String? problemDevice;
-  int? problemAt;
   bool unlocking;
   bool needsKey;
   List<SyncIntentMessage> intents;

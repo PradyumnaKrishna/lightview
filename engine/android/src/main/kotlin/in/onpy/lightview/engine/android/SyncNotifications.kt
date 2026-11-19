@@ -71,13 +71,11 @@ internal class SyncNotifications(private val context: Context) {
             }
 
             is SyncProblem.LibraryDeleted -> {
-                "Backup in Drive was deleted${problem.device?.let { " from $it" }.orEmpty()}" to
+                (
+                    problem.device?.let { "Backup in Drive was deleted from $it" }
+                        ?: "Light View's data in Drive was deleted"
+                ) to
                     "Albums and favorites here stay. Turn Back up to Drive off and on to start again."
-            }
-
-            SyncProblem.LibraryGone -> {
-                "Light View's data in Drive is gone" to
-                    "Nothing was changed here. Turn Back up to Drive off and on to start again."
             }
 
             is SyncProblem.Unreachable -> {

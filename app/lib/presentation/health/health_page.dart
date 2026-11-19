@@ -96,7 +96,7 @@ class HealthPage extends ConsumerWidget {
                 const SectionHeader('Needs you'),
                 if (syncProblem != null)
                   ListRow(
-                    title: BackupStrings.syncProblem(syncProblem.problem, syncProblem.device, syncProblem.at),
+                    title: BackupStrings.syncProblem(syncProblem.problem, syncProblem.device),
                     onTap: () => context.push(Routes.settingsBackup),
                   ),
                 for (final c in failing)

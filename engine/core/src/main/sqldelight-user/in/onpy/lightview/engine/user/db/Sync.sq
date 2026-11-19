@@ -35,7 +35,6 @@ CREATE TABLE sync_unreadable (
     kind TEXT NOT NULL
 );
 
--- Files of the layout seen in app data that are read by ID later: packs, indexes, copies.
 CREATE TABLE sync_file (
     file_id TEXT NOT NULL PRIMARY KEY,
     name TEXT NOT NULL,
@@ -176,6 +175,9 @@ INSERT OR REPLACE INTO sync_file(file_id, name, kind, size) VALUES (?, ?, ?, ?);
 forgetFile:
 DELETE FROM sync_file WHERE file_id = ?;
 
+fileKnown:
+SELECT 1 FROM sync_file WHERE file_id = ?;
+
 fileNamed:
 SELECT * FROM sync_file WHERE name = ? LIMIT 1;
 
@@ -221,9 +223,6 @@ SELECT seq FROM sync_batch WHERE stream = ? AND seq >= ? ORDER BY seq;
 
 mergedUpTo:
 SELECT upto FROM sync_merged WHERE stream = ?;
-
-mergedStreams:
-SELECT stream FROM sync_merged UNION SELECT stream FROM sync_batch;
 
 setMergedUpTo:
 INSERT INTO sync_merged(stream, upto) VALUES (:stream, :upto)

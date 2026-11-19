@@ -9,20 +9,14 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.json.JSONException
 import org.json.JSONObject
-import java.time.DateTimeException
 import java.time.Instant
 
 /**
- * The mark that library [libraryId]'s data in Drive was deleted: a plain app-data file named
- * `deleted-<libraryId>`, written before anything is deleted, which stays. No device puts
- * the library back, joins it or writes to it again once it is listed.
- *
- * It is plain and unsigned: a user who lost the recovery key must
- * be able to write it. It is fail-safe: the name alone marks the library, so one forged by
- * whoever holds the app-data token only stops sync, as deleting the files would. Its body
- * says who deleted it and when ([device], [at]), for the user; null when it doesn't.
+ * Written before anything is deleted, and stays: no device puts the library back, joins or writes
+ * to it once it is listed. Plain and unsigned, so a user who lost the recovery key can write it;
+ * one forged only stops sync, as deleting the files would.
  */
-class Deletion(val libraryId: String, val device: String?, val at: Instant?) {
+class Deletion(val libraryId: String, val device: String?) {
     companion object {
         const val PREFIX = "deleted-"
 
@@ -127,12 +121,6 @@ class Deletion(val libraryId: String, val device: String?, val at: Instant?) {
                     }.awaitAll()
             }
 
-        /**
-         * The mark in [file], which [libraryOf] names one: its library from the name, and who
-         * and when from its body, null where the body doesn't say.
-         *
-         * @throws in.onpy.lightview.engine.source.SourceException when Drive can't be reached.
-         */
         fun read(data: AppData, file: AppDataFile): Deletion {
             val libraryId = requireNotNull(libraryOf(file.name)) { "Not a deletion mark" }
             val body =
@@ -141,13 +129,7 @@ class Deletion(val libraryId: String, val device: String?, val at: Instant?) {
                 } catch (_: JSONException) {
                     null
                 }
-            val at =
-                try {
-                    body?.optString("at")?.ifEmpty { null }?.let(Instant::parse)
-                } catch (_: DateTimeException) {
-                    null
-                }
-            return Deletion(libraryId, body?.optString("device")?.ifEmpty { null }, at)
+            return Deletion(libraryId, body?.optString("device")?.ifEmpty { null })
         }
     }
 }

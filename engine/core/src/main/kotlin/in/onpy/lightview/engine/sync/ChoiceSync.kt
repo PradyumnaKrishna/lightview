@@ -32,8 +32,8 @@ import java.util.UUID
  * is refused ([DataKey.read]). It then
  * publishes this device's unpublished operations as one batch, and writes this device's
  * entry when due ([DeviceEntries]). A mark that the library was deleted ([Deletion]) ends
- * the run before anything is read or published, and keeps the run's place before it, so
- * every later run meets it too. A change to the library's keys the Keys stage hasn't read
+ * the run before anything is read or published, and stops writes ([SyncStore.stop]); while
+ * writes are stopped, a run does nothing. A change to the library's keys the Keys stage hasn't read
  * (an epoch, a card, the keyring) is kept as due ([SyncStore.keysDue]) and ends the run
  * after its page, publishing nothing: another device may have removed this one or rotated
  * the key, and nothing is written under a key that may be superseded until the Keys stage
@@ -63,8 +63,9 @@ class ChoiceSync(
      * files refused; [stopped] when it was cancelled while reading, and nothing was published.
      * [rolledBack] names a device whose entry went back to an older state; [newerApp] when a
      * file (an entry, batch, index or copy) was written by a newer app than this one, which
-     * can't read it: not counted as [damaged]. [deleted] is the mark that the library was
-     * deleted, met in the changes: nothing was published, and nothing may be. [keysDue] when
+     * can't read it: not counted as [damaged]. [stop] is what stops writes to the library
+     * ([SyncStore.stop]): the mark that it was deleted, met in the changes, or a stop in force
+     * before the run, which then read nothing; nothing was published, and nothing may be. [keysDue] when
      * the library's keys changed in Drive since the Keys stage last ran ([SyncStore.keysDue]):
      * nothing was published, and the Keys stage is to run before the next run.
      */
@@ -76,7 +77,7 @@ class ChoiceSync(
         val stopped: Boolean = false,
         val rolledBack: String? = null,
         val newerApp: Boolean = false,
-        val deleted: Deletion? = null,
+        val stop: SyncProblem? = null,
         val keysDue: Boolean = false,
     )
 
@@ -90,6 +91,7 @@ class ChoiceSync(
      *   taken whole: the next run reads on from the page in hand (merging twice changes nothing).
      */
     fun run(stopped: () -> Boolean = { false }): Report {
+        store.stop?.let { return Report(0, 0, 0, 0, stop = it) }
         if (user.syncState().stream.isEmpty()) user.startSyncStream(UUID.randomUUID().toString())
         val stream = user.syncState().stream
         newerApp = false
@@ -99,7 +101,11 @@ class ChoiceSync(
         val tally = Tally()
         val finished = pull(stream, tally, stopped)
         val rolledBack = store.rolledBack()?.name
-        deleted?.let { return Report(tally.merged, 0, tally.damaged, tally.otherKey, deleted = it) }
+        deleted?.let {
+            val stop = SyncProblem.LibraryDeleted(it.device)
+            store.stop = stop
+            return Report(tally.merged, 0, tally.damaged, tally.otherKey, stop = stop)
+        }
         if (!finished) {
             return Report(tally.merged, 0, tally.damaged, tally.otherKey, stopped = true, rolledBack = rolledBack)
         }
@@ -164,8 +170,8 @@ class ChoiceSync(
 
     /**
      * Takes one page of changes, or a first run's listing: files [changed] read as their tag
-     * says ([DataKey.kindOf]) and files [removed] forgotten. Batches merged before
-     * ([SyncStore.mergedBatches]) and indexes read before aren't read again, so a page or
+     * says ([DataKey.kindOf]) and files [removed] forgotten. Batches merged before and
+     * indexes read before, by their Drive file ([SyncStore.knowsFile]), aren't read again, so a page or
      * listing taken again after a stop costs little. An epoch or card the Keys stage hasn't
      * read nor refused ([SyncStore.keyRefused]), or the keyring changed (not in a first run's [listing]: the Keys stage read it
      * as this device joined), is kept as due ([SyncStore.keysDue]) before the page's place
@@ -185,7 +191,6 @@ class ChoiceSync(
             deleted = Deletion.read(data, it)
             return false
         }
-        val merged by lazy { store.mergedBatches().map { (s, seq) -> key.nameOf(Logical.ops(s, seq).name) }.toSet() }
         val epochs by lazy { store.epochs().keys }
         val cards by lazy { store.epochCards().mapTo(mutableSetOf()) { it.fileId } }
         val toRead = mutableListOf<Pair<AppDataFile, FileKind?>>()
@@ -227,8 +232,9 @@ class ChoiceSync(
                 // Cards of keyring version 2, by generation: never read again.
                 kind == FileKind.Card -> {}
 
-                // A batch's (stream, seq) is the batch: one merged is never read again.
-                kind == FileKind.Ops && file.name in merged -> {}
+                // A batch merged is never read again; by its file, as two installs of one
+                // stream (before one starts afresh) can each write a batch of that name.
+                kind == FileKind.Ops && store.knowsFile(file.id) -> {}
 
                 kind != null -> {
                     toRead += file to kind
@@ -349,6 +355,7 @@ class ChoiceSync(
         user.mergeLog(decoded.ops, synced = true)
         tally.merged += decoded.ops.size
         logical?.takeIf { it.kind == FileKind.Ops }?.let { store.batchMerged(it.stream, it.n) }
+        if (kind == FileKind.Ops) store.sawFile(file, kind)
     }
 
     /**

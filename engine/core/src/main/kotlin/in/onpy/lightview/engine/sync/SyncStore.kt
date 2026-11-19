@@ -139,8 +139,9 @@ class SyncStore(private val db: UserDatabase) {
             }
         }
 
-    /** A file of the layout read by ID later (a pack, an index, a copy), seen in Drive. */
     fun sawFile(file: AppDataFile, kind: FileKind) = q.putFile(file.id, file.name, kind.wire, file.size)
+
+    fun knowsFile(fileId: String): Boolean = q.fileKnown(fileId).executeAsOneOrNull() != null
 
     fun knowsIndex(fileId: String): Boolean = q.indexOfFile(fileId).executeAsOneOrNull() != null
 
@@ -226,16 +227,6 @@ class SyncStore(private val db: UserDatabase) {
         }
         return next
     }
-
-    /**
-     * Every batch whose choices came in here, by itself or through a copy covering it, as its
-     * device's stream and seq: what is never read again.
-     */
-    fun mergedBatches(): Sequence<Pair<String, Long>> =
-        q.mergedStreams().executeAsList().asSequence().flatMap { stream ->
-            val upto = q.mergedUpTo(stream).executeAsOneOrNull() ?: 0
-            ((0 until upto).asSequence() + q.batchesFrom(stream, upto).executeAsList()).map { stream to it }
-        }
 
     /** Kept, as copies never change. */
     fun sawCopy(name: String, items: Collection<String>) =
@@ -378,13 +369,30 @@ class SyncStore(private val db: UserDatabase) {
      * Whether a sync of choices met a change to the library's keys in Drive (an epoch, a
      * card, the keyring) that the Keys stage hasn't taken yet: until it has, nothing is
      * written under the key held. Kept, so a restart loses neither the change nor the stop.
-     * Set by [ChoiceSync], cleared by [Keys] once a run of it ends.
+     * Set by [ChoiceSync], cleared by [Keys] once it took the keys ([Keys.run]), and by starting a stream afresh.
      */
     var keysDue: Boolean
         get() = state.syncState().executeAsOne().keys_due != 0L
         set(due) {
             state.setKeysDue(if (due) 1 else 0)
         }
+
+    /** Kept, so after a restart nothing is written before the Keys stage runs again. */
+    var stop: SyncProblem?
+        get() =
+            state
+                .syncState()
+                .executeAsOne()
+                .write_stop
+                ?.let(SyncProblem::ofWire)
+        set(problem) {
+            require(problem?.stopsWrites != false) { "Not a problem that stops writes: $problem" }
+            state.setWriteStop(problem?.wire)
+        }
+
+    /** Every writer checks it before writing. */
+    val writesStopped: Boolean
+        get() = state.syncState().executeAsOne().let { it.write_stop != null || it.keys_due != 0L }
 
     data class OwnEntry(val seq: Long, val fileId: String?, val at: Instant?, val kept: DeviceEntry?)
 

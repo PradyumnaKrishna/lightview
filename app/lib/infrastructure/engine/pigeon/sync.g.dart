@@ -98,7 +98,6 @@ enum SyncProblemMessage {
   rollback,
   needsUpdate,
   libraryDeleted,
-  libraryGone,
   unknown,
 }
 
@@ -172,21 +171,14 @@ class SyncIntentMessage {
   }
 }
 
-/// Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem],
-/// with the device it is about ([problemDevice], for a rollback, an update needed, or the
-/// library deleted) and when ([problemAt], epoch ms, for the library deleted).
-/// The run under way, and how far it is, come with the library's status (status.dart).
-/// While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
-/// user's recovery key. [intents]: the user's asks not done yet, oldest first.
-/// [keyReplaced]: the recovery key here replaced the user's, asked for on another device,
-/// and they haven't been shown it since.
+/// [lastSynced] in epoch ms. [keyReplaced]: this phone's recovery key replaced the user's,
+/// asked for on another device, and they haven't been shown it since.
 class SyncStatusMessage {
   SyncStatusMessage({
     required this.on,
     this.lastSynced,
     this.problem,
     this.problemDevice,
-    this.problemAt,
     required this.unlocking,
     required this.needsKey,
     required this.intents,
@@ -201,8 +193,6 @@ class SyncStatusMessage {
 
   String? problemDevice;
 
-  int? problemAt;
-
   bool unlocking;
 
   bool needsKey;
@@ -212,7 +202,7 @@ class SyncStatusMessage {
   bool keyReplaced;
 
   List<Object?> _toList() {
-    return <Object?>[on, lastSynced, problem, problemDevice, problemAt, unlocking, needsKey, intents, keyReplaced];
+    return <Object?>[on, lastSynced, problem, problemDevice, unlocking, needsKey, intents, keyReplaced];
   }
 
   Object encode() {
@@ -226,11 +216,10 @@ class SyncStatusMessage {
       lastSynced: result[1] as int?,
       problem: result[2] as SyncProblemMessage?,
       problemDevice: result[3] as String?,
-      problemAt: result[4] as int?,
-      unlocking: result[5]! as bool,
-      needsKey: result[6]! as bool,
-      intents: (result[7]! as List<Object?>).cast<SyncIntentMessage>(),
-      keyReplaced: result[8]! as bool,
+      unlocking: result[4]! as bool,
+      needsKey: result[5]! as bool,
+      intents: (result[6]! as List<Object?>).cast<SyncIntentMessage>(),
+      keyReplaced: result[7]! as bool,
     );
   }
 
@@ -247,7 +236,6 @@ class SyncStatusMessage {
         _deepEquals(lastSynced, other.lastSynced) &&
         _deepEquals(problem, other.problem) &&
         _deepEquals(problemDevice, other.problemDevice) &&
-        _deepEquals(problemAt, other.problemAt) &&
         _deepEquals(unlocking, other.unlocking) &&
         _deepEquals(needsKey, other.needsKey) &&
         _deepEquals(intents, other.intents) &&
@@ -260,7 +248,7 @@ class SyncStatusMessage {
 
   @override
   String toString() {
-    return 'SyncStatusMessage(on: $on, lastSynced: $lastSynced, problem: $problem, problemDevice: $problemDevice, problemAt: $problemAt, unlocking: $unlocking, needsKey: $needsKey, intents: $intents, keyReplaced: $keyReplaced)';
+    return 'SyncStatusMessage(on: $on, lastSynced: $lastSynced, problem: $problem, problemDevice: $problemDevice, unlocking: $unlocking, needsKey: $needsKey, intents: $intents, keyReplaced: $keyReplaced)';
   }
 }
 

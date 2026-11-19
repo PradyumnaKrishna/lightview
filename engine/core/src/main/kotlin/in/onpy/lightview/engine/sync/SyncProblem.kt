@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.source.SourceError
-import java.time.Instant
 
 sealed interface SyncProblem {
     data class Unreachable(val error: SourceError) : SyncProblem {
@@ -28,19 +27,65 @@ sealed interface SyncProblem {
      */
     data class NeedsUpdate(val device: String) : SyncProblem
 
-    /**
-     * The library's data in Drive was deleted ([Deletion]) from [device] at [at] (null when the
-     * mark doesn't say): this device writes nothing to it again, and its choices stay. Turning
-     * sync on again starts or joins another library.
-     */
-    data class LibraryDeleted(val device: String?, val at: Instant?) : SyncProblem
+    /** [device] is null when the mark doesn't say, or there is no mark. */
+    data class LibraryDeleted(val device: String?) : SyncProblem
 
-    /**
-     * The library's data is gone from Drive, with no mark saying it was deleted: nothing is
-     * put back or written from here. Turning sync on again starts or joins another library.
-     */
-    data object LibraryGone : SyncProblem
+    val stopsWrites: Boolean get() = this == KeyChanged || this is LibraryDeleted
 
-    /** Whether this device may write nothing to the library it holds: its key or the library is gone. */
-    val stopsWrites: Boolean get() = this == KeyChanged || this is LibraryDeleted || this == LibraryGone
+    val wire: String
+        get() =
+            when (this) {
+                is Unreachable -> "unreachable:${error.name}"
+                DriveFull -> "driveFull"
+                KeyChanged -> "keyChanged"
+                PassphraseChanged -> "passphraseChanged"
+                is Damaged -> "damaged:$files"
+                is Rollback -> "rollback:$device"
+                is NeedsUpdate -> "needsUpdate:$device"
+                is LibraryDeleted -> "libraryDeleted:${device.orEmpty()}"
+            }
+
+    companion object {
+        /** A problem this build doesn't know reads as unreachable for an unknown reason. */
+        fun ofWire(text: String): SyncProblem {
+            val detail = text.substringAfter(':', "")
+            return when (text.substringBefore(':')) {
+                "unreachable" -> {
+                    Unreachable(SourceError.entries.firstOrNull { it.name == detail } ?: SourceError.Unknown)
+                }
+
+                "driveFull" -> {
+                    DriveFull
+                }
+
+                "keyChanged" -> {
+                    KeyChanged
+                }
+
+                "passphraseChanged" -> {
+                    PassphraseChanged
+                }
+
+                "damaged" -> {
+                    Damaged(detail.toIntOrNull() ?: 1)
+                }
+
+                "rollback" -> {
+                    Rollback(detail)
+                }
+
+                "needsUpdate" -> {
+                    NeedsUpdate(detail)
+                }
+
+                "libraryDeleted" -> {
+                    LibraryDeleted(detail.ifEmpty { null })
+                }
+
+                else -> {
+                    Unreachable(SourceError.Unknown)
+                }
+            }
+        }
+    }
 }

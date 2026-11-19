@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.backup.Passphrase
-import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.user.ClockTime
 import `in`.onpy.lightview.engine.user.db.Sync_intent
 import `in`.onpy.lightview.engine.user.db.UserDatabase
@@ -194,9 +193,9 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
         val row = q.byId(id).executeAsOneOrNull() ?: return
         if (problem is SyncProblem.Unreachable || problem == SyncProblem.DriveFull) {
             val wait = RETRY_FIRST.multipliedBy(1L shl row.tries.toInt().coerceAtMost(RETRY_DOUBLINGS))
-            q.retryLater(encode(problem), clock.millis() + minOf(wait, RETRY_MOST).toMillis(), id)
+            q.retryLater(problem.wire, clock.millis() + minOf(wait, RETRY_MOST).toMillis(), id)
         } else {
-            q.gaveUp(encode(problem), id)
+            q.gaveUp(problem.wire, id)
         }
     }
 
@@ -204,7 +203,7 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
     fun states(): List<IntentState> =
         q.all().executeAsList().mapNotNull { row ->
             IntentKind.entries.firstOrNull { it.wire == row.kind }?.let {
-                IntentState(row.id, it, row.target, row.problem?.let(::decode), failed = row.gave_up != 0L)
+                IntentState(row.id, it, row.target, row.problem?.let(SyncProblem::ofWire), failed = row.gave_up != 0L)
             }
         }
 
@@ -249,74 +248,5 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
         val RETRY_MOST: Duration = Duration.ofHours(1)
 
         private const val RETRY_DOUBLINGS = 10
-
-        private fun encode(problem: SyncProblem): String =
-            when (problem) {
-                is SyncProblem.Unreachable -> "unreachable:${problem.error.name}"
-
-                SyncProblem.DriveFull -> "driveFull"
-
-                SyncProblem.KeyChanged -> "keyChanged"
-
-                SyncProblem.PassphraseChanged -> "passphraseChanged"
-
-                is SyncProblem.Damaged -> "damaged:${problem.files}"
-
-                is SyncProblem.Rollback -> "rollback:${problem.device}"
-
-                is SyncProblem.NeedsUpdate -> "needsUpdate:${problem.device}"
-
-                // When is left out: an intent shows only why it failed.
-                is SyncProblem.LibraryDeleted -> "libraryDeleted:${problem.device.orEmpty()}"
-
-                SyncProblem.LibraryGone -> "libraryGone"
-            }
-
-        private fun decode(text: String): SyncProblem {
-            val detail = text.substringAfter(':', "")
-            return when (text.substringBefore(':')) {
-                "unreachable" -> {
-                    SyncProblem.Unreachable(
-                        SourceError.entries.firstOrNull { it.name == detail } ?: SourceError.Unknown,
-                    )
-                }
-
-                "driveFull" -> {
-                    SyncProblem.DriveFull
-                }
-
-                "keyChanged" -> {
-                    SyncProblem.KeyChanged
-                }
-
-                "passphraseChanged" -> {
-                    SyncProblem.PassphraseChanged
-                }
-
-                "damaged" -> {
-                    SyncProblem.Damaged(detail.toIntOrNull() ?: 1)
-                }
-
-                "rollback" -> {
-                    SyncProblem.Rollback(detail)
-                }
-
-                "needsUpdate" -> {
-                    SyncProblem.NeedsUpdate(detail)
-                }
-
-                "libraryDeleted" -> {
-                    SyncProblem.LibraryDeleted(detail.ifEmpty { null }, at = null)
-                }
-
-                "libraryGone" -> {
-                    SyncProblem.LibraryGone
-                }
-
-                else -> {
-                    SyncProblem.Unreachable(SourceError.Unknown)
-                }
-            }
-        }
     }
 }

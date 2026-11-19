@@ -86,8 +86,11 @@ class Keys(
     )
 
     /**
-     * One run of the stage. A change to the keys a sync of choices met ([SyncStore.keysDue])
-     * is taken once it ends: the head now in Drive, or the problem that stops this device.
+     * One run of the stage. A problem that [SyncProblem.stopsWrites] is kept as the write
+     * stop ([SyncStore.stop]), and the stop is cleared once a run takes the library's keys in
+     * Drive (the head, or the keyring before epochs). A change to the keys a sync of choices
+     * met ([SyncStore.keysDue]) is taken by either; otherwise (a damaged keyring, the
+     * passphrase changed elsewhere, a failure) it stays due, and nothing is written meanwhile.
      *
      * @param join whether a turn-on intent is tried: false while the user is still to give
      *   a recovery key the last try asked for.
@@ -96,11 +99,18 @@ class Keys(
      * @throws SourceException when Drive can't be reached for now; the change stays due.
      */
     fun run(join: Boolean = true, keepGoing: () -> Boolean = { true }): Report =
-        runOnce(join, keepGoing).also { if (store.keysDue) store.keysDue = false }
+        runOnce(join, keepGoing).also {
+            val stop = it.problem?.takeIf(SyncProblem::stopsWrites)
+            if (stop != null || took) {
+                if (store.stop != stop) store.stop = stop
+                if (store.keysDue) store.keysDue = false
+            }
+        }
 
     private fun runOnce(join: Boolean, keepGoing: () -> Boolean): Report {
         before = store.epochs()
         replaced = false
+        took = false
         var m = local.membership()
         val pending = intents.pending()
         pending.filterIsInstance<KeyIntent.DeleteAll>().firstOrNull()?.let { intent ->
@@ -136,7 +146,7 @@ class Keys(
         val wanted = pending.filterNot { it is KeyIntent.TurnOn || it is KeyIntent.DeleteAll }
         marks[joined.key.libraryId]?.let { file ->
             val mark = Deletion.read(data, file)
-            return Report(joined, stopped(SyncProblem.LibraryDeleted(mark.device, mark.at), wanted), turnOn)
+            return Report(joined, stopped(SyncProblem.LibraryDeleted(mark.device), wanted), turnOn)
         }
         val (after, problem) = if (joined.head == null) legacy(joined, wanted) else epochs(joined, wanted)
         return Report(after, problem, turnOn, replaced)
@@ -318,7 +328,7 @@ class Keys(
      * Drive. Once in step and every device in use reads epochs ([mayMoveOn]), the library
      * moves to them; once another device moved it, this one follows to the genesis it makes
      * from the keyring too, and to no other epoch. A keyring gone from Drive is
-     * [SyncProblem.LibraryGone]: nothing is made again in its place.
+     * [SyncProblem.LibraryDeleted] by no one: nothing is made again in its place.
      */
     private fun legacy(m0: Membership, wanted: List<KeyIntent>): Pair<Membership, SyncProblem?> {
         var m = m0
@@ -326,7 +336,7 @@ class Keys(
         val file =
             m.keyringFile?.let(data::file)
                 ?: data.list(Keyring.FILE).firstOrNull { it.name == Keyring.FILE }
-                ?: return m to stopped(SyncProblem.LibraryGone, wanted)
+                ?: return m to stopped(SyncProblem.LibraryDeleted(device = null), wanted)
         var keyring = (readKeyring(data, file) as? Keyring.Decoded.Valid)?.keyring ?: return m to SyncProblem.Damaged(1)
         if (file.id != m.keyringFile) m = m.copy(keyringFile = file.id).also(local::keep)
         // Kept before builds kept the keyring's key: this device's, which it was then.
@@ -349,6 +359,7 @@ class Keys(
                     keyring = Keyring.wrap(m.key, kept, version = keyring.version)
                     data.update(file.id, keyring.encode().toByteArray())
                     m = m.copy(salt = kept.salt, keyringKey = kept).also(local::keep)
+                    took = true
                     return m to null
                 }
 
@@ -361,6 +372,7 @@ class Keys(
                 }
             }
         if (problem == null && m.keyringKey == null) m = m.copy(keyringKey = kept).also(local::keep)
+        took = problem == null
         if (problem == null && (moved || mayMoveOn())) return genesis(m, keyring, kept, wanted, create = !moved)
         for (intent in wanted) {
             when (intent) {
@@ -437,7 +449,7 @@ class Keys(
 
     private fun epochs(m0: Membership, wanted: List<KeyIntent>): Pair<Membership, SyncProblem?> {
         var view = refresh(m0.key, m0.head)
-        if (vanished) return m0 to stopped(SyncProblem.LibraryGone, wanted)
+        if (vanished) return m0 to stopped(SyncProblem.LibraryDeleted(device = null), wanted)
         val stream = ownStream()
         // Removing a device with no new key (asked before the library had epochs) only tidies.
         val keyed =
@@ -472,6 +484,7 @@ class Keys(
         view = view()
         collect(view, tree)
         m = prune(m, tree, view)
+        took = true
         return m to rollback
     }
 
@@ -861,6 +874,9 @@ class Keys(
     private var vanished = false
 
     private var marks: Map<String, AppDataFile> = emptyMap()
+
+    /** Whether this run took the library's keys in Drive: the keyring before epochs, or the head. */
+    private var took = false
 
     private var replaced = false
 

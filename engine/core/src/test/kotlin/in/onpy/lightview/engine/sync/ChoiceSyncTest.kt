@@ -14,6 +14,7 @@ import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ChoiceSyncTest {
@@ -137,9 +138,36 @@ class ChoiceSyncTest {
                     drive.list(prefix).also { drive.file(batch.id)?.let { drive.delete(it.id) } }
             }
 
-        val report = Device("tablet", deletedAfterListing).sync.run()
+        val tablet = Device("tablet", deletedAfterListing)
+        val report = tablet.sync.run()
 
         assertEquals(0, report.damaged)
+        assertNull(tablet.store.fileNamed(batch.name))
+        assertEquals(emptyList(), tablet.store.waiting(stamp = ""))
+    }
+
+    @Test
+    fun `two installs writing the same batch before one starts afresh are both merged`() {
+        val b = Fingerprint("b".repeat(64))
+        // The copy listed nothing before it published: it hasn't seen the phone's entry yet.
+        val blind =
+            object : AppData by drive {
+                override fun list(prefix: String) = emptyList<AppDataFile>()
+
+                override fun changes(token: String) = AppDataChanges(emptyList(), emptyList(), token, more = false)
+            }
+        val phone = Device("phone").also { it.choices.startSyncStream("copied") }
+        val copy = Device("copy", blind).also { it.choices.startSyncStream("copied") }
+        val tablet = Device("tablet")
+        phone.choices.mark(setOf(a), Mark.Favorite, on = true)
+        phone.sync.run()
+        tablet.sync.run()
+
+        copy.choices.mark(setOf(b), Mark.Favorite, on = true)
+        copy.sync.run()
+        tablet.sync.run()
+
+        assertEquals(setOf(a, b), tablet.choices.marked(setOf(a, b), Mark.Favorite))
     }
 
     @Test

@@ -94,15 +94,17 @@ CREATE TABLE sync_state (
     entry_kept TEXT,
     -- The number of this device's next pack in the Drive layout (ContentSync).
     pack_next INTEGER NOT NULL DEFAULT 0,
-    -- 1 while the Keys stage last found the library's data key changed elsewhere: nothing is
-    -- written under the key held, after a restart too, until it finds otherwise.
+    -- Read only by the migration to write_stop (user schema 17), which took it over.
     key_changed INTEGER NOT NULL DEFAULT 0,
     -- 1 once a sync of choices met a change to the library's keys in Drive (an epoch, a card,
     -- the keyring) that the Keys stage hasn't taken yet: nothing is written until it has.
-    keys_due INTEGER NOT NULL DEFAULT 0
+    keys_due INTEGER NOT NULL DEFAULT 0,
+    -- The problem that stops this device writing to the library (SyncProblem.wire): the key
+    -- changed elsewhere, or the library deleted. NULL while none does.
+    write_stop TEXT
 );
 
-INSERT INTO sync_state VALUES (0, '', 0, 0, NULL, 0, 0, NULL, NULL, 0, NULL, 0, NULL, NULL, NULL, 0, 0, 0);
+INSERT INTO sync_state VALUES (0, '', 0, 0, NULL, 0, 0, NULL, NULL, 0, NULL, 0, NULL, NULL, NULL, 0, 0, 0, NULL);
 
 -- Operations merged from other devices through sync: never published again from here.
 CREATE TABLE sync_received (
@@ -263,7 +265,7 @@ SELECT * FROM sync_state;
 startStream {
     UPDATE sync_state SET stream = :stream, next_seq = 0, published = 0, page_token = NULL, snapshot_gen = 0,
         snapshot_seq = 0, device_file = NULL, next_pack = 0, entry_seq = 0, entry_file = NULL, entry_at = NULL,
-        entry_kept = NULL, pack_next = 0 WHERE id = 0;
+        entry_kept = NULL, pack_next = 0, keys_due = 0, write_stop = NULL WHERE id = 0;
     DELETE FROM sync_peer;
     DELETE FROM sync_top;
     DELETE FROM sync_unreadable;
@@ -309,8 +311,8 @@ UPDATE sync_state SET next_pack = 0, device_file = NULL WHERE id = 0;
 setLastSynced:
 UPDATE sync_state SET last_synced = :at WHERE id = 0;
 
-setKeyChanged:
-UPDATE sync_state SET key_changed = :changed WHERE id = 0;
+setWriteStop:
+UPDATE sync_state SET write_stop = :stop WHERE id = 0;
 
 setKeysDue:
 UPDATE sync_state SET keys_due = :due WHERE id = 0;

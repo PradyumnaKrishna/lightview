@@ -73,8 +73,9 @@ import java.util.concurrent.atomic.AtomicLong
  * this phone's. While this phone can't take the head ([SyncProblem.KeyChanged]: it was
  * removed, or the recovery key changed while it was away) nothing is written under the key
  * it holds, until the user enters the new recovery key ([turnOn] with it). Nor while the
- * library was deleted from Drive ([SyncProblem.LibraryDeleted], [SyncProblem.LibraryGone]),
- * until the user turns sync on again, which starts or joins another library. Before the
+ * library was deleted from Drive ([SyncProblem.LibraryDeleted]), until the user turns sync
+ * on again, which starts or joins another library. Core keeps that stop ([SyncStore.stop]),
+ * and its writers check it themselves; the stages here only skip work it stops. Before the
  * library has epochs, its keyring is checked as builds before epochs did.
  *
  * Once the library has epochs, everything this phone writes is signed with its own key and
@@ -138,7 +139,6 @@ class LibrarySync internal constructor(
     internal fun start() {
         // Left by early builds, which kept sync's state there before user.db did.
         context.deleteSharedPreferences("library_sync")
-        keysProblem = SyncProblem.KeyChanged.takeIf { user.keyChanged }
         state.value = load()
     }
 
@@ -195,23 +195,8 @@ class LibrarySync internal constructor(
 
     private val rosters = Memo<Pair<Long, Membership>, Roster?> { (_, membership) -> keyStage.roster(membership) }
 
-    /**
-     * What the last Keys stage (or Choices, meeting the library's mark of deletion) found that
-     * keeps this phone from syncing as it should; null when nothing. Whether it was
-     * [SyncProblem.KeyChanged] is kept ([UserData.keyChanged]), so after a restart Upload and
-     * Copy still write nothing under the old key; a deleted library is found again by the
-     * Keys stage's first run in each process, before them. A change to the keys the Choices
-     * stage met and the Keys stage hasn't taken ([SyncStore.keysDue]) stops writes too
-     * ([stopped]).
-     */
+    /** For the status only: what stops writes is core's ([SyncStore.stop]). */
     @Volatile private var keysProblem: SyncProblem? = null
-
-    /** Records what the Keys stage found ([keysProblem]), keeping whether the key changed. */
-    private fun keysFound(problem: SyncProblem?) {
-        keysProblem = problem
-        val changed = problem == SyncProblem.KeyChanged
-        if (user.keyChanged != changed) user.keyChanged = changed
-    }
 
     /** It runs once in each process, then every [EVERY]; while the key changed elsewhere, choices are due from then. */
     @Volatile private var keysRanAt: Instant? = null
@@ -226,7 +211,8 @@ class LibrarySync internal constructor(
         cancel()
         store.delete()
         joined = null
-        keysFound(null)
+        keysProblem = null
+        known.stop = null
         turningOn.cancel()
         turnOnWait.value = null
         requests.update { it.copy(choicesAt = null, backupNow = false, restoreCopies = emptySet()) }
@@ -309,18 +295,8 @@ class LibrarySync internal constructor(
         } ?: TurnOn.Waiting(null)
 
     /**
-     * The library's keys ([Keys]): turning sync on ([turnOn]: the library read and the
-     * recovery key's key derived; a recovery key needed holds it, [Wait.NeedsPassphrase],
-     * until the user gives one), the head epoch taken, and the user's key intents
-     * published: removing a device ([removeDevice]) and a new recovery key ([keyChanged]);
-     * and deleting Drive's data ([deleteDriveData]), with sync off, a slice at a time, the
-     * files left as its pending count. Each intent stays until Drive shows it done, and is
-     * tried again after a failure, which it records for the app to show.
-     *
-     * Runs once in each process before the other stages (so a restarted one meets a mark of
-     * deletion before writing), for its intents, when the Choices stage met a change to the
-     * keys ([SyncStore.keysDue], which it then asks for the Choices stage again), and every
-     * [EVERY]; not before every sync of choices.
+     * Runs once in each process before the other stages, when Choices met a change to the keys, and
+     * every [EVERY]; not before every sync of choices.
      */
     val keysStage =
         object : Pipeline.Stage {
@@ -352,7 +328,6 @@ class LibrarySync internal constructor(
                     val asked = turningOn.state.value
                     // Asked before the process ended: tried again with what the intent holds.
                     if (asked == null && intents.pending().any { it is KeyIntent.TurnOn }) turningOn.request()
-                    keysRanAt = clock.instant()
                     val changed = known.keysDue
                     val report =
                         try {
@@ -366,6 +341,9 @@ class LibrarySync internal constructor(
                         } catch (_: DriveFull) {
                             intents.pending().forEach { intents.failed(it.id, SyncProblem.DriveFull) }
                             return@withLock sliceOf(SyncProblem.DriveFull)
+                        } finally {
+                            // Once the run ended, whatever came of it: one under way hasn't run yet.
+                            keysRanAt = clock.instant()
                         }
                     report.turnOn?.let {
                         turningOn.settle(it)
@@ -376,16 +354,17 @@ class LibrarySync internal constructor(
                         save()
                         askChoices(Duration.ZERO)
                     }
-                    keysFound(report.problem)
-                    // The change the Choices stage stopped for is taken: it goes on.
-                    if (changed) ask(StageId.Choices)
+                    keysProblem = report.problem
+                    // The change the Choices stage stopped for is taken: it goes on. Still due
+                    // (the keyring damaged), it isn't asked, or each stage would ask the other.
+                    if (changed && !known.keysDue) ask(StageId.Choices)
                     if (report.keyReplaced) {
                         keys.markReplaced(true)
                         state.update { it.copy(keyReplaced = true) }
                     }
                     report.problem?.let { problem ->
-                        state.update { it.copy(problem = problem) }
-                        notifications.problem(problem)
+                        state.update { it.copy(problem = known.stop ?: problem) }
+                        notifications.problem(state.value.problem)
                     }
                     deleteLeft = report.deleting
                     when {
@@ -568,43 +547,34 @@ class LibrarySync internal constructor(
                     var report: ChoiceSync.Report? = null
                     val problem =
                         try {
-                            val keyring = keysProblem
-                            if (keyring?.stopsWrites == true) {
-                                // The key held is no longer the library's, or the library is gone: nothing is written.
-                                keyring
-                            } else {
-                                ChoiceSync(
-                                    recorded,
-                                    joining.key,
-                                    user,
-                                    known,
-                                    device(),
-                                    clock,
-                                    joining.signer,
-                                    roster(joining),
-                                    joining.head,
-                                ).run(stopped = { cancelledUpTo >= run || !keepGoing() })
-                                    .also { report = it }
-                                    .let {
-                                        it.deleted?.let { d -> SyncProblem.LibraryDeleted(d.device, d.at) }
-                                            ?: keyring
-                                            ?: it.rolledBack?.let(SyncProblem::Rollback)
-                                            ?: SyncProblem.NeedsUpdate(device().name).takeIf { _ -> it.newerApp }
-                                            ?: problemOf(it.otherKey, it.damaged)
-                                    }.also {
-                                        // Not in a library marked deleted: no copy of it is restored.
-                                        if (report?.stopped == false && report?.deleted == null && !known.keysDue) {
-                                            copyIntents(joining)
-                                        }
-                                    }
-                            }
+                            ChoiceSync(
+                                recorded,
+                                joining.key,
+                                user,
+                                known,
+                                device(),
+                                clock,
+                                joining.signer,
+                                roster(joining),
+                                joining.head,
+                            ).run(stopped = { cancelledUpTo >= run || !keepGoing() })
+                                .also { report = it }
+                                .let {
+                                    it.stop
+                                        ?: keysProblem
+                                        ?: it.rolledBack?.let(SyncProblem::Rollback)
+                                        ?: SyncProblem.NeedsUpdate(device().name).takeIf { _ -> it.newerApp }
+                                        ?: problemOf(it.otherKey, it.damaged)
+                                }.also {
+                                    // Not while writes are stopped: no copy of the library is restored.
+                                    if (report?.stopped == false && !stopped()) copyIntents(joining)
+                                }
                         } catch (e: SourceException) {
                             SyncProblem.Unreachable(e.error)
                         } catch (_: DriveFull) {
                             SyncProblem.DriveFull
                         }
                     val ran = report
-                    if (ran?.deleted != null) keysFound(problem)
                     if (ran?.keysDue == true) ask(StageId.Keys)
                     // Stopped, or for the Keys stage: it didn't finish.
                     val stopped = ran?.stopped == true || ran?.keysDue == true
@@ -614,7 +584,7 @@ class LibrarySync internal constructor(
                             // Stopped: it didn't finish, so when it last did stays as it was.
                             stopped -> it.copy(on = on)
 
-                            ran == null || ran.deleted != null -> it.copy(on = on, problem = problem)
+                            ran == null || ran.stop != null -> it.copy(on = on, problem = problem)
 
                             else -> SyncStatus(on, lastSynced = clock.instant(), problem, keyReplaced = it.keyReplaced)
                         }
@@ -652,7 +622,7 @@ class LibrarySync internal constructor(
             override val id = StageId.Fetch
 
             override suspend fun pending(): Pipeline.Pending? {
-                if (user.syncState().stream.isEmpty()) return null
+                if (user.syncState().stream.isEmpty() || stopped()) return null
                 val joining = joining() ?: return null
                 val wanted = contentSync(joining).wanted(previewsSince(), restoring())
                 return wanted.size.takeIf { it > 0 }?.let { Pipeline.Pending(it) }
@@ -846,13 +816,17 @@ class LibrarySync internal constructor(
                                 is CopySync.Outcome.HeldBack -> {
                                     SyncProblem.NeedsUpdate(outcome.device)
                                 }
+
+                                CopySync.Outcome.Stopped -> {
+                                    known.stop
+                                }
                             }
                         } catch (e: SourceException) {
                             SyncProblem.Unreachable(e.error)
                         } catch (_: DriveFull) {
                             SyncProblem.DriveFull
                         }
-                    state.update { it.copy(problem = problem ?: it.problem) }
+                    state.update { it.copy(problem = known.stop ?: problem ?: it.problem) }
                     notifications.problem(state.value.problem)
                     sliceOf(problem)
                 }
@@ -903,8 +877,8 @@ class LibrarySync internal constructor(
                 } catch (_: DriveFull) {
                     SyncProblem.DriveFull
                 }
-            // A problem found here stands until the next sync finds none.
-            state.update { it.copy(on = joining() != null, problem = problem ?: it.problem) }
+            // A problem found here stands until the next sync finds none; one that stops writes, until it ends.
+            state.update { it.copy(on = joining() != null, problem = known.stop ?: problem ?: it.problem) }
             notifications.problem(state.value.problem)
             val copied = report
             when {
@@ -921,12 +895,7 @@ class LibrarySync internal constructor(
             else -> Pipeline.Slice.Problem(passes = false, "sync: ${problem::class.simpleName}")
         }
 
-    /**
-     * Whether the Keys stage found the data key changed elsewhere, or the library deleted from
-     * Drive ([SyncProblem.stopsWrites]), or the Choices stage met a change to the keys the
-     * Keys stage hasn't taken yet ([SyncStore.keysDue]): nothing is written to it.
-     */
-    private fun stopped(): Boolean = keysProblem?.stopsWrites == true || known.keysDue
+    private fun stopped(): Boolean = known.writesStopped
 
     suspend fun devices(): Devices =
         withContext(Dispatchers.IO) {
@@ -986,7 +955,7 @@ class LibrarySync internal constructor(
         SyncStatus(
             on = store.load() != null,
             lastSynced = user.lastSynced,
-            problem = keysProblem,
+            problem = known.stop,
             keyReplaced = keys.replaced(),
         )
 

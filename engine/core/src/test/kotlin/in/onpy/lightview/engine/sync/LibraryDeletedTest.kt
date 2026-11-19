@@ -98,7 +98,7 @@ class LibraryDeletedTest {
 
         val problem = tablet.keys.run().problem
 
-        assertEquals(SyncProblem.LibraryDeleted("phone", clock.instant()), problem)
+        assertEquals(SyncProblem.LibraryDeleted("phone"), problem)
         assertEquals(1, drive.list().size)
     }
 
@@ -110,7 +110,7 @@ class LibraryDeletedTest {
 
         val report = tablet.choices()
 
-        assertEquals("phone", report.deleted?.device)
+        assertEquals(SyncProblem.LibraryDeleted("phone"), report.stop)
         assertEquals(1, drive.list().size)
     }
 
@@ -120,7 +120,7 @@ class LibraryDeletedTest {
 
         val problem = tablet.keys.run().problem
 
-        assertEquals(SyncProblem.LibraryGone, problem)
+        assertEquals(SyncProblem.LibraryDeleted(device = null), problem)
         assertEquals(0, drive.list().size)
     }
 
@@ -131,7 +131,7 @@ class LibraryDeletedTest {
 
         val problem = tablet.keys.run().problem
 
-        assertEquals(SyncProblem.LibraryGone, problem)
+        assertEquals(SyncProblem.LibraryDeleted(device = null), problem)
         assertEquals(listOf(Keyring.FILE), drive.names)
     }
 
@@ -140,7 +140,7 @@ class LibraryDeletedTest {
         phone.turnOn()
         deleteAll(phone.membership!!.key.libraryId, marked = false)
 
-        assertEquals(SyncProblem.LibraryGone, phone.keys.run().problem)
+        assertEquals(SyncProblem.LibraryDeleted(device = null), phone.keys.run().problem)
     }
 
     @Test

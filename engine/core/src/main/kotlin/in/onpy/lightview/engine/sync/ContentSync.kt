@@ -68,11 +68,13 @@ class ContentSync(
      * Fetches what [wanted] gives, within the daily limit: a pack's wanted items by range
      * reads of at most [SPAN_BYTES] (neighbours in one), or the whole pack, in such reads,
      * when most of it is wanted. Each read counts the bytes it received, so a read cut short
-     * loses at most its span, and a pack found gone counts nothing.
+     * loses at most its span, and a pack found gone counts nothing. Nothing is fetched from a
+     * library this device stopped writing to ([SyncStore.stop]): its packs may be gone.
      *
      * @param stopped asked before each read; true ends the run there, keeping what it did.
      */
     fun fetch(previewsSince: Long, also: Set<String> = emptySet(), stopped: () -> Boolean = { false }): Report {
+        if (store.stop != null) return Report()
         val wanted = wanted(previewsSince, also)
         val files = view.now(key).packFiles
         val packs = store.packs().associateBy { it.name.name }
@@ -197,12 +199,14 @@ class ContentSync(
      * Drive accepted of it, so one cut short counts only what went. Each pack is checked
      * against Drive's MD5 of it before its index goes up; one that doesn't match is deleted
      * and the run stops. Runs after [ChoiceSync.run], which starts this device's stream and
-     * reads the indexes. Nothing is sent while a device of an older build is in use.
+     * reads the indexes. Nothing is sent while a device of an older build is in use, nor
+     * while writes to the library are stopped ([SyncStore.writesStopped]).
      *
      * @param stopped asked before each pack; true ends the run there, keeping what it did.
      */
     fun upload(level: BackupLevel, stopped: () -> Boolean = { false }): Report {
         require(level != BackupLevel.Data) { "Nothing to upload beside choices" }
+        if (store.writesStopped) return Report()
         store.holdingBack(clock.instant())?.let { return Report(heldBack = it.name) }
         val stream = stream()
         val items = backup.items()

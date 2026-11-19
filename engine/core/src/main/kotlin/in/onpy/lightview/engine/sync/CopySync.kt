@@ -61,6 +61,9 @@ class CopySync(
 
         /** [device], of an older build, is in use: no copy is written until it is updated ([SyncStore.holdingBack]). */
         data class HeldBack(val device: String) : Outcome
+
+        /** Writes to the library are stopped ([SyncStore.writesStopped]): nothing was written or deleted. */
+        data object Stopped : Outcome
     }
 
     /**
@@ -73,6 +76,7 @@ class CopySync(
         val stream = user.syncState().stream
         check(stream.isNotEmpty()) { "Choices sync first, which starts this device's stream" }
         val now = clock.instant()
+        if (store.writesStopped) return Outcome.Stopped
         store.holdingBack(now)?.let { return Outcome.HeldBack(it.name) }
         // Numbered from the entry's count, taken before the upload as the entry's own seq is:
         // a newer copy never has a lower number, and no two uploads share a name, even when

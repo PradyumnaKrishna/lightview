@@ -210,8 +210,7 @@ enum class SyncProblemMessage(val raw: Int) {
   ROLLBACK(6),
   NEEDS_UPDATE(7),
   LIBRARY_DELETED(8),
-  LIBRARY_GONE(9),
-  UNKNOWN(10);
+  UNKNOWN(9);
 
   companion object {
     fun ofRaw(raw: Int): SyncProblemMessage? {
@@ -331,14 +330,8 @@ data class SyncIntentMessage (
 }
 
 /**
- * Whether sync is [on], when it last finished ([lastSynced], epoch ms) and its [problem],
- * with the device it is about ([problemDevice], for a rollback, an update needed, or the
- * library deleted) and when ([problemAt], epoch ms, for the library deleted).
- * The run under way, and how far it is, come with the library's status (status.dart).
- * While turning on: [unlocking] until it has joined, or [needsKey] when it waits for the
- * user's recovery key. [intents]: the user's asks not done yet, oldest first.
- * [keyReplaced]: the recovery key here replaced the user's, asked for on another device,
- * and they haven't been shown it since.
+ * [lastSynced] in epoch ms. [keyReplaced]: this phone's recovery key replaced the user's,
+ * asked for on another device, and they haven't been shown it since.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -347,7 +340,6 @@ data class SyncStatusMessage (
   val lastSynced: Long? = null,
   val problem: SyncProblemMessage? = null,
   val problemDevice: String? = null,
-  val problemAt: Long? = null,
   val unlocking: Boolean,
   val needsKey: Boolean,
   val intents: List<SyncIntentMessage>,
@@ -360,12 +352,11 @@ data class SyncStatusMessage (
       val lastSynced = pigeonVar_list[1] as Long?
       val problem = pigeonVar_list[2] as SyncProblemMessage?
       val problemDevice = pigeonVar_list[3] as String?
-      val problemAt = pigeonVar_list[4] as Long?
-      val unlocking = pigeonVar_list[5] as Boolean
-      val needsKey = pigeonVar_list[6] as Boolean
-      val intents = pigeonVar_list[7] as List<SyncIntentMessage>
-      val keyReplaced = pigeonVar_list[8] as Boolean
-      return SyncStatusMessage(on, lastSynced, problem, problemDevice, problemAt, unlocking, needsKey, intents, keyReplaced)
+      val unlocking = pigeonVar_list[4] as Boolean
+      val needsKey = pigeonVar_list[5] as Boolean
+      val intents = pigeonVar_list[6] as List<SyncIntentMessage>
+      val keyReplaced = pigeonVar_list[7] as Boolean
+      return SyncStatusMessage(on, lastSynced, problem, problemDevice, unlocking, needsKey, intents, keyReplaced)
     }
   }
   fun toList(): List<Any?> {
@@ -374,7 +365,6 @@ data class SyncStatusMessage (
       lastSynced,
       problem,
       problemDevice,
-      problemAt,
       unlocking,
       needsKey,
       intents,
@@ -389,7 +379,7 @@ data class SyncStatusMessage (
       return true
     }
     val other = other as SyncStatusMessage
-    return SyncPigeonUtils.deepEquals(this.on, other.on) && SyncPigeonUtils.deepEquals(this.lastSynced, other.lastSynced) && SyncPigeonUtils.deepEquals(this.problem, other.problem) && SyncPigeonUtils.deepEquals(this.problemDevice, other.problemDevice) && SyncPigeonUtils.deepEquals(this.problemAt, other.problemAt) && SyncPigeonUtils.deepEquals(this.unlocking, other.unlocking) && SyncPigeonUtils.deepEquals(this.needsKey, other.needsKey) && SyncPigeonUtils.deepEquals(this.intents, other.intents) && SyncPigeonUtils.deepEquals(this.keyReplaced, other.keyReplaced)
+    return SyncPigeonUtils.deepEquals(this.on, other.on) && SyncPigeonUtils.deepEquals(this.lastSynced, other.lastSynced) && SyncPigeonUtils.deepEquals(this.problem, other.problem) && SyncPigeonUtils.deepEquals(this.problemDevice, other.problemDevice) && SyncPigeonUtils.deepEquals(this.unlocking, other.unlocking) && SyncPigeonUtils.deepEquals(this.needsKey, other.needsKey) && SyncPigeonUtils.deepEquals(this.intents, other.intents) && SyncPigeonUtils.deepEquals(this.keyReplaced, other.keyReplaced)
   }
 
   override fun hashCode(): Int {
@@ -398,7 +388,6 @@ data class SyncStatusMessage (
     result = 31 * result + SyncPigeonUtils.deepHash(this.lastSynced)
     result = 31 * result + SyncPigeonUtils.deepHash(this.problem)
     result = 31 * result + SyncPigeonUtils.deepHash(this.problemDevice)
-    result = 31 * result + SyncPigeonUtils.deepHash(this.problemAt)
     result = 31 * result + SyncPigeonUtils.deepHash(this.unlocking)
     result = 31 * result + SyncPigeonUtils.deepHash(this.needsKey)
     result = 31 * result + SyncPigeonUtils.deepHash(this.intents)
@@ -406,7 +395,7 @@ data class SyncStatusMessage (
     return result
   }
   override fun toString(): String {
-    return "SyncStatusMessage(on=$on, lastSynced=$lastSynced, problem=$problem, problemDevice=$problemDevice, problemAt=$problemAt, unlocking=$unlocking, needsKey=$needsKey, intents=$intents, keyReplaced=$keyReplaced)"
+    return "SyncStatusMessage(on=$on, lastSynced=$lastSynced, problem=$problem, problemDevice=$problemDevice, unlocking=$unlocking, needsKey=$needsKey, intents=$intents, keyReplaced=$keyReplaced)"
   }
 }
 
