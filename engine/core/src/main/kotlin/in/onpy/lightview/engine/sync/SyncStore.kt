@@ -8,7 +8,6 @@ import `in`.onpy.lightview.engine.user.db.Sync_peer
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.time.Duration
 import java.time.Instant
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * What this device knows of Light View's app data in Drive, kept in `user.db` beside the
@@ -350,20 +349,6 @@ class SyncStore(private val db: UserDatabase) {
     fun read(fileId: String) = q.forgetUnreadable(fileId)
 
     fun anyUnreadable(): Boolean = q.unreadable().executeAsList().isNotEmpty()
-
-    /**
-     * Files under [Epoch.PREFIX] the Keys stage refused: not an epoch or a card it could
-     * open, or a library's marked deleted. Not read again, nor a change to the keys when the
-     * changes show them again ([keysDue]). Held in memory only: after a restart each is read
-     * once more.
-     */
-    private val refusedKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
-
-    fun refuseKey(fileId: String) {
-        refusedKeys += fileId
-    }
-
-    fun keyRefused(fileId: String): Boolean = fileId in refusedKeys
 
     /**
      * Whether a sync of choices met a change to the library's keys in Drive (an epoch, a

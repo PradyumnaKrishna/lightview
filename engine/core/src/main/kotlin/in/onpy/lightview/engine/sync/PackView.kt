@@ -18,25 +18,6 @@ class PackView(private val store: SyncStore, private val backup: LibraryBackup) 
     private val memo =
         Memo<Triple<Long, Long, DataKey>, Snapshot> { (_, _, key) -> Snapshot(key) }
 
-    /** When [stale] last answered true. */
-    @Volatile private var askedAt: Instant? = null
-
-    /**
-     * Whether a stage should have Choices bring this view up to date first: before Upload
-     * packs, or Details reads originals, what another device packed since would otherwise
-     * be sent or downloaded again. True when other devices' indexes were last read ([read]:
-     * when a Choices run last finished; null for never) [FRESH] or more before [now], and no
-     * answer within [FRESH] was true; the caller then asks for Choices. So a Choices run that
-     * can't happen (offline, a problem) holds a stage back at most once per [FRESH], and the
-     * stage goes on with the view it has.
-     */
-    fun stale(read: Instant?, now: Instant): Boolean {
-        val since = listOfNotNull(read, askedAt).maxOrNull()
-        if (since != null && Duration.between(since, now) < FRESH) return false
-        askedAt = now
-        return true
-    }
-
     fun now(key: DataKey): Snapshot = memo[Triple(store.changes.count, backup.changes(), key)]
 
     inner class Snapshot internal constructor(private val key: DataKey) {
@@ -112,7 +93,19 @@ class PackView(private val store: SyncStore, private val backup: LibraryBackup) 
     }
 
     companion object {
-        /** How old a view may be when Upload packs or Details reads originals; see [stale]. */
+        /**
+         * How old a view may be when Upload packs or Details reads originals: what another
+         * device packed since would otherwise be sent or downloaded again.
+         */
         val FRESH: Duration = Duration.ofMinutes(15)
+
+        /**
+         * An ask that couldn't be answered counts, so a stage asks at most once per [FRESH] while
+         * Choices can't run.
+         */
+        fun fresh(read: Instant?, asked: Instant?, now: Instant): Boolean {
+            val since = listOfNotNull(read, asked).maxOrNull() ?: return false
+            return Duration.between(since, now) < FRESH
+        }
     }
 }

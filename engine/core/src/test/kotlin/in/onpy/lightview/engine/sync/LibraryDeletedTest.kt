@@ -2,15 +2,10 @@
 package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.MutableClock
-import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.backup.BackupKey
-import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.testUser
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
-import `in`.onpy.lightview.engine.user.UserData
 import org.json.JSONObject
-import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -22,62 +17,9 @@ class LibraryDeletedTest {
     private val drive = FakeAppData()
     private val clock = MutableClock()
 
-    private inner class Device(name: String, var recovery: NewPassphrase) {
-        val db = testUser()
-        val user = UserData(db, TestCatalog().db, clock).also { it.syncMirror() }
-        val store = SyncStore(db)
-        val info = DeviceInfo(name, name, "test")
-        var membership: Membership? = null
-        val asked = mutableListOf<KeyIntent>()
-
-        val intents =
-            object : KeyIntents {
-                override fun pending() = asked.toList()
-
-                override fun satisfied(id: Long) {
-                    asked.removeAll { it.id == id }
-                }
-
-                override fun failed(id: Long, problem: SyncProblem) = Unit
-            }
-        val local =
-            object : LocalKeys {
-                override fun membership() = membership
-
-                override fun keep(membership: Membership) {
-                    this@Device.membership = membership
-                }
-
-                override fun passphraseKey() = recovery.key
-
-                override fun passphrase() = recovery.passphrase
-
-                override fun passphraseKnown() = true
-
-                override fun adopt(recovery: NewPassphrase) {
-                    this@Device.recovery = recovery
-                }
-            }
-
-        val keys = Keys(drive, user, store, { info }, clock, local, intents, ::derive)
-
-        fun turnOn(): Keys.Report {
-            asked += KeyIntent.TurnOn(asked.size + 1L, null)
-            return keys.run()
-        }
-
-        fun choices(): ChoiceSync.Report {
-            val m = membership!!
-            return ChoiceSync(drive, m.key, user, store, info, clock, m.signer, keys.roster(m), m.head).run()
-        }
-
-        /** One sync: the Keys stage, then choices unless the Keys stage found a problem. */
-        fun sync(): SyncProblem? = keys.run().problem.also { if (it == null) choices() }
-    }
-
     private val key = recoveryKey()
-    private val phone = Device("phone", key)
-    private val tablet = Device("tablet", key)
+    private val phone = SyncDevice("phone", drive, clock, key)
+    private val tablet = SyncDevice("tablet", drive, clock, key)
 
     private fun library(): String {
         phone.turnOn()
@@ -166,8 +108,7 @@ class LibraryDeletedTest {
         }
     }
 
-    /** Drive's data deleted from [device] as the user's tap asks: sync off there, then the Keys stage's intent. */
-    private fun askDeleteAll(device: Device, id: Long = 100): KeyIntent.DeleteAll {
+    private fun askDeleteAll(device: SyncDevice, id: Long = 100): KeyIntent.DeleteAll {
         val library = device.membership?.key?.libraryId
         device.membership = null
         return KeyIntent.DeleteAll(id, library).also { device.asked += it }
@@ -186,7 +127,8 @@ class LibraryDeletedTest {
                     drive.delete(id)
                 }
             }
-        val keys = Keys(watched, phone.user, phone.store, { phone.info }, clock, phone.local, phone.intents, ::derive)
+        val keys =
+            Keys(watched, phone.user, phone.store, { phone.info }, clock, phone.local, phone.intents, ::fakeDerive)
         askDeleteAll(phone)
         var asked = 0
 
@@ -258,17 +200,5 @@ class LibraryDeletedTest {
 
         assertIs<SyncProblem.Rollback>(tablet.keys.run().problem)
         assertEquals(listOf(Epoch.PREFIX + head), drive.names.filter { Epoch.isEpoch(it) })
-    }
-
-    private companion object {
-        fun recoveryKey(): NewPassphrase =
-            Passphrase.random().let { NewPassphrase(derive(it, ByteArray(16).also(java.util.Random()::nextBytes)), it) }
-
-        fun derive(passphrase: Passphrase, salt: ByteArray): BackupKey =
-            BackupKey(
-                MessageDigest.getInstance("SHA-256").digest(passphrase.text.toByteArray() + salt),
-                salt.copyOf(),
-                BackupKey.LOG_N,
-            )
     }
 }

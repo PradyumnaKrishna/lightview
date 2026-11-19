@@ -3,7 +3,6 @@ package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
@@ -13,7 +12,6 @@ import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.engine.user.UserData
 import java.io.File
-import java.security.MessageDigest
 import java.time.Duration
 import kotlin.random.Random
 import kotlin.test.Test
@@ -567,13 +565,5 @@ class KeySimulationTest {
         const val CRASH = 15
 
         val FINGERPRINTS = ('a'..'f').map { Fingerprint(it.toString().repeat(64)) }
-
-        /** A passphrase's key with [salt], as scrypt would give one but at once: a hash of both. */
-        fun fakeDerive(passphrase: Passphrase, salt: ByteArray): BackupKey =
-            BackupKey(
-                MessageDigest.getInstance("SHA-256").digest(passphrase.text.toByteArray() + salt),
-                salt.copyOf(),
-                BackupKey.LOG_N,
-            )
     }
 }

@@ -76,6 +76,8 @@ tasks.test {
     // The bundled place table, so fixture dates get time zones from their positions.
     systemProperty("lightview.places", rootProject.file("engine/android/src/main/assets/places.tsv.gzip").absolutePath)
     inputs.file(rootProject.file(".cache/fixtures/ground-truth.json")).optional().withPropertyName("groundTruth")
+    // SyncArchitectureTest reads the Android engine's sources too.
+    inputs.dir(rootProject.file("engine/android/src/main/kotlin")).withPropertyName("androidSources")
 }
 
 // The fake Drive for the app on the emulator: ./gradlew :engine:core:runFakeDrive --args="<folder> [port]"

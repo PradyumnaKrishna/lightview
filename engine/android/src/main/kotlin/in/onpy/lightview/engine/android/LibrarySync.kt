@@ -612,8 +612,13 @@ class LibrarySync internal constructor(
                         }
 
                         else -> {
-                            // This ask is answered; one made since stays.
-                            requests.update { if (it.choicesAt == asked) it.copy(choicesAt = null) else it }
+                            // This ask is answered once Drive was read; one made since stays, and
+                            // one Drive couldn't answer stays for the pipeline's retry ([freshen]).
+                            if (ran !=
+                                null
+                            ) {
+                                requests.update { if (it.choicesAt == asked) it.copy(choicesAt = null) else it }
+                            }
                             sliceOf(problem)
                         }
                     }
@@ -717,16 +722,12 @@ class LibrarySync internal constructor(
     }
 
     /**
-     * Asks for the Choices stage first when this device's view of Drive's packs is old
-     * ([PackView.stale]): before Upload packs, or Details reads originals, another device may
-     * have packed the same content. True when it asked: the stage ends its slice, Choices
-     * runs before it (an earlier stage asked for), and it goes on with a fresh view. False
-     * while there is no view to bring up to date (not joined, no stream yet), or Choices
-     * would write nothing ([stopped]).
+     * Before Upload packs or Details reads originals, another device may have packed the same
+     * content. An ask Drive couldn't answer counts.
      */
     fun freshen(): Boolean {
         if (joining() == null || user.syncState().stream.isEmpty() || stopped()) return false
-        if (!packView.stale(state.value.lastSynced, clock.instant())) return false
+        if (PackView.fresh(state.value.lastSynced, requests.get().choicesAt, clock.instant())) return false
         askChoices(Duration.ZERO)
         return true
     }

@@ -119,15 +119,14 @@ class ContentSyncTest {
         }
 
     @Test
-    fun `a stage asks for choices before packing or reading originals by a view older than FRESH, once per FRESH`() {
-        val view = Phone().let { PackView(it.store, it.backup) }
+    fun `a view read or asked for within FRESH is fresh, so an ask Choices couldn't answer counts`() {
         val now = Instant.now()
+        val old = now.minus(PackView.FRESH)
 
-        assertFalse(view.stale(read = now.minus(PackView.FRESH).plusSeconds(1), now))
-        assertTrue(view.stale(read = now.minus(PackView.FRESH), now))
-        // Choices couldn't run: the stage goes on with the view it has until FRESH has passed again.
-        assertFalse(view.stale(read = now.minus(PackView.FRESH), now.plusSeconds(60)))
-        assertTrue(view.stale(read = null, now.plus(PackView.FRESH)))
+        assertTrue(PackView.fresh(read = old.plusSeconds(1), asked = null, now))
+        assertFalse(PackView.fresh(read = old, asked = null, now))
+        assertTrue(PackView.fresh(read = old, asked = now.minusSeconds(60), now))
+        assertFalse(PackView.fresh(read = null, asked = null, now))
     }
 
     @Test

@@ -2,16 +2,10 @@
 package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.MutableClock
-import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.backup.BackupKey
-import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
-import `in`.onpy.lightview.engine.testUser
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
-import `in`.onpy.lightview.engine.user.UserData
-import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -24,57 +18,9 @@ class KeysChangedTest {
     private val clock = MutableClock()
     private val key = recoveryKey()
 
-    private inner class Device(name: String) {
-        val db = testUser()
-        val user = UserData(db, TestCatalog().db, clock).also { it.syncMirror() }
-        val store = SyncStore(db)
-        val info = DeviceInfo(name, name, "test")
-        var membership: Membership? = null
-        var recovery = key
-        val asked = mutableListOf<KeyIntent>()
-
-        val intents =
-            object : KeyIntents {
-                override fun pending() = asked.toList()
-
-                override fun satisfied(id: Long) {
-                    asked.removeAll { it.id == id }
-                }
-
-                override fun failed(id: Long, problem: SyncProblem) = Unit
-            }
-        val local =
-            object : LocalKeys {
-                override fun membership() = membership
-
-                override fun keep(membership: Membership) {
-                    this@Device.membership = membership
-                }
-
-                override fun passphraseKey() = recovery.key
-
-                override fun passphrase() = recovery.passphrase
-
-                override fun passphraseKnown() = true
-
-                override fun adopt(recovery: NewPassphrase) {
-                    this@Device.recovery = recovery
-                }
-            }
-
-        val keys = Keys(drive, user, store, { info }, clock, local, intents, ::derive)
-
-        fun choices(): ChoiceSync.Report {
-            val m = membership!!
-            return ChoiceSync(drive, m.key, user, store, info, clock, m.signer, keys.roster(m), m.head).run()
-        }
-
-        fun favorite() = user.mark(setOf(Fingerprint("a".repeat(64))), Mark.Favorite, on = true)
-    }
-
-    private val phone = Device("phone")
-    private val tablet = Device("tablet")
-    private val old = Device("old")
+    private val phone = SyncDevice("phone", drive, clock, key)
+    private val tablet = SyncDevice("tablet", drive, clock, key)
+    private val old = SyncDevice("old", drive, clock, key)
 
     private fun oldRemoved() {
         val all = listOf(phone, tablet, old)
@@ -90,7 +36,7 @@ class KeysChangedTest {
     @Test
     fun `choices meeting a new epoch publish nothing until the Keys stage took it`() {
         oldRemoved()
-        tablet.favorite()
+        tablet.user.mark(setOf(Fingerprint("a".repeat(64))), Mark.Favorite, on = true)
         val before = drive.names
 
         tablet.choices()
@@ -115,7 +61,7 @@ class KeysChangedTest {
     fun `choices go on without the Keys stage when the keys didn't change since it ran`() {
         oldRemoved()
         tablet.keys.run()
-        tablet.favorite()
+        tablet.user.mark(setOf(Fingerprint("a".repeat(64))), Mark.Favorite, on = true)
 
         val report = tablet.choices()
 
@@ -133,15 +79,12 @@ class KeysChangedTest {
     }
 
     @Test
-    fun `a key file the Keys stage refused doesn't make it due again when it shows up in the changes again`() {
+    fun `a file under the epochs' prefix named as neither an epoch nor a card doesn't make the keys due`() {
         oldRemoved()
         tablet.keys.run()
         tablet.choices()
-        val forged = drive.create(Epoch.PREFIX + "f".repeat(64), "not an epoch".toByteArray(), emptyMap())
-        tablet.choices()
-        tablet.keys.run()
 
-        drive.update(forged, "still not an epoch".toByteArray(), emptyMap())
+        drive.create(Epoch.PREFIX + "notes", "not an epoch".toByteArray(), emptyMap())
         tablet.choices()
 
         assertFalse(tablet.store.keysDue)
@@ -173,17 +116,5 @@ class KeysChangedTest {
         assertEquals(SyncProblem.Damaged(1), phone.keys.run().problem)
 
         assertTrue(phone.store.keysDue)
-    }
-
-    private companion object {
-        fun recoveryKey(): NewPassphrase =
-            Passphrase.random().let { NewPassphrase(derive(it, ByteArray(16).also(java.util.Random()::nextBytes)), it) }
-
-        fun derive(passphrase: Passphrase, salt: ByteArray): BackupKey =
-            BackupKey(
-                MessageDigest.getInstance("SHA-256").digest(passphrase.text.toByteArray() + salt),
-                salt.copyOf(),
-                BackupKey.LOG_N,
-            )
     }
 }

@@ -85,6 +85,9 @@ class Keys(
         val deleting: Int? = null,
     )
 
+    /** Not read again in this process: not an epoch or a card, or a deleted library's. */
+    private val refused = mutableSetOf<String>()
+
     /**
      * One run of the stage. A problem that [SyncProblem.stopsWrites] is kept as the write
      * stop ([SyncStore.stop]), and the stop is cleared once a run takes the library's keys in
@@ -828,10 +831,10 @@ class Keys(
         val epochFiles = listed.filter { Epoch.isEpoch(it.name) }
         val present = epochFiles.mapTo(mutableSetOf()) { it.name.removePrefix(Epoch.PREFIX) }
         for (file in epochFiles) {
-            if (file.name.removePrefix(Epoch.PREFIX) in known || store.keyRefused(file.id)) continue
+            if (file.name.removePrefix(Epoch.PREFIX) in known || file.id in refused) continue
             val epoch =
                 data.read(file.id, Epoch.MOST)?.let { Epoch.parse(file.name, it) }?.takeIf { it.library !in marks }
-            if (epoch == null) store.refuseKey(file.id) else store.sawEpoch(epoch, file.id, now)
+            if (epoch == null) refused += file.id else store.sawEpoch(epoch, file.id, now)
         }
         val gone = known.keys.filterNot { it in present }
         if (head != null && gone.isNotEmpty() &&
@@ -856,12 +859,12 @@ class Keys(
         knownCards.filterNot { it in listedCards }.forEach(store::forgetEpochCard)
         if (key != null) {
             for (file in cardFiles) {
-                if (file.id in knownCards || store.keyRefused(file.id)) continue
+                if (file.id in knownCards || file.id in refused) continue
                 val epoch = epochs[EpochCard.epochOf(file.name)] ?: continue
                 // Sealed under a key not held yet: read once it is.
                 if (!key.holds(epoch.keyId)) continue
                 val member = data.read(file.id, EpochCard.MOST)?.let { EpochCard.read(key, epoch, file, it) }
-                if (member == null) store.refuseKey(file.id) else store.sawEpochCard(file.id, epoch.id, member)
+                if (member == null) refused += file.id else store.sawEpochCard(file.id, epoch.id, member)
             }
         }
         return view()

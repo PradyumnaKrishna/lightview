@@ -3,14 +3,12 @@ package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.testUser
 import `in`.onpy.lightview.engine.user.ClockTime
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.engine.user.UserData
-import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -23,7 +21,7 @@ class KeyMigrationTest {
     private val drive = FakeAppData()
     private val clock = MutableClock()
     private val passphrase = Passphrase.random()
-    private val key = derive(passphrase, ByteArray(16) { it.toByte() })
+    private val key = fakeDerive(passphrase, ByteArray(16) { it.toByte() })
     private val favorite = Fingerprint("a".repeat(64))
 
     private inner class Device(name: String) {
@@ -68,7 +66,7 @@ class KeyMigrationTest {
             membership = Membership(joined.key, keyringFile = joined.keyring.id, salt = key.salt, keyringKey = key)
         }
 
-        private val keys get() = Keys(drive, user, store, { info }, clock, local, intents, ::derive)
+        private val keys get() = Keys(drive, user, store, { info }, clock, local, intents, ::fakeDerive)
 
         fun sync(older: Boolean = false) {
             keys.run()
@@ -90,7 +88,7 @@ class KeyMigrationTest {
         repeat(2) { phone.sync() }
         assertEquals(0, drive.list(Epoch.PREFIX).count { Epoch.isEpoch(it.name) })
         // The user changes the recovery key on the phone while the library moves.
-        val changed = Passphrase.random().let { NewPassphrase(derive(it, ByteArray(16) { 1 }), it) }
+        val changed = Passphrase.random().let { NewPassphrase(fakeDerive(it, ByteArray(16) { 1 }), it) }
         phone.recovery = changed
         phone.asked += KeyIntent.ChangeKey(1, changed, ClockTime(clock.millis(), 0))
 
@@ -114,14 +112,5 @@ class KeyMigrationTest {
         assertEquals(phone.membership!!.head, tablet.membership!!.head)
         assertTrue(tablet.recovery.key.sameAs(changed.key))
         assertEquals(setOf(favorite), phone.user.marked(setOf(favorite), Mark.Favorite))
-    }
-
-    private companion object {
-        fun derive(passphrase: Passphrase, salt: ByteArray): BackupKey =
-            BackupKey(
-                MessageDigest.getInstance("SHA-256").digest(passphrase.text.toByteArray() + salt),
-                salt,
-                BackupKey.LOG_N,
-            )
     }
 }
