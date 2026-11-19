@@ -102,8 +102,7 @@ enum SyncProblemMessage {
   unknown,
 }
 
-/// What the user asked of the library.
-enum SyncIntentKindMessage { turnOn, remove, changeKey, restore, revert }
+enum SyncIntentKindMessage { turnOn, remove, changeKey, restore, revert, deleteAll }
 
 enum TurnOnRefusalMessage { newerApp, damaged }
 
@@ -871,35 +870,29 @@ class SyncCopyMessage {
 
 sealed class DeleteDriveDataMessage {}
 
-/// Everything of Light View's in Drive is deleted ([files] files) and sync is off here.
-class DriveDataDeletedMessage extends DeleteDriveDataMessage {
-  DriveDataDeletedMessage({required this.files});
-
-  int files;
+class DeleteDriveDataStartedMessage extends DeleteDriveDataMessage {
+  DeleteDriveDataStartedMessage();
 
   List<Object?> _toList() {
-    return <Object?>[files];
+    return <Object?>[];
   }
 
   Object encode() {
     return _toList();
   }
 
-  static DriveDataDeletedMessage decode(Object result) {
+  static DeleteDriveDataStartedMessage decode(Object result) {
     result as List<Object?>;
-    return DriveDataDeletedMessage(files: result[0]! as int);
+    return DeleteDriveDataStartedMessage();
   }
 
   @override
   // ignore: avoid_equals_and_hash_code_on_mutable_classes
   bool operator ==(Object other) {
-    if (other is! DriveDataDeletedMessage || other.runtimeType != runtimeType) {
+    if (other is! DeleteDriveDataStartedMessage || other.runtimeType != runtimeType) {
       return false;
     }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(files, other.files);
+    return true;
   }
 
   @override
@@ -908,7 +901,49 @@ class DriveDataDeletedMessage extends DeleteDriveDataMessage {
 
   @override
   String toString() {
-    return 'DriveDataDeletedMessage(files: $files)';
+    return 'DeleteDriveDataStartedMessage()';
+  }
+}
+
+/// Refused, nothing changed: [device], seen in the last 30 days, runs a build that would put
+/// the data back; it must be updated, or backup turned off there, first.
+class DeleteDriveDataRefusedMessage extends DeleteDriveDataMessage {
+  DeleteDriveDataRefusedMessage({required this.device});
+
+  String device;
+
+  List<Object?> _toList() {
+    return <Object?>[device];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static DeleteDriveDataRefusedMessage decode(Object result) {
+    result as List<Object?>;
+    return DeleteDriveDataRefusedMessage(device: result[0]! as String);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! DeleteDriveDataRefusedMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(device, other.device);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'DeleteDriveDataRefusedMessage(device: $device)';
   }
 }
 
@@ -947,7 +982,6 @@ class DeleteDriveDataCancelledMessage extends DeleteDriveDataMessage {
   }
 }
 
-/// Stopped part-way ([problem]); calling again deletes what is left.
 class DeleteDriveDataFailedMessage extends DeleteDriveDataMessage {
   DeleteDriveDataFailedMessage({required this.problem});
 
@@ -1129,17 +1163,20 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is SyncCopyMessage) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    } else if (value is DriveDataDeletedMessage) {
+    } else if (value is DeleteDriveDataStartedMessage) {
       buffer.putUint8(150);
       writeValue(buffer, value.encode());
-    } else if (value is DeleteDriveDataCancelledMessage) {
+    } else if (value is DeleteDriveDataRefusedMessage) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
-    } else if (value is DeleteDriveDataFailedMessage) {
+    } else if (value is DeleteDriveDataCancelledMessage) {
       buffer.putUint8(152);
       writeValue(buffer, value.encode());
-    } else if (value is DriveSpaceMessage) {
+    } else if (value is DeleteDriveDataFailedMessage) {
       buffer.putUint8(153);
+      writeValue(buffer, value.encode());
+    } else if (value is DriveSpaceMessage) {
+      buffer.putUint8(154);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1197,12 +1234,14 @@ class _PigeonCodec extends StandardMessageCodec {
       case 149:
         return SyncCopyMessage.decode(readValue(buffer)!);
       case 150:
-        return DriveDataDeletedMessage.decode(readValue(buffer)!);
+        return DeleteDriveDataStartedMessage.decode(readValue(buffer)!);
       case 151:
-        return DeleteDriveDataCancelledMessage.decode(readValue(buffer)!);
+        return DeleteDriveDataRefusedMessage.decode(readValue(buffer)!);
       case 152:
-        return DeleteDriveDataFailedMessage.decode(readValue(buffer)!);
+        return DeleteDriveDataCancelledMessage.decode(readValue(buffer)!);
       case 153:
+        return DeleteDriveDataFailedMessage.decode(readValue(buffer)!);
+      case 154:
         return DriveSpaceMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1489,8 +1528,9 @@ class SyncApi {
     return pigeonVar_replyValue! as DriveDataMessage;
   }
 
-  /// Deletes everything Light View keeps in Drive's hidden folder and turns sync off here:
-  /// the way out when the passphrase is lost. Asks for Google's leave for the folder first.
+  /// Asks to delete everything Light View keeps in Drive's hidden folder, turns sync off
+  /// here and returns at once: the way out when the passphrase is lost. Asks for Google's
+  /// leave for the folder first. The deletion runs in the background, as an intent.
   Future<DeleteDriveDataMessage> deleteDriveData() async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.light_view.SyncApi.deleteDriveData$pigeonVar_messageChannelSuffix';

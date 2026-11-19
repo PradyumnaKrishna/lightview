@@ -51,7 +51,7 @@ data class AppDataChanges(
 interface AppData {
     fun list(prefix: String = ""): List<AppDataFile>
 
-    /** Whether app data holds no file at all, asked with one small request. */
+    /** Whether app data holds no file but marks of deletion ([Deletion]), asked with one small request. */
     fun isEmpty(): Boolean
 
     fun startToken(): String
@@ -152,9 +152,12 @@ class DriveAppData(
         return files.filter { it.name.startsWith(prefix) }
     }
 
-    override fun isEmpty(): Boolean =
-        (json(request("$api/files?spaces=$SPACE&pageSize=1&fields=files(id)")).optJSONArray("files")?.length() ?: 0) ==
-            0
+    override fun isEmpty(): Boolean {
+        // Drive's `contains` matches names by prefix: marks alone are left out.
+        val unmarked = encode("not name contains '${Deletion.PREFIX}'")
+        val answer = json(request("$api/files?spaces=$SPACE&pageSize=1&q=$unmarked&fields=files(id)"))
+        return (answer.optJSONArray("files")?.length() ?: 0) == 0
+    }
 
     override fun startToken(): String =
         json(request("$api/changes/startPageToken?spaces=$SPACE")).getString("startPageToken")

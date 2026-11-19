@@ -15,6 +15,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LibraryDeletedTest {
     private val drive = FakeAppData()
@@ -162,6 +163,89 @@ class LibraryDeletedTest {
             assertNull(phone.sync())
             tablet.sync()
         }
+    }
+
+    /** Drive's data deleted from [device] as the user's tap asks: sync off there, then the Keys stage's intent. */
+    private fun askDeleteAll(device: Device, id: Long = 100): KeyIntent.DeleteAll {
+        val library = device.membership?.key?.libraryId
+        device.membership = null
+        return KeyIntent.DeleteAll(id, library).also { device.asked += it }
+    }
+
+    private fun isKey(name: String) = name == Keyring.FILE || name.startsWith(Epoch.PREFIX)
+
+    @Test
+    fun `a deletion stopped part-way goes on, deletes the keys last and leaves only the mark`() {
+        val old = library()
+        val deleted = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val watched =
+            object : AppData by drive {
+                override fun delete(id: String) {
+                    deleted += drive.file(id)!!.name
+                    drive.delete(id)
+                }
+            }
+        val keys = Keys(watched, phone.user, phone.store, { phone.info }, clock, phone.local, phone.intents, ::derive)
+        askDeleteAll(phone)
+        var asked = 0
+
+        val stopped = keys.run(keepGoing = { asked++ < 1 })
+        val done = keys.run()
+
+        assertTrue(stopped.deleting!! > 0)
+        assertNull(done.deleting)
+        assertEquals(listOf(Deletion.PREFIX + old), drive.names)
+        assertTrue(deleted.indexOfFirst(::isKey) > deleted.indexOfLast { !isKey(it) })
+        assertTrue(phone.asked.isEmpty())
+    }
+
+    @Test
+    fun `a device writing during a deletion stops at the mark, and nothing of the library is left`() {
+        val old = library()
+        askDeleteAll(phone)
+        var favorite = 0
+        var problem: SyncProblem? = null
+
+        phone.keys.run(keepGoing = {
+            // The tablet goes on between deletes: an upload under way since before the mark
+            // lands after the listing, and its next sync comes.
+            if (favorite == 0) drive.create("in-flight", ByteArray(1))
+            tablet.user.mark(setOf(Fingerprint("%064x".format(favorite++))), Mark.Favorite, on = true)
+            tablet.choices()
+            problem = tablet.keys.run().problem
+            true
+        })
+
+        assertIs<SyncProblem.LibraryDeleted>(problem)
+        assertEquals(listOf(Deletion.PREFIX + old), drive.names)
+        assertIs<SyncProblem.LibraryDeleted>(tablet.sync())
+        assertEquals(listOf(Deletion.PREFIX + old), drive.names)
+    }
+
+    @Test
+    fun `turning on with a new key after a deletion starts a new library`() {
+        val old = library()
+        askDeleteAll(phone)
+        phone.recovery = recoveryKey()
+
+        val on = phone.turnOn()
+
+        assertEquals(Unlock.State.On(created = true), on.turnOn)
+        assertNotEquals(old, phone.membership!!.key.libraryId)
+        assertNull(phone.sync())
+    }
+
+    @Test
+    fun `deleting is held back by a device seen in 30 days whose build doesn't read the mark`() {
+        val store = SyncStore(testUser())
+
+        fun seen(version: String) =
+            store.sawEntry("f1", DeviceEntry("tablet", DeviceInfo("tablet", "", version), clock.instant(), 0, 0))
+        seen("0.5.0-beta10")
+        assertEquals("tablet", Deletion.holdingBack(store, own = "phone", clock.instant())?.name)
+
+        seen("0.5.0-beta11")
+        assertNull(Deletion.holdingBack(store, own = "phone", clock.instant()))
     }
 
     @Test

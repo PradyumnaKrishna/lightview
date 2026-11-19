@@ -307,10 +307,11 @@ abstract interface class SyncClient {
 
   Future<void> cancelIntent(int id);
 
-  /// Asks for Google's leave for Light View's folder, then deletes everything Light View
-  /// keeps in Drive (the choices and the device list) and turns sync off here: the way
-  /// out when the passphrase is lost. Nothing else in Drive and no choice on this phone
-  /// changes. After [DeleteDriveDataFailed], calling again deletes what is left.
+  /// Asks for Google's leave for Light View's folder, then asks to delete everything Light
+  /// View keeps in Drive (the choices and the device list), turns sync off here and returns
+  /// at once: the way out when the passphrase is lost. The deletion runs in the background,
+  /// as a [SyncIntentKind.deleteAll] intent in [syncStatus]. Nothing else in Drive and no
+  /// choice on this phone changes. Refused while another device runs an older version.
   Future<DeleteDriveData> deleteDriveData();
 
   /// Null when Drive can't be asked now.

@@ -26,8 +26,7 @@ enum SyncProblemMessage {
   unknown,
 }
 
-/// What the user asked of the library.
-enum SyncIntentKindMessage { turnOn, remove, changeKey, restore, revert }
+enum SyncIntentKindMessage { turnOn, remove, changeKey, restore, revert, deleteAll }
 
 /// A user's ask the background work hasn't done yet: its [id] (to cancel it), [kind],
 /// what it is about ([target]: a device's stream, or a copy's id), why its last try failed
@@ -173,15 +172,17 @@ enum DriveDataMessage { exists, none, unknown }
 
 sealed class DeleteDriveDataMessage {}
 
-/// Everything of Light View's in Drive is deleted ([files] files) and sync is off here.
-class DriveDataDeletedMessage extends DeleteDriveDataMessage {
-  DriveDataDeletedMessage({required this.files});
-  int files;
+class DeleteDriveDataStartedMessage extends DeleteDriveDataMessage {}
+
+/// Refused, nothing changed: [device], seen in the last 30 days, runs a build that would put
+/// the data back; it must be updated, or backup turned off there, first.
+class DeleteDriveDataRefusedMessage extends DeleteDriveDataMessage {
+  DeleteDriveDataRefusedMessage({required this.device});
+  String device;
 }
 
 class DeleteDriveDataCancelledMessage extends DeleteDriveDataMessage {}
 
-/// Stopped part-way ([problem]); calling again deletes what is left.
 class DeleteDriveDataFailedMessage extends DeleteDriveDataMessage {
   DeleteDriveDataFailedMessage({required this.problem});
   SyncProblemMessage problem;
@@ -267,8 +268,9 @@ abstract class SyncApi {
   @async
   DriveDataMessage findDriveData();
 
-  /// Deletes everything Light View keeps in Drive's hidden folder and turns sync off here:
-  /// the way out when the passphrase is lost. Asks for Google's leave for the folder first.
+  /// Asks to delete everything Light View keeps in Drive's hidden folder, turns sync off
+  /// here and returns at once: the way out when the passphrase is lost. Asks for Google's
+  /// leave for the folder first. The deletion runs in the background, as an intent.
   @async
   DeleteDriveDataMessage deleteDriveData();
 }

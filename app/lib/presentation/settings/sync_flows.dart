@@ -6,7 +6,6 @@ import '../../domain/models/sync.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/toast.dart';
-import '../common_strings.dart';
 import 'also_back_up_dialog.dart';
 import 'backup_strings.dart';
 import 'passphrase_flow.dart';
@@ -84,7 +83,7 @@ Future<bool?> forgotRecoveryKey(BuildContext context, WidgetRef ref) async {
       !await confirm(
         context,
         title: 'Turn on backup again?',
-        message: 'A new recovery key will be made.',
+        message: 'A new recovery key will be made. Backup starts again once the old data is deleted.',
         action: 'Turn on',
       ) ||
       !context.mounted ||
@@ -96,8 +95,9 @@ Future<bool?> forgotRecoveryKey(BuildContext context, WidgetRef ref) async {
   return await joinLibrary(context, ref, askFirst: false) ?? false;
 }
 
-/// The credential, then what is deleted and what isn't, then deleting; asked to try again
-/// while it stops part-way. True once deleted, and sync is off here.
+/// The credential, then what is deleted and what isn't, then the ask to delete, which
+/// returns at once: Backup shows the deletion going on. True once asked, and sync is off
+/// here; a device on an older version refuses it, and the user is told which.
 Future<bool> deleteDriveData(BuildContext context, WidgetRef ref) async {
   if (!await unlocked(ref.read(deviceClientProvider), 'Delete Light View data in Drive') ||
       !context.mounted ||
@@ -110,27 +110,24 @@ Future<bool> deleteDriveData(BuildContext context, WidgetRef ref) async {
       )) {
     return false;
   }
-  while (true) {
-    if (!context.mounted) return false;
-    final outcome = await ref.read(syncClientProvider).deleteDriveData();
-    if (!context.mounted) return false;
-    switch (outcome) {
-      case DriveDataDeleted():
-        ref.invalidate(syncDriveDataProvider);
-        showToast(context, 'Deleted', kind: ToastKind.success);
-        return true;
-      case DeleteDriveDataCancelled():
-        return false;
-      case DeleteDriveDataFailed(:final problem):
-        if (!await confirm(
-          context,
-          title: 'Couldn\'t delete everything',
-          message: BackupStrings.syncProblem(problem),
-          action: CommonStrings.tryAgain,
-        )) {
-          return false;
-        }
-    }
+  if (!context.mounted) return false;
+  final outcome = await ref.read(syncClientProvider).deleteDriveData();
+  if (!context.mounted) return false;
+  switch (outcome) {
+    case DeleteDriveDataStarted():
+      return true;
+    case DeleteDriveDataCancelled():
+      return false;
+    case DeleteDriveDataRefused(:final device):
+      await tell(
+        context,
+        title: 'Couldn\'t delete',
+        message: 'Update Light View on $device first, or turn backup off there.',
+      );
+      return false;
+    case DeleteDriveDataFailed(:final problem):
+      await tell(context, title: 'Couldn\'t delete', message: BackupStrings.syncProblem(problem));
+      return false;
   }
 }
 

@@ -113,13 +113,17 @@ class SyncStore(private val db: UserDatabase) {
     }
 
     /**
-     * The device that holds back this layout's packs and copies, if any: one seen in the last
-     * [OLD_BUILD_WINDOW] whose entry is plain, written by a build before the pipeline. Such a
-     * build reads every hex-named file as a batch of choices, so it would download each pack
-     * past its daily limit; it must be updated first. Choices and entries go on meanwhile.
+     * The device that holds back what a build too old for it would undo, if any: one seen in
+     * the last [OLD_BUILD_WINDOW], other than [own], whose build is [behind]. By default,
+     * this layout's packs and copies: held back by an entry that is plain, written by a build
+     * before the pipeline, which reads every hex-named file as a batch of choices, so it
+     * would download each pack past its daily limit; it must be updated first. Choices and
+     * entries go on meanwhile.
      */
-    fun holdingBack(now: Instant): Peer? =
-        peers().firstOrNull { !it.sealed && Duration.between(it.lastSeen, now) < OLD_BUILD_WINDOW }
+    fun holdingBack(now: Instant, own: String? = null, behind: (Peer) -> Boolean = { !it.sealed }): Peer? =
+        peers().firstOrNull {
+            it.stream != own && behind(it) && Duration.between(it.lastSeen, now) < OLD_BUILD_WINDOW
+        }
 
     fun rolledBack(): Peer? = peers().firstOrNull { it.rolledBack }
 

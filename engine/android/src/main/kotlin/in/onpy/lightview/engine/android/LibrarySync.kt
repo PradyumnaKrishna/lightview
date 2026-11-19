@@ -19,16 +19,15 @@ import `in`.onpy.lightview.engine.sync.ChoiceSync
 import `in`.onpy.lightview.engine.sync.ContentSync
 import `in`.onpy.lightview.engine.sync.CopyIntent
 import `in`.onpy.lightview.engine.sync.CopySync
+import `in`.onpy.lightview.engine.sync.Deletion
 import `in`.onpy.lightview.engine.sync.DeviceInfo
 import `in`.onpy.lightview.engine.sync.DriveFull
 import `in`.onpy.lightview.engine.sync.DriveSpace
-import `in`.onpy.lightview.engine.sync.Epoch
 import `in`.onpy.lightview.engine.sync.FileKind
 import `in`.onpy.lightview.engine.sync.IntentKind
 import `in`.onpy.lightview.engine.sync.IntentState
 import `in`.onpy.lightview.engine.sync.Intents
 import `in`.onpy.lightview.engine.sync.KeyIntent
-import `in`.onpy.lightview.engine.sync.Keyring
 import `in`.onpy.lightview.engine.sync.Keys
 import `in`.onpy.lightview.engine.sync.LocalKeys
 import `in`.onpy.lightview.engine.sync.Logical
@@ -230,7 +229,7 @@ class LibrarySync internal constructor(
         keysFound(null)
         turningOn.cancel()
         turnOnWait.value = null
-        requests.update { it.copy(choicesAt = null) }
+        requests.update { it.copy(choicesAt = null, backupNow = false, restoreCopies = emptySet()) }
         intents.clear()
         state.update {
             SyncStatus(
@@ -313,9 +312,10 @@ class LibrarySync internal constructor(
      * The library's keys ([Keys]): turning sync on ([turnOn]: the library read and the
      * recovery key's key derived; a recovery key needed holds it, [Wait.NeedsPassphrase],
      * until the user gives one), the head epoch taken, and the user's key intents
-     * published: removing a device ([removeDevice]) and a new recovery key ([keyChanged]).
-     * Each intent stays until Drive shows it done, and is tried again after a failure, which
-     * it records for the app to show.
+     * published: removing a device ([removeDevice]) and a new recovery key ([keyChanged]);
+     * and deleting Drive's data ([deleteDriveData]), with sync off, a slice at a time, the
+     * files left as its pending count. Each intent stays until Drive shows it done, and is
+     * tried again after a failure, which it records for the app to show.
      *
      * Runs once in each process before the other stages (so a restarted one meets a mark of
      * deletion before writing), for its intents, when the Choices stage met a change to the
@@ -326,10 +326,12 @@ class LibrarySync internal constructor(
         object : Pipeline.Stage {
             override val id = StageId.Keys
 
-            override suspend fun pending() =
-                Pipeline.Pending(null).takeIf {
-                    val wanted = intents.pending()
-                    val ran = keysRanAt
+            override suspend fun pending(): Pipeline.Pending? {
+                val wanted = intents.pending()
+                // Deleting Drive's data: the files left, as its last slice counted them.
+                if (wanted.any { it is KeyIntent.DeleteAll }) return Pipeline.Pending(deleteLeft)
+                val ran = keysRanAt
+                return Pipeline.Pending(null).takeIf {
                     wanted.any { it is KeyIntent.TurnOn } ||
                         (
                             joining() != null &&
@@ -339,6 +341,7 @@ class LibrarySync internal constructor(
                                 )
                         )
                 }
+            }
 
             override suspend fun later() = intents.nextTry(KEY_INTENTS)
 
@@ -353,7 +356,7 @@ class LibrarySync internal constructor(
                     val changed = known.keysDue
                     val report =
                         try {
-                            keyStage.run(join = asked !is Unlock.State.NeedsKey)
+                            keyStage.run(join = asked !is Unlock.State.NeedsKey, keepGoing = keepGoing)
                         } catch (e: SourceException) {
                             val problem = SyncProblem.Unreachable(e.error)
                             val pending = intents.pending()
@@ -384,12 +387,19 @@ class LibrarySync internal constructor(
                         state.update { it.copy(problem = problem) }
                         notifications.problem(problem)
                     }
+                    deleteLeft = report.deleting
                     when {
+                        // Stopped part-way: goes on from a new listing.
+                        report.deleting != null -> Pipeline.Slice.More
+
                         turningOn.state.value is Unlock.State.NeedsKey -> Pipeline.Slice.Waiting(Wait.NeedsPassphrase)
+
                         else -> sliceOf(report.problem)
                     }
                 }
         }
+
+    @Volatile private var deleteLeft: Int? = null
 
     /**
      * A turn-on asked for ([turnOn]) found Drive unreachable: for now (offline, rate
@@ -418,18 +428,6 @@ class LibrarySync internal constructor(
         return true
     }
 
-    /**
-     * Deletes this device's entry from a sync state started afresh, so the library's
-     * devices don't list one that no longer syncs. Only tidying: an entry left behind
-     * (offline, or already gone) does no harm.
-     */
-    private fun forgetEntry(file: String) {
-        try {
-            appData.delete(file)
-        } catch (_: SourceException) {
-        }
-    }
-
     fun keyChanged(new: NewPassphrase) {
         state.update { it.copy(keyReplaced = false) }
         if (joining() == null) return
@@ -451,41 +449,33 @@ class LibrarySync internal constructor(
         }
 
     /**
-     * Deletes everything Light View keeps in Drive's hidden folder (the keyring, every
-     * device's batches, snapshots and packs, the device entries) and turns sync off here,
-     * forgetting what this phone knew Drive held: the way out when the passphrase is lost.
-     * Needs only the folder's grant, not the passphrase.
-     * The choices on this phone stay; turning sync on again starts the library afresh with
-     * a new passphrase, and other devices join it as new.
+     * Asks to delete everything Light View keeps in Drive's hidden folder (the keyring, every
+     * device's batches, snapshots and packs, the device entries), and returns at once: the
+     * way out when the passphrase is lost. Sync turns off here now, its other asks and
+     * requests dropped, and the Keys stage marks the library deleted ([Deletion]) and deletes
+     * the rest in the background ([KeyIntent.DeleteAll]), going on after a stop, with the
+     * files left in the pipeline's status and the ask among its intents. Needs only the
+     * folder's grant, not the passphrase. The choices on this phone stay; turning sync on
+     * meanwhile waits for it, then starts a new library, and other devices join it as new.
      *
-     * Deleting can stop part-way (offline): what is left is deleted by calling again, and
-     * a keyring left behind keeps sync off until then.
+     * Refused, with nothing changed, while a device seen in the last 30 days runs a build
+     * that doesn't read the mark ([Deletion.holdingBack]): it would put the library back.
      */
     suspend fun deleteDriveData(): DeleteDriveData =
         withContext(Dispatchers.IO) {
             // A slice under way stops before its next file, rather than this waiting for it.
             cancel()
             running.withLock {
-                deleteAll()
-            }
-        }
-
-    private fun deleteAll(): DeleteDriveData =
-        try {
-            // The keys last: if deleting stops part-way, nobody joins a half-emptied library.
-            val files = appData.list().sortedBy { it.name == Keyring.FILE || it.name.startsWith(Epoch.PREFIX) }
-            files.forEach { file ->
-                try {
-                    appData.delete(file.id)
-                } catch (e: SourceException) {
-                    if (e.error != SourceError.NotFound) throw e
+                Deletion.holdingBack(known, user.syncState().stream, clock.instant())?.let {
+                    return@withLock DeleteDriveData.NeedsUpdate(it.name)
                 }
+                val library = joining()?.key?.libraryId
+                switchOff(clearLastSynced = true)
+                intents.deleteAll(library)
+                deleteLeft = null
+                ask(StageId.Keys)
+                DeleteDriveData.Started
             }
-            user.startSyncStream("")
-            switchOff(clearLastSynced = true)
-            DeleteDriveData.Deleted(files.size)
-        } catch (e: SourceException) {
-            DeleteDriveData.Failed(e.error)
         }
 
     /** Not within [OPENED_AGAIN] of the last sync, so switching apps doesn't sync each time. */
@@ -601,7 +591,12 @@ class LibrarySync internal constructor(
                                             ?: it.rolledBack?.let(SyncProblem::Rollback)
                                             ?: SyncProblem.NeedsUpdate(device().name).takeIf { _ -> it.newerApp }
                                             ?: problemOf(it.otherKey, it.damaged)
-                                    }.also { if (report?.stopped == false && !known.keysDue) copyIntents(joining) }
+                                    }.also {
+                                        // Not in a library marked deleted: no copy of it is restored.
+                                        if (report?.stopped == false && report?.deleted == null && !known.keysDue) {
+                                            copyIntents(joining)
+                                        }
+                                    }
                             }
                         } catch (e: SourceException) {
                             SyncProblem.Unreachable(e.error)
@@ -993,8 +988,7 @@ class LibrarySync internal constructor(
 
         val STALE: Duration = Duration.ofDays(90)
 
-        /** The intents the Keys stage publishes, and those the Choices stage does. */
-        val KEY_INTENTS = setOf(IntentKind.TurnOn, IntentKind.Remove, IntentKind.ChangeKey)
+        val KEY_INTENTS = setOf(IntentKind.TurnOn, IntentKind.Remove, IntentKind.ChangeKey, IntentKind.DeleteAll)
         val COPY_INTENTS = setOf(IntentKind.Restore, IntentKind.Revert)
     }
 }
@@ -1066,11 +1060,11 @@ enum class DriveData { Exists, None, Unknown }
 
 /** What [LibrarySync.deleteDriveData] did. */
 sealed interface DeleteDriveData {
-    /** [files] files deleted; nothing of Light View's is left in Drive. */
-    data class Deleted(val files: Int) : DeleteDriveData
+    /** Asked for, and sync is off here: the Keys stage deletes in the background. */
+    data object Started : DeleteDriveData
 
-    /** Drive couldn't be reached part-way; calling again deletes what is left. */
-    data class Failed(val error: SourceError) : DeleteDriveData
+    /** Refused: [device], seen in the last 30 days, runs a build that would put the library back. */
+    data class NeedsUpdate(val device: String) : DeleteDriveData
 }
 
 data class SyncDevice(

@@ -26,6 +26,9 @@ sealed interface KeyIntent {
     ) : KeyIntent
 
     data class ChangeKey(override val id: Long, val newRecoveryKey: NewPassphrase, val at: ClockTime) : KeyIntent
+
+    /** [libraryId] is kept here as the membership is gone by then; null when there was none. */
+    data class DeleteAll(override val id: Long, val libraryId: String?) : KeyIntent
 }
 
 interface KeyIntents {

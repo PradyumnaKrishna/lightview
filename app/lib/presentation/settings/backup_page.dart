@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../domain/models/library_status.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
 import '../../providers/engine_providers.dart';
@@ -70,6 +71,13 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       if (on == _switched) setState(() => _switched = null);
     });
     final on = _switched ?? _switchedOn(status) ?? false;
+    final deleting = status?.intents.where((i) => i.kind == SyncIntentKind.deleteAll).firstOrNull;
+    ref.listen(syncStatusProvider.select((s) => s.value?.intents.any((i) => i.kind == SyncIntentKind.deleteAll)), (
+      was,
+      now,
+    ) {
+      if (was == true && now == false) ref.invalidate(syncDriveDataProvider);
+    });
     return PageScaffold(
       title: 'Backup',
       body: ListView(
@@ -77,7 +85,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           const GroupTitle('On Drive', divider: false),
           SwitchRow(
             value: on,
-            onChanged: status == null || _toggling ? null : _toggle,
+            onChanged: status == null || _toggling || deleting != null ? null : _toggle,
             title: 'Back up to Drive',
             subtitle: 'Albums and favorites, the same on all your devices. Photos aren\'t uploaded.',
           ),
@@ -145,9 +153,23 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           ),
           ListRow(title: BackupStrings.restore, onTap: () => restoreFromFile(context, device, backup)),
           const RecoveryKeyGroup(),
+          if (deleting != null) ...[
+            const Divider(height: Space.xxl),
+            ListRow(
+              title: 'Deleting Light View data in Drive',
+              subtitle: switch ((deleting.failed, deleting.problem)) {
+                (true, final p) => 'Stopped · ${BackupStrings.syncProblem(p ?? SyncProblem.unknown)}',
+                (false, final p?) => '${BackupStrings.syncProblem(p)} · trying again soon',
+                (false, null) => switch (library?.stages.where((s) => s.stage == Stage.keys).firstOrNull?.left) {
+                  final left? => '$left left',
+                  null => 'Starting…',
+                },
+              },
+            ),
+          ]
           // Unless Drive is known to hold nothing: with no folder grant yet (a fresh install
           // whose recovery key is lost) it can't be known, and this is the way out.
-          if (ref.watch(syncDriveDataProvider).value != false) ...[
+          else if (ref.watch(syncDriveDataProvider).value != false) ...[
             const Divider(height: Space.xxl),
             ListRow(
               title: 'Delete Light View data in Drive',

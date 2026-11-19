@@ -259,7 +259,7 @@ void main() {
     expect(engine.copied, 'K7M29QXAH4TB0WZ1R8CDNP3E');
   });
 
-  testWidgets('deleting Light View\'s data in Drive asks first, then turns sync off', (tester) async {
+  testWidgets('deleting Light View\'s data in Drive asks first, turns sync off and shows it going on', (tester) async {
     await openSettings(tester, backupPages, sync: const SyncStatus(on: true));
     // Rows below the screen aren't built until scrolled to.
     await tester.scrollUntilVisible(
@@ -273,6 +273,7 @@ void main() {
     await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Delete')));
     expect(engine.driveDataDeleted, isTrue);
     expect(engine.choiceSync.on, isFalse);
+    expect(find.text('Deleting Light View data in Drive'), findsOneWidget);
   });
 
   /// Scrolls to the end of the page, where Delete Light View data in Drive is when offered.

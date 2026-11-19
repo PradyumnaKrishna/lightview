@@ -21,11 +21,12 @@ import `in`.onpy.lightview.host.sync.CopyLevelMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataCancelledMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataFailedMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataMessage
+import `in`.onpy.lightview.host.sync.DeleteDriveDataRefusedMessage
+import `in`.onpy.lightview.host.sync.DeleteDriveDataStartedMessage
 import `in`.onpy.lightview.host.sync.DeviceRemovedMessage
 import `in`.onpy.lightview.host.sync.DevicesListedMessage
 import `in`.onpy.lightview.host.sync.DevicesMessage
 import `in`.onpy.lightview.host.sync.DevicesNeedKeyMessage
-import `in`.onpy.lightview.host.sync.DriveDataDeletedMessage
 import `in`.onpy.lightview.host.sync.DriveDataMessage
 import `in`.onpy.lightview.host.sync.DriveSpaceMessage
 import `in`.onpy.lightview.host.sync.PigeonEventSink
@@ -138,9 +139,9 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
             is SignInResult.Failed -> return DeleteDriveDataFailedMessage(allowed.error.toMessage())
             is SignInResult.OtherAccount -> return DeleteDriveDataFailedMessage(SyncProblemMessage.SIGNED_OUT)
         }
-        return when (val deleted = io { engine().sync.deleteDriveData() }) {
-            is DeleteDriveData.Deleted -> DriveDataDeletedMessage(deleted.files.toLong())
-            is DeleteDriveData.Failed -> DeleteDriveDataFailedMessage(deleted.error.toMessage())
+        return when (val asked = io { engine().sync.deleteDriveData() }) {
+            DeleteDriveData.Started -> DeleteDriveDataStartedMessage()
+            is DeleteDriveData.NeedsUpdate -> DeleteDriveDataRefusedMessage(asked.device)
         }
     }
 
@@ -267,6 +268,7 @@ private fun IntentState.toMessage() =
                 IntentKind.ChangeKey -> SyncIntentKindMessage.CHANGE_KEY
                 IntentKind.Restore -> SyncIntentKindMessage.RESTORE
                 IntentKind.Revert -> SyncIntentKindMessage.REVERT
+                IntentKind.DeleteAll -> SyncIntentKindMessage.DELETE_ALL
             },
         target = target,
         problem = problem?.toMessage(),

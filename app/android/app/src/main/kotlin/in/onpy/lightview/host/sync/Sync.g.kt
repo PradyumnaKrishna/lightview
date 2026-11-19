@@ -225,7 +225,8 @@ enum class SyncIntentKindMessage(val raw: Int) {
   REMOVE(1),
   CHANGE_KEY(2),
   RESTORE(3),
-  REVERT(4);
+  REVERT(4),
+  DELETE_ALL(5);
 
   companion object {
     fun ofRaw(raw: Int): SyncIntentKindMessage? {
@@ -978,24 +979,15 @@ data class SyncCopyMessage (
  * This class should not be extended by any user class outside of the generated file.
  */
 sealed class DeleteDriveDataMessage 
-/**
- * Everything of Light View's in Drive is deleted ([files] files) and sync is off here.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
-data class DriveDataDeletedMessage (
-  val files: Long
-) : DeleteDriveDataMessage()
- {
+/** Generated class from Pigeon that represents data sent in messages. */
+class DeleteDriveDataStartedMessage  : DeleteDriveDataMessage() {
   companion object {
-    fun fromList(pigeonVar_list: List<Any?>): DriveDataDeletedMessage {
-      val files = pigeonVar_list[0] as Long
-      return DriveDataDeletedMessage(files)
+    fun fromList(pigeonVar_list: List<Any?>): DeleteDriveDataStartedMessage {
+      return DeleteDriveDataStartedMessage()
     }
   }
   fun toList(): List<Any?> {
     return listOf(
-      files,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1005,17 +997,57 @@ data class DriveDataDeletedMessage (
     if (this === other) {
       return true
     }
-    val other = other as DriveDataDeletedMessage
-    return SyncPigeonUtils.deepEquals(this.files, other.files)
+    return true
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
-    result = 31 * result + SyncPigeonUtils.deepHash(this.files)
     return result
   }
   override fun toString(): String {
-    return "DriveDataDeletedMessage(files=$files)"
+    return "DeleteDriveDataStartedMessage()"
+  }
+}
+
+/**
+ * Refused, nothing changed: [device], seen in the last 30 days, runs a build that would put
+ * the data back; it must be updated, or backup turned off there, first.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class DeleteDriveDataRefusedMessage (
+  val device: String
+) : DeleteDriveDataMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): DeleteDriveDataRefusedMessage {
+      val device = pigeonVar_list[0] as String
+      return DeleteDriveDataRefusedMessage(device)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      device,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as DeleteDriveDataRefusedMessage
+    return SyncPigeonUtils.deepEquals(this.device, other.device)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SyncPigeonUtils.deepHash(this.device)
+    return result
+  }
+  override fun toString(): String {
+    return "DeleteDriveDataRefusedMessage(device=$device)"
   }
 }
 
@@ -1049,11 +1081,7 @@ class DeleteDriveDataCancelledMessage  : DeleteDriveDataMessage() {
   }
 }
 
-/**
- * Stopped part-way ([problem]); calling again deletes what is left.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
+/** Generated class from Pigeon that represents data sent in messages. */
 data class DeleteDriveDataFailedMessage (
   val problem: SyncProblemMessage
 ) : DeleteDriveDataMessage()
@@ -1261,20 +1289,25 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
       }
       150.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DriveDataDeletedMessage.fromList(it)
+          DeleteDriveDataStartedMessage.fromList(it)
         }
       }
       151.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeleteDriveDataCancelledMessage.fromList(it)
+          DeleteDriveDataRefusedMessage.fromList(it)
         }
       }
       152.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeleteDriveDataFailedMessage.fromList(it)
+          DeleteDriveDataCancelledMessage.fromList(it)
         }
       }
       153.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          DeleteDriveDataFailedMessage.fromList(it)
+        }
+      }
+      154.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           DriveSpaceMessage.fromList(it)
         }
@@ -1368,20 +1401,24 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is DriveDataDeletedMessage -> {
+      is DeleteDriveDataStartedMessage -> {
         stream.write(150)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataCancelledMessage -> {
+      is DeleteDriveDataRefusedMessage -> {
         stream.write(151)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataFailedMessage -> {
+      is DeleteDriveDataCancelledMessage -> {
         stream.write(152)
         writeValue(stream, value.toList())
       }
-      is DriveSpaceMessage -> {
+      is DeleteDriveDataFailedMessage -> {
         stream.write(153)
+        writeValue(stream, value.toList())
+      }
+      is DriveSpaceMessage -> {
+        stream.write(154)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1429,8 +1466,9 @@ interface SyncApi {
    */
   suspend fun findDriveData(): DriveDataMessage
   /**
-   * Deletes everything Light View keeps in Drive's hidden folder and turns sync off here:
-   * the way out when the passphrase is lost. Asks for Google's leave for the folder first.
+   * Asks to delete everything Light View keeps in Drive's hidden folder, turns sync off
+   * here and returns at once: the way out when the passphrase is lost. Asks for Google's
+   * leave for the folder first. The deletion runs in the background, as an intent.
    */
   suspend fun deleteDriveData(): DeleteDriveDataMessage
 

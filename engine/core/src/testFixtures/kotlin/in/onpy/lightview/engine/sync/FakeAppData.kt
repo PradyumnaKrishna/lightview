@@ -33,7 +33,7 @@ class FakeAppData : AppData {
             .map { (id, f) -> fileOf(id, f) }
 
     @Synchronized
-    override fun isEmpty() = files.isEmpty()
+    override fun isEmpty() = files.values.all { Deletion.libraryOf(it.first) != null }
 
     @Synchronized
     override fun startToken() = log.size.toString()

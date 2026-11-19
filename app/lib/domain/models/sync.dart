@@ -37,8 +37,7 @@ enum SyncProblem {
   bool get needsOwner => this != offline && this != unknown;
 }
 
-/// What the user asked of the library that background work does ([SyncIntent]).
-enum SyncIntentKind { turnOn, remove, changeKey, restore, revert }
+enum SyncIntentKind { turnOn, remove, changeKey, restore, revert, deleteAll }
 
 /// A user's ask not done yet: its [id] (to cancel it, [SyncClient.cancelIntent]), [kind],
 /// what it is about ([target]: a device's stream, or a copy's id), why its last try failed
@@ -164,17 +163,21 @@ sealed class DeleteDriveData {
   const DeleteDriveData();
 }
 
-/// Everything Light View kept in its Drive folder is deleted ([files] files), and sync is off here.
-final class DriveDataDeleted extends DeleteDriveData {
-  const DriveDataDeleted({required this.files});
-  final int files;
+final class DeleteDriveDataStarted extends DeleteDriveData {
+  const DeleteDriveDataStarted();
+}
+
+/// Refused, nothing changed: [device], seen in the last 30 days, runs a version of Light
+/// View that would put the data back.
+final class DeleteDriveDataRefused extends DeleteDriveData {
+  const DeleteDriveDataRefused(this.device);
+  final String device;
 }
 
 final class DeleteDriveDataCancelled extends DeleteDriveData {
   const DeleteDriveDataCancelled();
 }
 
-/// Stopped part-way for [problem]; deleting again deletes what is left.
 final class DeleteDriveDataFailed extends DeleteDriveData {
   const DeleteDriveDataFailed(this.problem);
   final SyncProblem problem;

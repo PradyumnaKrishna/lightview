@@ -31,6 +31,7 @@ enum class IntentKind(val wire: String) {
     ChangeKey("changeKey"),
     Restore("restore"),
     Revert("revert"),
+    DeleteAll("deleteAll"),
 }
 
 /**
@@ -106,10 +107,19 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
     @Synchronized
     fun revert(copy: String, asOf: ClockTime): Long = add(IntentKind.Revert, copy, asOf = asOf)
 
-    /** Forgets every key intent and its secret, as turning sync off does; copy intents go too. */
+    @Synchronized
+    fun deleteAll(libraryId: String?): Long {
+        q.ofKind(IntentKind.DeleteAll.wire).executeAsList().firstOrNull()?.let { row ->
+            q.retryNow(row.id)
+            return row.id
+        }
+        return add(IntentKind.DeleteAll, libraryId)
+    }
+
+    /** A deletion of Drive's data stays: it runs with sync off, until done or cancelled. */
     @Synchronized
     fun clear() {
-        IntentKind.entries.forEach { q.doneOfKind(it.wire) }
+        IntentKind.entries.filter { it != IntentKind.DeleteAll }.forEach { q.doneOfKind(it.wire) }
         given.clear()
         secrets.names().forEach(secrets::delete)
     }
@@ -142,6 +152,7 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
                 IntentKind.TurnOn.wire -> KeyIntent.TurnOn(row.id, given[row.id])
                 IntentKind.Remove.wire -> KeyIntent.Remove(row.id, row.target.orEmpty(), secret, at)
                 IntentKind.ChangeKey.wire -> secret?.let { KeyIntent.ChangeKey(row.id, it, at) } ?: lost(row.id)
+                IntentKind.DeleteAll.wire -> KeyIntent.DeleteAll(row.id, row.target)
                 else -> null
             }
         }

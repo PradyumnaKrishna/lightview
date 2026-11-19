@@ -34,6 +34,9 @@ interface LocalKeys {
  * user's key intents ([KeyIntents]) as epochs.
  *
  * Each run, in order:
+ * 0. A deletion of Drive's data ([KeyIntent.DeleteAll]) marks the library deleted, then
+ *    deletes the rest ([Deletion.deleteAll]); until it is done, nothing else runs, a turn-on
+ *    asked meanwhile included, which then starts a new library.
  * 1. A turn-on intent joins (or starts) the library with the recovery key given or kept.
  *    Libraries marked deleted ([Deletion]) are never joined: their epochs, cards and keyrings
  *    are passed over as if gone, so a new library starts in their place.
@@ -69,15 +72,17 @@ class Keys(
     /**
      * What a run left: this device's [membership] (null when sync is off), the [problem] that
      * keeps it from syncing as it should (one that [SyncProblem.stopsWrites]: nothing may be written),
-     * how turning on settled when it was asked ([turnOn]), and whether the recovery key kept
+     * how turning on settled when it was asked ([turnOn]), whether the recovery key kept
      * here gave way to a newer one the user asked for on another device ([keyReplaced]): the
-     * user is told once, as this device now shows that one.
+     * user is told once, as this device now shows that one; and the files a deletion of
+     * Drive's data stopped part-way left ([deleting]), null when none is under way.
      */
     data class Report(
         val membership: Membership?,
         val problem: SyncProblem?,
         val turnOn: Unlock.State?,
         val keyReplaced: Boolean = false,
+        val deleting: Int? = null,
     )
 
     /** Not read again in this process: not an epoch or a card, or a deleted library's. */
@@ -89,15 +94,23 @@ class Keys(
      *
      * @param join whether a turn-on intent is tried: false while the user is still to give
      *   a recovery key the last try asked for.
+     * @param keepGoing asked between deletes of Drive's data: once false, the deletion stops
+     *   ([Report.deleting]) and goes on in a later run. The rest of a run is never cut.
      * @throws SourceException when Drive can't be reached for now; the change stays due.
      */
-    fun run(join: Boolean = true): Report = runOnce(join).also { if (store.keysDue) store.keysDue = false }
+    fun run(join: Boolean = true, keepGoing: () -> Boolean = { true }): Report =
+        runOnce(join, keepGoing).also { if (store.keysDue) store.keysDue = false }
 
-    private fun runOnce(join: Boolean): Report {
+    private fun runOnce(join: Boolean, keepGoing: () -> Boolean): Report {
         before = store.epochs()
         replaced = false
         var m = local.membership()
         val pending = intents.pending()
+        pending.filterIsInstance<KeyIntent.DeleteAll>().firstOrNull()?.let { intent ->
+            val left = deleteAll(intent, keepGoing)
+            if (left > 0) return Report(m, null, null, deleting = left)
+            intents.satisfied(intent.id)
+        }
         var turnOn: Unlock.State? = null
         val turnOnIntent = pending.filterIsInstance<KeyIntent.TurnOn>().lastOrNull()?.takeIf { join }
         if (m == null && turnOnIntent == null) return Report(null, null, null)
@@ -123,7 +136,7 @@ class Keys(
             }
         }
         val joined = m ?: return Report(null, null, turnOn)
-        val wanted = pending.filterNot { it is KeyIntent.TurnOn }
+        val wanted = pending.filterNot { it is KeyIntent.TurnOn || it is KeyIntent.DeleteAll }
         marks[joined.key.libraryId]?.let { file ->
             val mark = Deletion.read(data, file)
             return Report(joined, stopped(SyncProblem.LibraryDeleted(mark.device, mark.at), wanted), turnOn)
@@ -142,6 +155,22 @@ class Keys(
         val view = view()
         val epoch = view.epochs[head] ?: return Roster(emptyMap())
         return Roster(tree(view, membership).roster(epoch).mapValues { it.value.signKey })
+    }
+
+    /**
+     * Marks every listed library first (one whose key was lost included), so no device puts any of
+     * them back meanwhile.
+     */
+    private fun deleteAll(intent: KeyIntent.DeleteAll, keepGoing: () -> Boolean): Int {
+        val marked = data.list(Deletion.PREFIX).mapNotNullTo(mutableSetOf()) { Deletion.libraryOf(it.name) }
+        val listed =
+            data.list(Epoch.PREFIX).filter { Epoch.isEpoch(it.name) }.mapNotNull { file ->
+                data.read(file.id, Epoch.MOST)?.let { Epoch.parse(file.name, it) }?.library
+            }
+        (setOfNotNull(intent.libraryId) + listed - marked).forEach {
+            Deletion.write(data, it, device().name, clock.instant())
+        }
+        return Deletion.deleteAll(data, keepGoing).also { if (it == 0) user.startSyncStream("") }
     }
 
     private class Joining(val membership: Membership?, val state: Unlock.State)
@@ -350,7 +379,7 @@ class Keys(
                     problem?.let { intents.failed(intent.id, it) }
                 }
 
-                is KeyIntent.TurnOn -> {}
+                is KeyIntent.TurnOn, is KeyIntent.DeleteAll -> {}
             }
         }
         return m to problem
@@ -649,14 +678,14 @@ class Keys(
         when (intent) {
             is KeyIntent.Remove -> intent.newRecoveryKey
             is KeyIntent.ChangeKey -> intent.newRecoveryKey
-            is KeyIntent.TurnOn -> null
+            is KeyIntent.TurnOn, is KeyIntent.DeleteAll -> null
         }
 
     private fun atOf(intent: KeyIntent): ClockTime? =
         when (intent) {
             is KeyIntent.Remove -> intent.at
             is KeyIntent.ChangeKey -> intent.at
-            is KeyIntent.TurnOn -> null
+            is KeyIntent.TurnOn, is KeyIntent.DeleteAll -> null
         }
 
     /** The genesis's (null) is the oldest. */
