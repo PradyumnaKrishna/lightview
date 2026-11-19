@@ -5,8 +5,7 @@ import `in`.onpy.lightview.engine.source.SourceError
 
 sealed interface SyncProblem {
     data class Unreachable(val error: SourceError) : SyncProblem {
-        /** Whether it passes on its own (offline, rate limited), so a later try may work. */
-        val passes: Boolean get() = error == SourceError.Offline || error == SourceError.RateLimited
+        val passes: Boolean get() = error.passes
     }
 
     data object DriveFull : SyncProblem

@@ -98,7 +98,8 @@ class DriveSourceTest {
             listOf(
                 (403 to "userRateLimitExceeded") to SourceError.RateLimited,
                 (429 to "rateLimitExceeded") to SourceError.RateLimited,
-                (500 to "backendError") to SourceError.Unknown,
+                (500 to "backendError") to SourceError.Unavailable,
+                (400 to "badRequest") to SourceError.Unknown,
                 (403 to "insufficientFilePermissions") to SourceError.PermissionRevoked,
                 (403 to "downloadQuotaExceeded") to SourceError.ReadFailed,
             )

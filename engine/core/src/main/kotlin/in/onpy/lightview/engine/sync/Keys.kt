@@ -197,7 +197,7 @@ class Keys(
                 joinKeyring(m, kept, tried, typed = given != null)
             }
         } catch (e: SourceException) {
-            if (e.error == SourceError.Offline || e.error == SourceError.RateLimited) throw e
+            if (e.error.passes) throw e
             Joining(null, Unlock.State.Failed(e.error))
         }
     }

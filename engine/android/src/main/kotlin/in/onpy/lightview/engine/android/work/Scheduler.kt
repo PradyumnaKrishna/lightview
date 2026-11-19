@@ -23,10 +23,12 @@ import androidx.work.WorkerParameters
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.Reliability
 import `in`.onpy.lightview.engine.android.RunTrigger
+import `in`.onpy.lightview.engine.android.TAG
 import `in`.onpy.lightview.engine.android.startedEngine
 import `in`.onpy.lightview.engine.io.LocalStorage
 import `in`.onpy.lightview.engine.pipeline.FollowNetwork
 import `in`.onpy.lightview.engine.pipeline.Next
+import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.RETRY_AFTER
 import `in`.onpy.lightview.engine.pipeline.Rules
 import `in`.onpy.lightview.engine.pipeline.RunOutcome
@@ -44,9 +46,14 @@ import kotlin.coroutines.cancellation.CancellationException
  * ([Reliability]) and queues its own follow-up ([Scheduler.after]); a failure that may pass
  * is retried with backoff. Removes its notification however it ends.
  *
- * While another run holds the pipeline, it ends at once, neither in the foreground nor with
- * a notification, and comes back after a while ([RunOutcome.Busy]) in case that run never
- * queues its own follow-up.
+ * While another run holds the pipeline:
+ * - with the app in front, whose loop does the work, it ends at once, neither in the
+ *   foreground nor with a notification;
+ * - otherwise it waits for that run to end ([Pipeline.Turn.Await]), promoted like any run:
+ *   the app's run cancelled as it left, finishing its file. It waits at most
+ *   [Pipeline.AWAIT_LIMIT]; still waiting then (behind another background run or the
+ *   user's job), it ends as [RunOutcome.Busy] and comes back after a while, in case that
+ *   run never queues its own follow-up.
  */
 class PipelineWorker(context: Context, params: WorkerParameters, private val engine: () -> LightViewEngine) :
     CoroutineWorker(context, params) {
@@ -55,12 +62,11 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
         var run: Reliability.Run? = null
         return try {
             val engine = startedEngine(engine)
-            if (engine.pipeline.busy) {
+            if (engine.inFront && engine.pipeline.busy) {
                 withContext(Dispatchers.IO) {
                     engine.reliability
                         .begin(Reliability.Work.Pipeline, triggerOf(tags), foreground = false)
                         .finish(Reliability.Outcome.Done, "joined the run under way")
-                    engine.queueFollowUp(RunOutcome.Busy)
                 }
                 return Result.success()
             }
@@ -69,7 +75,7 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
                 withContext(
                     Dispatchers.IO,
                 ) { engine.reliability.begin(Reliability.Work.Pipeline, triggerOf(tags), foreground) }
-            val outcome = engine.runInBackground(Instant.now().plus(JOB_PASS), run, notification, waitWhileBusy = false)
+            val outcome = engine.runInBackground(Instant.now().plus(JOB_PASS), run, notification, Pipeline.Turn.Await)
             if (outcome == RunOutcome.Retry) Result.retry() else Result.success()
         } catch (e: CancellationException) {
             run?.let { stopped(it, Reliability.stopReason(stopReason)) }
@@ -96,7 +102,7 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
 /** Logs a run that failed unexpectedly: a full disk waits for space, anything else is a failure. */
 internal fun failed(run: Reliability.Run?, e: Exception) {
     val full = LocalStorage.fullIn(e)
-    if (full == null) Log.e("LightView", "pipeline run failed", e)
+    if (full == null) Log.e(TAG, "pipeline run failed", e)
     runCatching {
         run?.finish(
             if (full != null) Reliability.Outcome.Waiting else Reliability.Outcome.Failed,
@@ -167,11 +173,20 @@ internal object Scheduler {
         }
     }
 
-    /** Queues what [next] says after a run: each follow-up on its own. Blocks; call on an IO thread. */
-    fun after(workManager: WorkManager, next: Next) {
-        if (next !is Next.FollowUps) return
+    /**
+     * Queues what [next] says after a run, each follow-up on its own, and logs it. Without
+     * [replaceWaiting], a follow-up leaves a run already waiting under its name in place (a
+     * busy run's safety net must not push back the run queued as the app left). Blocks; call
+     * on an IO thread.
+     */
+    fun after(workManager: WorkManager, next: Next, replaceWaiting: Boolean = true) {
+        if (next !is Next.FollowUps) {
+            Log.i(TAG, "no follow-up")
+            return
+        }
         for (run in next.runs) {
-            once(workManager, RunTrigger.FollowUp, run.network, run.charging, batteryNotLow = true) {
+            Log.i(TAG, "follow-up in ${run.delay.seconds} s, network ${run.network}, charger ${run.charging}")
+            once(workManager, RunTrigger.FollowUp, run.network, run.charging, batteryNotLow = true, replaceWaiting) {
                 if (!run.delay.isZero) setInitialDelay(run.delay.toMillis(), TimeUnit.MILLISECONDS)
             }
         }
@@ -179,9 +194,10 @@ internal object Scheduler {
 
     /**
      * Queues a one-time run tagged [tag] under the unique name of its constraints, set up
-     * further by [setUp]: in place of one waiting there, else after the run going there now
-     * (replacing it would cancel it, maybe the caller). When a run already waits behind that
-     * one, nothing is added: having the same constraints, it finds whatever this one would.
+     * further by [setUp]: in place of one waiting there ([replaceWaiting]; otherwise that one
+     * stays and nothing is added), else after the run going there now (replacing it would
+     * cancel it, maybe the caller). When a run already waits behind that one, nothing is
+     * added: having the same constraints, it finds whatever this one would.
      */
     private fun once(
         workManager: WorkManager,
@@ -189,6 +205,7 @@ internal object Scheduler {
         network: FollowNetwork,
         charging: Boolean,
         batteryNotLow: Boolean,
+        replaceWaiting: Boolean = true,
         setUp: OneTimeWorkRequest.Builder.() -> Unit,
     ) {
         val name =
@@ -200,7 +217,8 @@ internal object Scheduler {
             ).joinToString(".")
         val states = workManager.getWorkInfosForUniqueWork(name).get().map { it.state }
         val running = WorkInfo.State.RUNNING in states
-        if (running && (WorkInfo.State.ENQUEUED in states || WorkInfo.State.BLOCKED in states)) return
+        val waiting = WorkInfo.State.ENQUEUED in states || WorkInfo.State.BLOCKED in states
+        if (waiting && (running || !replaceWaiting)) return
         val request =
             OneTimeWorkRequestBuilder<PipelineWorker>()
                 .addTag(trigger(tag))

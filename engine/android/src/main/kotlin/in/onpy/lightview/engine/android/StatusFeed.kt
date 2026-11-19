@@ -155,7 +155,7 @@ internal class StatusFeed(
         val startedAt = started_at ?: return null
         return ScanSummary(
             status = ScanStatus.fromDb(status),
-            cause = cause?.let(SourceError::valueOf),
+            cause = cause?.let(SourceError::of),
             startedAt = Instant.ofEpochMilli(startedAt),
             finishedAt = finished_at?.let(Instant::ofEpochMilli),
             seen = seen ?: 0,

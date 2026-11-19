@@ -17,5 +17,5 @@ val SourceError.cause: Cause
             SourceError.KeyMismatch,
             -> Cause.Unreadable
 
-            SourceError.Unknown -> Cause.Unknown
+            SourceError.Unknown, SourceError.Unavailable -> Cause.Unknown
         }

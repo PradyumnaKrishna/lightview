@@ -84,7 +84,7 @@ class Issues(
                     folderName = it.display_name,
                     path = it.path,
                     // Always set on a failed folder; nullable because listed folders clear it.
-                    error = it.error?.let(SourceError::valueOf) ?: SourceError.Unknown,
+                    error = it.error?.let(SourceError::of) ?: SourceError.Unknown,
                     at = it.finished_at?.let(Instant::ofEpochMilli),
                 )
             }

@@ -33,9 +33,10 @@ enum class FollowNetwork { None, Connected, Unmetered }
  *   follow-up then, under its own needs;
  * - [RunOutcome.Retry]: a run after [RETRY_AFTER] under the light stages' network. A worker
  *   or job also retries itself with backoff; this one is for the app's run, which doesn't;
- * - [RunOutcome.Busy]: a run after [BUSY_AGAIN]: the run holding the pipeline queues its own
- *   follow-up as it ends, but this one comes back if it never does (its process frozen or
- *   killed while holding it);
+ * - [RunOutcome.Busy]: a run after [BUSY_AGAIN], for a background run that waited for the
+ *   pipeline in vain ([Pipeline.Turn.Await], at most [Pipeline.AWAIT_LIMIT]): the run holding
+ *   it queues its own follow-up as it ends, but this one comes back if it never does (its
+ *   process frozen or killed while holding it). It never replaces a run already waiting;
  * - [RunOutcome.Paused], [RunOutcome.Idle]: nothing (resuming, a timed pause's end and the
  *   user's taps ask for runs).
  */
@@ -89,7 +90,7 @@ fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
 /** How long a run that may pass waits before trying again, doubling on a worker's own retries. */
 val RETRY_AFTER: Duration = Duration.ofMinutes(5)
 
-/** How long a run that found the pipeline busy waits before coming back ([nextRequest]). */
+/** How long a run that waited for the busy pipeline in vain waits before coming back ([nextRequest]). */
 val BUSY_AGAIN: Duration = Duration.ofMinutes(5)
 
 /** A follow-up for [stage]'s needs under [rules], not before [delay]. */

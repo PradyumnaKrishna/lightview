@@ -401,7 +401,7 @@ class Scanner(
             ignored = run.ignored,
             heldMissing = run.held_missing,
             failedDirs = failedDirs,
-            cause = run.cause?.let(SourceError::valueOf),
+            cause = run.cause?.let(SourceError::of),
             error = run.error,
         )
     }

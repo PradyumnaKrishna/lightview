@@ -250,10 +250,57 @@ class PipelineTest {
 
             val app = async { pipeline.run(forever) }
             started.await()
-            val owner = pipeline.run(forever, waitTurn = true)
+            val owner = pipeline.run(forever, Pipeline.Turn.Take)
 
             assertIs<RunOutcome.More>(app.await())
             assertEquals(RunOutcome.Idle, owner)
+        }
+
+    @Test
+    fun `a run that awaits the pipeline gets it once the run holding it ends, without making that run yield`() =
+        runBlocking(Dispatchers.Default) {
+            val started = CompletableDeferred<Unit>()
+            val details =
+                Items(StageId.Details, 50) {
+                    started.complete(Unit)
+                    delay(1)
+                }
+            val pipeline = pipeline(details)
+
+            val holder = async { pipeline.run(forever) }
+            started.await()
+            val worker = pipeline.run(forever, Pipeline.Turn.Await)
+
+            assertEquals(RunOutcome.Idle, holder.await())
+            assertEquals(RunOutcome.Idle, worker)
+        }
+
+    @Test
+    fun `a run that awaits the pipeline gives up as Busy after the await limit, well before its deadline`() =
+        runBlocking(Dispatchers.Default) {
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val details =
+                Items(StageId.Details, 1) {
+                    started.complete(Unit)
+                    release.await()
+                }
+            val pipeline =
+                Pipeline(
+                    listOf(details),
+                    { rules },
+                    { conditions },
+                    Clock.systemUTC(),
+                    awaitLimit = Duration.ofMillis(100),
+                )
+            val holder = async { pipeline.run(forever) }
+            started.await()
+
+            val worker = pipeline.run(forever, Pipeline.Turn.Await)
+
+            release.complete(Unit)
+            holder.await()
+            assertEquals(RunOutcome.Busy, worker)
         }
 
     @Test

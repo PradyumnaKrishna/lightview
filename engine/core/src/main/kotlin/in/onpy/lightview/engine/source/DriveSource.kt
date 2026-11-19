@@ -48,7 +48,7 @@ sealed interface Token {
  * Every failure that remains is classified here, once: no network is
  * [SourceError.Offline], 401 is [SourceError.AuthExpired], 403 for rate or quota reasons
  * and 429 are [SourceError.RateLimited], other 403s [SourceError.PermissionRevoked], 404
- * [SourceError.NotFound], and the rest [SourceError.Unknown].
+ * [SourceError.NotFound], 5xx [SourceError.Unavailable], and the rest [SourceError.Unknown].
  *
  * @param folderId the library folder.
  * @param api Drive's API root; tests point it at a fake server.
@@ -377,6 +377,10 @@ class DriveSource(
 
                 429 -> {
                     SourceError.RateLimited
+                }
+
+                in 500..599 -> {
+                    SourceError.Unavailable
                 }
 
                 else -> {

@@ -15,6 +15,7 @@ import `in`.onpy.lightview.engine.android.EngineSettings
 import `in`.onpy.lightview.engine.android.Reliability
 import `in`.onpy.lightview.engine.android.RunTrigger
 import `in`.onpy.lightview.engine.android.startedEngine
+import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.RunOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -112,7 +113,7 @@ class TransferJobService : JobService() {
                     val log = engine.reliability.begin(Reliability.Work.Pipeline, RunTrigger.Job, foreground = true)
                     execution.run.set(log)
                     val outcome =
-                        engine.runInBackground(Instant.now().plus(TRANSFER_JOB_PASS), log, shown, waitWhileBusy = true)
+                        engine.runInBackground(Instant.now().plus(TRANSFER_JOB_PASS), log, shown, Pipeline.Turn.Take)
                     execution.run.set(null)
                     reschedule = outcome == RunOutcome.Retry
                 } catch (e: CancellationException) {

@@ -64,20 +64,17 @@ sealed interface Listing {
 /** Tells a failing file from a failing source; null when the source answers. Blocks on the network. */
 fun MediaSource.check(): SourceError? = (list(root) as? Listing.Failed)?.error
 
-/**
- * Failure classes a source reports distinctly, so the app can react to each.
- *
- * @property perFile true when the failure concerns one file and the rest of the
- *   source is still usable; false when it affects the whole source.
- */
-enum class SourceError(val perFile: Boolean) {
-    Offline(perFile = false),
+/** @property passes true when a later try may work without the user. */
+enum class SourceError(val perFile: Boolean, val passes: Boolean = false) {
+    Offline(perFile = false, passes = true),
     AuthExpired(perFile = false),
     PermissionRevoked(perFile = false),
+
     Unknown(perFile = false),
 
-    /** The service asked to slow down; it passes on its own. */
-    RateLimited(perFile = false),
+    RateLimited(perFile = false, passes = true),
+
+    Unavailable(perFile = false, passes = true),
 
     NotFound(perFile = true),
 
@@ -89,6 +86,12 @@ enum class SourceError(val perFile: Boolean) {
     Corrupt(perFile = true),
 
     KeyMismatch(perFile = false),
+    ;
+
+    companion object {
+        /** One written by a newer build reads as [Unknown]. */
+        fun of(name: String): SourceError = entries.firstOrNull { it.name == name } ?: Unknown
+    }
 }
 
 class SourceException(val error: SourceError, message: String, cause: Throwable? = null) : Exception(message, cause)

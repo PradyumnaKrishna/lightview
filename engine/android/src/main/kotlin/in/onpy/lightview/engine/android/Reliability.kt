@@ -9,6 +9,7 @@ import android.net.ConnectivityManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.StatFs
+import android.util.Log
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Run_log
 import `in`.onpy.lightview.engine.library.DeviceFacts
@@ -50,9 +51,19 @@ class Reliability internal constructor(
         Paused("paused"),
     }
 
-    /** A run being logged; [finish] it once. */
-    inner class Run internal constructor(private val id: Long) {
+    inner class Run internal constructor(
+        private val id: Long,
+        private val work: Work,
+        private val trigger: RunTrigger,
+    ) {
+        /** Logs how the run ended, here and to logcat. */
         fun finish(outcome: Outcome, detail: String? = null) {
+            Log.i(
+                TAG,
+                "${work.dbValue} run (${trigger.dbValue}) ended: ${outcome.dbValue}${detail?.let {
+                    ", $it"
+                }.orEmpty()}",
+            )
             db.runLogQueries.finish(clock.millis(), outcome.dbValue, detail?.take(300), id)
         }
     }
@@ -72,7 +83,7 @@ class Reliability internal constructor(
             )
             val id = db.runLogQueries.lastInsertedId().executeAsOne()
             db.runLogQueries.prune(work.dbValue, KEEP_RUNS)
-            Run(id)
+            Run(id, work, trigger)
         }
 
     /** Logs how the app's process ended since the last time; call when the engine opens. */

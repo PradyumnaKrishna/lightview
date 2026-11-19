@@ -384,9 +384,8 @@ class LibrarySync internal constructor(
     @Volatile private var deleteLeft: Int? = null
 
     /**
-     * A turn-on asked for ([turnOn]) found Drive unreachable: for now (offline, rate
-     * limited), it waits for its intent's backoff, as [turnOnOutcome] then says; otherwise it
-     * failed, and isn't tried again behind the user's back.
+     * A failure that passes waits for its intent's backoff; any other fails visibly, and isn't
+     * tried again behind the user's back.
      */
     private fun turnOnUnreached(pending: List<KeyIntent>, problem: SyncProblem.Unreachable) {
         val intent = pending.filterIsInstance<KeyIntent.TurnOn>().lastOrNull() ?: return

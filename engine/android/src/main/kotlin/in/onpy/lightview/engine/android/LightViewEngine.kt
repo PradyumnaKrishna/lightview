@@ -167,7 +167,7 @@ class LightViewEngine internal constructor(
     private val onDemand =
         CoroutineScope(
             SupervisorJob() + Dispatchers.IO +
-                CoroutineExceptionHandler { _, e -> Log.e("LightView", "engine job failed", e) },
+                CoroutineExceptionHandler { _, e -> Log.e(TAG, "engine job failed", e) },
         )
 
     private val phoneStorage = PhoneStorage(context.noBackupFilesDir, originals)
@@ -430,7 +430,7 @@ class LightViewEngine internal constructor(
             rules = { rules(live.value) },
             conditions = ::conditions,
             clock = clock,
-            failed = { stage, e -> Log.e("LightView", "stage $stage failed", e) },
+            failed = { stage, e -> Log.e(TAG, "stage $stage failed", e) },
             intents = sync::intentStates,
         )
 
@@ -506,7 +506,7 @@ class LightViewEngine internal constructor(
      * Android reports it the moment it comes and goes, not when its loop starts or ends, a
      * file later.
      */
-    private val inFront: Boolean
+    internal val inFront: Boolean
         get() =
             ProcessLifecycleOwner
                 .get()
@@ -640,8 +640,10 @@ class LightViewEngine internal constructor(
 
     /**
      * Runs the pipeline as background work until [deadline], showing its progress in
-     * [notification]: a worker's run, or the user's job's ([waitWhileBusy]: it waits its
-     * turn, and the run holding the pipeline, the app's loop or a worker's, yields to it). Logs how it ended in [log], a pause
+     * [notification]: a worker's run, or the user's job's. While another run holds the
+     * pipeline, it does as [turn] says: quits, waits for that run to end, or (the user's
+     * job) takes its turn, and the run holding it yields. Logs each slice to logcat, as it
+     * ends (a frozen process never reaches the end), and how the run ended in [log], a pause
      * never as a failure, and queues the follow-up the outcome calls for ([queueFollowUp]),
      * except a retry: both callers, a worker and the job, retry themselves with backoff.
      * Ending, it wakes the app's loop, which found the pipeline busy.
@@ -650,7 +652,7 @@ class LightViewEngine internal constructor(
         deadline: Instant,
         log: Reliability.Run,
         notification: WorkNotification,
-        waitWhileBusy: Boolean,
+        turn: Pipeline.Turn,
     ): RunOutcome =
         coroutineScope {
             val shown = launch { pipeline.status.collect(notification::show) }
@@ -659,10 +661,11 @@ class LightViewEngine internal constructor(
             try {
                 outcome =
                     withContext(Dispatchers.IO) {
-                        pipeline.run(
-                            deadline,
-                            waitTurn = waitWhileBusy,
-                        ) { stage, slice -> slices += note(stage, slice) }
+                        pipeline.run(deadline, turn) { stage, slice ->
+                            val note = note(stage, slice)
+                            slices += note
+                            Log.i(TAG, "background: $note")
+                        }
                     }
             } finally {
                 shown.cancel()
@@ -685,17 +688,23 @@ class LightViewEngine internal constructor(
      * Queues the follow-up a run that ended in [outcome] calls for ([nextRequest]). None while
      * the app is in front: its loop goes on with the work, and queues the follow-up for what
      * is left as the app leaves ([followTheApp]), so a worker's run neither chains another
-     * nor comes back while the app is open. Blocks; call on an IO thread.
+     * nor comes back while the app is open. A [RunOutcome.Busy] one, only a safety net, never
+     * replaces a run already waiting ([Scheduler.after]). Blocks; call on an IO thread.
      */
-    internal fun queueFollowUp(outcome: RunOutcome) {
+    private fun queueFollowUp(outcome: RunOutcome) {
         if (inFront) return
-        Scheduler.after(workManager, nextRequest(outcome, rules(live.value), clock.instant()))
+        Scheduler.after(
+            workManager,
+            nextRequest(outcome, rules(live.value), clock.instant()),
+            replaceWaiting = outcome != RunOutcome.Busy,
+        )
     }
 
-    /** A slice in the run log: the stage, and how it ended unless it finished. */
+    /** A slice in the run log and logcat: the stage and how it ended, never a file's name. */
     private fun note(stage: StageId, slice: Pipeline.Slice): String =
         when (slice) {
-            Pipeline.Slice.Done, Pipeline.Slice.More -> stage.name
+            Pipeline.Slice.Done -> "${stage.name} done"
+            Pipeline.Slice.More -> "${stage.name}, more left"
             is Pipeline.Slice.Waiting -> "${stage.name} waiting: ${slice.why::class.simpleName}"
             is Pipeline.Slice.Problem -> "${stage.name}: ${slice.note}"
         }
@@ -703,8 +712,9 @@ class LightViewEngine internal constructor(
     /** What a run left waiting, for the run log. */
     private fun waits(outcome: RunOutcome): String? =
         when (outcome) {
+            // Only a run that awaits its turn gets this far busy (a worker in front quits before).
             RunOutcome.Busy -> {
-                "joined the run under way"
+                "waited for the run under way"
             }
 
             is RunOutcome.WaitFor -> {
@@ -734,22 +744,28 @@ class LightViewEngine internal constructor(
         try {
             while (true) {
                 val shown = notification ?: WorkNotification(context).also { notification = it }
+                var sliced = false
                 val outcome =
                     coroutineScope {
                         val showing = launch { pipeline.status.collect(shown::show) }
                         try {
-                            pipeline.run(Instant.MAX)
+                            pipeline.run(Instant.MAX) { stage, slice ->
+                                sliced = true
+                                Log.i(TAG, "app: ${note(stage, slice)}")
+                            }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
                             // Stages' own failures stay in the pipeline; this is the loop's (the
                             // phone's state unreadable): the loop waits and looks again.
-                            Log.e("LightView", "app's run failed", e)
+                            Log.e(TAG, "app's run failed", e)
                             RunOutcome.Idle
                         } finally {
                             showing.cancel()
                         }
                     }
+                // Only a run that did something: the loop looks again every minute while idle.
+                if (sliced) Log.i(TAG, "app run ended: $outcome")
                 if (outcome !is RunOutcome.More) {
                     shown.dismiss()
                     notification = null
@@ -768,8 +784,9 @@ class LightViewEngine internal constructor(
      * As the app leaves, a background run is queued for what is left ([Pipeline.left]), under
      * what it waits for, as after a worker's run, and none when nothing is: then, not when
      * the loop ends, as a cancelled run finishes its file first and the process may be frozen
-     * before then, still holding the pipeline. A background run queued then finds it busy and
-     * comes back later ([RunOutcome.Busy]); its job unfreezes the process, so the file ends.
+     * before then, still holding the pipeline. A background run queued then waits for it to
+     * end ([Pipeline.Turn.Await]), in the foreground with its notification when allowed; its
+     * job unfreezes the process, so the file ends.
      * Coming back meanwhile, the loop starts again once the old one has ended, as
      * [repeatOnLifecycle] runs one block at a time.
      */
@@ -1001,3 +1018,6 @@ private fun intentSecrets(context: Context): IntentSecrets {
 }
 
 private const val SECRET = ".enc"
+
+/** The logcat tag of the engine's run log and failures. */
+internal const val TAG = "LightView"
