@@ -118,7 +118,6 @@ abstract final class BackupStrings {
     SyncProblem.offline => 'Waiting for a connection',
     SyncProblem.noSpace => 'Google Drive is full',
     SyncProblem.keyChanged => 'Backup was restarted on another device · turn it off and on here',
-    SyncProblem.passphraseChanged => 'Recovery key changed on another device',
     SyncProblem.damaged => 'Some backup data couldn\'t be read',
     SyncProblem.needsUpdate => 'Update Light View on ${device ?? 'your other device'} to keep backing up',
     SyncProblem.rollback => '${device ?? 'A device'}\'s backup went back to an older state',

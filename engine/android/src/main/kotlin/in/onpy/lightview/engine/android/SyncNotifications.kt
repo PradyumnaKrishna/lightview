@@ -44,10 +44,6 @@ internal class SyncNotifications(private val context: Context) {
 
     private fun words(problem: SyncProblem): Pair<String, String>? =
         when (problem) {
-            SyncProblem.PassphraseChanged -> {
-                "Recovery key changed on another device" to "Enter the new key here."
-            }
-
             SyncProblem.KeyChanged -> {
                 "Backup was restarted on another device" to "Turn Back up to Drive off and on."
             }

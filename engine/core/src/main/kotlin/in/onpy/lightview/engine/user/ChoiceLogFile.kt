@@ -87,7 +87,7 @@ object ChoiceLogFile {
                 return Decoded.Invalid(BackupRefusal.Damaged)
             }
         if (root.optString("format") != FORMAT) return Decoded.Invalid(BackupRefusal.Damaged)
-        when (DocumentVersion.of(root, VERSION, oldest = READ_VERSION)) {
+        when (DocumentVersion.of(root, VERSION, oldest = VERSION)) {
             DocumentVersion.Readable -> Unit
             DocumentVersion.Newer -> return Decoded.Invalid(BackupRefusal.MadeByNewer)
             DocumentVersion.Older -> return Decoded.Invalid(BackupRefusal.MadeBefore050)

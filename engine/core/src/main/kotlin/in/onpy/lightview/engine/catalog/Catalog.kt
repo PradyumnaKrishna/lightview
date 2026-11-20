@@ -18,11 +18,10 @@ fun openCatalog(driver: SqlDriver): CatalogDatabase =
     CatalogDatabase(driver).also { ensureSchema(driver, CatalogSchema) }
 
 /** Opens the kept stores (header blocks and tag dumps); see `Kept.sq`. */
-fun openKept(driver: SqlDriver): KeptStore =
-    KeptStore(KeptDatabase(driver).also { ensureSchema(driver, KeptDatabase.Schema) })
+fun openKept(driver: SqlDriver): KeptStore = KeptStore(KeptDatabase(driver).also { ensureSchema(driver, KeptSchema) })
 
 /** Opens the user's choices (marks, albums); see `User.sq` and `UserData`. */
-fun openUser(driver: SqlDriver): UserDatabase = UserDatabase(driver).also { ensureSchema(driver, UserDatabase.Schema) }
+fun openUser(driver: SqlDriver): UserDatabase = UserDatabase(driver).also { ensureSchema(driver, UserSchema) }
 
 /**
  * Creates or migrates [schema] inside one transaction.

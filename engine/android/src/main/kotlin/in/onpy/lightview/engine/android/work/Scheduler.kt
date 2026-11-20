@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android.work
 
-import android.app.job.JobScheduler
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.PowerManager
@@ -228,25 +227,6 @@ internal object Scheduler {
                 .build()
         val policy = if (running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
         workManager.enqueueUniqueWork(name, policy, request)
-    }
-
-    /**
-     * Cancels the work builds before the pipeline scheduled (separate index, preview, sync
-     * and copy work, and their user-initiated jobs); once, on the first start after upgrading.
-     */
-    fun cancelOldWork(context: Context, workManager: WorkManager) {
-        listOf(
-            "lightview.index.daily",
-            "lightview.index.charging",
-            "lightview.index.now",
-            "lightview.index.continue",
-            "lightview.previews",
-            "lightview.sync",
-            "lightview.sync.soon",
-            "lightview.sync.copies",
-        ).forEach(workManager::cancelUniqueWork)
-        val jobs = context.getSystemService(JobScheduler::class.java)
-        TransferJobs.OLD_JOB_IDS.forEach(jobs::cancel)
     }
 
     private fun light(rules: Rules) = if (rules.lightOnMobile) FollowNetwork.Connected else FollowNetwork.Unmetered

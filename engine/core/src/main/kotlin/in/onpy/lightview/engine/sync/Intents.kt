@@ -48,11 +48,8 @@ sealed interface CopyIntent {
 
     data class Restore(override val id: Long, override val copy: String) : CopyIntent
 
-    /**
-     * Done as of [asOf], the user's tap, so a change made since still wins; null for one
-     * asked before taps were dated, done as of when it runs.
-     */
-    data class Revert(override val id: Long, override val copy: String, val asOf: ClockTime?) : CopyIntent
+    /** Done as of [asOf], the user's tap, so a change made since still wins. */
+    data class Revert(override val id: Long, override val copy: String, val asOf: ClockTime) : CopyIntent
 }
 
 /**
@@ -77,10 +74,10 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
      * is never shown two keys for one removal.
      */
     @Synchronized
-    fun remove(stream: String, newKey: NewPassphrase?, asOf: ClockTime): NewPassphrase? {
+    fun remove(stream: String, newKey: NewPassphrase, asOf: ClockTime): NewPassphrase {
         q.ofKind(IntentKind.Remove.wire).executeAsList().firstOrNull { it.target == stream }?.let { row ->
             val kept = row.secret?.let(::secretOf)
-            if (row.secret == null || kept != null) {
+            if (kept != null) {
                 // Asked again after it failed for good: it is tried once more.
                 q.retryNow(row.id)
                 return kept
@@ -140,14 +137,29 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
     override fun pending(): List<KeyIntent> =
         due().mapNotNull { row ->
             val secret = row.secret?.let { secretOf(it) ?: return@mapNotNull lost(row.id) }
-            // Asked before taps were dated: as of when it was asked.
+            // Only removals and new keys are dated by the tap, and they always are.
             val at = ClockTime(row.clock_at ?: row.at, row.clock_n ?: 0)
             when (row.kind) {
-                IntentKind.TurnOn.wire -> KeyIntent.TurnOn(row.id, given[row.id])
-                IntentKind.Remove.wire -> KeyIntent.Remove(row.id, row.target.orEmpty(), secret, at)
-                IntentKind.ChangeKey.wire -> secret?.let { KeyIntent.ChangeKey(row.id, it, at) } ?: lost(row.id)
-                IntentKind.DeleteAll.wire -> KeyIntent.DeleteAll(row.id, row.target)
-                else -> null
+                IntentKind.TurnOn.wire -> {
+                    KeyIntent.TurnOn(row.id, given[row.id])
+                }
+
+                IntentKind.Remove.wire -> {
+                    secret?.let { KeyIntent.Remove(row.id, row.target.orEmpty(), it, at) }
+                        ?: lost(row.id)
+                }
+
+                IntentKind.ChangeKey.wire -> {
+                    secret?.let { KeyIntent.ChangeKey(row.id, it, at) } ?: lost(row.id)
+                }
+
+                IntentKind.DeleteAll.wire -> {
+                    KeyIntent.DeleteAll(row.id, row.target)
+                }
+
+                else -> {
+                    null
+                }
             }
         }
 
@@ -166,7 +178,7 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
                 }
 
                 IntentKind.Revert.wire -> {
-                    CopyIntent.Revert(row.id, copy, row.clock_at?.let { ClockTime(it, row.clock_n ?: 0) })
+                    CopyIntent.Revert(row.id, copy, ClockTime(row.clock_at ?: row.at, row.clock_n ?: 0))
                 }
 
                 else -> {

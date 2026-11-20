@@ -1,3 +1,0 @@
--- SPDX-License-Identifier: GPL-3.0-or-later
--- User schema 3 → 4: when a sync last finished, kept with the rest of sync's state.
-ALTER TABLE sync_state ADD COLUMN last_synced INTEGER;

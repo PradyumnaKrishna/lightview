@@ -11,7 +11,7 @@ import 'package:light_view/infrastructure/engine/clients.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
 import 'package:light_view/presentation/settings/backup_page.dart';
-import 'package:light_view/presentation/settings/backup_strings.dart';
+import 'package:light_view/presentation/settings/backup_text.dart';
 import 'package:light_view/ui/components/state_view.dart';
 import 'package:light_view/ui/format.dart';
 
@@ -192,7 +192,7 @@ void main() {
     await openSettings(tester, backupPages);
     await tap(tester, find.text(sameChoices));
     await tap(tester, find.text('Turn on'));
-    await tap(tester, find.widgetWithText(RadioListTile<BackupLevel>, BackupStrings.level(BackupLevel.details)));
+    await tap(tester, find.widgetWithText(RadioListTile<BackupLevel>, backupLevelName(BackupLevel.details)));
     await tap(tester, find.text('Got it'));
 
     expect(engine.choiceSync.on, isTrue);
@@ -201,15 +201,15 @@ void main() {
 
   testWidgets('joining asks for the library\'s passphrase, again after a wrong one', (tester) async {
     await openSettings(tester, backupPages);
-    engine.libraryPassphrase = '111112222233333444445555566666';
+    engine.libraryPassphrase = 'K7M29QXAH4TB0WZ1R8CDNP3E';
     await tap(tester, find.text(sameChoices));
     await tap(tester, find.text('Turn on'));
     await keepAlsoBackUp(tester);
-    await tester.enterText(find.byType(TextField), '999999999999999999999999999999');
+    await tester.enterText(find.byType(TextField), 'ZZZZ9QXAH4TB0WZ1R8CDNP3E');
     await tap(tester, find.text('Continue'));
     expect(engine.choiceSync.on, isFalse);
 
-    await tester.enterText(find.byType(TextField), '111112222233333444445555566666');
+    await tester.enterText(find.byType(TextField), 'K7M29QXAH4TB0WZ1R8CDNP3E');
     await tap(tester, find.text('Continue'));
     expect(engine.choiceSync.on, isTrue);
   });
@@ -277,23 +277,6 @@ void main() {
 
     await tester.pumpAndSettle(engine.deleteTakes);
     expect(find.text('Deleting Light View data in Drive'), findsNothing);
-  });
-
-  testWidgets('a deletion refused for an old device goes ahead once the user chooses to', (tester) async {
-    await openSettings(tester, backupPages, sync: const SyncStatus(on: true));
-    engine.deleteRefusedBy = 'Galaxy Tab';
-    await tester.scrollUntilVisible(
-      find.text('Delete Light View data in Drive'),
-      300,
-      scrollable: find.byType(Scrollable).last,
-    );
-    await tap(tester, find.text('Delete Light View data in Drive'));
-    await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Delete')));
-    expect(engine.driveDataDeleted, isFalse, reason: 'refused until the user deletes anyway');
-
-    await tap(tester, find.text('Delete anyway'));
-    expect(engine.driveDataDeleted, isTrue);
-    await tester.pumpAndSettle(engine.deleteTakes);
   });
 
   testWidgets('a deletion under way can be cancelled, and backup stays off', (tester) async {
@@ -387,7 +370,7 @@ void main() {
     engine.auth = AuthOutcome.passed;
     await tap(tester, find.text('Remove'));
     await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Remove')));
-    expect(find.text(BackupStrings.grouped(FakeEngine.removalPassphrase)), findsOneWidget);
+    expect(find.text('R3M0 VEDK EYQX AH4T B0WZ 1R8C'), findsOneWidget);
     expect(await engine.passphraseKnown(), isTrue);
   });
 

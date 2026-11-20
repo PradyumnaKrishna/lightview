@@ -9,12 +9,12 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.catalog.CatalogSchema
+import `in`.onpy.lightview.engine.catalog.KeptSchema
+import `in`.onpy.lightview.engine.catalog.UserSchema
 import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.catalog.openUser
-import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.scan.ScanStatus
-import `in`.onpy.lightview.engine.user.db.UserDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,8 +42,8 @@ class LightViewEngineTest {
         engine =
             LightViewEngine(
                 database = openCatalog(AndroidSqliteDriver(CatalogSchema, context, name = null)),
-                kept = openKept(AndroidSqliteDriver(KeptDatabase.Schema, context, name = null)),
-                user = openUser(AndroidSqliteDriver(UserDatabase.Schema, context, name = null)),
+                kept = openKept(AndroidSqliteDriver(KeptSchema, context, name = null)),
+                user = openUser(AndroidSqliteDriver(UserSchema, context, name = null)),
                 context = context,
                 settingsStore =
                     SettingsStore(

@@ -1105,9 +1105,6 @@ class FakeEngine
   /// Whether deleting Light View's data in Drive was asked, for tests.
   bool driveDataDeleted = false;
 
-  /// The device whose older version refuses [deleteDriveData], for tests; null allows it.
-  String? deleteRefusedBy;
-
   /// How long a deletion of Drive's data takes in the background; tests may change it.
   Duration deleteTakes = const Duration(seconds: 2);
 
@@ -1154,8 +1151,7 @@ class FakeEngine
   /// Google's consent always passes. The deletion is pending for [deleteTakes], then done;
   /// asked again meanwhile, the one under way stands.
   @override
-  Future<DeleteDriveData> deleteDriveData({bool force = false}) async {
-    if (deleteRefusedBy case final device? when !force) return DeleteDriveDataRefused(device);
+  Future<DeleteDriveData> deleteDriveData() async {
     if (_deletingId != null) return const DeleteDriveDataStarted();
     libraryPassphrase = null;
     driveDataDeleted = true;

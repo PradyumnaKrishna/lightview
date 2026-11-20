@@ -29,6 +29,9 @@ class SyncDevice(name: String, private val drive: AppData, private val clock: Cl
     var membership: Membership? = null
     val asked = mutableListOf<KeyIntent>()
 
+    /** Only a key whose passphrase the user was shown starts a library. */
+    var passphraseKnown = true
+
     val intents =
         object : KeyIntents {
             override fun pending() = asked.toList()
@@ -51,7 +54,7 @@ class SyncDevice(name: String, private val drive: AppData, private val clock: Cl
 
             override fun passphrase() = recovery.passphrase
 
-            override fun passphraseKnown() = true
+            override fun passphraseKnown() = passphraseKnown
 
             override fun adopt(recovery: NewPassphrase) {
                 this@SyncDevice.recovery = recovery

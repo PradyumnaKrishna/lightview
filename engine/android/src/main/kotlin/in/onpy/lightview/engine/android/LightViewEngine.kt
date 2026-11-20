@@ -305,12 +305,8 @@ class LightViewEngine internal constructor(
         // The schedule follows the settings even if a process died between a change and
         // its effects: periodic runs with the current rules, and a timed pause's resume.
         onDemand.launch {
-            if (!requests.get().oldWorkCancelled) {
-                Scheduler.cancelOldWork(context, workManager)
-                requests.update { it.copy(oldWorkCancelled = true) }
-            }
             val settings = live.value
-            // UPDATE, so an install upgraded from an older request gets the current period and network.
+            // UPDATE, so the work already scheduled takes the current period and network.
             Scheduler.schedulePeriodic(workManager, rules(settings), ExistingPeriodicWorkPolicy.UPDATE)
             val until = settings.pausedUntil ?: return@launch
             // A timed pause whose resume job did not run (the app was closed, Doze) ends now.

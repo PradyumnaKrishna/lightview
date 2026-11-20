@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- User data: what the user chose. Never rebuilt and never touched by scans; its
--- schema only grows. Keyed by content fingerprint (see Fingerprint), not by catalog
+-- schema only grows, from this one starting schema. Keyed by content fingerprint (see Fingerprint), not by catalog
 -- IDs, so it outlives moves, catalog rebuilds and reinstalls. A row may name a
 -- fingerprint no catalog asset has (yet): it attaches when that file is indexed.
 
@@ -42,13 +42,13 @@ INSERT INTO generation VALUES (0, 0);
 -- transaction. subject: a fingerprint (marks), an album ID or a folder's key. field:
 -- 'favorite', 'archived', 'hidden', 'album', 'name', 'cover', 'item' (albums), 'folder',
 -- 'folderName', 'cryptCheck', 'excluded' (folders) (validated in UserData, so later fields
--- need no migration). item: an album item's fingerprint, an excluded folder's Drive ID,
+-- need no schema change). item: an album item's fingerprint, an excluded folder's Drive ID,
 -- else ''. value: '1' or '0', a name, a cover fingerprint, a folder's kind, a check, or NULL.
 CREATE TABLE choice_op (
     id TEXT NOT NULL PRIMARY KEY,
     at INTEGER NOT NULL,               -- hybrid logical clock: wall millis
     n INTEGER NOT NULL,                -- and a counter
-    origin TEXT NOT NULL,              -- the install that wrote it; 'baseline' for facts kept before E6
+    origin TEXT NOT NULL,              -- the install that wrote it; 'local' for this phone's clean-up
     subject TEXT NOT NULL,
     field TEXT NOT NULL,
     item TEXT NOT NULL DEFAULT '',
@@ -66,45 +66,32 @@ CREATE TABLE choice_clock (
 
 INSERT INTO choice_clock VALUES (0, 0, 0, '');
 
--- Drive sync (ChoiceSync): this device's stream of batches (also its device ID), how far
--- its own operations are published (choice_op rowid), where reading app data's changes
--- is up to (null: list everything), its latest snapshot (generation, and the first batch
--- it does not cover), and its device entry's Drive file.
+-- stream is also the device ID. page_token null: list everything. Batches before batches_from,
+-- which a copy covers, are deleted from Drive.
 CREATE TABLE sync_state (
     id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
     stream TEXT NOT NULL,
     next_seq INTEGER NOT NULL,
     published INTEGER NOT NULL,
     page_token TEXT,
-    snapshot_gen INTEGER NOT NULL,
-    snapshot_seq INTEGER NOT NULL,
-    device_file TEXT,
-    -- When a sync last finished here, in epoch milliseconds; NULL before the first.
+    batches_from INTEGER NOT NULL,
+    -- Epoch millis; NULL before the first sync.
     last_synced INTEGER,
-    -- How many 8 MiB packs of the layout before the pipeline (packs/<stream>/<n>) this
-    -- device sent: its own, deleted once it has moved to the new layout.
-    next_pack INTEGER NOT NULL DEFAULT 0,
-    -- The library this state belongs to: its keyring's keyId; NULL before the first join.
+    -- The library's root key ID; NULL before the first join.
     library TEXT,
-    -- This device's sealed entry (DeviceEntry): its seq, counted up before each upload, its
-    -- Drive file, when it was last written (epoch ms), and what it said then (JSON).
-    entry_seq INTEGER NOT NULL DEFAULT 0,
+    -- entry_seq is counted up before each upload; entry_at is epoch millis.
+    entry_seq INTEGER NOT NULL,
     entry_file TEXT,
     entry_at INTEGER,
     entry_kept TEXT,
-    -- The number of this device's next pack in the Drive layout (ContentSync).
-    pack_next INTEGER NOT NULL DEFAULT 0,
-    -- Read only by the migration to write_stop (user schema 17), which took it over.
-    key_changed INTEGER NOT NULL DEFAULT 0,
-    -- 1 once a sync of choices met a change to the library's keys in Drive (an epoch, a card,
-    -- the keyring) that the Keys stage hasn't taken yet: nothing is written until it has.
-    keys_due INTEGER NOT NULL DEFAULT 0,
-    -- The problem that stops this device writing to the library (SyncProblem.wire): the key
-    -- changed elsewhere, or the library deleted. NULL while none does.
+    pack_next INTEGER NOT NULL,
+    -- Set when a sync met a key change the Keys stage hasn't taken yet: nothing is written until then.
+    keys_due INTEGER NOT NULL,
+    -- Why this device may not write to the library (SyncProblem.wire); NULL while nothing stops it.
     write_stop TEXT
 );
 
-INSERT INTO sync_state VALUES (0, '', 0, 0, NULL, 0, 0, NULL, NULL, 0, NULL, 0, NULL, NULL, NULL, 0, 0, 0, NULL);
+INSERT INTO sync_state VALUES (0, '', 0, 0, NULL, 0, NULL, NULL, 0, NULL, NULL, NULL, 0, 0, NULL);
 
 -- Operations merged from other devices through sync: never published again from here.
 CREATE TABLE sync_received (
@@ -150,15 +137,6 @@ CREATE TABLE folder_skipped (
     path TEXT NOT NULL CHECK (path != ''),
     PRIMARY KEY (folder, path)
 );
-
--- How far this store was migrated (UserData.migrate): a store made before folders were kept
--- here starts at 0 and takes the catalog's folders in once; a new one has nothing to take.
-CREATE TABLE folder_adoption (
-    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
-    adopted INTEGER NOT NULL
-);
-
-INSERT INTO folder_adoption VALUES (0, 1);
 
 -- When a build folds more fields than these, the whole log is folded again once.
 CREATE TABLE fold_version (
@@ -263,9 +241,9 @@ SELECT * FROM sync_state;
 
 -- A new stream starts from nothing published: everything goes out again and Drive is listed again.
 startStream {
-    UPDATE sync_state SET stream = :stream, next_seq = 0, published = 0, page_token = NULL, snapshot_gen = 0,
-        snapshot_seq = 0, device_file = NULL, next_pack = 0, entry_seq = 0, entry_file = NULL, entry_at = NULL,
-        entry_kept = NULL, pack_next = 0, keys_due = 0, write_stop = NULL WHERE id = 0;
+    UPDATE sync_state SET stream = :stream, next_seq = 0, published = 0, page_token = NULL, batches_from = 0,
+        entry_seq = 0, entry_file = NULL, entry_at = NULL, entry_kept = NULL, pack_next = 0, keys_due = 0,
+        write_stop = NULL WHERE id = 0;
     DELETE FROM sync_peer;
     DELETE FROM sync_top;
     DELETE FROM sync_unreadable;
@@ -276,7 +254,6 @@ startStream {
     DELETE FROM sync_merged;
     DELETE FROM sync_copy;
     DELETE FROM sync_delete;
-    DELETE FROM sync_card;
     DELETE FROM sync_waiting;
     DELETE FROM sync_epoch;
     DELETE FROM sync_epoch_card;
@@ -291,11 +268,8 @@ UPDATE sync_state SET next_seq = :nextSeq, published = :published WHERE id = 0;
 setPageToken:
 UPDATE sync_state SET page_token = :token WHERE id = 0;
 
-snapshotted:
-UPDATE sync_state SET snapshot_gen = :gen, snapshot_seq = :seq WHERE id = 0;
-
-setDeviceFile:
-UPDATE sync_state SET device_file = :file WHERE id = 0;
+batchesGoneBefore:
+UPDATE sync_state SET batches_from = :seq WHERE id = 0;
 
 -- Counts this device's entry up before it is uploaded; the count is then read back.
 nextEntrySeq:
@@ -303,10 +277,6 @@ UPDATE sync_state SET entry_seq = entry_seq + 1 WHERE id = 0;
 
 entryWritten:
 UPDATE sync_state SET entry_file = :file, entry_at = :at, entry_kept = :kept WHERE id = 0;
-
--- This device's files of the layout before the pipeline (8 MiB packs, plain entry) are deleted.
-legacyGone:
-UPDATE sync_state SET next_pack = 0, device_file = NULL WHERE id = 0;
 
 setLastSynced:
 UPDATE sync_state SET last_synced = :at WHERE id = 0;
@@ -407,12 +377,6 @@ DELETE FROM folder_skipped WHERE folder = ? AND path = ?;
 
 skippedHere:
 SELECT * FROM folder_skipped;
-
-migrated:
-SELECT adopted FROM folder_adoption;
-
-setMigrated:
-UPDATE folder_adoption SET adopted = ?;
 
 foldedWith:
 SELECT folded FROM fold_version;

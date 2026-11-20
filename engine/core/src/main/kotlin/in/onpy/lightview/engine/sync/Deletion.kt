@@ -23,13 +23,6 @@ class Deletion(val libraryId: String, val device: String?) {
         /** A mark holds a few hundred bytes; its body past this is not read. */
         const val MOST = 4L shl 10
 
-        /**
-         * The version of marks a build reads, as its device entry says ([DeviceEntry.marks]):
-         * an entry without it is of a build that doesn't read them, which would put a deleted
-         * library back, so Drive's data isn't deleted while one is in use ([holdingBack]).
-         */
-        const val READS = 1
-
         /** Drive has HTTP batch requests; parallel single deletes are simpler and resume as well. */
         private const val PARALLEL = 8
 
@@ -51,29 +44,14 @@ class Deletion(val libraryId: String, val device: String?) {
             )
 
         /**
-         * A device of the library seen in the last 30 days, other than [own] (this device's
-         * stream), whose entry doesn't say its build reads marks ([READS]); null when none.
-         * Only devices whose entries this device read count: with none read (sync off, its
-         * recovery key lost), none holds back.
-         */
-        fun holdingBack(store: SyncStore, own: String, now: Instant): SyncStore.Peer? =
-            store.holdingBack(now, own) { (it.entry?.marks ?: 0) < READS }
-
-        /**
-         * Deletes every file in [data] but marks, [PARALLEL] at a time, the keys (keyring,
-         * epochs and cards) last, so a device that hasn't met the mark can still tell its
-         * library from one half gone. Lists again once all listed are gone, for files written
-         * meanwhile, until a listing shows only marks. Stops before the next few once
-         * [keepGoing] gives false; called again, it goes on from a new listing.
-         *
-         * @return the files left as last counted: 0 once only marks are left.
-         * @throws SourceException when Drive can't be reached; what was deleted stays deleted.
+         * The keys (epochs and cards) go last, so a device that hasn't met the mark can still tell
+         * its library from one half gone. Lists again until only marks are left.
          */
         fun deleteAll(data: AppData, keepGoing: () -> Boolean): Int {
             while (true) {
                 val files = data.list().filter { libraryOf(it.name) == null }
                 if (files.isEmpty()) return 0
-                val (keys, rest) = files.partition { it.name == Keyring.FILE || it.name.startsWith(Epoch.PREFIX) }
+                val (keys, rest) = files.partition { it.name.startsWith(Epoch.PREFIX) }
                 var left = files.size
                 for (some in rest.chunked(PARALLEL) + keys.chunked(PARALLEL)) {
                     if (!keepGoing()) return left

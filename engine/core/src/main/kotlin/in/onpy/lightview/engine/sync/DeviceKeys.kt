@@ -18,12 +18,7 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-/**
- * This device's own keys in the library, made on the phone and
- * never sent anywhere: an Ed25519 key it signs every file it writes with ([signFile]), and
- * an X25519 key other members box a new generation of the data key to ([openBox]). Their
- * public halves ([signKey], [boxKey]) are on the device's card ([Card]).
- */
+/** Made on the phone and never sent anywhere. */
 class DeviceKeys private constructor(private val signing: ByteArray, private val boxing: ByteArray) {
     private val signPrivate = Ed25519PrivateKeyParameters(signing, 0)
     private val boxPrivate = X25519PrivateKeyParameters(boxing, 0)

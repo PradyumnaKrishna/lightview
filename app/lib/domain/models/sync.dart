@@ -11,10 +11,6 @@ enum SyncProblem {
 
   keyChanged,
 
-  /// Another device changed the backup passphrase: this phone still syncs, but shows and
-  /// backs up with the old one until the user enters the new one.
-  passphraseChanged,
-
   damaged,
 
   /// Nothing was undone here, but newer changes from [SyncStatus.problemDevice] may be missing.
@@ -152,13 +148,6 @@ sealed class DeleteDriveData {
 
 final class DeleteDriveDataStarted extends DeleteDriveData {
   const DeleteDriveDataStarted();
-}
-
-/// Refused, nothing changed: [device], seen in the last 30 days, runs a version of Light
-/// View that would put the data back.
-final class DeleteDriveDataRefused extends DeleteDriveData {
-  const DeleteDriveDataRefused(this.device);
-  final String device;
 }
 
 final class DeleteDriveDataCancelled extends DeleteDriveData {

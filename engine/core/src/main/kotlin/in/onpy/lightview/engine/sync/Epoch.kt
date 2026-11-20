@@ -31,9 +31,8 @@ class Member(val stream: String, val signKey: ByteArray, val boxKey: ByteArray)
  * signs the body with its device key; nothing in it is trusted before the signature is
  * checked against the parent's roster ([EpochTree]).
  *
- * The **genesis** has no parent, author, members, boxes or signature: it is made from the
- * library's keyring when the library moves to epochs, deterministically, so two devices
- * making it at once make the same file.
+ * The **genesis** has no parent, author, members, boxes or signature: the device that starts
+ * the library makes it, and every member signs in at it with a card.
  */
 class Epoch private constructor(
     val id: String,
@@ -128,10 +127,8 @@ class Epoch private constructor(
         fun isEpoch(name: String): Boolean = name.startsWith(PREFIX) && HEX_ID.matches(name.substring(PREFIX.length))
 
         /**
-         * The genesis of a library whose keys are [key] (its current key the genesis's),
-         * wrapped by [passphraseKey]: the same bytes on every device, as the nonces derive
-         * from the passphrase key and each key's ID (a key is only ever wrapped so with
-         * itself as plaintext, so no nonce is used twice for two plaintexts).
+         * The nonces derive from the passphrase key and each key's ID: a key is only ever wrapped
+         * so with itself as plaintext, so no nonce is used twice for two plaintexts.
          */
         fun genesis(key: DataKey, passphraseKey: BackupKey): Epoch {
             val wraps =
@@ -263,6 +260,16 @@ class Epoch private constructor(
             }
         }
 
+        /** Why [parse] refused [bytes]: a newer app's epoch, or one damaged. */
+        fun refusal(bytes: ByteArray): TurnOnRefusal =
+            try {
+                val body = JSONObject(JSONObject(String(bytes)).getString("body"))
+                val newer = DocumentVersion.of(body, VERSION, oldest = VERSION) == DocumentVersion.Newer
+                if (newer) TurnOnRefusal.NewerApp else TurnOnRefusal.Damaged
+            } catch (_: JSONException) {
+                TurnOnRefusal.Damaged
+            }
+
         private fun assemble(body: String, signature: ByteArray?): Epoch {
             val file =
                 buildString {
@@ -341,7 +348,6 @@ class Epoch private constructor(
 object EpochCard {
     const val FORMAT = "lightview-card"
 
-    /** Version 2: cards by epoch; version 1 (by generation) was never read again. */
     const val VERSION = 2
 
     /** A card holds a few hundred bytes. */

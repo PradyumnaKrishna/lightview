@@ -15,7 +15,6 @@ class DeviceEntries(
     private val device: DeviceInfo,
     private val clock: Clock,
     private val signer: DeviceKeys? = null,
-    /** The key epoch this device took last, which its entry says (§10.9); null before the library has epochs. */
     private val head: String? = null,
 ) {
     /**
@@ -102,7 +101,7 @@ class DeviceEntries(
     fun remove(stream: String) {
         require(stream != user.syncState().stream) { "This device is removed by turning sync off" }
         val names =
-            setOf(key.nameOf(Logical.device(stream).name), "$PLAIN_PREFIX$stream.json") +
+            setOf(key.nameOf(Logical.device(stream).name)) +
                 store
                     .peers()
                     .firstOrNull { it.stream == stream }
@@ -123,8 +122,5 @@ class DeviceEntries(
     companion object {
         /** An entry unchanged is written again after this, so other devices see when it was last seen. */
         val EVERY: Duration = Duration.ofHours(6)
-
-        /** Plain entries of builds before this layout are named `device-<stream>.json`. */
-        const val PLAIN_PREFIX = "device-"
     }
 }

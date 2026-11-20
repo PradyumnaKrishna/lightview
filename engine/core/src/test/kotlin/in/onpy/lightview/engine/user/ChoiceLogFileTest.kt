@@ -29,7 +29,7 @@ class ChoiceLogFileTest {
         phone.mark(setOf(a), Mark.Hidden, on = true)
         val album = phone.createAlbum(AlbumName.parse("Goa")!!)
         phone.addToAlbum(album, setOf(a))
-        val key = BackupKey.derive(Passphrase.parse("123456789012345678901234567890")!!, logN = 4)
+        val key = BackupKey.derive(Passphrase.random(), logN = 4)
         val sealed =
             ByteArrayOutputStream()
                 .also { out ->

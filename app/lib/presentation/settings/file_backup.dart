@@ -10,8 +10,9 @@ import '../../ui/components/dialogs.dart';
 import '../../ui/components/progress_dialog.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/format.dart';
 import 'backup_level_sheet.dart';
-import 'backup_strings.dart';
+import 'backup_text.dart';
 import 'passphrase_flow.dart';
 
 // Backup › To a file: saving a backup file and restoring one. Both
@@ -46,7 +47,7 @@ Future<void> backUpToFile(
     );
     if (!context.mounted) return;
     if (end case BackupSaved(:final path)) {
-      showToast(context, BackupStrings.saved(path));
+      showToast(context, 'Saved to $path');
       return;
     }
     if (end is! BackupNeedsPassphrase || !await makePassphrase(context, device: device, backup: backup)) return;
@@ -62,7 +63,7 @@ Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupCl
   final picked = await backup.pickRestoreFile();
   if (picked is! Done<PickedFile>) {
     if (picked case Failed(:final cause) when context.mounted) {
-      await tell(context, title: _cantRestore, message: BackupStrings.failed(cause));
+      await tell(context, title: _cantRestore, message: _failed(cause));
     }
     return;
   }
@@ -75,7 +76,7 @@ Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupCl
       context,
       device: device,
       message: 'This backup was made with another recovery key.',
-      error: restoreFile.wrong ? BackupStrings.wrongPassphrase : null,
+      error: restoreFile.wrong ? 'Incorrect recovery key' : null,
       action: 'Open',
     );
     if (passphrase == null) return;
@@ -88,7 +89,7 @@ Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupCl
     case final RefusedFile refused:
       await tell(context, title: _cantRestore, message: _refused(refused.refusal));
     case UnreadableFile(:final cause):
-      await tell(context, title: _cantRestore, message: BackupStrings.failed(cause));
+      await tell(context, title: _cantRestore, message: _failed(cause));
     case final BackupFile described:
       if (!await _confirmRestore(context, described) || !context.mounted) return;
       // A recovery key typed for the file becomes this phone's once merged, when it has
@@ -109,11 +110,11 @@ Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupCl
         context,
         title: restored is Restored ? 'Restored' : _cantRestore,
         message: switch (restored) {
-          Restored(:final report) => BackupStrings.report(report),
+          Restored(:final report) => _report(report),
           RestoreRefused(file: RefusedFile(:final refusal)) => _refused(refusal),
-          RestoreRefused(file: UnreadableFile(:final cause)) => BackupStrings.failed(cause),
+          RestoreRefused(file: UnreadableFile(:final cause)) => _failed(cause),
           // Opened a moment ago with the same key: it changed meanwhile.
-          RestoreRefused() => BackupStrings.failed(Cause.unreadable),
+          RestoreRefused() => _failed(Cause.unreadable),
         },
       );
   }
@@ -133,11 +134,11 @@ Future<bool> _confirmRestore(BuildContext context, BackupFile file) => confirm(
   context,
   title: 'Restore this backup?',
   message: [
-    BackupStrings.describe(file),
-    if (file.folders.isNotEmpty) BackupStrings.folders(file.folders),
-    BackupStrings.merges(file.level),
+    _describe(file),
+    if (file.folders.isNotEmpty) _backupFolders(file.folders),
+    _merges(file.level),
   ].join('\n\n'),
-  action: BackupStrings.restore,
+  action: 'Restore',
 );
 
 /// Follows one backup: progress, then closes once with how it ended when it was saved or
@@ -184,13 +185,13 @@ class _BackupDialogState extends State<_BackupDialog> {
   Widget build(BuildContext context) => switch (_last) {
     BackupFailed(:final cause) => AlertDialog(
       title: const Text('Backup failed'),
-      content: Text(BackupStrings.failed(cause)),
+      content: Text(_failed(cause)),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
     ),
     BackupWriting(:final done, :final total) && final last when total > 0 => ProgressDialog(
       title: 'Backing up…',
       fraction: done / total,
-      line: BackupStrings.progress(last),
+      line: '${formatCount(last.done)} of ${formatCount(last.total)} files',
     ),
     _ => const ProgressDialog(title: 'Backing up…'),
   };
@@ -234,7 +235,37 @@ class _RestoreDialogState extends State<_RestoreDialog> {
     return ProgressDialog(
       title: 'Restoring…',
       fraction: last != null && last.total > 0 ? last.read / last.total : null,
-      line: last == null ? 'Reading the backup' : BackupStrings.restoringProgress(last.read, last.total),
+      line: last == null ? 'Reading the backup' : _restoringProgress(last.read, last.total),
     );
   }
 }
+
+/// The library folders a backup was made of, listed under its description.
+String _backupFolders(List<String> folders) => ['Of the library folders:', for (final f in folders) '· $f'].join('\n');
+
+String _restoringProgress(int read, int total) =>
+    total > 0 ? '${formatBytes(read)} of ${formatBytes(total)} read' : '${formatBytes(read)} read';
+
+String _failed(Cause cause) => switch (cause) {
+  Cause.noSpace => 'The phone is out of space; nothing was saved.',
+  Cause.noPermission => 'Light View can\'t write to Downloads; nothing was saved.',
+  Cause.unreadable => 'The file couldn\'t be read; nothing changed.',
+  Cause.offline || Cause.signedOut || Cause.unknown => 'Something went wrong; nothing changed.',
+};
+
+/// What a backup is, for the user to recognise it before restoring.
+String _describe(BackupFile b) =>
+    'Made ${formatDay(b.made)} on ${b.device} · ${backupLevelName(b.level)} · ${formatBytes(b.bytes)}';
+
+/// What restoring [l] adds; never a replacement.
+String _merges(BackupLevel l) => switch (l) {
+  BackupLevel.data => 'Adds its albums and favorites. Nothing here is replaced.',
+  BackupLevel.details => 'Adds its albums, favorites and photo details. Nothing here is replaced.',
+  BackupLevel.complete => 'Adds its albums, favorites, photo details and previews. Nothing here is replaced.',
+};
+
+String _report(RestoreReport r) =>
+    'Added ${r.albums} albums and ${r.marks} other changes. ${r.inLibrary} are in the library; '
+    '${r.waiting} will attach as indexing finds them.'
+    '${r.contents > 0 ? ' Photo details came back for ${formatCount(r.contents)} files.' : ''}'
+    '${r.skipped > 0 ? ' ${r.skipped} damaged entries skipped.' : ''}';

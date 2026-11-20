@@ -53,7 +53,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -75,8 +74,7 @@ import java.util.concurrent.atomic.AtomicLong
  * it holds, until the user enters the new recovery key ([turnOn] with it). Nor while the
  * library was deleted from Drive ([SyncProblem.LibraryDeleted]), until the user turns sync
  * on again, which starts or joins another library. Core keeps that stop ([SyncStore.stop]),
- * and its writers check it themselves; the stages here only skip work it stops. Before the
- * library has epochs, its keyring is checked as builds before epochs did.
+ * and its writers check it themselves; the stages here only skip work it stops.
  *
  * Once the library has epochs, everything this phone writes is signed with its own key and
  * what others wrote is checked against the library's members.
@@ -137,8 +135,6 @@ class LibrarySync internal constructor(
 
     /** Reads whether sync is on here and when it last finished; once, as the engine starts. Call on IO. */
     internal fun start() {
-        // Left by early builds, which kept sync's state there before user.db did.
-        context.deleteSharedPreferences("library_sync")
         // A deletion of Drive's data asked before the process ended, sync not yet off: off now.
         if (intents.states().any { it.kind == IntentKind.DeleteAll } && joining() != null) {
             switchOff(clearLastSynced = true)
@@ -148,21 +144,10 @@ class LibrarySync internal constructor(
 
     val status: StateFlow<SyncStatus> = state.asStateFlow()
 
-    /**
-     * What this phone keeps while on ([Membership]), as one Keystore entry in no-backup
-     * storage: the library's data keys, the keyring's Drive file and salt, and this device's
-     * own signing and box keys. Decrypted once: read on every change of choices
-     * ([requestSoon]) and every sync.
-     */
+    /** Decrypted once: read on every change of choices and every sync. */
     @Volatile private var joined: Membership? = null
 
-    private fun joining(): Membership? =
-        joined ?: try {
-            store.load()?.let(Membership::decode)?.also { joined = it }
-        } catch (_: JSONException) {
-            // Kept by an early build (the data key alone): joined again on the next turn-on.
-            null
-        }
+    private fun joining(): Membership? = joined ?: store.load()?.let(Membership::decode)?.also { joined = it }
 
     private fun keepJoining(membership: Membership) {
         store.save(membership.encode())
@@ -247,9 +232,9 @@ class LibrarySync internal constructor(
      *
      * A library is started only with a passphrase the user was shown and is kept here
      * ([BackupKeys.passphrase]); otherwise the outcome asks the app to make one first.
-     * Joining uses this phone's key when the keyring was wrapped with it, else [passphrase]
+     * Joining uses this phone's key when the head's epoch opens with it, else [passphrase]
      * or the one kept here. The passphrase that opens the library becomes this phone's,
-     * kept with the library's salt, so it is the one shown and used for backups from now on.
+     * so it is the one shown and used for backups from now on.
      */
     fun turnOn(passphrase: Passphrase?): TurnOn {
         intents.turnOn(passphrase)
@@ -359,7 +344,7 @@ class LibrarySync internal constructor(
                     }
                     keysProblem = report.problem
                     // The change the Choices stage stopped for is taken: it goes on. Still due
-                    // (the keyring damaged), it isn't asked, or each stage would ask the other.
+                    // (the head can't be taken), it isn't asked, or each stage would ask the other.
                     if (changed && !known.keysDue) ask(StageId.Choices)
                     if (report.keyReplaced) {
                         keys.markReplaced(true)
@@ -430,37 +415,20 @@ class LibrarySync internal constructor(
         }
 
     /**
-     * Asks to delete everything Light View keeps in Drive's hidden folder (the keyring, every
-     * device's batches, snapshots and packs, the device entries), and returns at once: the
-     * way out when the passphrase is lost. Sync turns off here now, its other asks and
-     * requests dropped, and the Keys stage marks the library deleted ([Deletion]) and deletes
-     * the rest in the background ([KeyIntent.DeleteAll]), going on after a stop, with the
-     * files left in the pipeline's status and the ask among its intents. Needs only the
-     * folder's grant, not the passphrase. The choices on this phone stay; turning sync on
-     * meanwhile waits for it, then starts a new library, and other devices join it as new.
-     *
-     * Refused, with nothing changed, while a device seen in the last 30 days runs a build
-     * that doesn't read the mark ([Deletion.holdingBack]): it would put the library back,
-     * unless [force]d, as the user may choose once told which device. Asked again while one
-     * is under way or failed, that one is tried again at once.
+     * The way out when the passphrase is lost, so it needs only the folder's grant. Turning sync on
+     * meanwhile waits for it, then starts a new library.
      */
-    suspend fun deleteDriveData(force: Boolean): DeleteDriveData =
+    suspend fun deleteDriveData() =
         withContext(Dispatchers.IO) {
             // A slice under way stops before its next file, rather than this waiting for it.
             cancel()
             running.withLock {
-                if (!force) {
-                    Deletion.holdingBack(known, user.syncState().stream, clock.instant())?.let {
-                        return@withLock DeleteDriveData.Refused(it.name)
-                    }
-                }
                 // The intent first: while one is pending, sync stays off ([start]), so a
                 // crash before it is switched off here is safe.
                 intents.deleteAll(joining()?.key?.libraryId)
                 switchOff(clearLastSynced = true)
                 deleteLeft = null
                 ask(StageId.Keys)
-                DeleteDriveData.Started
             }
         }
 
@@ -717,7 +685,7 @@ class LibrarySync internal constructor(
                 }
 
                 is CopyIntent.Revert -> {
-                    user.revertTo(copy.choices, intent.asOf ?: user.clockNow())
+                    user.revertTo(copy.choices, intent.asOf)
                     askChoices(SOON)
                 }
             }
@@ -817,7 +785,7 @@ class LibrarySync internal constructor(
                             val copies = copySync(joining)
                             copies.finishDeletes()
                             if (!copies.due(settings().backupEvery, asked)) return@withLock Pipeline.Slice.Done
-                            when (val outcome = copies.commit(settings().syncBackup)) {
+                            when (copies.commit(settings().syncBackup)) {
                                 is CopySync.Outcome.Committed -> {
                                     requests.update { it.copy(backupNow = false) }
                                     null
@@ -829,10 +797,6 @@ class LibrarySync internal constructor(
 
                                 CopySync.Outcome.Damaged -> {
                                     SyncProblem.Damaged(1)
-                                }
-
-                                is CopySync.Outcome.HeldBack -> {
-                                    SyncProblem.NeedsUpdate(outcome.device)
                                 }
 
                                 CopySync.Outcome.Stopped -> {
@@ -889,7 +853,7 @@ class LibrarySync internal constructor(
                 try {
                     copy(contentSync(joining)) { cancelledUpTo >= run || !keepGoing() }
                         .also { report = it }
-                        .let { it.heldBack?.let(SyncProblem::NeedsUpdate) ?: problemOf(0, it.damaged) }
+                        .let { problemOf(0, it.damaged) }
                 } catch (e: SourceException) {
                     SyncProblem.Unreachable(e.error)
                 } catch (_: DriveFull) {
@@ -936,21 +900,14 @@ class LibrarySync internal constructor(
         }
 
     /**
-     * Removes device [stream] from the library, as the user asked from Devices: decided
-     * here, published by the Keys stage ([keysStage]), which deletes its entry and dated
-     * copies from Drive, so what only it kept is no longer kept. The data key goes on without
-     * it under a new recovery key (before key epochs, once the library moves to them), drawn
-     * here while the user's screen lock is fresh (the app asks first), kept with the intent
-     * and returned to be shown; this phone and the other members take it once its epoch is the head. Devices lists
-     * the device as being removed until Drive shows it gone. Asked again while pending, the
-     * same key is returned. Never this device (turning sync off is that).
+     * The new recovery key is drawn while the user's screen lock is fresh (the app asks first);
+     * this phone and the other members take it once its epoch is the head.
      */
     suspend fun removeDevice(stream: String): RemoveDevice =
         withContext(Dispatchers.IO) {
             joining() ?: return@withContext RemoveDevice.NotJoined
             if (stream == user.syncState().stream) return@withContext RemoveDevice.ThisDevice
-            // The removed device holds the recovery key too: a new one, drawn here, goes with the
-            // new key (before epochs, with the first epoch: the removal waits for it).
+            // The removed device holds the recovery key too: a new one, drawn here, goes with the new key.
             val drawn =
                 withContext(Dispatchers.Default) {
                     Passphrase.random().let { NewPassphrase(BackupKey.derive(it), it) }
@@ -959,7 +916,7 @@ class LibrarySync internal constructor(
             // stage publishes it, so a removal cancelled after failing changes nothing.
             val key = intents.remove(stream, drawn, user.clockNow())
             ask(StageId.Keys)
-            RemoveDevice.Removed(key?.passphrase)
+            RemoveDevice.Removed(key.passphrase)
         }
 
     private fun problemOf(otherKey: Int, damaged: Int): SyncProblem? =
@@ -1062,15 +1019,6 @@ sealed interface TurnOn {
 }
 
 enum class DriveData { Exists, None, Unknown }
-
-/** What [LibrarySync.deleteDriveData] did. */
-sealed interface DeleteDriveData {
-    /** Asked for, and sync is off here: the Keys stage deletes in the background. */
-    data object Started : DeleteDriveData
-
-    /** Refused: [device], seen in the last 30 days, runs a build that would put the library back. */
-    data class Refused(val device: String) : DeleteDriveData
-}
 
 data class SyncDevice(
     val stream: String,

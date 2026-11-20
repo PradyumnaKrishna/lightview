@@ -7,7 +7,7 @@ import '../../providers/engine_providers.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/toast.dart';
 import 'also_back_up_dialog.dart';
-import 'backup_strings.dart';
+import 'backup_text.dart';
 import 'passphrase_flow.dart';
 import 'sync_join.dart';
 
@@ -95,10 +95,6 @@ Future<bool?> forgotRecoveryKey(BuildContext context, WidgetRef ref) async {
   return await joinLibrary(context, ref, askFirst: false) ?? false;
 }
 
-/// The credential, then what is deleted and what isn't, then the ask to delete, which
-/// returns at once: Backup shows the deletion going on. True once asked, and sync is off
-/// here. A device on an older version refuses it: the user is told which and the risk,
-/// and may delete anyway.
 Future<bool> deleteDriveData(BuildContext context, WidgetRef ref) async {
   if (!await unlocked(ref.read(deviceClientProvider), 'Delete Light View data in Drive') ||
       !context.mounted ||
@@ -112,30 +108,15 @@ Future<bool> deleteDriveData(BuildContext context, WidgetRef ref) async {
     return false;
   }
   if (!context.mounted) return false;
-  var outcome = await ref.read(syncClientProvider).deleteDriveData();
-  if (outcome case DeleteDriveDataRefused(:final device) when context.mounted) {
-    if (!await confirm(
-          context,
-          title: '$device needs an update',
-          message:
-              '$device may put the old backup back until Light View is updated there. '
-              'Update it first, or turn backup off there.',
-          action: 'Delete anyway',
-          destructive: true,
-        ) ||
-        !context.mounted) {
-      return false;
-    }
-    outcome = await ref.read(syncClientProvider).deleteDriveData(force: true);
-  }
+  final outcome = await ref.read(syncClientProvider).deleteDriveData();
   if (!context.mounted) return false;
   switch (outcome) {
     case DeleteDriveDataStarted():
       return true;
-    case DeleteDriveDataCancelled() || DeleteDriveDataRefused():
+    case DeleteDriveDataCancelled():
       return false;
     case DeleteDriveDataFailed(:final problem):
-      await tell(context, title: 'Couldn\'t delete', message: BackupStrings.syncProblem(problem));
+      await tell(context, title: 'Couldn\'t delete', message: syncProblemText(problem));
       return false;
   }
 }
@@ -147,7 +128,7 @@ Future<void> _offerKnownPassphrase(BuildContext context, WidgetRef ref) async {
         context,
         title: 'Make a new recovery key?',
         message: 'This device can\'t show the current one. Your other devices will ask for the new key.',
-        action: BackupStrings.makeNewKey,
+        action: 'Make a new recovery key',
       ) &&
       context.mounted) {
     await makePassphrase(context, device: ref.read(deviceClientProvider), backup: backup);

@@ -1,7 +1,0 @@
--- SPDX-License-Identifier: GPL-3.0-or-later
--- User schema 11 → 12: whether this device shows a library folder is a choice kept either
--- way (shown 1, or 0 once the user stopped showing it here), so the fold only reads this
--- device's choices and never writes them (UserData.foldedFolders): a folder that moved is
--- shown at its new place because the old one was, not by a write that depends on the order
--- operations came in. Every folder shown until now stays shown.
-ALTER TABLE folder_shown ADD COLUMN shown INTEGER NOT NULL DEFAULT 1;

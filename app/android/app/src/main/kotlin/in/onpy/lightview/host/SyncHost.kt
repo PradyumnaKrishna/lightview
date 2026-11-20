@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.android.CopyAction
-import `in`.onpy.lightview.engine.android.DeleteDriveData
 import `in`.onpy.lightview.engine.android.Devices
 import `in`.onpy.lightview.engine.android.DriveData
 import `in`.onpy.lightview.engine.android.LightViewEngine
@@ -21,7 +20,6 @@ import `in`.onpy.lightview.host.sync.CopyLevelMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataCancelledMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataFailedMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataMessage
-import `in`.onpy.lightview.host.sync.DeleteDriveDataRefusedMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataStartedMessage
 import `in`.onpy.lightview.host.sync.DeviceRemovedMessage
 import `in`.onpy.lightview.host.sync.DevicesListedMessage
@@ -132,17 +130,15 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
             is SignInResult.Failed, is SignInResult.OtherAccount -> DriveDataMessage.UNKNOWN
         }
 
-    override suspend fun deleteDriveData(force: Boolean): DeleteDriveDataMessage {
+    override suspend fun deleteDriveData(): DeleteDriveDataMessage {
         when (val allowed = engine().drive.allowAppData(requests::consent)) {
             is SignInResult.SignedIn -> Unit
             SignInResult.Cancelled -> return DeleteDriveDataCancelledMessage()
             is SignInResult.Failed -> return DeleteDriveDataFailedMessage(allowed.error.toMessage())
             is SignInResult.OtherAccount -> return DeleteDriveDataFailedMessage(SyncProblemMessage.SIGNED_OUT)
         }
-        return when (val asked = io { engine().sync.deleteDriveData(force) }) {
-            DeleteDriveData.Started -> DeleteDriveDataStartedMessage()
-            is DeleteDriveData.Refused -> DeleteDriveDataRefusedMessage(asked.device)
-        }
+        io { engine().sync.deleteDriveData() }
+        return DeleteDriveDataStartedMessage()
     }
 
     override suspend fun syncNow(): SyncStatusMessage =
@@ -279,7 +275,6 @@ private fun SyncProblem.toMessage() =
     when (this) {
         is SyncProblem.Unreachable -> error.toMessage()
         SyncProblem.KeyChanged -> SyncProblemMessage.KEY_CHANGED
-        SyncProblem.PassphraseChanged -> SyncProblemMessage.PASSPHRASE_CHANGED
         is SyncProblem.Damaged -> SyncProblemMessage.DAMAGED
         SyncProblem.DriveFull -> SyncProblemMessage.NO_SPACE
         is SyncProblem.Rollback -> SyncProblemMessage.ROLLBACK

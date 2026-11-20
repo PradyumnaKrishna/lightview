@@ -4,10 +4,8 @@ package `in`.onpy.lightview.engine.sync
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.PipelineHarness
-import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.backup.LibraryBackup
-import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
@@ -16,7 +14,6 @@ import java.time.Duration
 import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 
 /**
  * A device that read Drive's changes just before the library was deleted leaves nothing
@@ -25,7 +22,6 @@ import kotlin.test.assertIs
 class DeletionRaceTest {
     private val drive = FakeAppData()
     private val clock = MutableClock()
-    private val passphrase = Passphrase.parse("123456789012345678901234567890")!!
 
     @Test
     fun `packs, a copy and the entry written after the library was deleted don't stay`() =
@@ -33,7 +29,7 @@ class DeletionRaceTest {
             val library = PipelineHarness(source = FakeMediaSource(), clock = clock)
             val user = library.catalog.userData(library.user)
             val store = SyncStore(library.user)
-            val key = assertIs<Joined.Ready>(joinLibrary(drive, null, passphrase, BackupKey.derive(passphrase))).key
+            val key = DataKey.random()
             val budget = DownloadBudget(library.catalog.db, { Long.MAX_VALUE }, clock)
             val backup = LibraryBackup(library.catalog.db, library.kept, user, library.files, clock)
             val device = DeviceInfo("tablet", "tablet", "test")

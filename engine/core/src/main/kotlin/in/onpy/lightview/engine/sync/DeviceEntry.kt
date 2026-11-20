@@ -18,18 +18,13 @@ data class CopySummary(val seq: Long, val at: Instant, val level: BackupLevel, v
 data class Condemned(val pack: String, val since: Instant)
 
 /**
- * A device's entry, `dev/<stream>`: sealed like every file
- * but the keyring, and rewritten in place by its device only.
+ * A device's entry, `dev/<stream>`: sealed, and rewritten in
+ * place by its device only.
  *
  * [seq] rises with every write, and the writer counts it up on the phone before uploading;
  * [opsNext] is its next batch of choices; [copies] the dated copies it keeps; [condemned]
- * its packs no copy needs, which it deletes after a wait; [keyring] the highest keyring
- * version its build reads (1 for builds before key rotation, 3 from key epochs), which holds
- * the library's move to key epochs back until every device in use reads them; [head] the
- * key epoch it last took (§10.9); [marks] whether its build reads marks of deletion
- * ([Deletion.READS]; 0 when its entry doesn't say), which holds a deletion of Drive's data
- * back while a device in use doesn't. Readers keep each device's highest [seq], [opsNext], newest
- * copy and head: any of them going backwards is a rollback ([wentBack],
+ * its packs no copy needs, which it deletes after a wait; [head] the key epoch it last took
+ * (§10.9). Readers keep each device's highest [seq], [opsNext], newest copy and head: any of them going backwards is a rollback ([wentBack],
  * [SyncStore.sawEntry]).
  */
 data class DeviceEntry(
@@ -40,9 +35,7 @@ data class DeviceEntry(
     val opsNext: Long,
     val copies: List<CopySummary> = emptyList(),
     val condemned: List<Condemned> = emptyList(),
-    val keyring: Int = Keyring.READS,
     val head: String? = null,
-    val marks: Int = Deletion.READS,
 ) {
     val newestCopy: Long get() = copies.maxOfOrNull { it.seq } ?: -1
 
@@ -73,9 +66,7 @@ data class DeviceEntry(
             .put("lastSeen", lastSeen.toString())
             .put("seq", seq)
             .put("opsNext", opsNext)
-            .put("keyring", keyring)
             .apply { head?.let { put("head", it) } }
-            .put("marks", marks)
             .put(
                 "copies",
                 JSONArray(
@@ -106,10 +97,6 @@ data class DeviceEntry(
     companion object {
         const val FORMAT = "lightview-device"
 
-        /**
-         * Versions 1 and 2 were plain entries of builds before the pipeline (§10.4); 4 adds
-         * `keyring`, 5 `head`, 6 `marks`, which version 3 readers ignore.
-         */
         const val VERSION = 6
         const val READ_VERSION = 3
 
@@ -125,11 +112,11 @@ data class DeviceEntry(
                         Decoded.Damaged
                     }
 
-                    DocumentVersion.of(root, VERSION, oldest = READ_VERSION) == DocumentVersion.Newer -> {
+                    DocumentVersion.of(root, VERSION, oldest = VERSION) == DocumentVersion.Newer -> {
                         Decoded.Newer
                     }
 
-                    DocumentVersion.of(root, VERSION, oldest = READ_VERSION) == DocumentVersion.Older -> {
+                    DocumentVersion.of(root, VERSION, oldest = VERSION) == DocumentVersion.Older -> {
                         Decoded.Damaged
                     }
 
@@ -175,9 +162,7 @@ data class DeviceEntry(
                         val c = condemned.getJSONObject(i)
                         Condemned(c.getString("pack"), Instant.parse(c.getString("since")))
                     },
-                keyring = root.optInt("keyring", 1),
                 head = root.optString("head").ifEmpty { null },
-                marks = root.optInt("marks", 0),
             )
         }
 

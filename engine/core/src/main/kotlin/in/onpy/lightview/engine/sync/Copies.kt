@@ -90,7 +90,7 @@ data class CopyFile(
                     items = (0 until items.length()).map { items.getString(it) },
                 ).takeIf {
                     root.optString("format") == FORMAT &&
-                        DocumentVersion.of(root, VERSION, oldest = READ_VERSION) == DocumentVersion.Readable &&
+                        DocumentVersion.of(root, VERSION, oldest = VERSION) == DocumentVersion.Readable &&
                         logical == Logical.copy(it.stream, it.seq)
                 }
             } catch (_: JSONException) {

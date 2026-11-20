@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../domain/models/library_status.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
 import '../../providers/engine_providers.dart';
@@ -20,7 +21,7 @@ import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import 'also_back_up_dialog.dart';
-import 'backup_strings.dart';
+import 'backup_text.dart';
 import 'drive_space_dialog.dart';
 import 'file_backup.dart';
 import 'recovery_key_group.dart';
@@ -99,7 +100,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                   ? Icons.sync
                   : Icons.error_outline,
               title: paused ? 'Resume' : 'Update now',
-              subtitle: BackupStrings.syncState(status, library, paused: paused),
+              subtitle: _syncState(status, library, paused: paused),
               onTap: paused
                   ? () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running()))
                   : !syncing && !_starting
@@ -111,12 +112,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                       emphasis: ButtonEmphasis.plain,
                       onPressed: ref.read(syncClientProvider).cancelSync,
                       label: MaterialLocalizations.of(context).cancelButtonLabel,
-                    )
-                  : status.problem == SyncProblem.passphraseChanged
-                  ? AppButton(
-                      emphasis: ButtonEmphasis.plain,
-                      onPressed: () => _follow(joinLibrary(context, ref, askFirst: true)),
-                      label: 'Enter new key',
                     )
                   : status.needsKey
                   ? AppButton(
@@ -135,7 +130,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             if (alsoBackUp != null)
               ListRow(
                 title: 'Includes',
-                subtitle: BackupStrings.level(alsoBackUp),
+                subtitle: backupLevelName(alsoBackUp),
                 onTap: () => chooseAlsoBackUp(context, ref),
               ),
             ListRow(
@@ -151,15 +146,15 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             subtitle: folder,
             onTap: sizes == null ? null : () => backUpToFile(context, device, backup, sizes),
           ),
-          ListRow(title: BackupStrings.restore, onTap: () => restoreFromFile(context, device, backup)),
+          ListRow(title: 'Restore', onTap: () => restoreFromFile(context, device, backup)),
           const RecoveryKeyGroup(),
           if (deleting != null) ...[
             const Divider(height: Space.xxl),
             ListRow(
               title: 'Deleting Light View data in Drive',
               subtitle: switch ((deleting.failed, deleting.problem)) {
-                (true, final p) => 'Stopped · ${BackupStrings.syncProblem(p ?? SyncProblem.unknown)}',
-                (false, final p?) => '${BackupStrings.syncProblem(p)} · trying again soon',
+                (true, final p) => 'Stopped · ${syncProblemText(p ?? SyncProblem.unknown)}',
+                (false, final p?) => '${syncProblemText(p)} · trying again soon',
                 (false, null) => switch (deleting.left) {
                   final left? => '${formatCount(left)} left',
                   null => 'Starting…',
@@ -222,14 +217,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   /// Under Backups in Drive: how often one is saved, and when the newest was.
   static String? _copies(BackupEvery? every, List<SyncCopy>? copies) {
     final latest = copies?.firstOrNull?.at;
-    final parts = [if (every != null) BackupStrings.every(every), if (latest != null) 'latest ${formatWhen(latest)}'];
+    final parts = [if (every != null) backupEveryName(every), if (latest != null) 'latest ${formatWhen(latest)}'];
     return parts.isEmpty ? null : parts.join(' · ');
   }
 
   Future<void> _deleteNow() async {
-    final outcome = await ref.read(syncClientProvider).deleteDriveData(force: true);
+    final outcome = await ref.read(syncClientProvider).deleteDriveData();
     if (outcome is DeleteDriveDataFailed && mounted) {
-      showToast(context, BackupStrings.syncProblem(outcome.problem), kind: ToastKind.error);
+      showToast(context, syncProblemText(outcome.problem), kind: ToastKind.error);
     }
   }
 
@@ -281,3 +276,21 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 }
 
 bool? _switchedOn(SyncStatus? s) => s == null ? null : s.on || s.unlocking || s.needsKey;
+
+/// Under Update now: paused; the sync stage running in the background ([library]) and what
+/// is left of it; a problem only the user can fix; why sync's work waits; or when it last
+/// finished.
+String _syncState(SyncStatus s, LibraryStatus? library, {required bool paused}) {
+  if (paused) return 'Paused';
+  if (library?.running case final stage? when stage.isSync) return syncWorkText(stage, library!.runningLeft);
+  if (s.problem case final problem? when problem.needsOwner) {
+    return syncProblemText(problem, s.problemDevice);
+  }
+  final waiting = library?.stages.where((st) => st.stage.isSync && st.waiting != null).firstOrNull?.waiting;
+  return switch ((waiting, s.problem, s.lastSynced)) {
+    (final wait?, _, _) => stageWaitText(wait),
+    (null, final problem?, _) => syncProblemText(problem, s.problemDevice),
+    (null, null, final at?) => 'Last backed up ${formatWhen(at)}',
+    (null, null, null) => 'Not backed up yet',
+  };
+}

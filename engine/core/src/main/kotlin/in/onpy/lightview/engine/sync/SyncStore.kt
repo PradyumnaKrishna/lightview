@@ -6,7 +6,6 @@ import `in`.onpy.lightview.engine.user.db.Sync_index
 import `in`.onpy.lightview.engine.user.db.Sync_item
 import `in`.onpy.lightview.engine.user.db.Sync_peer
 import `in`.onpy.lightview.engine.user.db.UserDatabase
-import java.time.Duration
 import java.time.Instant
 
 /**
@@ -26,18 +25,12 @@ class SyncStore(private val db: UserDatabase) {
 
     val epochChanges = TableChanges(q.epochs(), q.epochCards())
 
-    /**
-     * A device of the library as its entry says: [sealed] when written by a build of this
-     * layout, which alone says [entry]; [rolledBack] when its entry went back to an older
-     * state since it was last read.
-     */
     data class Peer(
         val stream: String,
         val fileId: String,
         val name: String,
         val appVersion: String,
         val lastSeen: Instant,
-        val sealed: Boolean,
         val entry: DeviceEntry?,
         val rolledBack: Boolean,
     )
@@ -85,45 +78,12 @@ class SyncStore(private val db: UserDatabase) {
             name = entry.info.name,
             app_version = entry.info.appVersion,
             last_seen = entry.lastSeen.toEpochMilli(),
-            sealed_ = 1,
             entry = String(entry.encode()),
             top_seq = top.seq,
             top_ops = top.opsNext,
             top_copy = top.newestCopy,
             rolled_back = 0,
         )
-
-    /**
-     * Records a plain entry of a build before this layout: who, and when it last synced.
-     * Anyone holding the app-data token can write one without the key, and one holds back
-     * packs and copies ([holdingBack]) and names a device to the user, so only one of a
-     * device this phone merged sealed batches from, that never wrote a sealed entry, is
-     * taken; its name is cut to [PLAIN_NAME] characters, and a [lastSeen] past [now] counts
-     * as now, so it holds back for [OLD_BUILD_WINDOW] at most.
-     *
-     * @return whether it was taken.
-     */
-    fun sawPlainEntry(fileId: String, stream: String, name: String, lastSeen: Instant, now: Instant): Boolean {
-        val batches =
-            q.batchesFrom(stream, 0).executeAsList().isNotEmpty() || q.mergedUpTo(stream).executeAsOneOrNull() != null
-        if (!batches || q.top(stream).executeAsOneOrNull() != null) return false
-        val shown = name.filter { !it.isISOControl() }.take(PLAIN_NAME)
-        q.putPlainPeer(stream, fileId, shown, minOf(lastSeen, now).toEpochMilli())
-        return true
-    }
-
-    /**
-     * The device that holds back what a build too old for it would undo, if any: one seen in
-     * the last [OLD_BUILD_WINDOW], other than [own], whose build is [behind]. By default,
-     * this layout's packs and copies: held back by an entry that is plain, written by a build
-     * before the pipeline, which reads every hex-named file as a batch of choices, so it
-     * would download each pack past its daily limit; it must be updated first. Choices and
-     * entries go on meanwhile.
-     */
-    fun holdingBack(now: Instant, own: String? = null, behind: (Peer) -> Boolean = { !it.sealed }): Peer? =
-        peers().firstOrNull {
-            it.stream != own && behind(it) && Duration.between(it.lastSeen, now) < OLD_BUILD_WINDOW
-        }
 
     fun rolledBack(): Peer? = peers().firstOrNull { it.rolledBack }
 
@@ -275,28 +235,8 @@ class SyncStore(private val db: UserDatabase) {
             )
         }
 
-    /** Forgets device [stream]: removed from the library, its legacy cards with it. */
-    fun forgetPeer(stream: String) =
-        db.transaction {
-            q.forgetPeer(stream)
-            q.forgetCards(stream)
-        }
+    fun forgetPeer(stream: String) = q.forgetPeer(stream)
 
-    // The library's key epochs and members.
-
-    /**
-     * The members at the newest generation of keyring version 2, as builds before key
-     * epochs read them; null when there are none (version 1: nothing is signed).
-     */
-    fun legacyRoster(): Roster? =
-        q
-            .legacyRoster()
-            .executeAsList()
-            .associate { it.stream to it.sign_key }
-            .takeIf { it.isNotEmpty() }
-            ?.let(::Roster)
-
-    /** An epoch file as read: its Drive file, bytes, and when this device first saw it. */
     data class EpochFile(val id: String, val fileId: String, val bytes: ByteArray, val firstSeen: Instant)
 
     fun epochs(): Map<String, EpochFile> =
@@ -351,10 +291,8 @@ class SyncStore(private val db: UserDatabase) {
     fun anyUnreadable(): Boolean = q.unreadable().executeAsList().isNotEmpty()
 
     /**
-     * Whether a sync of choices met a change to the library's keys in Drive (an epoch, a
-     * card, the keyring) that the Keys stage hasn't taken yet: until it has, nothing is
-     * written under the key held. Kept, so a restart loses neither the change nor the stop.
-     * Set by [ChoiceSync], cleared by [Keys] once it took the keys ([Keys.run]), and by starting a stream afresh.
+     * Kept, so a restart loses neither the change nor the stop: until it is taken, nothing is
+     * written under the key held.
      */
     var keysDue: Boolean
         get() = state.syncState().executeAsOne().keys_due != 0L
@@ -408,7 +346,6 @@ class SyncStore(private val db: UserDatabase) {
             name = p.name,
             appVersion = p.app_version,
             lastSeen = Instant.ofEpochMilli(p.last_seen),
-            sealed = p.sealed_ != 0L,
             entry = p.entry?.let(DeviceEntry::ofKept),
             rolledBack = p.rolled_back != 0L,
         )
@@ -417,12 +354,6 @@ class SyncStore(private val db: UserDatabase) {
         const val IN_DRIVE = 0L
         const val HERE = 1L
         const val UNREADABLE = 2L
-
-        /** A device of an older build not seen for this long no longer holds back the layout. */
-        val OLD_BUILD_WINDOW: Duration = Duration.ofDays(30)
-
-        /** The most of a plain entry's name kept, and so shown. */
-        const val PLAIN_NAME = 40
         const val HEX = 16
         const val ID_BYTES = 16
     }

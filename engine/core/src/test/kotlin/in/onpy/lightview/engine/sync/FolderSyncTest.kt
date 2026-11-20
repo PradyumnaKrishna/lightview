@@ -4,8 +4,6 @@ package `in`.onpy.lightview.engine.sync
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.backup.BackupKey
-import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.crypt.ConfigCheck
 import `in`.onpy.lightview.engine.crypt.CryptConfig
 import `in`.onpy.lightview.engine.crypt.CryptKeys
@@ -28,20 +26,15 @@ import kotlin.test.assertTrue
 class FolderSyncTest {
     private val drive = FakeAppData()
     private val clock = MutableClock()
-    private val passphrase = Passphrase.parse("123456789012345678901234567890")!!
+    private val libraryKey = DataKey.random()
     private val key = folderKey(KIND, ROOT)
 
-    /** One install of the library, joined to [drive], with its own catalog. */
     private inner class Device(name: String) {
         val user = testUser()
         val catalog = TestCatalog()
         val choices = UserData(user, catalog.db, clock).also { it.syncMirror() }
-        val joined =
-            assertIs<Joined.Ready>(
-                joinLibrary(drive, kept = null, passphrase = passphrase, startWith = BackupKey.derive(passphrase)),
-            )
         private val sync =
-            ChoiceSync(drive, joined.key, choices, SyncStore(user), DeviceInfo(name, name, "test"), clock)
+            ChoiceSync(drive, libraryKey, choices, SyncStore(user), DeviceInfo(name, name, "test"), clock)
 
         fun sync() {
             sync.run()
@@ -210,7 +203,7 @@ class FolderSyncTest {
         phone.choices.mark(setOf(Fingerprint("b".repeat(64))), Mark.Favorite, on = true)
         phone.sync()
 
-        val space = DriveSpace.measure(drive, phone.joined.key, SyncStore(phone.user))
+        val space = DriveSpace.measure(drive, libraryKey, SyncStore(phone.user))
 
         assertEquals(drive.list().sumOf { it.size }, space.total)
         assertEquals(drive.free, space.free)

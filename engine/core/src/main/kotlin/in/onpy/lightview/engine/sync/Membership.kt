@@ -7,7 +7,6 @@ import `in`.onpy.lightview.engine.user.ClockTime
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
-import java.util.Base64
 
 class NewPassphrase(val key: BackupKey, val passphrase: Passphrase?) {
     fun toJson(): JSONObject =
@@ -56,32 +55,14 @@ class Authored(
 }
 
 /**
- * What this device keeps of its place in the library (the Android engine keeps it under the
- * Keystore, in no-backup storage, readable in the background): every data key it holds
- * ([key], sealing under the head's), and this device's own keys ([device]) and the stream it
- * signed in as ([signedIn]).
- *
- * Before the library has key epochs, [keyringFile] and [salt] are the keyring's Drive file
- * and its salt when this device last joined or wrapped it, and [keyringKey] the passphrase
- * key that opened it (a recovery key changed here since waits for the first epoch, so every
- * device makes the genesis from the keyring as it is in Drive). From then on, [genesis] is
- * the library's one genesis, the only epoch without a parent this device takes, [head] is the epoch
- * this device took last (when: [headAt]), [recovery] that epoch's recovery key as its box or
- * the user gave it (kept here until this device keeps it as its own, so a crash or a locked
- * phone never loses it), [pending] an epoch written here and not yet seen in Drive, and
- * [authored] the epochs this device published that may still lose a fork, [root] the oldest
- * epoch it followed the head from (an older one put back in Drive since is never followed:
- * its cards, collected with it, are gone), and [chosen] the
- * epoch the recovery key the user typed here opened, whose branch this device follows where
- * the library is contested ([EpochTree]).
+ * [recovery] is kept here until this device adopts it, so a crash or a locked phone never loses it.
+ * An epoch older than [root] put back since is never followed: its cards are gone. [chosen] is the
+ * branch followed where the library is contested.
  */
 data class Membership(
     val key: DataKey,
     val device: DeviceKeys? = null,
     val signedIn: String? = null,
-    val keyringFile: String? = null,
-    val salt: ByteArray? = null,
-    val keyringKey: BackupKey? = null,
     val genesis: String? = null,
     val head: String? = null,
     val headAt: Instant? = null,
@@ -100,9 +81,6 @@ data class Membership(
             .apply {
                 device?.let { put("device", it.encode()) }
                 signedIn?.let { put("signedIn", it) }
-                keyringFile?.let { put("keyring", it) }
-                salt?.let { put("salt", b64(it)) }
-                keyringKey?.let { put("keyringKey", b64(it.encode())) }
                 genesis?.let { put("genesis", it) }
                 head?.let { put("head", it) }
                 headAt?.let { put("headAt", it.toEpochMilli()) }
@@ -114,25 +92,16 @@ data class Membership(
             }.toString()
 
     companion object {
-        /**
-         * What [encode] wrote. One kept before key epochs holds the keyring file and salt, and
-         * may hold a recovery key still to keep (`adopting`); a rotation it had pending is
-         * dropped, as epochs replace rotations.
-         */
         fun decode(text: String): Membership =
             JSONObject(text).let {
                 Membership(
                     key = DataKey.decode(it.getString("dataKey")),
                     device = it.optString("device").ifEmpty { null }?.let(DeviceKeys::decode),
                     signedIn = it.optString("signedIn").ifEmpty { null },
-                    keyringFile = it.optString("keyring").ifEmpty { null },
-                    salt = it.optString("salt").ifEmpty { null }?.let { s -> Base64.getDecoder().decode(s) },
-                    keyringKey = it.optString("keyringKey").ifEmpty { null }?.let { k -> BackupKey.decode(unb64(k)) },
                     genesis = it.optString("genesis").ifEmpty { null },
                     head = it.optString("head").ifEmpty { null },
                     headAt = it.optLong("headAt", -1).takeIf { at -> at >= 0 }?.let(Instant::ofEpochMilli),
-                    recovery =
-                        (it.optJSONObject("recovery") ?: it.optJSONObject("adopting"))?.let(NewPassphrase::fromJson),
+                    recovery = it.optJSONObject("recovery")?.let(NewPassphrase::fromJson),
                     pending = it.optString("pending").ifEmpty { null }?.let(::unb64),
                     authored =
                         it

@@ -105,16 +105,4 @@ class KeysChangedTest {
 
         assertTrue(tablet.store.keysDue)
     }
-
-    @Test
-    fun `a change to the keys stays due when the Keys stage found the keyring damaged`() {
-        phone.asked += KeyIntent.TurnOn(1, null)
-        phone.keys.run()
-        drive.update(drive.list(Keyring.FILE).single().id, "damaged".toByteArray(), emptyMap())
-        phone.store.keysDue = true
-
-        assertEquals(SyncProblem.Damaged(1), phone.keys.run().problem)
-
-        assertTrue(phone.store.keysDue)
-    }
 }

@@ -59,9 +59,6 @@ class CopySync(
 
         data object Damaged : Outcome
 
-        /** [device], of an older build, is in use: no copy is written until it is updated ([SyncStore.holdingBack]). */
-        data class HeldBack(val device: String) : Outcome
-
         /** Writes are stopped, or the library was deleted as the copy went up: nothing of it stays. */
         data object Stopped : Outcome
     }
@@ -72,7 +69,6 @@ class CopySync(
         check(stream.isNotEmpty()) { "Choices sync first, which starts this device's stream" }
         val now = clock.instant()
         if (store.writesStopped) return Outcome.Stopped
-        store.holdingBack(now)?.let { return Outcome.HeldBack(it.name) }
         // Numbered from the entry's count, taken before the upload as the entry's own seq is:
         // a newer copy never has a lower number, and no two uploads share a name, even when
         // one failed after Drive made its file (swept by [expire] as unlisted).
@@ -190,8 +186,6 @@ class CopySync(
         if (store.anyUnreadable()) return null
         val live = mutableSetOf<String>()
         for (peer in store.peers()) {
-            // A plain entry of a build before this layout names no copies, nor items.
-            if (!peer.sealed) continue
             val entry = peer.entry ?: return null
             for (copy in entry.copies) {
                 val logical = Logical.copy(peer.stream, copy.seq)
@@ -237,15 +231,8 @@ class CopySync(
     }
 
     /**
-     * Journals the deletes a committed copy allows: this device's [expired] copies, and its
-     * batches (and snapshots of builds before copies) the copy covers, below [opsNext]. With
-     * its first copy in this layout, its own files of the layout before go too: its 8 MiB
-     * packs (never read by this layout; its own kept data is the source) and its plain entry.
-     *
-     * It also sweeps this device's own orphans, files an upload cut short left that nothing
-     * lists: copies numbered up to [entry]'s seq that it doesn't list, and packs whose index
-     * never went up. Only names this device's stream makes are looked for, so another
-     * device's file is never touched.
+     * Also sweeps orphans an upload cut short left. Only names this device's stream makes are
+     * looked for, so another device's file is never touched.
      */
     private fun expire(stream: String, entry: DeviceEntry, expired: List<CopySummary>, opsNext: Long) {
         val state = user.syncState()
@@ -261,15 +248,10 @@ class CopySync(
             expired.map { key.nameOf(Logical.copy(stream, it.seq).name) }.toSet() +
                 (1..entry.seq).filter { it !in listed }.map { key.nameOf(Logical.copy(stream, it).name) } +
                 unindexed.map { key.nameOf(it.name) } +
-                (state.snapshot_seq until opsNext).map { key.nameOf(Logical.ops(stream, it).name) } +
-                (1..state.snapshot_gen).map { key.nameOf("snap/$stream/$it") } +
-                (0 until state.next_pack).map { ChoiceSync.LEGACY_PACK_PREFIX + key.nameOf("packs/$stream/$it") } +
-                "${DeviceEntries.PLAIN_PREFIX}$stream.json"
+                (state.batches_from until opsNext).map { key.nameOf(Logical.ops(stream, it).name) }
         listing.filter { it.name in gone }.forEach { store.journal(it.id, it.name) }
-        user.legacyGone()
         expired.forEach { store.forgetCopy(Logical.copy(stream, it.seq).name) }
-        // Gone once deleted: snapshots, old packs and the plain entry aren't looked for again.
-        user.snapshotted(0, opsNext)
+        user.batchesGoneBefore(opsNext)
     }
 
     fun read(logical: Logical): CopyFile? {

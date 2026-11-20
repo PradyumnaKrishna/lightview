@@ -37,21 +37,19 @@ interface LocalKeys {
  * 0. A deletion of Drive's data ([KeyIntent.DeleteAll]) marks the library deleted, then
  *    deletes the rest ([Deletion.deleteAll]); until it is done, nothing else runs, a turn-on
  *    asked meanwhile included, which then starts a new library.
- * 1. A turn-on intent joins (or starts) the library with the recovery key given or kept.
- *    Libraries marked deleted ([Deletion]) are never joined: their epochs, cards and keyrings
- *    are passed over as if gone, so a new library starts in their place.
+ * 1. A turn-on intent joins the library with the recovery key given or kept, or starts one
+ *    with its genesis ([Epoch.genesis]) when Drive has none. Libraries marked deleted
+ *    ([Deletion]) are never joined: their epochs and cards are passed over as if gone, so a
+ *    new library starts in their place.
  * 2. A library marked deleted stops this device ([SyncProblem.LibraryDeleted]): nothing is
  *    put back or written, and its choices stay.
- * 3. Before the library has epochs, the keyring is checked as builds before epochs did
- *    ([legacy]), and the library moves to epochs once every device in use reads them: the
- *    genesis, made alike by every device ([Epoch.genesis]).
- * 4. With epochs: the head is computed ([EpochTree]) and taken (its key from this device's
+ * 3. The head is computed ([EpochTree]) and taken (its key from this device's
  *    box, or the recovery key), this device signs in (its card at the head, its earlier
  *    files signed), and each key intent not yet done in the head's chain is published as one
  *    epoch on the head; an epoch of this device's that lost a fork is published again on
  *    the winner, under the same recovery key. Nothing in Drive is ever rewritten: an intent
  *    is done when the head's chain shows it, whoever's epoch did it.
- * 5. The head's recovery key is kept as this device's, unless one the user was shown is
+ * 4. The head's recovery key is kept as this device's, unless one the user was shown is
  *    still to be published; superseded epochs and cards go after [GRACE].
  *
  * Failures to reach Drive are [SourceException]s; what was done before one stays done, and
@@ -88,12 +86,14 @@ class Keys(
     /** Not read again in this process: not an epoch or a card, or a deleted library's. */
     private val refused = mutableSetOf<String>()
 
+    private val unreadable = mutableMapOf<String, TurnOnRefusal>()
+
     /**
      * One run of the stage. A problem that [SyncProblem.stopsWrites] is kept as the write
-     * stop ([SyncStore.stop]), and the stop is cleared once a run takes the library's keys in
-     * Drive (the head, or the keyring before epochs). A change to the keys a sync of choices
-     * met ([SyncStore.keysDue]) is taken by either; otherwise (a damaged keyring, the
-     * passphrase changed elsewhere, a failure) it stays due, and nothing is written meanwhile.
+     * stop ([SyncStore.stop]), and the stop is cleared once a run takes the library's head in
+     * Drive. A change to the keys a sync of choices
+     * met ([SyncStore.keysDue]) is taken then too; otherwise (the head can't be taken, a
+     * failure) it stays due, and nothing is written meanwhile.
      *
      * @param join whether a turn-on intent is tried: false while the user is still to give
      *   a recovery key the last try asked for.
@@ -152,17 +152,14 @@ class Keys(
             Deletion.sweep(data, joined.key)
             return Report(joined, stopped(SyncProblem.LibraryDeleted(mark.device), wanted), turnOn)
         }
-        val (after, problem) = if (joined.head == null) legacy(joined, wanted) else epochs(joined, wanted)
+        val (after, problem) = epochs(joined, wanted)
+        if (problem == null) contested(after)?.let { return Report(it, null, turnOn) }
         return Report(after, problem, turnOn, replaced)
     }
 
-    /**
-     * The members at this device's head, as they were last read (no I/O), whom what others
-     * wrote is checked against; before epochs, keyring version 2's cards, or null when
-     * nothing is signed.
-     */
+    /** As last read, with no I/O; null before this device took a head. */
     fun roster(membership: Membership): Roster? {
-        val head = membership.head ?: return membership.signer?.let { store.legacyRoster() }
+        val head = membership.head ?: return null
         val view = view()
         val epoch = view.epochs[head] ?: return Roster(emptyMap())
         return Roster(tree(view, membership).roster(epoch).mapValues { it.value.signKey })
@@ -186,7 +183,7 @@ class Keys(
 
     private class Joining(val membership: Membership?, val state: Unlock.State)
 
-    /** Joins (or starts) the library with [given], or the recovery key kept here; [m] stays unless it opens. */
+    /** Joins the library with [given], or the recovery key kept here, or starts one ([start]); [m] stays unless it opens. */
     private fun join(m: Membership?, given: Passphrase?): Joining {
         val kept = local.passphraseKey()
         val tried = given ?: local.passphrase()
@@ -195,7 +192,7 @@ class Keys(
             if (view.epochs.isNotEmpty()) {
                 joinEpochs(m, view, kept, tried, typed = given != null)
             } else {
-                joinKeyring(m, kept, tried, typed = given != null)
+                start(m, kept?.takeIf { local.passphraseKnown() }, tried, typed = given != null)
             }
         } catch (e: SourceException) {
             if (e.error.passes) throw e
@@ -203,50 +200,45 @@ class Keys(
         }
     }
 
-    /** Joins a library before epochs through its keyring, or starts one ([joinLibrary]). */
-    private fun joinKeyring(m: Membership?, kept: BackupKey?, tried: Passphrase?, typed: Boolean): Joining =
-        when (
-            val joined =
-                joinLibrary(
-                    data,
-                    kept,
-                    tried,
-                    startWith = kept?.takeIf { local.passphraseKnown() },
-                    derive,
-                    deleted = marks.keys,
-                )
-        ) {
-            is Joined.Ready -> {
-                // Opened with a passphrase, not with the key kept here: it becomes this device's.
-                if (tried != null && (kept == null || !joined.passphraseKey.sameAs(kept))) {
-                    local.adopt(NewPassphrase(joined.passphraseKey, tried))
-                }
-                started(joined.key.libraryId)
-                val same = m?.takeIf { it.key.libraryId == joined.key.libraryId }
-                val membership =
-                    Membership(
-                        key = same?.key?.let { joined.key.plus(it) } ?: joined.key,
-                        device = m?.device,
-                        signedIn = same?.signedIn,
-                        keyringFile = joined.keyring.id,
-                        salt = joined.passphraseKey.salt,
-                        keyringKey = joined.passphraseKey,
-                    ).also(local::keep)
-                Joining(membership, Unlock.State.On(joined.created))
-            }
-
-            is Joined.NeedsPassphrase -> {
-                Joining(null, Unlock.State.NeedsKey(joined.libraryExists, wrong = false))
-            }
-
-            Joined.WrongPassphrase -> {
-                Joining(null, Unlock.State.NeedsKey(libraryExists = true, wrong = typed))
-            }
-
-            is Joined.Invalid -> {
-                Joining(null, Unlock.State.Refused(joined.refusal))
-            }
+    /**
+     * Starts a library: a new data key, and its genesis wrapped by [recovery], a recovery key
+     * the user was shown and can enter on another device (none: one is needed first). Two
+     * devices starting at once each upload a genesis; both then follow the one with the
+     * smallest ID, and the other is deleted by the device that made it, which joins the
+     * winner as any device would. Never beside epochs this build can't read (a newer app's,
+     * or damaged): the user is told instead.
+     */
+    private fun start(m: Membership?, recovery: BackupKey?, tried: Passphrase?, typed: Boolean): Joining {
+        val present = listed.mapTo(mutableSetOf()) { it.id }
+        unreadable.filterKeys { it in present }.values.minOrNull()?.let {
+            return Joining(null, Unlock.State.Refused(it))
         }
+        recovery ?: return Joining(null, Unlock.State.NeedsKey(libraryExists = false, wrong = false))
+        val key = DataKey.random()
+        val genesis = Epoch.genesis(key, recovery)
+        val fileId = data.create(genesis.name, genesis.bytes)
+        val first =
+            view()
+                .epochs.values
+                .filter { it.parent == null }
+                .minByOrNull { it.id }
+        if (first != null && first.id != genesis.id) {
+            delete(fileId)
+            store.forgetEpoch(genesis.id)
+            return joinEpochs(m, refresh(null), recovery, tried, typed)
+        }
+        started(key.libraryId)
+        val membership =
+            Membership(
+                key = key,
+                device = m?.device ?: DeviceKeys.random(),
+                genesis = genesis.id,
+                head = genesis.id,
+                headAt = clock.instant(),
+                recovery = NewPassphrase(recovery, local.passphrase()),
+            ).also(local::keep)
+        return Joining(membership, Unlock.State.On(created = true))
+    }
 
     /**
      * Joins a library on epochs, as [view] shows them: finds an epoch [kept] or [tried] opens (the newest first,
@@ -322,131 +314,26 @@ class Keys(
         }
     }
 
-    // Before epochs.
-
     /**
-     * The keyring checked as builds before epochs did: in step; a newer generation another
-     * build added, taken; or its passphrase changed elsewhere, which the user settles. The
-     * keyring is left as it is: a recovery key changed here, or a removal (which draws one),
-     * waits for the first epoch, so every device makes the same genesis from the keyring in
-     * Drive. Once in step and every device in use reads epochs ([mayMoveOn]), the library
-     * moves to them; once another device moved it, this one follows to the genesis it makes
-     * from the keyring too, and to no other epoch. A keyring gone from Drive is
-     * [SyncProblem.LibraryDeleted] by no one: nothing is made again in its place.
+     * Two libraries started at once where each starter kept its own ([start] checks only once): a
+     * young genesis with nothing built on it moves to the smaller one, if the user's key opens it.
      */
-    private fun legacy(m0: Membership, wanted: List<KeyIntent>): Pair<Membership, SyncProblem?> {
-        var m = m0
-        val moved = refresh(null).epochs.isNotEmpty()
-        val file =
-            m.keyringFile?.let(data::file)
-                ?: data.list(Keyring.FILE).firstOrNull { it.name == Keyring.FILE }
-                ?: return m to stopped(SyncProblem.LibraryDeleted(device = null), wanted)
-        var keyring = (readKeyring(data, file) as? Keyring.Decoded.Valid)?.keyring ?: return m to SyncProblem.Damaged(1)
-        if (file.id != m.keyringFile) m = m.copy(keyringFile = file.id).also(local::keep)
-        // Kept before builds kept the keyring's key: this device's, which it was then.
-        val kept = m.keyringKey ?: local.passphraseKey() ?: return m to SyncProblem.PassphraseChanged
-        val problem =
-            when (standing(keyring, kept, m.salt ?: keyring.salt, m.key)) {
-                KeyringStanding.InStep -> {
-                    null
-                }
-
-                KeyringStanding.Newer -> {
-                    m = m.copy(key = keyring.unwrap(kept)!!.plus(m.key)).also(local::keep)
-                    null
-                }
-
-                // A key changed here by a build that wrapped the keyring again: done as it did,
-                // once, and the library moves on in a later run, from the keyring as written.
-                KeyringStanding.ChangedHere -> {
-                    if (moved) return m to SyncProblem.KeyChanged
-                    keyring = Keyring.wrap(m.key, kept, version = keyring.version)
-                    data.update(file.id, keyring.encode().toByteArray())
-                    m = m.copy(salt = kept.salt, keyringKey = kept).also(local::keep)
-                    took = true
-                    return m to null
-                }
-
-                KeyringStanding.ChangedElsewhere, KeyringStanding.OtherKey -> {
-                    if (keyring.current.keyId == m.key.id) SyncProblem.PassphraseChanged else SyncProblem.KeyChanged
-                }
-
-                KeyringStanding.Damaged -> {
-                    SyncProblem.Damaged(1)
-                }
-            }
-        if (problem == null && m.keyringKey == null) m = m.copy(keyringKey = kept).also(local::keep)
-        took = problem == null
-        if (problem == null && (moved || mayMoveOn())) return genesis(m, keyring, kept, wanted, create = !moved)
-        for (intent in wanted) {
-            when (intent) {
-                // Asked by a build before removals drew a key: it only tidies.
-                is KeyIntent.Remove -> {
-                    if (intent.newRecoveryKey == null) {
-                        tidy(m, intent.stream)
-                        intents.satisfied(intent.id)
-                    }
-                }
-
-                is KeyIntent.ChangeKey -> {
-                    problem?.let { intents.failed(intent.id, it) }
-                }
-
-                is KeyIntent.TurnOn, is KeyIntent.DeleteAll -> {}
-            }
-        }
-        return m to problem
-    }
-
-    /**
-     * Moves the library to epochs: the genesis made from [keyring] with [kept], its key, the
-     * same file on every device ([Epoch.genesis]); uploaded when [create] and it isn't there
-     * already. Another device having moved first ([create] false), only that file is taken;
-     * any other is the user's to settle with the recovery key. The keyring is never written
-     * again, and recovery keys asked here since are published on the genesis.
-     */
-    private fun genesis(
-        m: Membership,
-        keyring: Keyring,
-        kept: BackupKey,
-        wanted: List<KeyIntent>,
-        create: Boolean,
-    ): Pair<Membership, SyncProblem?> {
-        val keys = keyring.unwrap(kept)!!
-        val genesis = Epoch.genesis(keys, kept)
-        if (data.list(Epoch.PREFIX).none { it.name == genesis.name }) {
-            if (!create) return m to SyncProblem.KeyChanged
-            data.create(genesis.name, genesis.bytes)
-        }
-        val text = local.passphrase()?.takeIf { local.passphraseKey()?.sameAs(kept) == true }
-        val moved =
-            m
-                .copy(
-                    key = keys.plus(m.key).current(genesis.keyId),
-                    keyringFile = null,
-                    salt = null,
-                    keyringKey = null,
-                    genesis = genesis.id,
-                    head = genesis.id,
-                    headAt = clock.instant(),
-                    recovery = NewPassphrase(kept, text),
-                ).also(local::keep)
-        return epochs(moved, wanted)
-    }
-
-    /**
-     * Whether the library may move to epochs: this device has read every entry once (a sync
-     * finished reading), every device seen in the last [GRACE] wrote a sealed entry saying
-     * its build reads them, and no entry is unreadable (what it says can't be known).
-     */
-    private fun mayMoveOn(): Boolean {
-        val now = clock.instant()
-        return user.syncState().page_token != null &&
-            !store.anyUnreadable() &&
-            store
-                .peers()
-                .filter { Duration.between(it.lastSeen, now) < GRACE }
-                .all { it.sealed && (it.entry?.keyring ?: 1) >= Keyring.READS }
+    private fun contested(m: Membership): Membership? {
+        val genesis = m.genesis?.takeIf { it == m.head } ?: return null
+        val recovery = m.recovery?.key ?: return null
+        if (Duration.between(m.headAt ?: return null, clock.instant()) >= CONTESTED) return null
+        val first =
+            view()
+                .epochs.values
+                .filter { it.parent == null }
+                .minByOrNull { it.id } ?: return null
+        if (first.id >= genesis) return null
+        // Each genesis has its own salt: the user's recovery key opens it derived again.
+        val text = local.passphrase() ?: return null
+        if (first.keys(recovery) == null && first.keys(derive(text, first.salt)) == null) return null
+        Deletion.sweep(data, m.key)
+        val winner = refresh(null).let { v -> v.copy(epochs = v.epochs.filterValues { it.library == first.library }) }
+        return joinEpochs(null, winner, recovery, text, typed = false).membership
     }
 
     private class Plan(val removed: Set<String>, val recovery: NewPassphrase, val at: ClockTime?)
@@ -455,36 +342,25 @@ class Keys(
         var view = refresh(m0.key, m0.head)
         if (vanished) return m0 to stopped(SyncProblem.LibraryDeleted(device = null), wanted)
         val stream = ownStream()
-        // Removing a device with no new key (asked before the library had epochs) only tidies.
-        val keyed =
-            wanted.filter {
-                if (it is KeyIntent.Remove && it.newRecoveryKey == null) {
-                    tidy(m0, it.stream)
-                    intents.satisfied(it.id)
-                    false
-                } else {
-                    true
-                }
-            }
         // Gone though put back when deleted while the head: superseded and collected while
         // this device was away. Nothing in Drive can be checked against what it took, and a
         // removed device may know the recovery key kept here: the user gives it.
-        if (m0.head !in view.epochs) return m0 to keyChanged(keyed)
+        if (m0.head !in view.epochs) return m0 to keyChanged(wanted)
         val rollback = rollback(view, m0.head!!)
-        var (m, tree) = follow(m0, keyed, null) ?: return m0 to keyChanged(keyed)
+        var (m, tree) = follow(m0, wanted, null) ?: return m0 to keyChanged(wanted)
         m = finishPending(m, tree)
         m = signIn(m, tree, stream)
         tree = tree(view(), m)
         var tries = 0
         while (tries++ < MOST_TRIES) {
-            val plan = plan(m, tree, keyed, stream) ?: break
+            val plan = plan(m, tree, wanted, stream) ?: break
             m = publish(m, tree, plan, stream)
-            val followed = follow(m, keyed, null) ?: return m to keyChanged(keyed)
+            val followed = follow(m, wanted, null) ?: return m to keyChanged(wanted)
             m = signIn(followed.first, followed.second, stream)
             tree = tree(view(), m)
         }
-        val waiting = settle(m, tree, keyed)
-        adopt(m, keyed, waiting)
+        val waiting = settle(m, tree, wanted)
+        adopt(m, wanted, waiting)
         view = view()
         collect(view, tree)
         m = prune(m, tree, view)
@@ -583,7 +459,7 @@ class Keys(
     private fun signEarlier(key: DataKey, signer: DeviceKeys, stream: String, head: String?) {
         val state = user.syncState()
         val own =
-            (state.snapshot_seq until state.next_seq).associate {
+            (state.batches_from until state.next_seq).associate {
                 key.nameOf(Logical.ops(stream, it).name) to
                     FileKind.Ops
             } +
@@ -801,10 +677,7 @@ class Keys(
     private fun ownStream(): String =
         user.syncState().stream.ifEmpty { UUID.randomUUID().toString().also(user::startSyncStream) }
 
-    // What this device knows of the epochs in Drive.
-
-    /** The epochs and members' cards read, with their Drive files and when each epoch was first seen. */
-    private class View(
+    private data class View(
         val epochs: Map<String, Epoch>,
         val cards: Map<String, List<Member>>,
         val firstSeen: Map<String, Instant>,
@@ -819,8 +692,8 @@ class Keys(
      * file is its bytes, so the same file. Whether [head] went back up is [putBack].
      *
      * Epochs of libraries marked deleted ([marks]) are passed over, and their cards with
-     * them. When none of [key]'s library's epochs is listed and no keyring of it either
-     * (another library's counts for nothing), the library is gone from Drive ([vanished]):
+     * them. When none of [key]'s library's epochs is listed (another library's counts for
+     * nothing), the library is gone from Drive ([vanished]):
      * nothing goes back up, and nothing is forgotten.
      */
     private fun refresh(key: DataKey?, head: String? = null): View {
@@ -833,17 +706,26 @@ class Keys(
         val present = epochFiles.mapTo(mutableSetOf()) { it.name.removePrefix(Epoch.PREFIX) }
         for (file in epochFiles) {
             if (file.name.removePrefix(Epoch.PREFIX) in known || file.id in refused) continue
-            val epoch =
-                data.read(file.id, Epoch.MOST)?.let { Epoch.parse(file.name, it) }?.takeIf { it.library !in marks }
-            if (epoch == null) refused += file.id else store.sawEpoch(epoch, file.id, now)
+            val bytes = data.read(file.id, Epoch.MOST)
+            val epoch = bytes?.let { Epoch.parse(file.name, it) }
+            when {
+                epoch == null -> {
+                    refused += file.id
+                    unreadable[file.id] = bytes?.let(Epoch::refusal) ?: TurnOnRefusal.Damaged
+                }
+
+                epoch.library in marks -> {
+                    refused += file.id
+                }
+
+                else -> {
+                    store.sawEpoch(epoch, file.id, now)
+                }
+            }
         }
         val gone = known.keys.filterNot { it in present }
         if (head != null && gone.isNotEmpty() &&
-            parsed().values.none { it.id in present && it.library == key?.libraryId } &&
-            data.list(Keyring.FILE).none {
-                it.name == Keyring.FILE &&
-                    (readKeyring(data, it) as? Keyring.Decoded.Valid)?.keyring?.libraryId == key?.libraryId
-            }
+            parsed().values.none { it.id in present && it.library == key?.libraryId }
         ) {
             vanished = true
             return view()
@@ -879,7 +761,6 @@ class Keys(
 
     private var marks: Map<String, AppDataFile> = emptyMap()
 
-    /** Whether this run took the library's keys in Drive: the keyring before epochs, or the head. */
     private var took = false
 
     private var replaced = false
@@ -936,10 +817,12 @@ class Keys(
     companion object {
         /**
          * How long a device may be away and still follow the library's epochs, and how long
-         * a superseded epoch stays; a device of an older build not seen for this long no
-         * longer holds back the move to epochs.
+         * a superseded epoch stays.
          */
         val GRACE: Duration = Duration.ofDays(30)
+
+        /** How long a library just started gives way to one started beside it with a smaller genesis ([contested]). */
+        val CONTESTED: Duration = Duration.ofHours(1)
 
         /** Publishing tries per run before the rest waits for the next run (forks keep losing). */
         private const val MOST_TRIES = 3

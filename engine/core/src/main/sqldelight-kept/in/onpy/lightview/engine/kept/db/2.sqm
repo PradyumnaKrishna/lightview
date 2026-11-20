@@ -1,8 +1,0 @@
--- SPDX-License-Identifier: GPL-3.0-or-later
--- Kept schema 2 → 3: which key each content's kept data lives under, by fingerprint,
--- so content found again under another key reuses it. Existing dumps are mapped by
--- the engine from their kept block 0 (KeptContent.backfill), with no download.
-CREATE TABLE content (
-    content_id TEXT NOT NULL PRIMARY KEY,
-    fingerprint TEXT NOT NULL UNIQUE
-);

@@ -21,29 +21,20 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The library's keys over several devices, at random: each
- * turns sync on, removes another device, changes the recovery key, marks favorites, runs
- * the Keys and Choices stages in any order (Choices also while Keys is held back), goes
- * offline and back, and crashes between any two Drive writes, with a fixed seed per run.
- * Removals asked before the library has epochs, and key changes before and after removals
- * on one device, come up among them. Once every device has synced the rest, and the user
- * has given the recovery key to every device that lost it without being removed:
+ * Random key changes, removals, crashes and outages over several devices. Once every device has
+ * synced the rest, and the user has given the recovery key to every device that lost it without
+ * being removed:
  *
  * - every member takes the same head;
  * - every member opens every file a member wrote;
- * - a removed device holds no key from its removal on (but what a recovery key it was given
- *   opens), nor the recovery key that opens the head;
+ * - a removed device holds no key from its removal on (but those an epoch a recovery key it
+ *   was given opens wraps), nor the recovery key that opens the head;
  * - every member's recovery key opens the head, and none a device replaced with a later one of its own;
  * - nothing a member wrote is deleted by another device, but epochs superseded.
  *
- * A device removed may turn hostile, and is then never given the key again: it deletes
- * epochs, writes cards for made-up devices at epochs whose key it kept, and forks at those
- * epochs, as itself or a made-up device, removing members, dated ahead of every ask and
- * with the smallest of several IDs. Members never take an epoch it wrote then, and it holds
- * no key from its removal on (a fork at the genesis, where cards may author, is a residual
- * risk of the move to epochs, and left out). Over all seeds,
- * forks, publishing again on a fork's winner, uploads resumed after a crash, collection, two
- * key intents pending at once and a deleted epoch put back each happen.
+ * A removed device may turn hostile: it deletes epochs, forges cards and forks where it kept the
+ * key. Members never take an epoch it wrote. A fork at the genesis, where cards may author, is a
+ * residual risk and left out.
  */
 class KeySimulationTest {
     private class Crash : RuntimeException()
@@ -381,10 +372,6 @@ class KeySimulationTest {
         }
     }
 
-    /**
-     * Device [d], removed, against the library: deletes an epoch, or, at an epoch past the
-     * genesis whose key it kept, writes a card for a made-up device or forks there.
-     */
     private fun attack(world: World, d: Device) {
         val random = world.random
         val m = d.membership!!
@@ -393,7 +380,8 @@ class KeySimulationTest {
         val files = world.drive.list(Epoch.PREFIX).filter { Epoch.isEpoch(it.name) }
         val way = random.nextInt(4)
         if (way == 0) {
-            files.randomOrNull(random)?.let { world.drive.delete(it.id) }
+            // Never the last: with every epoch gone the library is gone (LibraryDeletedTest).
+            files.takeIf { it.size > 1 }?.randomOrNull(random)?.let { world.drive.delete(it.id) }
             return
         }
         val epochs = files.mapNotNull { f -> world.drive.read(f.id, Epoch.MOST)?.let { Epoch.parse(f.name, it) } }
@@ -503,12 +491,13 @@ class KeySimulationTest {
 
         for (removed in world.devices.filter { it.membership?.head != null && it.stream !in roster }) {
             val held = removed.membership!!.key
-            // Epochs since it was last a member, but those a recovery key it was given opens
-            // (the genesis, to a device that joined with the keyring's but wrote no card there).
-            val since =
-                tree.chain.takeWhile { removed.stream !in tree.roster(it) }.filter { e ->
-                    removed.given.none { e.keys(fakeDerive(it, e.salt)) != null }
-                }
+            // Epochs since it was last a member, but for keys a recovery key it was given opens
+            // (every key an epoch it opens wraps, to a device that joined there but wrote no card).
+            val opened =
+                epochs.values
+                    .filter { e -> removed.given.any { e.keys(fakeDerive(it, e.salt)) != null } }
+                    .flatMapTo(mutableSetOf()) { it.keyIds }
+            val since = tree.chain.takeWhile { removed.stream !in tree.roster(it) }.filter { it.keyId !in opened }
             since.forEach {
                 assertTrue(
                     !held.holds(it.keyId),

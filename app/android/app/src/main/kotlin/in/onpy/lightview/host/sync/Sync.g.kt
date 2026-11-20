@@ -205,12 +205,11 @@ enum class SyncProblemMessage(val raw: Int) {
   OFFLINE(1),
   NO_SPACE(2),
   KEY_CHANGED(3),
-  PASSPHRASE_CHANGED(4),
-  DAMAGED(5),
-  ROLLBACK(6),
-  NEEDS_UPDATE(7),
-  LIBRARY_DELETED(8),
-  UNKNOWN(9);
+  DAMAGED(4),
+  ROLLBACK(5),
+  NEEDS_UPDATE(6),
+  LIBRARY_DELETED(7),
+  UNKNOWN(8);
 
   companion object {
     fun ofRaw(raw: Int): SyncProblemMessage? {
@@ -1000,49 +999,6 @@ class DeleteDriveDataStartedMessage  : DeleteDriveDataMessage() {
   }
 }
 
-/**
- * Refused, nothing changed: [device], seen in the last 30 days, runs a build that would put
- * the data back; it must be updated, or backup turned off there, first, unless the user
- * asks again with `force`.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
-data class DeleteDriveDataRefusedMessage (
-  val device: String
-) : DeleteDriveDataMessage()
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): DeleteDriveDataRefusedMessage {
-      val device = pigeonVar_list[0] as String
-      return DeleteDriveDataRefusedMessage(device)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      device,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as DeleteDriveDataRefusedMessage
-    return SyncPigeonUtils.deepEquals(this.device, other.device)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + SyncPigeonUtils.deepHash(this.device)
-    return result
-  }
-  override fun toString(): String {
-    return "DeleteDriveDataRefusedMessage(device=$device)"
-  }
-}
-
 /** Generated class from Pigeon that represents data sent in messages. */
 class DeleteDriveDataCancelledMessage  : DeleteDriveDataMessage() {
   companion object {
@@ -1286,20 +1242,15 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
       }
       151.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeleteDriveDataRefusedMessage.fromList(it)
+          DeleteDriveDataCancelledMessage.fromList(it)
         }
       }
       152.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DeleteDriveDataCancelledMessage.fromList(it)
-        }
-      }
-      153.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
           DeleteDriveDataFailedMessage.fromList(it)
         }
       }
-      154.toByte() -> {
+      153.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           DriveSpaceMessage.fromList(it)
         }
@@ -1397,20 +1348,16 @@ private open class SyncPigeonCodec : StandardMessageCodec() {
         stream.write(150)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataRefusedMessage -> {
+      is DeleteDriveDataCancelledMessage -> {
         stream.write(151)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataCancelledMessage -> {
+      is DeleteDriveDataFailedMessage -> {
         stream.write(152)
         writeValue(stream, value.toList())
       }
-      is DeleteDriveDataFailedMessage -> {
-        stream.write(153)
-        writeValue(stream, value.toList())
-      }
       is DriveSpaceMessage -> {
-        stream.write(154)
+        stream.write(153)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1458,13 +1405,10 @@ interface SyncApi {
    */
   suspend fun findDriveData(): DriveDataMessage
   /**
-   * Asks to delete everything Light View keeps in Drive's hidden folder, turns sync off
-   * here and returns at once: the way out when the passphrase is lost. Asks for Google's
-   * leave for the folder first. The deletion runs in the background, as an intent; asked
-   * again meanwhile, it is tried again at once. [force]: even while a device in use runs a
-   * build that would put the data back, as the user chose once told which.
+   * The way out when the passphrase is lost. Returns at once; the deletion runs in the background as an
+   * intent, and asking again retries it at once.
    */
-  suspend fun deleteDriveData(force: Boolean): DeleteDriveDataMessage
+  suspend fun deleteDriveData(): DeleteDriveDataMessage
 
   companion object {
     /** The codec used by SyncApi. */
@@ -1747,12 +1691,10 @@ interface SyncApi {
       run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.deleteDriveData$separatedMessageChannelSuffix", codec)
         if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val forceArg = args[0] as Boolean
+          channel.setMessageHandler { _, reply ->
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.deleteDriveData(forceArg))
+                listOf(api.deleteDriveData())
               } catch (exception: Throwable) {
                 SyncPigeonUtils.wrapError(exception)
               }

@@ -148,11 +148,8 @@ abstract class BackupApi {
   @async
   String newPassphrase();
 
-  /// Makes the recovery key [newPassphrase] gave last the backup passphrase, kept on this
-  /// phone; Drive's keyring is wrapped with it when sync is on. Only a key the engine made
-  /// is ever set; nothing changes when none was given since. True when this phone knows
-  /// its recovery key afterwards: its text is kept only within two minutes of the user
-  /// unlocking, so the app asks right before.
+  /// Only a key from [newPassphrase] is ever set. Returns whether this phone knows its recovery key
+  /// afterwards, which needs an unlock within the last two minutes, so the app asks right before.
   @async
   bool setPassphrase();
 

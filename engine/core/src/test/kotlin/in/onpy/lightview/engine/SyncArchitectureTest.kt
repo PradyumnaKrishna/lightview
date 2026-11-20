@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 /**
  * Who may write what in Drive's app data and the daily budget,
  * checked in the sources as [ReadOnlyArchitectureTest] checks reads: the key files
- * (keyring, epochs, cards) and deletion marks only from the key code, no app-data write
+ * (epochs, cards) and deletion marks only from the key code, no app-data write
  * from the Android engine, and download budget reserved only where it is metered.
  */
 class SyncArchitectureTest {
@@ -35,7 +35,7 @@ class SyncArchitectureTest {
         // The calls that write them, and a create or update named as one.
         val writes =
             Regex(
-                """\b(Deletion\.write|Card\.write|joinLibrary)\(|\.(create|update)\(\s*(Keyring\.FILE|(Epoch\.|Deletion\.)?PREFIX)""",
+                """\b(Deletion\.write|Card\.write)\(|\.(create|update)\(\s*((Epoch\.|Deletion\.)?PREFIX|genesis\.name|epoch\.name)""",
             )
         val (own, others) = sources(main, android).partition { it.relativeTo(root).path in keyCode }
 

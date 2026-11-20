@@ -90,70 +90,26 @@ class UserData(
 
     enum class MirrorSync { Unchanged, Refilled }
 
-    /**
-     * Brings `user.db` up to this build ([migrate]), then makes the catalog's copy match it;
-     * run once when the engine opens, before anything reads either.
-     */
+    /** Run once when the engine opens, before anything reads either database. */
     fun syncMirror(): MirrorSync =
         synchronized(lock) {
-            val migrated = migrate()
-            if (!migrated && mirror.generation().executeAsOne() == choices.generation().executeAsOne()) {
+            val refolded = foldNewFields()
+            if (!refolded && mirror.generation().executeAsOne() == choices.generation().executeAsOne()) {
                 return MirrorSync.Unchanged
             }
             refill()
             MirrorSync.Refilled
         }
 
-    /**
-     * The engine-start step that brings an older store up to this build, once, in one
-     * `user.db` transaction, before the catalog is projected from it ([refill]):
-     * 1. a store made before the library's folders were kept here takes in its catalog's
-     *    folders ([adoptCatalogFolders]). This is the only time the catalog is read as a
-     *    source; from then on it is a projection of `user.db`.
-     * 2. the whole log is folded again when it was last folded with fewer fields than this
-     *    build knows ([FOLD_VERSION]), so the operations an older build kept unfolded take effect.
-     *
-     * Folding is pure ([FolderFold]), so neither the order of these steps nor the order the
-     * operations arrived in changes the outcome. True when anything changed.
-     */
-    private fun migrate(): Boolean {
-        val adopt = choices.migrated().executeAsOne() < MIGRATE_VERSION
-        val refold = choices.foldedWith().executeAsOne() < FOLD_VERSION
-        if (!adopt && !refold) return false
+    /** Folding is pure, so refolding the whole log ignores the order operations arrived in. */
+    private fun foldNewFields(): Boolean {
+        if (choices.foldedWith().executeAsOne() >= FOLD_VERSION) return false
         user.transaction {
-            if (adopt) adoptCatalogFolders()
-            choices.setMigrated(MIGRATE_VERSION)
             fold(choices.keys().executeAsList().map { it.subject to it.field_ })
             choices.setFoldedWith(FOLD_VERSION)
             choices.bumpGeneration()
         }
         return true
-    }
-
-    /**
-     * Takes in the folders of a catalog kept before the library's folders were kept here
-     * ([migrate]): an upgraded device keeps its library as it was, and sync then shares it.
-     * Each is shown here, with the folders hidden inside it; one the log names already
-     * (another device upgraded first) keeps the log's operations, the others get theirs.
-     */
-    private fun adoptCatalogFolders() {
-        val folders = catalog.librarySourceQueries
-        val known = choices.folderKeys().executeAsList().toSet()
-        val ops =
-            folders.all().executeAsList().flatMap { row ->
-                val key = folderKey(row.kind, row.root)
-                if (!choices.hasShownChoice(key).executeAsOne()) choices.show(key)
-                folders.skippedPaths(row.id).executeAsList().forEach { choices.skipHere(key, it) }
-                if (key in known) {
-                    emptyList()
-                } else {
-                    listOf(
-                        Op(key, FOLDER, value = row.kind),
-                        Op(key, FOLDER_NAME, value = folderName(row.display_name, row.root)),
-                    )
-                }
-            }
-        log(ops, synced = false)
     }
 
     /** Sets or clears [mark] on [fingerprints]. */
@@ -502,35 +458,21 @@ class UserData(
     fun startSyncStream(stream: String) = choices.startStream(stream)
 
     /**
-     * Ties the sync state to the library whose keyring is [keyId]. Joining another library
-     * than the one the state was built against starts afresh, since what it says was
-     * published, read or already in Drive was about the other library's folder. A state
-     * kept before the library was recorded is taken as this library's, so
-     * an upgraded device doesn't read and send every pack again.
+     * Ties the sync state to library [libraryId]. Joining another library than the one the
+     * state was built against starts afresh, since what it says was published, read or
+     * already in Drive was about the other library's folder.
      *
      * @return the Drive file of this device's entry in the state started afresh, for the
      *   caller to delete so the library's devices don't list one that no longer syncs; null
      *   when the state was kept or had no entry.
      */
-    fun joinedLibrary(keyId: String): String? =
+    fun joinedLibrary(libraryId: String): String? =
         choices.transactionWithResult {
             val state = syncState()
-            when {
-                state.library == keyId -> {
-                    null
-                }
-
-                state.library == null && state.stream.isNotEmpty() -> {
-                    choices.setLibrary(keyId)
-                    null
-                }
-
-                else -> {
-                    choices.startStream("")
-                    choices.setLibrary(keyId)
-                    state.device_file
-                }
-            }
+            if (state.library == libraryId) return@transactionWithResult null
+            choices.startStream("")
+            choices.setLibrary(libraryId)
+            state.entry_file
         }
 
     /** This device's operations not published yet, with the log position each is at, oldest first. */
@@ -544,13 +486,8 @@ class UserData(
 
     fun setSyncPageToken(token: String) = choices.setPageToken(token)
 
-    /** Snapshot [gen] covers this device's batches before [seq]. */
-    fun snapshotted(gen: Long, seq: Long) = choices.snapshotted(gen, seq)
-
-    fun setSyncDeviceFile(id: String?) = choices.setDeviceFile(id)
-
-    /** This device's files of the layout before the pipeline (its 8 MiB packs, its plain entry) are being deleted. */
-    fun legacyGone() = choices.legacyGone()
+    /** This device's batches before [seq] are deleted, as a copy covers them. */
+    fun batchesGoneBefore(seq: Long) = choices.batchesGoneBefore(seq)
 
     /** When a sync last finished here; null before the first, or after the user cleared it. */
     var lastSynced: Instant?
@@ -938,9 +875,8 @@ class UserData(
      * Projects the folded folders ([folded]) onto the catalog: its folders become the ones
      * shown here, with their names, kinds and hidden folders. A catalog folder the fold says
      * is not shown here goes, with its files, unless it moved to a place shown here, which
-     * then keeps its files to be matched by the next walk. Since [migrate] made every folder
-     * of an older catalog a choice of this device's before the first fold, "not shown" only
-     * ever comes from an operation (taken out of the library, moved) or the user's choice
+     * then keeps its files to be matched by the next walk. "Not shown" only ever comes from
+     * an operation (taken out of the library, moved) or the user's choice
      * here, never from something missing. A folder the log has never named stays (no
      * decision is known about it). Idempotent: running it again changes nothing.
      */
@@ -994,14 +930,11 @@ class UserData(
 
         /**
          * What this build folds, as a number raised whenever [FIELDS] grows or the fold
-         * changes: a log last folded with a lower one is folded again ([migrate]). 1: marks,
+         * changes: a log last folded with a lower one is folded again ([foldNewFields]). 1: marks,
          * albums and the library's folders; 2: folders moved ([MOVED_TO]); 3: the fold no
          * longer writes this device's choices ([FolderFold]).
          */
         const val FOLD_VERSION = 3L
-
-        /** How far [migrate] brings a store: 1, the catalog's folders taken in. */
-        const val MIGRATE_VERSION = 1L
 
         val AHEAD: Duration = Duration.ofDays(1)
         const val ON = "1"

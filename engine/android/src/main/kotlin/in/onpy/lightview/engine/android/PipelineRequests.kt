@@ -23,13 +23,11 @@ import java.time.Instant
  * @property restoreCopies the copies the user asked to restore from (their logical names):
  *   their choices are merged, then their items fetched for listed files; each stays until
  *   nothing of it is left to fetch, so a second restore adds to the first.
- * @property oldWorkCancelled the scheduled work of builds before the pipeline was cancelled.
  */
 internal data class Asks(
     val walkSince: Instant? = null,
     val choicesAt: Instant? = null,
     val previewsNow: Boolean = false,
-    val oldWorkCancelled: Boolean = false,
     val backupNow: Boolean = false,
     val restoreCopies: Set<String> = emptySet(),
 )
@@ -66,12 +64,13 @@ internal class PipelineRequests(file: File) {
                 walkSince = json.optLong("walkSince", -1).takeIf { it >= 0 }?.let(Instant::ofEpochMilli),
                 choicesAt = json.optLong("choicesAt", -1).takeIf { it >= 0 }?.let(Instant::ofEpochMilli),
                 previewsNow = json.optBoolean("previewsNow"),
-                oldWorkCancelled = json.optBoolean("oldWorkCancelled"),
                 backupNow = json.optBoolean("backupNow"),
                 restoreCopies =
-                    json.optJSONArray("restoreCopies")?.let { list -> List(list.length(), list::getString).toSet() }
-                        // Kept by builds that restored one copy at a time.
-                        ?: setOfNotNull(json.optString("restoreCopy").ifEmpty { null }),
+                    json
+                        .optJSONArray("restoreCopies")
+                        ?.let { list ->
+                            List(list.length(), list::getString).toSet()
+                        }.orEmpty(),
             )
         } catch (_: IOException) {
             Asks() // none kept yet
@@ -85,7 +84,6 @@ internal class PipelineRequests(file: File) {
                 .putOpt("walkSince", asks.walkSince?.toEpochMilli())
                 .putOpt("choicesAt", asks.choicesAt?.toEpochMilli())
                 .put("previewsNow", asks.previewsNow)
-                .put("oldWorkCancelled", asks.oldWorkCancelled)
                 .put("backupNow", asks.backupNow)
                 .put("restoreCopies", JSONArray(asks.restoreCopies))
         val out = file.startWrite()

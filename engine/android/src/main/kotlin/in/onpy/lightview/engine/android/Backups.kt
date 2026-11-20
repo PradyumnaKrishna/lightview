@@ -56,10 +56,7 @@ class Backups internal constructor(
 
     fun hasPassphrase(): Boolean = keys.hasPassphrase()
 
-    /**
-     * Makes [passphrase] the backup passphrase: kept with its key, and Drive's keyring
-     * wrapped with it when sync is on. Backup files made before still need the old one.
-     */
+    /** Backup files made before still need the old passphrase. */
     suspend fun setPassphrase() {
         passphraseChanged(keys.setPassphrase() ?: return)
     }

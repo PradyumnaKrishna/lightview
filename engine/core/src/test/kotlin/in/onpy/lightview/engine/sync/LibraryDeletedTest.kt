@@ -2,10 +2,8 @@
 package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.MutableClock
-import `in`.onpy.lightview.engine.testUser
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
-import org.json.JSONObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -68,18 +66,19 @@ class LibraryDeletedTest {
     }
 
     @Test
-    fun `a library gone from Drive is put back by no device while another library's keyring is there`() {
+    fun `a library gone from Drive is put back by no device while another library's epoch is there`() {
         deleteAll(library(), marked = false)
-        drive.create(Keyring.FILE, Keyring.wrap(DataKey.random(), key.key).encode().toByteArray())
+        val other = Epoch.genesis(DataKey.random(), key.key)
+        drive.create(other.name, other.bytes)
 
         val problem = tablet.keys.run().problem
 
         assertEquals(SyncProblem.LibraryDeleted(device = null), problem)
-        assertEquals(listOf(Keyring.FILE), drive.names)
+        assertEquals(listOf(other.name), drive.names)
     }
 
     @Test
-    fun `a library gone before epochs is reported, not thrown`() {
+    fun `a library gone right after it started is reported, not thrown`() {
         phone.turnOn()
         deleteAll(phone.membership!!.key.libraryId, marked = false)
 
@@ -87,12 +86,12 @@ class LibraryDeletedTest {
     }
 
     @Test
-    fun `a new library starts over one marked deleted, whose epochs an older build put back`() {
+    fun `a new library starts over one marked deleted, whose epochs were put back`() {
         val old = library()
         val head = drive.list(Epoch.PREFIX).first { Epoch.isEpoch(it.name) }
         val bytes = drive.read(head.id, Epoch.MOST)!!
         deleteAll(old, marked = true)
-        // An older build, which doesn't read the mark, puts its head back.
+        // A device that hadn't met the mark yet puts its head back.
         drive.create(head.name, bytes)
         assertIs<SyncProblem.LibraryDeleted>(tablet.sync())
 
@@ -114,7 +113,7 @@ class LibraryDeletedTest {
         return KeyIntent.DeleteAll(id, library).also { device.asked += it }
     }
 
-    private fun isKey(name: String) = name == Keyring.FILE || name.startsWith(Epoch.PREFIX)
+    private fun isKey(name: String) = name.startsWith(Epoch.PREFIX)
 
     @Test
     fun `a deletion stopped part-way goes on, deletes the keys last and leaves only the mark`() {
@@ -179,26 +178,17 @@ class LibraryDeletedTest {
     }
 
     @Test
-    fun `deleting is held back by a device seen in 30 days whose entry doesn't say it reads the mark`() {
-        val store = SyncStore(testUser())
-        val entry = DeviceEntry("tablet", DeviceInfo("tablet", "", ""), clock.instant(), 0, 0)
-        // As a build before marks wrote it: no `marks` field.
-        val old = JSONObject(String(entry.encode())).apply { remove("marks") }
-        val decoded = DeviceEntry.decode(Logical(FileKind.Device, "tablet"), old.toString().toByteArray())
-        store.sawEntry("f1", assertIs<DeviceEntry.Decoded.Valid>(decoded).entry)
-        assertEquals("tablet", Deletion.holdingBack(store, own = "phone", clock.instant())?.name)
-
-        store.sawEntry("f1", entry.copy(seq = 1))
-        assertNull(Deletion.holdingBack(store, own = "phone", clock.instant()))
-    }
-
-    @Test
     fun `a head epoch deleted while the library is still there is put back`() {
         library()
+        val changed = recoveryKey()
+        phone.recovery = changed
+        phone.asked += KeyIntent.ChangeKey(1, changed, phone.user.clockNow())
+        repeat(2) { listOf(phone, tablet).forEach { it.sync() } }
         val head = tablet.membership!!.head!!
+        assertNotEquals(tablet.membership!!.genesis, head)
         drive.list(Epoch.PREFIX).filter { it.name == Epoch.PREFIX + head }.forEach { drive.delete(it.id) }
 
         assertIs<SyncProblem.Rollback>(tablet.keys.run().problem)
-        assertEquals(listOf(Epoch.PREFIX + head), drive.names.filter { Epoch.isEpoch(it) })
+        assertTrue(Epoch.PREFIX + head in drive.names)
     }
 }

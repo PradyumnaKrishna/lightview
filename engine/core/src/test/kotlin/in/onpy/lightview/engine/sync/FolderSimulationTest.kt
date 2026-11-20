@@ -4,8 +4,6 @@ package `in`.onpy.lightview.engine.sync
 import app.cash.sqldelight.db.QueryResult
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.backup.BackupKey
-import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.testUser
 import `in`.onpy.lightview.engine.user.AlbumName
 import `in`.onpy.lightview.engine.user.UserData
@@ -13,7 +11,6 @@ import java.time.Duration
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 
 /**
  * Once every device has synced the rest, they must agree on the library, and each catalog
@@ -24,13 +21,9 @@ class FolderSimulationTest {
         val user = testUser()
         val catalog = TestCatalog()
         var choices = UserData(user, catalog.db, clock).also { it.syncMirror() }
-        private val joined =
-            assertIs<Joined.Ready>(
-                joinLibrary(drive, kept = KEY, passphrase = null, startWith = KEY),
-            )
         private val store = SyncStore(user)
         private val info = DeviceInfo(name, name, "test")
-        private val sync get() = ChoiceSync(drive, joined.key, choices, store, info, clock)
+        private val sync get() = ChoiceSync(drive, KEY, choices, store, info, clock)
 
         fun sync() {
             sync.run()
@@ -124,8 +117,7 @@ class FolderSimulationTest {
         const val STEPS = 40
         const val KIND = "fake"
 
-        // Derived once: scrypt per device would take most of the run.
-        val KEY = BackupKey.derive(Passphrase.parse("123456789012345678901234567890")!!)
+        val KEY = DataKey.random()
         val ROOTS = (1..5).map { "folder-$it" }
         val PATHS = listOf("a", "b", "a/c")
         val DIRS = listOf("x", "y")

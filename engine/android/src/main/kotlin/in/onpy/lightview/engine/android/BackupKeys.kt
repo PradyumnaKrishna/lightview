@@ -19,27 +19,12 @@ import java.util.UUID
  * the background for backups and sync, and the passphrase in [passphrases], readable only
  * shortly after the user unlocks.
  *
- * Two entries, because they need different protection:
- * - [store] (readable in the background): `{"key": <BackupKey, base64>, "id": <random>}`,
- *   what backups and sync use, with `"replaced": true` while the user is still to see a
- *   key that replaced theirs from another device ([markReplaced]). Nothing in the
- *   background needs the passphrase itself.
- * - [passphrases] (readable only shortly after the user unlocks): `{"id": …, "text": …}`,
- *   the passphrase as shown, for Settings › Recovery key and for entering it on another
- *   device. It never leaves the phone.
- *
- * The shared `id` pairs them: the passphrase is written first, then the key with its id,
- * each with one rename, so a crash in between leaves a passphrase no key names, which reads
- * as unknown, never as another key's. Writes are serialised. An entry from an early build
- * holds the passphrase beside the key; it moves into [passphrases] the first time it is
- * read after an unlock. One from an early build is the key alone: its passphrase was never kept.
+ * A shared random `id` pairs them. The passphrase is written first, then the key naming it, so
+ * a crash in between leaves a passphrase no key names, which reads as unknown, never as another key's.
  */
 internal class BackupKeys(private val store: SecretStore, private val passphrases: UnlockedSecretStore) {
-    /**
-     * The kept key, the id of its passphrase, the passphrase of an entry from beta02, and
-     * whether it replaced the user's from another device unseen.
-     */
-    private class Kept(val key: BackupKey, val id: String?, val legacy: Passphrase?, val replaced: Boolean)
+    /** The kept key, the id of its passphrase, and whether it replaced the user's from another device unseen. */
+    private class Kept(val key: BackupKey, val id: String?, val replaced: Boolean)
 
     @Volatile private var cached: Kept? = null
 
@@ -84,19 +69,11 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
         cached = null
     }
 
-    /** Whether this phone knows its passphrase, without reading it (no unlock needed). */
-    fun passphraseKnown(): Boolean = load()?.let { it.id != null || it.legacy != null } == true
+    fun passphraseKnown(): Boolean = load()?.id != null
 
     @Synchronized
     fun passphrase(): PassphraseRead {
-        val kept = load() ?: return PassphraseRead.Unknown
-        kept.legacy?.let { legacy ->
-            // From beta02: moved under the unlock-bound key now that the user unlocked.
-            if (passphrases.save(entry(ID_LEGACY, legacy))) store.save(keyEntry(kept.key, ID_LEGACY, kept.replaced))
-            cached = null
-            return PassphraseRead.Known(legacy)
-        }
-        val id = kept.id ?: return PassphraseRead.Unknown
+        val id = load()?.id ?: return PassphraseRead.Unknown
         return when (val read = passphrases.load()) {
             UnlockedSecretStore.Read.Locked -> {
                 PassphraseRead.Locked
@@ -140,18 +117,14 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
                 if (replaced) put("replaced", true)
             }.toString()
 
-    private fun decode(text: String): Kept =
-        if (text.startsWith("{")) {
-            val o = JSONObject(text)
-            Kept(
-                BackupKey.decode(Base64.getDecoder().decode(o.getString("key"))),
-                o.optString("id").ifEmpty { null },
-                Passphrase.parse(o.optString("passphrase")),
-                o.optBoolean("replaced"),
-            )
-        } else {
-            Kept(BackupKey.decode(Base64.getDecoder().decode(text)), null, null, replaced = false)
-        }
+    private fun decode(text: String): Kept {
+        val o = JSONObject(text)
+        return Kept(
+            BackupKey.decode(Base64.getDecoder().decode(o.getString("key"))),
+            o.optString("id").ifEmpty { null },
+            o.optBoolean("replaced"),
+        )
+    }
 
     sealed interface Plain {
         /** [adopt] keeps the key only when this phone keeps none: a kept key is never swapped silently. */
@@ -203,9 +176,6 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
 
     private companion object {
         const val MAGIC_BYTES = 8
-
-        /** The id a passphrase moved from a beta02 entry is kept under. */
-        const val ID_LEGACY = "beta02"
     }
 }
 
@@ -216,6 +186,5 @@ sealed interface PassphraseRead {
     /** The user hasn't unlocked in the last two minutes. */
     data object Locked : PassphraseRead
 
-    /** This phone doesn't know it: set before recovery keys were kept, or lost with the screen lock. */
     data object Unknown : PassphraseRead
 }

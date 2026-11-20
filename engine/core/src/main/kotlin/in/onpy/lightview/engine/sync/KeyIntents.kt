@@ -11,17 +11,11 @@ sealed interface KeyIntent {
     /** A null [passphrase] joins with this device's own key. */
     data class TurnOn(override val id: Long, val passphrase: Passphrase?) : KeyIntent
 
-    /**
-     * Remove device [stream] from the library. [newRecoveryKey] is the recovery key drawn when
-     * the user asked, already this device's and shown to the user, under which the library
-     * goes on (before key epochs, from the first); null for one asked by a build that drew no
-     * key before epochs, which only tidies. [at] is the user's
-     * tap: of two recovery keys asked on two devices, the newer is the library's.
-     */
+    /** [at] is the user's tap: of two recovery keys asked on two devices, the newer is the library's. */
     data class Remove(
         override val id: Long,
         val stream: String,
-        val newRecoveryKey: NewPassphrase?,
+        val newRecoveryKey: NewPassphrase,
         val at: ClockTime,
     ) : KeyIntent
 

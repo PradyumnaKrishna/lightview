@@ -3,7 +3,6 @@ package `in`.onpy.lightview.engine.backup
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -20,10 +19,7 @@ class PassphraseTest {
                 .replace('1', 'l')
 
         assertEquals(shown, Passphrase.parse(typed))
-        assertNotNull(
-            Passphrase.parse("12345 67890 12345 67890 12345 67890"),
-            "a 30-digit passphrase from before letters",
-        )
+        assertNull(Passphrase.parse("12345 67890 12345 67890 12345 67890"))
         assertNull(Passphrase.parse(shown.text.dropLast(1)))
         assertNull(Passphrase.parse(shown.text.dropLast(1) + "U"))
     }
@@ -35,7 +31,6 @@ class PassphraseTest {
                 "000000000000000000000000",
                 "0123456789ABCDEFGHJKMNPQ",
                 "K7M2K7M2K7M2K7M2K7M2K7M2",
-                "123456789012345678901234567890",
             ).map { Passphrase.parse(it)!! }
 
         assertTrue(weak.none { it.isStrong() })

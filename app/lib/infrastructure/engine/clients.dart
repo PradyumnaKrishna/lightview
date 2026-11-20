@@ -122,8 +122,7 @@ abstract interface class SourcesClient {
 
   Future<AddFolderResult> addFolder(PickableFolder folder, Encryption encryption);
 
-  /// Points library folder [sourceId] at Drive [folder]: for a folder that moved, or one
-  /// restored from the app's earlier versions. Its photos stay; the next walk matches them at the new place.
+  /// For a folder that moved: its photos stay, and the next walk matches them at the new place.
   Future<AddFolderResult> reconnectFolder(int sourceId, PickableFolder folder, Encryption encryption);
 
   /// The library folders, as added.
@@ -268,11 +267,7 @@ abstract interface class SyncClient {
   /// then each change, pushed by the engine. One listener at a time: `syncStatusProvider`.
   Stream<SyncStatus> syncStatus();
 
-  /// Asks for Google's leave to use the hidden folder (once), then joins or starts the
-  /// library's data with this phone's passphrase key, or with [passphrase] (the library's,
-  /// once [TurnOnNeedsPassphrase] asked for it). Returns once joined; the first sync then
-  /// runs in the background, its progress in [syncStatus]. While on, [passphrase] also
-  /// takes up a passphrase changed on another device ([SyncProblem.passphraseChanged]).
+  /// Returns once joined; the first sync then runs in the background.
   Future<TurnOn> turnOn({String? passphrase});
 
   Future<void> turnOff();
@@ -304,14 +299,9 @@ abstract interface class SyncClient {
 
   Future<void> cancelIntent(int id);
 
-  /// Asks for Google's leave for Light View's folder, then asks to delete everything Light
-  /// View keeps in Drive (the choices and the device list), turns sync off here and returns
-  /// at once: the way out when the passphrase is lost. The deletion runs in the background,
-  /// as a [SyncIntentKind.deleteAll] intent in [syncStatus]. Nothing else in Drive and no
-  /// choice on this phone changes. Refused while another device runs an older version,
-  /// unless [force]d, as the user may choose once told which. Asked again while one is
-  /// under way or failed, that one is tried again at once.
-  Future<DeleteDriveData> deleteDriveData({bool force = false});
+  /// Returns at once; the deletion runs as a [SyncIntentKind.deleteAll] intent. Nothing else in
+  /// Drive changes. Asked again while one is under way or failed, that one is retried.
+  Future<DeleteDriveData> deleteDriveData();
 
   /// Null when Drive can't be asked now.
   Future<DriveSpace?> driveSpace();

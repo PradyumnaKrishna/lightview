@@ -19,14 +19,8 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * The user's backup passphrase: [LENGTH] characters of Crockford's base32 (digits and
- * letters, without I, L, O and U), about 120 bits, shown in groups of four. It is the only
- * form ever derived ([text], upper case), so its strength is what the check value and
- * Drive's keyring rely on. Typed text is parsed once, at the boundary ([parse]): case,
- * spaces and dashes don't matter, and O, I and L are read as 0, 1 and 1.
- *
- * Passphrases made before letters were used (30 ASCII digits, about 100 bits) are still
- * accepted and derive as they always did.
+ * Crockford's base32, about 120 bits. Only the upper-case [text] is ever derived, so its
+ * strength is what the check value and Drive's key epochs rely on; [parse] reads O, I and L as 0, 1, 1.
  */
 @JvmInline
 value class Passphrase private constructor(val text: String) {
@@ -37,11 +31,8 @@ value class Passphrase private constructor(val text: String) {
 
         const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
-        private const val LEGACY_DIGITS = 30
-
         fun parse(text: String): Passphrase? {
             val bare = text.filterNot { it == ' ' || it == '-' }
-            if (bare.length == LEGACY_DIGITS && bare.all { it in '0'..'9' }) return Passphrase(bare)
             val normal =
                 bare
                     .uppercase()
@@ -69,12 +60,7 @@ value class Passphrase private constructor(val text: String) {
         private const val RUN = 4
     }
 
-    /**
-     * Whether this passphrase may be set anew: of the current form, with at least [DISTINCT]
-     * distinct characters, and no [RUN] in a row alike or following on in [ALPHABET] (up or
-     * down). Asked only of new passphrases, never when opening data: an older one, the
-     * 30-digit form included, still opens what it made.
-     */
+    /** Asked only of new passphrases, never when opening data. */
     fun isStrong(): Boolean {
         if (text.length != LENGTH || text.any { it !in ALPHABET }) return false
         if (text.toSet().size < DISTINCT) return false

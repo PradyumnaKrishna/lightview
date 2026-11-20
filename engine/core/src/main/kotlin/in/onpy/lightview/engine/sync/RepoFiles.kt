@@ -2,8 +2,8 @@
 package `in`.onpy.lightview.engine.sync
 
 /**
- * What a file in Light View's app data is, as its tag says ([DataKey.tagOf]); every file
- * but `keyring.json` is one of these.
+ * Each kind's [most] is far above what any library writes (sealed files are padded to powers of
+ * two), so only a file planted to fill memory is refused.
  */
 enum class FileKind(val wire: String, val most: Long) {
     /** Rewritten in place by its device only. */
@@ -17,22 +17,6 @@ enum class FileKind(val wire: String, val most: Long) {
     Pack("pack", 64L shl 20),
 
     Copy("copy", 64L shl 20),
-
-    /**
-     * A member device's card at one generation of keyring version 2, `card/<stream>/<gen>`:
-     * left by builds before key epochs, never read again (epochs' cards are [EpochCard]s).
-     */
-    Card("card", 64L shl 10),
-    ;
-
-    companion object {
-        /**
-         * The most an untagged batch of builds before tags may hold. Each kind's [most] is
-         * far above what any library writes (sealed files are padded to powers of two), so
-         * only a file planted to fill memory is refused, as damaged, unread.
-         */
-        const val LEGACY_MOST = 1L shl 20
-    }
 }
 
 /** Sealed inside the file and hashed into its Drive name. */
@@ -52,7 +36,7 @@ data class Logical(val kind: FileKind, val stream: String, val n: Long = 0) {
 
         fun copy(stream: String, seq: Long) = Logical(FileKind.Copy, stream, seq)
 
-        private val PATTERN = Regex("(dev|ops|idx|pack|copy|card)/([^/]+)(?:/([0-9]+))?")
+        private val PATTERN = Regex("(dev|ops|idx|pack|copy)/([^/]+)(?:/([0-9]+))?")
 
         fun parse(name: String): Logical? {
             val match = PATTERN.matchEntire(name) ?: return null
@@ -81,12 +65,7 @@ sealed interface Read {
     data object Damaged : Read
 }
 
-/**
- * Reads [file], read from Drive as [bytes], as a file of [kind]. With a [roster] (the
- * library signs), its writer, the stream its logical name
- * names, must have a card there and must have signed it; without one (a keyring of version
- * 1) nothing is signed and nothing is asked.
- */
+/** Without a [roster] (before this device took a head) nothing is signed and nothing is checked. */
 fun DataKey.read(kind: FileKind, file: AppDataFile, bytes: ByteArray, roster: Roster?): Read {
     val opened =
         when (val o = open(file.name, bytes, kind.most)) {

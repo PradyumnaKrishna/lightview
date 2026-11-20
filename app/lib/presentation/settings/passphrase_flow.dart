@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:math';
+
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,7 +11,6 @@ import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import 'backup_strings.dart';
 
 /// Asks for the phone's credential with [reason]; true once given, or when the phone has no
 /// screen lock (the user chose none, so nothing is guarded).
@@ -31,16 +32,13 @@ Future<bool> unlockedToKeep(DeviceClient device, String reason) async {
   return unlocked(device, reason);
 }
 
-final _legacy = RegExp(r'^\d{30}$');
 final _crockford = RegExp(r'^[0-9A-HJKMNP-TV-Z]{24}$');
 
 /// Whether [text] is a whole passphrase, read as the engine's `Passphrase.parse` reads it:
 /// 24 characters of Crockford's base32 (case, spaces and dashes don't matter, and O, I and
-/// L read as 0, 1 and 1), or the 30 digits of a passphrase made before letters were used.
-/// Anything else would come back wrong.
+/// L read as 0, 1 and 1). Anything else would come back wrong.
 bool isPassphrase(String text) {
   final bare = text.replaceAll(RegExp('[ -]'), '');
-  if (_legacy.hasMatch(bare)) return true;
   final normal = bare.toUpperCase().replaceAll('O', '0').replaceAll(RegExp('[IL]'), '1');
   return _crockford.hasMatch(normal);
 }
@@ -159,8 +157,7 @@ class _UpperCase extends TextInputFormatter {
       newValue.copyWith(text: newValue.text.toUpperCase());
 }
 
-/// A passphrase as written down, in groups ([BackupStrings.grouped]), in a code block that
-/// copies it when tapped. Not selectable, so it reaches the clipboard only through
+/// Not selectable, so the passphrase reaches the clipboard only through
 /// [DeviceClient.copySecret], which clears it after a minute.
 class PassphraseBlock extends StatelessWidget {
   const PassphraseBlock(this.passphrase, {super.key, required this.device});
@@ -188,7 +185,7 @@ class PassphraseBlock extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: Space.m,
             children: [
-              Text(BackupStrings.grouped(passphrase), style: context.textStyles.code),
+              Text(_grouped(passphrase), style: context.textStyles.code),
               Row(
                 spacing: Space.xs,
                 children: [
@@ -203,3 +200,6 @@ class PassphraseBlock extends StatelessWidget {
     );
   }
 }
+
+String _grouped(String passphrase) =>
+    [for (var i = 0; i < passphrase.length; i += 4) passphrase.substring(i, min(i + 4, passphrase.length))].join(' ');

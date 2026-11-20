@@ -508,10 +508,7 @@ class DriveAppData(
     }
 }
 
-/**
- * [data], with every whole file read ([AppData.read]) [record]ed: for reads not counted
- * against the daily limit (choices, entries, the keyring) but shown in today's use.
- */
+/** For reads not counted against the daily limit (choices, entries, epochs) but shown in today's use. */
 class RecordedAppData(private val data: AppData, private val record: (bytes: Long) -> Unit) : AppData by data {
     override fun read(id: String, most: Long): ByteArray? = data.read(id, most)?.also { record(it.size.toLong()) }
 }

@@ -108,7 +108,7 @@ class UserDataTest {
             source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
             scanAndProcess()
             val expected = fingerprintOf("a.jpg")
-            // What the schema 6 migration leaves for an asset processed before it.
+            // An asset processed without a fingerprint, as a catalog rebuilt from kept data may hold.
             catalog.driver.execute(null, "UPDATE processing_state SET fingerprint = NULL", 0)
             val opens = source.opens
 

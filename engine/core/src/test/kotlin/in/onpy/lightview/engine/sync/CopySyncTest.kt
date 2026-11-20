@@ -4,10 +4,8 @@ package `in`.onpy.lightview.engine.sync
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.PipelineHarness
-import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.backup.LibraryBackup
-import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
@@ -23,7 +21,7 @@ import kotlin.test.assertTrue
 class CopySyncTest {
     private val drive = FakeAppData()
     private val clock = MutableClock()
-    private val passphrase = Passphrase.parse("123456789012345678901234567890")!!
+    private val libraryKey = DataKey.random()
     private val source = FakeMediaSource()
     private val a = Fingerprint("a".repeat(64))
 
@@ -31,16 +29,12 @@ class CopySyncTest {
         val library = PipelineHarness(source = source, clock = clock)
         val user = library.catalog.userData(library.user)
         val store = SyncStore(library.user)
-        val key =
-            assertIs<Joined.Ready>(
-                joinLibrary(drive, kept = null, passphrase = passphrase, startWith = BackupKey.derive(passphrase)),
-            ).key
+        val key = libraryKey
         private val device = DeviceInfo(name, name, "test")
         private val budget = DownloadBudget(library.catalog.db, { Long.MAX_VALUE }, clock)
         private val backup = LibraryBackup(library.catalog.db, library.kept, user, library.files, clock)
         val contents = ContentSync(drive, key, user, store, backup, budget, clock)
 
-        /** The key epoch this phone took last; none before the library has epochs. */
         var head: String? = null
         val copies get() = CopySync(drive, key, user, store, backup, budget, device, clock, ZoneOffset.UTC, head = head)
 
@@ -243,7 +237,7 @@ class CopySyncTest {
     private fun Phone.removes(tablet: Phone, members: List<Phone>) {
         val tabletStream = tablet.user.syncState().stream
         DeviceEntries(drive, key, user, store, DeviceInfo("phone", "phone", "test"), clock).remove(tabletStream)
-        val recovery = NewPassphrase(BackupKey.derive(passphrase), null)
+        val recovery = recoveryKey()
         val genesis = Epoch.genesis(key, recovery.key)
         val removal =
             Epoch.make(

@@ -7,11 +7,12 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlSchema
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.catalog.CatalogSchema
+import `in`.onpy.lightview.engine.catalog.KeptSchema
+import `in`.onpy.lightview.engine.catalog.UserSchema
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.catalog.openUser
-import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 
@@ -32,9 +33,9 @@ internal object EngineDatabases {
 
     fun open(context: Context): Opened {
         val catalog = driver(context, CatalogSchema, "catalog.db", foreignKeys = true)
-        val kept = driver(context, KeptDatabase.Schema, "kept.db", foreignKeys = false)
+        val kept = driver(context, KeptSchema, "kept.db", foreignKeys = false)
         // Album items cascade with their album.
-        val user = driver(context, UserDatabase.Schema, "user.db", foreignKeys = true)
+        val user = driver(context, UserSchema, "user.db", foreignKeys = true)
         return Opened(openCatalog(catalog), openKept(kept), openUser(user))
     }
 

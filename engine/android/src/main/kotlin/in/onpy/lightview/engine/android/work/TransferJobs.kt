@@ -40,9 +40,6 @@ object TransferJobs {
     /** The one job's ID. */
     internal const val JOB_ID = JOB_ID_BASE
 
-    /** IDs of the separate preview and details jobs of builds before the pipeline. */
-    internal val OLD_JOB_IDS = listOf(JOB_ID_BASE + 1, JOB_ID_BASE + 2)
-
     /**
      * Schedules the job on the networks [settings] allow bulk transfers on, with
      * [estimatedBytes] to transfer (the system sizes the job's time from it).

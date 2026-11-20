@@ -122,7 +122,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         store.edit { prefs ->
             updated = transform(fromPreferences(prefs))
             prefs[DAILY_LIMIT] = updated.dailyLimit.name
-            prefs.remove(LEGACY_DAILY_BUDGET)
             prefs[MOBILE_DATA] = updated.mobileData.name
             prefs[MASTERS_WHILE_CHARGING_ONLY] = updated.mastersWhileChargingOnly
             prefs[BACKUPS_WHILE_CHARGING_ONLY] = updated.backupsWhileChargingOnly
@@ -147,8 +146,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             // Reading never throws: a stored value the model would refuse falls back to its default.
             dailyLimit =
                 prefs[DAILY_LIMIT]?.let { name -> DailyLimit.entries.firstOrNull { it.name == name } }
-                    // A size stored before the options (any custom one) takes the nearest.
-                    ?: prefs[LEGACY_DAILY_BUDGET]?.takeIf { it > 0 }?.let(DailyLimit::nearest)
                     ?: defaults.dailyLimit,
             mobileData =
                 prefs[MOBILE_DATA]?.let { name -> MobileData.entries.firstOrNull { it.name == name } }
@@ -177,9 +174,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
 
     private companion object {
         val DAILY_LIMIT = stringPreferencesKey("daily_limit")
-
-        /** The limit in bytes, from before it was one of [DailyLimit]'s options; replaced on the next write. */
-        val LEGACY_DAILY_BUDGET = longPreferencesKey("daily_budget_bytes")
         val MOBILE_DATA = stringPreferencesKey("mobile_data")
         val PREVIEW_SCOPE = stringPreferencesKey("preview_scope")
         val PAUSED_UNTIL = longPreferencesKey("paused_until")

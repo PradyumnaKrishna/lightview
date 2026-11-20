@@ -12,18 +12,11 @@ sealed interface SyncProblem {
 
     data object KeyChanged : SyncProblem
 
-    /** The passphrase was changed on another device: this phone still shows and backs up with the old one. */
-    data object PassphraseChanged : SyncProblem
-
     data class Damaged(val files: Int) : SyncProblem
 
     data class Rollback(val device: String) : SyncProblem
 
-    /**
-     * Light View on [device] must be updated to keep backing up: an older build there would
-     * download every pack, or (this device named) another device wrote what only a newer
-     * build reads.
-     */
+    /** [device] is this one: another device wrote what only a newer build reads. */
     data class NeedsUpdate(val device: String) : SyncProblem
 
     /** [device] is null when the mark doesn't say, or there is no mark. */
@@ -37,7 +30,6 @@ sealed interface SyncProblem {
                 is Unreachable -> "unreachable:${error.name}"
                 DriveFull -> "driveFull"
                 KeyChanged -> "keyChanged"
-                PassphraseChanged -> "passphraseChanged"
                 is Damaged -> "damaged:$files"
                 is Rollback -> "rollback:$device"
                 is NeedsUpdate -> "needsUpdate:$device"
@@ -59,10 +51,6 @@ sealed interface SyncProblem {
 
                 "keyChanged" -> {
                     KeyChanged
-                }
-
-                "passphraseChanged" -> {
-                    PassphraseChanged
                 }
 
                 "damaged" -> {

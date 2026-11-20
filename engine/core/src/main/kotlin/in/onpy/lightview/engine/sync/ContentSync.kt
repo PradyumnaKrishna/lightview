@@ -36,19 +36,12 @@ class ContentSync(
     private val view: PackView = PackView(store, backup),
     private val signer: DeviceKeys? = null,
 ) {
-    /**
-     * What a run did: contents put back from Drive ([received]) and items sent ([sent]),
-     * items or packs refused ([damaged]); [stopped] when cancelled, [budgetSpent] when it
-     * stopped at the daily limit; [heldBack] names a device of an older build that keeps this
-     * device from sending anything ([SyncStore.holdingBack]).
-     */
     data class Report(
         val received: Int = 0,
         val sent: Int = 0,
         val damaged: Int = 0,
         val stopped: Boolean = false,
         val budgetSpent: Boolean = false,
-        val heldBack: String? = null,
     )
 
     /**
@@ -199,8 +192,7 @@ class ContentSync(
      * Drive accepted of it, so one cut short counts only what went. Each pack is checked
      * against Drive's MD5 of it before its index goes up; one that doesn't match is deleted
      * and the run stops. Runs after [ChoiceSync.run], which starts this device's stream and
-     * reads the indexes. Nothing is sent while a device of an older build is in use, nor
-     * while writes to the library are stopped ([SyncStore.writesStopped]); a pack sent as
+     * reads the indexes. Nothing is sent while writes to the library are stopped ([SyncStore.writesStopped]); a pack sent as
      * the library was deleted is taken back ([Deletion.undoIfDeleted]) and the run ends.
      *
      * @param stopped asked before each pack; true ends the run there, keeping what it did.
@@ -208,7 +200,6 @@ class ContentSync(
     fun upload(level: BackupLevel, stopped: () -> Boolean = { false }): Report {
         require(level != BackupLevel.Data) { "Nothing to upload beside choices" }
         if (store.writesStopped) return Report()
-        store.holdingBack(clock.instant())?.let { return Report(heldBack = it.name) }
         val stream = stream()
         val items = backup.items()
         val view = view.now(key)

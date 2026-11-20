@@ -126,9 +126,8 @@ class PigeonSync implements SyncClient {
   }
 
   @override
-  Future<DeleteDriveData> deleteDriveData({bool force = false}) async => switch (await _api.deleteDriveData(force)) {
+  Future<DeleteDriveData> deleteDriveData() async => switch (await _api.deleteDriveData()) {
     pigeon.DeleteDriveDataStartedMessage() => const DeleteDriveDataStarted(),
-    pigeon.DeleteDriveDataRefusedMessage(:final device) => DeleteDriveDataRefused(device),
     pigeon.DeleteDriveDataCancelledMessage() => const DeleteDriveDataCancelled(),
     pigeon.DeleteDriveDataFailedMessage(:final problem) => DeleteDriveDataFailed(_problem(problem)),
   };
@@ -181,7 +180,6 @@ class PigeonSync implements SyncClient {
     pigeon.SyncProblemMessage.offline => SyncProblem.offline,
     pigeon.SyncProblemMessage.noSpace => SyncProblem.noSpace,
     pigeon.SyncProblemMessage.keyChanged => SyncProblem.keyChanged,
-    pigeon.SyncProblemMessage.passphraseChanged => SyncProblem.passphraseChanged,
     pigeon.SyncProblemMessage.damaged => SyncProblem.damaged,
     pigeon.SyncProblemMessage.rollback => SyncProblem.rollback,
     pigeon.SyncProblemMessage.needsUpdate => SyncProblem.needsUpdate,

@@ -13,8 +13,6 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONException
 import org.json.JSONObject
 import java.time.Clock
-import java.time.Instant
-import java.time.format.DateTimeParseException
 import java.util.UUID
 
 /**
@@ -41,7 +39,7 @@ import java.util.UUID
  * the run before anything is read or published, stops writes ([SyncStore.stop]) and clears
  * what is left of the library ([Deletion.sweep]); while
  * writes are stopped, a run does nothing. A change to the library's keys the Keys stage hasn't read
- * (an epoch, a card, the keyring) is kept as due ([SyncStore.keysDue]) and ends the run
+ * (an epoch or a card) is kept as due ([SyncStore.keysDue]) and ends the run
  * after its page, publishing nothing: another device may have removed this one or rotated
  * the key, and nothing is written under a key that may be superseded until the Keys stage
  * has run. Failures to reach Drive are
@@ -53,8 +51,7 @@ class ChoiceSync(
     private val user: UserData,
     private val store: SyncStore,
     device: DeviceInfo,
-    private val clock: Clock,
-    /** This device's keys once the library signs: what it writes is signed. Null before. */
+    clock: Clock,
     private val signer: DeviceKeys? = null,
     /**
      * The members now, once the library signs (the head epoch's, §10.9): what others wrote
@@ -75,7 +72,7 @@ class ChoiceSync(
      * before the run, which then read nothing; nothing was published, and nothing may be. [keysDue] when
      * the library's keys changed in Drive since the Keys stage last ran ([SyncStore.keysDue]):
      * nothing was published, and the Keys stage is to run before the next run. [read] counts
-     * the files downloaded by what they are (`entry`, `batch`, `index`, `copy`, `untagged`),
+     * the files downloaded by what they are (`entry`, `batch`, `index`, `copy`),
      * so a slow first run shows what it read.
      */
     data class Report(
@@ -159,7 +156,7 @@ class ChoiceSync(
             user.syncState().page_token
                 // The token first: a file written while listing shows in the changes after it, never missed.
                 ?: data.startToken().also { start ->
-                    if (!take(data.list(), emptyList(), stream, tally, stopped, listing = true)) return false
+                    if (!take(data.list(), emptyList(), stream, tally, stopped)) return false
                     // This stream was started afresh (its entry was ahead): the run starts over.
                     if (user.syncState().stream != stream) return true
                     user.setSyncPageToken(start)
@@ -179,7 +176,7 @@ class ChoiceSync(
                 val file = data.file(id)
                 val kind = file?.let(key::kindOf)
                 // Gone, or a copy, which [mergeMissed] reads again as its stamp changed.
-                if (file == null || kind == FileKind.Copy) {
+                if (file == null || kind == null || kind == FileKind.Copy) {
                     store.doneWaiting(id)
                     continue
                 }
@@ -195,9 +192,8 @@ class ChoiceSync(
      * says ([DataKey.kindOf]) and files [removed] forgotten. Batches merged before and
      * indexes read before, by their Drive file ([SyncStore.knowsFile]), aren't read again, so a page or
      * listing taken again after a stop costs little. An epoch or card the Keys stage hasn't
-     * read, or the keyring changed (not in a first run's [listing]: the Keys stage read it
-     * as this device joined), is kept as due ([SyncStore.keysDue]) before the page's place
-     * is, so the change is never lost. False when [stopped] part-way, or the library's mark
+     * read is kept as due ([SyncStore.keysDue]) before the page's place is, so the change is
+     * never lost. False when [stopped] part-way, or the library's mark
      * of deletion is among them ([deleted]), before anything is read.
      */
     private fun take(
@@ -206,7 +202,6 @@ class ChoiceSync(
         stream: String,
         tally: Tally,
         stopped: () -> Boolean,
-        listing: Boolean = false,
     ): Boolean {
         val own = ownNames(stream)
         changed.firstOrNull { Deletion.libraryOf(it.name) == key.libraryId }?.let {
@@ -215,17 +210,11 @@ class ChoiceSync(
         }
         val epochs by lazy { store.epochs().keys }
         val cards by lazy { store.epochCards().mapTo(mutableSetOf()) { it.fileId } }
-        val toRead = mutableListOf<Pair<AppDataFile, FileKind?>>()
-        val plain = mutableListOf<Pair<AppDataFile, PlainEntry>>()
+        val toRead = mutableListOf<Pair<AppDataFile, FileKind>>()
         for (file in changed) {
             if (file.name in own) continue
             val kind = key.kindOf(file)
             when {
-                // The library's keys, the Keys stage's: due again when they changed since it read them.
-                file.name == Keyring.FILE -> {
-                    if (!listing) store.keysDue = true
-                }
-
                 // An epoch or card the Keys stage hasn't read; it reads no other name.
                 file.name.startsWith(Epoch.PREFIX) -> {
                     val unread =
@@ -233,14 +222,6 @@ class ChoiceSync(
                             (EpochCard.epochOf(file.name) != null && file.id !in cards)
                     if (unread) store.keysDue = true
                 }
-
-                // Taken once this page's batches are merged ([SyncStore.sawPlainEntry]).
-                file.name.startsWith(DeviceEntries.PLAIN_PREFIX) -> {
-                    PlainEntry.of(file.properties)?.let { plain += file to it }
-                }
-
-                // 8 MiB packs of the layout before the pipeline: never read, each device's own data is the source.
-                file.name.startsWith(LEGACY_PACK_PREFIX) -> {}
 
                 kind == FileKind.Pack || kind == FileKind.Copy -> {
                     store.sawFile(file, kind)
@@ -250,9 +231,6 @@ class ChoiceSync(
                     store.sawFile(file, kind)
                     if (!store.knowsIndex(file.id)) toRead += file to kind
                 }
-
-                // Cards of keyring version 2, by generation: never read again.
-                kind == FileKind.Card -> {}
 
                 // A batch merged is never read again; by its file, as two installs of one
                 // stream (before one starts afresh) can each write a batch of that name.
@@ -265,11 +243,6 @@ class ChoiceSync(
                 // Tagged, but not by this library's key: another key's, or forged.
                 file.properties.containsKey(DataKey.TAG) -> {
                     tally.otherKey++
-                }
-
-                // An untagged batch or snapshot of a build before tags.
-                SEALED_NAME.matches(file.name) -> {
-                    toRead += file to null
                 }
             }
         }
@@ -291,9 +264,6 @@ class ChoiceSync(
             if (stopped()) return false
             fetch(some).forEach { takeFile(it, stream, tally) }
         }
-        plain.forEach { (file, entry) ->
-            store.sawPlainEntry(file.id, entry.stream, entry.name, entry.lastSeen, clock.instant())
-        }
         return true
     }
 
@@ -301,30 +271,25 @@ class ChoiceSync(
         val read = mutableMapOf<String, Int>()
     }
 
-    /**
-     * A file of another device's as downloaded: its [bytes], null when it holds more than
-     * its [kind] may; [gone] when its writer deleted it since it was listed.
-     */
-    private class Fetched(val file: AppDataFile, val kind: FileKind?, val bytes: ByteArray?, val gone: Boolean) {
+    private class Fetched(val file: AppDataFile, val kind: FileKind, val bytes: ByteArray?, val gone: Boolean) {
         val what: String
             get() =
                 when (kind) {
                     FileKind.Device -> "entry"
                     FileKind.Ops -> "batch"
                     FileKind.Index -> "index"
-                    null -> "untagged"
                     else -> kind.name.lowercase()
                 }
     }
 
-    /** Downloads [files] at once, in their order: requests, not merging, are what take time. */
-    private fun fetch(files: List<Pair<AppDataFile, FileKind?>>): List<Fetched> =
+    /** Requests, not merging, are what take time. */
+    private fun fetch(files: List<Pair<AppDataFile, FileKind>>): List<Fetched> =
         runBlocking(Dispatchers.IO) {
             files
                 .map { (file, kind) ->
                     async {
                         try {
-                            Fetched(file, kind, data.read(file.id, kind?.most ?: FileKind.LEGACY_MOST), gone = false)
+                            Fetched(file, kind, data.read(file.id, kind.most), gone = false)
                         } catch (e: SourceException) {
                             if (e.error != SourceError.NotFound) throw e
                             Fetched(file, kind, null, gone = true)
@@ -335,8 +300,8 @@ class ChoiceSync(
 
     private fun stamp(): String = "${key.id}|${roster?.stamp}"
 
-    /** Reads one file of another device's, of [kind] (null for an untagged batch of a build before tags). */
-    private fun readFile(file: AppDataFile, kind: FileKind?, stream: String, tally: Tally) =
+    /** Reads one file of another device's, of [kind]. */
+    private fun readFile(file: AppDataFile, kind: FileKind, stream: String, tally: Tally) =
         takeFile(fetch(listOf(file to kind)).single(), stream, tally)
 
     /** One gone since it was listed is forgotten, as the change saying so would. */
@@ -379,47 +344,38 @@ class ChoiceSync(
             }
             return
         }
-        val batch =
-            if (roster == null) {
-                // Before the library signs: batches and snapshots of builds before alike.
-                when (val opened = key.open(file.name, bytes, kind?.most ?: FileKind.LEGACY_MOST)) {
-                    is DataKey.Opened.Open -> Logical.parse(opened.logical) to opened.plain
-                    DataKey.Opened.OtherKey -> null.also { tally.otherKey++ }
-                    DataKey.Opened.Damaged -> null.also { tally.damaged++ }
+        val read =
+            when (val read = key.read(FileKind.Ops, file, bytes, roster)) {
+                is Read.Open -> {
+                    read
                 }
-            } else {
-                when (val read = key.read(FileKind.Ops, file, bytes, roster)) {
-                    is Read.Open -> {
-                        read.logical to read.plain
-                    }
 
-                    Read.Waiting -> {
-                        null.also { store.wait(file.id, stamp()) }
-                    }
-
-                    Read.OtherKey -> {
-                        null.also {
-                            tally.otherKey++
-                            store.wait(file.id, stamp())
-                        }
-                    }
-
-                    Read.Damaged -> {
-                        null.also { tally.damaged++ }
-                    }
+                Read.Waiting -> {
+                    store.wait(file.id, stamp())
+                    return
                 }
-            } ?: return
-        val (logical, plain) = batch
-        val decoded = Batch.decode(plain)
+
+                Read.OtherKey -> {
+                    tally.otherKey++
+                    store.wait(file.id, stamp())
+                    return
+                }
+
+                Read.Damaged -> {
+                    tally.damaged++
+                    return
+                }
+            }
+        val decoded = Batch.decode(read.plain)
         if (decoded == null) {
-            unreadable(plain, VERSION, tally)
+            unreadable(read.plain, VERSION, tally)
             return
         }
         if (decoded.stream == stream) return
         user.mergeLog(decoded.ops, synced = true)
         tally.merged += decoded.ops.size
-        logical?.takeIf { it.kind == FileKind.Ops }?.let { store.batchMerged(it.stream, it.n) }
-        if (kind == FileKind.Ops) store.sawFile(file, kind)
+        store.batchMerged(read.logical.stream, read.logical.n)
+        store.sawFile(file, FileKind.Ops)
     }
 
     /**
@@ -534,17 +490,12 @@ class ChoiceSync(
         return pending.size
     }
 
-    /**
-     * The Drive names of the choice files this device wrote that are still there: batches
-     * since its last snapshot, and that snapshot.
-     */
+    /** The Drive names of the batches this device wrote that are still there. */
     private fun ownNames(stream: String): Set<String> {
         val state = user.syncState()
-        return (state.snapshot_seq..state.next_seq).map { key.nameOf("ops/$stream/$it") }.toSet() +
-            key.nameOf("snap/$stream/${state.snapshot_gen}")
+        return (state.batches_from..state.next_seq).mapTo(mutableSetOf()) { key.nameOf(Logical.ops(stream, it).name) }
     }
 
-    /** A batch or snapshot's content: the operations one device published. */
     private class Batch(val stream: String, val ops: List<UserData.LoggedOp>) {
         fun encode(): ByteArray =
             JSONObject()
@@ -561,7 +512,7 @@ class ChoiceSync(
                 try {
                     val root = JSONObject(String(plain))
                     if (root.optString("format") != FORMAT ||
-                        DocumentVersion.of(root, VERSION, oldest = READ_VERSION) != DocumentVersion.Readable
+                        DocumentVersion.of(root, VERSION, oldest = VERSION) != DocumentVersion.Readable
                     ) {
                         null
                     } else {
@@ -573,31 +524,6 @@ class ChoiceSync(
         }
     }
 
-    /**
-     * A plain entry of a build before this layout, `device-<stream>.json` (format version 2):
-     * an empty file whose app properties say who it is and when it last synced. Read only to
-     * know such a device is still in use, as it holds back the new layout.
-     *
-     * Deprecated: goes once every device writes sealed entries.
-     */
-    data class PlainEntry(val stream: String, val name: String, val lastSeen: Instant) {
-        companion object {
-            /** The entry in a file's app [properties], or null when they aren't one. */
-            fun of(properties: Map<String, String>): PlainEntry? {
-                if (properties["format"] != DeviceEntry.FORMAT) return null
-                return try {
-                    PlainEntry(
-                        properties["device"] ?: return null,
-                        properties["name"] ?: return null,
-                        Instant.parse(properties["lastSeen"] ?: return null),
-                    )
-                } catch (_: DateTimeParseException) {
-                    null
-                }
-            }
-        }
-    }
-
     companion object {
         const val FORMAT = "lightview-choice-batch"
 
@@ -605,16 +531,10 @@ class ChoiceSync(
         const val VERSION = 3
         const val READ_VERSION = 1
 
-        /** 8 MiB packs of builds before the pipeline are named `pack-` and a hex HMAC. */
-        const val LEGACY_PACK_PREFIX = "pack-"
-
         /**
          * Files downloaded at once, each through the app-data client's pacing: a first run
          * reads every other device's index and batch, at about a second each one by one.
          */
         private const val PARALLEL = 8
-
-        /** Untagged batches of builds before tags are named by a bare hex HMAC. */
-        private val SEALED_NAME = Regex("[0-9a-f]{64}")
     }
 }

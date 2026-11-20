@@ -2,17 +2,13 @@
 -- A cache of Drive's app data: starting a stream afresh empties it and the next sync lists
 -- everything.
 
--- Every device of the library, from its entry: sealed (1) as this app writes them, or
--- plain (0) as builds before the pipeline did, which can say only who and when. entry: the
--- sealed entry's JSON as last read. top_*: the highest seq, next batch and newest copy any
--- of its entries said, never lowered; rolled_back: its entry now says less (a rollback).
+-- entry null: only the highest values are known (a rollback). top_* are never lowered.
 CREATE TABLE sync_peer (
     stream TEXT NOT NULL PRIMARY KEY,
     file_id TEXT NOT NULL,
     name TEXT NOT NULL,
     app_version TEXT NOT NULL,
     last_seen INTEGER NOT NULL,
-    sealed INTEGER NOT NULL,
     entry TEXT,
     top_seq INTEGER NOT NULL,
     top_ops INTEGER NOT NULL,
@@ -96,18 +92,6 @@ CREATE TABLE sync_delete (
     name TEXT NOT NULL
 );
 
--- Member cards of keyring version 2, as builds before key epochs read them: each device's
--- public keys at one generation of the data key. Until the library moves to epochs, the
--- roster is the cards at the newest generation; never written again.
-CREATE TABLE sync_card (
-    stream TEXT NOT NULL,
-    gen INTEGER NOT NULL,
-    sign_key BLOB NOT NULL,
-    box_key BLOB NOT NULL,
-    by_stream TEXT NOT NULL,
-    PRIMARY KEY (stream, gen)
-);
-
 CREATE TABLE sync_epoch (
     id TEXT NOT NULL PRIMARY KEY,
     file_id TEXT NOT NULL,
@@ -138,13 +122,6 @@ SELECT * FROM sync_peer WHERE stream = ?;
 
 putPeer:
 INSERT OR REPLACE INTO sync_peer VALUES ?;
-
--- A plain entry of an older build, unless the device's sealed one is known.
-putPlainPeer:
-INSERT INTO sync_peer(stream, file_id, name, app_version, last_seen, sealed, entry, top_seq, top_ops, top_copy, rolled_back)
-VALUES (:stream, :file, :name, '', :lastSeen, 0, NULL, 0, 0, -1, 0)
-ON CONFLICT(stream) DO UPDATE SET file_id = excluded.file_id, name = excluded.name, last_seen = excluded.last_seen
-WHERE sealed = 0;
 
 forgetPeerFile:
 DELETE FROM sync_peer WHERE file_id = ?;
@@ -245,12 +222,6 @@ SELECT * FROM sync_delete ORDER BY rowid;
 
 deleted:
 DELETE FROM sync_delete WHERE file_id = ?;
-
-legacyRoster:
-SELECT * FROM sync_card WHERE gen = (SELECT max(gen) FROM sync_card);
-
-forgetCards:
-DELETE FROM sync_card WHERE stream = ?;
 
 putWaiting:
 INSERT OR REPLACE INTO sync_waiting(file_id, stamp) VALUES (?, ?);

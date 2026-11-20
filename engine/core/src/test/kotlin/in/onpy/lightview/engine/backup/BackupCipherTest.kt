@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 
 class BackupCipherTest {
     // Cheap scrypt and small segments, so tests are quick and cross segment edges.
-    private val passphrase = Passphrase.parse("123456789012345678901234567890")!!
+    private val passphrase = Passphrase.parse("K7M29QXAH4TB0WZ1R8CDNP3E")!!
     private val key = BackupKey.derive(passphrase, logN = COST)
     private val segment = 64
 
@@ -41,16 +41,19 @@ class BackupCipherTest {
     }
 
     @Test
-    fun `a backup made by an earlier build still opens, typed with spaces as shown`() {
+    fun `a backup in the documented format opens, typed with spaces as shown`() {
         val golden = javaClass.getResourceAsStream("/backup/golden.lvbackup")!!.readBytes()
 
-        val opened = assertIs<BackupCipher.Opened.Open>(decrypt(golden, typed = "12345 67890 12345 67890 12345 67890"))
+        val opened = assertIs<BackupCipher.Opened.Open>(decrypt(golden, typed = "k7m2 9qxa h4tb 0wz1 r8cd np3e"))
         assertEquals("Light View backup, format 1. ".repeat(6), opened.stream.readBytes().decodeToString())
     }
 
     @Test
     fun `a wrong passphrase is told apart from damage`() {
-        assertEquals(BackupCipher.Opened.WrongPassphrase, decrypt(encrypt(ByteArray(100)), typed = "0".repeat(30)))
+        assertEquals(
+            BackupCipher.Opened.WrongPassphrase,
+            decrypt(encrypt(ByteArray(100)), typed = Passphrase.random().text),
+        )
     }
 
     @Test

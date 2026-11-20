@@ -28,10 +28,16 @@ String formatDays(DateTime first, DateTime last) {
   return '${formatDay(first, year: first.year != last.year)} – ${formatDay(last)}';
 }
 
+/// "09:14".
+String formatTime(DateTime at) => '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+
+/// A video's length in minutes and seconds: "1:05".
+String formatLength(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+
 /// A moment near now: "today 09:12", "yesterday 18:40", "tomorrow 07:00", "3 Nov 18:40".
 String formatWhen(DateTime at) {
   final now = DateTime.now();
-  final time = '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+  final time = formatTime(at);
   final days = DateTime(now.year, now.month, now.day).difference(DateTime(at.year, at.month, at.day)).inDays;
   return switch (days) {
     0 => 'today $time',

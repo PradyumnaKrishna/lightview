@@ -17,7 +17,6 @@ enum SyncProblemMessage {
   offline,
   noSpace,
   keyChanged,
-  passphraseChanged,
   damaged,
   rollback,
   needsUpdate,
@@ -164,14 +163,6 @@ sealed class DeleteDriveDataMessage {}
 
 class DeleteDriveDataStartedMessage extends DeleteDriveDataMessage {}
 
-/// Refused, nothing changed: [device], seen in the last 30 days, runs a build that would put
-/// the data back; it must be updated, or backup turned off there, first, unless the user
-/// asks again with `force`.
-class DeleteDriveDataRefusedMessage extends DeleteDriveDataMessage {
-  DeleteDriveDataRefusedMessage({required this.device});
-  String device;
-}
-
 class DeleteDriveDataCancelledMessage extends DeleteDriveDataMessage {}
 
 class DeleteDriveDataFailedMessage extends DeleteDriveDataMessage {
@@ -259,13 +250,10 @@ abstract class SyncApi {
   @async
   DriveDataMessage findDriveData();
 
-  /// Asks to delete everything Light View keeps in Drive's hidden folder, turns sync off
-  /// here and returns at once: the way out when the passphrase is lost. Asks for Google's
-  /// leave for the folder first. The deletion runs in the background, as an intent; asked
-  /// again meanwhile, it is tried again at once. [force]: even while a device in use runs a
-  /// build that would put the data back, as the user chose once told which.
+  /// The way out when the passphrase is lost. Returns at once; the deletion runs in the background as an
+  /// intent, and asking again retries it at once.
   @async
-  DeleteDriveDataMessage deleteDriveData(bool force);
+  DeleteDriveDataMessage deleteDriveData();
 }
 
 @EventChannelApi()

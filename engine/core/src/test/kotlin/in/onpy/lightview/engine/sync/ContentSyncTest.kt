@@ -3,10 +3,8 @@ package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.PipelineHarness
-import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.backup.LibraryBackup
-import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
@@ -18,12 +16,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class ContentSyncTest {
     private val drive = FakeAppData()
-    private val passphrase = Passphrase.parse("123456789012345678901234567890")!!
+    private val libraryKey = DataKey.random()
     private val source = FakeMediaSource()
 
     private inner class Phone(
@@ -36,10 +33,7 @@ class ContentSyncTest {
         val budget = DownloadBudget(library.catalog.db, { limit }, library.clock)
         val user = library.catalog.userData(library.user)
         val store = SyncStore(library.user)
-        val key =
-            assertIs<Joined.Ready>(
-                joinLibrary(drive, kept = null, passphrase = passphrase, startWith = BackupKey.derive(passphrase)),
-            ).key
+        val key = libraryKey
         val backup = LibraryBackup(library.catalog.db, library.kept, user, library.files, library.clock)
         val contents =
             ContentSync(data, key, user, store, backup, budget, library.clock, packBytes, spanBytes = spanBytes)
@@ -142,53 +136,6 @@ class ContentSyncTest {
             assertTrue(cancelled.stopped)
             assertEquals(1, cancelled.sent)
             assertEquals(2, phone.sync().sent)
-        }
-
-    /** A plain entry of a build before this layout, `device-<stream>.json`, as anyone with the token could write. */
-    private fun plainEntry(stream: String, name: String, lastSeen: java.time.Instant) =
-        drive.create(
-            "device-$stream.json",
-            ByteArray(0),
-            mapOf(
-                "format" to "lightview-device",
-                "version" to "2",
-                "device" to stream,
-                "name" to name,
-                "lastSeen" to lastSeen.toString(),
-            ),
-        )
-
-    // An older build reads every hex-named file as choices: it would download each pack past its limit.
-    @Test
-    fun `nothing is sent while a device of an older build is in use`() =
-        runTest {
-            val phone = Phone()
-            phone.library.indexed("a.jpg")
-            // The older build's own choices, sealed: only a key holder writes them.
-            drive.createSealed(
-                phone.key,
-                Logical.ops("tab", 0),
-                """{"format":"lightview-choice-batch","version":2,"readVersion":1,"stream":"tab","ops":[]}"""
-                    .toByteArray(),
-            )
-            plainEntry("tab", "Galaxy Tab", phone.library.clock.instant())
-
-            val report = phone.sync()
-
-            assertEquals("Galaxy Tab", report.heldBack)
-            assertEquals(0, report.sent)
-        }
-
-    @Test
-    fun `a plain entry of a device that never synced a choice here holds nothing back`() =
-        runTest {
-            val phone = Phone()
-            phone.library.indexed("a.jpg")
-            plainEntry("forged", "Galaxy Tab", phone.library.clock.instant())
-
-            val report = phone.sync()
-
-            assertEquals(null, report.heldBack)
         }
 
     @Test

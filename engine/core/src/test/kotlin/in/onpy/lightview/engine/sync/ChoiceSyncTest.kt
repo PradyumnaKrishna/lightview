@@ -3,8 +3,6 @@ package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.backup.BackupKey
-import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.testUser
 import `in`.onpy.lightview.engine.user.AlbumName
 import `in`.onpy.lightview.engine.user.Fingerprint
@@ -13,26 +11,20 @@ import `in`.onpy.lightview.engine.user.UserData
 import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ChoiceSyncTest {
     private val drive = FakeAppData()
     private val clock = MutableClock()
-    private val passphrase = Passphrase.parse("123456789012345678901234567890")!!
+    private val key = DataKey.random()
     private val a = Fingerprint("a".repeat(64))
 
-    /** One install of the library: its own choices, joined to [drive] with the passphrase. */
     private inner class Device(name: String, data: AppData = drive) {
         val db = testUser()
         val choices = UserData(db, TestCatalog().db, clock).also { it.syncMirror() }
         val store = SyncStore(db)
-        val joined =
-            assertIs<Joined.Ready>(
-                joinLibrary(drive, kept = null, passphrase = passphrase, startWith = BackupKey.derive(passphrase)),
-            )
-        val sync = ChoiceSync(data, joined.key, choices, store, DeviceInfo(name, name, "test"), clock)
+        val sync = ChoiceSync(data, key, choices, store, DeviceInfo(name, name, "test"), clock)
 
         fun favorites() = choices.marked(setOf(a), Mark.Favorite)
     }
@@ -69,21 +61,17 @@ class ChoiceSyncTest {
 
     @Test
     fun `joining another library forgets what this phone knew of the last one's Drive folder`() {
-        val db = testUser()
-        val choices = UserData(db, TestCatalog().db, clock)
-        val store = SyncStore(db)
-        val devices = { store.peers().map { it.name } }
-        // A state from before libraries were recorded is the library's it joins next.
-        choices.startSyncStream("stream")
-        store.batchMerged("tablet", 0)
-        store.sawPlainEntry("file", "tablet", "Galaxy Tab", clock.instant(), clock.instant())
-        choices.joinedLibrary("library-1")
-        assertEquals(listOf("Galaxy Tab"), devices())
+        val phone = Device("phone")
+        val tablet = Device("Galaxy Tab")
+        val devices = { phone.store.peers().map { it.name } }
+        phone.choices.joinedLibrary(key.libraryId)
+        tablet.sync.run()
+        phone.sync.run()
 
-        choices.joinedLibrary("library-1")
-        assertEquals(listOf("Galaxy Tab"), devices())
+        phone.choices.joinedLibrary(key.libraryId)
+        assertTrue("Galaxy Tab" in devices())
 
-        choices.joinedLibrary("library-2")
+        phone.choices.joinedLibrary("library-2")
         assertEquals(emptyList(), devices())
     }
 
@@ -121,7 +109,7 @@ class ChoiceSyncTest {
         } while (slice.stopped && ++slices < 20)
 
         assertEquals(items, tablet.choices.marked(items, Mark.Favorite))
-        val batches = drive.list().filter { phone.joined.key.kindOf(it) == FileKind.Ops }.map { it.id }
+        val batches = drive.list().filter { key.kindOf(it) == FileKind.Ops }.map { it.id }
         assertEquals(batches.size, batches.sumOf { drive.reads[it] ?: 0 })
     }
 
@@ -144,7 +132,7 @@ class ChoiceSyncTest {
         val phone = Device("phone")
         phone.choices.mark(setOf(a), Mark.Favorite, on = true)
         phone.sync.run()
-        val batch = drive.list().single { phone.joined.key.kindOf(it) == FileKind.Ops }
+        val batch = drive.list().single { key.kindOf(it) == FileKind.Ops }
         // Its writer deletes it (a copy covers it) right after this device listed it.
         val deletedAfterListing =
             object : AppData by drive {
@@ -192,7 +180,7 @@ class ChoiceSyncTest {
         clock.advance(Duration.ofMinutes(1))
         phone.choices.mark(setOf(a), Mark.Hidden, on = true)
         phone.sync.run()
-        val batches = drive.list().filter { phone.joined.key.kindOf(it) == FileKind.Ops }.map { it.id }
+        val batches = drive.list().filter { key.kindOf(it) == FileKind.Ops }.map { it.id }
         drive.swap(batches[0], batches[1])
 
         val report = Device("tablet").sync.run()
@@ -201,94 +189,11 @@ class ChoiceSyncTest {
     }
 
     @Test
-    fun `a wrong passphrase opens nothing, and this phone's own key opens what it wrapped`() {
-        val phone = Device("phone")
-
-        val other = Passphrase.parse("1".repeat(30))!!
-        assertIs<Joined.WrongPassphrase>(joinLibrary(drive, kept = null, passphrase = other, startWith = null))
-        assertIs<Joined.Ready>(
-            joinLibrary(drive, kept = phone.joined.passphraseKey, passphrase = null, startWith = null),
-        )
-    }
-
-    @Test
-    fun `a library is never started with a key whose passphrase the user wasn't shown`() {
-        val oldKey = BackupKey.derive(Passphrase.random())
-
-        assertEquals(
-            Joined.NeedsPassphrase(libraryExists = false),
-            joinLibrary(drive, kept = oldKey, passphrase = null, startWith = null),
-        )
-        assertTrue(drive.names.isEmpty(), "nothing was written")
-    }
-
-    @Test
-    fun `after the passphrase changes on one phone, a new device joins with the new one and the others notice`() {
-        val phone = Device("phone")
-        val tablet = Device("tablet")
-        val keyringFile = phone.joined.keyring
-        val newPassphrase = Passphrase.random()
-        val newKey = BackupKey.derive(newPassphrase)
-        val keyring = { (readKeyring(drive, keyringFile) as Keyring.Decoded.Valid).keyring }
-        assertEquals(
-            KeyringStanding.ChangedHere,
-            standing(keyring(), newKey, phone.joined.passphraseKey.salt, phone.joined.key),
-        )
-        drive.update(keyringFile.id, Keyring.wrap(phone.joined.key, newKey).encode().toByteArray())
-
-        val laptop =
-            assertIs<Joined.Ready>(joinLibrary(drive, kept = null, passphrase = newPassphrase, startWith = null))
-
-        assertEquals(phone.joined.key.id, laptop.key.id)
-        assertEquals(
-            KeyringStanding.ChangedElsewhere,
-            standing(keyring(), tablet.joined.passphraseKey, tablet.joined.passphraseKey.salt, tablet.joined.key),
-        )
-        tablet.sync.run()
-    }
-
-    @Test
-    fun `a keyring damaged under the library's salt is damaged to the devices joined, not in step`() {
-        val phone = Device("phone")
-        val keyring = (readKeyring(drive, phone.joined.keyring) as Keyring.Decoded.Valid).keyring
-        val text = keyring.encode()
-        val wrapped =
-            org.json
-                .JSONObject(text)
-                .getJSONArray("keys")
-                .getJSONObject(0)
-                .getString("wrapped")
-        val damaged = text.replace(wrapped, wrapped.reversed())
-
-        val read = (Keyring.decode(damaged) as Keyring.Decoded.Valid).keyring
-
-        assertEquals(
-            KeyringStanding.Damaged,
-            standing(read, phone.joined.passphraseKey, phone.joined.passphraseKey.salt, phone.joined.key),
-        )
-    }
-
-    @Test
-    fun `a keyring asking for another scrypt cost is refused before anything derives`() {
-        val text = Keyring.wrap(DataKey.random(), BackupKey.derive(passphrase)).encode()
-
-        assertIs<Keyring.Decoded.Invalid>(Keyring.decode(text.replace("\"logN\": 16", "\"logN\": 25")))
-    }
-
-    @Test
-    fun `a keyring a newer app made is refused as needing an update, not as damaged`() {
-        val text = Keyring.wrap(DataKey.random(), BackupKey.derive(passphrase)).encode()
-        val newer = text.replace(Regex("\"readVersion\": *\\d+"), "\"readVersion\": 99")
-
-        assertEquals(Keyring.Decoded.Invalid(TurnOnRefusal.NewerApp), Keyring.decode(newer))
-    }
-
-    @Test
     fun `an entry gone back to an older state is reported as a rollback, naming the device`() {
         val phone = Device("Pixel 9a")
         val tablet = Device("Galaxy Tab")
         phone.sync.run()
-        val entry = drive.list().single { phone.joined.key.kindOf(it) == FileKind.Device }
+        val entry = drive.list().single { key.kindOf(it) == FileKind.Device }
         val older = drive.read(entry.id, Long.MAX_VALUE)!!
         clock.advance(Duration.ofHours(7))
         phone.sync.run()
@@ -304,7 +209,7 @@ class ChoiceSyncTest {
         val phone = Device("Pixel 9a")
         val tablet = Device("Galaxy Tab")
         phone.sync.run()
-        val entry = drive.list().single { phone.joined.key.kindOf(it) == FileKind.Device }
+        val entry = drive.list().single { key.kindOf(it) == FileKind.Device }
         val older = drive.read(entry.id, Long.MAX_VALUE)!!
         clock.advance(Duration.ofHours(7))
         phone.sync.run()
@@ -323,7 +228,7 @@ class ChoiceSyncTest {
         val tablet = Device("Galaxy Tab")
         phone.sync.run()
         tablet.sync.run()
-        val entries = drive.list().filter { phone.joined.key.kindOf(it) == FileKind.Device }.map { it.id }
+        val entries = drive.list().filter { key.kindOf(it) == FileKind.Device }.map { it.id }
 
         drive.swap(entries[0], entries[1])
         val laptop = Device("Laptop")
@@ -336,8 +241,9 @@ class ChoiceSyncTest {
     @Test
     fun `a file planted larger than its kind holds is refused unread, and the sync goes on`() {
         val phone = Device("phone")
-        val planted = (FileKind.LEGACY_MOST + 1).toInt()
-        drive.create("f".repeat(64), ByteArray(planted))
+        val planted = (FileKind.Ops.most + 1).toInt()
+        val name = key.nameOf("ops/planted/0")
+        drive.create(name, ByteArray(planted), key.propertiesOf(FileKind.Ops, name))
 
         val report = phone.sync.run()
 
