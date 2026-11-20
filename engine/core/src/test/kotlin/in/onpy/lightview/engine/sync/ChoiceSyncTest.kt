@@ -126,6 +126,20 @@ class ChoiceSyncTest {
     }
 
     @Test
+    fun `a first run says what it read, by kind`() {
+        val phone = Device("phone")
+        repeat(3) {
+            phone.choices.mark(setOf(Fingerprint("%064x".format(it))), Mark.Favorite, on = true)
+            phone.sync.run()
+        }
+
+        val read = Device("tablet").sync.run().read
+
+        assertEquals(3, read["batch"])
+        assertEquals(1, read["entry"])
+    }
+
+    @Test
     fun `a file deleted between listing and reading counts as removed, not as a failure`() {
         val phone = Device("phone")
         phone.choices.mark(setOf(a), Mark.Favorite, on = true)

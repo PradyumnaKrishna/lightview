@@ -6,6 +6,10 @@ import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.user.ChoiceLogFile
 import `in`.onpy.lightview.engine.user.UserData
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import org.json.JSONException
 import org.json.JSONObject
 import java.time.Clock
@@ -27,7 +31,9 @@ import java.util.UUID
  * A run reads what changed since the last, a page at a time, keeping its place after each
  * ([UserData.syncState]'s page token; a first run lists everything), classifying each file
  * by its tag ([DataKey.kindOf]): device entries
- * are kept in [store] and checked for a rollback, indexes kept, batches merged. Once the
+ * are kept in [store] and checked for a rollback, indexes kept, batches merged. Files are
+ * downloaded [PARALLEL] at a time and taken in order, entries, then batches, then indexes,
+ * so the user's choices come in before the packs' indexes on a first run. Once the
  * library signs, a file whose writer is no member waits, and one not signed by its writer
  * is refused ([DataKey.read]). It then
  * publishes this device's unpublished operations as one batch, and writes this device's
@@ -68,7 +74,9 @@ class ChoiceSync(
      * ([SyncStore.stop]): the mark that it was deleted, met in the changes, or a stop in force
      * before the run, which then read nothing; nothing was published, and nothing may be. [keysDue] when
      * the library's keys changed in Drive since the Keys stage last ran ([SyncStore.keysDue]):
-     * nothing was published, and the Keys stage is to run before the next run.
+     * nothing was published, and the Keys stage is to run before the next run. [read] counts
+     * the files downloaded by what they are (`entry`, `batch`, `index`, `copy`, `untagged`),
+     * so a slow first run shows what it read.
      */
     data class Report(
         val merged: Int,
@@ -80,6 +88,7 @@ class ChoiceSync(
         val newerApp: Boolean = false,
         val stop: SyncProblem? = null,
         val keysDue: Boolean = false,
+        val read: Map<String, Int> = emptyMap(),
     )
 
     private var deleted: Deletion? = null
@@ -87,7 +96,7 @@ class ChoiceSync(
     private var newerApp = false
 
     /**
-     * @param stopped asked before each file; true ends the run there, and nothing is published.
+     * @param stopped asked before each few files ([PARALLEL]); true ends the run there, and nothing is published.
      *   What was merged stays, and so does the position in Drive's changes after each page
      *   taken whole: the next run reads on from the page in hand (merging twice changes nothing).
      */
@@ -106,12 +115,22 @@ class ChoiceSync(
             val stop = SyncProblem.LibraryDeleted(it.device)
             store.stop = stop
             Deletion.sweep(data, key)
-            return Report(tally.merged, 0, tally.damaged, tally.otherKey, stop = stop)
+            return Report(tally.merged, 0, tally.damaged, tally.otherKey, stop = stop, read = tally.read)
         }
         if (!finished) {
-            return Report(tally.merged, 0, tally.damaged, tally.otherKey, stopped = true, rolledBack = rolledBack)
+            return Report(
+                tally.merged,
+                0,
+                tally.damaged,
+                tally.otherKey,
+                stopped = true,
+                rolledBack = rolledBack,
+                read = tally.read,
+            )
         }
-        if (store.keysDue) return Report(tally.merged, 0, tally.damaged, tally.otherKey, keysDue = true)
+        if (store.keysDue) {
+            return Report(tally.merged, 0, tally.damaged, tally.otherKey, keysDue = true, read = tally.read)
+        }
         // A copy of this install elsewhere wrote this stream's entry past this phone's count:
         // this phone starts a stream of its own, so the two never write over each other.
         if (user.syncState().stream != stream) return run(stopped)
@@ -124,6 +143,7 @@ class ChoiceSync(
             tally.otherKey,
             rolledBack = rolledBack,
             newerApp = newerApp,
+            read = tally.read,
         )
     }
 
@@ -254,9 +274,22 @@ class ChoiceSync(
             }
         }
         store.forgetFiles(removed)
-        for (pair in toRead) {
+        // Entries first (a copied install starts its own stream), then the choices, then indexes.
+        val ordered =
+            toRead.sortedBy { (_, kind) ->
+                if (kind ==
+                    FileKind.Device
+                ) {
+                    0
+                } else if (kind == FileKind.Index) {
+                    2
+                } else {
+                    1
+                }
+            }
+        for (some in ordered.chunked(PARALLEL)) {
             if (stopped()) return false
-            readFile(pair.first, pair.second, stream, tally)
+            fetch(some).forEach { takeFile(it, stream, tally) }
         }
         plain.forEach { (file, entry) ->
             store.sawPlainEntry(file.id, entry.stream, entry.name, entry.lastSeen, clock.instant())
@@ -264,34 +297,63 @@ class ChoiceSync(
         return true
     }
 
-    /** What reading files came to so far in a run. */
-    private class Tally(var merged: Int = 0, var damaged: Int = 0, var otherKey: Int = 0)
+    private class Tally(var merged: Int = 0, var damaged: Int = 0, var otherKey: Int = 0) {
+        val read = mutableMapOf<String, Int>()
+    }
+
+    /**
+     * A file of another device's as downloaded: its [bytes], null when it holds more than
+     * its [kind] may; [gone] when its writer deleted it since it was listed.
+     */
+    private class Fetched(val file: AppDataFile, val kind: FileKind?, val bytes: ByteArray?, val gone: Boolean) {
+        val what: String
+            get() =
+                when (kind) {
+                    FileKind.Device -> "entry"
+                    FileKind.Ops -> "batch"
+                    FileKind.Index -> "index"
+                    null -> "untagged"
+                    else -> kind.name.lowercase()
+                }
+    }
+
+    /** Downloads [files] at once, in their order: requests, not merging, are what take time. */
+    private fun fetch(files: List<Pair<AppDataFile, FileKind?>>): List<Fetched> =
+        runBlocking(Dispatchers.IO) {
+            files
+                .map { (file, kind) ->
+                    async {
+                        try {
+                            Fetched(file, kind, data.read(file.id, kind?.most ?: FileKind.LEGACY_MOST), gone = false)
+                        } catch (e: SourceException) {
+                            if (e.error != SourceError.NotFound) throw e
+                            Fetched(file, kind, null, gone = true)
+                        }
+                    }
+                }.awaitAll()
+        }
 
     private fun stamp(): String = "${key.id}|${roster?.stamp}"
 
-    /**
-     * Reads one file of another device's, of [kind] (null for an untagged batch of a build
-     * before tags): an entry kept, an index kept, a batch merged. One that waits ([Read.Waiting],
-     * [Read.OtherKey]) is kept for later ([SyncStore.wait]). One gone since it was listed (its
-     * writer deleted it) is forgotten, as the change saying so would.
-     */
-    private fun readFile(file: AppDataFile, kind: FileKind?, stream: String, tally: Tally) {
-        store.doneWaiting(file.id)
-        try {
-            readPresent(file, kind, stream, tally)
-        } catch (e: SourceException) {
-            if (e.error != SourceError.NotFound) throw e
-            store.forgetFiles(listOf(file.id))
-        }
-    }
+    /** Reads one file of another device's, of [kind] (null for an untagged batch of a build before tags). */
+    private fun readFile(file: AppDataFile, kind: FileKind?, stream: String, tally: Tally) =
+        takeFile(fetch(listOf(file to kind)).single(), stream, tally)
 
-    /** [readFile] of a file still there; a [SourceException] when it is gone. */
-    private fun readPresent(file: AppDataFile, kind: FileKind?, stream: String, tally: Tally) {
-        if (kind == FileKind.Device) {
-            if (!readEntry(file, stream, roster)) tally.damaged++
+    /** One gone since it was listed is forgotten, as the change saying so would. */
+    private fun takeFile(fetched: Fetched, stream: String, tally: Tally) {
+        val file = fetched.file
+        val kind = fetched.kind
+        store.doneWaiting(file.id)
+        if (fetched.gone) {
+            store.forgetFiles(listOf(file.id))
             return
         }
-        val bytes = data.read(file.id, kind?.most ?: FileKind.LEGACY_MOST)
+        tally.read.merge(fetched.what, 1, Int::plus)
+        val bytes = fetched.bytes
+        if (kind == FileKind.Device) {
+            if (!readEntry(file, bytes, stream, roster)) tally.damaged++
+            return
+        }
         if (bytes == null) {
             tally.damaged++
             return
@@ -420,6 +482,7 @@ class ChoiceSync(
                 continue
             }
             store.doneWaiting(file.id)
+            tally.read.merge("copy", 1, Int::plus)
             user.mergeLog(copy.choices, synced = true)
             store.sawCopy(logical.name, copy.items)
             store.mergedUpTo(peer.stream, copy.opsNext)
@@ -428,13 +491,13 @@ class ChoiceSync(
     }
 
     /**
-     * Reads a device's entry into [store] as [roster] allows; false when it is damaged. One
+     * Reads a device's entry, [bytes] of [file] (null when too large), into [store] as [roster] allows; false when it is damaged. One
      * that waits is read again later; while it is sealed under a generation not held, it is
      * unreadable, so nothing is expired meanwhile. This device's own entry ahead of its count means another install
      * writes the same stream (this one was copied): this one then starts a new stream.
      */
-    private fun readEntry(file: AppDataFile, stream: String, roster: Roster?): Boolean {
-        val read = data.read(file.id, FileKind.Device.most)?.let { key.read(FileKind.Device, file, it, roster) }
+    private fun readEntry(file: AppDataFile, bytes: ByteArray?, stream: String, roster: Roster?): Boolean {
+        val read = bytes?.let { key.read(FileKind.Device, file, it, roster) }
         if (read == Read.Waiting || read == Read.OtherKey) {
             // Under a generation not held yet, or a device known here whose card isn't read
             // yet: it may be a member's, so nothing expires meanwhile. One of a writer never
@@ -544,6 +607,12 @@ class ChoiceSync(
 
         /** 8 MiB packs of builds before the pipeline are named `pack-` and a hex HMAC. */
         const val LEGACY_PACK_PREFIX = "pack-"
+
+        /**
+         * Files downloaded at once, each through the app-data client's pacing: a first run
+         * reads every other device's index and batch, at about a second each one by one.
+         */
+        private const val PARALLEL = 8
 
         /** Untagged batches of builds before tags are named by a bare hex HMAC. */
         private val SEALED_NAME = Regex("[0-9a-f]{64}")

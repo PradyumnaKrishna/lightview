@@ -551,6 +551,7 @@ class LibrarySync internal constructor(
                     val joining = joining() ?: return@withLock Pipeline.Slice.Done
                     val run = runs.incrementAndGet()
                     val asked = requests.get().choicesAt
+                    val started = System.nanoTime()
                     var report: ChoiceSync.Report? = null
                     val problem =
                         try {
@@ -582,6 +583,15 @@ class LibrarySync internal constructor(
                             SyncProblem.DriveFull
                         }
                     val ran = report
+                    // What a run read, so a slow first sync shows on what (counts only, no names).
+                    ran?.takeIf { it.read.isNotEmpty() }?.let {
+                        val took = (System.nanoTime() - started) / 1_000_000
+                        EngineLog.info(
+                            "choices read ${it.read.entries.joinToString { (k, n) ->
+                                "$n $k"
+                            }} in $took ms, merged ${it.merged}",
+                        )
+                    }
                     if (ran?.keysDue == true) ask(StageId.Keys)
                     // Stopped, or for the Keys stage: it didn't finish.
                     val stopped = ran?.stopped == true || ran?.keysDue == true
