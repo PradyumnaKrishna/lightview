@@ -32,7 +32,8 @@ import java.util.UUID
  * is refused ([DataKey.read]). It then
  * publishes this device's unpublished operations as one batch, and writes this device's
  * entry when due ([DeviceEntries]). A mark that the library was deleted ([Deletion]) ends
- * the run before anything is read or published, and stops writes ([SyncStore.stop]); while
+ * the run before anything is read or published, stops writes ([SyncStore.stop]) and clears
+ * what is left of the library ([Deletion.sweep]); while
  * writes are stopped, a run does nothing. A change to the library's keys the Keys stage hasn't read
  * (an epoch, a card, the keyring) is kept as due ([SyncStore.keysDue]) and ends the run
  * after its page, publishing nothing: another device may have removed this one or rotated
@@ -104,6 +105,7 @@ class ChoiceSync(
         deleted?.let {
             val stop = SyncProblem.LibraryDeleted(it.device)
             store.stop = stop
+            Deletion.sweep(data, key)
             return Report(tally.merged, 0, tally.damaged, tally.otherKey, stop = stop)
         }
         if (!finished) {

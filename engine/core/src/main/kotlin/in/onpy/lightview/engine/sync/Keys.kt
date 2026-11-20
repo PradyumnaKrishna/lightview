@@ -149,6 +149,7 @@ class Keys(
         val wanted = pending.filterNot { it is KeyIntent.TurnOn || it is KeyIntent.DeleteAll }
         marks[joined.key.libraryId]?.let { file ->
             val mark = Deletion.read(data, file)
+            Deletion.sweep(data, joined.key)
             return Report(joined, stopped(SyncProblem.LibraryDeleted(mark.device), wanted), turnOn)
         }
         val (after, problem) = if (joined.head == null) legacy(joined, wanted) else epochs(joined, wanted)

@@ -200,7 +200,8 @@ class ContentSync(
      * against Drive's MD5 of it before its index goes up; one that doesn't match is deleted
      * and the run stops. Runs after [ChoiceSync.run], which starts this device's stream and
      * reads the indexes. Nothing is sent while a device of an older build is in use, nor
-     * while writes to the library are stopped ([SyncStore.writesStopped]).
+     * while writes to the library are stopped ([SyncStore.writesStopped]); a pack sent as
+     * the library was deleted is taken back ([Deletion.undoIfDeleted]) and the run ends.
      *
      * @param stopped asked before each pack; true ends the run there, keeping what it did.
      */
@@ -252,6 +253,10 @@ class ContentSync(
                     val index = PackIndex(pack, built.size, built.md5, clock.instant(), built.items)
                     val indexLogical = Logical.index(stream, pack.n)
                     val indexId = data.createSealed(key, indexLogical, index.encode(), signer)
+                    // The library may have been deleted while this pack went up.
+                    if (Deletion.undoIfDeleted(data, key.libraryId, store, listOf(fileId, indexId))) {
+                        return Report(sent = sent)
+                    }
                     store.sawFile(AppDataFile(fileId, name, built.size), FileKind.Pack)
                     store.sawFile(AppDataFile(indexId, key.nameOf(indexLogical.name), 0), FileKind.Index)
                     store.sawIndex(indexId, index, here = true)

@@ -77,20 +77,40 @@ class Deletion(val libraryId: String, val device: String?) {
                 var left = files.size
                 for (some in rest.chunked(PARALLEL) + keys.chunked(PARALLEL)) {
                     if (!keepGoing()) return left
-                    deleteTogether(data, some)
+                    deleteTogether(data, some.map { it.id })
                     left -= some.size
                 }
             }
         }
 
-        /** Deletes [files] at once; one gone already counts as deleted. */
-        private fun deleteTogether(data: AppData, files: List<AppDataFile>) =
+        /**
+         * Asked after writing, never before: the mark goes up before anything is deleted, so a file
+         * the last listing missed was written after it, and this always finds the mark.
+         */
+        fun undoIfDeleted(data: AppData, libraryId: String, store: SyncStore, written: List<String>): Boolean {
+            val mark = data.list(PREFIX + libraryId).firstOrNull { libraryOf(it.name) == libraryId } ?: return false
+            store.stop = SyncProblem.LibraryDeleted(read(data, mark).device)
+            deleteTogether(data, written)
+            return true
+        }
+
+        /**
+         * Whoever meets the mark calls it, so a late write goes once any device runs again; another
+         * library's files carry another key's tag and stay.
+         */
+        fun sweep(data: AppData, key: DataKey): Int {
+            val left = data.list().filter { key.kindOf(it) != null }.map { it.id }
+            left.chunked(PARALLEL).forEach { deleteTogether(data, it) }
+            return left.size
+        }
+
+        private fun deleteTogether(data: AppData, ids: List<String>) =
             runBlocking(Dispatchers.IO) {
-                files
-                    .map { file ->
+                ids
+                    .map { id ->
                         async {
                             try {
-                                data.delete(file.id)
+                                data.delete(id)
                             } catch (e: SourceException) {
                                 if (e.error != SourceError.NotFound) throw e
                             }

@@ -62,16 +62,11 @@ class CopySync(
         /** [device], of an older build, is in use: no copy is written until it is updated ([SyncStore.holdingBack]). */
         data class HeldBack(val device: String) : Outcome
 
-        /** Writes to the library are stopped ([SyncStore.writesStopped]): nothing was written or deleted. */
+        /** Writes are stopped, or the library was deleted as the copy went up: nothing of it stays. */
         data object Stopped : Outcome
     }
 
-    /**
-     * Writes a copy at [level] and commits it: read back and opened, listed in this device's
-     * entry, then this device's copies [Retention] doesn't keep and the batches the copy
-     * covers are deleted. Runs after [ChoiceSync.run] and [ContentSync.upload], so the copy
-     * lists what this device just sent.
-     */
+    /** Runs after [ChoiceSync.run] and [ContentSync.upload], so the copy lists what this device just sent. */
     fun commit(level: BackupLevel): Outcome {
         val stream = user.syncState().stream
         check(stream.isNotEmpty()) { "Choices sync first, which starts this device's stream" }
@@ -126,6 +121,9 @@ class CopySync(
         val all = copies() + summary
         val kept = Retention.keep(all, now, zone)
         val entry = entries.write(force = true) { it.copy(copies = all.filter { c -> c.seq in kept }) }
+        // The library may have been deleted while the copy went up: neither stays.
+        val written = listOfNotNull(fileId, store.ownEntry().fileId)
+        if (Deletion.undoIfDeleted(data, key.libraryId, store, written)) return Outcome.Stopped
         expire(stream, entry, all.filter { it.seq !in kept }, opsNext)
         collect(stream, now)
         finishDeletes()
