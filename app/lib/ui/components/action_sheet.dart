@@ -22,9 +22,6 @@ class ActionSheet extends StatelessWidget {
 
   static const double _handleHeight = 4;
 
-  /// The handle is a hint, fainter than muted text.
-  static const double _handleOpacity = 0.4;
-
   static const int _textLines = 2;
 
   @override
@@ -55,7 +52,7 @@ class ActionSheet extends StatelessWidget {
               width: Space.xxl,
               height: ActionSheet._handleHeight,
               decoration: BoxDecoration(
-                color: palette.muted.withValues(alpha: ActionSheet._handleOpacity),
+                color: palette.muted.withValues(alpha: 0.4),
                 borderRadius: BorderRadius.circular(Radii.pill),
               ),
             ),

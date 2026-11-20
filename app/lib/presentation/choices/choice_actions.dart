@@ -12,22 +12,20 @@ import '../../ui/components/list_row.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
-import '../common_strings.dart';
 import '../library/albums_page.dart';
-import '../library/library_strings.dart';
-import 'choice_strings.dart';
+import 'choice_text.dart';
 
 /// Undo reverses only the items whose mark moved; items without details yet stay as they were.
 Future<void> markWithUndo(BuildContext context, WidgetRef ref, Set<String> ids, Mark mark, {required bool on}) async {
   final choices = ref.read(choicesClientProvider);
   final (:changed, :notReady) = await choices.setMark(ids, mark, on: on);
   if (!context.mounted) return;
-  if (notReady.length == ids.length) return showToast(context, ChoiceStrings.notReady(notReady.length));
+  if (notReady.length == ids.length) return showToast(context, notReadyText(notReady.length));
   showToast(
     context,
-    ChoiceStrings.marked(mark, on: on, count: ids.length - notReady.length, notReady: notReady.length),
+    markedText(mark, on: on, count: ids.length - notReady.length, notReady: notReady.length),
     kind: ToastKind.success,
-    action: changed.isEmpty ? null : (CommonStrings.undo, () => choices.setMark(changed, mark, on: !on)),
+    action: changed.isEmpty ? null : ('Undo', () => choices.setMark(changed, mark, on: !on)),
   );
 }
 
@@ -42,7 +40,7 @@ Future<bool> addToAlbum(BuildContext context, WidgetRef ref, Set<String> ids) as
       children: [
         ListRow(
           icon: Icons.add,
-          title: LibraryStrings.newAlbum,
+          title: 'New album',
           onTap: () => Navigator.pop(context, const AlbumSummary(id: '', name: '', count: 0)),
         ),
         for (final a in albums)
@@ -60,7 +58,7 @@ Future<bool> addToAlbum(BuildContext context, WidgetRef ref, Set<String> ids) as
   var album = picked;
   // The first row stands for a new album: named now, then filled.
   if (album.id.isEmpty) {
-    final name = await askAlbumName(context, title: LibraryStrings.newAlbum, action: LibraryStrings.create);
+    final name = await askAlbumName(context, title: 'New album', action: 'Create');
     if (name == null) return false;
     final id = await choices.createAlbum(name);
     if (id == null) return false;
@@ -70,13 +68,13 @@ Future<bool> addToAlbum(BuildContext context, WidgetRef ref, Set<String> ids) as
   ref.invalidate(albumsProvider);
   if (!context.mounted) return true;
   if (change != AlbumChange.done) {
-    showToast(context, LibraryStrings.albumNotChanged(change), kind: ToastKind.error);
+    showToast(context, albumNotChangedText(change), kind: ToastKind.error);
   } else if (notReady.length == ids.length) {
-    showToast(context, ChoiceStrings.notReady(notReady.length));
+    showToast(context, notReadyText(notReady.length));
   } else {
     showToast(
       context,
-      ChoiceStrings.added(album.name, count: ids.length - notReady.length, notReady: notReady.length),
+      addedText(album.name, count: ids.length - notReady.length, notReady: notReady.length),
       kind: ToastKind.success,
     );
   }
@@ -121,7 +119,7 @@ Future<void> shareItems(
   final sharing = viewer.share(ids, originals: originals);
   if (originals) {
     // Stays while the originals download: the share sheet can take a while to come.
-    if (!showsProgress) _showExporting(context, ref, ChoiceStrings.preparing(ids.length, save: false), sharing);
+    if (!showsProgress) _showExporting(context, ref, preparingText(ids.length, save: false), sharing);
     exporting.start(ids, Export.share);
   }
   final ExportOutcome outcome;
@@ -132,14 +130,14 @@ Future<void> shareItems(
   }
   // Done shows as the share sheet; only what didn't go needs saying.
   if (outcome.cancelled || outcome.notDone.isEmpty || !context.mounted) return;
-  showToast(context, ChoiceStrings.notShared(outcome), kind: outcome.done == 0 ? ToastKind.error : ToastKind.info);
+  showToast(context, notSharedText(outcome), kind: outcome.done == 0 ? ToastKind.error : ToastKind.info);
 }
 
 Future<void> saveItems(BuildContext context, WidgetRef ref, Set<String> ids, {bool showsProgress = false}) async {
   final viewer = ref.read(viewerClientProvider);
   final exporting = ref.read(exportingProvider.notifier);
   final saving = viewer.save(ids);
-  if (!showsProgress) _showExporting(context, ref, ChoiceStrings.preparing(ids.length, save: true), saving);
+  if (!showsProgress) _showExporting(context, ref, preparingText(ids.length, save: true), saving);
   exporting.start(ids, Export.save);
   final ExportOutcome outcome;
   try {
@@ -151,7 +149,7 @@ Future<void> saveItems(BuildContext context, WidgetRef ref, Set<String> ids, {bo
   if (outcome.cancelled || !context.mounted) return;
   showToast(
     context,
-    ChoiceStrings.saved(outcome),
+    savedText(outcome),
     kind: switch (outcome) {
       ExportOutcome(notDone: []) => ToastKind.success,
       ExportOutcome(done: 0) => ToastKind.error,
@@ -166,7 +164,7 @@ void _showExporting(BuildContext context, WidgetRef ref, String message, Future<
   final viewer = ref.read(viewerClientProvider);
   final line = ValueNotifier(message);
   // The engine pushes its counts while the work runs, a few times a second.
-  final progress = viewer.exportProgress().listen((p) => line.value = ChoiceStrings.exporting(p));
+  final progress = viewer.exportProgress().listen((p) => line.value = exportingText(p));
   work.whenComplete(progress.cancel).ignore();
   showToast(context, message, until: work, live: line, action: ('Stop', () => unawaited(viewer.cancelExport())));
 }
@@ -193,13 +191,13 @@ Future<void> removeFromAlbum(BuildContext context, WidgetRef ref, String albumId
   ref.invalidate(albumsProvider);
   if (!context.mounted) return;
   if (change != AlbumChange.done) {
-    return showToast(context, LibraryStrings.albumNotChanged(change), kind: ToastKind.error);
+    return showToast(context, albumNotChangedText(change), kind: ToastKind.error);
   }
   showToast(
     context,
-    ChoiceStrings.removed(ids.length),
+    removedText(ids.length),
     action: (
-      CommonStrings.undo,
+      'Undo',
       () async {
         await choices.addToAlbum(albumId, ids);
         ref.invalidate(albumsProvider);

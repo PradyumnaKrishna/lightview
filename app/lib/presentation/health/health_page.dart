@@ -16,9 +16,9 @@ import '../../ui/components/sheet.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../common_strings.dart';
-import '../settings/backup_strings.dart';
-import 'health_strings.dart';
+import '../common_text.dart';
+import '../settings/backup_text.dart';
+import 'health_text.dart';
 
 class HealthPage extends ConsumerWidget {
   const HealthPage({super.key});
@@ -39,7 +39,7 @@ class HealthPage extends ConsumerWidget {
         // Signed out or offline passes; anything else (no settings screen for it on this phone) is said as it is.
         showToast(
           context,
-          cause == Cause.offline || cause == Cause.signedOut ? CommonStrings.notNow : HealthStrings.cause(cause),
+          cause == Cause.offline || cause == Cause.signedOut ? notNow : problemCauseText(cause),
           kind: ToastKind.error,
         );
       }
@@ -54,13 +54,13 @@ class HealthPage extends ConsumerWidget {
           icon: const Icon(Icons.share_outlined),
           tooltip: 'Share report',
           // The page's summary ahead of the diagnostics: neither names a file or folder.
-          onPressed: shown == null ? null : () => device.shareDiagnostics(HealthStrings.report(shown)),
+          onPressed: shown == null ? null : () => device.shareDiagnostics(_report(shown)),
         ),
       ],
       body: AsyncBody(
         values: [health],
-        errorTitle: CommonStrings.loadFailed,
-        retryLabel: CommonStrings.tryAgain,
+        errorTitle: loadFailed,
+        retryLabel: tryAgain,
         onRetry: () => ref.invalidate(healthProvider),
         builder: (context) {
           final report = health.requireValue;
@@ -83,7 +83,7 @@ class HealthPage extends ConsumerWidget {
                     ),
                     Expanded(
                       child: Text(
-                        needsYou ? HealthStrings.needCount(needsOwner) : 'Your library is healthy',
+                        needsYou ? _needCount(needsOwner) : 'Your library is healthy',
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                     ),
@@ -94,34 +94,33 @@ class HealthPage extends ConsumerWidget {
                 const SectionHeader('Needs you'),
                 if (syncProblem != null)
                   ListRow(
-                    title: BackupStrings.syncProblem(syncProblem.problem, syncProblem.device),
+                    title: syncProblemText(syncProblem.problem, syncProblem.device),
                     onTap: () => context.push(Routes.settingsBackup),
                   ),
                 for (final c in failing)
                   ListRow(
-                    title: HealthStrings.check(c),
-                    subtitle: HealthStrings.checkFacts(c.facts),
+                    title: checkName(c),
+                    subtitle: checkFactsText(c.facts),
                     trailing: switch (c.action) {
                       final action? => AppButton(
                         emphasis: ButtonEmphasis.plain,
                         onPressed: () => act(healthClient.fixCheck(c.kind)),
-                        label: HealthStrings.action(action),
+                        label: _action(action),
                       ),
                       null => null,
                     },
-                    onTap: () => _choose(context, HealthStrings.check(c), {
-                      if (c.action case final action?)
-                        HealthStrings.action(action): () => act(healthClient.fixCheck(c.kind)),
-                      HealthStrings.ignore: () => act(healthClient.ignoreCheck(c.kind, ignored: true)),
+                    onTap: () => _choose(context, checkName(c), {
+                      if (c.action case final action?) _action(action): () => act(healthClient.fixCheck(c.kind)),
+                      'Ignore': () => act(healthClient.ignoreCheck(c.kind, ignored: true)),
                     }),
                   ),
                 for (final s in report.heldSweeps)
                   ListRow(
-                    title: HealthStrings.sweep(s.name, s.missing),
+                    title: _sweep(s.name, s.missing),
                     subtitle: 'Hide them? They come back if they turn up again.',
                     trailing: AppButton(
                       emphasis: ButtonEmphasis.plain,
-                      onPressed: () => _choose(context, HealthStrings.sweep(s.name, s.missing), {
+                      onPressed: () => _choose(context, _sweep(s.name, s.missing), {
                         'Hide': () => act(sources.resolveHeldSweep(s.folderId, hide: true)),
                         'Keep': () => act(sources.resolveHeldSweep(s.folderId, hide: false)),
                       }),
@@ -131,11 +130,11 @@ class HealthPage extends ConsumerWidget {
                 for (final u in report.unlisted)
                   ListRow(
                     title: u.path,
-                    subtitle: HealthStrings.cause(u.cause),
+                    subtitle: problemCauseText(u.cause),
                     trailing: AppButton(
                       emphasis: ButtonEmphasis.plain,
                       onPressed: () => act(sources.indexFolder(u.folderId)),
-                      label: HealthStrings.retry,
+                      label: 'Retry',
                     ),
                   ),
               ],
@@ -144,25 +143,23 @@ class HealthPage extends ConsumerWidget {
                 for (final e in groups)
                   ListRow(
                     icon: _icon(e.key),
-                    title: HealthStrings.group(e.key),
+                    title: problemGroupName(e.key),
                     trailing: Text('${e.value.files + e.value.hidden}'),
                     onTap: () => context.push(Routes.healthGroup(e.key)),
                   ),
                 if (gone > 0)
                   ListRow(
                     icon: Icons.cloud_off_outlined,
-                    title: HealthStrings.gone,
+                    title: 'Gone from Drive',
                     trailing: Text('$gone'),
                     onTap: () => context.push(Routes.gone()),
                   ),
               ],
               const Divider(),
               ListRow(
-                title: HealthStrings.checks,
-                subtitle: HealthStrings.checksFine(
-                  report.checks.where((c) => c.severity == Severity.fine).length,
-                  report.checks.length,
-                ),
+                title: 'Background checks',
+                subtitle:
+                    '${report.checks.where((c) => c.severity == Severity.fine).length} of ${report.checks.length} fine',
                 onTap: () => context.push(Routes.healthChecks),
               ),
             ],
@@ -197,4 +194,48 @@ class HealthPage extends ConsumerWidget {
     );
     chosen?.call();
   }
+}
+
+String _needCount(int n) => n == 1 ? '1 thing needs you' : '$n things need you';
+
+String _sweep(String folder, int n) => '$n file${n == 1 ? '' : 's'} not found in $folder';
+
+String _action(CheckAction a) => switch (a) {
+  CheckAction.allow => 'Allow',
+  CheckAction.openSettings => 'Open',
+  CheckAction.indexNow => 'Index now',
+  CheckAction.readNow => 'Read now',
+};
+
+/// Library health as plain text, for Share report ahead of the diagnostics report:
+/// every check's state, the missing files held, the folders that couldn't be listed
+/// and each problem group's count.
+///
+/// Like the diagnostics report, it names no file or folder, so only counts, states
+/// and causes appear: a held sweep's folder, an unlisted path and a check's detail
+/// (the listing check names folders) are left out.
+String _report(HealthReport r) {
+  final text = StringBuffer('Library health\n\nBackground checks\n');
+  for (final c in r.checks) {
+    text.writeln('  ${checkName(c)}: ${severityText(c.severity)}${c.ignored ? ' (ignored)' : ''}');
+  }
+  final missing = r.heldSweeps.fold(0, (n, s) => n + s.missing);
+  text
+    ..writeln('\nNot found, waiting for you to hide or keep: $missing files in ${r.heldSweeps.length} folders')
+    ..writeln('\nFolders that couldn\'t be listed: ${r.unlisted.length}');
+  final byCause = <Cause, int>{};
+  for (final u in r.unlisted) {
+    byCause.update(u.cause, (n) => n + 1, ifAbsent: () => 1);
+  }
+  for (final MapEntry(key: c, value: n) in byCause.entries) {
+    text.writeln('  ${problemCauseText(c)}: $n');
+  }
+  text.writeln(
+    '\nGone from Drive: ${r.gone.files + r.gone.hidden}${r.gone.hidden > 0 ? ' (${r.gone.hidden} hidden)' : ''}',
+  );
+  text.writeln('\nFiles with problems');
+  for (final MapEntry(key: g, value: n) in r.groups.entries) {
+    text.writeln('  ${problemGroupName(g)}: ${n.files + n.hidden}${n.hidden > 0 ? ' (${n.hidden} hidden)' : ''}');
+  }
+  return text.toString();
 }

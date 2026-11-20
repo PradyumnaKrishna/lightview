@@ -16,7 +16,7 @@ import '../viewer/viewer_page.dart';
 import 'timeline_layout.dart';
 import 'timeline_moving.dart';
 import 'timeline_scrubber.dart';
-import 'timeline_strings.dart';
+import 'timeline_text.dart';
 import 'timeline_thumbnails.dart';
 
 /// One row of the timeline: [count] tiles from item [first] of [layout], each showing its
@@ -170,15 +170,11 @@ class _TileRow extends ConsumerWidget {
                         image: image,
                         waiting: waiting,
                         badges: !moving,
-                        label: TimelineStrings.tile(
-                          video: item.kind == MediaKind.video,
-                          at: item.capturedAt,
-                          thisYear: thisYear,
-                        ),
+                        label: tileLabel(video: item.kind == MediaKind.video, at: item.capturedAt, thisYear: thisYear),
                         video: item.kind == MediaKind.video,
                         // A length not read yet (0) shows nothing rather than "0:00".
                         duration: switch (item.duration) {
-                          final d? when d > Duration.zero => TimelineStrings.duration(d),
+                          final d? when d > Duration.zero => tileDuration(d),
                           _ => null,
                         },
                         // A Live Photo's video is its own item.

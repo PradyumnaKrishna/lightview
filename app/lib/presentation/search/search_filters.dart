@@ -8,8 +8,8 @@ import '../../ui/components/filter_pill.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/state_view.dart';
+import '../../ui/format.dart';
 import '../../ui/tokens.dart';
-import 'search_strings.dart';
 
 /// [from] is included, [until] excluded.
 typedef DateFilter = ({DateTime from, DateTime until, String label});
@@ -98,7 +98,7 @@ Future<(DateFilter?,)?> pickDate(BuildContext context, {required List<int> years
           monthsBack(1, 'Last month'),
           monthsBack(3, 'Last 3 months'),
           monthsBack(9, 'Last 9 months'),
-          for (final y in years) (from: DateTime.utc(y), until: DateTime.utc(y + 1), label: SearchStrings.inYear(y)),
+          for (final y in years) (from: DateTime.utc(y), until: DateTime.utc(y + 1), label: 'In $y'),
         ])
           ListRow(title: c.label, onTap: () => Navigator.pop(context, (c,))),
         ListRow(
@@ -113,7 +113,7 @@ Future<(DateFilter?,)?> pickDate(BuildContext context, {required List<int> years
             if (range == null || !context.mounted) return;
             final from = DateTime.utc(range.start.year, range.start.month, range.start.day);
             final until = DateTime.utc(range.end.year, range.end.month, range.end.day + 1);
-            Navigator.pop(context, ((from: from, until: until, label: SearchStrings.range(from, until)),));
+            Navigator.pop(context, ((from: from, until: until, label: _range(from, until)),));
           },
         ),
       ],
@@ -139,7 +139,7 @@ Future<(Set<SearchType>?,)?> pickTypes(BuildContext context, Set<SearchType> cur
               children: [
                 for (final t in SearchType.values)
                   FilterPill(
-                    label: SearchStrings.typeName(t),
+                    label: searchTypeName(t),
                     selected: chosen.contains(t),
                     onSelected: (on) => setState(() => on ? chosen.add(t) : chosen.remove(t)),
                   ),
@@ -154,3 +154,16 @@ Future<(Set<SearchType>?,)?> pickTypes(BuildContext context, Set<SearchType> cur
     );
   },
 );
+
+String searchTypeName(SearchType type) => switch (type) {
+  SearchType.photos => 'Photos',
+  SearchType.videos => 'Videos',
+  SearchType.motionPhotos => 'Motion photos',
+  SearchType.livePhotos => 'Live Photos',
+  SearchType.raw => 'RAW',
+  SearchType.screenshots => 'Screenshots',
+  SearchType.panoramas => 'Panoramas',
+};
+
+/// "12 Mar – 3 Apr 2024", for a picked range; [until] is the day after its end.
+String _range(DateTime from, DateTime until) => formatDays(from, until.subtract(const Duration(days: 1)));

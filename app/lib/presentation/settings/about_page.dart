@@ -8,12 +8,9 @@ import '../../ui/components/page_scaffold.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import 'settings_strings.dart';
 
 class AboutPage extends ConsumerWidget {
   const AboutPage({super.key});
-
-  static const name = 'Light View';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -21,7 +18,7 @@ class AboutPage extends ConsumerWidget {
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
     return PageScaffold(
-      title: SettingsStrings.about,
+      title: 'About',
       body: ListView(
         padding: const EdgeInsets.only(bottom: Space.xxl),
         children: [
@@ -29,7 +26,7 @@ class AboutPage extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(Space.l, Space.xl, Space.l, Space.l),
             child: Column(
               children: [
-                Text(name, style: context.textStyles.figure),
+                Text('Light View', style: context.textStyles.figure),
                 const SizedBox(height: Space.m),
                 Text(
                   'A gallery built on your phone, for memories kept in the cloud.',
@@ -46,7 +43,7 @@ class AboutPage extends ConsumerWidget {
           ListRow(
             title: 'Licence',
             subtitle: 'GNU GPL v3.0 or later',
-            onTap: () => showLicensePage(context: context, applicationName: name, applicationVersion: version),
+            onTap: () => showLicensePage(context: context, applicationName: 'Light View', applicationVersion: version),
           ),
         ],
       ),

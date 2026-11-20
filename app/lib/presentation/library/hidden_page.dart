@@ -8,7 +8,6 @@ import '../../providers/engine_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/state_view.dart';
 import '../timeline/timeline_view.dart';
-import 'library_strings.dart';
 
 /// The device credential for Hidden: asked when the page opens and again on each return
 /// to it from the background.
@@ -54,7 +53,7 @@ class _HiddenPageState extends ConsumerState<HiddenPage> {
   Widget build(BuildContext context) {
     ref.watch(secureScreenProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text(LibraryStrings.hidden)),
+      appBar: AppBar(title: const Text('Hidden')),
       body: switch (ref.watch(_unlockProvider)) {
         AsyncValue(isLoading: true) => const StateView.loading(),
         AsyncData(value: AuthOutcome.passed || AuthOutcome.unavailable) => const TimelineView(

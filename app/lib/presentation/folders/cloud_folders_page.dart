@@ -13,10 +13,10 @@ import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/toast.dart';
-import '../common_strings.dart';
+import '../common_text.dart';
 import 'folder_entry.dart';
 import 'folder_reading_header.dart';
-import 'folders_strings.dart';
+import 'folders_text.dart';
 import 'not_shown_entry.dart';
 import 'sign_in.dart';
 
@@ -38,14 +38,14 @@ class CloudFoldersPage extends ConsumerWidget {
       actions: [
         IconButton(
           icon: const Icon(Icons.add),
-          tooltip: FoldersStrings.addFolder,
+          tooltip: 'Add a folder',
           onPressed: () => context.push(Routes.addFolder),
         ),
       ],
       body: AsyncBody(
         values: [status, folders, account],
-        errorTitle: CommonStrings.loadFailed,
-        retryLabel: CommonStrings.tryAgain,
+        errorTitle: loadFailed,
+        retryLabel: tryAgain,
         onRetry: () => ref
           ..invalidate(statusProvider)
           ..invalidate(libraryFoldersProvider)
@@ -55,7 +55,7 @@ class CloudFoldersPage extends ConsumerWidget {
             FolderReadingHeader(status: status.requireValue),
             const GroupTitle('Folders'),
             if (folders.requireValue.isEmpty)
-              ListRow(icon: Icons.add, title: FoldersStrings.addFolder, onTap: () => context.push(Routes.addFolder)),
+              ListRow(icon: Icons.add, title: 'Add a folder', onTap: () => context.push(Routes.addFolder)),
             for (final f in folders.requireValue) FolderEntry(folder: f),
             if (notShown.isNotEmpty) ...[
               const GroupTitle('In your library'),
@@ -63,7 +63,7 @@ class CloudFoldersPage extends ConsumerWidget {
             ],
             const GroupTitle('Drive'),
             switch (account.requireValue) {
-              null => ListRow(title: FoldersStrings.signIn, onTap: () => signIn(context)),
+              null => ListRow(title: 'Sign in', onTap: () => signIn(context)),
               final email => ListRow(
                 title: email,
                 subtitle: 'Read only',
@@ -93,7 +93,7 @@ class CloudFoldersPage extends ConsumerWidget {
                   final result = await sources.importCrypt();
                   container.invalidate(cryptRemoteProvider);
                   if (result case final CryptUnusable unusable when context.mounted) {
-                    showToast(context, FoldersStrings.cryptUnusable(unusable), kind: ToastKind.error);
+                    showToast(context, cryptUnusableText(unusable), kind: ToastKind.error);
                   }
                 },
                 label: crypt == null ? 'Import' : 'Update',

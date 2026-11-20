@@ -7,7 +7,7 @@ import '../../domain/models/settings.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/format.dart';
-import 'backup_strings.dart';
+import 'backup_text.dart';
 
 /// Asks what this device also backs up to Drive beside its choices, and keeps the answer
 /// (`SetSyncBackup`): Backup's Includes row, turning sync on, and the first run on a
@@ -29,7 +29,7 @@ Future<BackupLevel?> chooseAlsoBackUp(BuildContext context, WidgetRef ref) async
     title: 'Includes',
     options: BackupLevel.values,
     current: current,
-    label: BackupStrings.level,
+    label: backupLevelName,
     detail: (level) => switch (sizes?[level]) {
       final bytes? when level != BackupLevel.data => 'About ${formatBytes(bytes)} in Drive',
       _ => null,

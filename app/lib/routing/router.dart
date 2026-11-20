@@ -17,7 +17,6 @@ import '../presentation/library/album_page.dart';
 import '../presentation/library/albums_page.dart';
 import '../presentation/library/hidden_page.dart';
 import '../presentation/library/item_grid_page.dart';
-import '../presentation/library/library_strings.dart';
 import '../presentation/onboarding/first_run_page.dart';
 import '../presentation/pages/kit/kit_page.dart';
 import '../presentation/pages/library_page.dart';
@@ -55,7 +54,7 @@ GoRouter appRouter() => GoRouter(
       path: Routes.favorites,
       builder: (_, _) => const ItemGridPage(
         scope: favoritesScope,
-        title: LibraryStrings.favorites,
+        title: 'Favorites',
         emptyTitle: 'No favorites yet',
         emptyMessage: 'Tap the heart on a photo to add it here.',
       ),
@@ -64,7 +63,7 @@ GoRouter appRouter() => GoRouter(
       path: Routes.archive,
       builder: (_, _) => const ItemGridPage(
         scope: archivedScope,
-        title: LibraryStrings.archive,
+        title: 'Archive',
         emptyTitle: 'Nothing archived',
         emptyMessage: 'Archived photos leave the timeline but stay in folders, albums and search.',
       ),

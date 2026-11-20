@@ -20,6 +20,7 @@ linter:
     - unnecessary_lambdas
     - prefer_const_constructors
     - prefer_const_declarations
+    - avoid_classes_with_only_static_members
 
 formatter:
   page_width: 120

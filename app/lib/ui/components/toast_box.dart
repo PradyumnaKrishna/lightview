@@ -13,9 +13,6 @@ class ToastBox extends StatelessWidget {
   final Widget? trailing;
   final VoidCallback? onTap;
 
-  /// A thin outline, half strength, so the box keeps an edge on a page of its own colour.
-  static const double _outlineOpacity = .5;
-
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -26,7 +23,7 @@ class ToastBox extends StatelessWidget {
       color: colors.surfaceContainer,
       shape: RoundedRectangleBorder(
         borderRadius: const BorderRadius.all(Radius.circular(Space.l)),
-        side: BorderSide(color: colors.outline.withValues(alpha: _outlineOpacity)),
+        side: BorderSide(color: colors.outline.withValues(alpha: .5)),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(

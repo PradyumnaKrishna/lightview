@@ -10,7 +10,7 @@ import '../../ui/tokens.dart';
 import 'sliver_timeline.dart';
 import 'timeline_layout.dart';
 import 'timeline_row.dart';
-import 'timeline_strings.dart';
+import 'timeline_text.dart';
 import 'timeline_thumbnails.dart';
 
 class TimelineList extends StatelessWidget {
@@ -108,12 +108,8 @@ class _Header extends StatelessWidget {
         ),
       ),
     );
-    final month = line(TimelineStrings.month(day), style.titleLarge, TimelineLayout.monthHeaderHeight);
-    final dayLine = line(
-      TimelineStrings.day(day, thisYear: thisYear),
-      style.titleSmall,
-      TimelineLayout.dayHeaderHeight,
-    );
+    final month = line(monthTitle(day), style.titleLarge, TimelineLayout.monthHeaderHeight);
+    final dayLine = line(dayTitle(day, thisYear: thisYear), style.titleSmall, TimelineLayout.dayHeaderHeight);
     return switch (segment.header) {
       HeaderKind.none => const SizedBox.shrink(),
       HeaderKind.month => month,

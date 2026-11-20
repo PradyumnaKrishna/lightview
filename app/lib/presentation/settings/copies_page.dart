@@ -15,8 +15,8 @@ import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
-import '../common_strings.dart';
-import 'backup_strings.dart';
+import '../common_text.dart';
+import 'backup_text.dart';
 import 'passphrase_flow.dart';
 
 /// Settings › Library › Backup › Backups in Drive: how often a dated backup is saved and
@@ -44,7 +44,7 @@ class CopiesPage extends ConsumerWidget {
           if (every != null)
             ListRow(
               title: 'How often',
-              subtitle: BackupStrings.every(every),
+              subtitle: backupEveryName(every),
               onTap: () => _chooseEvery(context, ref, every),
             ),
           ListRow(title: 'Back up now', onTap: () => _backUpNow(context, ref)),
@@ -53,8 +53,8 @@ class CopiesPage extends ConsumerWidget {
           Expanded(
             child: AsyncBody(
               values: [copies],
-              errorTitle: CommonStrings.loadFailed,
-              retryLabel: CommonStrings.tryAgain,
+              errorTitle: loadFailed,
+              retryLabel: tryAgain,
               onRetry: () => ref.invalidate(syncCopiesProvider),
               builder: (context) => copies.requireValue.isEmpty
                   ? const StateView.empty(icon: Icons.history, title: 'No backups yet.')
@@ -64,7 +64,7 @@ class CopiesPage extends ConsumerWidget {
                         for (final c in copies.requireValue)
                           ListRow(
                             title: formatWhen(c.at),
-                            subtitle: '${c.device} · ${BackupStrings.level(c.level)} · ${formatBytes(c.bytes)}',
+                            subtitle: '${c.device} · ${backupLevelName(c.level)} · ${formatBytes(c.bytes)}',
                             onTap: () => _open(context, ref, c),
                           ),
                       ],
@@ -85,8 +85,8 @@ class CopiesPage extends ConsumerWidget {
       title: intent.kind == SyncIntentKind.restore ? 'Restoring from $backup' : 'Reverting to $backup',
       subtitle: switch ((intent.failed, problem)) {
         (true, SyncProblem.damaged) => 'Stopped · this backup can\'t be read any more',
-        (true, final p) => 'Stopped · ${BackupStrings.syncProblem(p ?? SyncProblem.unknown)}',
-        (false, final p?) => '${BackupStrings.syncProblem(p)} · trying again soon',
+        (true, final p) => 'Stopped · ${syncProblemText(p ?? SyncProblem.unknown)}',
+        (false, final p?) => '${syncProblemText(p)} · trying again soon',
         (false, null) => 'Waiting to run',
       },
       trailing: AppButton(
@@ -104,7 +104,7 @@ class CopiesPage extends ConsumerWidget {
       title: 'How often',
       options: BackupEvery.values,
       current: current,
-      label: BackupStrings.every,
+      label: backupEveryName,
     );
     if (every != null && every != current) {
       await ref.read(settingsClientProvider).updateSettings(SetBackupEvery(every));
@@ -130,7 +130,7 @@ class CopiesPage extends ConsumerWidget {
       builder: (context) => AlertDialog(
         title: Text(formatWhen(copy.at)),
         content: Text(
-          '${copy.device} · ${BackupStrings.level(copy.level)} · ${formatBytes(copy.bytes)}\n\n'
+          '${copy.device} · ${backupLevelName(copy.level)} · ${formatBytes(copy.bytes)}\n\n'
           'Restore brings back its photo details and previews; nothing is removed. '
           'Revert puts favorites, albums, archive and hidden back as they were then.',
         ),
@@ -165,7 +165,7 @@ class CopiesPage extends ConsumerWidget {
     if (!context.mounted) return;
     showToast(
       context,
-      problem == null ? done : BackupStrings.syncProblem(problem),
+      problem == null ? done : syncProblemText(problem),
       kind: problem == null ? ToastKind.success : ToastKind.error,
     );
   }

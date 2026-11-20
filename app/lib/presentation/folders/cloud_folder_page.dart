@@ -15,9 +15,9 @@ import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/format.dart';
 import '../../ui/palette.dart';
-import '../common_strings.dart';
-import 'folders_strings.dart';
+import '../common_text.dart';
 import 'own_photos_section.dart';
 import 'subfolder_tile.dart';
 
@@ -68,8 +68,8 @@ class CloudFolderPage extends ConsumerWidget {
       ],
       body: AsyncBody(
         values: [folders, subfolders],
-        errorTitle: CommonStrings.loadFailed,
-        retryLabel: CommonStrings.tryAgain,
+        errorTitle: loadFailed,
+        retryLabel: tryAgain,
         onRetry: () => ref
           ..invalidate(libraryFoldersProvider)
           ..invalidate(subfoldersProvider(at)),
@@ -157,7 +157,7 @@ class _ThisFolder extends StatelessWidget {
         GroupTitle('This folder', divider: divider),
         if (folder.missing > 0)
           ListRow(
-            title: FoldersStrings.gone(folder.missing),
+            title: '${formatCount(folder.missing)} gone from Drive',
             trailing: Icon(Icons.chevron_right, color: context.palette.muted),
             onTap: () => context.push(Routes.gone(folderId: folder.id)),
           ),

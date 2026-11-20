@@ -10,7 +10,6 @@ import '../../ui/components/dialogs.dart';
 import '../../ui/components/toast.dart';
 import 'albums_page.dart';
 import 'item_grid_page.dart';
-import 'library_strings.dart';
 
 class AlbumPage extends ConsumerWidget {
   const AlbumPage({super.key, required this.id});
@@ -56,10 +55,10 @@ class AlbumPage extends ConsumerWidget {
               case AlbumChange.done:
                 break;
               case AlbumChange.gone:
-                if (action != _Action.delete) showToast(context, LibraryStrings.albumNotChanged(change));
+                if (action != _Action.delete) showToast(context, albumNotChangedText(change));
                 context.pop();
               case AlbumChange.invalidName || AlbumChange.notReady:
-                showToast(context, LibraryStrings.albumNotChanged(change), kind: ToastKind.error);
+                showToast(context, albumNotChangedText(change), kind: ToastKind.error);
             }
           },
           itemBuilder: (_) => const [

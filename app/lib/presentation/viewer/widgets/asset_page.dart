@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../domain/models/export.dart';
 import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
 import '../../../providers/engine_providers.dart';
@@ -13,10 +14,9 @@ import '../../../ui/format.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 import '../../choices/choice_actions.dart';
-import '../../timeline/timeline_strings.dart';
+import '../../timeline/timeline_text.dart';
 import '../viewer_page.dart';
 import '../viewer_state.dart';
-import '../viewer_strings.dart';
 import 'download_pill.dart';
 import 'motion_clip.dart';
 import 'video_view.dart';
@@ -66,11 +66,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     final asked = widget.settled && ref.watch(originalAskedProvider.select((ids) => ids.contains(item.id)));
     final original = asked ? ref.watch(originalProvider(item.id)) : null;
     return Semantics(
-      label: TimelineStrings.tile(
-        video: item.kind == MediaKind.video,
-        at: item.capturedAt,
-        thisYear: DateTime.now().year,
-      ),
+      label: tileLabel(video: item.kind == MediaKind.video, at: item.capturedAt, thisYear: DateTime.now().year),
       image: true,
       child: Stack(
         fit: StackFit.expand,
@@ -121,10 +117,10 @@ class _AssetPageState extends ConsumerState<AssetPage> {
         label: (p) => p == null ? 'Saving the original · Tap to stop' : 'Saving · ${_of(p)} · Tap to stop',
         onTap: () => ref.read(viewerClientProvider).cancelExport(),
       ),
-      AsyncLoading() => DownloadPill(itemId: item.id, label: ViewerStrings.originalProgress),
+      AsyncLoading() => DownloadPill(itemId: item.id, label: _originalProgress),
       AsyncData(value: NotOpened(:final reason)) => ViewerPill(
         icon: Icon(Icons.error_outline, size: IconSizes.small, color: palette.danger),
-        label: ViewerStrings.notOpened(reason),
+        label: _notOpened(reason),
         onTap: _canRetry(reason) ? () => ref.invalidate(originalProvider(item.id)) : null,
       ),
       _ when !asked && _atLimit && preview != null && _originalIsLarger(item, preview) => ViewerPill(
@@ -172,16 +168,13 @@ class _AssetPageState extends ConsumerState<AssetPage> {
         ...switch (opened) {
           AsyncData(value: NotOpened(:final reason)) => [
             ViewerNotice(
-              ViewerStrings.notOpened(reason),
+              _notOpened(reason),
               retry: _canRetry(reason) ? () => ref.invalidate(openedProvider(item.id)) : null,
               info: reason == NotOpenedReason.undecodable ? widget.onInfo : null,
             ),
           ],
           AsyncError() => [
-            ViewerNotice(
-              ViewerStrings.notOpened(NotOpenedReason.unavailable),
-              retry: () => ref.invalidate(openedProvider(item.id)),
-            ),
+            ViewerNotice(_notOpened(NotOpenedReason.unavailable), retry: () => ref.invalidate(openedProvider(item.id))),
           ],
           _ => [
             if (item.kind == MediaKind.video)
@@ -258,3 +251,21 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     errorBuilder: (_, _, _) => const SizedBox.shrink(),
   );
 }
+
+/// Why an item or its original isn't shown.
+String _notOpened(NotOpenedReason reason) => switch (reason) {
+  NotOpenedReason.waitingForWifi =>
+    'Mobile data is set to download nothing. Connect to Wi-Fi, or change it in Settings › Library.',
+  NotOpenedReason.undecodable => 'This phone can\'t display this file.',
+  NotOpenedReason.noAccess => 'Light View can\'t read Drive. Sign in again in Library › Cloud.',
+  NotOpenedReason.unavailable => 'Can\'t reach Drive right now.',
+  NotOpenedReason.gone => 'This file is no longer in the library.',
+  NotOpenedReason.stopped => 'Download stopped.',
+};
+
+/// The original pill while it downloads: "Original · 1.2 MB of 6.2 MB".
+String _originalProgress(ReadProgress? progress) => switch (progress) {
+  null => 'Preparing original…',
+  (:final bytes, total: final total?) => 'Original · ${formatBytes(bytes)} of ${formatBytes(total)}',
+  (:final bytes, total: null) => 'Original · ${formatBytes(bytes)}',
+};

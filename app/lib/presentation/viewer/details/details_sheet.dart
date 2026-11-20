@@ -9,9 +9,8 @@ import '../../../ui/components/state_view.dart';
 import '../../../ui/format.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
-import '../../common_strings.dart';
-import '../../timeline/timeline_strings.dart';
-import '../viewer_strings.dart';
+import '../../common_text.dart';
+import '../../timeline/timeline_text.dart';
 
 /// Shows everything known about item [id] in a sheet the user drags from 60% to 95% of
 /// the screen. Read from the phone alone.
@@ -44,11 +43,11 @@ class _DetailsBody extends ConsumerWidget {
       title: 'This file is no longer in the library',
     ),
     AsyncError() => StateView.error(
-      title: CommonStrings.loadFailed,
+      title: loadFailed,
       action: AppButton(
         emphasis: ButtonEmphasis.plain,
         onPressed: () => ref.invalidate(itemDetailsProvider(id)),
-        label: CommonStrings.tryAgain,
+        label: tryAgain,
       ),
     ),
     _ => const StateView.loading(),
@@ -58,7 +57,7 @@ class _DetailsBody extends ConsumerWidget {
   static List<Widget> _rows(BuildContext context, ItemDetails d) {
     final text = Theme.of(context).textTheme;
     final taken = d.takenAt;
-    final exposure = ViewerStrings.exposure(d);
+    final exposure = _exposure(d);
     final place = d.place;
     return [
       Padding(
@@ -69,28 +68,24 @@ class _DetailsBody extends ConsumerWidget {
         icon: Icons.event,
         title: 'Taken',
         value: [
-          '${TimelineStrings.day(taken, thisYear: DateTime.now().year)} · ${ViewerStrings.time(taken)}',
+          '${dayTitle(taken, thisYear: DateTime.now().year)} · ${formatTime(taken)}',
           [
-            if (d.utcOffset case final offset?) ViewerStrings.utcOffset(offset) else 'Time zone unknown',
+            if (d.utcOffset case final offset?) _utcOffset(offset) else 'Time zone unknown',
             if (d.dateFromFile) 'no date in the file; using the file\'s date',
           ].join(' · '),
         ].join('\n'),
       ),
       if ((d.width, d.height) case (final w?, final h?))
-        _Row(
-          icon: Icons.aspect_ratio,
-          title: 'Size',
-          value: '${ViewerStrings.dimensions(w, h)}${d.rotated ? ' (rotated)' : ''}',
-        ),
+        _Row(icon: Icons.aspect_ratio, title: 'Size', value: '$w × $h${d.rotated ? ' (rotated)' : ''}'),
       if (d.duration case final duration?)
-        _Row(icon: Icons.timer_outlined, title: 'Duration', value: ViewerStrings.length(duration)),
+        _Row(icon: Icons.timer_outlined, title: 'Duration', value: formatLength(duration)),
       if (d.camera != null || d.lens != null)
         _Row(icon: Icons.photo_camera_outlined, title: d.camera ?? 'Camera', value: d.lens),
       if (exposure.isNotEmpty) _Row(icon: Icons.exposure, title: 'Exposure', value: exposure),
       if (place != null || d.latitude != null)
         _Row(
           icon: Icons.place_outlined,
-          title: place == null ? 'Location' : ViewerStrings.place(place),
+          title: place == null ? 'Location' : _place(place),
           value: switch ((d.latitude, d.longitude)) {
             (final lat?, final lon?) => '${lat.toStringAsFixed(5)}, ${lon.toStringAsFixed(5)}',
             _ => null,
@@ -137,3 +132,21 @@ class _Row extends StatelessWidget {
     return ListTile(leading: Icon(icon), title: Text(title), subtitle: value == null ? null : SelectableText(value));
   }
 }
+
+/// "UTC+05:30".
+String _utcOffset(Duration offset) {
+  final minutes = offset.inMinutes.abs();
+  final sign = offset.isNegative ? '-' : '+';
+  return 'UTC$sign${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}';
+}
+
+/// "f/1.8 · 1/120 s · ISO 50 · 26 mm", from what is known; empty when nothing is.
+String _exposure(ItemDetails d) => [
+  if (d.fNumber case final f?) 'f/${f.toStringAsFixed(1)}',
+  if (d.exposureTime case final t?) '$t s',
+  if (d.iso case final iso?) 'ISO $iso',
+  if (d.focalLength case final mm?) '${mm.toStringAsFixed(mm % 1 == 0 ? 0 : 1)} mm',
+].join(' · ');
+
+/// "Panaji, Goa, India".
+String _place(Place p) => [p.city, p.region, p.country].whereType<String>().join(', ');

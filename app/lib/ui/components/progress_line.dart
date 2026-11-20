@@ -14,9 +14,6 @@ class ProgressLine extends StatelessWidget {
   /// Also holds the line's place while there is nothing to show.
   static const double thinHeight = 3;
 
-  /// The track under an on-media line: faint, so the part done stands out over any photo.
-  static const double _mediaTrackOpacity = 0.25;
-
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -24,7 +21,7 @@ class ProgressLine extends StatelessWidget {
       value: value,
       minHeight: thin ? thinHeight : Space.xs,
       color: onMedia ? palette.onMedia : palette.accent,
-      backgroundColor: onMedia ? palette.onMedia.withValues(alpha: _mediaTrackOpacity) : palette.divider,
+      backgroundColor: onMedia ? palette.onMedia.withValues(alpha: 0.25) : palette.divider,
     );
     return thin ? line : ClipRRect(borderRadius: BorderRadius.circular(Radii.pill), child: line);
   }

@@ -12,8 +12,7 @@ import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../common_strings.dart';
-import 'library_strings.dart';
+import '../common_text.dart';
 
 class AlbumsPage extends ConsumerWidget {
   const AlbumsPage({super.key});
@@ -23,16 +22,16 @@ class AlbumsPage extends ConsumerWidget {
     appBar: AppBar(title: const Text('Albums')),
     floatingActionButton: FloatingActionButton.extended(
       onPressed: () async {
-        final name = await askAlbumName(context, title: LibraryStrings.newAlbum, action: LibraryStrings.create);
+        final name = await askAlbumName(context, title: 'New album', action: 'Create');
         if (name == null) return;
         final id = await ref.read(choicesClientProvider).createAlbum(name);
         ref.invalidate(albumsProvider);
         if (id == null && context.mounted) {
-          showToast(context, LibraryStrings.albumNotChanged(AlbumChange.invalidName), kind: ToastKind.error);
+          showToast(context, albumNotChangedText(AlbumChange.invalidName), kind: ToastKind.error);
         }
       },
       icon: const Icon(Icons.add),
-      label: const Text(LibraryStrings.newAlbum),
+      label: const Text('New album'),
     ),
     // A refresh keeps the albums shown; the loading and error views come only before the first.
     body: switch (ref.watch(albumsProvider)) {
@@ -54,8 +53,8 @@ class AlbumsPage extends ConsumerWidget {
         children: [for (final album in albums) _AlbumCard(album: album)],
       ),
       AsyncError() => StateView.error(
-        title: CommonStrings.loadFailed,
-        action: AppButton(onPressed: () => ref.invalidate(albumsProvider), label: CommonStrings.tryAgain),
+        title: loadFailed,
+        action: AppButton(onPressed: () => ref.invalidate(albumsProvider), label: tryAgain),
       ),
       _ => const StateView.loading(),
     },
@@ -88,7 +87,7 @@ class _AlbumCard extends StatelessWidget {
           ),
           const SizedBox(height: Space.s),
           Text(album.name, style: text.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text(LibraryStrings.items(album.count), style: text.bodySmall),
+          Text(_items(album.count), style: text.bodySmall),
         ],
       ),
     );
@@ -101,3 +100,14 @@ Future<String?> askAlbumName(
   required String action,
   String initial = '',
 }) => askText(context, title: title, action: action, label: 'Album name', initial: initial, maxLength: 100);
+
+/// Why an album change did nothing.
+String albumNotChangedText(AlbumChange change) => switch (change) {
+  AlbumChange.gone => 'This album no longer exists',
+  AlbumChange.invalidName => 'Album names are 1 to 100 characters',
+  AlbumChange.notReady => 'This item\'s details aren\'t read yet',
+  AlbumChange.done => '',
+};
+
+/// "12 items".
+String _items(int n) => '$n item${n == 1 ? '' : 's'}';

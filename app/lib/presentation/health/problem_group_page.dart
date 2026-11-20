@@ -13,9 +13,10 @@ import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/format.dart';
 import '../../ui/tokens.dart';
-import '../common_strings.dart';
-import 'health_strings.dart';
+import '../common_text.dart';
+import 'health_text.dart';
 
 /// Hidden files are counted, never named.
 class ProblemGroupPage extends ConsumerWidget {
@@ -47,7 +48,7 @@ class ProblemGroupPage extends ConsumerWidget {
     }
 
     return PageScaffold(
-      title: HealthStrings.group(group),
+      title: problemGroupName(group),
       actions: [
         if (!ignoredGroup) AppButton(emphasis: ButtonEmphasis.plain, onPressed: retry, label: 'Retry all'),
         AppButton(
@@ -58,8 +59,8 @@ class ProblemGroupPage extends ConsumerWidget {
       ],
       body: AsyncBody(
         values: [files],
-        errorTitle: CommonStrings.loadFailed,
-        retryLabel: CommonStrings.tryAgain,
+        errorTitle: loadFailed,
+        retryLabel: tryAgain,
         onRetry: () => ref.invalidate(problemsProvider(group)),
         builder: (context) {
           final list = files.requireValue;
@@ -72,10 +73,10 @@ class ProblemGroupPage extends ConsumerWidget {
                 ListRow(
                   icon: Icons.insert_drive_file_outlined,
                   title: f.name,
-                  subtitle: '${HealthStrings.problem(f)}\n${HealthStrings.where(f)}',
+                  subtitle: '${_problem(f)}\n${_where(f)}',
                   onTap: () => _fileSheet(context, f, ignoredGroup, retry: retry, ignore: ignore),
                 ),
-              if (hidden > 0) ListRow(icon: Icons.visibility_off_outlined, title: HealthStrings.hiddenItems(hidden)),
+              if (hidden > 0) ListRow(icon: Icons.visibility_off_outlined, title: hiddenItemsText(hidden)),
             ],
           );
         },
@@ -99,13 +100,13 @@ class ProblemGroupPage extends ConsumerWidget {
         spacing: Space.s,
         children: [
           Text(f.name, style: Theme.of(sheet).textTheme.titleMedium),
-          Text(HealthStrings.where(f)),
-          Text(HealthStrings.problem(f)),
-          Text(HealthStrings.tries(f), style: Theme.of(sheet).textTheme.bodySmall),
+          Text(_where(f)),
+          Text(_problem(f)),
+          Text(_tries(f), style: Theme.of(sheet).textTheme.bodySmall),
           ExpansionTile(
             title: const Text('Technical details'),
             tilePadding: EdgeInsets.zero,
-            children: [SelectableText(HealthStrings.technical(f))],
+            children: [SelectableText(_technical(f))],
           ),
           Wrap(
             spacing: Space.s,
@@ -124,7 +125,7 @@ class ProblemGroupPage extends ConsumerWidget {
                     Navigator.pop(sheet);
                     retry(ids: {f.id});
                   },
-                  label: HealthStrings.retry,
+                  label: 'Retry',
                 ),
               AppButton(
                 emphasis: ButtonEmphasis.plain,
@@ -132,7 +133,7 @@ class ProblemGroupPage extends ConsumerWidget {
                   Navigator.pop(sheet);
                   ignore(ids: {f.id});
                 },
-                label: ignoredGroup ? 'Stop ignoring' : HealthStrings.ignore,
+                label: ignoredGroup ? 'Stop ignoring' : 'Ignore',
               ),
             ],
           ),
@@ -141,3 +142,35 @@ class ProblemGroupPage extends ConsumerWidget {
     ),
   );
 }
+
+String _tries(ProblemFile f) {
+  final last = f.lastTry == null ? '' : ' · last ${formatWhen(f.lastTry!)}';
+  final next = f.nextTry == null ? '' : ' · next ${formatWhen(f.nextTry!)}';
+  return 'Tried ${f.attempts} of ${f.maxAttempts} times$last$next';
+}
+
+String _where(ProblemFile f) => '${f.folder} · ${formatBytes(f.bytes)}';
+
+/// What went wrong with a problem file, for the user; its [ProblemFile.detail] is only
+/// in [_technical].
+String _problem(ProblemFile f) => switch (f.failure) {
+  ProblemFailure.notFound => 'Gone from Drive since it was listed',
+  ProblemFailure.changed => 'It changed in Drive while it was read',
+  ProblemFailure.interrupted => 'The app stopped while working on it',
+  ProblemFailure.readFailed || ProblemFailure.other || null => switch (f.kind) {
+    ProblemKind.unreadable => 'Its details can\'t be read',
+    ProblemKind.undecodable => 'This phone can\'t decode it',
+    ProblemKind.waiting || ProblemKind.setAside => problemCauseText(f.cause),
+  },
+};
+
+/// A problem file's technical details, to copy into a report.
+String _technical(ProblemFile f) => [
+  '${f.folder}/${f.name} (${f.bytes} bytes)',
+  '${f.kind.name} while ${switch (f.stage) {
+    ProblemStage.details => 'reading details',
+    ProblemStage.preview => 'making the preview',
+  }}${f.attempts > 0 ? ', attempt ${f.attempts} of ${f.maxAttempts}' : ''}',
+  if (f.failure case final failure?) 'Cause: ${failure.name}',
+  ?f.detail,
+].join('\n');

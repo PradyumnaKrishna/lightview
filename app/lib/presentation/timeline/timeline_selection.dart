@@ -5,14 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/mark.dart';
 import '../../domain/models/repair.dart';
 import '../../domain/models/scope.dart';
+import '../../domain/models/selection_summary.dart';
 import '../../providers/selection_provider.dart';
 import '../../ui/components/action_sheet.dart';
+import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../choices/choice_actions.dart';
 import '../repair/repair_sheet.dart';
-import '../repair/repair_strings.dart';
-import 'selection_strings.dart';
 
 /// The timeline's selection chrome while [selecting]: the count at the top left and the
 /// action sheet at the bottom, which slide in as selecting starts and out after (the
@@ -85,11 +85,7 @@ class _SelectionCount extends ConsumerWidget {
                   spacing: Space.s,
                   children: [
                     const Icon(Icons.close_rounded, size: IconSizes.small),
-                    Text(
-                      '$count',
-                      semanticsLabel: SelectionStrings.count(count),
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
+                    Text('$count', semanticsLabel: '$count selected', style: Theme.of(context).textTheme.titleSmall),
                   ],
                 ),
               ),
@@ -162,16 +158,12 @@ class _SelectionSheet extends ConsumerWidget {
           label: 'Repair…',
           onPressed: () async {
             final selection = ref.read(selectionProvider(scope).notifier);
-            await showRepairSheet(
-              context,
-              target: ItemsTarget(ref.read(selectionProvider(scope))),
-              title: RepairStrings.repair,
-            );
+            await showRepairSheet(context, target: ItemsTarget(ref.read(selectionProvider(scope))), title: 'Repair');
             if (context.mounted) selection.clear();
           },
         ),
       ],
-      summary: summary == null ? null : SelectionStrings.summary(summary),
+      summary: summary == null ? null : _summary(summary),
     );
   }
 }
@@ -193,4 +185,11 @@ class _SlideIn extends StatelessWidget {
     ),
     child: child ?? const SizedBox.shrink(),
   );
+}
+
+/// "3 items · 2 photos, 1 video · 48.2 MB · 30 Oct – 31 Oct 2026".
+String _summary(SelectionSummary s) {
+  String plural(int n, String one) => '$n $one${n == 1 ? '' : 's'}';
+  final kinds = [if (s.photos > 0) plural(s.photos, 'photo'), if (s.videos > 0) plural(s.videos, 'video')];
+  return [plural(s.count, 'item'), kinds.join(', '), formatBytes(s.bytes), formatDays(s.first, s.last)].join(' · ');
 }

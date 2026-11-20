@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 import '../../domain/models/backup.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/switch_row.dart';
-import 'backup_strings.dart';
+import '../../ui/format.dart';
+import 'backup_text.dart';
 
 class BackupLevelSheet extends StatefulWidget {
   const BackupLevelSheet({super.key, required this.sizes});
@@ -34,11 +35,17 @@ class _BackupLevelSheetState extends State<BackupLevelSheet> {
         const Divider(),
         for (final level in BackupLevel.values)
           ListRow(
-            title: BackupStrings.level(level),
-            subtitle: BackupStrings.levelDetail(level, widget.sizes[level] ?? 0),
+            title: backupLevelName(level),
+            subtitle: _levelDetail(level, widget.sizes[level] ?? 0),
             onTap: () => Navigator.pop(context, (level: level, encrypt: _encrypt)),
           ),
       ],
     ),
   );
 }
+
+String _levelDetail(BackupLevel l, int bytes) => switch (l) {
+  BackupLevel.data => 'Favorites, archive, hidden and albums · ${formatBytes(bytes)}',
+  BackupLevel.details => 'Also dates, places and cameras, so no original is read again · ${formatBytes(bytes)}',
+  BackupLevel.complete => 'Also previews, so none download again · ${formatBytes(bytes)}',
+};

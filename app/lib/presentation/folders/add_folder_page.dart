@@ -14,7 +14,7 @@ import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/tokens.dart';
 import 'folder_browser.dart';
-import 'folders_strings.dart';
+import 'folders_text.dart';
 import 'sign_in.dart';
 
 class AddFolderPage extends ConsumerStatefulWidget {
@@ -62,7 +62,7 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
       case CryptImported():
         _restart();
       case final CryptUnusable unusable:
-        await tell(context, title: 'Import rclone.conf', message: FoldersStrings.cryptUnusable(unusable));
+        await tell(context, title: 'Import rclone.conf', message: cryptUnusableText(unusable));
       case CryptImportCancelled():
     }
   }
@@ -108,10 +108,10 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
         await tell(
           context,
           title: 'Can\'t add this folder',
-          message: FoldersStrings.overlaps(inside: inside),
+          message: _overlaps(inside: inside),
         );
       case FolderUnreadable(:final cause):
-        await tell(context, title: 'Can\'t add this folder', message: FoldersStrings.cause(cause));
+        await tell(context, title: 'Can\'t add this folder', message: folderCauseText(cause));
     }
   }
 
@@ -125,15 +125,13 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
     // My Drive itself is not a library folder; the crypt remote's own folder is "the whole remote".
     final atStart = _path.length <= 1;
     return PageScaffold(
-      title: widget.reconnect == null
-          ? FoldersStrings.addFolder
-          : FoldersStrings.reconnectTitle(widget.reconnect!.name),
+      title: widget.reconnect == null ? 'Add a folder' : 'Reconnect ${widget.reconnect!.name}',
       body: !signedIn
           ? StateView.empty(
               icon: Icons.cloud_outlined,
-              title: FoldersStrings.signInTitle,
-              message: FoldersStrings.signInMessage,
-              action: AppButton(onPressed: () => signIn(context), label: FoldersStrings.signIn),
+              title: signInTitle,
+              message: signInMessage,
+              action: AppButton(onPressed: () => signIn(context), label: 'Sign in'),
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -159,7 +157,7 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
                     future: _browse,
                     builder: (context, snapshot) => switch (snapshot.data) {
                       null when snapshot.hasError => StateView.error(
-                        title: FoldersStrings.cause(Cause.unknown),
+                        title: folderCauseText(Cause.unknown),
                         action: AppButton(onPressed: _restart, label: 'Open'),
                       ),
                       null => const StateView.loading(),
@@ -176,7 +174,7 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
                         action: AppButton(onPressed: _pasteLink, label: 'Paste a folder link'),
                       ),
                       BrowseFailed(:final cause) => StateView.error(
-                        title: FoldersStrings.cause(cause),
+                        title: folderCauseText(cause),
                         action: AppButton(onPressed: _restart, label: 'Open'),
                       ),
                       BrowseAt(:final folders) => FolderBrowser(
@@ -202,3 +200,7 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
     );
   }
 }
+
+String _overlaps({required bool inside}) => inside
+    ? 'This folder is inside a folder already in your library, so its photos are there already.'
+    : 'This folder holds a folder already in your library. Remove that one first, then add this one.';

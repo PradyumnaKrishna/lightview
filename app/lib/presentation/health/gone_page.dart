@@ -15,8 +15,8 @@ import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import '../common_strings.dart';
-import 'health_strings.dart';
+import '../common_text.dart';
+import 'health_text.dart';
 
 /// Hidden files are counted, never named.
 class GonePage extends ConsumerStatefulWidget {
@@ -74,15 +74,15 @@ class _GonePageState extends ConsumerState<GonePage> {
         if (!didPop) setState(_selected.clear);
       },
       child: PageScaffold(
-        title: selecting ? '${_selected.length} selected' : HealthStrings.gone,
+        title: selecting ? '${_selected.length} selected' : 'Gone from Drive',
         actions: [
           if (selecting)
             IconButton(icon: const Icon(Icons.delete_outline), tooltip: 'Delete from this phone', onPressed: _delete),
         ],
         body: AsyncBody(
           values: [gone],
-          errorTitle: CommonStrings.loadFailed,
-          retryLabel: CommonStrings.tryAgain,
+          errorTitle: loadFailed,
+          retryLabel: tryAgain,
           onRetry: () => ref.invalidate(goneProvider(folderId)),
           builder: (context) {
             final (:files, :hidden) = gone.requireValue;
@@ -115,7 +115,7 @@ class _GonePageState extends ConsumerState<GonePage> {
                     onTap: selecting ? () => _toggle(f.id) : null,
                     onLongPress: () => _toggle(f.id),
                   ),
-                if (hidden > 0) ListRow(icon: Icons.visibility_off_outlined, title: HealthStrings.hiddenItems(hidden)),
+                if (hidden > 0) ListRow(icon: Icons.visibility_off_outlined, title: hiddenItemsText(hidden)),
               ],
             );
           },

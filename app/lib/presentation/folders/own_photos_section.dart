@@ -12,7 +12,7 @@ import '../../ui/components/media_tile.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import '../timeline/timeline_strings.dart';
+import '../timeline/timeline_text.dart';
 import '../timeline/timeline_thumbnails.dart';
 import '../timeline/timeline_view.dart';
 import '../viewer/viewer_page.dart';
@@ -66,15 +66,11 @@ class OwnPhotosSection extends ConsumerWidget {
             return LayoutBuilder(
               builder: (context, box) => MediaTile(
                 image: tileThumbnail(item, box.maxWidth, MediaQuery.devicePixelRatioOf(context)),
-                label: TimelineStrings.tile(
-                  video: item.kind == MediaKind.video,
-                  at: item.capturedAt,
-                  thisYear: thisYear,
-                ),
+                label: tileLabel(video: item.kind == MediaKind.video, at: item.capturedAt, thisYear: thisYear),
                 video: item.kind == MediaKind.video,
                 // A length not read yet (0) shows nothing rather than "0:00".
                 duration: switch (item.duration) {
-                  final d? when d > Duration.zero => TimelineStrings.duration(d),
+                  final d? when d > Duration.zero => tileDuration(d),
                   _ => null,
                 },
                 favorite: item.isFavorite,

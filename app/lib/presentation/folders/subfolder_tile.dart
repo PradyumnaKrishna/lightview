@@ -12,7 +12,7 @@ import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import 'folders_strings.dart';
+import 'folders_text.dart';
 
 class SubfolderTile extends ConsumerStatefulWidget {
   const SubfolderTile({super.key, required this.folderId, required this.subfolder});
@@ -90,7 +90,7 @@ class _SubfolderTileState extends ConsumerState<SubfolderTile> {
     final s = widget.subfolder;
     final shown = _asked ?? s.shown;
     final contents = [
-      FoldersStrings.contents(photos: s.photos, videos: s.videos, folders: s.folders),
+      folderContentsText(photos: s.photos, videos: s.videos, folders: s.folders),
       if (s.everywhere && _asked == null) 'Hidden on all devices',
     ].where((part) => part.isNotEmpty).join(' · ');
     final open = s.folders + s.photos + s.videos > 0

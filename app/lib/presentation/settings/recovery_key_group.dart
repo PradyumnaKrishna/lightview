@@ -9,7 +9,6 @@ import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/toast.dart';
-import 'backup_strings.dart';
 import 'passphrase_flow.dart';
 
 /// Backup's recovery key group: showing it in a dialog after the credential (out of
@@ -44,7 +43,7 @@ class _RecoveryKeyGroupState extends ConsumerState<RecoveryKeyGroup> {
           ],
           PassphraseState.unknown => [
             ListRow(
-              title: BackupStrings.makeNewKey,
+              title: 'Make a new recovery key',
               subtitle: 'This device can\'t show the current one.',
               onTap: _change,
             ),

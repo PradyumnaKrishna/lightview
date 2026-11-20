@@ -16,11 +16,10 @@ import '../../ui/components/status_card.dart';
 import '../../ui/components/tile_grid.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
-import '../common_strings.dart';
-import '../folders/folders_strings.dart';
-import '../library/library_strings.dart';
-import '../settings/backup_strings.dart';
-import '../settings/settings_strings.dart';
+import '../common_text.dart';
+import '../folders/folders_text.dart';
+import '../settings/backup_text.dart';
+import '../settings/settings_text.dart';
 
 /// The Library tab: a card while something needs
 /// the user (paused, a sync problem, storage low, syncing), then the collections as one
@@ -40,7 +39,7 @@ class LibraryPage extends ConsumerWidget {
             ? StateView.error(
                 title: 'Engine unavailable',
                 message: formatReason(status.error!),
-                action: AppButton(onPressed: () => ref.invalidate(statusProvider), label: CommonStrings.tryAgain),
+                action: AppButton(onPressed: () => ref.invalidate(statusProvider), label: tryAgain),
               )
             : const StateView.loading(),
       );
@@ -50,31 +49,24 @@ class LibraryPage extends ConsumerWidget {
         ref.watch(statusProvider.select((s) => s.requireValue.needsOwner)) +
         (ref.watch(syncProblemProvider) == null ? 0 : 1);
     final tiles = [
-      GridTileItem(
-        icon: Icons.favorite_border,
-        label: LibraryStrings.favorites,
-        onTap: () => context.push(Routes.favorites),
-      ),
-      GridTileItem(
-        icon: Icons.archive_outlined,
-        label: LibraryStrings.archive,
-        onTap: () => context.push(Routes.archive),
-      ),
-      GridTileItem(icon: Icons.lock_outline, label: LibraryStrings.hidden, onTap: () => context.push(Routes.hidden)),
+      GridTileItem(icon: Icons.favorite_border, label: 'Favorites', onTap: () => context.push(Routes.favorites)),
+      GridTileItem(icon: Icons.archive_outlined, label: 'Archive', onTap: () => context.push(Routes.archive)),
+      GridTileItem(icon: Icons.lock_outline, label: 'Hidden', onTap: () => context.push(Routes.hidden)),
       // The library's folders, each with its subfolders and photos.
       GridTileItem(
         icon: Icons.cloud_outlined,
         label: 'Cloud folders',
         detail: switch (folders) {
           null || [] => null,
-          final folders => FoldersStrings.tile(folders.length, folders.fold(0, (sum, f) => sum + f.photos + f.videos)),
+          final folders =>
+            '${countOf(folders.length, 'folder')} · ${countOf(folders.fold(0, (sum, f) => sum + f.photos + f.videos), 'file')}',
         },
         onTap: () => context.push(Routes.cloudFolders),
       ),
       GridTileItem(
         icon: Icons.health_and_safety_outlined,
         label: 'Library health',
-        detail: needsOwner == 0 ? 'Nothing needs you' : LibraryStrings.needYou(needsOwner),
+        detail: needsOwner == 0 ? 'Nothing needs you' : _needYou(needsOwner),
         badge: needsOwner,
         onTap: () => context.push(Routes.health),
       ),
@@ -102,7 +94,7 @@ class LibraryPage extends ConsumerWidget {
     if (settings.pause is! Running) {
       return StatusCard(
         icon: Icons.pause_circle_outline,
-        text: LibraryStrings.paused(settings.pause),
+        text: _paused(settings.pause),
         action: AppButton(
           emphasis: ButtonEmphasis.plain,
           onPressed: () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running())),
@@ -113,7 +105,7 @@ class LibraryPage extends ConsumerWidget {
     if (ref.watch(syncProblemProvider) case final problem?) {
       return StatusCard(
         icon: Icons.sync_problem,
-        text: BackupStrings.syncProblem(problem.problem, problem.device),
+        text: syncProblemText(problem.problem, problem.device),
         onTap: () => context.push(Routes.settingsBackup),
       );
     }
@@ -125,10 +117,18 @@ class LibraryPage extends ConsumerWidget {
       SyncState.checking || SyncState.readingDetails || SyncState.downloadingPreviews => StatusCard(
         icon: Icons.sync,
         // Its progress, so the whole status, only while it shows.
-        text: SettingsStrings.syncState(ref.watch(statusProvider).requireValue),
+        text: syncStateText(ref.watch(statusProvider).requireValue),
         onTap: () => context.push(Routes.activity),
       ),
       _ => null,
     };
   }
 }
+
+/// "Background data is paused until today 18:00".
+String _paused(Pause pause) => switch (pause) {
+  PausedUntil(:final until) => 'Background data is paused until ${formatWhen(until)}',
+  _ => 'Background data is paused until you resume',
+};
+
+String _needYou(int n) => n == 1 ? '1 needs you' : '$n need you';

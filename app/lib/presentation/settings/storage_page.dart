@@ -18,16 +18,14 @@ import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import '../common_strings.dart';
+import '../common_text.dart';
 import '../repair/repair_sheet.dart';
-import 'settings_strings.dart';
+import 'settings_text.dart';
 
 /// Settings › Storage: what Light View keeps on the phone, the original cache, and
 /// Free space.
 class StoragePage extends ConsumerWidget {
   const StoragePage({super.key});
-
-  static const cacheSizes = [0, AppSettings.gb, 2 * AppSettings.gb, 5 * AppSettings.gb];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -38,11 +36,11 @@ class StoragePage extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final storage = ref.watch(storageProvider);
     return PageScaffold(
-      title: SettingsStrings.storage,
+      title: 'Storage',
       body: AsyncBody(
         values: [settings, storage],
-        errorTitle: CommonStrings.loadFailed,
-        retryLabel: CommonStrings.tryAgain,
+        errorTitle: loadFailed,
+        retryLabel: tryAgain,
         onRetry: () => ref.invalidate(storageProvider),
         builder: (context) {
           final use = storage.requireValue;
@@ -71,8 +69,8 @@ class StoragePage extends ConsumerWidget {
                   contentPadding: const EdgeInsets.symmetric(horizontal: Space.l),
                   leading: _Dot(color: _color(context, i)),
                   minLeadingWidth: Space.m,
-                  title: Text(SettingsStrings.part(part)),
-                  subtitle: Text(SettingsStrings.partDetail(part), style: context.textStyles.muted),
+                  title: Text(_part(part)),
+                  subtitle: Text(_partDetail(part), style: context.textStyles.muted),
                   trailing: Text(formatBytes(use[part] ?? 0), style: Theme.of(context).textTheme.bodyLarge),
                 ),
               ListRow(
@@ -82,8 +80,14 @@ class StoragePage extends ConsumerWidget {
                   value: cacheBytes,
                   underline: const SizedBox.shrink(),
                   items: [
-                    for (final bytes in {...cacheSizes, cacheBytes}.toList()..sort())
-                      DropdownMenuItem(value: bytes, child: Text(bytes == 0 ? 'Off' : SettingsStrings.gb(bytes))),
+                    for (final bytes in {
+                      0,
+                      AppSettings.gb,
+                      2 * AppSettings.gb,
+                      5 * AppSettings.gb,
+                      cacheBytes,
+                    }.toList()..sort())
+                      DropdownMenuItem(value: bytes, child: Text(bytes == 0 ? 'Off' : gbText(bytes))),
                   ],
                   onChanged: (bytes) => settingsClient.updateSettings(SetOriginalCache(bytes!)),
                 ),
@@ -94,7 +98,7 @@ class StoragePage extends ConsumerWidget {
                 onTap: () async {
                   final freed = await device.clearOriginalCache();
                   container.invalidate(storageProvider);
-                  if (context.mounted) showToast(context, SettingsStrings.cleared(freed));
+                  if (context.mounted) showToast(context, 'Cleared ${formatBytes(freed)}');
                 },
               ),
             ],
@@ -128,17 +132,15 @@ class _Ring extends StatelessWidget {
 
   final StorageUse use;
 
-  static const size = 176.0;
-
   @override
   Widget build(BuildContext context) {
     final total = use.values.fold(0, (a, b) => a + b);
     final text = Theme.of(context).textTheme;
     return Semantics(
-      label: SettingsStrings.usedBy(total),
+      label: '${formatBytes(total)} used by Light View',
       excludeSemantics: true,
       child: SizedBox.square(
-        dimension: size,
+        dimension: 176,
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: 1),
           duration: Motion.slow * 2,
@@ -176,11 +178,10 @@ class _RingPainter extends CustomPainter {
   final Color track;
   final double sweep;
 
-  static const width = 18.0;
-
   /// Segments touch with flat ends: round caps overlap their neighbours and leave uneven gaps.
   @override
   void paint(Canvas canvas, Size size) {
+    const width = 18.0;
     final rect = (Offset.zero & size).deflate(width / 2);
     final paint = Paint()
       ..style = PaintingStyle.stroke
@@ -198,3 +199,21 @@ class _RingPainter extends CustomPainter {
   @override
   bool shouldRepaint(_RingPainter old) => old.sweep != sweep || !listEquals(old.parts, parts) || old.track != track;
 }
+
+String _part(StoragePart p) => switch (p) {
+  StoragePart.previews => 'Previews',
+  StoragePart.thumbnails => 'Thumbnails',
+  StoragePart.details => 'Photo details',
+  StoragePart.catalog => 'Catalog',
+  StoragePart.originalCache => 'Original cache',
+  StoragePart.other => 'Other',
+};
+
+String _partDetail(StoragePart p) => switch (p) {
+  StoragePart.previews => 'Downloaded once, shown full screen',
+  StoragePart.thumbnails => 'Made on the phone from previews',
+  StoragePart.details => 'Dates, places and cameras, kept so nothing downloads again',
+  StoragePart.catalog => 'The library\'s index; rebuilt from the rest',
+  StoragePart.originalCache => 'Originals kept after viewing',
+  StoragePart.other => 'Albums, favorites and settings: yours alone, so back them up',
+};

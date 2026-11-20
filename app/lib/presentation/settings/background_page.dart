@@ -11,10 +11,10 @@ import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/status_header.dart';
 import '../../ui/components/switch_row.dart';
+import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../common_strings.dart';
-import 'settings_strings.dart';
+import '../common_text.dart';
 
 /// Settings › Background: the answer at a glance, how work runs with the app closed, and
 /// the recent runs, newest first, alike runs in a row collapsed into one. What work does
@@ -30,7 +30,7 @@ class BackgroundPage extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final runs = ref.watch(runsProvider);
     return PageScaffold(
-      title: SettingsStrings.background,
+      title: 'Background',
       actions: [
         // Counts and states for asking for help; no file or folder names.
         IconButton(
@@ -41,8 +41,8 @@ class BackgroundPage extends ConsumerWidget {
       ],
       body: AsyncBody(
         values: [settings, runs],
-        errorTitle: CommonStrings.loadFailed,
-        retryLabel: CommonStrings.tryAgain,
+        errorTitle: loadFailed,
+        retryLabel: tryAgain,
         onRetry: () => ref.invalidate(runsProvider),
         builder: (context) {
           final s = settings.requireValue;
@@ -52,7 +52,7 @@ class BackgroundPage extends ConsumerWidget {
           return ListView(
             padding: const EdgeInsets.only(bottom: Space.xxl),
             children: [
-              StatusHeader(ok: latest?.outcome != RunOutcome.failed, title: SettingsStrings.backgroundState(latest)),
+              StatusHeader(ok: latest?.outcome != RunOutcome.failed, title: _backgroundState(latest)),
               const GroupTitle('With the app closed'),
               SwitchRow(
                 value: s.previewsWhileChargingOnly,
@@ -87,8 +87,8 @@ class BackgroundPage extends ConsumerWidget {
                     RunOutcome.finished || RunOutcome.timeUp => palette.accent,
                     _ => palette.muted,
                   },
-                  title: SettingsStrings.run(r),
-                  subtitle: SettingsStrings.runDetail(r),
+                  title: _run(r),
+                  subtitle: _runDetail(r),
                 ),
             ],
           );
@@ -97,3 +97,44 @@ class BackgroundPage extends ConsumerWidget {
     );
   }
 }
+
+String _backgroundState(BackgroundRun? latest) => switch (latest?.outcome) {
+  null => 'No background run yet',
+  RunOutcome.failed => 'The latest background run failed',
+  _ => 'Background work is running well',
+};
+
+String _run(BackgroundRun r) {
+  final work = switch (r.work) {
+    RunWork.pipeline => 'Background work',
+    RunWork.indexing => 'Index',
+    RunWork.previews => 'Previews',
+    RunWork.sync => 'Backup',
+  };
+  final times = r.times > 1 ? ' ×${r.times}' : '';
+  final trigger = switch (r.trigger) {
+    RunTrigger.periodic => 'scheduled',
+    RunTrigger.charger => 'on the charger',
+    RunTrigger.now => 'run now',
+    RunTrigger.asked => 'new work',
+    RunTrigger.followUp => 'continued',
+    RunTrigger.job => 'transfer',
+    RunTrigger.other => 'other',
+  };
+  return '$work$times · $trigger';
+}
+
+String _runDetail(BackgroundRun r) {
+  final outcome = switch (r.outcome) {
+    RunOutcome.finished => 'finished',
+    RunOutcome.timeUp => 'time up, continuing',
+    RunOutcome.offline => 'cloud unavailable',
+    RunOutcome.stopped => 'stopped',
+    RunOutcome.failed => 'failed',
+    RunOutcome.paused => 'paused',
+    RunOutcome.running => 'running',
+  };
+  return '$outcome · ${formatWhen(r.started)} · took ${_took(r.took)}';
+}
+
+String _took(Duration d) => d.inMinutes > 0 ? '${d.inMinutes} min' : '${d.inSeconds} s';

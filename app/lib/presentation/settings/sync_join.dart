@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/sync.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/dialogs.dart';
-import 'backup_strings.dart';
+import 'backup_text.dart';
 import 'passphrase_flow.dart';
 
 enum Joined {
@@ -58,11 +58,11 @@ Future<Joined> joinSync(BuildContext context, WidgetRef ref, {required bool askF
         );
         return Joined.stopped;
       case TurnOnFailed(:final problem):
-        await tell(context, title: 'Couldn\'t turn on backup', message: BackupStrings.syncProblem(problem));
+        await tell(context, title: 'Couldn\'t turn on backup', message: syncProblemText(problem));
         return Joined.stopped;
       // Asked again after a passphrase was made would loop; the engine is not expected to.
       case TurnOnNeedsPassphrase(libraryExists: false) when made:
-        await tell(context, title: 'Couldn\'t turn on backup', message: BackupStrings.syncProblem(SyncProblem.unknown));
+        await tell(context, title: 'Couldn\'t turn on backup', message: syncProblemText(SyncProblem.unknown));
         return Joined.stopped;
       case TurnOnNeedsPassphrase(libraryExists: false):
         if (!await makePassphrase(context, device: device, backup: backup)) return Joined.stopped;
@@ -75,7 +75,7 @@ Future<Joined> joinSync(BuildContext context, WidgetRef ref, {required bool askF
           message: askFirst
               ? 'It was changed on another device.'
               : 'Find it on your other device, in Settings › Library › Backup.',
-          error: outcome is TurnOnWrongPassphrase ? BackupStrings.wrongPassphrase : null,
+          error: outcome is TurnOnWrongPassphrase ? 'Incorrect recovery key' : null,
           action: 'Continue',
           onForgot: offerForgot ? () => forgot = true : null,
         );

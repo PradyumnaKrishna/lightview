@@ -14,8 +14,8 @@ import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import '../common_strings.dart';
-import '../settings/settings_strings.dart';
+import '../common_text.dart';
+import '../settings/settings_text.dart';
 
 /// How the library's reading of Drive goes, in one row from the status stream: a small
 /// state icon, the state and the last check, **Check now**, and **Activity**. The state
@@ -53,7 +53,7 @@ class FolderReadingHeader extends ConsumerWidget {
             child: Text.rich(
               TextSpan(
                 children: [
-                  TextSpan(text: SettingsStrings.syncState(status), style: mustAct ? context.textStyles.danger : null),
+                  TextSpan(text: syncStateText(status), style: mustAct ? context.textStyles.danger : null),
                   TextSpan(text: ' · ${_checked(status.lastCheck)}', style: context.textStyles.muted),
                 ],
               ),
@@ -65,7 +65,7 @@ class FolderReadingHeader extends ConsumerWidget {
                 ? null
                 : () async {
                     if (await ref.read(sourcesClientProvider).checkNow() is Failed && context.mounted) {
-                      showToast(context, CommonStrings.notNow, kind: ToastKind.error);
+                      showToast(context, notNow, kind: ToastKind.error);
                     }
                   },
             label: checking ? 'Checking…' : 'Check now',

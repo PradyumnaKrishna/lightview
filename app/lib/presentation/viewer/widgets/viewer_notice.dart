@@ -5,7 +5,7 @@ import '../../../ui/components/app_button.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 import '../../../ui/typography.dart';
-import '../../common_strings.dart';
+import '../../common_text.dart';
 
 class ViewerNotice extends StatelessWidget {
   const ViewerNotice(this.message, {super.key, this.retry, this.info});
@@ -34,8 +34,7 @@ class ViewerNotice extends StatelessWidget {
                 spacing: Space.s,
                 children: [
                   if (info != null) AppButton(emphasis: ButtonEmphasis.plain, onPressed: info, label: 'Info'),
-                  if (retry != null)
-                    AppButton(emphasis: ButtonEmphasis.tonal, onPressed: retry, label: CommonStrings.tryAgain),
+                  if (retry != null) AppButton(emphasis: ButtonEmphasis.tonal, onPressed: retry, label: tryAgain),
                 ],
               ),
             ],

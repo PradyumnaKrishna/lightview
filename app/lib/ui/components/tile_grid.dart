@@ -27,9 +27,6 @@ class TileGrid extends StatelessWidget {
   final List<GridTileItem> items;
   final int columns;
 
-  static const _outer = Radius.circular(Radii.l);
-  static const _inner = Radius.circular(Radii.s);
-
   @override
   Widget build(BuildContext context) {
     final rows = (items.length / columns).ceil();
@@ -64,11 +61,13 @@ class TileGrid extends StatelessWidget {
     final bottom = index + columns >= items.length;
     final left = column == 0;
     final right = column == columns - 1 || index == items.length - 1;
+    const outer = Radius.circular(Radii.l);
+    const inner = Radius.circular(Radii.s);
     return BorderRadius.only(
-      topLeft: top && left ? _outer : _inner,
-      topRight: top && right ? _outer : _inner,
-      bottomLeft: bottom && left ? _outer : _inner,
-      bottomRight: bottom && right ? _outer : _inner,
+      topLeft: top && left ? outer : inner,
+      topRight: top && right ? outer : inner,
+      bottomLeft: bottom && left ? outer : inner,
+      bottomRight: bottom && right ? outer : inner,
     );
   }
 }
@@ -78,9 +77,6 @@ class _Tile extends StatelessWidget {
 
   final GridTileItem item;
   final BorderRadius shape;
-
-  /// One height for every tile, with or without a detail line.
-  static const _minHeight = 68.0;
 
   @override
   Widget build(BuildContext context) {
@@ -95,7 +91,7 @@ class _Tile extends StatelessWidget {
       child: InkWell(
         onTap: item.onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: _minHeight),
+          constraints: const BoxConstraints(minHeight: 68),
           padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
           child: Row(
             spacing: Space.l,

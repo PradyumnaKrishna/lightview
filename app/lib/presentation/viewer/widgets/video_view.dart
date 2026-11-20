@@ -5,10 +5,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../../ui/format.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 import '../../../ui/typography.dart';
-import '../viewer_strings.dart';
 import 'viewer_notice.dart';
 
 /// A video streamed from Drive through the engine's byte-range provider, so seeking
@@ -129,19 +129,19 @@ class _VideoControls extends StatelessWidget {
             tooltip: value.isPlaying ? 'Pause' : 'Play',
             onPressed: value.isPlaying ? controller.pause : controller.play,
           ),
-          Text(ViewerStrings.length(value.position), style: style),
+          Text(formatLength(value.position), style: style),
           Expanded(
             child: Semantics(
               label: 'Seek',
               child: Slider(
                 value: value.position.inMilliseconds.clamp(0, length).toDouble(),
                 max: length > 0 ? length.toDouble() : 1,
-                semanticFormatterCallback: (_) => ViewerStrings.length(value.position),
+                semanticFormatterCallback: (_) => formatLength(value.position),
                 onChanged: length > 0 ? (ms) => controller.seekTo(Duration(milliseconds: ms.round())) : null,
               ),
             ),
           ),
-          Text(ViewerStrings.length(value.duration), style: style),
+          Text(formatLength(value.duration), style: style),
           IconButton(
             icon: Icon(value.volume == 0 ? Icons.volume_off : Icons.volume_up, color: palette.onMedia),
             tooltip: value.volume == 0 ? 'Unmute' : 'Mute',

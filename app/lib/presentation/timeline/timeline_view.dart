@@ -19,7 +19,7 @@ import '../../ui/components/floating_icon_button.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
-import '../common_strings.dart';
+import '../common_text.dart';
 import 'timeline_drag_select.dart';
 import 'timeline_layout.dart';
 import 'timeline_list.dart';
@@ -390,7 +390,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       action: AppButton(
         emphasis: ButtonEmphasis.plain,
         onPressed: () => ref.invalidate(daysProvider(scope)),
-        label: CommonStrings.tryAgain,
+        label: tryAgain,
       ),
     ),
     _ => const StateView.loading(),

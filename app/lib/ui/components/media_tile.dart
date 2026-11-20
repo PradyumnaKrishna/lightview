@@ -143,15 +143,12 @@ class _Tick extends StatelessWidget {
 
   final bool selected;
 
-  /// A little larger than a small icon, so the ring clears the check.
-  static const double _size = 22;
-
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return Container(
-      width: _size,
-      height: _size,
+      width: 22,
+      height: 22,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: selected ? palette.accent : palette.shade,

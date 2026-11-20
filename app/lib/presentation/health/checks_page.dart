@@ -8,8 +8,8 @@ import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
-import '../common_strings.dart';
-import 'health_strings.dart';
+import '../common_text.dart';
+import 'health_text.dart';
 
 class ChecksPage extends ConsumerWidget {
   const ChecksPage({super.key});
@@ -20,11 +20,11 @@ class ChecksPage extends ConsumerWidget {
     final container = ProviderScope.containerOf(context);
     final health = ref.watch(healthProvider);
     return PageScaffold(
-      title: HealthStrings.checks,
+      title: 'Background checks',
       body: AsyncBody(
         values: [health],
-        errorTitle: CommonStrings.loadFailed,
-        retryLabel: CommonStrings.tryAgain,
+        errorTitle: loadFailed,
+        retryLabel: tryAgain,
         onRetry: () => ref.invalidate(healthProvider),
         builder: (context) => ListView(
           children: [
@@ -35,10 +35,8 @@ class ChecksPage extends ConsumerWidget {
                   Severity.unknown => Icons.help_outline,
                   _ => Icons.warning_amber,
                 },
-                title: HealthStrings.check(c),
-                subtitle: c.ignored
-                    ? 'Ignored'
-                    : (HealthStrings.checkFacts(c.facts) ?? HealthStrings.severity(c.severity)),
+                title: checkName(c),
+                subtitle: c.ignored ? 'Ignored' : (checkFactsText(c.facts) ?? severityText(c.severity)),
                 trailing: c.ignored
                     ? AppButton(
                         emphasis: ButtonEmphasis.plain,

@@ -14,8 +14,7 @@ import '../../providers/engine_providers.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/tokens.dart';
-import '../choices/choice_strings.dart';
-import '../common_strings.dart';
+import '../choices/choice_text.dart';
 import 'details/details_sheet.dart';
 import 'viewer_state.dart';
 import 'viewer_swipe.dart';
@@ -143,13 +142,13 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
 
   void _mark(MediaItem item, Mark mark, {required bool on}) {
     // Nothing keys a choice until its details are read.
-    if (!item.isMarkable) return showToast(context, ChoiceStrings.notReady(1));
+    if (!item.isMarkable) return showToast(context, notReadyText(1));
     setState(() => _pending[(item.id, mark)] = on);
     showToast(
       context,
-      ChoiceStrings.marked(mark, on: on, count: 1),
+      markedText(mark, on: on, count: 1),
       kind: ToastKind.success,
-      action: (CommonStrings.undo, () => _undo(item, mark, on: on)),
+      action: ('Undo', () => _undo(item, mark, on: on)),
     );
   }
 

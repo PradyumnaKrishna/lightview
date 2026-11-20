@@ -16,10 +16,9 @@ import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import '../common_strings.dart';
-import 'backup_strings.dart';
+import '../common_text.dart';
+import 'backup_text.dart';
 import 'passphrase_flow.dart';
-import 'settings_strings.dart';
 
 /// A device unseen for months is only marked; nothing is removed on its own. Entries are
 /// sealed in Drive, so nothing can be listed before the recovery key is entered here.
@@ -43,11 +42,11 @@ class DevicesPage extends ConsumerWidget {
       (_, _) => ref.invalidate(syncDevicesProvider),
     );
     return PageScaffold(
-      title: SettingsStrings.devices,
+      title: 'Devices',
       body: AsyncBody(
         values: [devices],
-        errorTitle: CommonStrings.loadFailed,
-        retryLabel: CommonStrings.tryAgain,
+        errorTitle: loadFailed,
+        retryLabel: tryAgain,
         onRetry: () => ref.invalidate(syncDevicesProvider),
         builder: (context) => switch (devices.requireValue) {
           DevicesListed(:final devices) => ListView(
@@ -58,9 +57,9 @@ class DevicesPage extends ConsumerWidget {
                   title: d.name,
                   subtitle: switch (removals[d.stream]) {
                     (failed: true, :final problem, id: _, kind: _, target: _, left: _) =>
-                      'Couldn\'t remove · ${BackupStrings.syncProblem(problem ?? SyncProblem.unknown)}',
+                      'Couldn\'t remove · ${syncProblemText(problem ?? SyncProblem.unknown)}',
                     (problem: final problem?, failed: false, id: _, kind: _, target: _, left: _) =>
-                      'Removing… ${BackupStrings.syncProblem(problem)} · trying again soon',
+                      'Removing… ${syncProblemText(problem)} · trying again soon',
                     _? => 'Removing…',
                     null when d.stale => 'Not seen since ${formatDay(d.lastSynced)}',
                     null => 'Seen ${formatWhen(d.lastSynced)}',
@@ -130,7 +129,7 @@ class DevicesPage extends ConsumerWidget {
           message: 'Save it somewhere safe. Your other devices get it on their own.',
         );
       case RemoveDeviceFailed(:final problem):
-        showToast(context, BackupStrings.syncProblem(problem), kind: ToastKind.error);
+        showToast(context, syncProblemText(problem), kind: ToastKind.error);
     }
   }
 }

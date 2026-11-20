@@ -9,8 +9,8 @@ import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/palette.dart';
-import '../common_strings.dart';
-import '../folders/folders_strings.dart';
+import '../common_text.dart';
+import '../folders/folders_text.dart';
 import '../folders/sign_in.dart';
 import '../timeline/timeline_view.dart';
 
@@ -28,12 +28,12 @@ class PhotosPage extends ConsumerWidget {
     // A failed refresh keeps the page shown (the timeline stays mounted).
     if ((account.hasError && !account.hasValue) || (folders.hasError && !folders.hasValue)) {
       body = StateView.error(
-        title: CommonStrings.loadFailed,
+        title: loadFailed,
         action: AppButton(
           onPressed: () => ref
             ..invalidate(accountProvider)
             ..invalidate(libraryFoldersProvider),
-          label: CommonStrings.tryAgain,
+          label: tryAgain,
         ),
       );
     } else if (!account.hasValue || !folders.hasValue) {
@@ -42,21 +42,21 @@ class PhotosPage extends ConsumerWidget {
       body = switch ((account.requireValue != null, folders.requireValue.isNotEmpty)) {
         (false, false) => StateView.empty(
           icon: Icons.cloud_outlined,
-          title: FoldersStrings.signInTitle,
-          message: FoldersStrings.signInMessage,
+          title: signInTitle,
+          message: signInMessage,
           // A first sign-in looks for the library in Drive before Add a folder (onboarding.md).
           action: AppButton(
             onPressed: () async {
               if (await signIn(context) && context.mounted) await context.push(Routes.firstRun);
             },
-            label: FoldersStrings.signIn,
+            label: 'Sign in',
           ),
         ),
         (true, false) => StateView.empty(
           icon: Icons.photo_library_outlined,
           title: 'No photos yet',
           message: 'Choose the Drive folder that holds your photos.',
-          action: AppButton(onPressed: () => context.push(Routes.addFolder), label: FoldersStrings.addFolder),
+          action: AppButton(onPressed: () => context.push(Routes.addFolder), label: 'Add a folder'),
         ),
         (false, true) => Column(
           children: [
@@ -66,11 +66,7 @@ class PhotosPage extends ConsumerWidget {
                 content: const Text('Signed out of Drive: new photos and originals wait'),
                 backgroundColor: context.palette.raised,
                 actions: [
-                  AppButton(
-                    emphasis: ButtonEmphasis.plain,
-                    onPressed: () => signIn(context),
-                    label: FoldersStrings.signIn,
-                  ),
+                  AppButton(emphasis: ButtonEmphasis.plain, onPressed: () => signIn(context), label: 'Sign in'),
                 ],
               ),
             ),

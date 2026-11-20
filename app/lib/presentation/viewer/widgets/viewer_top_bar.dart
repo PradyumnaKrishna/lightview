@@ -8,15 +8,14 @@ import '../../../domain/models/opened.dart';
 import '../../../domain/models/repair.dart';
 import '../../../providers/engine_providers.dart';
 import '../../../ui/components/progress_line.dart';
+import '../../../ui/format.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 import '../../../ui/typography.dart';
 import '../../choices/choice_actions.dart';
 import '../../repair/repair_sheet.dart';
-import '../../repair/repair_strings.dart';
-import '../../timeline/timeline_strings.dart';
+import '../../timeline/timeline_text.dart';
 import '../viewer_state.dart';
-import '../viewer_strings.dart';
 import 'download_bar.dart';
 
 typedef MarkedOf = bool Function(MediaItem item, Mark mark);
@@ -133,8 +132,8 @@ class _Title extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final palette = context.palette;
     final city = ref.watch(itemDetailsProvider(item.id)).value?.place?.city;
-    final date = TimelineStrings.day(item.capturedAt, thisYear: DateTime.now().year);
-    final time = ViewerStrings.time(item.capturedAt);
+    final date = dayTitle(item.capturedAt, thisYear: DateTime.now().year);
+    final time = formatTime(item.capturedAt);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -205,7 +204,7 @@ class _More extends ConsumerWidget {
         entry(
           Icons.build_outlined,
           'Repair…',
-          () => showRepairSheet(context, target: ItemsTarget({item.id}), title: RepairStrings.repair),
+          () => showRepairSheet(context, target: ItemsTarget({item.id}), title: 'Repair'),
         ),
       ],
     );

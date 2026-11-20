@@ -6,9 +6,9 @@ import 'package:light_view/domain/models/health.dart';
 import 'package:light_view/domain/models/sync.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
-import 'package:light_view/presentation/health/health_strings.dart';
+import 'package:light_view/presentation/health/health_text.dart';
 import 'package:light_view/presentation/settings/backup_page.dart';
-import 'package:light_view/presentation/settings/backup_strings.dart';
+import 'package:light_view/presentation/settings/backup_text.dart';
 import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
 import 'package:light_view/ui/components/list_row.dart';
 import 'package:light_view/ui/components/status_card.dart';
@@ -71,7 +71,7 @@ void main() {
         ..checkStates[CheckKind.storage] = (severity: Severity.needsYou, facts: paused, action: null),
     );
 
-    expect(find.widgetWithText(ListRow, HealthStrings.checkFacts(paused)!), findsOneWidget);
+    expect(find.widgetWithText(ListRow, checkFactsText(paused)!), findsOneWidget);
   });
 
   testWidgets('Share report shares the health summary ahead of the diagnostics', (tester) async {
@@ -86,7 +86,7 @@ void main() {
     await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
     await tap(tester, find.bySemanticsLabel('Library'));
-    await tap(tester, find.widgetWithText(StatusCard, BackupStrings.syncProblem(SyncProblem.noSpace)));
+    await tap(tester, find.widgetWithText(StatusCard, syncProblemText(SyncProblem.noSpace)));
 
     expect(find.byType(BackupPage), findsOneWidget);
   });

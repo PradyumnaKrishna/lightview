@@ -137,8 +137,6 @@ class _Toast extends StatefulWidget {
 }
 
 class _ToastState extends State<_Toast> {
-  static const _shown = Duration(seconds: 3);
-
   bool _visible = false;
 
   late Timer _timer;
@@ -151,7 +149,7 @@ class _ToastState extends State<_Toast> {
     });
     final until = widget.until;
     if (until == null) {
-      _timer = Timer(_shown, _hide);
+      _timer = Timer(const Duration(seconds: 3), _hide);
     } else {
       _timer = Timer(Duration.zero, () {});
       until.whenComplete(() {

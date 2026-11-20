@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/outcome.dart';
 import '../../domain/models/settings.dart';
+import '../../domain/models/storage_use.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/async_body.dart';
@@ -14,8 +15,8 @@ import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
-import '../common_strings.dart';
-import 'settings_strings.dart';
+import '../common_text.dart';
+import 'settings_text.dart';
 
 /// Settings › Library: the way to Backup, pausing, the daily limit
 /// and mobile data, and which photos get a preview ahead of being opened (with what each
@@ -34,11 +35,11 @@ class LibrarySettingsPage extends ConsumerWidget {
     // whole page.
     final backup = ref.watch(syncStatusProvider.select((s) => (on: s.value?.on, last: s.value?.lastSynced)));
     return PageScaffold(
-      title: SettingsStrings.library,
+      title: 'Library',
       body: AsyncBody(
         values: [status, settings, estimates],
-        errorTitle: CommonStrings.loadFailed,
-        retryLabel: CommonStrings.tryAgain,
+        errorTitle: loadFailed,
+        retryLabel: tryAgain,
         onRetry: () => ref
           ..invalidate(statusProvider)
           ..invalidate(settingsProvider)
@@ -64,7 +65,7 @@ class LibrarySettingsPage extends ConsumerWidget {
               ListRow(
                 title: paused ? 'Resume' : 'Pause',
                 subtitle: paused
-                    ? SettingsStrings.paused(s.pause)
+                    ? _paused(s.pause)
                     : 'Stops checking Drive and using data in the background. Opening a photo still loads it.',
                 onTap: paused
                     ? () => settingsClient.updateSettings(const SetPause(Running()))
@@ -74,9 +75,9 @@ class LibrarySettingsPage extends ConsumerWidget {
                 title: 'Daily data limit',
                 subtitle: switch (s.dailyLimit) {
                   DailyLimit.notSet =>
-                    '${SettingsStrings.limit(s.dailyLimit)} · '
-                        '${SettingsStrings.today(st.usedTodayBytes, s.dailyLimit)}',
-                  _ => SettingsStrings.today(st.usedTodayBytes, s.dailyLimit),
+                    '${_limitText(s.dailyLimit)} · '
+                        '${dataUsedText(st.usedTodayBytes, s.dailyLimit)}',
+                  _ => dataUsedText(st.usedTodayBytes, s.dailyLimit),
                 },
                 onTap: () => _limit(context, ref, s.dailyLimit),
               ),
@@ -87,11 +88,7 @@ class LibrarySettingsPage extends ConsumerWidget {
                 child: Column(
                   children: [
                     for (final m in MobileData.values)
-                      RadioListTile(
-                        value: m,
-                        title: Text(SettingsStrings.mobile(m)),
-                        subtitle: Text(SettingsStrings.mobileDetail(m)),
-                      ),
+                      RadioListTile(value: m, title: Text(_mobile(m)), subtitle: Text(_mobileDetail(m))),
                   ],
                 ),
               ),
@@ -105,21 +102,17 @@ class LibrarySettingsPage extends ConsumerWidget {
                 child: Column(
                   children: [
                     for (final e in estimates.requireValue)
-                      RadioListTile(
-                        value: e.scope,
-                        title: Text(SettingsStrings.scope(e.scope)),
-                        subtitle: Text(SettingsStrings.estimate(e)),
-                      ),
+                      RadioListTile(value: e.scope, title: Text(_scope(e.scope)), subtitle: Text(_estimate(e))),
                   ],
                 ),
               ),
               if (pending > 0)
                 ListRow(
-                  title: SettingsStrings.downloadNow(pending),
+                  title: 'Download ${formatCount(pending)} previews now',
                   subtitle: 'Ignores the charging rule; keeps the daily data limit.',
                   onTap: () async {
                     if (await device.downloadPreviewsNow() is Failed && context.mounted) {
-                      showToast(context, CommonStrings.notNow, kind: ToastKind.error);
+                      showToast(context, notNow, kind: ToastKind.error);
                     }
                   },
                 ),
@@ -160,12 +153,49 @@ class LibrarySettingsPage extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final limit in DailyLimit.values)
-              RadioListTile(value: limit, title: Text(SettingsStrings.limit(limit))),
+            for (final limit in DailyLimit.values) RadioListTile(value: limit, title: Text(_limitText(limit))),
           ],
         ),
       ),
     );
     if (limit != null) await settingsClient.updateSettings(SetDailyLimit(limit));
   }
+}
+
+String _paused(Pause pause) => switch (pause) {
+  PausedUntil(:final until) => 'Paused until ${formatWhen(until)}',
+  _ => 'Paused until you resume',
+};
+
+String _limitText(DailyLimit limit) => switch (limit.bytes) {
+  null => 'Not set',
+  final bytes => gbText(bytes),
+};
+
+String _mobile(MobileData m) => switch (m) {
+  MobileData.never => 'Never',
+  MobileData.openedOnly => 'Items I open',
+  MobileData.everything => 'Everything',
+};
+
+String _mobileDetail(MobileData m) => switch (m) {
+  MobileData.never => 'Only Wi-Fi, even for a photo you open',
+  MobileData.openedOnly => 'Photos you open; background work waits for Wi-Fi',
+  MobileData.everything => 'Background work too, within the daily data limit',
+};
+
+String _scope(PreviewScope s) => switch (s) {
+  PreviewScope.all => 'All photos',
+  PreviewScope.lastYear => 'Last 12 months',
+  PreviewScope.openedOnly => 'Only ones I open',
+};
+
+String _estimate(PreviewEstimate e) {
+  if (e.toDownload == 0) return 'All downloaded · ${formatBytes(e.onPhoneBytes)} on this phone';
+  final days = switch (e.days) {
+    null => '',
+    final d => ', $d day${d == 1 ? '' : 's'} at your limit',
+  };
+  return '${formatCount(e.toDownload)} to download · about ${formatBytes(e.downloadBytes)}$days · '
+      '${formatBytes(e.onPhoneBytes)} when done';
 }

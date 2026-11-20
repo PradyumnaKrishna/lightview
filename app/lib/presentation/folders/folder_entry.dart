@@ -12,15 +12,12 @@ import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import 'folders_strings.dart';
+import 'folders_text.dart';
 
 class FolderEntry extends StatelessWidget {
   const FolderEntry({super.key, required this.folder});
 
   final LibraryFolder folder;
-
-  /// The folder icon's size, its badge on its corner.
-  static const _iconSize = 40.0;
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +46,7 @@ class FolderEntry extends StatelessWidget {
       ScanComplete() => (_Reading.upToDate, 'Up to date'),
     };
     final contents = [
-      FoldersStrings.contents(photos: folder.photos, videos: folder.videos, folders: 0),
+      folderContentsText(photos: folder.photos, videos: folder.videos, folders: 0),
       if (folder.encryption == Encryption.crypt) 'Encrypted',
     ].where((part) => part.isNotEmpty).join(' · ');
     final (badge, color) = switch (reading) {
@@ -89,10 +86,10 @@ class FolderEntry extends StatelessWidget {
             spacing: Space.m,
             children: [
               SizedBox.square(
-                dimension: _iconSize,
+                dimension: 40,
                 child: Stack(
                   children: [
-                    Icon(Icons.folder, size: _iconSize, color: palette.accent),
+                    Icon(Icons.folder, size: 40, color: palette.accent),
                     Positioned(
                       right: 0,
                       bottom: 0,

@@ -29,8 +29,6 @@ class TimelinePinchZoom extends StatefulWidget {
 }
 
 class _TimelinePinchZoomState extends State<TimelinePinchZoom> {
-  static const hysteresis = 0.15;
-
   int _startColumns = 0;
 
   @override
@@ -51,7 +49,7 @@ class _TimelinePinchZoomState extends State<TimelinePinchZoom> {
             final wanted = _startColumns / details.scale;
             // Past the halfway point by a margin, so fingers resting near it do not flip
             // between two counts.
-            if ((wanted - widget.columns).abs() < 0.5 + hysteresis) return;
+            if ((wanted - widget.columns).abs() < 0.5 + 0.15) return;
             final next = wanted.round().clamp(widget.minColumns, widget.maxColumns);
             if (next != widget.columns) widget.onColumns(next, details.localFocalPoint);
           };

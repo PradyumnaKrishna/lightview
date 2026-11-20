@@ -9,10 +9,10 @@ import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/filter_pill.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 import '../timeline/timeline_view.dart';
 import 'search_filters.dart';
-import 'search_strings.dart';
 
 /// Search: words and filters over the catalog on the phone, the
 /// results in the timeline's grid. Before any search, quick links.
@@ -113,7 +113,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 ),
                 FilterPill(
                   icon: Icons.photo_library_outlined,
-                  label: current.types.isEmpty ? 'Type' : SearchStrings.types(current.types),
+                  label: current.types.isEmpty ? 'Type' : _types(current.types),
                   selected: current.types.isNotEmpty,
                   onSelected: (_) async {
                     final picked = await pickTypes(context, current.types);
@@ -165,9 +165,9 @@ class _Results extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (count > 0) Text(SearchStrings.results(count), style: text.labelLarge),
+              if (count > 0) Text(_results(count), style: text.labelLarge),
               // Places and cameras come from details still being read (Google Photos says so too).
-              if (detailsLeft > 0) Text(SearchStrings.incomplete(detailsLeft), style: text.bodySmall),
+              if (detailsLeft > 0) Text(_incomplete(detailsLeft), style: text.bodySmall),
             ],
           ),
         ),
@@ -184,3 +184,15 @@ class _Results extends ConsumerWidget {
     );
   }
 }
+
+String _results(int n) => n == 1 ? '1 result' : '${formatCount(n)} results';
+
+/// "Photos", or "Photos +2" for several.
+String _types(Set<SearchType> types) {
+  final first = SearchType.values.firstWhere(types.contains);
+  return types.length == 1 ? searchTypeName(first) : '${searchTypeName(first)} +${types.length - 1}';
+}
+
+/// "Still reading 1,204 photos' details: places and cameras may be missing".
+String _incomplete(int left) =>
+    'Still reading ${formatCount(left)} photos\' details: places and cameras may be missing';

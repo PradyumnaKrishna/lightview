@@ -8,7 +8,7 @@ import '../../domain/library_index.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import 'timeline_layout.dart';
-import 'timeline_strings.dart';
+import 'timeline_text.dart';
 
 /// Whether the scrubber's thumb is being dragged: rows wait for it to stop before loading.
 class TimelineScrubbing extends InheritedNotifier<ValueNotifier<bool>> {
@@ -148,7 +148,7 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
     widget.controller.jumpTo(offset.clamp(0.0, widget.controller.position.maxScrollExtent));
   }
 
-  String _label(int day) => TimelineStrings.day(widget.layout.days[day].day, thisYear: DateTime.now().year);
+  String _label(int day) => dayTitle(widget.layout.days[day].day, thisYear: DateTime.now().year);
 
   int _dayIndexAt(double offset) => widget.layout.locate(widget.layout.itemAt(0, offset).$1).$1;
 
@@ -198,7 +198,7 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
                             child: Padding(
                               padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.xs),
                               child: Text(
-                                TimelineStrings.day(_dayAt(controller.offset), thisYear: DateTime.now().year),
+                                dayTitle(_dayAt(controller.offset), thisYear: DateTime.now().year),
                                 style: Theme.of(context).textTheme.labelLarge,
                               ),
                             ),
@@ -240,7 +240,7 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
                           },
                           child: Semantics(
                             label: 'Drag to move through the timeline',
-                            value: TimelineStrings.day(_dayAt(controller.offset), thisYear: DateTime.now().year),
+                            value: dayTitle(_dayAt(controller.offset), thisYear: DateTime.now().year),
                             increasedValue: _label(_monthFrom(-1)),
                             decreasedValue: _label(_monthFrom(1)),
                             onIncrease: () => _jumpTo(_monthFrom(-1)),

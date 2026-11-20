@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Routes is a namespace of paths and path builders, read as `Routes.settings`, like
+// Flutter's `Icons`: one set, written once.
+// ignore_for_file: avoid_classes_with_only_static_members
 
 import '../domain/models/health.dart';
 import '../domain/models/scope.dart';

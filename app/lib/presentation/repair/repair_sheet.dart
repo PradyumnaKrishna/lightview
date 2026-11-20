@@ -8,8 +8,8 @@ import '../../ui/components/app_button.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/format.dart';
 import '../../ui/tokens.dart';
-import 'repair_strings.dart';
 
 Future<void> showRepairSheet(BuildContext context, {required RepairTarget target, required String title}) async {
   final healthClient = ProviderScope.containerOf(context).read(healthClientProvider);
@@ -59,8 +59,8 @@ class _RepairSheetState extends State<_RepairSheet> {
             CheckboxListTile(
               value: chosen.contains(o.id),
               onChanged: (on) => setState(() => on! ? chosen.add(o.id) : chosen.remove(o.id)),
-              title: Text(RepairStrings.name(o)),
-              subtitle: Text(RepairStrings.cost(o)),
+              title: Text(_repairName(o)),
+              subtitle: Text(_repairCost(o)),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, 0),
@@ -70,4 +70,22 @@ class _RepairSheetState extends State<_RepairSheet> {
       );
     },
   );
+}
+
+String _repairName(RepairOffer offer) => switch (offer.kind) {
+  RepairKind.rederive => 'Read details and remake thumbnail',
+  RepairKind.previewAgain => 'Download the preview again',
+  RepairKind.extraPreviews => 'Previews outside your setting',
+  RepairKind.other => offer.label,
+};
+
+/// "Free · 3 files", "About 4.1 MB to download", "Frees 96 MB · 310 MB downloads if they come back".
+String _repairCost(RepairOffer o) {
+  final files = '${o.files} file${o.files == 1 ? '' : 's'}';
+  if (o.freedBytes > 0) {
+    final back = o.comesBackBytes > 0 ? ' · ${formatBytes(o.comesBackBytes)} downloads if needed again' : '';
+    return 'Frees ${formatBytes(o.freedBytes)} · $files$back';
+  }
+  if (o.downloadBytes > 0) return 'About ${formatBytes(o.downloadBytes)} to download, within today\'s data limit';
+  return 'Free: nothing downloads · $files';
 }
