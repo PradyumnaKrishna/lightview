@@ -965,9 +965,8 @@ interface DeviceApi {
   /** Marked sensitive, so clipboard previews hide it; cleared after a minute. */
   fun copySecret(text: String)
   fun appVersion(): String
-  suspend fun diagnostics(): String
-  /** Opens Android's share sheet with [text] as plain text; returns once it shows. */
-  fun shareText(text: String)
+  /** None of the report names a file, folder or device. Returns once the sheet shows. */
+  suspend fun shareDiagnostics(preface: String)
   suspend fun storage(): StorageMessage
   suspend fun clearOriginalCache(): Long
   suspend fun previewEstimates(): List<PreviewEstimateMessage>
@@ -1055,35 +1054,20 @@ interface DeviceApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.DeviceApi.diagnostics$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.DeviceApi.shareDiagnostics$separatedMessageChannelSuffix", codec)
         if (api != null) {
-          channel.setMessageHandler { _, reply ->
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val prefaceArg = args[0] as String
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.diagnostics())
+                api.shareDiagnostics(prefaceArg)
+                listOf(null)
               } catch (exception: Throwable) {
                 DevicePigeonUtils.wrapError(exception)
               }
               reply.reply(wrapped)
             }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.DeviceApi.shareText$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val textArg = args[0] as String
-            val wrapped: List<Any?> = try {
-              api.shareText(textArg)
-              listOf(null)
-            } catch (exception: Throwable) {
-              DevicePigeonUtils.wrapError(exception)
-            }
-            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

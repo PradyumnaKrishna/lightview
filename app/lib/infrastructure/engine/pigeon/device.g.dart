@@ -728,33 +728,16 @@ class DeviceApi {
     return pigeonVar_replyValue! as String;
   }
 
-  Future<String> diagnostics() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.DeviceApi.diagnostics$pigeonVar_messageChannelSuffix';
+  /// None of the report names a file, folder or device. Returns once the sheet shows.
+  Future<void> shareDiagnostics(String preface) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.DeviceApi.shareDiagnostics$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as String;
-  }
-
-  /// Opens Android's share sheet with [text] as plain text; returns once it shows.
-  Future<void> shareText(String text) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.DeviceApi.shareText$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[text]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[preface]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);

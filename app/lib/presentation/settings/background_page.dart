@@ -36,7 +36,7 @@ class BackgroundPage extends ConsumerWidget {
         IconButton(
           icon: const Icon(Icons.share_outlined),
           tooltip: 'Share diagnostics',
-          onPressed: () async => device.shareText(await device.diagnostics()),
+          onPressed: () => device.shareDiagnostics(''),
         ),
       ],
       body: AsyncBody(

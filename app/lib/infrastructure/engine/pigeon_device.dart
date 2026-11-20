@@ -44,10 +44,7 @@ class PigeonDevice implements DeviceClient {
   Future<String> appVersion() => _api.appVersion();
 
   @override
-  Future<String> diagnostics() => _api.diagnostics();
-
-  @override
-  Future<void> shareText(String text) => _api.shareText(text);
+  Future<void> shareDiagnostics(String preface) => _api.shareDiagnostics(preface);
 
   @override
   Future<StorageUse> storage() async {

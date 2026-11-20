@@ -74,11 +74,11 @@ void main() {
     expect(find.widgetWithText(ListRow, HealthStrings.checkFacts(paused)!), findsOneWidget);
   });
 
-  testWidgets('Share report shares the health summary with the diagnostics report', (tester) async {
+  testWidgets('Share report shares the health summary ahead of the diagnostics', (tester) async {
     await openHealth(tester);
     await tap(tester, find.byTooltip('Share report'));
 
-    expect(engine.sharedTexts.single, contains(await engine.diagnostics()));
+    expect(engine.sharedDiagnostics.single, startsWith('Library health'));
   });
 
   testWidgets('a sync problem shows as a Library card that opens Backup', (tester) async {

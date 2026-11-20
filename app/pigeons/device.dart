@@ -143,11 +143,9 @@ abstract class DeviceApi {
 
   String appVersion();
 
+  /// None of the report names a file, folder or device. Returns once the sheet shows.
   @async
-  String diagnostics();
-
-  /// Opens Android's share sheet with [text] as plain text; returns once it shows.
-  void shareText(String text);
+  void shareDiagnostics(String preface);
 
   @async
   StorageMessage storage();

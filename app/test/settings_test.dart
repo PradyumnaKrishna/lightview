@@ -61,10 +61,10 @@ void main() {
     expect((await engine.settings().first).pause, isA<Running>());
   });
 
-  testWidgets('Share diagnostics shares the engine\'s diagnostics report', (tester) async {
+  testWidgets('Share diagnostics shares the engine\'s diagnostics alone', (tester) async {
     await openSettings(tester, ['Background']);
     await tap(tester, find.byTooltip('Share diagnostics'));
-    expect(engine.sharedTexts, [await engine.diagnostics()]);
+    expect(engine.sharedDiagnostics, ['']);
   });
 
   testWidgets('the picked daily limit is kept', (tester) async {

@@ -12,11 +12,13 @@ import `in`.onpy.lightview.engine.source.TokenProvider
 import `in`.onpy.lightview.engine.source.bearer
 import `in`.onpy.lightview.engine.source.driveFailure
 import `in`.onpy.lightview.engine.source.driveJson
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -118,10 +120,12 @@ interface AppData {
  * [AppData] over Drive's REST API (v3).
  *
  * @param tokens access tokens with the `drive.appdata` scope only, never the media token.
+ * @param log hears one line per request ([RequestLog]), for diagnosing slow sync on a device.
  */
 class DriveAppData(
     private val tokens: TokenProvider,
     private val api: String = DRIVE_API,
+    log: ((String) -> Unit)? = null,
     client: OkHttpClient = DriveSource.SHARED,
     pacer: DrivePacer = DrivePacer.DRIVE,
 ) : AppData {
@@ -129,8 +133,52 @@ class DriveAppData(
         client
             .newBuilder()
             .authenticator(DriveSource.TokenRefresh(tokens))
+            .apply { if (log != null) addInterceptor(RequestLog(log)) }
             .addInterceptor(pacer)
             .build()
+
+    /**
+     * No names or IDs, so the user's data never reaches the log. It runs outside the pacer, so its
+     * waits are included.
+     */
+    private class RequestLog(private val log: (String) -> Unit) : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response {
+            val request = chain.request()
+            val segments = request.url.pathSegments
+            val at = segments.indexOf("files")
+            val endpoint =
+                when {
+                    at < 0 -> {
+                        segments.lastOrNull().orEmpty()
+                    }
+
+                    at == segments.lastIndex -> {
+                        if (request.url.queryParameter("q") !=
+                            null
+                        ) {
+                            "files (listing)"
+                        } else {
+                            "files"
+                        }
+                    }
+
+                    else -> {
+                        "files/{id}" + segments.drop(at + 2).joinToString("") { "/$it" }
+                    }
+                }
+            val started = System.nanoTime()
+            val took = { (System.nanoTime() - started) / 1_000_000 }
+            val response =
+                try {
+                    chain.proceed(request)
+                } catch (e: IOException) {
+                    log("drive ${request.method} $endpoint failed ${e.javaClass.simpleName} ${took()} ms")
+                    throw e
+                }
+            log("drive ${request.method} $endpoint ${response.code} ${took()} ms")
+            return response
+        }
+    }
 
     private val upload = api.replace("/drive/v3", "/upload/drive/v3")
 

@@ -9,7 +9,6 @@ import android.net.ConnectivityManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.StatFs
-import android.util.Log
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Run_log
 import `in`.onpy.lightview.engine.library.DeviceFacts
@@ -58,8 +57,7 @@ class Reliability internal constructor(
     ) {
         /** Logs how the run ended, here and to logcat. */
         fun finish(outcome: Outcome, detail: String? = null) {
-            Log.i(
-                TAG,
+            EngineLog.info(
                 "${work.dbValue} run (${trigger.dbValue}) ended: ${outcome.dbValue}${detail?.let {
                     ", $it"
                 }.orEmpty()}",

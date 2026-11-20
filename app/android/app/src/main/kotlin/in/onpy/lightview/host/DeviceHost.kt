@@ -15,6 +15,7 @@ import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.PreviewScope
@@ -130,11 +131,17 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
             .versionName
             .orEmpty()
 
-    override suspend fun diagnostics(): String = io { engine().diagnostics() }
-
-    // Always the chooser, so the user picks where a report goes each time.
-    override fun shareText(text: String) {
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    // Always the chooser, so the user picks where the report goes each time.
+    override suspend fun shareDiagnostics(preface: String) {
+        val file = io { engine().diagnostics(preface) }
+        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
+        val send =
+            Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .putExtra(Intent.EXTRA_SUBJECT, "Light View diagnostics")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = ClipData.newRawUri(null, uri)
         activity.startActivity(Intent.createChooser(send, null))
     }
 

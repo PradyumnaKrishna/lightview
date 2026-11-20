@@ -321,14 +321,11 @@ class FakeEngine
   @override
   Future<String> appVersion() async => '1.0.0 (1)';
 
-  @override
-  Future<String> diagnostics() async => 'Light View diagnostics\nItems: ${_items.length}\n';
-
-  /// Every text [shareText] was asked to share, for tests.
-  final List<String> sharedTexts = [];
+  /// The preface of every diagnostics share asked for, for tests.
+  final List<String> sharedDiagnostics = [];
 
   @override
-  Future<void> shareText(String text) async => sharedTexts.add(text);
+  Future<void> shareDiagnostics(String preface) async => sharedDiagnostics.add(preface);
 
   String? _account;
   String? _crypt;

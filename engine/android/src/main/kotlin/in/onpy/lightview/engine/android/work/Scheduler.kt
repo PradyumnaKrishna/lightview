@@ -5,7 +5,6 @@ import android.app.job.JobScheduler
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.PowerManager
-import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -20,10 +19,10 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import `in`.onpy.lightview.engine.android.EngineLog
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.Reliability
 import `in`.onpy.lightview.engine.android.RunTrigger
-import `in`.onpy.lightview.engine.android.TAG
 import `in`.onpy.lightview.engine.android.startedEngine
 import `in`.onpy.lightview.engine.io.LocalStorage
 import `in`.onpy.lightview.engine.pipeline.FollowNetwork
@@ -102,11 +101,12 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
 /** Logs a run that failed unexpectedly: a full disk waits for space, anything else is a failure. */
 internal fun failed(run: Reliability.Run?, e: Exception) {
     val full = LocalStorage.fullIn(e)
-    if (full == null) Log.e(TAG, "pipeline run failed", e)
+    if (full == null) EngineLog.error("pipeline run failed", e)
     runCatching {
         run?.finish(
             if (full != null) Reliability.Outcome.Waiting else Reliability.Outcome.Failed,
-            full?.let { "Storage full: ${it.detail}" } ?: e.toString(),
+            // The class only: a message may quote a name, and this reaches the log file.
+            full?.let { "Storage full: ${it.detail}" } ?: e.javaClass.name,
         )
     }
 }
@@ -181,11 +181,11 @@ internal object Scheduler {
      */
     fun after(workManager: WorkManager, next: Next, replaceWaiting: Boolean = true) {
         if (next !is Next.FollowUps) {
-            Log.i(TAG, "no follow-up")
+            EngineLog.info("no follow-up")
             return
         }
         for (run in next.runs) {
-            Log.i(TAG, "follow-up in ${run.delay.seconds} s, network ${run.network}, charger ${run.charging}")
+            EngineLog.info("follow-up in ${run.delay.seconds} s, network ${run.network}, charger ${run.charging}")
             once(workManager, RunTrigger.FollowUp, run.network, run.charging, batteryNotLow = true, replaceWaiting) {
                 if (!run.delay.isZero) setInitialDelay(run.delay.toMillis(), TimeUnit.MILLISECONDS)
             }

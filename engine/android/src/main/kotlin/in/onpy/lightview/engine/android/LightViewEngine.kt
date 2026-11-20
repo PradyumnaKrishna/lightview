@@ -33,6 +33,7 @@ import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport
+import `in`.onpy.lightview.engine.diagnostics.LogFile
 import `in`.onpy.lightview.engine.io.LocalFiles
 import `in`.onpy.lightview.engine.io.LocalStorage
 import `in`.onpy.lightview.engine.io.StorageFull
@@ -167,7 +168,7 @@ class LightViewEngine internal constructor(
     private val onDemand =
         CoroutineScope(
             SupervisorJob() + Dispatchers.IO +
-                CoroutineExceptionHandler { _, e -> Log.e(TAG, "engine job failed", e) },
+                CoroutineExceptionHandler { _, e -> EngineLog.error("engine job failed", e) },
         )
 
     private val phoneStorage = PhoneStorage(context.noBackupFilesDir, originals)
@@ -208,13 +209,20 @@ class LightViewEngine internal constructor(
 
     private val requests = PipelineRequests(File(context.noBackupFilesDir, "pipeline.json"))
 
+    /** What this device knows of the library's files in Drive's hidden folder. */
+    private val syncStore = SyncStore(user)
+
     /** The user's choices kept in step with the library's other devices, through Drive's hidden folder. */
     val sync: LibrarySync =
         LibrarySync(
             context,
-            DriveAppData(drive.appData, driveApi),
+            DriveAppData(
+                drive.appData,
+                driveApi,
+                log = EngineLog::debug,
+            ),
             userData,
-            SyncStore(user),
+            syncStore,
             device = { deviceInfo(context) },
             backupKeys,
             SecretStore(File(context.noBackupFilesDir, "sync.key.enc")),
@@ -430,7 +438,7 @@ class LightViewEngine internal constructor(
             rules = { rules(live.value) },
             conditions = ::conditions,
             clock = clock,
-            failed = { stage, e -> Log.e(TAG, "stage $stage failed", e) },
+            failed = { stage, e -> EngineLog.error("stage $stage failed", e) },
             intents = sync::intentStates,
         )
 
@@ -664,7 +672,7 @@ class LightViewEngine internal constructor(
                         pipeline.run(deadline, turn) { stage, slice ->
                             val note = note(stage, slice)
                             slices += note
-                            Log.i(TAG, "background: $note")
+                            EngineLog.info("background: $note")
                         }
                     }
             } finally {
@@ -751,21 +759,21 @@ class LightViewEngine internal constructor(
                         try {
                             pipeline.run(Instant.MAX) { stage, slice ->
                                 sliced = true
-                                Log.i(TAG, "app: ${note(stage, slice)}")
+                                EngineLog.info("app: ${note(stage, slice)}")
                             }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
                             // Stages' own failures stay in the pipeline; this is the loop's (the
                             // phone's state unreadable): the loop waits and looks again.
-                            Log.e(TAG, "app's run failed", e)
+                            EngineLog.error("app's run failed", e)
                             RunOutcome.Idle
                         } finally {
                             showing.cancel()
                         }
                     }
                 // Only a run that did something: the loop looks again every minute while idle.
-                if (sliced) Log.i(TAG, "app run ended: $outcome")
+                if (sliced) EngineLog.info("app run ended: $outcome")
                 if (outcome !is RunOutcome.More) {
                     shown.dismiss()
                     notification = null
@@ -882,21 +890,39 @@ class LightViewEngine internal constructor(
     suspend fun clearOriginalCache(): Long = phoneStorage.clearOriginalCache()
 
     /**
-     * A plain-text report of the library's and the device's state for the user to
-     * share, with no file or folder names (see [DiagnosticsReport]).
+     * The diagnostics the user shares, as one text file ready for the share sheet: [preface]
+     * (the app's own summary), the report of the library's and the device's state, then the
+     * engine's log ([EngineLog]). None of it names a file, folder or device ([DiagnosticsReport]).
+     * A file, not text: the log is too long for a share's text.
+     *
+     * @throws java.io.IOException when the file can't be written (the phone is full).
      */
-    suspend fun diagnostics(): String {
+    suspend fun diagnostics(preface: String): File {
         val settings = settingsStore.current()
-        return diagnosticsReport(
-            context,
-            database,
-            reliability,
-            health,
-            settings,
-            storage(),
-            previewsSince(settings),
-            clock.instant(),
-        )
+        val report =
+            diagnosticsReport(
+                context,
+                database,
+                reliability,
+                health,
+                settings,
+                storage(),
+                previewsSince(settings),
+                syncStore,
+                userData,
+                clock.instant(),
+            )
+        return withContext(Dispatchers.IO) {
+            ShareFolder(File(context.cacheDir, "shared")).start().write("light-view-diagnostics.txt") { out ->
+                out.writer().use {
+                    it
+                        .append(if (preface.isEmpty()) "" else "$preface\n")
+                        .append(report)
+                        .append("\nEngine log, oldest first\n")
+                        .append(EngineLog.text())
+                }
+            }
+        }
     }
 
     // Counted, never limited; background reads reserve their bytes instead.
@@ -953,6 +979,7 @@ class LightViewEngine internal constructor(
          */
         fun create(context: Context): LightViewEngine {
             val app = context.applicationContext
+            EngineLog.keepIn(LogFile(File(app.filesDir, "logs")))
             val databases = EngineDatabases.open(app)
             val fake = fakeDrive(app)
             return LightViewEngine(

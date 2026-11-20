@@ -53,10 +53,8 @@ class HealthPage extends ConsumerWidget {
         IconButton(
           icon: const Icon(Icons.share_outlined),
           tooltip: 'Share report',
-          // The page's summary, then the diagnostics report: neither names a file or folder.
-          onPressed: shown == null
-              ? null
-              : () async => device.shareText('${HealthStrings.report(shown)}\n${await device.diagnostics()}'),
+          // The page's summary ahead of the diagnostics: neither names a file or folder.
+          onPressed: shown == null ? null : () => device.shareDiagnostics(HealthStrings.report(shown)),
         ),
       ],
       body: AsyncBody(

@@ -8,7 +8,12 @@ import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.readDetails
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.sync.FakeAppData
+import `in`.onpy.lightview.engine.sync.SyncDevice
+import `in`.onpy.lightview.engine.sync.recoveryKey
 import kotlinx.coroutines.test.runTest
+import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -42,4 +47,35 @@ class DiagnosticsReportTest {
             val names = listOf("Holiday", "Ana", "Bob", "beach", "secret", "not-a-photo", "Fixtures", "/fixtures")
             assertTrue(names.none { it in text }, text)
         }
+
+    @Test
+    fun `the sync section numbers devices, never naming them`() {
+        val drive = FakeAppData()
+        val clock = MutableClock()
+        val phone = SyncDevice("Ana's Pixel", drive, clock, recoveryKey())
+        val tablet = SyncDevice("Bob's tablet", drive, clock, phone.recovery)
+        phone.turnOn()
+        tablet.turnOn()
+        repeat(2) { listOf(phone, tablet).forEach { it.sync() } }
+
+        val text = DiagnosticsReport("Light View test", clock.instant()).sync(tablet.store, tablet.user).toString()
+
+        assertTrue("Device 1:" in text, text)
+        assertTrue(listOf("Ana", "Bob", "Pixel", "tablet").none { it in text }, text)
+    }
+
+    @Test
+    fun `a failure is logged by its classes, never its message`() {
+        val log = LogFile(createTempDirectory().toFile())
+
+        log.write(
+            'E',
+            "stage Details failed",
+            IllegalStateException("bad name Holiday Ana/beach.jpg", SourceException(SourceError.Offline, "Ana")),
+        )
+
+        val text = log.text()
+        assertTrue("IllegalStateException" in text && "SourceException (Offline)" in text, text)
+        assertTrue("Ana" !in text, text)
+    }
 }

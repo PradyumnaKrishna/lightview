@@ -203,11 +203,8 @@ abstract interface class DeviceClient {
 
   Future<String> appVersion();
 
-  /// A plain-text report for sharing, naming no file or folder.
-  Future<String> diagnostics();
-
-  /// Opens Android's share sheet with [text] as plain text.
-  Future<void> shareText(String text);
+  /// The report names no file, folder or device.
+  Future<void> shareDiagnostics(String preface);
 
   /// What work is doing now, then each change, pushed while listened to. One listener at
   /// a time (the engine's channel has one): `activityProvider` shares it.

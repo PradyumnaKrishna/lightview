@@ -2,6 +2,9 @@
 package `in`.onpy.lightview.engine.diagnostics
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.sync.ItemKind
+import `in`.onpy.lightview.engine.sync.SyncStore
+import `in`.onpy.lightview.engine.user.UserData
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -77,6 +80,59 @@ class DiagnosticsReport(title: String, generatedAt: Instant) {
                 .recent()
                 .executeAsList()
                 .map { "${it.day}: ${bytes(it.bytes)}" },
+        )
+        return this
+    }
+
+    /**
+     * Adds the sync section: whether a first sync finished, what stops writes, this device's
+     * entry and copies, the other devices by number (never by name: users name them), and
+     * the packs read from each, by kind.
+     */
+    fun sync(store: SyncStore, user: UserData): DiagnosticsReport {
+        val state = user.syncState()
+        val own = store.ownEntry()
+        val packs = store.packs().groupBy { it.name.stream }
+
+        fun packsOf(stream: String) =
+            packs[stream]
+                .orEmpty()
+                .groupBy { store.itemsOf(it.name.name).firstOrNull()?.kind ?: ItemKind.Details }
+                .entries
+                .joinToString { (kind, some) ->
+                    "${some.size} ${kind.name.lowercase()} (${bytes(some.sumOf { it.bytes })})"
+                }.ifEmpty { "no packs" }
+        val peers = store.peers().filter { it.stream != state.stream }
+        section(
+            "Sync",
+            listOfNotNull(
+                "On this device: ${if (state.stream.isEmpty()) "no stream" else "stream started"}, " +
+                    "first sync ${if (state.page_token == null) "not finished" else "finished"}",
+                "Writes stopped: ${store.stop?.let { it::class.simpleName } ?: "no"}; keys due: ${store.keysDue}",
+                "Batches published: ${state.next_seq}; entry written ${own.at?.let(
+                    ::time,
+                ) ?: "never"} (seq ${own.seq})",
+                "Copies here: " +
+                    (
+                        own.kept
+                            ?.copies
+                            .orEmpty()
+                            .joinToString {
+                                "${time(
+                                    it.at,
+                                )} ${it.level} ${bytes(it.bytes)}"
+                            }.ifEmpty { "none" }
+                    ),
+                "Packs from here: ${packsOf(state.stream)}",
+            ) +
+                peers.mapIndexed { i, peer ->
+                    val copy = peer.entry?.copies?.maxByOrNull { it.seq }
+                    "Device ${i + 1}: app ${peer.appVersion}, last seen ${time(peer.lastSeen.toEpochMilli())}, " +
+                        "newest copy ${copy?.let { time(it.at) } ?: "none"}, " +
+                        "batches ${store.mergedThrough(peer.stream)} of ${peer.entry?.opsNext ?: "?"} in, " +
+                        "packs ${packsOf(peer.stream)}" +
+                        (if (peer.rolledBack) ", rolled back" else "")
+                },
         )
         return this
     }
