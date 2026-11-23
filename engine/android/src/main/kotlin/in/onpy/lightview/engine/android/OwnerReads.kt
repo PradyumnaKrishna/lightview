@@ -22,15 +22,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.time.Duration
 
-/**
- * The user's own reads: opening an item, viewing, saving and sharing originals, and the
- * previews already on the phone. They are counted in today's usage but never limited by
- * the budget, and the mobile-data rule "Never" applies to them as to background work.
- *
- * @param source a library folder's source for the user's reads, metered but unlimited.
- * @param mobileData the user's mobile-data setting now.
- * @param isMetered whether the phone is on a metered network now.
- */
 class OwnerReads internal constructor(
     private val context: Context,
     private val database: CatalogDatabase,
@@ -40,7 +31,7 @@ class OwnerReads internal constructor(
     private val originals: Originals,
     private val downloads: OwnerDownloads,
     private val source: (sourceId: Long) -> MediaSource,
-    private val mobileData: () -> MobileData,
+    private val openedOnMobile: () -> Boolean,
     private val isMetered: () -> Boolean,
 ) {
     // Background work yields to reads the user waits for before each next file: every read shares
@@ -315,8 +306,7 @@ class OwnerReads internal constructor(
             size = content.size,
         )
 
-    /** Mobile data is set to download nothing, and the phone is on it. */
-    private fun noMobileData() = mobileData() == MobileData.Never && isMetered()
+    private fun noMobileData() = !openedOnMobile() && isMetered()
 
     private companion object {
         val OWNER_YIELD = Duration.ofMinutes(1).toMillis()

@@ -34,12 +34,14 @@ Future<Joined> joinSync(BuildContext context, WidgetRef ref, {required bool askF
   final sync = ref.read(syncClientProvider);
   final backup = ref.read(backupClientProvider);
   final device = ref.read(deviceClientProvider);
-  Future<TurnOn> turnOn([String? passphrase]) async =>
-      await unlockedToKeep(device, 'Back up to Drive') ? sync.turnOn(passphrase: passphrase) : const TurnOnCancelled();
+  Future<TurnOn> turnOn([String? passphrase]) async => await unlockedToKeep(device, 'Sync your collections')
+      ? sync.turnOn(passphrase: passphrase)
+      : const TurnOnCancelled();
   var outcome = askFirst ? const TurnOnNeedsPassphrase(libraryExists: true) : await turnOn();
   var made = false;
   while (true) {
-    if (!context.mounted) return Joined.stopped;
+    // Joined holds with the page gone too: what the user chose with it still applies.
+    if (!context.mounted) return outcome is TurnedOn ? Joined.on : Joined.stopped;
     String? passphrase;
     switch (outcome) {
       case TurnedOn():
@@ -49,7 +51,7 @@ Future<Joined> joinSync(BuildContext context, WidgetRef ref, {required bool askF
       case TurnOnRefused(:final refusal):
         await tell(
           context,
-          title: 'Couldn\'t turn on backup',
+          title: 'Couldn\'t turn on sync',
           message: switch (refusal) {
             TurnOnRefusal.newerApp =>
               'Light View\'s data in Drive was made by a newer version of Light View. Update the app first.',
@@ -58,11 +60,11 @@ Future<Joined> joinSync(BuildContext context, WidgetRef ref, {required bool askF
         );
         return Joined.stopped;
       case TurnOnFailed(:final problem):
-        await tell(context, title: 'Couldn\'t turn on backup', message: syncProblemText(problem));
+        await tell(context, title: 'Couldn\'t turn on sync', message: syncProblemText(problem));
         return Joined.stopped;
       // Asked again after a passphrase was made would loop; the engine is not expected to.
       case TurnOnNeedsPassphrase(libraryExists: false) when made:
-        await tell(context, title: 'Couldn\'t turn on backup', message: syncProblemText(SyncProblem.unknown));
+        await tell(context, title: 'Couldn\'t turn on sync', message: syncProblemText(SyncProblem.unknown));
         return Joined.stopped;
       case TurnOnNeedsPassphrase(libraryExists: false):
         if (!await makePassphrase(context, device: device, backup: backup)) return Joined.stopped;
@@ -74,7 +76,7 @@ Future<Joined> joinSync(BuildContext context, WidgetRef ref, {required bool askF
           device: device,
           message: askFirst
               ? 'It was changed on another device.'
-              : 'Find it on your other device, in Settings › Library › Backup.',
+              : 'Find it on your other device, in Settings › Backup and sync.',
           error: outcome is TurnOnWrongPassphrase ? 'Incorrect recovery key' : null,
           action: 'Continue',
           onForgot: offerForgot ? () => forgot = true : null,

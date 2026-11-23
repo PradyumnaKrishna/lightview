@@ -24,11 +24,11 @@ import `in`.onpy.lightview.engine.android.Reliability
 import `in`.onpy.lightview.engine.android.RunTrigger
 import `in`.onpy.lightview.engine.android.startedEngine
 import `in`.onpy.lightview.engine.io.LocalStorage
+import `in`.onpy.lightview.engine.pipeline.DataKind
 import `in`.onpy.lightview.engine.pipeline.FollowNetwork
 import `in`.onpy.lightview.engine.pipeline.Next
 import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.RETRY_AFTER
-import `in`.onpy.lightview.engine.pipeline.Rules
 import `in`.onpy.lightview.engine.pipeline.RunOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -129,14 +129,17 @@ internal object Scheduler {
     private val FLEX: Duration = Duration.ofHours(2)
 
     /**
-     * Schedules the periodic runs with [rules]' network. [policy] UPDATE at start and when
-     * the rules change, so the requests follow the settings.
+     * Schedules the periodic runs: the plain one on any network, as sync's stages run on
+     * any; the one on the charger, for the stages that wait for it, on mobile data only when
+     * the user's switches ([onMobile]) let previews or backups use it, never a one-off
+     * grant, which ends long before a periodic run. [policy] UPDATE at start and when the
+     * switches change, so the requests follow the settings.
      */
-    fun schedulePeriodic(workManager: WorkManager, rules: Rules, policy: ExistingPeriodicWorkPolicy) {
+    fun schedulePeriodic(workManager: WorkManager, onMobile: Set<DataKind>, policy: ExistingPeriodicWorkPolicy) {
         val periodic =
             PeriodicWorkRequestBuilder<PipelineWorker>(EVERY.toHours(), TimeUnit.HOURS, FLEX.toHours(), TimeUnit.HOURS)
                 .addTag(trigger(RunTrigger.Periodic))
-                .setConstraints(constraints(light(rules), charging = false, batteryNotLow = true))
+                .setConstraints(constraints(FollowNetwork.Connected, charging = false, batteryNotLow = true))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
                 .build()
         workManager.enqueueUniquePeriodicWork(PERIODIC, policy, periodic)
@@ -145,7 +148,11 @@ internal object Scheduler {
                 .addTag(trigger(RunTrigger.Charger))
                 .setConstraints(
                     constraints(
-                        if (rules.bulkOnMobile) FollowNetwork.Connected else FollowNetwork.Unmetered,
+                        if (onMobile.any { it == DataKind.Previews || it == DataKind.Backup }) {
+                            FollowNetwork.Connected
+                        } else {
+                            FollowNetwork.Unmetered
+                        },
                         charging = true,
                         batteryNotLow = false,
                     ),
@@ -155,15 +162,15 @@ internal object Scheduler {
     }
 
     /**
-     * A run as soon as a network the lightest stage may use allows, after [delay]; the run
-     * finds what is left and queues its own follow-ups. [expedited] when the user asked.
+     * A run as soon as any network allows, as sync's stages may use any, after [delay]; the
+     * run finds what is left and queues its own follow-ups. [expedited] when the user asked.
      * Blocks; call on an IO thread.
      */
-    fun runNow(workManager: WorkManager, rules: Rules, delay: Duration = Duration.ZERO, expedited: Boolean = false) {
+    fun runNow(workManager: WorkManager, delay: Duration = Duration.ZERO, expedited: Boolean = false) {
         once(
             workManager,
             if (expedited) RunTrigger.Now else RunTrigger.Asked,
-            light(rules),
+            FollowNetwork.Connected,
             charging = false,
             batteryNotLow = false,
         ) {
@@ -228,8 +235,6 @@ internal object Scheduler {
         val policy = if (running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
         workManager.enqueueUniqueWork(name, policy, request)
     }
-
-    private fun light(rules: Rules) = if (rules.lightOnMobile) FollowNetwork.Connected else FollowNetwork.Unmetered
 
     private fun constraints(network: FollowNetwork, charging: Boolean, batteryNotLow: Boolean): Constraints =
         Constraints

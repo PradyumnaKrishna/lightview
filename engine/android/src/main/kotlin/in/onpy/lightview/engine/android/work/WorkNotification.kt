@@ -20,10 +20,10 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 
 /**
- * The one notification for background work: titled by the pipeline's running stage
- * ("Downloading from your backup", "Reading details", "Backing up to Drive"; the Keys stage
- * deleting Light View's data in Drive says that, with its intent's count), with what is
- * left of its work ("1,160 left", as the stage counted it when its slice began) and a bar
+ * The one notification for background work: titled by the pipeline's running stage, naming
+ * sync (collections) and backup (details and previews) apart ("Syncing collections",
+ * "Backing up details and previews"; the Keys stage deleting Light View's data in Drive
+ * says that, with its intent's count), with what is left of its work ("1,160 left", as the stage counted it when its slice began) and a bar
  * without an end (a slice's own count restarted at every slice), a **Pause** action that pauses all background work
  * ([PauseDownloadsReceiver]), and a tap that opens the app.
  *
@@ -66,16 +66,61 @@ internal class WorkNotification(private val context: Context) {
 
     private fun post(force: Boolean) {
         val now = SystemClock.elapsedRealtime()
-        val manager = manager()
-        if (!manager.areNotificationsEnabled()) return
         synchronized(open) {
             if (!force && now - lastShown < 1_000) return
             lastShown = now
         }
-        manager.notify(ID, notification())
+        Notifications.post(context, ID, notification())
     }
 
     private fun manager() = context.getSystemService(NotificationManager::class.java)
+
+    /**
+     * What the notification says while [stage] runs. Collections (albums, favorites, archive
+     * and hidden) sync; details and previews are backed up: neither is called the other.
+     */
+    private fun title(stage: StageId): String =
+        when (stage) {
+            StageId.Keys -> {
+                "Checking the library's keys"
+            }
+
+            StageId.Choices -> {
+                "Syncing collections"
+            }
+
+            StageId.Walk -> {
+                "Checking your folders"
+            }
+
+            StageId.FetchDetails -> {
+                "Getting details from your backup"
+            }
+
+            StageId.FetchPreviews -> {
+                "Getting previews from your backup"
+            }
+
+            StageId.Details -> {
+                "Reading details"
+            }
+
+            StageId.Local -> {
+                "Making thumbnails"
+            }
+
+            StageId.Previews -> {
+                "Downloading previews"
+            }
+
+            StageId.Upload -> {
+                "Backing up details and previews"
+            }
+
+            StageId.Copy -> {
+                "Saving a restore point"
+            }
+        }
 
     private fun notification(): Notification {
         val status = synchronized(open) { shown }
@@ -125,20 +170,6 @@ internal class WorkNotification(private val context: Context) {
             }
         }
 
-        /** What the notification says while [stage] runs. */
-        fun title(stage: StageId): String =
-            when (stage) {
-                StageId.Keys -> "Checking the library's keys"
-                StageId.Choices -> "Updating albums and favorites"
-                StageId.Walk -> "Checking your folders"
-                StageId.Fetch -> "Downloading from your backup"
-                StageId.Details -> "Reading details"
-                StageId.Local -> "Making thumbnails"
-                StageId.Previews -> "Downloading previews"
-                StageId.Upload -> "Backing up to Drive"
-                StageId.Copy -> "Saving today's backup"
-            }
-
         // A fresh builder each time: build() hands out the builder's own notification, so a shared
         // builder let a run change it while the foreground service parcelled it ("Duplicate key in ArrayMap").
         private fun builder(context: Context): Notification.Builder {
@@ -187,7 +218,7 @@ object NotificationTap {
     /** Library health, where the user signs in again or reconnects a folder. */
     const val HEALTH = "health"
 
-    /** Settings › Backup, where keeping choices the same on the user's devices is managed. */
+    /** Settings › Backup and sync, where syncing collections and backing up are managed. */
     const val BACKUP = "backup"
 }
 

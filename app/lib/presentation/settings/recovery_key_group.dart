@@ -6,15 +6,14 @@ import '../../domain/models/backup.dart';
 import '../../infrastructure/engine/clients.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/dialogs.dart';
-import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/tokens.dart';
 import 'passphrase_flow.dart';
 
-/// Backup's recovery key group: showing it in a dialog after the credential (out of
-/// screenshots while it shows) and changing it, or making one when there is none or this
-/// phone doesn't know its own. Nothing shows until its state is known. A key that replaced
-/// the user's from another device is pointed out until they are shown it.
+/// What the recovery key is for, under Make and Show.
+const _needed = 'Needed to add a device or open an encrypted backup';
+
 class RecoveryKeyGroup extends ConsumerStatefulWidget {
   const RecoveryKeyGroup({super.key});
 
@@ -32,15 +31,9 @@ class _RecoveryKeyGroupState extends ConsumerState<RecoveryKeyGroup> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const GroupTitle('Recovery key', subtitle: 'Needed to add a device or restore an encrypted backup.'),
+        const Divider(height: Space.xxl),
         ...switch (state) {
-          PassphraseState.none => [
-            ListRow(
-              title: 'Make a recovery key',
-              subtitle: 'Made when you turn on backup or encrypt a backup file.',
-              onTap: _make,
-            ),
-          ],
+          PassphraseState.none => [ListRow(title: 'Make a recovery key', subtitle: _needed, onTap: _make)],
           PassphraseState.unknown => [
             ListRow(
               title: 'Make a new recovery key',
@@ -51,7 +44,9 @@ class _RecoveryKeyGroupState extends ConsumerState<RecoveryKeyGroup> {
           PassphraseState.known => [
             ListRow(
               title: 'Show recovery key',
-              subtitle: ref.watch(syncStatusProvider).value?.keyReplaced == true ? 'Changed on another device' : null,
+              subtitle: ref.watch(syncStatusProvider).value?.keyReplaced == true
+                  ? 'Changed on another device'
+                  : _needed,
               onTap: _show,
             ),
             ListRow(title: 'Change recovery key', onTap: _change),

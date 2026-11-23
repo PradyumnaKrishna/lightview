@@ -9,26 +9,25 @@ import '../../infrastructure/engine/clients.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/progress_dialog.dart';
 import '../../ui/components/sheet.dart';
-import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import 'backup_level_sheet.dart';
 import 'backup_text.dart';
 import 'passphrase_flow.dart';
 
-// Backup › To a file: saving a backup file and restoring one. Both
-// ask for the credential first, as the files hold hidden items; a phone with no screen
-// lock proceeds.
+// Backup and sync's backup files: exporting one and restoring one.
+// Both ask for the credential first, as the files hold hidden items; a phone with no
+// screen lock proceeds.
 
-/// Saves a backup file: the level and whether it is encrypted picked in a sheet, its
-/// progress, then where it went. An encrypted backup the engine finds no passphrase for
-/// makes one first, then starts again.
+/// Exports a backup file: the level and whether it is encrypted picked in a sheet, its
+/// progress, then a dialog saying where it went (the Finished notification says it too). An
+/// encrypted backup the engine finds no passphrase for makes one first, then starts again.
 Future<void> backUpToFile(
   BuildContext context,
   DeviceClient device,
   BackupClient backup,
   Map<BackupLevel, int> sizes,
 ) async {
-  if (!await unlocked(device, 'Save a backup') || !context.mounted) return;
+  if (!await unlocked(device, 'Export a backup') || !context.mounted) return;
   final choice = await showSheet<({BackupLevel level, bool encrypt})>(
     context,
     builder: (context) => BackupLevelSheet(sizes: sizes),
@@ -47,7 +46,8 @@ Future<void> backUpToFile(
     );
     if (!context.mounted) return;
     if (end case BackupSaved(:final path)) {
-      showToast(context, 'Saved to $path');
+      // Where it went is said once, here at the end.
+      await tell(context, title: 'Backup exported', message: 'In $path');
       return;
     }
     if (end is! BackupNeedsPassphrase || !await makePassphrase(context, device: device, backup: backup)) return;
@@ -126,7 +126,7 @@ String _refused(BackupRefusal refusal) => switch (refusal) {
   BackupRefusal.madeByNewer => 'This backup was made by a newer version of Light View. Update the app first.',
   BackupRefusal.madeBefore050 => 'This backup was made by Light View 0.4 or earlier, which this version doesn\'t read.',
   BackupRefusal.damaged => 'This backup is damaged.',
-  BackupRefusal.incomplete => 'This backup is incomplete: its choices are missing.',
+  BackupRefusal.incomplete => 'This backup is incomplete: its collections are missing.',
 };
 
 /// Describes [file] and asks before merging it.
@@ -184,16 +184,16 @@ class _BackupDialogState extends State<_BackupDialog> {
   @override
   Widget build(BuildContext context) => switch (_last) {
     BackupFailed(:final cause) => AlertDialog(
-      title: const Text('Backup failed'),
+      title: const Text('Couldn\'t export the backup'),
       content: Text(_failed(cause)),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
     ),
     BackupWriting(:final done, :final total) && final last when total > 0 => ProgressDialog(
-      title: 'Backing up…',
+      title: 'Exporting…',
       fraction: done / total,
       line: '${formatCount(last.done)} of ${formatCount(last.total)} files',
     ),
-    _ => const ProgressDialog(title: 'Backing up…'),
+    _ => const ProgressDialog(title: 'Exporting…'),
   };
 }
 
@@ -259,9 +259,9 @@ String _describe(BackupFile b) =>
 
 /// What restoring [l] adds; never a replacement.
 String _merges(BackupLevel l) => switch (l) {
-  BackupLevel.data => 'Adds its albums and favorites. Nothing here is replaced.',
-  BackupLevel.details => 'Adds its albums, favorites and photo details. Nothing here is replaced.',
-  BackupLevel.complete => 'Adds its albums, favorites, photo details and previews. Nothing here is replaced.',
+  BackupLevel.data => 'Adds its collections. Nothing here is replaced.',
+  BackupLevel.details => 'Adds its collections and photo details. Nothing here is replaced.',
+  BackupLevel.complete => 'Adds its collections, photo details and previews. Nothing here is replaced.',
 };
 
 String _report(RestoreReport r) =>

@@ -161,11 +161,9 @@ final previewEstimatesProvider = FutureProvider.autoDispose(
   (ref) => ref.watch(deviceClientProvider).previewEstimates(),
 );
 final storageProvider = FutureProvider.autoDispose((ref) => ref.watch(deviceClientProvider).storage());
-final runsProvider = FutureProvider.autoDispose((ref) => ref.watch(deviceClientProvider).runs());
 
 /// Pushed only while watched; the one listener of the engine's activity channel.
 final activityProvider = StreamProvider.autoDispose((ref) => ref.watch(deviceClientProvider).activity());
-final backupFolderProvider = FutureProvider.autoDispose((ref) => ref.watch(backupClientProvider).backupFolder());
 final backupSizesProvider = FutureProvider.autoDispose((ref) => ref.watch(backupClientProvider).backupSizes());
 
 /// Whether this phone keeps its choices in step through Drive, as the engine pushes it
@@ -204,12 +202,6 @@ final driveSpaceProvider = FutureProvider.autoDispose((ref) {
 final syncDevicesProvider = FutureProvider.autoDispose((ref) {
   ref.refreshOnSyncToggle();
   return ref.watch(syncClientProvider).devices();
-});
-
-/// Every device's dated copies in Drive, for Backup › Copies.
-final syncCopiesProvider = FutureProvider.autoDispose((ref) {
-  ref.refreshOnSyncToggle();
-  return ref.watch(syncClientProvider).copies();
 });
 
 /// Whether the backup passphrase is set, and whether this phone knows it to show it:

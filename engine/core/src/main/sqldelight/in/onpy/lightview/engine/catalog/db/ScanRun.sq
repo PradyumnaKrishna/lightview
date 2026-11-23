@@ -84,3 +84,8 @@ SELECT s.display_name FROM library_source s
 JOIN scan_run r ON r.id = (SELECT max(id) FROM scan_run WHERE source_id = s.id)
 WHERE r.cause = 'PermissionRevoked'
 ORDER BY s.id;
+
+walkedInFull:
+SELECT EXISTS (SELECT 1 FROM library_source)
+   AND NOT EXISTS (SELECT 1 FROM library_source s
+                   WHERE NOT EXISTS (SELECT 1 FROM scan_run r WHERE r.source_id = s.id AND r.status = 'complete'));

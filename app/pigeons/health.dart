@@ -237,9 +237,9 @@ abstract class HealthApi {
   @async
   void ignore(ProblemGroupMessage group, List<String>? ids, bool ignored);
 
-  /// Starts what fixing [kind] takes: a system screen, or work; why not, when it can't.
+  /// [onMobileData]: the user allowed mobile data for this run only (`SettingsApi.mobileConsentNeeded`).
   @async
-  CauseMessage? fixCheck(CheckKindMessage kind);
+  CauseMessage? fixCheck(CheckKindMessage kind, bool onMobileData);
 
   @async
   void ignoreCheck(CheckKindMessage kind, bool ignored);

@@ -52,6 +52,10 @@ import kotlin.time.toKotlinDuration
  * @param awaitLimit the longest a run waits for another to end ([Turn.Await]).
  * @param failed hears each exception a stage threw, for the log.
  * @param intents the user's asks not done yet ([IntentState]), read at each step for [status].
+ * @param looked hears each step's stages with work, with what each waits for, and when the
+ *   step began (before any stage was asked): what ends a [MobileGrant] once its work is done.
+ *   A stage whose count threw is among them, uncounted, as having work: what can't be
+ *   counted may not be done.
  */
 class Pipeline(
     private val stages: List<Stage>,
@@ -62,6 +66,7 @@ class Pipeline(
     private val awaitLimit: Duration = AWAIT_LIMIT,
     private val failed: (StageId, Exception) -> Unit = { _, _ -> },
     private val intents: () -> List<IntentState> = { emptyList() },
+    private val looked: (List<StageState>, Instant) -> Unit = { _, _ -> },
 ) {
     init {
         require(stages.zipWithNext().all { (a, b) -> a.id < b.id }) { "Stages run in StageId order, each once" }
@@ -259,6 +264,8 @@ class Pipeline(
             val rules = rules()
             val conditions = conditions()
             val states = mutableListOf<StageState>()
+            // Stages whose count threw: not in the status, but work as far as a grant goes.
+            val uncounted = mutableListOf<StageState>()
             var next: Stage? = null
             var first: StageId? = null
             later.clear()
@@ -282,6 +289,7 @@ class Pipeline(
                         // Reported once per backoff, not at every step.
                         if (!holding) threw(stage.id, e, onSlice)
                         failing[stage.id]?.let { later[stage.id] = it.until }
+                        uncounted += StageState(stage.id, null, Gate.waitFor(stage.id.needs, conditions, rules))
                         null
                     } ?: continue
                 if (holding) failing[stage.id]?.let { later[stage.id] = it.until }
@@ -293,6 +301,7 @@ class Pipeline(
                 }
             }
             state.value = PipelineStatus(running = null, stages = states, intents = intents())
+            looked(states + uncounted, now)
             val waits = states.mapNotNull { s -> s.waiting?.let { s.id to it } }.toMap()
             val ending =
                 when {

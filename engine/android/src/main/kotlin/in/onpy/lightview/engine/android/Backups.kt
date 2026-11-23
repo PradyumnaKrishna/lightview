@@ -44,7 +44,8 @@ class Backups internal constructor(
     private val appVersion: String,
     /** Holds the app in the foreground while a backup or restore runs. */
     private val tasks: OwnerTasks,
-    /** Told the new passphrase once it is this phone's, so sync makes it the library's. */
+    /** Told when a backup is saved or restored, to tell the user. */
+    private val finished: Milestones,
     private val passphraseChanged: (NewPassphrase) -> Unit = {},
     private val passphraseShown: () -> Unit = {},
 ) {
@@ -65,9 +66,6 @@ class Backups internal constructor(
 
     fun passphraseKnown(): Boolean = keys.passphraseKnown()
 
-    /** Where backups are saved, as the user finds it in Files. */
-    val folder: String get() = DOWNLOADS_FOLDER
-
     suspend fun sizes(): Map<BackupLevel, Long> = withContext(Dispatchers.IO) { backup.sizes() }
 
     val progress: StateFlow<BackupProgress?> = writingProgress.asStateFlow()
@@ -85,7 +83,7 @@ class Backups internal constructor(
             }
             try {
                 writingProgress.value = BackupProgress(0, 0)
-                tasks.during("Saving a backup", progress, ::percent) { write(level, key) }
+                tasks.during("Exporting a backup", progress, ::percent) { write(level, key) }
             } finally {
                 writingProgress.value = null
                 writing.unlock()
@@ -103,8 +101,14 @@ class Backups internal constructor(
                     }.also { if (key != null) sink.close() }
             }
         return when (saved) {
-            is DownloadsWrite.Saved -> BackupResult.Saved(saved.path, saved.value)
-            is DownloadsWrite.Failed -> BackupResult.Failed(saved.reason, saved.cause)
+            is DownloadsWrite.Saved -> {
+                finished.exported(saved.path, saved.uri, saved.bytes)
+                BackupResult.Saved(saved.path, saved.value)
+            }
+
+            is DownloadsWrite.Failed -> {
+                BackupResult.Failed(saved.reason, saved.cause)
+            }
         }
     }
 
@@ -132,7 +136,7 @@ class Backups internal constructor(
             val total = sizeOf(file)
             restoring.value = BackupProgress(0, total)
             try {
-                tasks.during("Restoring a backup", restoreProgress, ::percent) { merge(file, passphrase, total) }
+                tasks.during("Restoring from a file", restoreProgress, ::percent) { merge(file, passphrase, total) }
             } finally {
                 restoring.value = null
             }
@@ -150,6 +154,7 @@ class Backups internal constructor(
                     when (val restored = backup.restore(plain.stream)) {
                         is LibraryBackup.Restored.Merged -> {
                             plain.adopt()
+                            finished.restoredFromFile()
                             RestoreResult.Restored(restored.choices, restored.contents, restored.skipped)
                         }
 

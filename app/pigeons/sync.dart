@@ -203,8 +203,9 @@ abstract class SyncApi {
   @async
   void turnOff();
 
+  /// [onMobileData]: the user allowed mobile data for this run only (`SettingsApi.mobileConsentNeeded`).
   @async
-  SyncStatusMessage syncNow();
+  SyncStatusMessage syncNow(bool onMobileData);
 
   @async
   void backUpNow();

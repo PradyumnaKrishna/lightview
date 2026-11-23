@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/services.dart';
 
-import '../../domain/models/backup.dart';
 import '../../domain/models/sync.dart';
 import 'clients.dart';
 import 'pigeon/sync.g.dart' as pigeon;
@@ -41,13 +40,10 @@ class PigeonSync implements SyncClient {
   Future<void> turnOff() => _api.turnOff();
 
   @override
-  Future<SyncStatus> syncNow() async => _status(await _api.syncNow());
+  Future<SyncStatus> syncNow({bool onMobileData = false}) async => _status(await _api.syncNow(onMobileData));
 
   @override
   Future<void> cancelSync() => _api.cancelSync();
-
-  @override
-  Future<void> backUpNow() => _api.backUpNow();
 
   @override
   Future<Devices> devices() async => switch (await _api.devices()) {
@@ -72,32 +68,7 @@ class PigeonSync implements SyncClient {
   };
 
   @override
-  Future<List<SyncCopy>> copies() async => [
-    for (final c in await _api.copies())
-      (
-        id: c.id,
-        at: DateTime.fromMillisecondsSinceEpoch(c.at),
-        device: c.device,
-        level: switch (c.level) {
-          pigeon.CopyLevelMessage.data => BackupLevel.data,
-          pigeon.CopyLevelMessage.details => BackupLevel.details,
-          pigeon.CopyLevelMessage.complete => BackupLevel.complete,
-        },
-        bytes: c.bytes,
-        thisDevice: c.thisDevice,
-      ),
-  ];
-
-  @override
-  Future<SyncProblem?> restoreCopy(String id) async => _maybe(await _api.restoreCopy(id));
-
-  @override
-  Future<SyncProblem?> revertChoices(String id) async => _maybe(await _api.revertChoices(id));
-
-  @override
   Future<void> cancelIntent(int id) => _api.cancelIntent(id);
-
-  static SyncProblem? _maybe(pigeon.SyncProblemMessage? p) => p == null ? null : _problem(p);
 
   @override
   Future<DriveSpace?> driveSpace() async => switch (await _api.driveSpace()) {

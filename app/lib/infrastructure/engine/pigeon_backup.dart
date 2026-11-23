@@ -18,9 +18,6 @@ class PigeonBackup implements BackupClient {
   final pigeon.BackupApi _api;
 
   @override
-  Future<String> backupFolder() => _api.backupFolder();
-
-  @override
   Future<bool> hasPassphrase() => _api.hasPassphrase();
 
   @override

@@ -23,11 +23,9 @@ import '../presentation/pages/library_page.dart';
 import '../presentation/pages/photos_page.dart';
 import '../presentation/search/search_page.dart';
 import '../presentation/settings/about_page.dart';
-import '../presentation/settings/background_page.dart';
 import '../presentation/settings/backup_page.dart';
-import '../presentation/settings/copies_page.dart';
+import '../presentation/settings/data_battery_page.dart';
 import '../presentation/settings/devices_page.dart';
-import '../presentation/settings/library_settings_page.dart';
 import '../presentation/settings/settings_page.dart';
 import '../presentation/settings/storage_page.dart';
 import '../presentation/shell/home_shell.dart';
@@ -117,20 +115,10 @@ GoRouter appRouter() => GoRouter(
       path: Routes.settings,
       builder: (_, _) => const SettingsPage(),
       routes: [
-        GoRoute(
-          path: 'library',
-          builder: (_, _) => const LibrarySettingsPage(),
-          routes: [
-            GoRoute(
-              path: 'backup',
-              builder: (_, _) => const BackupPage(),
-              routes: [GoRoute(path: 'copies', builder: (_, _) => const CopiesPage())],
-            ),
-          ],
-        ),
+        GoRoute(path: 'backup', builder: (_, _) => const BackupPage()),
+        GoRoute(path: 'data', builder: (_, _) => const DataBatteryPage()),
         GoRoute(path: 'devices', builder: (_, _) => const DevicesPage()),
         GoRoute(path: 'storage', builder: (_, _) => const StoragePage()),
-        GoRoute(path: 'background', builder: (_, _) => const BackgroundPage()),
         GoRoute(path: 'about', builder: (_, _) => const AboutPage()),
       ],
     ),

@@ -51,6 +51,11 @@ class PigeonLibrary implements LibraryClient {
         null => null,
       },
       stages: [for (final s in m.stages) (stage: _stage(s.stage), left: s.left, waiting: _wait(s.waiting))],
+      network: switch (m.network) {
+        pigeon.NetworkMessage.unmetered => NetworkClass.unmetered,
+        pigeon.NetworkMessage.metered => NetworkClass.metered,
+        pigeon.NetworkMessage.offline => NetworkClass.offline,
+      },
     ),
   );
 
@@ -58,7 +63,8 @@ class PigeonLibrary implements LibraryClient {
     pigeon.StageMessage.keys => Stage.keys,
     pigeon.StageMessage.choices => Stage.choices,
     pigeon.StageMessage.walk => Stage.walk,
-    pigeon.StageMessage.fetch => Stage.fetch,
+    pigeon.StageMessage.fetchDetails => Stage.fetchDetails,
+    pigeon.StageMessage.fetchPreviews => Stage.fetchPreviews,
     pigeon.StageMessage.details => Stage.details,
     pigeon.StageMessage.local => Stage.local,
     pigeon.StageMessage.previews => Stage.previews,

@@ -141,8 +141,8 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
         return DeleteDriveDataStartedMessage()
     }
 
-    override suspend fun syncNow(): SyncStatusMessage =
-        io { engine().sync.syncNow() }.toMessage(
+    override suspend fun syncNow(onMobileData: Boolean): SyncStatusMessage =
+        engine().syncNow(onMobileData).toMessage(
             engine()
                 .pipeline.status.value.intents,
         )

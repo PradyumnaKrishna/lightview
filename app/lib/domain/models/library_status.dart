@@ -19,6 +19,7 @@ class LibraryStatus {
     this.libraryGeneration = 0,
     this.running,
     this.stages = const [],
+    this.network = NetworkClass.unmetered,
   });
 
   final SyncState state;
@@ -50,24 +51,35 @@ class LibraryStatus {
 
   /// In the order they run.
   final List<StageStatus> stages;
+
+  /// The network the phone is on now.
+  final NetworkClass network;
 }
 
 enum WaitReason { charging, wifi, dailyLimit }
+
+enum NetworkClass { unmetered, metered, offline }
 
 /// The stages of background work, in the order they run.
 enum Stage {
   keys,
   choices,
   walk,
-  fetch,
+  fetchDetails,
+  fetchPreviews,
   details,
   local,
   previews,
   upload,
   copy;
 
-  /// The stages that are sync's: the library's keys, choices, kept data both ways, and dated copies.
-  bool get isSync => this == keys || this == choices || this == fetch || this == upload || this == copy;
+  bool get isSync =>
+      this == keys ||
+      this == choices ||
+      this == fetchDetails ||
+      this == fetchPreviews ||
+      this == upload ||
+      this == copy;
 }
 
 /// Why a stage with work waits.

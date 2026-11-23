@@ -1,21 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/// Backup's wording shared by several pages.
-///
-/// One noun, "backup", for a dated backup in Drive and a backup file; "albums and
-/// favorites" for what the user made; "recovery key" after Signal and Ente.
+/// "Collections" for what the user made (albums, favorites, archive and hidden), and
+/// "sync" only for keeping them the same on every device; "backup" only for photo details
+/// and previews kept in Drive, and for a backup file.
 library;
 
 import '../../domain/models/backup.dart';
 import '../../domain/models/library_status.dart';
-import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
 import '../../ui/format.dart';
 
-/// What a backup holds, in a file or in Drive: the same three labels wherever a level shows.
+/// What a backup file holds: the same three labels wherever a file's level shows.
 String backupLevelName(BackupLevel l) => switch (l) {
-  BackupLevel.data => 'Albums and favorites',
+  BackupLevel.data => 'Collections',
   BackupLevel.details => 'With photo details',
   BackupLevel.complete => 'With details and previews',
+};
+
+/// What this device backs up to Drive beside its synced collections: the Backup row's
+/// value and its dialog's options.
+String backupChoiceName(BackupLevel l) => switch (l) {
+  BackupLevel.data => 'Off',
+  BackupLevel.details => 'Photo details',
+  BackupLevel.complete => 'Details and previews',
 };
 
 /// A sync [stage]'s work, as the work notification titles it, with what is [left] of it when counted.
@@ -24,10 +30,11 @@ String backupLevelName(BackupLevel l) => switch (l) {
 String syncWorkText(Stage stage, int? left) {
   final what = switch (stage) {
     Stage.keys => 'Checking the library\'s keys',
-    Stage.choices => 'Updating albums and favorites',
-    Stage.fetch => 'Downloading from your backup',
-    Stage.upload => 'Backing up to Drive',
-    Stage.copy => 'Saving today\'s backup',
+    Stage.choices => 'Syncing collections',
+    Stage.fetchDetails => 'Getting details from your backup',
+    Stage.fetchPreviews => 'Getting previews from your backup',
+    Stage.upload => 'Backing up details and previews',
+    Stage.copy => 'Saving a restore point',
     Stage.walk ||
     Stage.details ||
     Stage.local ||
@@ -54,19 +61,13 @@ String syncProblemText(SyncProblem p, [String? device]) => switch (p) {
   SyncProblem.signedOut => 'Signed out of Google',
   SyncProblem.offline => 'Waiting for a connection',
   SyncProblem.noSpace => 'Google Drive is full',
-  SyncProblem.keyChanged => 'Backup was restarted on another device · turn it off and on here',
-  SyncProblem.damaged => 'Some backup data couldn\'t be read',
-  SyncProblem.needsUpdate => 'Update Light View on ${device ?? 'your other device'} to keep backing up',
-  SyncProblem.rollback => '${device ?? 'A device'}\'s backup went back to an older state',
+  SyncProblem.keyChanged => 'Sync was restarted on another device · turn it off and on here',
+  SyncProblem.damaged => 'Some sync data couldn\'t be read',
+  SyncProblem.needsUpdate => 'Update Light View on ${device ?? 'your other device'} to keep syncing',
+  SyncProblem.rollback => '${device ?? 'A device'}\'s collections went back to an older state',
   SyncProblem.libraryDeleted => switch (device) {
-    final d? => 'Backup in Drive was deleted from $d. Albums and favorites here stay.',
-    null => 'Light View\'s data in Drive was deleted. Albums and favorites here stay.',
+    final d? => 'Sync data in Drive was deleted from $d. Collections here stay.',
+    null => 'Light View\'s data in Drive was deleted. Collections here stay.',
   },
-  SyncProblem.unknown => 'Couldn\'t back up · will try again',
-};
-
-/// How often a dated backup is saved to Drive: on its own row and under Backups in Drive.
-String backupEveryName(BackupEvery e) => switch (e) {
-  BackupEvery.daily => 'Daily',
-  BackupEvery.weekly => 'Weekly',
+  SyncProblem.unknown => 'Couldn\'t sync · will try again',
 };

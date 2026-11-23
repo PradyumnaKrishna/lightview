@@ -88,7 +88,10 @@ int _deepHash(Object? value) {
   return value.hashCode;
 }
 
-enum MobileDataMessage { never, openedOnly, everything }
+/// Syncing choices has no switch and runs on any network.
+enum DataKindMessage { opened, check, details, previews, backup }
+
+enum NowActionMessage { check, readDetails, downloadPreviews, sync }
 
 enum DailyLimitMessage { oneGb, fiveGb, tenGb, notSet }
 
@@ -105,7 +108,7 @@ enum BackupEveryMessage { daily, weekly }
 class SettingsMessage {
   SettingsMessage({
     required this.dailyLimit,
-    required this.mobileData,
+    required this.onMobile,
     required this.previewsWhileChargingOnly,
     required this.backupsWhileChargingOnly,
     required this.previewScope,
@@ -121,7 +124,8 @@ class SettingsMessage {
 
   DailyLimitMessage dailyLimit;
 
-  MobileDataMessage mobileData;
+  /// Hotspots and metered Wi-Fi count as mobile data.
+  List<DataKindMessage> onMobile;
 
   bool previewsWhileChargingOnly;
 
@@ -152,7 +156,7 @@ class SettingsMessage {
   List<Object?> _toList() {
     return <Object?>[
       dailyLimit,
-      mobileData,
+      onMobile,
       previewsWhileChargingOnly,
       backupsWhileChargingOnly,
       previewScope,
@@ -175,7 +179,7 @@ class SettingsMessage {
     result as List<Object?>;
     return SettingsMessage(
       dailyLimit: result[0]! as DailyLimitMessage,
-      mobileData: result[1]! as MobileDataMessage,
+      onMobile: (result[1]! as List<Object?>).cast<DataKindMessage>(),
       previewsWhileChargingOnly: result[2]! as bool,
       backupsWhileChargingOnly: result[3]! as bool,
       previewScope: result[4]! as PreviewScopeMessage,
@@ -200,7 +204,7 @@ class SettingsMessage {
       return true;
     }
     return _deepEquals(dailyLimit, other.dailyLimit) &&
-        _deepEquals(mobileData, other.mobileData) &&
+        _deepEquals(onMobile, other.onMobile) &&
         _deepEquals(previewsWhileChargingOnly, other.previewsWhileChargingOnly) &&
         _deepEquals(backupsWhileChargingOnly, other.backupsWhileChargingOnly) &&
         _deepEquals(previewScope, other.previewScope) &&
@@ -220,7 +224,7 @@ class SettingsMessage {
 
   @override
   String toString() {
-    return 'SettingsMessage(dailyLimit: $dailyLimit, mobileData: $mobileData, previewsWhileChargingOnly: $previewsWhileChargingOnly, backupsWhileChargingOnly: $backupsWhileChargingOnly, previewScope: $previewScope, pause: $pause, pausedUntil: $pausedUntil, workInForeground: $workInForeground, originalCacheBytes: $originalCacheBytes, groupByDate: $groupByDate, timelineColumns: $timelineColumns, syncBackup: $syncBackup, backupEvery: $backupEvery)';
+    return 'SettingsMessage(dailyLimit: $dailyLimit, onMobile: $onMobile, previewsWhileChargingOnly: $previewsWhileChargingOnly, backupsWhileChargingOnly: $backupsWhileChargingOnly, previewScope: $previewScope, pause: $pause, pausedUntil: $pausedUntil, workInForeground: $workInForeground, originalCacheBytes: $originalCacheBytes, groupByDate: $groupByDate, timelineColumns: $timelineColumns, syncBackup: $syncBackup, backupEvery: $backupEvery)';
   }
 }
 
@@ -267,34 +271,36 @@ class SetDailyLimitMessage extends SettingChangeMessage {
   }
 }
 
-class SetMobileDataMessage extends SettingChangeMessage {
-  SetMobileDataMessage({required this.value});
+class SetOnMobileMessage extends SettingChangeMessage {
+  SetOnMobileMessage({required this.kind, required this.on});
 
-  MobileDataMessage value;
+  DataKindMessage kind;
+
+  bool on;
 
   List<Object?> _toList() {
-    return <Object?>[value];
+    return <Object?>[kind, on];
   }
 
   Object encode() {
     return _toList();
   }
 
-  static SetMobileDataMessage decode(Object result) {
+  static SetOnMobileMessage decode(Object result) {
     result as List<Object?>;
-    return SetMobileDataMessage(value: result[0]! as MobileDataMessage);
+    return SetOnMobileMessage(kind: result[0]! as DataKindMessage, on: result[1]! as bool);
   }
 
   @override
   // ignore: avoid_equals_and_hash_code_on_mutable_classes
   bool operator ==(Object other) {
-    if (other is! SetMobileDataMessage || other.runtimeType != runtimeType) {
+    if (other is! SetOnMobileMessage || other.runtimeType != runtimeType) {
       return false;
     }
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(value, other.value);
+    return _deepEquals(kind, other.kind) && _deepEquals(on, other.on);
   }
 
   @override
@@ -303,7 +309,7 @@ class SetMobileDataMessage extends SettingChangeMessage {
 
   @override
   String toString() {
-    return 'SetMobileDataMessage(value: $value)';
+    return 'SetOnMobileMessage(kind: $kind, on: $on)';
   }
 }
 
@@ -470,46 +476,6 @@ class SetPauseMessage extends SettingChangeMessage {
   }
 }
 
-class SetWorkInForegroundMessage extends SettingChangeMessage {
-  SetWorkInForegroundMessage({required this.on});
-
-  bool on;
-
-  List<Object?> _toList() {
-    return <Object?>[on];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static SetWorkInForegroundMessage decode(Object result) {
-    result as List<Object?>;
-    return SetWorkInForegroundMessage(on: result[0]! as bool);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! SetWorkInForegroundMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(on, other.on);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'SetWorkInForegroundMessage(on: $on)';
-  }
-}
-
 class SetOriginalCacheMessage extends SettingChangeMessage {
   SetOriginalCacheMessage({required this.bytes});
 
@@ -670,46 +636,6 @@ class SetSyncBackupMessage extends SettingChangeMessage {
   }
 }
 
-class SetBackupEveryMessage extends SettingChangeMessage {
-  SetBackupEveryMessage({required this.value});
-
-  BackupEveryMessage value;
-
-  List<Object?> _toList() {
-    return <Object?>[value];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static SetBackupEveryMessage decode(Object result) {
-    result as List<Object?>;
-    return SetBackupEveryMessage(value: result[0]! as BackupEveryMessage);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! SetBackupEveryMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(value, other.value);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'SetBackupEveryMessage(value: $value)';
-  }
-}
-
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -717,46 +643,46 @@ class _PigeonCodec extends StandardMessageCodec {
     if (value is int) {
       buffer.putUint8(4);
       buffer.putInt64(value);
-    } else if (value is MobileDataMessage) {
+    } else if (value is DataKindMessage) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    } else if (value is DailyLimitMessage) {
+    } else if (value is NowActionMessage) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    } else if (value is PreviewScopeMessage) {
+    } else if (value is DailyLimitMessage) {
       buffer.putUint8(131);
       writeValue(buffer, value.index);
-    } else if (value is PauseKind) {
+    } else if (value is PreviewScopeMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.index);
-    } else if (value is SyncBackupMessage) {
+    } else if (value is PauseKind) {
       buffer.putUint8(133);
       writeValue(buffer, value.index);
-    } else if (value is BackupEveryMessage) {
+    } else if (value is SyncBackupMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.index);
-    } else if (value is SettingsMessage) {
+    } else if (value is BackupEveryMessage) {
       buffer.putUint8(135);
-      writeValue(buffer, value.encode());
-    } else if (value is SetDailyLimitMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is SettingsMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is SetMobileDataMessage) {
+    } else if (value is SetDailyLimitMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is SetPreviewsWhileChargingOnlyMessage) {
+    } else if (value is SetOnMobileMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is SetBackupsWhileChargingOnlyMessage) {
+    } else if (value is SetPreviewsWhileChargingOnlyMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is SetPreviewScopeMessage) {
+    } else if (value is SetBackupsWhileChargingOnlyMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is SetPauseMessage) {
+    } else if (value is SetPreviewScopeMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is SetWorkInForegroundMessage) {
+    } else if (value is SetPauseMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
     } else if (value is SetOriginalCacheMessage) {
@@ -771,9 +697,6 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is SetSyncBackupMessage) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is SetBackupEveryMessage) {
-      buffer.putUint8(147);
-      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -784,38 +707,39 @@ class _PigeonCodec extends StandardMessageCodec {
     switch (type) {
       case 129:
         final value = readValue(buffer) as int?;
-        return value == null ? null : MobileDataMessage.values[value];
+        return value == null ? null : DataKindMessage.values[value];
       case 130:
         final value = readValue(buffer) as int?;
-        return value == null ? null : DailyLimitMessage.values[value];
+        return value == null ? null : NowActionMessage.values[value];
       case 131:
         final value = readValue(buffer) as int?;
-        return value == null ? null : PreviewScopeMessage.values[value];
+        return value == null ? null : DailyLimitMessage.values[value];
       case 132:
         final value = readValue(buffer) as int?;
-        return value == null ? null : PauseKind.values[value];
+        return value == null ? null : PreviewScopeMessage.values[value];
       case 133:
         final value = readValue(buffer) as int?;
-        return value == null ? null : SyncBackupMessage.values[value];
+        return value == null ? null : PauseKind.values[value];
       case 134:
         final value = readValue(buffer) as int?;
-        return value == null ? null : BackupEveryMessage.values[value];
+        return value == null ? null : SyncBackupMessage.values[value];
       case 135:
-        return SettingsMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : BackupEveryMessage.values[value];
       case 136:
-        return SetDailyLimitMessage.decode(readValue(buffer)!);
+        return SettingsMessage.decode(readValue(buffer)!);
       case 137:
-        return SetMobileDataMessage.decode(readValue(buffer)!);
+        return SetDailyLimitMessage.decode(readValue(buffer)!);
       case 138:
-        return SetPreviewsWhileChargingOnlyMessage.decode(readValue(buffer)!);
+        return SetOnMobileMessage.decode(readValue(buffer)!);
       case 139:
-        return SetBackupsWhileChargingOnlyMessage.decode(readValue(buffer)!);
+        return SetPreviewsWhileChargingOnlyMessage.decode(readValue(buffer)!);
       case 140:
-        return SetPreviewScopeMessage.decode(readValue(buffer)!);
+        return SetBackupsWhileChargingOnlyMessage.decode(readValue(buffer)!);
       case 141:
-        return SetPauseMessage.decode(readValue(buffer)!);
+        return SetPreviewScopeMessage.decode(readValue(buffer)!);
       case 142:
-        return SetWorkInForegroundMessage.decode(readValue(buffer)!);
+        return SetPauseMessage.decode(readValue(buffer)!);
       case 143:
         return SetOriginalCacheMessage.decode(readValue(buffer)!);
       case 144:
@@ -824,8 +748,6 @@ class _PigeonCodec extends StandardMessageCodec {
         return SetTimelineColumnsMessage.decode(readValue(buffer)!);
       case 146:
         return SetSyncBackupMessage.decode(readValue(buffer)!);
-      case 147:
-        return SetBackupEveryMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -858,6 +780,27 @@ class SettingsApi {
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// Empty on Wi-Fi or offline, or when every kind it would use is allowed. Ask "Use mobile data?"
+  /// only when it isn't empty, and pass the answer as the action's `onMobileData`.
+  Future<List<DataKindMessage>> mobileConsentNeeded(NowActionMessage action) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.SettingsApi.mobileConsentNeeded$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[action]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<DataKindMessage>();
   }
 }
 

@@ -19,19 +19,12 @@ import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.PreviewScope
-import `in`.onpy.lightview.engine.android.RunOutcome
-import `in`.onpy.lightview.engine.android.RunTrigger
-import `in`.onpy.lightview.engine.android.RunWork
 import `in`.onpy.lightview.engine.android.Start
 import `in`.onpy.lightview.host.device.AuthMessage
 import `in`.onpy.lightview.host.device.CauseMessage
 import `in`.onpy.lightview.host.device.DeviceApi
 import `in`.onpy.lightview.host.device.PreviewEstimateMessage
 import `in`.onpy.lightview.host.device.PreviewScopeMessage
-import `in`.onpy.lightview.host.device.RunMessage
-import `in`.onpy.lightview.host.device.RunOutcomeMessage
-import `in`.onpy.lightview.host.device.RunTriggerMessage
-import `in`.onpy.lightview.host.device.RunWorkMessage
 import `in`.onpy.lightview.host.device.StorageMessage
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.UUID
@@ -175,46 +168,10 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
             )
         }
 
-    override suspend fun downloadPreviewsNow(): CauseMessage? =
-        when (io { engine().downloadPreviewsNow() }) {
+    override suspend fun downloadPreviewsNow(onMobileData: Boolean): CauseMessage? =
+        when (io { engine().downloadPreviewsNow(onMobileData) }) {
             Start.Started -> null
             Start.SignedOut -> CauseMessage.SIGNED_OUT
-        }
-
-    override suspend fun runs(): List<RunMessage> =
-        io { engine().reliability.runs() }.map {
-            RunMessage(
-                work =
-                    when (it.work) {
-                        RunWork.Indexing -> RunWorkMessage.INDEXING
-                        RunWork.Previews -> RunWorkMessage.PREVIEWS
-                        RunWork.Sync -> RunWorkMessage.SYNC
-                        RunWork.Pipeline -> RunWorkMessage.PIPELINE
-                    },
-                trigger =
-                    when (it.trigger) {
-                        RunTrigger.Periodic -> RunTriggerMessage.PERIODIC
-                        RunTrigger.Charger -> RunTriggerMessage.CHARGER
-                        RunTrigger.Now -> RunTriggerMessage.NOW
-                        RunTrigger.Asked -> RunTriggerMessage.ASKED
-                        RunTrigger.FollowUp -> RunTriggerMessage.FOLLOW_UP
-                        RunTrigger.Job -> RunTriggerMessage.JOB
-                        RunTrigger.Other -> RunTriggerMessage.OTHER
-                    },
-                outcome =
-                    when (it.outcome) {
-                        RunOutcome.Finished -> RunOutcomeMessage.FINISHED
-                        RunOutcome.TimeUp -> RunOutcomeMessage.TIME_UP
-                        RunOutcome.Offline -> RunOutcomeMessage.OFFLINE
-                        RunOutcome.Stopped -> RunOutcomeMessage.STOPPED
-                        RunOutcome.Failed -> RunOutcomeMessage.FAILED
-                        RunOutcome.Running -> RunOutcomeMessage.RUNNING
-                        RunOutcome.Paused -> RunOutcomeMessage.PAUSED
-                    },
-                started = it.startedAt.toEpochMilli(),
-                tookMs = it.took.toMillis(),
-                times = it.times.toLong(),
-            )
         }
 
     private companion object {

@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../../domain/models/activity.dart';
 import '../../domain/models/album.dart';
-import '../../domain/models/background_run.dart';
 import '../../domain/models/backup.dart';
 import '../../domain/models/drive_folders.dart';
 import '../../domain/models/export.dart';
@@ -155,10 +154,10 @@ class FakeEngine
   }
 
   AppSettings _settings = const AppSettings(
-    dailyLimit: DailyLimit.tenGb,
-    mobileData: MobileData.openedOnly,
-    previewsWhileChargingOnly: true,
-    backupsWhileChargingOnly: true,
+    dailyLimit: DailyLimit.oneGb,
+    onMobile: {DataKind.opened, DataKind.check},
+    previewsWhileChargingOnly: false,
+    backupsWhileChargingOnly: false,
     previewScope: PreviewScope.all,
     pause: Running(),
     workInForeground: true,
@@ -216,23 +215,32 @@ class FakeEngine
     final s = _settings;
     _settings = AppSettings(
       dailyLimit: change is SetDailyLimit ? change.limit : s.dailyLimit,
-      mobileData: change is SetMobileData ? change.value : s.mobileData,
+      onMobile: switch (change) {
+        SetOnMobile(:final kind, on: true) => {...s.onMobile, kind},
+        SetOnMobile(:final kind, on: false) => s.onMobile.difference({kind}),
+        _ => s.onMobile,
+      },
       previewsWhileChargingOnly: change is SetPreviewsWhileChargingOnly ? change.on : s.previewsWhileChargingOnly,
       backupsWhileChargingOnly: change is SetBackupsWhileChargingOnly ? change.on : s.backupsWhileChargingOnly,
       previewScope: change is SetPreviewScope ? change.scope : s.previewScope,
       pause: change is SetPause ? change.pause : s.pause,
-      workInForeground: change is SetWorkInForeground ? change.on : s.workInForeground,
+      workInForeground: s.workInForeground,
       originalCacheBytes: change is SetOriginalCache ? change.bytes : s.originalCacheBytes,
       groupByDate: change is SetGroupByDate ? change.on : s.groupByDate,
       timelineColumns: change is SetTimelineColumns ? change.columns : s.timelineColumns,
       syncBackup: change is SetSyncBackup ? change.level : s.syncBackup,
-      backupEvery: change is SetBackupEvery ? change.every : s.backupEvery,
+      backupEvery: s.backupEvery,
     );
     _settingsChanges.add(_settings);
   }
 
+  final mobileConsent = <NowAction, Set<DataKind>>{};
+
   @override
-  Future<Outcome<void>> checkNow() async {
+  Future<Set<DataKind>> mobileConsentNeeded(NowAction action) async => mobileConsent[action] ?? const {};
+
+  @override
+  Future<Outcome<void>> checkNow({bool onMobileData = false}) async {
     setStatus(
       LibraryStatus(state: SyncState.checking, lastCheck: _status.lastCheck, usedTodayBytes: _status.usedTodayBytes),
     );
@@ -257,8 +265,12 @@ class FakeEngine
     ];
   }
 
+  /// Each Download previews now's `onMobileData`, for tests.
+  final previewsNowOnMobileData = <bool>[];
+
   @override
-  Future<Outcome<void>> downloadPreviewsNow() async {
+  Future<Outcome<void>> downloadPreviewsNow({bool onMobileData = false}) async {
+    previewsNowOnMobileData.add(onMobileData);
     setStatus(
       LibraryStatus(
         state: SyncState.downloadingPreviews,
@@ -285,37 +297,6 @@ class FakeEngine
     final freed = _originalCache;
     _originalCache = 0;
     return freed;
-  }
-
-  @override
-  Future<List<BackgroundRun>> runs() async {
-    final now = DateTime.now();
-    return [
-      (
-        work: RunWork.previews,
-        trigger: RunTrigger.charger,
-        outcome: RunOutcome.finished,
-        started: now.subtract(const Duration(hours: 2)),
-        took: const Duration(minutes: 7),
-        times: 3,
-      ),
-      (
-        work: RunWork.indexing,
-        trigger: RunTrigger.periodic,
-        outcome: RunOutcome.finished,
-        started: now.subtract(const Duration(hours: 3)),
-        took: const Duration(minutes: 1),
-        times: 1,
-      ),
-      (
-        work: RunWork.previews,
-        trigger: RunTrigger.periodic,
-        outcome: RunOutcome.offline,
-        started: now.subtract(const Duration(days: 1)),
-        took: const Duration(seconds: 20),
-        times: 1,
-      ),
-    ];
   }
 
   @override
@@ -766,14 +747,14 @@ class FakeEngine
   }
 
   @override
-  Future<Outcome<void>> indexFolder(int folderId) async {
+  Future<Outcome<void>> indexFolder(int folderId, {bool onMobileData = false}) async {
     unlisted.clear();
     _statusChanges.add(_status);
     return const Done(null);
   }
 
   @override
-  Future<Outcome<void>> fixCheck(CheckKind kind) async => const Done(null);
+  Future<Outcome<void>> fixCheck(CheckKind kind, {bool onMobileData = false}) async => const Done(null);
 
   @override
   Future<void> ignoreCheck(CheckKind kind, {required bool ignored}) async {
@@ -838,9 +819,6 @@ class FakeEngine
 
   /// Whether a restore was merged, for tests.
   bool restored = false;
-
-  @override
-  Future<String> backupFolder() async => 'Downloads/Light View';
 
   /// The passphrase kept, for tests; null until set.
   String? keptPassphrase;
@@ -939,8 +917,12 @@ class FakeEngine
   /// Joins the library's data with this phone's passphrase or [passphrase], or starts it
   /// with this phone's, as the engine does, once a deletion under way is done; Google's consent always passes. The first
   /// sync "runs in the background": it is pushed done at once.
+  /// While set, turning sync on waits for it, for tests.
+  Completer<void>? holdTurnOn;
+
   @override
   Future<TurnOn> turnOn({String? passphrase}) async {
+    await holdTurnOn?.future;
     if (driveDataRefusal case final refusal?) return TurnOnRefused(refusal);
     // As the engine's Keys stage: a deletion of Drive's data under way finishes first.
     await _deleting?.future;
@@ -977,8 +959,12 @@ class FakeEngine
   @override
   Future<void> turnOff() async => pushSyncStatus(SyncStatus.off);
 
+  /// Each Sync now's `onMobileData`, for tests.
+  final syncNowOnMobileData = <bool>[];
+
   @override
-  Future<SyncStatus> syncNow() async {
+  Future<SyncStatus> syncNow({bool onMobileData = false}) async {
+    syncNowOnMobileData.add(onMobileData);
     setStatus(
       LibraryStatus(
         state: _status.state,
@@ -1005,12 +991,6 @@ class FakeEngine
       LibraryStatus(state: _status.state, lastCheck: _status.lastCheck, usedTodayBytes: _status.usedTodayBytes),
     );
   }
-
-  /// How many times a dated copy was asked for, for tests.
-  int backupsAsked = 0;
-
-  @override
-  Future<void> backUpNow() async => backupsAsked++;
 
   @override
   Future<Devices> devices() async => choiceSync.on
@@ -1040,38 +1020,6 @@ class FakeEngine
     keptPassphrase = libraryPassphrase = removalPassphrase;
     knowsPassphrase = true;
     return const DeviceRemovedNewKey(removalPassphrase);
-  }
-
-  @override
-  Future<List<SyncCopy>> copies() async => choiceSync.on
-      ? [
-          (
-            id: 'copy/pixel/12',
-            at: syncedAt,
-            device: 'Pixel 9a',
-            level: BackupLevel.details,
-            bytes: 1200000,
-            thisDevice: true,
-          ),
-        ]
-      : const [];
-
-  /// The copies restored from and reverted to, for tests.
-  final restoredCopies = <String>[];
-  final revertedCopies = <String>[];
-
-  @override
-  Future<SyncProblem?> restoreCopy(String id) async {
-    restoredCopies.add(id);
-    _ask(SyncIntentKind.restore, id);
-    return null;
-  }
-
-  @override
-  Future<SyncProblem?> revertChoices(String id) async {
-    revertedCopies.add(id);
-    _ask(SyncIntentKind.revert, id);
-    return null;
   }
 
   int _intentIds = 0;

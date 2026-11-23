@@ -3,29 +3,29 @@ package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.android.EngineSettings
 import `in`.onpy.lightview.engine.android.LightViewEngine
-import `in`.onpy.lightview.engine.android.MobileData
 import `in`.onpy.lightview.engine.android.PreviewScope
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.budget.DailyLimit
+import `in`.onpy.lightview.engine.pipeline.DataKind
+import `in`.onpy.lightview.engine.pipeline.NowAction
 import `in`.onpy.lightview.engine.sync.BackupEvery
 import `in`.onpy.lightview.host.settings.BackupEveryMessage
 import `in`.onpy.lightview.host.settings.DailyLimitMessage
-import `in`.onpy.lightview.host.settings.MobileDataMessage
+import `in`.onpy.lightview.host.settings.DataKindMessage
+import `in`.onpy.lightview.host.settings.NowActionMessage
 import `in`.onpy.lightview.host.settings.PauseKind
 import `in`.onpy.lightview.host.settings.PigeonEventSink
 import `in`.onpy.lightview.host.settings.PreviewScopeMessage
-import `in`.onpy.lightview.host.settings.SetBackupEveryMessage
 import `in`.onpy.lightview.host.settings.SetBackupsWhileChargingOnlyMessage
 import `in`.onpy.lightview.host.settings.SetDailyLimitMessage
 import `in`.onpy.lightview.host.settings.SetGroupByDateMessage
-import `in`.onpy.lightview.host.settings.SetMobileDataMessage
+import `in`.onpy.lightview.host.settings.SetOnMobileMessage
 import `in`.onpy.lightview.host.settings.SetOriginalCacheMessage
 import `in`.onpy.lightview.host.settings.SetPauseMessage
 import `in`.onpy.lightview.host.settings.SetPreviewScopeMessage
 import `in`.onpy.lightview.host.settings.SetPreviewsWhileChargingOnlyMessage
 import `in`.onpy.lightview.host.settings.SetSyncBackupMessage
 import `in`.onpy.lightview.host.settings.SetTimelineColumnsMessage
-import `in`.onpy.lightview.host.settings.SetWorkInForegroundMessage
 import `in`.onpy.lightview.host.settings.SettingChangeMessage
 import `in`.onpy.lightview.host.settings.SettingsApi
 import `in`.onpy.lightview.host.settings.SettingsMessage
@@ -57,8 +57,9 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
                         )
                     }
 
-                    is SetMobileDataMessage -> {
-                        s.copy(mobileData = change.value.toEngine())
+                    is SetOnMobileMessage -> {
+                        val kind = change.kind.toEngine()
+                        s.copy(onMobile = if (change.on) s.onMobile + kind else s.onMobile - kind)
                     }
 
                     is SetPreviewsWhileChargingOnlyMessage -> {
@@ -83,10 +84,6 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
                         )
                     }
 
-                    is SetWorkInForegroundMessage -> {
-                        s.copy(workInForeground = change.on)
-                    }
-
                     is SetOriginalCacheMessage -> {
                         s.copy(originalCacheBytes = change.bytes)
                     }
@@ -109,20 +106,21 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
                                 },
                         )
                     }
-
-                    is SetBackupEveryMessage -> {
-                        s.copy(
-                            backupEvery =
-                                when (change.value) {
-                                    BackupEveryMessage.DAILY -> BackupEvery.Daily
-                                    BackupEveryMessage.WEEKLY -> BackupEvery.Weekly
-                                },
-                        )
-                    }
                 }
             }
         }
     }
+
+    override suspend fun mobileConsentNeeded(action: NowActionMessage): List<DataKindMessage> =
+        engine()
+            .mobileConsentNeeded(
+                when (action) {
+                    NowActionMessage.CHECK -> NowAction.Check
+                    NowActionMessage.READ_DETAILS -> NowAction.ReadDetails
+                    NowActionMessage.DOWNLOAD_PREVIEWS -> NowAction.DownloadPreviews
+                    NowActionMessage.SYNC -> NowAction.Sync
+                },
+            ).map { it.toMessage() }
 
     private val streaming = Streaming(scope)
 
@@ -143,12 +141,7 @@ internal fun EngineSettings.toMessage() =
                 DailyLimit.TenGb -> DailyLimitMessage.TEN_GB
                 DailyLimit.NotSet -> DailyLimitMessage.NOT_SET
             },
-        mobileData =
-            when (mobileData) {
-                MobileData.Never -> MobileDataMessage.NEVER
-                MobileData.OpenedOnly -> MobileDataMessage.OPENED_ONLY
-                MobileData.Everything -> MobileDataMessage.EVERYTHING
-            },
+        onMobile = onMobile.sorted().map { it.toMessage() },
         previewsWhileChargingOnly = mastersWhileChargingOnly,
         backupsWhileChargingOnly = backupsWhileChargingOnly,
         previewScope =
@@ -181,11 +174,22 @@ internal fun EngineSettings.toMessage() =
             },
     )
 
-private fun MobileDataMessage.toEngine() =
+private fun DataKindMessage.toEngine() =
     when (this) {
-        MobileDataMessage.NEVER -> MobileData.Never
-        MobileDataMessage.OPENED_ONLY -> MobileData.OpenedOnly
-        MobileDataMessage.EVERYTHING -> MobileData.Everything
+        DataKindMessage.OPENED -> DataKind.Opened
+        DataKindMessage.CHECK -> DataKind.Check
+        DataKindMessage.DETAILS -> DataKind.Details
+        DataKindMessage.PREVIEWS -> DataKind.Previews
+        DataKindMessage.BACKUP -> DataKind.Backup
+    }
+
+private fun DataKind.toMessage() =
+    when (this) {
+        DataKind.Opened -> DataKindMessage.OPENED
+        DataKind.Check -> DataKindMessage.CHECK
+        DataKind.Details -> DataKindMessage.DETAILS
+        DataKind.Previews -> DataKindMessage.PREVIEWS
+        DataKind.Backup -> DataKindMessage.BACKUP
     }
 
 private fun PreviewScopeMessage.toEngine() =

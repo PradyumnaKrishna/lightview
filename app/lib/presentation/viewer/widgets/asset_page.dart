@@ -255,7 +255,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
 /// Why an item or its original isn't shown.
 String _notOpened(NotOpenedReason reason) => switch (reason) {
   NotOpenedReason.waitingForWifi =>
-    'Mobile data is set to download nothing. Connect to Wi-Fi, or change it in Settings › Library.',
+    'Photos you open are set to Wi-Fi only. Connect to Wi-Fi, or change it in Settings › Data and battery.',
   NotOpenedReason.undecodable => 'This phone can\'t display this file.',
   NotOpenedReason.noAccess => 'Light View can\'t read Drive. Sign in again in Library › Cloud.',
   NotOpenedReason.unavailable => 'Can\'t reach Drive right now.',

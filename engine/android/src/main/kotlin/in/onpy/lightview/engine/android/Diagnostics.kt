@@ -54,7 +54,7 @@ internal suspend fun diagnosticsReport(
                 "Settings",
                 listOf(
                     "Daily data limit: ${settings.dailyLimit.bytes?.let(::bytes) ?: "not set"}",
-                    "Mobile data: ${settings.mobileData}",
+                    "Mobile data for: ${settings.onMobile.joinToString().ifEmpty { "nothing" }}",
                     "Previews on this phone: ${settings.previewScope}",
                     "Previews only while charging: ${settings.mastersWhileChargingOnly}",
                     "Backups only while charging: ${settings.backupsWhileChargingOnly}",

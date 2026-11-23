@@ -85,7 +85,10 @@ enum SyncStateMessage {
 enum WaitReasonMessage { charger, wifi, dailyLimit }
 
 /// The background pipeline's stages, in the order they run.
-enum StageMessage { keys, choices, walk, fetch, details, local, previews, upload, copy }
+enum StageMessage { keys, choices, walk, fetchDetails, fetchPreviews, details, local, previews, upload, copy }
+
+/// [metered]: mobile data, a hotspot or metered Wi-Fi.
+enum NetworkMessage { unmetered, metered, offline }
 
 /// Why a stage with work waits.
 enum WaitMessage { paused, signedOut, storageLow, offline, wifi, charger, dailyLimit, needsPassphrase, batteryLow }
@@ -154,6 +157,7 @@ class StatusMessage {
     required this.libraryGeneration,
     this.running,
     required this.stages,
+    required this.network,
   });
 
   SyncStateMessage state;
@@ -184,6 +188,8 @@ class StatusMessage {
 
   List<StageStatusMessage> stages;
 
+  NetworkMessage network;
+
   List<Object?> _toList() {
     return <Object?>[
       state,
@@ -199,6 +205,7 @@ class StatusMessage {
       libraryGeneration,
       running,
       stages,
+      network,
     ];
   }
 
@@ -222,6 +229,7 @@ class StatusMessage {
       libraryGeneration: result[10]! as int,
       running: result[11] as StageMessage?,
       stages: (result[12]! as List<Object?>).cast<StageStatusMessage>(),
+      network: result[13]! as NetworkMessage,
     );
   }
 
@@ -246,7 +254,8 @@ class StatusMessage {
         _deepEquals(needsOwner, other.needsOwner) &&
         _deepEquals(libraryGeneration, other.libraryGeneration) &&
         _deepEquals(running, other.running) &&
-        _deepEquals(stages, other.stages);
+        _deepEquals(stages, other.stages) &&
+        _deepEquals(network, other.network);
   }
 
   @override
@@ -255,7 +264,7 @@ class StatusMessage {
 
   @override
   String toString() {
-    return 'StatusMessage(state: $state, waitingFor: $waitingFor, detailsLeft: $detailsLeft, previewsLeft: $previewsLeft, thumbnailsLeft: $thumbnailsLeft, tilesWaiting: $tilesWaiting, lastCheck: $lastCheck, nextCheck: $nextCheck, usedTodayBytes: $usedTodayBytes, needsOwner: $needsOwner, libraryGeneration: $libraryGeneration, running: $running, stages: $stages)';
+    return 'StatusMessage(state: $state, waitingFor: $waitingFor, detailsLeft: $detailsLeft, previewsLeft: $previewsLeft, thumbnailsLeft: $thumbnailsLeft, tilesWaiting: $tilesWaiting, lastCheck: $lastCheck, nextCheck: $nextCheck, usedTodayBytes: $usedTodayBytes, needsOwner: $needsOwner, libraryGeneration: $libraryGeneration, running: $running, stages: $stages, network: $network)';
   }
 }
 
@@ -275,14 +284,17 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is StageMessage) {
       buffer.putUint8(131);
       writeValue(buffer, value.index);
-    } else if (value is WaitMessage) {
+    } else if (value is NetworkMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.index);
-    } else if (value is StageStatusMessage) {
+    } else if (value is WaitMessage) {
       buffer.putUint8(133);
+      writeValue(buffer, value.index);
+    } else if (value is StageStatusMessage) {
+      buffer.putUint8(134);
       writeValue(buffer, value.encode());
     } else if (value is StatusMessage) {
-      buffer.putUint8(134);
+      buffer.putUint8(135);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -303,10 +315,13 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : StageMessage.values[value];
       case 132:
         final value = readValue(buffer) as int?;
-        return value == null ? null : WaitMessage.values[value];
+        return value == null ? null : NetworkMessage.values[value];
       case 133:
-        return StageStatusMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : WaitMessage.values[value];
       case 134:
+        return StageStatusMessage.decode(readValue(buffer)!);
+      case 135:
         return StatusMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

@@ -27,11 +27,13 @@ import `in`.onpy.lightview.engine.sync.FileKind
 import `in`.onpy.lightview.engine.sync.IntentKind
 import `in`.onpy.lightview.engine.sync.IntentState
 import `in`.onpy.lightview.engine.sync.Intents
+import `in`.onpy.lightview.engine.sync.ItemKind
 import `in`.onpy.lightview.engine.sync.KeyIntent
 import `in`.onpy.lightview.engine.sync.Keys
 import `in`.onpy.lightview.engine.sync.LocalKeys
 import `in`.onpy.lightview.engine.sync.Logical
 import `in`.onpy.lightview.engine.sync.Membership
+import `in`.onpy.lightview.engine.sync.Milestone
 import `in`.onpy.lightview.engine.sync.NewPassphrase
 import `in`.onpy.lightview.engine.sync.PackView
 import `in`.onpy.lightview.engine.sync.RecordedAppData
@@ -59,35 +61,10 @@ import java.time.Instant
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Keeps the user's choices the same on every device of the library, through Light View's
- * hidden folder in Drive ([ChoiceSync]), and copies of what each
- * device keeps there ([ContentSync]): every device takes the others' copies, and sends its
- * own as its Also back up setting says ([EngineSettings.syncBackup]). It is on while this
- * device keeps the library's data key (under the Keystore): [turnOn] joins or starts the
- * library's data, [turnOff] forgets the key and leaves the data on Drive.
- *
- * **The library's keys** are the pipeline's Keys stage's ([keysStage], [Keys]): it joins, takes
- * the head key epoch, and publishes the user's key intents
- * ([Intents]: Remove device, a new recovery key) as epochs; the head's recovery key becomes
- * this phone's. While this phone can't take the head ([SyncProblem.KeyChanged]: it was
- * removed, or the recovery key changed while it was away) nothing is written under the key
- * it holds, until the user enters the new recovery key ([turnOn] with it). Nor while the
- * library was deleted from Drive ([SyncProblem.LibraryDeleted]), until the user turns sync
- * on again, which starts or joins another library. Core keeps that stop ([SyncStore.stop]),
- * and its writers check it themselves; the stages here only skip work it stops.
- *
- * Once the library has epochs, everything this phone writes is signed with its own key and
- * what others wrote is checked against the library's members.
- *
- * Its work runs as three of the pipeline's stages: [choices] (in and out, a few KB, not
- * counted against the daily limit), [fetch] (other devices' packs) and [upload] (this
- * device's). It asks the pipeline for them ([ask]): soon after each change of choices, at
- * once on Sync now, when the app opens; choices are also due every few hours. Fetching and
- * uploading are bulk transfers under the gate's rules and the daily limit, both ways;
- * fetching never waits for the charger. Failures never stop browsing; they show in
- * [status] and, when only the user can fix them, as a notification.
- *
- * @param appData Drive's app data, over the `drive.appdata` token only.
+ * On while this device keeps the library's data key (under the Keystore). While this phone can't
+ * take the head key epoch, or the library was deleted from Drive, nothing is written: core keeps
+ * that stop ([SyncStore.stop]) and its writers check it; the stages here only skip work it stops.
+ * Failures never stop browsing.
  */
 class LibrarySync internal constructor(
     private val context: Context,
@@ -113,6 +90,10 @@ class LibrarySync internal constructor(
     private val askLater: (StageId, Duration) -> Unit,
     private val pipeline: () -> StateFlow<PipelineStatus>,
     private val dailyLimit: () -> Wait.DailyLimit,
+    /** What the user is told once, as the library reaches it. */
+    private val milestones: Milestones,
+    /** Whether every library folder was walked in full at least once here: all its files are listed. */
+    private val walkedInFull: () -> Boolean,
 ) {
     private val notifications = SyncNotifications(context)
 
@@ -317,6 +298,7 @@ class LibrarySync internal constructor(
                     // Asked before the process ended: tried again with what the intent holds.
                     if (asked == null && intents.pending().any { it is KeyIntent.TurnOn }) turningOn.request()
                     val changed = known.keysDue
+                    val deleting = intents.pending().any { it is KeyIntent.DeleteAll }
                     val report =
                         try {
                             keyStage.run(join = asked !is Unlock.State.NeedsKey, keepGoing = keepGoing)
@@ -337,7 +319,12 @@ class LibrarySync internal constructor(
                         turningOn.settle(it)
                         showTurningOn()
                     }
-                    if (report.turnOn is Unlock.State.On) {
+                    val on = report.turnOn as? Unlock.State.On
+                    if (on != null) {
+                        // New to a library that exists: its collections are on their way.
+                        if (on.firstJoin) {
+                            joining()?.let { known.await(it.key.libraryId, listOf(Milestone.CollectionsReady)) }
+                        }
                         state.update { it.copy(on = true, problem = null) }
                         save()
                         askChoices(Duration.ZERO)
@@ -355,6 +342,13 @@ class LibrarySync internal constructor(
                         notifications.problem(state.value.problem)
                     }
                     deleteLeft = report.deleting
+                    // The deletion's intent goes once Drive holds nothing of Light View's: once.
+                    // One the user cancelled part-way stopped with files left.
+                    if (deleting && report.deleting == null &&
+                        intents.states().none { it.kind == IntentKind.DeleteAll }
+                    ) {
+                        milestones.deletedFromDrive()
+                    }
                     when {
                         // Stopped part-way: goes on from a new listing.
                         report.deleting != null -> Pipeline.Slice.More
@@ -459,11 +453,6 @@ class LibrarySync internal constructor(
             }
         }
 
-    /**
-     * Asks for a sync of choices now, then of copies, as the pipeline runs them (Sync now);
-     * returns at once with the status now, and [status] follows the run. While the library
-     * is paused nothing runs: the app offers Resume instead.
-     */
     fun syncNow(): SyncStatus {
         if (joining() != null) askChoices(Duration.ZERO)
         return state.value
@@ -576,6 +565,15 @@ class LibrarySync internal constructor(
                     }
                     save()
                     notifications.problem(state.value.problem)
+                    // Only a full run that met no problem: the collections are all here then. What
+                    // the backup holds for this device is on its way from then (the fetch stages).
+                    if (ran != null && !stopped && problem == null) {
+                        if (milestones.reached(joining.key.libraryId, Milestone.CollectionsReady)) {
+                            known.await(joining.key.libraryId, listOf(Milestone.ContentsRestored))
+                        }
+                        // Fetch may have nothing left to do once the last walk ends: settled here then.
+                        fetchEnded(joining.key.libraryId, contentSync(joining), fetched = false)
+                    }
                     when {
                         // Cancelled by the user: the next run goes on from there. Or set aside
                         // for the Keys stage, which asks for it again, so it doesn't spin while
@@ -602,28 +600,45 @@ class LibrarySync internal constructor(
                 }
         }
 
+    val fetchDetails = fetchStage(StageId.FetchDetails, setOf(ItemKind.Details))
+
+    val fetchPreviews = fetchStage(StageId.FetchPreviews, setOf(ItemKind.Preview))
+
     /**
-     * What this device keeps that Drive carries and it lacks, by range reads of packs: a new
-     * device takes details (and previews in its scope) from Drive rather than from
-     * originals. Never waits for the charger.
+     * One stage per kind, so each follows its own mobile-data switch; never waits for the charger.
+     * Counting work ([Pipeline.Stage.pending]) never settles [Milestone.ContentsRestored].
      */
-    val fetch =
+    private fun fetchStage(stage: StageId, kinds: Set<ItemKind>) =
         object : Pipeline.Stage {
-            override val id = StageId.Fetch
+            override val id = stage
 
             override suspend fun pending(): Pipeline.Pending? {
                 if (user.syncState().stream.isEmpty() || stopped()) return null
                 val joining = joining() ?: return null
-                val wanted = contentSync(joining).wanted(previewsSince(), restoring())
+                val contents = contentSync(joining)
+                val wanted = contents.wanted(previewsSince(), restoring(), kinds)
                 return wanted.size.takeIf { it > 0 }?.let { Pipeline.Pending(it) }
             }
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
-                copies(keepGoing) { contents, stopped ->
-                    contents.fetch(previewsSince(), restoring(), stopped = stopped).also {
+                copies(keepGoing) { library, contents, stopped ->
+                    // Counted by what is wanted: a preview merged into kept content restores no content.
+                    val wanted = contents.wanted(previewsSince(), restoring()).size
+                    contents.fetch(previewsSince(), restoring(), kinds, stopped).also {
                         restoreFetched(contents)
+                        fetchEnded(library, contents, fetched = wanted > 0)
                     }
                 }
+        }
+
+    /**
+     * A run that fetches content ended in [library] ([Milestones.fetchedContents]), [fetched]
+     * when it had content to fetch: the library is complete here once every folder was
+     * walked in full and nothing of any kind is left to fetch.
+     */
+    private fun fetchEnded(library: String, contents: ContentSync, fetched: Boolean) =
+        milestones.fetchedContents(library, fetched) {
+            walkedInFull() && contents.wanted(previewsSince(), restoring()).isEmpty()
         }
 
     private fun restoreFetched(contents: ContentSync) {
@@ -681,7 +696,8 @@ class LibrarySync internal constructor(
                     user.mergeLog(copy.choices, synced = true)
                     requests.update { it.copy(restoreCopies = it.restoreCopies + intent.copy) }
                     restoreFetched(contentSync(membership))
-                    ask(StageId.Fetch)
+                    ask(StageId.FetchDetails)
+                    ask(StageId.FetchPreviews)
                 }
 
                 is CopyIntent.Revert -> {
@@ -723,12 +739,16 @@ class LibrarySync internal constructor(
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                 // Packing by an old view may send what another device just sent.
                 if (freshen()) return Pipeline.Slice.More
-                return copies(keepGoing) { contents, stopped ->
+                return copies(keepGoing) { library, contents, stopped ->
                     val level = settings().syncBackup
                     if (level == BackupLevel.Data) {
                         ContentSync.Report()
                     } else {
-                        contents.upload(level, stopped)
+                        contents.upload(level, stopped).also {
+                            if (it.sent > 0 && !it.stopped && contents.toUpload(level) == 0) {
+                                milestones.reached(library, Milestone.BackedUp)
+                            }
+                        }
                     }
                 }
             }
@@ -843,7 +863,7 @@ class LibrarySync internal constructor(
 
     private suspend fun copies(
         keepGoing: () -> Boolean,
-        copy: (ContentSync, stopped: () -> Boolean) -> ContentSync.Report,
+        copy: (library: String, ContentSync, stopped: () -> Boolean) -> ContentSync.Report,
     ): Pipeline.Slice =
         running.withLock {
             val joining = joining() ?: return@withLock Pipeline.Slice.Done
@@ -851,7 +871,7 @@ class LibrarySync internal constructor(
             var report: ContentSync.Report? = null
             val problem =
                 try {
-                    copy(contentSync(joining)) { cancelledUpTo >= run || !keepGoing() }
+                    copy(joining.key.libraryId, contentSync(joining)) { cancelledUpTo >= run || !keepGoing() }
                         .also { report = it }
                         .let { problemOf(0, it.damaged) }
                 } catch (e: SourceException) {

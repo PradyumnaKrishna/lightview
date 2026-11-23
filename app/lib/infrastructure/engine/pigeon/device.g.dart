@@ -95,16 +95,6 @@ enum AuthMessage { passed, failed, unavailable }
 
 enum PreviewScopeMessage { all, lastYear, openedOnly }
 
-/// What a run did: the pipeline; indexing, previews and sync are runs of builds before it.
-enum RunWorkMessage { indexing, previews, sync, pipeline }
-
-/// What started a run: a periodic request, the one that waits for the charger, the user's
-/// run now, work asked for, a follow-up, a data transfer job, or another build's.
-enum RunTriggerMessage { periodic, charger, now, asked, followUp, job, other }
-
-/// How a run ended; [paused] when the user paused background work, never a failure.
-enum RunOutcomeMessage { finished, timeUp, offline, stopped, failed, running, paused }
-
 enum WorkStageMessage { listing, readingDetails, downloadingPreview, opening }
 
 enum WorkResultMessage { done, failed, stopped }
@@ -254,76 +244,6 @@ class PreviewEstimateMessage {
   @override
   String toString() {
     return 'PreviewEstimateMessage(scope: $scope, items: $items, downloadBytes: $downloadBytes, storageBytes: $storageBytes, days: $days)';
-  }
-}
-
-/// A background run, newest first; alike runs in a row collapsed into [times]. Epoch ms.
-class RunMessage {
-  RunMessage({
-    required this.work,
-    required this.trigger,
-    required this.outcome,
-    required this.started,
-    required this.tookMs,
-    required this.times,
-  });
-
-  RunWorkMessage work;
-
-  RunTriggerMessage trigger;
-
-  RunOutcomeMessage outcome;
-
-  int started;
-
-  int tookMs;
-
-  int times;
-
-  List<Object?> _toList() {
-    return <Object?>[work, trigger, outcome, started, tookMs, times];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static RunMessage decode(Object result) {
-    result as List<Object?>;
-    return RunMessage(
-      work: result[0]! as RunWorkMessage,
-      trigger: result[1]! as RunTriggerMessage,
-      outcome: result[2]! as RunOutcomeMessage,
-      started: result[3]! as int,
-      tookMs: result[4]! as int,
-      times: result[5]! as int,
-    );
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! RunMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(work, other.work) &&
-        _deepEquals(trigger, other.trigger) &&
-        _deepEquals(outcome, other.outcome) &&
-        _deepEquals(started, other.started) &&
-        _deepEquals(tookMs, other.tookMs) &&
-        _deepEquals(times, other.times);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'RunMessage(work: $work, trigger: $trigger, outcome: $outcome, started: $started, tookMs: $tookMs, times: $times)';
   }
 }
 
@@ -512,44 +432,32 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PreviewScopeMessage) {
       buffer.putUint8(131);
       writeValue(buffer, value.index);
-    } else if (value is RunWorkMessage) {
+    } else if (value is WorkStageMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.index);
-    } else if (value is RunTriggerMessage) {
+    } else if (value is WorkResultMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.index);
-    } else if (value is RunOutcomeMessage) {
+    } else if (value is WorkWhyMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.index);
-    } else if (value is WorkStageMessage) {
+    } else if (value is DestinationMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.index);
-    } else if (value is WorkResultMessage) {
-      buffer.putUint8(136);
-      writeValue(buffer, value.index);
-    } else if (value is WorkWhyMessage) {
-      buffer.putUint8(137);
-      writeValue(buffer, value.index);
-    } else if (value is DestinationMessage) {
-      buffer.putUint8(138);
-      writeValue(buffer, value.index);
     } else if (value is StorageMessage) {
-      buffer.putUint8(139);
+      buffer.putUint8(136);
       writeValue(buffer, value.encode());
     } else if (value is PreviewEstimateMessage) {
-      buffer.putUint8(140);
-      writeValue(buffer, value.encode());
-    } else if (value is RunMessage) {
-      buffer.putUint8(141);
+      buffer.putUint8(137);
       writeValue(buffer, value.encode());
     } else if (value is WorkNowMessage) {
-      buffer.putUint8(142);
+      buffer.putUint8(138);
       writeValue(buffer, value.encode());
     } else if (value is WorkDoneMessage) {
-      buffer.putUint8(143);
+      buffer.putUint8(139);
       writeValue(buffer, value.encode());
     } else if (value is ActivityMessage) {
-      buffer.putUint8(144);
+      buffer.putUint8(140);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -570,36 +478,25 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : PreviewScopeMessage.values[value];
       case 132:
         final value = readValue(buffer) as int?;
-        return value == null ? null : RunWorkMessage.values[value];
+        return value == null ? null : WorkStageMessage.values[value];
       case 133:
         final value = readValue(buffer) as int?;
-        return value == null ? null : RunTriggerMessage.values[value];
+        return value == null ? null : WorkResultMessage.values[value];
       case 134:
         final value = readValue(buffer) as int?;
-        return value == null ? null : RunOutcomeMessage.values[value];
+        return value == null ? null : WorkWhyMessage.values[value];
       case 135:
         final value = readValue(buffer) as int?;
-        return value == null ? null : WorkStageMessage.values[value];
-      case 136:
-        final value = readValue(buffer) as int?;
-        return value == null ? null : WorkResultMessage.values[value];
-      case 137:
-        final value = readValue(buffer) as int?;
-        return value == null ? null : WorkWhyMessage.values[value];
-      case 138:
-        final value = readValue(buffer) as int?;
         return value == null ? null : DestinationMessage.values[value];
-      case 139:
+      case 136:
         return StorageMessage.decode(readValue(buffer)!);
-      case 140:
+      case 137:
         return PreviewEstimateMessage.decode(readValue(buffer)!);
-      case 141:
-        return RunMessage.decode(readValue(buffer)!);
-      case 142:
+      case 138:
         return WorkNowMessage.decode(readValue(buffer)!);
-      case 143:
+      case 139:
         return WorkDoneMessage.decode(readValue(buffer)!);
-      case 144:
+      case 140:
         return ActivityMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -799,8 +696,8 @@ class DeviceApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<PreviewEstimateMessage>();
   }
 
-  /// Downloads every preview in the user's scope now; why not, when it can't start.
-  Future<CauseMessage?> downloadPreviewsNow() async {
+  /// [onMobileData]: the user allowed mobile data for this run only (`SettingsApi.mobileConsentNeeded`).
+  Future<CauseMessage?> downloadPreviewsNow(bool onMobileData) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.light_view.DeviceApi.downloadPreviewsNow$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -808,7 +705,7 @@ class DeviceApi {
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[onMobileData]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -817,23 +714,5 @@ class DeviceApi {
       isNullValid: true,
     );
     return pigeonVar_replyValue as CauseMessage?;
-  }
-
-  Future<List<RunMessage>> runs() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.DeviceApi.runs$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return (pigeonVar_replyValue! as List<Object?>).cast<RunMessage>();
   }
 }

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library
 
+import `in`.onpy.lightview.engine.pipeline.PipelineStatus
+import `in`.onpy.lightview.engine.pipeline.StageId
+import `in`.onpy.lightview.engine.pipeline.StageState
+import `in`.onpy.lightview.engine.pipeline.Wait
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -16,11 +20,7 @@ class LibraryStatusTest {
             previewsLeft = 0,
             thumbnailsLeft = 0,
             tilesWaiting = 0,
-            budgetLeftBytes = 1_000_000,
-            onCharger = true,
-            chargerRequired = true,
-            onWifi = true,
-            mobileDataAllowed = false,
+            network = NetworkClass.Unmetered,
             lastCheck = null,
             nextCheck = null,
             usedTodayBytes = 0,
@@ -29,6 +29,9 @@ class LibraryStatusTest {
         )
 
     private fun state(facts: StatusFacts) = LibraryStatus.of(facts).let { it.state to it.waitingFor }
+
+    private fun waiting(vararg stages: Pair<StageId, Wait?>) =
+        PipelineStatus(running = null, stages = stages.map { (id, wait) -> StageState(id, 1, wait) })
 
     @Test
     fun `signed out and paused tell before anything work is doing`() {
@@ -40,15 +43,21 @@ class LibraryStatusTest {
     }
 
     @Test
-    fun `previews left say what they wait for, the limit first`() {
-        val waiting = idle.copy(previewsLeft = 5, onCharger = false)
+    fun `previews left say what the gate found they wait for`() {
+        val waiting = idle.copy(previewsLeft = 5, pipeline = waiting(StageId.Previews to Wait.Charger))
 
         assertEquals(SyncState.Waiting to WaitReason.Charger, state(waiting))
-        assertEquals(SyncState.Waiting to WaitReason.DailyLimit, state(waiting.copy(budgetLeftBytes = 0)))
         assertEquals(
             SyncState.DownloadingPreviews to null,
-            state(waiting.copy(onCharger = true, downloadingPreviews = true)),
+            state(waiting.copy(downloadingPreviews = true, pipeline = waiting(StageId.Previews to null))),
         )
+    }
+
+    @Test
+    fun `details left wait for what fetching them from the backup waits for`() {
+        val facts = idle.copy(detailsLeft = 3, pipeline = waiting(StageId.FetchDetails to Wait.Wifi))
+
+        assertEquals(SyncState.Waiting to WaitReason.Wifi, state(facts))
     }
 
     @Test
@@ -60,7 +69,13 @@ class LibraryStatusTest {
     fun `details are read off the charger, and only previews wait for it`() {
         assertEquals(
             SyncState.ReadingDetails to null,
-            state(idle.copy(detailsLeft = 3, previewsLeft = 5, onCharger = false)),
+            state(
+                idle.copy(
+                    detailsLeft = 3,
+                    previewsLeft = 5,
+                    pipeline = waiting(StageId.Details to null, StageId.Previews to Wait.Charger),
+                ),
+            ),
         )
     }
 }

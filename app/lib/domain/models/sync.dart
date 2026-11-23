@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import 'backup.dart';
-
-/// Why the last sync of the user's choices didn't finish cleanly.
 enum SyncProblem {
   signedOut,
 
@@ -101,11 +98,6 @@ typedef SyncTrouble = ({SyncProblem problem, String? device});
 
 /// A device being removed stays listed until gone; [SyncStatus.intents] holds the ask.
 typedef SyncDevice = ({String stream, String name, DateTime lastSynced, bool thisDevice, bool stale});
-
-/// A dated copy in Drive (the automatic backup): its [id], when it was made ([at], by the
-/// maker's clock), the [device] that made it, its [level] and size, and whether this device
-/// made it.
-typedef SyncCopy = ({String id, DateTime at, String device, BackupLevel level, int bytes, bool thisDevice});
 
 sealed class Devices {
   const Devices();

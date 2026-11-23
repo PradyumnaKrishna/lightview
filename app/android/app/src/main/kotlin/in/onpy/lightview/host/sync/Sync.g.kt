@@ -1376,8 +1376,8 @@ interface SyncApi {
   suspend fun turnOnOutcome(): TurnOnMessage
   /** The data on Drive and this device's choices stay. */
   suspend fun turnOff()
-  suspend fun syncNow(): SyncStatusMessage
-  /** Asks for a dated copy in Drive now, whatever the schedule. */
+  /** [onMobileData]: the user allowed mobile data for this run only (`SettingsApi.mobileConsentNeeded`). */
+  suspend fun syncNow(onMobileData: Boolean): SyncStatusMessage
   suspend fun backUpNow()
   /** Stops before the next file; what was brought in stays. */
   suspend fun cancelSync()
@@ -1476,10 +1476,12 @@ interface SyncApi {
       run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.syncNow$separatedMessageChannelSuffix", codec)
         if (api != null) {
-          channel.setMessageHandler { _, reply ->
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val onMobileDataArg = args[0] as Boolean
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.syncNow())
+                listOf(api.syncNow(onMobileDataArg))
               } catch (exception: Throwable) {
                 SyncPigeonUtils.wrapError(exception)
               }

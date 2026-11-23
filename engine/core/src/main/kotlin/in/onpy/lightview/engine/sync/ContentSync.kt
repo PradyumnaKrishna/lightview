@@ -45,14 +45,14 @@ class ContentSync(
     )
 
     /**
-     * The items this device lacks of what it keeps, one per ID, details before previews: the
-     * details of every file it lists that it keeps nothing of, and the previews of those
-     * taken since [previewsSince] (epoch millis as local time; [Long.MAX_VALUE] for none),
-     * besides [also] (item IDs a restore asks for, of files it lists). Only items in live packs
-     * Drive still has are wanted; an item that couldn't be opened is read from elsewhere.
+     * [previewsSince] is epoch millis as local time; [Long.MAX_VALUE] for none. Previews alone are
+     * only those of content kept here, as a preview merges only into kept content.
      */
-    fun wanted(previewsSince: Long, also: Set<String> = emptySet()): List<SyncStore.Item> =
-        view.now(key).wanted(previewsSince, also)
+    fun wanted(
+        previewsSince: Long,
+        also: Set<String> = emptySet(),
+        kinds: Set<ItemKind> = ALL_KINDS,
+    ): List<SyncStore.Item> = view.now(key).wanted(previewsSince, also, kinds)
 
     /** Reading their details from originals waits for fetching, so nothing is downloaded twice. */
     fun covered(): Set<String> = view.now(key).covered
@@ -64,11 +64,17 @@ class ContentSync(
      * loses at most its span, and a pack found gone counts nothing. Nothing is fetched from a
      * library this device stopped writing to ([SyncStore.stop]): its packs may be gone.
      *
+     * @param kinds the kinds of item fetched, as for [wanted].
      * @param stopped asked before each read; true ends the run there, keeping what it did.
      */
-    fun fetch(previewsSince: Long, also: Set<String> = emptySet(), stopped: () -> Boolean = { false }): Report {
+    fun fetch(
+        previewsSince: Long,
+        also: Set<String> = emptySet(),
+        kinds: Set<ItemKind> = ALL_KINDS,
+        stopped: () -> Boolean = { false },
+    ): Report {
         if (store.stop != null) return Report()
-        val wanted = wanted(previewsSince, also)
+        val wanted = wanted(previewsSince, also, kinds)
         val files = view.now(key).packFiles
         val packs = store.packs().associateBy { it.name.name }
         var damaged = 0
@@ -328,6 +334,8 @@ class ContentSync(
         }
 
     companion object {
+        val ALL_KINDS: Set<ItemKind> = ItemKind.entries.toSet()
+
         /** A pack's target: a month of details fits one, a month of previews two. */
         const val PACK_BYTES = 32L shl 20
 

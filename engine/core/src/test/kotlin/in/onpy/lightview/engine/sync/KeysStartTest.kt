@@ -21,6 +21,16 @@ class KeysStartTest {
     }
 
     @Test
+    fun `only a device never part of the library joins it as new, not its starter coming back`() {
+        phone.turnOn()
+        val tablet = SyncDevice("tablet", drive, clock, phone.recovery)
+        phone.membership = null
+
+        assertEquals(Unlock.State.On(created = false, firstJoin = false), phone.turnOn().turnOn)
+        assertEquals(Unlock.State.On(created = false, firstJoin = true), tablet.turnOn().turnOn)
+    }
+
+    @Test
     fun `no library is started beside one a newer app made`() {
         val made = SyncDevice("tablet", FakeAppData(), clock, recoveryKey()).also { it.turnOn() }
         val genesis =

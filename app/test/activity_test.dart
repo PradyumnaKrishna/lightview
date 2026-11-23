@@ -22,6 +22,6 @@ void main() {
       ..tapNotification(Destination.activity);
     await tester.pumpAndSettle();
 
-    expect(find.text('Backing up to Drive · 9,736 left'), findsOneWidget);
+    expect(find.text('Backing up details and previews · 9,736 left'), findsOneWidget);
   });
 }

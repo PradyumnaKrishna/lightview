@@ -11,8 +11,11 @@ class Unlock {
     sealed interface State {
         data object Asked : State
 
-        /** Joined, or [created] the library's data on Drive. */
-        data class On(val created: Boolean) : State
+        /**
+         * [firstJoin]: this device joined a library it was never part of, so its collections and
+         * kept data come from Drive.
+         */
+        data class On(val created: Boolean, val firstJoin: Boolean = false) : State
 
         data class NeedsKey(val libraryExists: Boolean, val wrong: Boolean) : State
 

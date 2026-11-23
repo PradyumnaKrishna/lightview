@@ -35,12 +35,10 @@ abstract final class Routes {
   static String gone({int? folderId}) =>
       Uri(path: '/health/gone', queryParameters: {'folder': ?folderId?.toString()}).toString();
   static const settings = '/settings';
-  static const settingsLibrary = '/settings/library';
-  static const settingsBackup = '/settings/library/backup';
-  static const settingsCopies = '/settings/library/backup/copies';
+  static const settingsBackup = '/settings/backup';
+  static const settingsData = '/settings/data';
   static const settingsDevices = '/settings/devices';
   static const settingsStorage = '/settings/storage';
-  static const settingsBackground = '/settings/background';
   static const settingsAbout = '/settings/about';
   static const favorites = '/favorites';
   static const archive = '/archive';

@@ -2,11 +2,12 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/toast.dart';
-import 'also_back_up_dialog.dart';
+import 'backup_level_dialog.dart';
 import 'backup_text.dart';
 import 'passphrase_flow.dart';
 import 'sync_join.dart';
@@ -14,33 +15,35 @@ import 'sync_join.dart';
 // Each flow returns whether sync is now on here, or null when nothing changed, which
 // Backup's switch shows until the pushed status agrees.
 
-/// The credential, then what is kept in Drive and what isn't, then what this device also
-/// backs up there, then joining or starting.
+/// The Backup level picked is kept only once sync is on.
 Future<bool?> turnSyncOn(BuildContext context, WidgetRef ref) async {
-  if (!await unlocked(ref.read(deviceClientProvider), 'Back up to Drive') ||
+  if (!await unlocked(ref.read(deviceClientProvider), 'Sync your collections') ||
       !context.mounted ||
       !await confirm(
         context,
-        title: 'Back up to Drive?',
+        title: 'Sync your collections?',
         message:
-            'Favorites, albums, archive and hidden are kept encrypted in a private folder in your Drive, and your '
-            'other devices get them. Photos aren\'t uploaded.',
+            'Albums, favorites, archive and hidden are kept encrypted in your Drive and stay the same on all your '
+            'devices. Photos aren\'t uploaded.',
         action: 'Turn on',
       ) ||
-      !context.mounted ||
-      await chooseAlsoBackUp(context, ref) == null ||
       !context.mounted) {
     return null;
   }
-  return joinLibrary(context, ref, askFirst: false);
+  final level = await askBackupLevel(context, ref, firstTime: true);
+  if (level == null || !context.mounted) return null;
+  // Read now: the page that asked may be gone once joined.
+  final settings = ref.read(settingsClientProvider);
+  final on = await joinLibrary(context, ref, askFirst: false);
+  if (on == true) await settings.updateSettings(SetSyncBackup(level));
+  return on;
 }
 
-/// Asks first, then turns sync off here; albums and favorites stay.
 Future<bool?> turnSyncOff(BuildContext context, WidgetRef ref) async {
   if (!await confirm(
         context,
-        title: 'Turn off backup here?',
-        message: 'Albums and favorites stay here and in Drive.',
+        title: 'Turn off sync here?',
+        message: 'Collections stay here and in Drive.',
         action: 'Turn off',
       ) ||
       !context.mounted) {
@@ -52,13 +55,14 @@ Future<bool?> turnSyncOff(BuildContext context, WidgetRef ref) async {
 
 /// Joins the library's data in Drive, or starts it ([joinSync]); [askFirst] asks for the
 /// library's passphrase first, as it was changed on another device. A forgotten recovery
-/// key leads to [forgotRecoveryKey].
+/// key leads to [forgotRecoveryKey]. True once joined, even when the page that asked
+/// closed meanwhile, so the caller still applies what the user chose with it.
 Future<bool?> joinLibrary(BuildContext context, WidgetRef ref, {required bool askFirst}) async {
   final joined = await joinSync(context, ref, askFirst: askFirst);
-  if (!context.mounted) return null;
+  if (!context.mounted) return joined == Joined.on ? true : null;
   switch (joined) {
     case Joined.on:
-      showToast(context, askFirst ? 'Recovery key updated' : 'Backup is on');
+      showToast(context, askFirst ? 'Recovery key updated' : 'Sync is on');
       if (!askFirst) await _offerKnownPassphrase(context, ref);
       return true;
     case Joined.forgot:
@@ -82,8 +86,8 @@ Future<bool?> forgotRecoveryKey(BuildContext context, WidgetRef ref) async {
   if (!context.mounted ||
       !await confirm(
         context,
-        title: 'Turn on backup again?',
-        message: 'A new recovery key will be made. Backup starts again once the old data is deleted.',
+        title: 'Turn on sync again?',
+        message: 'A new recovery key will be made. Sync starts again once the old data is deleted.',
         action: 'Turn on',
       ) ||
       !context.mounted ||
@@ -101,7 +105,9 @@ Future<bool> deleteDriveData(BuildContext context, WidgetRef ref) async {
       !await confirm(
         context,
         title: 'Delete Light View data in Drive?',
-        message: 'Deletes every backup in Drive and turns off backup here. Albums and favorites on this device stay.',
+        message:
+            'Deletes synced collections and backups in Drive and turns off sync here. Collections on this device '
+            'stay.',
         action: 'Delete',
         destructive: true,
       )) {

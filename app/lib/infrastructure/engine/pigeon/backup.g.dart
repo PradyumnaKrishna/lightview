@@ -905,25 +905,6 @@ class BackupApi {
 
   final String pigeonVar_messageChannelSuffix;
 
-  /// Where backups are saved, as the user finds it in Files.
-  Future<String> backupFolder() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.BackupApi.backupFolder$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as String;
-  }
-
   Future<bool> hasPassphrase() async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.light_view.BackupApi.hasPassphrase$pigeonVar_messageChannelSuffix';

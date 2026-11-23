@@ -42,6 +42,7 @@ class _SubfolderTileState extends ConsumerState<SubfolderTile> {
         context,
         title: 'Hide this folder',
         options: const [false, true],
+        plain: true,
         label: (everywhere) => everywhere ? 'On all devices' : 'On this phone',
       );
       if (where == null || !mounted) return;

@@ -31,7 +31,7 @@ enum class FollowNetwork { None, Connected, Unmetered }
  *   for the charger and another for the next day, a run needing neither would start at once
  *   and find both still waiting, again and again. A stage held back until a time gets a
  *   follow-up then, under its own needs;
- * - [RunOutcome.Retry]: a run after [RETRY_AFTER] under the light stages' network. A worker
+ * - [RunOutcome.Retry]: a run after [RETRY_AFTER] on any network, as sync's stages need. A worker
  *   or job also retries itself with backoff; this one is for the app's run, which doesn't;
  * - [RunOutcome.Busy]: a run after [BUSY_AGAIN], for a background run that waited for the
  *   pipeline in vain ([Pipeline.Turn.Await], at most [Pipeline.AWAIT_LIMIT]): the run holding
@@ -73,7 +73,7 @@ fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
             if (runs.isEmpty()) Next.Nothing else Next.FollowUps(runs)
         }
 
-        // Under the network a run asked for now waits for (the light stages').
+        // Under the network a run asked for now waits for (sync's stages', any).
         RunOutcome.Retry -> {
             Next.FollowUps(listOf(followUp(StageId.Keys, rules, RETRY_AFTER)))
         }
@@ -97,10 +97,10 @@ val BUSY_AGAIN: Duration = Duration.ofMinutes(5)
 private fun followUp(stage: StageId, rules: Rules, delay: Duration): FollowUp {
     val needs = stage.needs
     val network =
-        when (needs.network) {
-            Network.None -> FollowNetwork.None
-            Network.Light -> if (rules.lightOnMobile) FollowNetwork.Connected else FollowNetwork.Unmetered
-            Network.Bulk -> if (rules.bulkOnMobile) FollowNetwork.Connected else FollowNetwork.Unmetered
+        when {
+            !needs.network -> FollowNetwork.None
+            needs.mayUseMobile(rules) -> FollowNetwork.Connected
+            else -> FollowNetwork.Unmetered
         }
     val charging =
         when (needs.charger) {

@@ -51,34 +51,6 @@ class PreviewEstimateMessage {
   int? days;
 }
 
-/// What a run did: the pipeline; indexing, previews and sync are runs of builds before it.
-enum RunWorkMessage { indexing, previews, sync, pipeline }
-
-/// What started a run: a periodic request, the one that waits for the charger, the user's
-/// run now, work asked for, a follow-up, a data transfer job, or another build's.
-enum RunTriggerMessage { periodic, charger, now, asked, followUp, job, other }
-
-/// How a run ended; [paused] when the user paused background work, never a failure.
-enum RunOutcomeMessage { finished, timeUp, offline, stopped, failed, running, paused }
-
-/// A background run, newest first; alike runs in a row collapsed into [times]. Epoch ms.
-class RunMessage {
-  RunMessage({
-    required this.work,
-    required this.trigger,
-    required this.outcome,
-    required this.started,
-    required this.tookMs,
-    required this.times,
-  });
-  RunWorkMessage work;
-  RunTriggerMessage trigger;
-  RunOutcomeMessage outcome;
-  int started;
-  int tookMs;
-  int times;
-}
-
 enum WorkStageMessage { listing, readingDetails, downloadingPreview, opening }
 
 enum WorkResultMessage { done, failed, stopped }
@@ -156,10 +128,7 @@ abstract class DeviceApi {
   @async
   List<PreviewEstimateMessage> previewEstimates();
 
-  /// Downloads every preview in the user's scope now; why not, when it can't start.
+  /// [onMobileData]: the user allowed mobile data for this run only (`SettingsApi.mobileConsentNeeded`).
   @async
-  CauseMessage? downloadPreviewsNow();
-
-  @async
-  List<RunMessage> runs();
+  CauseMessage? downloadPreviewsNow(bool onMobileData);
 }

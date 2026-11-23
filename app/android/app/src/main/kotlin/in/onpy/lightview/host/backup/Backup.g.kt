@@ -1075,8 +1075,6 @@ val BackupPigeonMethodCodec = StandardMethodCodec(BackupPigeonCodec())
 
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface BackupApi {
-  /** Where backups are saved, as the user finds it in Files. */
-  suspend fun backupFolder(): String
   suspend fun hasPassphrase(): Boolean
   /** Nothing is kept until [setPassphrase]. */
   suspend fun newPassphrase(): String
@@ -1107,23 +1105,6 @@ interface BackupApi {
     @JvmOverloads
     fun setUp(binaryMessenger: BinaryMessenger, api: BackupApi?, messageChannelSuffix: String = "") {
       val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.BackupApi.backupFolder$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.backupFolder())
-              } catch (exception: Throwable) {
-                BackupPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
       run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.BackupApi.hasPassphrase$separatedMessageChannelSuffix", codec)
         if (api != null) {

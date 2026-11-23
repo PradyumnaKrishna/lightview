@@ -244,8 +244,8 @@ internal class SourcesHost(
             }
         }
 
-    override suspend fun indexNow(): CauseMessage? =
-        when (engine().indexNow()) {
+    override suspend fun indexNow(onMobileData: Boolean): CauseMessage? =
+        when (engine().indexNow(onMobileData)) {
             Start.Started -> null
             Start.SignedOut -> CauseMessage.SIGNED_OUT
         }

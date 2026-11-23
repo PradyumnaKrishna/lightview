@@ -17,7 +17,10 @@ enum SyncStateMessage { signedOut, paused, storageLow, checking, readingDetails,
 enum WaitReasonMessage { charger, wifi, dailyLimit }
 
 /// The background pipeline's stages, in the order they run.
-enum StageMessage { keys, choices, walk, fetch, details, local, previews, upload, copy }
+enum StageMessage { keys, choices, walk, fetchDetails, fetchPreviews, details, local, previews, upload, copy }
+
+/// [metered]: mobile data, a hotspot or metered Wi-Fi.
+enum NetworkMessage { unmetered, metered, offline }
 
 /// Why a stage with work waits.
 enum WaitMessage { paused, signedOut, storageLow, offline, wifi, charger, dailyLimit, needsPassphrase, batteryLow }
@@ -42,6 +45,7 @@ class StatusMessage {
     required this.libraryGeneration,
     this.running,
     required this.stages,
+    required this.network,
   });
 
   SyncStateMessage state;
@@ -61,6 +65,8 @@ class StatusMessage {
   int libraryGeneration;
   StageMessage? running;
   List<StageStatusMessage> stages;
+
+  NetworkMessage network;
 }
 
 @EventChannelApi()

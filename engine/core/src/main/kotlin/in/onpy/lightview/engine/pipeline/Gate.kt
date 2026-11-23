@@ -9,58 +9,81 @@ import java.time.Instant
  * and the phone's state.
  *
  * Choices come first: they are a few KB and bring what tells the later stages what Drive
- * already carries. Fetch comes before Details and Previews, so bytes another device
+ * already carries. Fetching comes before Details and Previews, so bytes another device
  * already uploaded are taken from Drive instead of read again from originals. Local work
  * follows Details so tiles appear; Upload comes after everything that makes kept data.
  */
 enum class StageId(val needs: Needs) {
+    Keys(Needs()),
+
+    Choices(Needs()),
+
+    Walk(Needs(setOf(DataKind.Check))),
+
     /**
-     * The library's keys: turning sync on, the head key epoch taken, and the user's key
-     * intents (Remove device, a new recovery key) published as epochs.
+     * Details other devices put in Drive. Fetching is split by kind so each follows its own
+     * mobile-data switch: details from Drive go as details from originals do. Never waits
+     * for the charger.
      */
-    Keys(Needs(Network.Light)),
+    FetchDetails(Needs(setOf(DataKind.Details), budgeted = true)),
 
-    /** The user's choices in and out; not counted against the daily limit. */
-    Choices(Needs(Network.Light)),
-
-    /** Listing the library's folders. */
-    Walk(Needs(Network.Bulk)),
-
-    /** Kept data other devices put in Drive. Never waits for the charger. */
-    Fetch(Needs(Network.Bulk, budgeted = true)),
+    /**
+     * Previews other devices put in Drive, of content kept here already: after
+     * [FetchDetails], as a preview merges only into kept content. Follows the previews'
+     * mobile-data switch, never the charger.
+     */
+    FetchPreviews(Needs(setOf(DataKind.Previews), budgeted = true)),
 
     /** Details read from originals. */
-    Details(Needs(Network.Bulk, budgeted = true)),
+    Details(Needs(setOf(DataKind.Details), budgeted = true)),
 
-    /** Places, thumbnails, gone files: on the phone alone. */
-    Local(Needs(Network.None)),
+    Local(Needs(network = false)),
 
     /** Previews made from originals. */
-    Previews(Needs(Network.Bulk, Charger.Previews, budgeted = true)),
+    Previews(Needs(setOf(DataKind.Previews), Charger.Previews, budgeted = true)),
 
-    /** This device's kept data sent to Drive. */
-    Upload(Needs(Network.Bulk, Charger.Backups, budgeted = true)),
+    Upload(Needs(setOf(DataKind.Backup), Charger.Backups, budgeted = true)),
 
-    /** A dated copy of this device's library in Drive (the automatic backup), then what it lets go. */
-    Copy(Needs(Network.Bulk, Charger.Backups, budgeted = true)),
+    Copy(Needs(setOf(DataKind.Backup), Charger.Backups, budgeted = true)),
 }
 
 /**
- * What a stage's work needs to run: a [network] of a kind, the charger when the user's
- * [charger] switch says so, and room under the daily limit when [budgeted].
+ * What a stage's work needs to run: a network when [network], mobile data allowed for every
+ * kind in [mobile] when the network is metered (none: a few KB, any network), the charger
+ * when the user's [charger] switch says so, and room under the daily limit when [budgeted].
  */
-data class Needs(val network: Network, val charger: Charger = Charger.None, val budgeted: Boolean = false)
+data class Needs(
+    val mobile: Set<DataKind> = emptySet(),
+    val charger: Charger = Charger.None,
+    val budgeted: Boolean = false,
+    val network: Boolean = true,
+) {
+    init {
+        require(network || mobile.isEmpty()) { "Work on the phone uses no mobile data" }
+    }
+}
 
-/** The kind of network a stage uses. */
-enum class Network {
-    /** None: the work is on the phone. */
-    None,
+/** A metered network (a hotspot, metered Wi-Fi) counts as mobile data. */
+enum class DataKind {
+    Opened,
 
-    /** A few KB at a time: any network, unless Mobile data is Never. */
-    Light,
+    /** Looking for new photos: listing folders. */
+    Check,
 
-    /** Bulk transfers: Wi-Fi, unless Mobile data is Everything. */
-    Bulk,
+    /** Reading photo details from originals. */
+    Details,
+
+    /** Downloading previews. */
+    Previews,
+
+    /** Backing up details and previews to Drive. */
+    Backup,
+    ;
+
+    companion object {
+        /** On mobile data unless the user says otherwise: opening photos and looking for new ones. */
+        val ON_MOBILE_BY_DEFAULT: Set<DataKind> = setOf(Opened, Check)
+    }
 }
 
 enum class Charger {
@@ -77,14 +100,13 @@ enum class Charger {
  * The user's settings as the gate reads them.
  *
  * @property paused background work is paused, until [pausedUntil] or until resumed.
- * @property lightOnMobile light transfers may use mobile data (Mobile data is not Never).
- * @property bulkOnMobile bulk transfers may use mobile data (Mobile data is Everything).
+ * @property onMobile the kinds of work that may use mobile data now: the user's switches,
+ *   and any the user allowed once for work they started ([MobileGrant]).
  */
 data class Rules(
     val paused: Boolean,
     val pausedUntil: Instant?,
-    val lightOnMobile: Boolean,
-    val bulkOnMobile: Boolean,
+    val onMobile: Set<DataKind>,
     val previewsWhileCharging: Boolean,
     val backupsWhileCharging: Boolean,
 )
@@ -133,6 +155,9 @@ sealed interface Wait {
     data object NeedsPassphrase : Wait
 }
 
+/** Whether work with these needs may use mobile data under [rules]. */
+fun Needs.mayUseMobile(rules: Rules): Boolean = rules.onMobile.containsAll(mobile)
+
 /** Asked before each file too, so a pause, mobile data or unplugging stops work within one file. */
 object Gate {
     /**
@@ -142,13 +167,7 @@ object Gate {
      * the charger, then the limit.
      */
     fun waitFor(needs: Needs, conditions: Conditions, rules: Rules): Wait? {
-        val network = needs.network != Network.None
-        val onMobile =
-            when (needs.network) {
-                Network.None -> true
-                Network.Light -> rules.lightOnMobile
-                Network.Bulk -> rules.bulkOnMobile
-            }
+        val onMobile = needs.mayUseMobile(rules)
         val charger =
             when (needs.charger) {
                 Charger.None -> false
@@ -159,9 +178,9 @@ object Gate {
             rules.paused -> Wait.Paused(rules.pausedUntil)
             conditions.storageLow -> Wait.StorageLow
             conditions.batteryLow -> Wait.BatteryLow
-            network && !conditions.signedIn -> Wait.SignedOut
-            network && !conditions.online -> Wait.Offline
-            network && conditions.metered && !onMobile -> Wait.Wifi
+            needs.network && !conditions.signedIn -> Wait.SignedOut
+            needs.network && !conditions.online -> Wait.Offline
+            needs.network && conditions.metered && !onMobile -> Wait.Wifi
             charger && !conditions.onCharger -> Wait.Charger
             needs.budgeted && conditions.budgetLeft <= 0 -> Wait.DailyLimit(conditions.budgetResetsAt)
             else -> null

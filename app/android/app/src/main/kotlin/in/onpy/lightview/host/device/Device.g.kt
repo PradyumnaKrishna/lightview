@@ -240,57 +240,6 @@ enum class PreviewScopeMessage(val raw: Int) {
   }
 }
 
-/** What a run did: the pipeline; indexing, previews and sync are runs of builds before it. */
-enum class RunWorkMessage(val raw: Int) {
-  INDEXING(0),
-  PREVIEWS(1),
-  SYNC(2),
-  PIPELINE(3);
-
-  companion object {
-    fun ofRaw(raw: Int): RunWorkMessage? {
-      return values().firstOrNull { it.raw == raw }
-    }
-  }
-}
-
-/**
- * What started a run: a periodic request, the one that waits for the charger, the user's
- * run now, work asked for, a follow-up, a data transfer job, or another build's.
- */
-enum class RunTriggerMessage(val raw: Int) {
-  PERIODIC(0),
-  CHARGER(1),
-  NOW(2),
-  ASKED(3),
-  FOLLOW_UP(4),
-  JOB(5),
-  OTHER(6);
-
-  companion object {
-    fun ofRaw(raw: Int): RunTriggerMessage? {
-      return values().firstOrNull { it.raw == raw }
-    }
-  }
-}
-
-/** How a run ended; [paused] when the user paused background work, never a failure. */
-enum class RunOutcomeMessage(val raw: Int) {
-  FINISHED(0),
-  TIME_UP(1),
-  OFFLINE(2),
-  STOPPED(3),
-  FAILED(4),
-  RUNNING(5),
-  PAUSED(6);
-
-  companion object {
-    fun ofRaw(raw: Int): RunOutcomeMessage? {
-      return values().firstOrNull { it.raw == raw }
-    }
-  }
-}
-
 enum class WorkStageMessage(val raw: Int) {
   LISTING(0),
   READING_DETAILS(1),
@@ -457,67 +406,6 @@ data class PreviewEstimateMessage (
   }
   override fun toString(): String {
     return "PreviewEstimateMessage(scope=$scope, items=$items, downloadBytes=$downloadBytes, storageBytes=$storageBytes, days=$days)"
-  }
-}
-
-/**
- * A background run, newest first; alike runs in a row collapsed into [times]. Epoch ms.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
-data class RunMessage (
-  val work: RunWorkMessage,
-  val trigger: RunTriggerMessage,
-  val outcome: RunOutcomeMessage,
-  val started: Long,
-  val tookMs: Long,
-  val times: Long
-)
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): RunMessage {
-      val work = pigeonVar_list[0] as RunWorkMessage
-      val trigger = pigeonVar_list[1] as RunTriggerMessage
-      val outcome = pigeonVar_list[2] as RunOutcomeMessage
-      val started = pigeonVar_list[3] as Long
-      val tookMs = pigeonVar_list[4] as Long
-      val times = pigeonVar_list[5] as Long
-      return RunMessage(work, trigger, outcome, started, tookMs, times)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      work,
-      trigger,
-      outcome,
-      started,
-      tookMs,
-      times,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as RunMessage
-    return DevicePigeonUtils.deepEquals(this.work, other.work) && DevicePigeonUtils.deepEquals(this.trigger, other.trigger) && DevicePigeonUtils.deepEquals(this.outcome, other.outcome) && DevicePigeonUtils.deepEquals(this.started, other.started) && DevicePigeonUtils.deepEquals(this.tookMs, other.tookMs) && DevicePigeonUtils.deepEquals(this.times, other.times)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + DevicePigeonUtils.deepHash(this.work)
-    result = 31 * result + DevicePigeonUtils.deepHash(this.trigger)
-    result = 31 * result + DevicePigeonUtils.deepHash(this.outcome)
-    result = 31 * result + DevicePigeonUtils.deepHash(this.started)
-    result = 31 * result + DevicePigeonUtils.deepHash(this.tookMs)
-    result = 31 * result + DevicePigeonUtils.deepHash(this.times)
-    return result
-  }
-  override fun toString(): String {
-    return "RunMessage(work=$work, trigger=$trigger, outcome=$outcome, started=$started, tookMs=$tookMs, times=$times)"
   }
 }
 
@@ -691,65 +579,45 @@ private open class DevicePigeonCodec : StandardMessageCodec() {
       }
       132.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          RunWorkMessage.ofRaw(it.toInt())
+          WorkStageMessage.ofRaw(it.toInt())
         }
       }
       133.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          RunTriggerMessage.ofRaw(it.toInt())
+          WorkResultMessage.ofRaw(it.toInt())
         }
       }
       134.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          RunOutcomeMessage.ofRaw(it.toInt())
+          WorkWhyMessage.ofRaw(it.toInt())
         }
       }
       135.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          WorkStageMessage.ofRaw(it.toInt())
-        }
-      }
-      136.toByte() -> {
-        (readValue(buffer) as Long?)?.let {
-          WorkResultMessage.ofRaw(it.toInt())
-        }
-      }
-      137.toByte() -> {
-        (readValue(buffer) as Long?)?.let {
-          WorkWhyMessage.ofRaw(it.toInt())
-        }
-      }
-      138.toByte() -> {
-        (readValue(buffer) as Long?)?.let {
           DestinationMessage.ofRaw(it.toInt())
         }
       }
-      139.toByte() -> {
+      136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           StorageMessage.fromList(it)
         }
       }
-      140.toByte() -> {
+      137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           PreviewEstimateMessage.fromList(it)
         }
       }
-      141.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          RunMessage.fromList(it)
-        }
-      }
-      142.toByte() -> {
+      138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           WorkNowMessage.fromList(it)
         }
       }
-      143.toByte() -> {
+      139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           WorkDoneMessage.fromList(it)
         }
       }
-      144.toByte() -> {
+      140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           ActivityMessage.fromList(it)
         }
@@ -771,56 +639,40 @@ private open class DevicePigeonCodec : StandardMessageCodec() {
         stream.write(131)
         writeValue(stream, value.raw.toLong())
       }
-      is RunWorkMessage -> {
+      is WorkStageMessage -> {
         stream.write(132)
         writeValue(stream, value.raw.toLong())
       }
-      is RunTriggerMessage -> {
+      is WorkResultMessage -> {
         stream.write(133)
         writeValue(stream, value.raw.toLong())
       }
-      is RunOutcomeMessage -> {
+      is WorkWhyMessage -> {
         stream.write(134)
         writeValue(stream, value.raw.toLong())
       }
-      is WorkStageMessage -> {
+      is DestinationMessage -> {
         stream.write(135)
         writeValue(stream, value.raw.toLong())
       }
-      is WorkResultMessage -> {
-        stream.write(136)
-        writeValue(stream, value.raw.toLong())
-      }
-      is WorkWhyMessage -> {
-        stream.write(137)
-        writeValue(stream, value.raw.toLong())
-      }
-      is DestinationMessage -> {
-        stream.write(138)
-        writeValue(stream, value.raw.toLong())
-      }
       is StorageMessage -> {
-        stream.write(139)
+        stream.write(136)
         writeValue(stream, value.toList())
       }
       is PreviewEstimateMessage -> {
-        stream.write(140)
-        writeValue(stream, value.toList())
-      }
-      is RunMessage -> {
-        stream.write(141)
+        stream.write(137)
         writeValue(stream, value.toList())
       }
       is WorkNowMessage -> {
-        stream.write(142)
+        stream.write(138)
         writeValue(stream, value.toList())
       }
       is WorkDoneMessage -> {
-        stream.write(143)
+        stream.write(139)
         writeValue(stream, value.toList())
       }
       is ActivityMessage -> {
-        stream.write(144)
+        stream.write(140)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -970,9 +822,8 @@ interface DeviceApi {
   suspend fun storage(): StorageMessage
   suspend fun clearOriginalCache(): Long
   suspend fun previewEstimates(): List<PreviewEstimateMessage>
-  /** Downloads every preview in the user's scope now; why not, when it can't start. */
-  suspend fun downloadPreviewsNow(): CauseMessage?
-  suspend fun runs(): List<RunMessage>
+  /** [onMobileData]: the user allowed mobile data for this run only (`SettingsApi.mobileConsentNeeded`). */
+  suspend fun downloadPreviewsNow(onMobileData: Boolean): CauseMessage?
 
   companion object {
     /** The codec used by DeviceApi. */
@@ -1127,27 +978,12 @@ interface DeviceApi {
       run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.DeviceApi.downloadPreviewsNow$separatedMessageChannelSuffix", codec)
         if (api != null) {
-          channel.setMessageHandler { _, reply ->
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val onMobileDataArg = args[0] as Boolean
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.downloadPreviewsNow())
-              } catch (exception: Throwable) {
-                DevicePigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.DeviceApi.runs$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.runs())
+                listOf(api.downloadPreviewsNow(onMobileDataArg))
               } catch (exception: Throwable) {
                 DevicePigeonUtils.wrapError(exception)
               }

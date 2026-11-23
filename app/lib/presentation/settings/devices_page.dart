@@ -88,7 +88,7 @@ class DevicesPage extends ConsumerWidget {
             action: AppButton(
               emphasis: ButtonEmphasis.tonal,
               onPressed: () => context.push(Routes.settingsBackup),
-              label: 'Open Backup',
+              label: 'Open Backup and sync',
             ),
           ),
         },
@@ -103,7 +103,7 @@ class DevicesPage extends ConsumerWidget {
     if (!await confirm(
           context,
           title: 'Remove ${device.name}?',
-          message: 'Your recovery key changes, so it can\'t read anything new; your other devices take the new key. Its backups in Drive are deleted. Albums and favorites stay.',
+          message: 'Your recovery key changes, so it can\'t read anything new; your other devices take the new key. Its restore points in Drive are deleted. Collections stay.',
           action: 'Remove',
           destructive: true,
         ) ||

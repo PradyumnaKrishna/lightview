@@ -11,7 +11,6 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import androidx.annotation.RequiresApi
-import `in`.onpy.lightview.engine.android.EngineSettings
 import `in`.onpy.lightview.engine.android.Reliability
 import `in`.onpy.lightview.engine.android.RunTrigger
 import `in`.onpy.lightview.engine.android.startedEngine
@@ -41,19 +40,20 @@ object TransferJobs {
     internal const val JOB_ID = JOB_ID_BASE
 
     /**
-     * Schedules the job on the networks [settings] allow bulk transfers on, with
-     * [estimatedBytes] to transfer (the system sizes the job's time from it).
+     * Schedules the job on any network, or only an unmetered one when [unmetered] (none of
+     * its work may use mobile data now), with [estimatedBytes] to transfer (the system sizes
+     * the job's time from it).
      *
      * @return false below Android 14 or when the system refuses; the caller falls back.
      */
-    fun schedule(context: Context, settings: EngineSettings, estimatedBytes: Long): Boolean {
+    fun schedule(context: Context, unmetered: Boolean, estimatedBytes: Long): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
         val network =
             NetworkRequest
                 .Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .apply {
-                    if (settings.backgroundNeedsUnmetered) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                    if (unmetered) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                 }.build()
         val job =
             JobInfo
@@ -66,9 +66,9 @@ object TransferJobs {
     }
 }
 
-/** Schedules the [TransferJobs] job; false when it cannot be one, so the caller falls back. */
+/** Schedules the [TransferJobs] job ([TransferJobs.schedule]); false when it cannot be one, so the caller falls back. */
 fun interface UserJobs {
-    fun schedule(settings: EngineSettings, estimatedBytes: Long): Boolean
+    fun schedule(unmetered: Boolean, estimatedBytes: Long): Boolean
 }
 
 /**

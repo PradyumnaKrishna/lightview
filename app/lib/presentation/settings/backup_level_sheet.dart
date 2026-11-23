@@ -30,7 +30,7 @@ class _BackupLevelSheetState extends State<BackupLevelSheet> {
           value: _encrypt,
           onChanged: (on) => setState(() => _encrypt = on),
           title: 'Encrypt with your recovery key',
-          subtitle: 'Without it, anyone with the file can see your hidden items.',
+          subtitle: 'Without it, anyone with the file can see hidden items.',
         ),
         const Divider(),
         for (final level in BackupLevel.values)
@@ -45,7 +45,6 @@ class _BackupLevelSheetState extends State<BackupLevelSheet> {
 }
 
 String _levelDetail(BackupLevel l, int bytes) => switch (l) {
-  BackupLevel.data => 'Favorites, archive, hidden and albums · ${formatBytes(bytes)}',
-  BackupLevel.details => 'Also dates, places and cameras, so no original is read again · ${formatBytes(bytes)}',
-  BackupLevel.complete => 'Also previews, so none download again · ${formatBytes(bytes)}',
+  BackupLevel.data => 'Albums, favorites, archive and hidden · ${formatBytes(bytes)}',
+  BackupLevel.details || BackupLevel.complete => 'About ${formatBytes(bytes)}',
 };

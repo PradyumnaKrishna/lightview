@@ -13,8 +13,7 @@ class FollowUpTest {
         Rules(
             paused = false,
             pausedUntil = null,
-            lightOnMobile = true,
-            bulkOnMobile = false,
+            onMobile = DataKind.ON_MOBILE_BY_DEFAULT,
             previewsWhileCharging = false,
             backupsWhileCharging = true,
         )
@@ -60,7 +59,7 @@ class FollowUpTest {
     }
 
     @Test
-    fun `a run that may pass comes back after the backoff under the light network`() {
+    fun `a run that may pass comes back after the backoff on any network`() {
         val next = nextRequest(RunOutcome.Retry, rules, Instant.EPOCH)
 
         assertEquals(listOf(FollowUp(FollowNetwork.Connected, false, RETRY_AFTER)), assertIs<Next.FollowUps>(next).runs)

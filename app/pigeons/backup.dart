@@ -136,10 +136,6 @@ class PassphraseUnknownMessage extends PassphraseReadMessage {}
 
 @HostApi()
 abstract class BackupApi {
-  /// Where backups are saved, as the user finds it in Files.
-  @async
-  String backupFolder();
-
   // Reads the Keystore-wrapped key: off the main thread.
   @async
   bool hasPassphrase();

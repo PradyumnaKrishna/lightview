@@ -8,11 +8,8 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * What Drive's packs mean to this device now, worked out once and shared by every stage
- * that asks: Fetch (what it lacks), Details (what it leaves to Fetch) and Upload (what no
- * live pack carries). The pipeline asks at every step, so [now] keeps its answer until
- * what it reads changes: the items, files and devices [store] knows, or what this device
- * keeps and lists ([LibraryBackup.changes]).
+ * Memoised because the pipeline asks at every step: worked out again only when the stores or what
+ * this device keeps change.
  */
 class PackView(private val store: SyncStore, private val backup: LibraryBackup) {
     private val memo =
@@ -58,12 +55,15 @@ class PackView(private val store: SyncStore, private val backup: LibraryBackup) 
         }
 
         private val wanted =
-            Memo<Pair<Long, Set<String>>, List<SyncStore.Item>> { (previewsSince, also) ->
+            Memo<Triple<Long, Set<String>, Set<ItemKind>>, List<SyncStore.Item>> { (previewsSince, also, kinds) ->
                 val details =
                     available
                         .filter { it.kind == ItemKind.Details && it.hint in listed && it.hint !in holdings.kept }
                         .distinctBy { it.id }
-                val coming = details.mapTo(mutableSetOf()) { it.hint }
+                // A preview merges only into kept content: fetched alone, only those of content
+                // kept here; with details, also those of content whose details come first.
+                val coming =
+                    if (ItemKind.Details in kinds) details.mapTo(mutableSetOf()) { it.hint } else emptySet()
                 val previews =
                     available
                         .filter { item ->
@@ -72,11 +72,12 @@ class PackView(private val store: SyncStore, private val backup: LibraryBackup) 
                                 (hint in holdings.kept || hint in coming) &&
                                 ((listed[hint] ?: Long.MIN_VALUE) >= previewsSince || item.id in also)
                         }.distinctBy { it.id }
-                details + previews
+                (if (ItemKind.Details in kinds) details else emptyList()) +
+                    (if (ItemKind.Preview in kinds) previews else emptyList())
             }
 
-        /** See [ContentSync.wanted]. */
-        fun wanted(previewsSince: Long, also: Set<String>): List<SyncStore.Item> = wanted[previewsSince to also]
+        fun wanted(previewsSince: Long, also: Set<String>, kinds: Set<ItemKind>): List<SyncStore.Item> =
+            wanted[Triple(previewsSince, also, kinds)]
 
         fun carries(fingerprint: String, kind: ItemKind): Boolean = Triple(fingerprint, kind, kind.version) in carried
 

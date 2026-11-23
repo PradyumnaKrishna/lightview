@@ -119,7 +119,7 @@ internal class OwnerTasks(context: Context) {
                         progress.filterNotNull().conflate().collect {
                             build(line(it)).also { n ->
                                 shown = n
-                                manager.notify(Notifications.OWNER_TASK, n)
+                                Notifications.post(app, Notifications.OWNER_TASK, n)
                             }
                             delay(SHOW_EVERY_MS)
                         }

@@ -292,9 +292,9 @@ abstract class SourcesApi {
   @async
   ShowSubfolderMessage showSubfolder(int folderId, String path, bool shown, bool everywhere);
 
-  /// Walks every library folder again now; a failed start says why.
+  /// [onMobileData]: the user allowed mobile data for this run only (`SettingsApi.mobileConsentNeeded`).
   @async
-  CauseMessage? indexNow();
+  CauseMessage? indexNow(bool onMobileData);
 
   /// [hide] hides the files the walk didn't find.
   @async

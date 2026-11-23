@@ -208,15 +208,29 @@ enum class StageMessage(val raw: Int) {
   KEYS(0),
   CHOICES(1),
   WALK(2),
-  FETCH(3),
-  DETAILS(4),
-  LOCAL(5),
-  PREVIEWS(6),
-  UPLOAD(7),
-  COPY(8);
+  FETCH_DETAILS(3),
+  FETCH_PREVIEWS(4),
+  DETAILS(5),
+  LOCAL(6),
+  PREVIEWS(7),
+  UPLOAD(8),
+  COPY(9);
 
   companion object {
     fun ofRaw(raw: Int): StageMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/** [metered]: mobile data, a hotspot or metered Wi-Fi. */
+enum class NetworkMessage(val raw: Int) {
+  UNMETERED(0),
+  METERED(1),
+  OFFLINE(2);
+
+  companion object {
+    fun ofRaw(raw: Int): NetworkMessage? {
       return values().firstOrNull { it.raw == raw }
     }
   }
@@ -305,8 +319,8 @@ data class StatusMessage (
   /** Bumped whenever what the library shows may have changed; pages refetch on it. */
   val libraryGeneration: Long,
   val running: StageMessage? = null,
-  /** Every stage with work, in order, with what holds it. */
-  val stages: List<StageStatusMessage>
+  val stages: List<StageStatusMessage>,
+  val network: NetworkMessage
 )
  {
   companion object {
@@ -324,7 +338,8 @@ data class StatusMessage (
       val libraryGeneration = pigeonVar_list[10] as Long
       val running = pigeonVar_list[11] as StageMessage?
       val stages = pigeonVar_list[12] as List<StageStatusMessage>
-      return StatusMessage(state, waitingFor, detailsLeft, previewsLeft, thumbnailsLeft, tilesWaiting, lastCheck, nextCheck, usedTodayBytes, needsOwner, libraryGeneration, running, stages)
+      val network = pigeonVar_list[13] as NetworkMessage
+      return StatusMessage(state, waitingFor, detailsLeft, previewsLeft, thumbnailsLeft, tilesWaiting, lastCheck, nextCheck, usedTodayBytes, needsOwner, libraryGeneration, running, stages, network)
     }
   }
   fun toList(): List<Any?> {
@@ -342,6 +357,7 @@ data class StatusMessage (
       libraryGeneration,
       running,
       stages,
+      network,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -352,7 +368,7 @@ data class StatusMessage (
       return true
     }
     val other = other as StatusMessage
-    return StatusPigeonUtils.deepEquals(this.state, other.state) && StatusPigeonUtils.deepEquals(this.waitingFor, other.waitingFor) && StatusPigeonUtils.deepEquals(this.detailsLeft, other.detailsLeft) && StatusPigeonUtils.deepEquals(this.previewsLeft, other.previewsLeft) && StatusPigeonUtils.deepEquals(this.thumbnailsLeft, other.thumbnailsLeft) && StatusPigeonUtils.deepEquals(this.tilesWaiting, other.tilesWaiting) && StatusPigeonUtils.deepEquals(this.lastCheck, other.lastCheck) && StatusPigeonUtils.deepEquals(this.nextCheck, other.nextCheck) && StatusPigeonUtils.deepEquals(this.usedTodayBytes, other.usedTodayBytes) && StatusPigeonUtils.deepEquals(this.needsOwner, other.needsOwner) && StatusPigeonUtils.deepEquals(this.libraryGeneration, other.libraryGeneration) && StatusPigeonUtils.deepEquals(this.running, other.running) && StatusPigeonUtils.deepEquals(this.stages, other.stages)
+    return StatusPigeonUtils.deepEquals(this.state, other.state) && StatusPigeonUtils.deepEquals(this.waitingFor, other.waitingFor) && StatusPigeonUtils.deepEquals(this.detailsLeft, other.detailsLeft) && StatusPigeonUtils.deepEquals(this.previewsLeft, other.previewsLeft) && StatusPigeonUtils.deepEquals(this.thumbnailsLeft, other.thumbnailsLeft) && StatusPigeonUtils.deepEquals(this.tilesWaiting, other.tilesWaiting) && StatusPigeonUtils.deepEquals(this.lastCheck, other.lastCheck) && StatusPigeonUtils.deepEquals(this.nextCheck, other.nextCheck) && StatusPigeonUtils.deepEquals(this.usedTodayBytes, other.usedTodayBytes) && StatusPigeonUtils.deepEquals(this.needsOwner, other.needsOwner) && StatusPigeonUtils.deepEquals(this.libraryGeneration, other.libraryGeneration) && StatusPigeonUtils.deepEquals(this.running, other.running) && StatusPigeonUtils.deepEquals(this.stages, other.stages) && StatusPigeonUtils.deepEquals(this.network, other.network)
   }
 
   override fun hashCode(): Int {
@@ -370,10 +386,11 @@ data class StatusMessage (
     result = 31 * result + StatusPigeonUtils.deepHash(this.libraryGeneration)
     result = 31 * result + StatusPigeonUtils.deepHash(this.running)
     result = 31 * result + StatusPigeonUtils.deepHash(this.stages)
+    result = 31 * result + StatusPigeonUtils.deepHash(this.network)
     return result
   }
   override fun toString(): String {
-    return "StatusMessage(state=$state, waitingFor=$waitingFor, detailsLeft=$detailsLeft, previewsLeft=$previewsLeft, thumbnailsLeft=$thumbnailsLeft, tilesWaiting=$tilesWaiting, lastCheck=$lastCheck, nextCheck=$nextCheck, usedTodayBytes=$usedTodayBytes, needsOwner=$needsOwner, libraryGeneration=$libraryGeneration, running=$running, stages=$stages)"
+    return "StatusMessage(state=$state, waitingFor=$waitingFor, detailsLeft=$detailsLeft, previewsLeft=$previewsLeft, thumbnailsLeft=$thumbnailsLeft, tilesWaiting=$tilesWaiting, lastCheck=$lastCheck, nextCheck=$nextCheck, usedTodayBytes=$usedTodayBytes, needsOwner=$needsOwner, libraryGeneration=$libraryGeneration, running=$running, stages=$stages, network=$network)"
   }
 }
 private open class StatusPigeonCodec : StandardMessageCodec() {
@@ -396,15 +413,20 @@ private open class StatusPigeonCodec : StandardMessageCodec() {
       }
       132.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          WaitMessage.ofRaw(it.toInt())
+          NetworkMessage.ofRaw(it.toInt())
         }
       }
       133.toByte() -> {
+        (readValue(buffer) as Long?)?.let {
+          WaitMessage.ofRaw(it.toInt())
+        }
+      }
+      134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           StageStatusMessage.fromList(it)
         }
       }
-      134.toByte() -> {
+      135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           StatusMessage.fromList(it)
         }
@@ -426,16 +448,20 @@ private open class StatusPigeonCodec : StandardMessageCodec() {
         stream.write(131)
         writeValue(stream, value.raw.toLong())
       }
-      is WaitMessage -> {
+      is NetworkMessage -> {
         stream.write(132)
         writeValue(stream, value.raw.toLong())
       }
-      is StageStatusMessage -> {
+      is WaitMessage -> {
         stream.write(133)
+        writeValue(stream, value.raw.toLong())
+      }
+      is StageStatusMessage -> {
+        stream.write(134)
         writeValue(stream, value.toList())
       }
       is StatusMessage -> {
-        stream.write(134)
+        stream.write(135)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)

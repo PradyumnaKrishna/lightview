@@ -1574,9 +1574,9 @@ interface SourcesApi {
    * (a [SubfolderMessage.byId] folder). [path] must be one [subfolders] gave.
    */
   suspend fun showSubfolder(folderId: Long, path: String, shown: Boolean, everywhere: Boolean): ShowSubfolderMessage
-  /** Walks every library folder again now; a failed start says why. */
-  suspend fun indexNow(): CauseMessage?
-  /** The user's answer to a held sweep: [hide] hides the files the walk didn't find. */
+  /** [onMobileData]: the user allowed mobile data for this run only (`SettingsApi.mobileConsentNeeded`). */
+  suspend fun indexNow(onMobileData: Boolean): CauseMessage?
+  /** [hide] hides the files the walk didn't find. */
   suspend fun resolveHeldSweep(folderId: Long, hide: Boolean): Long
 
   companion object {
@@ -1913,10 +1913,12 @@ interface SourcesApi {
       run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.indexNow$separatedMessageChannelSuffix", codec)
         if (api != null) {
-          channel.setMessageHandler { _, reply ->
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val onMobileDataArg = args[0] as Boolean
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.indexNow())
+                listOf(api.indexNow(onMobileDataArg))
               } catch (exception: Throwable) {
                 SourcesPigeonUtils.wrapError(exception)
               }

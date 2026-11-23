@@ -1281,15 +1281,15 @@ class HealthApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  /// Starts what fixing [kind] takes: a system screen, or work; why not, when it can't.
-  Future<CauseMessage?> fixCheck(CheckKindMessage kind) async {
+  /// [onMobileData]: the user allowed mobile data for this run only (`SettingsApi.mobileConsentNeeded`).
+  Future<CauseMessage?> fixCheck(CheckKindMessage kind, bool onMobileData) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.HealthApi.fixCheck$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[kind]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[kind, onMobileData]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(

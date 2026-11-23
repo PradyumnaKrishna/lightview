@@ -37,8 +37,10 @@ internal class AccessAlerts(
             return
         }
         if (prefs.getString(POSTED, null) == alert.key) return
-        manager.notify(Notifications.ACCESS_ALERT, notification(alert))
-        prefs.edit().putString(POSTED, alert.key).apply()
+        // Remembered only once shown: while notifications are off, a later check tries again.
+        if (Notifications.post(context, Notifications.ACCESS_ALERT, notification(alert))) {
+            prefs.edit().putString(POSTED, alert.key).apply()
+        }
     }
 
     private fun notification(alert: AccessAlert): Notification {

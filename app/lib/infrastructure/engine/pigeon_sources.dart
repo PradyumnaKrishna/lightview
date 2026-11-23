@@ -178,16 +178,16 @@ class PigeonSources implements SourcesClient {
   };
 
   @override
-  Future<Outcome<void>> checkNow() => _indexNow();
+  Future<Outcome<void>> checkNow({bool onMobileData = false}) => _indexNow(onMobileData);
 
   // The engine walks every folder that needs it; one folder's listing is retried with them.
   @override
-  Future<Outcome<void>> indexFolder(int folderId) => _indexNow();
+  Future<Outcome<void>> indexFolder(int folderId, {bool onMobileData = false}) => _indexNow(onMobileData);
 
   @override
   Future<int> resolveHeldSweep(int folderId, {required bool hide}) => _api.resolveHeldSweep(folderId, hide);
 
-  Future<Outcome<void>> _indexNow() async => switch (await _api.indexNow()) {
+  Future<Outcome<void>> _indexNow(bool onMobileData) async => switch (await _api.indexNow(onMobileData)) {
     null => const Done(null),
     final cause => Failed(causeOf(cause)),
   };

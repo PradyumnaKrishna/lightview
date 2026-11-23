@@ -295,10 +295,12 @@ class Keys(
             follow(provisional, emptyList(), tried)
                 ?: return Joining(null, Unlock.State.NeedsKey(libraryExists = true, wrong = typed))
         val joined = followed.copy(genesis = m?.genesis ?: tree.root.takeIf { it.parent == null }?.id)
+        // The library this device's sync state was last tied to stays when sync is turned off.
+        val firstJoin = user.syncState().library != joined.key.libraryId
         started(joined.key.libraryId)
         local.keep(joined)
         joined.recovery?.let { r -> if (kept == null || !kept.sameAs(r.key)) local.adopt(r) }
-        return Joining(joined, Unlock.State.On(created = false))
+        return Joining(joined, Unlock.State.On(created = false, firstJoin = firstJoin))
     }
 
     /**

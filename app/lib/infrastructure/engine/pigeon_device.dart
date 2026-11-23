@@ -2,7 +2,6 @@
 import 'dart:async';
 
 import '../../domain/models/activity.dart';
-import '../../domain/models/background_run.dart';
 import '../../domain/models/outcome.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/storage_use.dart';
@@ -81,46 +80,12 @@ class PigeonDevice implements DeviceClient {
   }
 
   @override
-  Future<Outcome<void>> downloadPreviewsNow() async => switch (await _api.downloadPreviewsNow()) {
-    null => const Done(null),
-    final cause => Failed(causeOf(cause)),
-  };
+  Future<Outcome<void>> downloadPreviewsNow({bool onMobileData = false}) async =>
+      switch (await _api.downloadPreviewsNow(onMobileData)) {
+        null => const Done(null),
+        final cause => Failed(causeOf(cause)),
+      };
 
-  @override
-  Future<List<BackgroundRun>> runs() async => [
-    for (final r in await _api.runs())
-      (
-        work: switch (r.work) {
-          pigeon.RunWorkMessage.indexing => RunWork.indexing,
-          pigeon.RunWorkMessage.previews => RunWork.previews,
-          pigeon.RunWorkMessage.sync => RunWork.sync,
-          pigeon.RunWorkMessage.pipeline => RunWork.pipeline,
-        },
-        trigger: switch (r.trigger) {
-          pigeon.RunTriggerMessage.periodic => RunTrigger.periodic,
-          pigeon.RunTriggerMessage.charger => RunTrigger.charger,
-          pigeon.RunTriggerMessage.now => RunTrigger.now,
-          pigeon.RunTriggerMessage.asked => RunTrigger.asked,
-          pigeon.RunTriggerMessage.followUp => RunTrigger.followUp,
-          pigeon.RunTriggerMessage.job => RunTrigger.job,
-          pigeon.RunTriggerMessage.other => RunTrigger.other,
-        },
-        outcome: switch (r.outcome) {
-          pigeon.RunOutcomeMessage.finished => RunOutcome.finished,
-          pigeon.RunOutcomeMessage.timeUp => RunOutcome.timeUp,
-          pigeon.RunOutcomeMessage.offline => RunOutcome.offline,
-          pigeon.RunOutcomeMessage.stopped => RunOutcome.stopped,
-          pigeon.RunOutcomeMessage.failed => RunOutcome.failed,
-          pigeon.RunOutcomeMessage.running => RunOutcome.running,
-          pigeon.RunOutcomeMessage.paused => RunOutcome.paused,
-        },
-        started: DateTime.fromMillisecondsSinceEpoch(r.started),
-        took: Duration(milliseconds: r.tookMs),
-        times: r.times,
-      ),
-  ];
-
-  /// Pushed by the engine as work starts, reads and finishes; one listener at a time.
   @override
   Stream<ActivitySnapshot> activity() => pigeon.activity().map(
     (m) => (

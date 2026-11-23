@@ -14,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.budget.DailyLimit
 import `in`.onpy.lightview.engine.library.CheckKind
+import `in`.onpy.lightview.engine.pipeline.DataKind
 import `in`.onpy.lightview.engine.sync.BackupEvery
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -28,7 +29,8 @@ import java.time.ZoneOffset
  *
  * @property dailyLimit limit on data background work uses per local day (reading originals,
  *   copies of kept data to and from Drive), or none; opening an item is never limited.
- * @property mobileData what may download over a metered network.
+ * @property onMobile the kinds of work that may use a metered network (mobile data, a
+ *   hotspot); the rest waits for Wi-Fi. Syncing choices has no kind and always may.
  * @property mastersWhileChargingOnly download master previews in the background only
  *   while charging. Opened items are not affected.
  * @property backupsWhileChargingOnly copy kept data to and from Drive's app data (sync's
@@ -54,10 +56,10 @@ import java.time.ZoneOffset
  * @property backupEvery how often a dated copy of the library is saved to Drive while sync is on.
  */
 data class EngineSettings(
-    val dailyLimit: DailyLimit = DailyLimit.TenGb,
-    val mobileData: MobileData = MobileData.OpenedOnly,
-    val mastersWhileChargingOnly: Boolean = true,
-    val backupsWhileChargingOnly: Boolean = true,
+    val dailyLimit: DailyLimit = DailyLimit.OneGb,
+    val onMobile: Set<DataKind> = DataKind.ON_MOBILE_BY_DEFAULT,
+    val mastersWhileChargingOnly: Boolean = false,
+    val backupsWhileChargingOnly: Boolean = false,
     val previewScope: PreviewScope = PreviewScope.All,
     val downloadsPaused: Boolean = false,
     val pausedUntil: Instant? = null,
@@ -74,21 +76,6 @@ data class EngineSettings(
         require(timelineColumns == null || timelineColumns > 0) { "Columns must be positive" }
         require(originalCacheBytes >= 0) { "The original cache cannot be negative" }
     }
-
-    /** Background work waits for an unmetered network. */
-    val backgroundNeedsUnmetered: Boolean get() = mobileData != MobileData.Everything
-}
-
-/** What may download over a metered (mobile) network. */
-enum class MobileData {
-    /** Nothing: opening an item that needs a download waits for Wi-Fi too. */
-    Never,
-
-    /** Only items the user opens; background work waits for Wi-Fi. */
-    OpenedOnly,
-
-    /** Everything, within the daily limit. */
-    Everything,
 }
 
 enum class PreviewScope {
@@ -122,7 +109,8 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         store.edit { prefs ->
             updated = transform(fromPreferences(prefs))
             prefs[DAILY_LIMIT] = updated.dailyLimit.name
-            prefs[MOBILE_DATA] = updated.mobileData.name
+            prefs[ON_MOBILE] = updated.onMobile.map { it.name }.toSet()
+            prefs.remove(MOBILE_DATA)
             prefs[MASTERS_WHILE_CHARGING_ONLY] = updated.mastersWhileChargingOnly
             prefs[BACKUPS_WHILE_CHARGING_ONLY] = updated.backupsWhileChargingOnly
             prefs[PREVIEW_SCOPE] = updated.previewScope.name
@@ -147,9 +135,12 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             dailyLimit =
                 prefs[DAILY_LIMIT]?.let { name -> DailyLimit.entries.firstOrNull { it.name == name } }
                     ?: defaults.dailyLimit,
-            mobileData =
-                prefs[MOBILE_DATA]?.let { name -> MobileData.entries.firstOrNull { it.name == name } }
-                    ?: defaults.mobileData,
+            onMobile =
+                prefs[ON_MOBILE]?.mapNotNullTo(
+                    mutableSetOf(),
+                ) { name -> DataKind.entries.firstOrNull { it.name == name } }
+                    ?: prefs[MOBILE_DATA]?.let(::fromMobileData)
+                    ?: defaults.onMobile,
             mastersWhileChargingOnly = prefs[MASTERS_WHILE_CHARGING_ONLY] ?: defaults.mastersWhileChargingOnly,
             backupsWhileChargingOnly = prefs[BACKUPS_WHILE_CHARGING_ONLY] ?: defaults.backupsWhileChargingOnly,
             previewScope =
@@ -172,8 +163,19 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         )
     }
 
+    /** The single mobile-data choice before per-kind switches; an unknown value gives the defaults. */
+    private fun fromMobileData(name: String): Set<DataKind> =
+        when (name) {
+            "Never" -> emptySet()
+            "Everything" -> DataKind.entries.toSet()
+            else -> DataKind.ON_MOBILE_BY_DEFAULT
+        }
+
     private companion object {
         val DAILY_LIMIT = stringPreferencesKey("daily_limit")
+        val ON_MOBILE = stringSetPreferencesKey("on_mobile")
+
+        /** Read once in place of [ON_MOBILE] when that is not yet written; removed on the next write. */
         val MOBILE_DATA = stringPreferencesKey("mobile_data")
         val PREVIEW_SCOPE = stringPreferencesKey("preview_scope")
         val PAUSED_UNTIL = longPreferencesKey("paused_until")

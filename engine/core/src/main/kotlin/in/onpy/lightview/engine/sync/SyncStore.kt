@@ -339,6 +339,36 @@ class SyncStore(private val db: UserDatabase) {
     fun entryWritten(fileId: String, entry: DeviceEntry) =
         state.entryWritten(fileId, entry.lastSeen.toEpochMilli(), String(entry.encode()))
 
+    fun await(library: String, milestones: Collection<Milestone>) =
+        db.transaction { milestones.forEach { q.awaitMilestone(library, it.wire) } }
+
+    /** True the first time only, after a restart too. */
+    fun reached(library: String, milestone: Milestone): Boolean =
+        db.transactionWithResult {
+            val first =
+                when (q.milestone(library, milestone.wire).executeAsOneOrNull()) {
+                    null -> !milestone.awaited
+                    AWAITED, BEGUN -> true
+                    else -> false
+                }
+            if (first) q.reachMilestone(library, milestone.wire)
+            first
+        }
+
+    /**
+     * Before the library is complete a fetch only marks it begun, so a device that joined before
+     * anything was listed is told when its fetching ends; with nothing fetched it settles untold.
+     */
+    fun fetchedContents(library: String, fetched: Boolean, complete: () -> Boolean): Boolean =
+        db.transactionWithResult {
+            val milestone = Milestone.ContentsRestored.wire
+            if (fetched) q.beginMilestone(library, milestone)
+            val state = q.milestone(library, milestone).executeAsOneOrNull()
+            if ((state != AWAITED && state != BEGUN) || !complete()) return@transactionWithResult false
+            q.reachMilestone(library, milestone)
+            state == BEGUN
+        }
+
     private fun peerOf(p: Sync_peer) =
         Peer(
             stream = p.stream,
@@ -354,6 +384,10 @@ class SyncStore(private val db: UserDatabase) {
         const val IN_DRIVE = 0L
         const val HERE = 1L
         const val UNREADABLE = 2L
+
+        // A milestone's row (sync_milestone.reached): awaited, or awaited with some of it done here.
+        const val AWAITED = 0L
+        const val BEGUN = 2L
         const val HEX = 16
         const val ID_BYTES = 16
     }

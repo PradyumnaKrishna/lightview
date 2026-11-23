@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/health.dart';
 import '../../domain/models/outcome.dart';
+import '../../domain/models/settings.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
@@ -16,6 +17,7 @@ import '../../ui/components/sheet.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../ask_mobile_data.dart';
 import '../common_text.dart';
 import '../settings/backup_text.dart';
 import 'health_text.dart';
@@ -43,6 +45,20 @@ class HealthPage extends ConsumerWidget {
           kind: ToastKind.error,
         );
       }
+    }
+
+    Future<void> runNow(NowAction action, Future<Object?> Function(bool onMobileData) start) async {
+      final onMobileData = await askMobileData(context, ref, action);
+      if (onMobileData != null) await act(start(onMobileData));
+    }
+
+    Future<void> fix(CheckKind kind, CheckAction action) {
+      Future<Object?> start(bool onMobileData) => healthClient.fixCheck(kind, onMobileData: onMobileData);
+      return switch (action) {
+        CheckAction.indexNow => runNow(NowAction.check, start),
+        CheckAction.readNow => runNow(NowAction.readDetails, start),
+        CheckAction.allow || CheckAction.openSettings => act(start(false)),
+      };
     }
 
     final device = ref.read(deviceClientProvider);
@@ -104,13 +120,13 @@ class HealthPage extends ConsumerWidget {
                     trailing: switch (c.action) {
                       final action? => AppButton(
                         emphasis: ButtonEmphasis.plain,
-                        onPressed: () => act(healthClient.fixCheck(c.kind)),
+                        onPressed: () => fix(c.kind, action),
                         label: _action(action),
                       ),
                       null => null,
                     },
                     onTap: () => _choose(context, checkName(c), {
-                      if (c.action case final action?) _action(action): () => act(healthClient.fixCheck(c.kind)),
+                      if (c.action case final action?) _action(action): () => fix(c.kind, action),
                       'Ignore': () => act(healthClient.ignoreCheck(c.kind, ignored: true)),
                     }),
                   ),
@@ -133,7 +149,10 @@ class HealthPage extends ConsumerWidget {
                     subtitle: problemCauseText(u.cause),
                     trailing: AppButton(
                       emphasis: ButtonEmphasis.plain,
-                      onPressed: () => act(sources.indexFolder(u.folderId)),
+                      onPressed: () => runNow(
+                        NowAction.check,
+                        (onMobileData) => sources.indexFolder(u.folderId, onMobileData: onMobileData),
+                      ),
                       label: 'Retry',
                     ),
                   ),

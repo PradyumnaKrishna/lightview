@@ -1428,8 +1428,8 @@ interface HealthApi {
   suspend fun retry(group: ProblemGroupMessage, ids: List<String>?): Long
   /** The whole group when [ids] is null. */
   suspend fun ignore(group: ProblemGroupMessage, ids: List<String>?, ignored: Boolean)
-  /** Starts what fixing [kind] takes: a system screen, or work; why not, when it can't. */
-  suspend fun fixCheck(kind: CheckKindMessage): CauseMessage?
+  /** [onMobileData]: the user allowed mobile data for this run only (`SettingsApi.mobileConsentNeeded`). */
+  suspend fun fixCheck(kind: CheckKindMessage, onMobileData: Boolean): CauseMessage?
   suspend fun ignoreCheck(kind: CheckKindMessage, ignored: Boolean)
   /** The whole library when [itemIds] is null. */
   suspend fun repairs(itemIds: List<String>?): List<RepairOfferMessage>
@@ -1567,9 +1567,10 @@ interface HealthApi {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val kindArg = args[0] as CheckKindMessage
+            val onMobileDataArg = args[1] as Boolean
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.fixCheck(kindArg))
+                listOf(api.fixCheck(kindArg, onMobileDataArg))
               } catch (exception: Throwable) {
                 HealthPigeonUtils.wrapError(exception)
               }

@@ -12,7 +12,10 @@ import 'package:pigeon/pigeon.dart';
     copyrightHeader: 'pigeons/copyright.txt',
   ),
 )
-enum MobileDataMessage { never, openedOnly, everything }
+/// Syncing choices has no switch and runs on any network.
+enum DataKindMessage { opened, check, details, previews, backup }
+
+enum NowActionMessage { check, readDetails, downloadPreviews, sync }
 
 enum DailyLimitMessage { oneGb, fiveGb, tenGb, notSet }
 
@@ -29,7 +32,7 @@ enum BackupEveryMessage { daily, weekly }
 class SettingsMessage {
   SettingsMessage({
     required this.dailyLimit,
-    required this.mobileData,
+    required this.onMobile,
     required this.previewsWhileChargingOnly,
     required this.backupsWhileChargingOnly,
     required this.previewScope,
@@ -42,7 +45,8 @@ class SettingsMessage {
   });
 
   DailyLimitMessage dailyLimit;
-  MobileDataMessage mobileData;
+  /// The kinds of work that may use mobile data (hotspots and metered Wi-Fi count as it).
+  List<DataKindMessage> onMobile;
   bool previewsWhileChargingOnly;
 
   /// Choices sync isn't affected.
@@ -73,9 +77,10 @@ class SetDailyLimitMessage extends SettingChangeMessage {
   DailyLimitMessage limit;
 }
 
-class SetMobileDataMessage extends SettingChangeMessage {
-  SetMobileDataMessage({required this.value});
-  MobileDataMessage value;
+class SetOnMobileMessage extends SettingChangeMessage {
+  SetOnMobileMessage({required this.kind, required this.on});
+  DataKindMessage kind;
+  bool on;
 }
 
 class SetPreviewsWhileChargingOnlyMessage extends SettingChangeMessage {
@@ -100,11 +105,6 @@ class SetPauseMessage extends SettingChangeMessage {
   int? until;
 }
 
-class SetWorkInForegroundMessage extends SettingChangeMessage {
-  SetWorkInForegroundMessage({required this.on});
-  bool on;
-}
-
 class SetOriginalCacheMessage extends SettingChangeMessage {
   SetOriginalCacheMessage({required this.bytes});
   int bytes;
@@ -125,15 +125,15 @@ class SetSyncBackupMessage extends SettingChangeMessage {
   SyncBackupMessage value;
 }
 
-class SetBackupEveryMessage extends SettingChangeMessage {
-  SetBackupEveryMessage({required this.value});
-  BackupEveryMessage value;
-}
-
 @HostApi()
 abstract class SettingsApi {
   @async
   void update(SettingChangeMessage change);
+
+  /// Empty on Wi-Fi or offline, or when every kind it would use is allowed. Ask "Use mobile data?"
+  /// only when it isn't empty, and pass the answer as the action's `onMobileData`.
+  @async
+  List<DataKindMessage> mobileConsentNeeded(NowActionMessage action);
 }
 
 @EventChannelApi()

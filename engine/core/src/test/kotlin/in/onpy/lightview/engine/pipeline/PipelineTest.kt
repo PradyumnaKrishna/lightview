@@ -19,14 +19,14 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 
 class PipelineTest {
     private var rules =
         Rules(
             paused = false,
             pausedUntil = null,
-            lightOnMobile = true,
-            bulkOnMobile = true,
+            onMobile = DataKind.entries.toSet(),
             previewsWhileCharging = false,
             backupsWhileCharging = false,
         )
@@ -197,7 +197,7 @@ class PipelineTest {
             var tries = 0
             val broken =
                 object : Pipeline.Stage {
-                    override val id = StageId.Fetch
+                    override val id = StageId.FetchDetails
 
                     override suspend fun pending() = Pipeline.Pending(1)
 
@@ -215,6 +215,33 @@ class PipelineTest {
 
             assertEquals(0, details.items)
             assertEquals(1, tries)
+        }
+
+    @Test
+    fun `a stage whose count throws keeps a grant for its kind alive`() =
+        runBlocking {
+            val uncountable =
+                object : Pipeline.Stage {
+                    override val id = StageId.Details
+
+                    override suspend fun pending(): Pipeline.Pending = throw IllegalStateException("a bug")
+
+                    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice = Pipeline.Slice.Done
+                }
+            val tapped = Instant.now().minusSeconds(60)
+            var grant: MobileGrant? = MobileGrant(setOf(DataKind.Details), tapped, Instant.MAX)
+            val pipeline =
+                Pipeline(
+                    listOf(uncountable),
+                    { rules },
+                    { conditions },
+                    Clock.systemUTC(),
+                    looked = { stages, at -> grant = grant?.after(stages, at) },
+                )
+
+            pipeline.run(forever)
+
+            assertNotNull(grant)
         }
 
     @Test

@@ -5,12 +5,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/models/outcome.dart';
 import '../../domain/models/repair.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/storage_use.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
+import '../../ui/components/dialogs.dart';
+import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/toast.dart';
@@ -18,12 +21,14 @@ import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
+import '../ask_mobile_data.dart';
 import '../common_text.dart';
 import '../repair/repair_sheet.dart';
 import 'settings_text.dart';
 
-/// Settings › Storage: what Light View keeps on the phone, the original cache, and
-/// Free space.
+/// Settings › Storage: what Light View keeps on the phone, with Free
+/// space; which photos keep a preview ahead of being opened (with what each choice costs,
+/// as the engine reckons it) and downloading the missing ones now; and the original cache.
 class StoragePage extends ConsumerWidget {
   const StoragePage({super.key});
 
@@ -35,16 +40,21 @@ class StoragePage extends ConsumerWidget {
     final container = ProviderScope.containerOf(context);
     final settings = ref.watch(settingsProvider);
     final storage = ref.watch(storageProvider);
+    final estimates = ref.watch(previewEstimatesProvider);
     return PageScaffold(
       title: 'Storage',
       body: AsyncBody(
-        values: [settings, storage],
+        values: [settings, storage, estimates],
         errorTitle: loadFailed,
         retryLabel: tryAgain,
-        onRetry: () => ref.invalidate(storageProvider),
+        onRetry: () => ref
+          ..invalidate(storageProvider)
+          ..invalidate(previewEstimatesProvider),
         builder: (context) {
           final use = storage.requireValue;
-          final cacheBytes = settings.requireValue.originalCacheBytes;
+          final s = settings.requireValue;
+          final cacheBytes = s.originalCacheBytes;
+          final pending = estimates.requireValue.where((e) => e.scope == s.previewScope).firstOrNull;
           return ListView(
             padding: const EdgeInsets.only(bottom: Space.xxl),
             children: [
@@ -63,38 +73,39 @@ class StoragePage extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: Space.s),
-              // The ring's key: each part with its colour, what it holds and its size.
+              // The ring's key: each part with its colour and its size.
               for (final (i, part) in StoragePart.values.indexed)
                 ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: Space.l),
                   leading: _Dot(color: _color(context, i)),
                   minLeadingWidth: Space.m,
                   title: Text(_part(part)),
-                  subtitle: Text(_partDetail(part), style: context.textStyles.muted),
                   trailing: Text(formatBytes(use[part] ?? 0), style: Theme.of(context).textTheme.bodyLarge),
                 ),
+              const GroupTitle('Previews', subtitle: 'So photos open fast, without the original.'),
+              ListRow(
+                title: 'Keep previews for',
+                subtitle: _scope(s.previewScope),
+                onTap: () => _choosePreviews(context, ref, estimates.requireValue, s.previewScope),
+              ),
+              if (pending case final p? when p.toDownload > 0) _DownloadNow(pending: p),
+              const GroupTitle('Originals'),
               ListRow(
                 title: 'Cache size',
-                subtitle: 'The oldest originals go first',
-                trailing: DropdownButton<int>(
-                  value: cacheBytes,
-                  underline: const SizedBox.shrink(),
-                  items: [
-                    for (final bytes in {
-                      0,
-                      AppSettings.gb,
-                      2 * AppSettings.gb,
-                      5 * AppSettings.gb,
-                      cacheBytes,
-                    }.toList()..sort())
-                      DropdownMenuItem(value: bytes, child: Text(bytes == 0 ? 'Off' : gbText(bytes))),
-                  ],
-                  onChanged: (bytes) => settingsClient.updateSettings(SetOriginalCache(bytes!)),
-                ),
+                subtitle: cacheBytes == 0 ? 'Off' : gbText(cacheBytes),
+                onTap: () async {
+                  final picked = await chooseOne<int>(
+                    context,
+                    title: 'Original cache',
+                    options: {0, AppSettings.gb, 2 * AppSettings.gb, 5 * AppSettings.gb, cacheBytes}.toList()..sort(),
+                    current: cacheBytes,
+                    label: (bytes) => bytes == 0 ? 'Off' : gbText(bytes),
+                  );
+                  if (picked != null) await settingsClient.updateSettings(SetOriginalCache(picked));
+                },
               ),
               ListRow(
                 title: 'Clear original cache',
-                subtitle: 'Viewing an original again downloads it again',
                 onTap: () async {
                   final freed = await device.clearOriginalCache();
                   container.invalidate(storageProvider);
@@ -106,6 +117,64 @@ class StoragePage extends ConsumerWidget {
         },
       ),
     );
+  }
+
+  /// The preview scopes with what each would download and keep, the kept one marked.
+  Future<void> _choosePreviews(
+    BuildContext context,
+    WidgetRef ref,
+    List<PreviewEstimate> estimates,
+    PreviewScope current,
+  ) async {
+    final picked = await chooseOne<PreviewEstimate>(
+      context,
+      title: 'Keep previews for',
+      options: estimates,
+      current: estimates.where((e) => e.scope == current).firstOrNull,
+      label: (e) => _scope(e.scope),
+      detail: (e) => e.toDownload == 0
+          ? '${formatBytes(e.onPhoneBytes)} on this phone'
+          : '${formatCount(e.toDownload)} to download · ${formatBytes(e.onPhoneBytes)} when done',
+    );
+    if (picked == null || picked.scope == current) return;
+    await ref.read(settingsClientProvider).updateSettings(SetPreviewScope(picked.scope));
+    ref.invalidate(previewEstimatesProvider);
+  }
+}
+
+/// Download N previews now: downloads [pending]'s previews, ignoring the charging rule but
+/// keeping the daily limit, after asking whether they may use mobile data. It takes no tap
+/// from the first until the engine answered, then counts what is left afresh.
+class _DownloadNow extends ConsumerStatefulWidget {
+  const _DownloadNow({required this.pending});
+
+  final PreviewEstimate pending;
+
+  @override
+  ConsumerState<_DownloadNow> createState() => _DownloadNowState();
+}
+
+class _DownloadNowState extends ConsumerState<_DownloadNow> {
+  bool _starting = false;
+
+  @override
+  Widget build(BuildContext context) => ListRow(
+    title: 'Download ${formatCount(widget.pending.toDownload)} previews now',
+    onTap: _starting ? null : _start,
+  );
+
+  Future<void> _start() async {
+    // Set before the question, so a second tap can't ask or start again.
+    setState(() => _starting = true);
+    try {
+      final onMobileData = await askMobileData(context, ref, NowAction.downloadPreviews);
+      if (onMobileData == null || !mounted) return;
+      final outcome = await ref.read(deviceClientProvider).downloadPreviewsNow(onMobileData: onMobileData);
+      ref.invalidate(previewEstimatesProvider);
+      if (outcome is Failed && mounted) showToast(context, notNow, kind: ToastKind.error);
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
   }
 }
 
@@ -209,11 +278,8 @@ String _part(StoragePart p) => switch (p) {
   StoragePart.other => 'Other',
 };
 
-String _partDetail(StoragePart p) => switch (p) {
-  StoragePart.previews => 'Downloaded once, shown full screen',
-  StoragePart.thumbnails => 'Made on the phone from previews',
-  StoragePart.details => 'Dates, places and cameras, kept so nothing downloads again',
-  StoragePart.catalog => 'The library\'s index; rebuilt from the rest',
-  StoragePart.originalCache => 'Originals kept after viewing',
-  StoragePart.other => 'Albums, favorites and settings: yours alone, so back them up',
+String _scope(PreviewScope s) => switch (s) {
+  PreviewScope.all => 'All photos',
+  PreviewScope.lastYear => 'Last 12 months',
+  PreviewScope.openedOnly => 'Only ones I open',
 };

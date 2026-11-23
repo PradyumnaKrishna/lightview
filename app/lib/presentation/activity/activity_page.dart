@@ -88,8 +88,6 @@ class _Body extends ConsumerWidget {
                         style: text.titleMedium,
                       ),
                     ),
-                    // Pausing is set in Settings › Library, which asks for how long; here only
-                    // a pause already set can be lifted.
                     if (paused)
                       AppButton(
                         emphasis: ButtonEmphasis.plain,

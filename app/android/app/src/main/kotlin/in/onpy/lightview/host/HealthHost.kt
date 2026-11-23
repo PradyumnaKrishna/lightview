@@ -108,7 +108,7 @@ internal class HealthHost(
         }
     }
 
-    override suspend fun fixCheck(kind: CheckKindMessage): CauseMessage? {
+    override suspend fun fixCheck(kind: CheckKindMessage, onMobileData: Boolean): CauseMessage? {
         val check = engine().health.checks().firstOrNull { it.kind == kind.toEngine() } ?: return null
         when (check.action) {
             // A phone without the screen says so, rather than the tap seeming to work.
@@ -123,11 +123,11 @@ internal class HealthHost(
             }
 
             CheckAction.IndexNow -> {
-                return engine().indexNow().toMessage()
+                return engine().indexNow(onMobileData).toMessage()
             }
 
             CheckAction.ReadNow -> {
-                return engine().readDetailsNow().toMessage()
+                return engine().readDetailsNow(onMobileData).toMessage()
             }
 
             null -> {

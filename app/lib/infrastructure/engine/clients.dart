@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import '../../domain/models/activity.dart';
 import '../../domain/models/album.dart';
-import '../../domain/models/background_run.dart';
 import '../../domain/models/backup.dart';
 import '../../domain/models/drive_folders.dart';
 import '../../domain/models/export.dart';
@@ -95,12 +94,15 @@ abstract interface class SettingsClient {
   Stream<AppSettings> settings();
 
   Future<void> updateSettings(SettingChange change);
+
+  /// Empty when no consent is needed. Otherwise ask, and pass the answer as the action's
+  /// `onMobileData`; a yes lasts until that work ends or the day does.
+  Future<Set<DataKind>> mobileConsentNeeded(NowAction action);
 }
 
 /// Drive sign-in and the library's folders.
 abstract interface class SourcesClient {
-  /// Starts checking the folders for new photos now; fails signed out or offline.
-  Future<Outcome<void>> checkNow();
+  Future<Outcome<void>> checkNow({bool onMobileData = false});
 
   /// The signed-in Google account, or null when signed out.
   Future<String?> account();
@@ -147,8 +149,7 @@ abstract interface class SourcesClient {
 
   Future<int> resolveHeldSweep(int folderId, {required bool hide});
 
-  /// Lists library folder [folderId] again, retrying the folders it couldn't list.
-  Future<Outcome<void>> indexFolder(int folderId);
+  Future<Outcome<void>> indexFolder(int folderId, {bool onMobileData = false});
 }
 
 /// Library health and repairs.
@@ -169,8 +170,7 @@ abstract interface class HealthClient {
 
   Future<void> ignoreProblems(ProblemGroup group, {Set<String>? ids, bool ignored = true});
 
-  /// Starts the engine's fix for [kind] (an Android settings page, a run now).
-  Future<Outcome<void>> fixCheck(CheckKind kind);
+  Future<Outcome<void>> fixCheck(CheckKind kind, {bool onMobileData = false});
 
   /// Silences a check, or with [ignored] false alerts again.
   Future<void> ignoreCheck(CheckKind kind, {required bool ignored});
@@ -188,17 +188,14 @@ abstract interface class DeviceClient {
   /// What each preview setting would cost.
   Future<List<PreviewEstimate>> previewEstimates();
 
-  /// Downloads the pending previews now, ignoring the charging rule, within the limit.
-  Future<Outcome<void>> downloadPreviewsNow();
+  /// Ignores the charging rule, not the daily limit.
+  Future<Outcome<void>> downloadPreviewsNow({bool onMobileData = false});
 
   /// Space used on the phone, by part.
   Future<StorageUse> storage();
 
   /// Empties the original cache; returns the bytes freed.
   Future<int> clearOriginalCache();
-
-  /// Recent background runs, newest first.
-  Future<List<BackgroundRun>> runs();
 
   Future<String> appVersion();
 
@@ -219,9 +216,6 @@ abstract interface class DeviceClient {
 
 /// Backups and restoring them.
 abstract interface class BackupClient {
-  /// Where backups are saved, as the user would recognise it.
-  Future<String> backupFolder();
-
   /// Whether the backup passphrase is set: encrypted backups need it.
   Future<bool> hasPassphrase();
 
@@ -272,30 +266,15 @@ abstract interface class SyncClient {
 
   Future<void> turnOff();
 
-  /// Syncs now; the status it ended in.
-  Future<SyncStatus> syncNow();
+  Future<SyncStatus> syncNow({bool onMobileData = false});
 
   Future<void> cancelSync();
-
-  /// Asks for a dated copy in Drive now, whatever the schedule; it is made after anything
-  /// waiting to go up.
-  Future<void> backUpNow();
 
   Future<Devices> devices();
 
   /// May replace the library's key under a new recovery key, kept only shortly after the screen
   /// lock passed: call right after [DeviceClient.authenticate].
   Future<RemoveDevice> removeDevice(String stream);
-
-  /// Every device's dated copies in Drive, newest first; none while sync is off here.
-  Future<List<SyncCopy>> copies();
-
-  /// Restores from copy [id]: its choices merged now (nothing made since is undone), its
-  /// photo data fetched for listed files in the background. Null once started, else why not.
-  Future<SyncProblem?> restoreCopy(String id);
-
-  /// Makes the choices what copy [id] says, by new changes that sync. Null once done, else why not.
-  Future<SyncProblem?> revertChoices(String id);
 
   Future<void> cancelIntent(int id);
 

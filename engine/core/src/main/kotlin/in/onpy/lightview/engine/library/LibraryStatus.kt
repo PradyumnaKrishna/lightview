@@ -4,12 +4,22 @@ package `in`.onpy.lightview.engine.library
 import `in`.onpy.lightview.engine.pipeline.PipelineStatus
 import `in`.onpy.lightview.engine.pipeline.StageId
 import `in`.onpy.lightview.engine.pipeline.StageState
+import `in`.onpy.lightview.engine.pipeline.Wait
 import java.time.Instant
 
 /** In priority order: the first that holds wins. */
 enum class SyncState { SignedOut, Paused, StorageLow, Checking, ReadingDetails, DownloadingPreviews, Waiting, UpToDate }
 
 enum class WaitReason { Charger, Wifi, DailyLimit }
+
+enum class NetworkClass {
+    Unmetered,
+
+    /** Includes hotspots and metered Wi-Fi. */
+    Metered,
+
+    Offline,
+}
 
 data class StatusFacts(
     val signedIn: Boolean,
@@ -21,18 +31,12 @@ data class StatusFacts(
     val previewsLeft: Long,
     val thumbnailsLeft: Long,
     val tilesWaiting: Long,
-    /** Downloads left today within the daily limit. */
-    val budgetLeftBytes: Long,
-    val onCharger: Boolean,
-    val chargerRequired: Boolean,
-    val onWifi: Boolean,
-    val mobileDataAllowed: Boolean,
+    val network: NetworkClass,
     val lastCheck: Instant?,
     val nextCheck: Instant?,
     val usedTodayBytes: Long,
     val needsOwner: Int,
     val libraryGeneration: Long,
-    /** What the pipeline is doing: the stage running, and what each stage with work waits for. */
     val pipeline: PipelineStatus = PipelineStatus(running = null, stages = emptyList()),
 )
 
@@ -51,28 +55,14 @@ data class LibraryStatus(
     val libraryGeneration: Long,
     val running: StageId? = null,
     val stages: List<StageState> = emptyList(),
+    val network: NetworkClass = NetworkClass.Unmetered,
 ) {
     companion object {
         fun of(f: StatusFacts): LibraryStatus {
-            // What previews wait for, if anything: the first unmet condition, in the
-            // order the user can act on them.
-            // What details and previews wait for, if anything: details only for the limit or
-            // Wi-Fi (reading them never waits for the charger), previews for any of the three.
             val detailsWait =
-                when {
-                    f.detailsLeft == 0L -> null
-                    f.budgetLeftBytes <= 0 -> WaitReason.DailyLimit
-                    !f.onWifi && !f.mobileDataAllowed -> WaitReason.Wifi
-                    else -> null
-                }
+                f.pipeline.reasonFor(DETAILS).takeIf { f.detailsLeft > 0 }
             val previewsWait =
-                when {
-                    f.previewsLeft == 0L -> null
-                    f.budgetLeftBytes <= 0 -> WaitReason.DailyLimit
-                    !f.onWifi && !f.mobileDataAllowed -> WaitReason.Wifi
-                    f.chargerRequired && !f.onCharger -> WaitReason.Charger
-                    else -> null
-                }
+                f.pipeline.reasonFor(PREVIEWS).takeIf { f.previewsLeft > 0 }
             val waitingFor = detailsWait ?: previewsWait
             val state =
                 when {
@@ -100,7 +90,22 @@ data class LibraryStatus(
                 libraryGeneration = f.libraryGeneration,
                 running = f.pipeline.running,
                 stages = f.pipeline.stages,
+                network = f.network,
             )
         }
+
+        private val DETAILS = listOf(StageId.FetchDetails, StageId.Details)
+        private val PREVIEWS = listOf(StageId.FetchPreviews, StageId.Previews)
+
+        /** Only waits the user is shown count. */
+        private fun PipelineStatus.reasonFor(stages: List<StageId>): WaitReason? =
+            this.stages.filter { it.id in stages }.firstNotNullOfOrNull {
+                when (it.waiting) {
+                    Wait.Wifi -> WaitReason.Wifi
+                    Wait.Charger -> WaitReason.Charger
+                    is Wait.DailyLimit -> WaitReason.DailyLimit
+                    else -> null
+                }
+            }
     }
 }

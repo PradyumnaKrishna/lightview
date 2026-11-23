@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/library_status.dart';
 import '../../domain/models/outcome.dart';
+import '../../domain/models/settings.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
@@ -14,6 +15,7 @@ import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
+import '../ask_mobile_data.dart';
 import '../common_text.dart';
 import '../settings/settings_text.dart';
 
@@ -64,7 +66,10 @@ class FolderReadingHeader extends ConsumerWidget {
             onPressed: checking
                 ? null
                 : () async {
-                    if (await ref.read(sourcesClientProvider).checkNow() is Failed && context.mounted) {
+                    final onMobileData = await askMobileData(context, ref, NowAction.check);
+                    if (onMobileData == null || !context.mounted) return;
+                    if (await ref.read(sourcesClientProvider).checkNow(onMobileData: onMobileData) is Failed &&
+                        context.mounted) {
                       showToast(context, notNow, kind: ToastKind.error);
                     }
                   },

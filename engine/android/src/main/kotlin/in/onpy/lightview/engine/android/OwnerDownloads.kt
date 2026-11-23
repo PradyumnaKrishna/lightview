@@ -76,7 +76,7 @@ class OwnerDownloads internal constructor(private val context: Context) {
             val now = SystemClock.elapsedRealtime()
             if (!force && now - shownAt < UPDATE_MS) return
             shownAt = now
-            notify(id, running(this))
+            Notifications.post(context, id, running(this))
             if (kind != Kind.View) exportState.value = exporting()
         }
 
@@ -152,7 +152,8 @@ class OwnerDownloads internal constructor(private val context: Context) {
 
     private fun finish(id: Int, ending: Ending?) {
         if (ending == null) return cancel(id)
-        notify(
+        Notifications.post(
+            context,
             id,
             builder()
                 .setContentTitle(ending.title)
@@ -185,11 +186,6 @@ class OwnerDownloads internal constructor(private val context: Context) {
 
     private fun builder(): Notification.Builder =
         Notification.Builder(context, Notifications.transfersChannel(context)).setOnlyAlertOnce(true)
-
-    private fun notify(id: Int, notification: Notification) {
-        val manager = manager()
-        if (manager.areNotificationsEnabled()) manager.notify(id, notification)
-    }
 
     private fun cancel(id: Int) = manager().cancel(id)
 

@@ -2,6 +2,8 @@
 package `in`.onpy.lightview.engine.android
 
 import android.util.AtomicFile
+import `in`.onpy.lightview.engine.pipeline.DataKind
+import `in`.onpy.lightview.engine.pipeline.MobileGrant
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -13,16 +15,8 @@ import java.time.Instant
  * What was asked of the pipeline that its stores can't tell. In no-backup storage, so a request
  * survives the process but never moves to another phone.
  *
- * @property walkSince walk every folder not listed completely since then: Index now, a
- *   folder added, signing in.
- * @property choicesAt sync choices once this time comes: soon after a change (a burst of
- *   changes goes in one batch), at once on Sync now.
- * @property previewsNow the user tapped Download previews now: previews run whatever the
- *   charging setting, until none is left.
- * @property backupNow the user tapped Back up now: a dated copy is due whatever the schedule.
- * @property restoreCopies the copies the user asked to restore from (their logical names):
- *   their choices are merged, then their items fetched for listed files; each stays until
- *   nothing of it is left to fetch, so a second restore adds to the first.
+ * @property choicesAt soon after a change, so a burst of changes syncs in one batch.
+ * @property restoreCopies each stays until nothing of it is left to fetch, so restores add up.
  */
 internal data class Asks(
     val walkSince: Instant? = null,
@@ -30,6 +24,7 @@ internal data class Asks(
     val previewsNow: Boolean = false,
     val backupNow: Boolean = false,
     val restoreCopies: Set<String> = emptySet(),
+    val mobileOnce: MobileGrant? = null,
 )
 
 /**
@@ -71,12 +66,27 @@ internal class PipelineRequests(file: File) {
                         ?.let { list ->
                             List(list.length(), list::getString).toSet()
                         }.orEmpty(),
+                mobileOnce = grantOf(json),
             )
         } catch (_: IOException) {
             Asks() // none kept yet
         } catch (_: JSONException) {
             Asks() // damaged: asking again is harmless
         }
+
+    /** None when any part is missing, as in a grant kept before grants had an end. */
+    private fun grantOf(json: JSONObject): MobileGrant? {
+        val kinds =
+            json
+                .optJSONArray("mobileOnce")
+                ?.let { list -> List(list.length(), list::getString) }
+                .orEmpty()
+                .mapNotNullTo(mutableSetOf()) { name -> DataKind.entries.firstOrNull { it.name == name } }
+        val at = json.optLong("mobileOnceAt", -1).takeIf { it >= 0 } ?: return null
+        val until = json.optLong("mobileOnceUntil", -1).takeIf { it >= 0 } ?: return null
+        if (kinds.isEmpty()) return null
+        return MobileGrant(kinds, Instant.ofEpochMilli(at), Instant.ofEpochMilli(until))
+    }
 
     private fun save(asks: Asks) {
         val json =
@@ -86,6 +96,9 @@ internal class PipelineRequests(file: File) {
                 .put("previewsNow", asks.previewsNow)
                 .put("backupNow", asks.backupNow)
                 .put("restoreCopies", JSONArray(asks.restoreCopies))
+                .putOpt("mobileOnce", asks.mobileOnce?.let { g -> JSONArray(g.kinds.map { it.name }) })
+                .putOpt("mobileOnceAt", asks.mobileOnce?.at?.toEpochMilli())
+                .putOpt("mobileOnceUntil", asks.mobileOnce?.until?.toEpochMilli())
         val out = file.startWrite()
         try {
             out.write(json.toString().toByteArray())

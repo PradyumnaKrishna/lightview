@@ -9,6 +9,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import `in`.onpy.lightview.engine.library.NetworkClass
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,7 +35,15 @@ internal class PhoneSignals(context: Context) {
      * Whether there is a default network and whether it is [metered]; whether the phone is
      * [onCharger] ([isOnPower]) and its battery low off the charger ([batteryLow]).
      */
-    data class State(val online: Boolean, val metered: Boolean, val onCharger: Boolean, val batteryLow: Boolean)
+    data class State(val online: Boolean, val metered: Boolean, val onCharger: Boolean, val batteryLow: Boolean) {
+        val network: NetworkClass
+            get() =
+                when {
+                    !online -> NetworkClass.Offline
+                    metered -> NetworkClass.Metered
+                    else -> NetworkClass.Unmetered
+                }
+    }
 
     private val state: MutableStateFlow<State>
 

@@ -3,11 +3,13 @@ package `in`.onpy.lightview.engine.android
 
 import android.content.ContentResolver
 import android.content.ContentValues
+import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import android.system.ErrnoException
 import android.system.OsConstants
 import `in`.onpy.lightview.engine.source.Cause
+import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.time.Clock
@@ -17,8 +19,7 @@ import java.time.format.DateTimeFormatter
 internal const val DOWNLOADS_FOLDER = "Downloads/Light View"
 
 internal sealed interface DownloadsWrite<out T> {
-    /** Saved at [path], e.g. `Downloads/Light View/…`; [value] is what the writer returned. */
-    data class Saved<T>(val path: String, val value: T) : DownloadsWrite<T>
+    data class Saved<T>(val path: String, val uri: Uri, val bytes: Long, val value: T) : DownloadsWrite<T>
 
     data class Failed(val reason: String, val cause: Cause = Cause.Unknown) : DownloadsWrite<Nothing>
 }
@@ -50,13 +51,30 @@ internal fun <T> ContentResolver.saveToDownloads(
         insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: return DownloadsWrite.Failed("Downloads is not available")
     return try {
-        val value = openOutputStream(uri, "w")!!.use(write)
+        val out = Counting(openOutputStream(uri, "w")!!)
+        val value = out.use(write)
         update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-        DownloadsWrite.Saved("$DOWNLOADS_FOLDER/$name", value)
+        DownloadsWrite.Saved("$DOWNLOADS_FOLDER/$name", uri, out.bytes, value)
     } catch (e: Exception) {
         delete(uri, null, null)
         if (e !is IOException) throw e
         DownloadsWrite.Failed(e.message ?: "Could not write the file", e.ownerCause())
+    }
+}
+
+private class Counting(out: OutputStream) : FilterOutputStream(out) {
+    var bytes = 0L
+        private set
+
+    override fun write(b: Int) {
+        out.write(b)
+        bytes++
+    }
+
+    // Straight through, rather than FilterOutputStream's byte at a time.
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        out.write(b, off, len)
+        bytes += len
     }
 }
 

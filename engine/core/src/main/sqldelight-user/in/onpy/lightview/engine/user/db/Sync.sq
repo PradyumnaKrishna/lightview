@@ -92,6 +92,15 @@ CREATE TABLE sync_delete (
     name TEXT NOT NULL
 );
 
+-- reached: 0 awaited, 2 awaited with some done here, 1 reached. Kept through a stream started
+-- afresh: the library, not the stream, reached it.
+CREATE TABLE sync_milestone (
+    library TEXT NOT NULL,
+    milestone TEXT NOT NULL,
+    reached INTEGER NOT NULL,
+    PRIMARY KEY (library, milestone)
+);
+
 CREATE TABLE sync_epoch (
     id TEXT NOT NULL PRIMARY KEY,
     file_id TEXT NOT NULL,
@@ -257,3 +266,15 @@ INSERT OR REPLACE INTO sync_epoch_card(file_id, epoch, stream, sign_key, box_key
 
 forgetEpochCard:
 DELETE FROM sync_epoch_card WHERE file_id = ?;
+
+milestone:
+SELECT reached FROM sync_milestone WHERE library = ? AND milestone = ?;
+
+awaitMilestone:
+INSERT OR IGNORE INTO sync_milestone(library, milestone, reached) VALUES (?, ?, 0);
+
+reachMilestone:
+INSERT OR REPLACE INTO sync_milestone(library, milestone, reached) VALUES (?, ?, 1);
+
+beginMilestone:
+UPDATE sync_milestone SET reached = 2 WHERE library = ? AND milestone = ? AND reached = 0;

@@ -20,11 +20,7 @@ class PigeonSettings implements SettingsClient {
         pigeon.DailyLimitMessage.tenGb => DailyLimit.tenGb,
         pigeon.DailyLimitMessage.notSet => DailyLimit.notSet,
       },
-      mobileData: switch (m.mobileData) {
-        pigeon.MobileDataMessage.never => MobileData.never,
-        pigeon.MobileDataMessage.openedOnly => MobileData.openedOnly,
-        pigeon.MobileDataMessage.everything => MobileData.everything,
-      },
+      onMobile: {for (final kind in m.onMobile) _kind(kind)},
       previewsWhileChargingOnly: m.previewsWhileChargingOnly,
       backupsWhileChargingOnly: m.backupsWhileChargingOnly,
       previewScope: switch (m.previewScope) {
@@ -63,13 +59,7 @@ class PigeonSettings implements SettingsClient {
         DailyLimit.notSet => pigeon.DailyLimitMessage.notSet,
       },
     ),
-    SetMobileData(:final value) => pigeon.SetMobileDataMessage(
-      value: switch (value) {
-        MobileData.never => pigeon.MobileDataMessage.never,
-        MobileData.openedOnly => pigeon.MobileDataMessage.openedOnly,
-        MobileData.everything => pigeon.MobileDataMessage.everything,
-      },
-    ),
+    SetOnMobile(:final kind, :final on) => pigeon.SetOnMobileMessage(kind: _kindMessage(kind), on: on),
     SetPreviewsWhileChargingOnly(:final on) => pigeon.SetPreviewsWhileChargingOnlyMessage(on: on),
     SetBackupsWhileChargingOnly(:final on) => pigeon.SetBackupsWhileChargingOnlyMessage(on: on),
     SetPreviewScope(:final scope) => pigeon.SetPreviewScopeMessage(
@@ -85,7 +75,6 @@ class PigeonSettings implements SettingsClient {
       until: until.millisecondsSinceEpoch,
     ),
     SetPause(pause: PausedIndefinitely()) => pigeon.SetPauseMessage(pause: pigeon.PauseKind.indefinitely),
-    SetWorkInForeground(:final on) => pigeon.SetWorkInForegroundMessage(on: on),
     SetOriginalCache(:final bytes) => pigeon.SetOriginalCacheMessage(bytes: bytes),
     SetGroupByDate(:final on) => pigeon.SetGroupByDateMessage(on: on),
     SetTimelineColumns(:final columns) => pigeon.SetTimelineColumnsMessage(columns: columns),
@@ -96,13 +85,34 @@ class PigeonSettings implements SettingsClient {
         BackupLevel.complete => pigeon.SyncBackupMessage.complete,
       },
     ),
-    SetBackupEvery(:final every) => pigeon.SetBackupEveryMessage(
-      value: switch (every) {
-        BackupEvery.daily => pigeon.BackupEveryMessage.daily,
-        BackupEvery.weekly => pigeon.BackupEveryMessage.weekly,
-      },
-    ),
   });
+
+  @override
+  Future<Set<DataKind>> mobileConsentNeeded(NowAction action) async => {
+    for (final kind in await _settings.mobileConsentNeeded(switch (action) {
+      NowAction.check => pigeon.NowActionMessage.check,
+      NowAction.readDetails => pigeon.NowActionMessage.readDetails,
+      NowAction.downloadPreviews => pigeon.NowActionMessage.downloadPreviews,
+      NowAction.sync => pigeon.NowActionMessage.sync,
+    }))
+      _kind(kind),
+  };
+
+  static DataKind _kind(pigeon.DataKindMessage m) => switch (m) {
+    pigeon.DataKindMessage.opened => DataKind.opened,
+    pigeon.DataKindMessage.check => DataKind.check,
+    pigeon.DataKindMessage.details => DataKind.details,
+    pigeon.DataKindMessage.previews => DataKind.previews,
+    pigeon.DataKindMessage.backup => DataKind.backup,
+  };
+
+  static pigeon.DataKindMessage _kindMessage(DataKind k) => switch (k) {
+    DataKind.opened => pigeon.DataKindMessage.opened,
+    DataKind.check => pigeon.DataKindMessage.check,
+    DataKind.details => pigeon.DataKindMessage.details,
+    DataKind.previews => pigeon.DataKindMessage.previews,
+    DataKind.backup => pigeon.DataKindMessage.backup,
+  };
 
   static DateTime? _time(int? millis) => millis == null ? null : DateTime.fromMillisecondsSinceEpoch(millis);
 }

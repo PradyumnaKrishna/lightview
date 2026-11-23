@@ -145,10 +145,10 @@ class PigeonHealth implements HealthClient {
       _api.ignore(_groupMessage(group), ids?.toList(), ignored);
 
   @override
-  Future<Outcome<void>> fixCheck(CheckKind kind) async {
+  Future<Outcome<void>> fixCheck(CheckKind kind, {bool onMobileData = false}) async {
     final message = _kindMessage(kind);
     if (message == null) return const Done(null);
-    return switch (await _api.fixCheck(message)) {
+    return switch (await _api.fixCheck(message, onMobileData)) {
       null => const Done(null),
       final cause => Failed(causeOf(cause)),
     };

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android
 
-import android.content.Context
-import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.library.Health
 import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.library.LibraryStatus
@@ -13,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
@@ -29,28 +28,20 @@ import java.time.Instant
  * ([libraryStatus]).
  */
 internal class EngineStatusFlows(
-    private val context: Context,
     statusFeed: StatusFeed,
     private val library: Library,
     private val drive: DriveAccess,
     private val health: Health,
-    private val budget: () -> DownloadBudget,
-    private val isMeteredNetwork: () -> Boolean,
+    /** The network and power, as Android reports them. */
+    private val phone: StateFlow<PhoneSignals.State>,
     scope: CoroutineScope,
     private val clock: Clock,
 ) {
-    /**
-     * The library's state as the app shows it, judged in core ([LibraryStatus.of]) from
-     * the status feed, the device and the budget: at most once a second, like [status].
-     * The checks Library health counts are judged at most once a minute, the device's
-     * conditions read again every [RESAMPLE].
-     */
     fun libraryStatus(): Flow<LibraryStatus> {
         var changes = 0L
         var failingChecks = 0
         var checkedAt = Instant.MIN
-        // The charger, the network, the budget's day and the checks are read, not watched:
-        // a tick reads them again even when nothing else changes.
+        // The checks are read, not watched: a tick reads them again even when nothing else changes.
         val ticks =
             flow {
                 while (true) {
@@ -63,8 +54,9 @@ internal class EngineStatusFlows(
             // The first emission is generation 0, not a change, so a page opening loads once.
             library.changes(LIBRARY_EVERY).map { changes++ },
             drive.account,
+            phone,
             ticks,
-        ) { s, generation, account, _ ->
+        ) { s, generation, account, phone, _ ->
             if (Duration.between(checkedAt, clock.instant()) >= CHECKS_EVERY) {
                 failingChecks = health.checks().count { it.severity == Severity.NeedsYou && !it.ignored }
                 checkedAt = clock.instant()
@@ -81,11 +73,7 @@ internal class EngineStatusFlows(
                         previewsLeft = s.folders.sumOf { it.pendingMasters },
                         thumbnailsLeft = s.folders.sumOf { it.pendingThumbnails },
                         tilesWaiting = s.folders.sumOf { it.tilesWaitingForMaster },
-                        budgetLeftBytes = budget().roomToday(),
-                        onCharger = context.isOnPower(),
-                        chargerRequired = s.settings.mastersWhileChargingOnly,
-                        onWifi = !isMeteredNetwork(),
-                        mobileDataAllowed = s.settings.mobileData == MobileData.Everything,
+                        network = phone.network,
                         lastCheck = s.folders.mapNotNull { it.lastScan?.finishedAt }.maxOrNull(),
                         nextCheck = s.nextDailyRunAt,
                         usedTodayBytes = s.downloadedTodayBytes,

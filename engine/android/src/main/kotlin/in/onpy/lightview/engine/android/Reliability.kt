@@ -16,8 +16,6 @@ import `in`.onpy.lightview.engine.library.StandbyBucket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Clock
-import java.time.Duration
-import java.time.Instant
 
 /**
  * Evidence that background work runs: a log of runs (what started each, how it ended,
@@ -108,51 +106,6 @@ class Reliability internal constructor(
     suspend fun recentRuns(limit: Long = 60): List<Run_log> =
         withContext(Dispatchers.IO) { db.runLogQueries.recent(limit).executeAsList() }
 
-    /**
-     * Background runs as Settings › Background lists them, newest first: process exits
-     * left out, and alike runs in a row (same work, trigger and outcome) counted as one.
-     */
-    suspend fun runs(limit: Long = 60): List<RunSummary> =
-        recentRuns(limit).mapNotNull { it.summary() }.fold(mutableListOf()) { runs, run ->
-            val last = runs.lastOrNull()
-            if (last != null && last.work == run.work && last.trigger == run.trigger && last.outcome == run.outcome) {
-                runs[runs.lastIndex] = last.copy(times = last.times + 1, startedAt = run.startedAt)
-            } else {
-                runs += run
-            }
-            runs
-        }
-
-    private fun Run_log.summary(): RunSummary? {
-        val work =
-            when (work) {
-                "index" -> RunWork.Indexing
-                "previews" -> RunWork.Previews
-                "sync" -> RunWork.Sync
-                "pipeline" -> RunWork.Pipeline
-                else -> return null
-            }
-        val outcome =
-            when (outcome) {
-                "done" -> RunOutcome.Finished
-                "more" -> RunOutcome.TimeUp
-                "waiting" -> RunOutcome.Offline
-                "stopped" -> RunOutcome.Stopped
-                "failed" -> RunOutcome.Failed
-                "paused" -> RunOutcome.Paused
-                else -> RunOutcome.Running
-            }
-        val started = Instant.ofEpochMilli(started_at)
-        return RunSummary(
-            work,
-            RunTrigger.entries.firstOrNull { it.dbValue == trigger } ?: RunTrigger.Other,
-            outcome,
-            started,
-            Duration.ofMillis((finished_at ?: started_at) - started_at),
-            1,
-        )
-    }
-
     /** What the phone says about background work now, for [Health]. */
     fun deviceFacts(): DeviceFacts {
         val bucket = usageStats.appStandbyBucket
@@ -230,8 +183,6 @@ class Reliability internal constructor(
     }
 }
 
-enum class RunWork { Pipeline, Indexing, Previews, Sync }
-
 /**
  * What started a run, as the run log keeps it: a periodic request, the one that waits for
  * the charger, the user's run now, work asked for, a follow-up, a data transfer job; or
@@ -246,16 +197,3 @@ enum class RunTrigger(val dbValue: String) {
     Job("job"),
     Other("other"),
 }
-
-/** How a run ended; [Running] while it runs, or when the process was killed during it. */
-enum class RunOutcome { Finished, TimeUp, Offline, Stopped, Failed, Paused, Running }
-
-/** A background run, or [times] alike ones in a row; [startedAt] the earliest of them. */
-data class RunSummary(
-    val work: RunWork,
-    val trigger: RunTrigger,
-    val outcome: RunOutcome,
-    val startedAt: Instant,
-    val took: Duration,
-    val times: Int,
-)

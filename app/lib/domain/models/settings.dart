@@ -14,8 +14,40 @@ enum DailyLimit {
   final int? bytes;
 }
 
-/// What mobile data may be used for.
-enum MobileData { never, openedOnly, everything }
+/// Hotspots and metered Wi-Fi count as mobile data. Syncing collections has no switch: it is a
+/// few KB and runs on any network.
+enum DataKind {
+  /// Photos the user opens, views in full or shares.
+  opened,
+
+  /// Checking for new photos: listing folders.
+  check,
+
+  /// Reading photo details.
+  details,
+
+  /// Downloading previews.
+  previews,
+
+  /// Backing up details and previews to Drive.
+  backup,
+}
+
+/// Work the user starts now that may ask "Use mobile data?" first
+/// ([SettingsClient.mobileConsentNeeded]).
+enum NowAction {
+  /// Check now, a folder or all: folders listed, then details read.
+  check,
+
+  /// Read details now, without listing folders again.
+  readDetails,
+
+  /// Download previews now.
+  downloadPreviews,
+
+  /// Sync now: collections, then what this device backs up and fetches.
+  sync,
+}
 
 /// Which photos get a preview downloaded ahead of being opened.
 enum PreviewScope { all, lastYear, openedOnly }
@@ -42,7 +74,7 @@ final class PausedIndefinitely extends Pause {
 class AppSettings {
   const AppSettings({
     required this.dailyLimit,
-    required this.mobileData,
+    required this.onMobile,
     required this.previewsWhileChargingOnly,
     required this.backupsWhileChargingOnly,
     required this.previewScope,
@@ -58,7 +90,8 @@ class AppSettings {
   static const gb = 1000000000;
 
   final DailyLimit dailyLimit;
-  final MobileData mobileData;
+
+  final Set<DataKind> onMobile;
   final bool previewsWhileChargingOnly;
 
   /// Choices sync isn't affected.
@@ -94,9 +127,11 @@ final class SetDailyLimit extends SettingChange {
   final DailyLimit limit;
 }
 
-final class SetMobileData extends SettingChange {
-  const SetMobileData(this.value);
-  final MobileData value;
+/// One mobile-data switch: [kind] may use mobile data when [on].
+final class SetOnMobile extends SettingChange {
+  const SetOnMobile(this.kind, {required this.on});
+  final DataKind kind;
+  final bool on;
 }
 
 final class SetPreviewsWhileChargingOnly extends SettingChange {
@@ -119,11 +154,6 @@ final class SetPause extends SettingChange {
   final Pause pause;
 }
 
-final class SetWorkInForeground extends SettingChange {
-  const SetWorkInForeground(this.on);
-  final bool on;
-}
-
 final class SetOriginalCache extends SettingChange {
   const SetOriginalCache(this.bytes);
   final int bytes;
@@ -137,11 +167,6 @@ final class SetGroupByDate extends SettingChange {
 final class SetSyncBackup extends SettingChange {
   const SetSyncBackup(this.level);
   final BackupLevel level;
-}
-
-final class SetBackupEvery extends SettingChange {
-  const SetBackupEvery(this.every);
-  final BackupEvery every;
 }
 
 /// [columns] is positive.

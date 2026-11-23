@@ -48,17 +48,13 @@ Future<void> tell(BuildContext context, {required String title, required String 
   ),
 );
 
-/// Asks the user to pick one of [options], each named by [label] with an optional
-/// [detail] under it; the pick, or null when dismissed.
-///
-/// With a [current] option, the options are radio rows with it marked, and tapping any
-/// one closes the dialog, the current one included (which gives [current] back). Without
-/// one, they are plain rows.
+/// Tapping the [current] option closes and gives it back; with [plain], [current] is ignored.
 Future<T?> chooseOne<T>(
   BuildContext context, {
   required String title,
   required List<T> options,
   T? current,
+  bool plain = false,
   required String Function(T option) label,
   String? Function(T option)? detail,
 }) => showDialog<T>(
@@ -71,7 +67,7 @@ Future<T?> chooseOne<T>(
     return AlertDialog(
       title: Text(title),
       contentPadding: const EdgeInsets.symmetric(vertical: Space.l),
-      content: current == null
+      content: plain
           ? Column(
               mainAxisSize: MainAxisSize.min,
               children: [

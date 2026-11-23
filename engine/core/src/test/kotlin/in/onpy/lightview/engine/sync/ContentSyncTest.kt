@@ -101,6 +101,24 @@ class ContentSyncTest {
         }
 
     @Test
+    fun `previews fetched alone wait for their content's details, and come once those are kept`() =
+        runTest {
+            val phone = Phone()
+            phone.library.indexed("a.jpg")
+            phone.sync(BackupLevel.Complete)
+
+            val tablet = Phone()
+            tablet.library.list()
+            tablet.choices()
+            val previews = setOf(ItemKind.Preview)
+
+            assertTrue(tablet.contents.wanted(Long.MIN_VALUE, kinds = previews).isEmpty())
+            tablet.contents.fetch(Long.MIN_VALUE, kinds = setOf(ItemKind.Details))
+            tablet.contents.fetch(Long.MIN_VALUE, kinds = previews)
+            assertTrue(tablet.contents.wanted(Long.MIN_VALUE).isEmpty())
+        }
+
+    @Test
     fun `a content another device already put in Drive is not uploaded again`() =
         runTest {
             val phone = Phone()
