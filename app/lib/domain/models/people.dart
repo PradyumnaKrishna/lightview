@@ -6,9 +6,15 @@ typedef Face = ({String itemId, String key, int x0, int y0, int x1, int y1});
 /// A named person or a group nobody named yet (from 2 photos).
 typedef Person = ({String id, String? name, bool hidden, Face cover, int photos});
 
-/// A group that may be a person, for Review: its ID, its [faces] least like the person
-/// first (so a mistake shows), and how alike it is on average, 0 to 1.
-typedef Suggestion = ({String group, List<Face> faces, double score});
+/// Who may be a person, for Review: a group nobody named, or another person who looks
+/// alike ([person], "Same person?", where yes is a merge). [group] is the group's or that
+/// person's ID; [faces] least like the person first (so a mistake shows), up to 20 of a
+/// person's; [score] how alike they are on average, 0 to 1.
+typedef Suggestion = ({String group, List<Face> faces, double score, bool person});
+
+/// Part of a person for Split: [faces] grouping holds tightly together, and whether they
+/// mostly came with an earlier merge ([merged]), so a wrong merge shows.
+typedef Part = ({List<Face> faces, bool merged});
 
 /// A face in an item, and who it is: [personId] null for no one yet; [personHidden] when
 /// that person is hidden, whose faces don't show.

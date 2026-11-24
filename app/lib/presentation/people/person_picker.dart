@@ -29,8 +29,8 @@ final class NewPersonPick extends PersonPick {
 }
 
 /// The picker: [face], then Looks like (the people it
-/// is closest to, best first), a search over named people's names, Recent picks this session,
-/// and New person last, which asks a name (a name someone has picks them). Groups nobody
+/// is closest to, best first), a search over named people's names, Recent picks (kept on the
+/// phone), and New person last, which asks a name (a name someone has picks them). Groups nobody
 /// named, hidden people and [exclude] don't appear. [message] says what is asked about; with
 /// [skip], the way out is Skip rather than Cancel. The pick, or null when skipped.
 Future<PersonPick?> pickPerson(

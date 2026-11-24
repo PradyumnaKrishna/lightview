@@ -13,7 +13,7 @@ import kotlin.math.sqrt
  * - [Align]: each face fitted to the matcher's 5-point template and cut out as a chip.
  *
  * Written from InsightFace's published model layouts and ArcFace's published template; checked
- * against the reference implementation's measurements (`tools/ml`).
+ * against the reference implementation's measurements.
  */
 object Faces {
     /** ArcFace's published 5-point template in its 112 px chip. */

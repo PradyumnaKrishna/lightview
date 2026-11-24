@@ -69,6 +69,23 @@ class PersonChoicesTest {
     }
 
     @Test
+    fun `a merge of two named people keeps the name the user chose`() {
+        val asha = here.people.create(listOf(face1), AlbumName.parse("Asha"))
+        val other = here.people.create(listOf(face2), AlbumName.parse("Ravi"))
+
+        here.people.merge(asha, listOf(other), AlbumName.parse("Ravi"))
+
+        assertEquals(
+            "Ravi",
+            here.people
+                .folded()
+                .persons
+                .getValue(asha)
+                .name,
+        )
+    }
+
+    @Test
     fun `a merge into a person that does not exist writes nothing`() {
         val other = here.people.create(listOf(face2))
 

@@ -9,7 +9,7 @@ import `in`.onpy.lightview.engine.ml.ModelPack.Model
 /**
  * The packs this release offers, one per [Component]: the only model files Light View
  * ever downloads, each from its publisher's own host at a pinned URL and SHA-256, used as
- * published (`tools/ml/models.json` pins the same files for a desktop run).
+ * published.
  *
  * Tests pass their own packs to [Models] and the fetcher; nothing else names a URL.
  */

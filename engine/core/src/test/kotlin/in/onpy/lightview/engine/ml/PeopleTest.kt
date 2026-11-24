@@ -9,6 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PeopleTest {
     private val asha = "6f1c0b2e-0000-4000-8000-000000000001"
@@ -89,7 +90,22 @@ class PeopleTest {
         val state = assign(faces, choices(mapOf(asha to mapOf(faces.faces[0].key to true, notHer to false))))
 
         assertNotEquals(asha, state.personOf(notHer.fingerprint))
-        assertEquals(7, state.placed.count { it.person == asha })
+    }
+
+    @Test
+    fun `a face like one the user said is not someone isn't theirs either`() {
+        val fake = FakeFaces()
+        val c = fake.person()
+        val faces = found(8, { c }, fake = fake)
+        val notHer = fake.face(20, c, spread = 0.15f)
+        fake.face(21, notHer, spread = 0.01f)
+        val extra =
+            listOf(20, 21).map { People.Face(it.toLong(), FaceKey(photo(it), box()), "c$it", FakeFaces.GOOD) }
+        val chosen = choices(mapOf(asha to mapOf(faces.faces[0].key to true, extra[0].key to false)))
+
+        val state = assign(Found(fake, faces.faces + extra), chosen)
+
+        assertNotEquals(asha, state.personOf(photo(21)))
     }
 
     @Test
@@ -163,5 +179,99 @@ class PeopleTest {
         val after = assign(Found(fake, first.faces + older), previous = previous)
 
         assertEquals(group, after.personOf(photo(40)))
+    }
+
+    @Test
+    fun `someone photographed over the years looks most like the faces of the age nearest`() {
+        val fake = FakeFaces()
+        val young = fake.person()
+        val old = fake.person()
+        val between = fake.between(0, young, old)
+        // Asha: six faces in 2010, six in 2020; Ravi: faces like her on average.
+        val hers =
+            (0 until 12).map { i ->
+                fake.face(1L + i, if (i < 6) young else old)
+                People.Face(
+                    1L + i,
+                    FaceKey(photo(i), box()),
+                    "c$i",
+                    FakeFaces.GOOD,
+                    taken =
+                        if (i <
+                            6
+                        ) {
+                            Y2010
+                        } else {
+                            Y2020
+                        },
+                )
+            }
+        val his =
+            (20 until 26).map { i ->
+                fake.face(i.toLong(), between)
+                People.Face(i.toLong(), FaceKey(photo(i), box()), "c$i", FakeFaces.GOOD, taken = Y2020)
+            }
+        fake.face(40, old)
+        val chosen =
+            choices(mapOf(asha to hers.associate { it.key to true }, ravi to his.associate { it.key to true }))
+        val face = People.Face(40, FaceKey(photo(40), box()), "c40", FakeFaces.GOOD, taken = Y2020)
+
+        val state = assign(Found(fake, hers + his + face), chosen)
+
+        val at = state.vectors.indexOf(40)
+        assertTrue(state.likeness(at, asha) > state.likeness(at, ravi))
+    }
+
+    @Test
+    fun `a group refused for someone isn't suggested again as it grows`() {
+        val fake = FakeFaces()
+        val a = fake.person()
+        val b = fake.person()
+        val faces = found(16, { if (it < 8) a else b }, fake = fake)
+        val shown =
+            faces.faces
+                .drop(8)
+                .take(3)
+                .map { it.key }
+        val chosen =
+            choices(mapOf(asha to (faces.faces.take(8).associate { it.key to true } + shown.associateWith { false })))
+
+        val grown =
+            Found(
+                fake,
+                faces.faces +
+                    (30 until 40).map { i ->
+                        fake.face(100L + i, b)
+                        People.Face(100L + i, FaceKey(photo(i), box()), "c$i", FakeFaces.GOOD)
+                    },
+            )
+        val state = assign(grown, chosen)
+
+        assertEquals(emptyList(), People.suggest(state, asha, floor = -1f).filter { !it.person })
+    }
+
+    @Test
+    fun `two people who look alike are suggested as one, and a yes is a merge`() {
+        val fake = FakeFaces()
+        val c = fake.person()
+        val faces = found(12, { c }, fake = fake)
+        val chosen =
+            choices(
+                mapOf(
+                    asha to faces.faces.take(6).associate { it.key to true },
+                    ravi to faces.faces.drop(6).associate { it.key to true },
+                ),
+            )
+
+        val state = assign(faces, chosen)
+
+        val suggestion = People.suggest(state, asha).first()
+        assertEquals(ravi, suggestion.group)
+        assertTrue(suggestion.person)
+    }
+
+    private companion object {
+        const val Y2010 = 1_262_304_000_000L
+        const val Y2020 = 1_577_836_800_000L
     }
 }

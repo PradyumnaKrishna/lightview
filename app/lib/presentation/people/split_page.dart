@@ -9,6 +9,7 @@ import '../../ui/components/app_button.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../../ui/typography.dart';
 import '../common_text.dart';
 import 'people_actions.dart';
 import 'people_text.dart';
@@ -16,7 +17,8 @@ import 'person_face.dart';
 import 'person_picker.dart';
 
 /// Split: person [id]'s faces in the parts grouping holds together,
-/// largest first, each a row of faces with its photo count. A tap chooses a whole part;
+/// largest first, each a row of faces with its photo count, and "Came with a merge" on a
+/// part that mostly did, so a wrong merge shows. A tap chooses a whole part;
 /// Open shows a part's faces to choose single ones. Who is it? asks the picker, then moves
 /// everything chosen at once: theirs for good, this person's no longer. How a wrong merge
 /// is taken apart. Pops the person's ID (new when a group became a person).
@@ -31,7 +33,7 @@ class SplitPage extends ConsumerStatefulWidget {
 
 class _SplitPageState extends ConsumerState<SplitPage> {
   late String _id = widget.id;
-  late Future<List<List<Face>>> _parts = ref.read(peopleClientProvider).parts(_id);
+  late Future<List<Part>> _parts = ref.read(peopleClientProvider).parts(_id);
 
   /// The keys of the faces chosen, across parts.
   final _chosen = <String>{};
@@ -52,11 +54,11 @@ class _SplitPageState extends ConsumerState<SplitPage> {
       child: FutureBuilder(
         future: _parts,
         builder: (context, snapshot) {
-          final parts = snapshot.data ?? const <List<Face>>[];
+          final parts = snapshot.data ?? const <Part>[];
           final open = _open;
           final chosen = [
             for (final part in parts)
-              for (final f in part)
+              for (final f in part.faces)
                 if (_chosen.contains(f.key)) f,
           ];
           return Scaffold(
@@ -71,7 +73,7 @@ class _SplitPageState extends ConsumerState<SplitPage> {
                 icon: Icons.face_outlined,
                 title: 'No faces to split',
               ),
-              AsyncSnapshot(hasData: true) when open != null => _faces(parts[open]),
+              AsyncSnapshot(hasData: true) when open != null => _faces(parts[open].faces),
               AsyncSnapshot(hasData: true) => _list(context, parts),
               AsyncSnapshot(hasError: true) => StateView.error(
                 title: loadFailed,
@@ -96,12 +98,12 @@ class _SplitPageState extends ConsumerState<SplitPage> {
     );
   }
 
-  Widget _list(BuildContext context, List<List<Face>> parts) => ListView.separated(
+  Widget _list(BuildContext context, List<Part> parts) => ListView.separated(
     padding: const EdgeInsets.all(Space.l),
     itemCount: parts.length,
     separatorBuilder: (_, _) => const SizedBox(height: Space.m),
     itemBuilder: (context, i) {
-      final part = parts[i];
+      final part = parts[i].faces;
       final chosen = part.where((f) => _chosen.contains(f.key)).length;
       final whole = chosen == part.length;
       final palette = context.palette;
@@ -127,10 +129,16 @@ class _SplitPageState extends ConsumerState<SplitPage> {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          chosen == 0 || whole
-                              ? photosText({for (final f in part) f.itemId}.length)
-                              : '${photosText({for (final f in part) f.itemId}.length)} · $chosen chosen',
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              chosen == 0 || whole
+                                  ? photosText({for (final f in part) f.itemId}.length)
+                                  : '${photosText({for (final f in part) f.itemId}.length)} · $chosen chosen',
+                            ),
+                            if (parts[i].merged) Text('Came with a merge', style: context.textStyles.muted),
+                          ],
                         ),
                       ),
                       if (whole) Icon(Icons.check_circle, color: palette.accent, size: IconSizes.small),

@@ -248,6 +248,7 @@ class FakeEngine
       backupEvery: s.backupEvery,
       analysisWhileChargingOnly: change is SetAnalysisWhileChargingOnly ? change.on : s.analysisWhileChargingOnly,
       whosWhoClosed: change is SetWhosWhoClosed || s.whosWhoClosed,
+      recentPeople: change is SetRecentPeople ? change.people : s.recentPeople,
     );
     _settingsChanges.add(_settings);
   }

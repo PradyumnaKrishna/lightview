@@ -331,7 +331,6 @@ abstract interface class PeopleClient {
   /// photos; hidden people included and marked.
   Stream<List<Person>> people();
 
-  /// Groups that may be [personId], most alike first, at most 20: Review's questions.
   Future<List<Suggestion>> suggestions(String personId);
 
   Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no});
@@ -339,7 +338,7 @@ abstract interface class PeopleClient {
   Future<List<String>> candidates(Face face);
 
   /// [personId]'s faces in the parts grouping holds together, largest first: Split's rows.
-  Future<List<List<Face>>> parts(String personId);
+  Future<List<Part>> parts(String personId);
 
   /// [personId]'s faces, clearest first, to choose a cover from.
   Future<List<Face>> personFaces(String personId);
@@ -366,8 +365,9 @@ abstract interface class PeopleClient {
 
   Future<void> ignoreFace(Face face, {required bool ignored});
 
-  /// Merges [others] into [into]: their faces, and a name when [into] has none, go to [into].
-  Future<PersonOutcome> merge(String into, List<String> others);
+  /// Merges [others] into [into]: their faces go to [into], named [name] when it isn't
+  /// empty, else keeping [into]'s name, else taking the first of theirs.
+  Future<PersonOutcome> merge(String into, List<String> others, {String name = ''});
 
   /// Takes back the merge or Review answer whose [PersonDone.undo] is [undo].
   Future<void> undo(int undo);

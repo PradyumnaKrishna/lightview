@@ -62,6 +62,46 @@ class FaceGroupsTest {
     }
 
     @Test
+    fun `a face rejected for someone is never grouped with faces confirmed for them`() {
+        val asha = fake.person()
+        val faces =
+            faces(1L..8L, asha).map {
+                when (it.id) {
+                    1L -> FaceGroups.Face(it.id, it.photo, it.tier, person = "asha")
+                    2L -> FaceGroups.Face(it.id, it.photo, it.tier, rejected = setOf("asha"))
+                    else -> it
+                }
+            }
+
+        val placed = group(faces).placed
+
+        assertNotEquals(placed[1]?.group, placed[2]?.group)
+    }
+
+    @Test
+    fun `of two fair faces of one photo, at most one joins a group`() {
+        val asha = fake.person()
+        fake.face(20, asha)
+        fake.face(21, asha)
+        val fair = listOf(20L, 21L).map { FaceGroups.Face(it, "same", Tier.Fair) }
+
+        val placed = group(faces(1L..8L, asha) + fair).placed
+
+        assertNotEquals(placed[20]?.group ?: -20, placed[21]?.group ?: -21)
+    }
+
+    @Test
+    fun `a group that holds little of an earlier one doesn't take its ID`() {
+        val asha = fake.person()
+        val earlier = (1L..8L).associateWith { 5L }
+        faces(1L..8L, asha)
+
+        val after = group(faces(8L..16L, asha), earlier)
+
+        assertNotEquals(5L, after.placed.getValue(9).group)
+    }
+
+    @Test
     fun `a poor face is never grouped`() {
         val asha = fake.person()
         val faces = faces(1L..8L, asha) + faces(9L..9L, asha, Tier.Poor)

@@ -87,6 +87,7 @@ class AppSettings {
     this.timelineColumns,
     this.analysisWhileChargingOnly = true,
     this.whosWhoClosed = false,
+    this.recentPeople = const [],
   });
 
   static const gb = 1000000000;
@@ -120,6 +121,9 @@ class AppSettings {
 
   /// The user closed People's Who's who? card for good.
   final bool whosWhoClosed;
+
+  /// The people last picked in People's picker, latest first: its Recent row.
+  final List<String> recentPeople;
 }
 
 enum BackupEvery { daily, weekly }
@@ -152,11 +156,18 @@ final class SetBackupsWhileChargingOnly extends SettingChange {
   final bool on;
 }
 
-/// Smart features analyse photos only while charging when [on].
+/// Closes People's Who's who? card for good.
 final class SetWhosWhoClosed extends SettingChange {
   const SetWhosWhoClosed();
 }
 
+/// The picker's Recent row is now [people], latest first.
+final class SetRecentPeople extends SettingChange {
+  const SetRecentPeople(this.people);
+  final List<String> people;
+}
+
+/// Smart features analyse photos only while charging when [on].
 final class SetAnalysisWhileChargingOnly extends SettingChange {
   const SetAnalysisWhileChargingOnly(this.on);
   final bool on;

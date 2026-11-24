@@ -21,7 +21,7 @@ import kotlin.test.assertTrue
 
 /**
  * People's runners on the device give a desktop run's answer for one public photo: the same face, and a
- * matching vector. tools/ml/faces/golden.py pushes the photo, the desktop run's answer and the pinned
+ * matching vector. A desktop run pushes the photo, its answer and the pinned
  * model files to [DIR]; without them the test is skipped.
  */
 @RunWith(AndroidJUnit4::class)
@@ -31,7 +31,7 @@ class PeopleRunnersTest {
     @Test
     fun findsAndMatchesAFaceAsTheMacDoes() {
         val golden = File(DIR, "golden.json")
-        assumeTrue("Run tools/ml/faces/golden.py first", golden.isFile)
+        assumeTrue("Run golden.py from the lab branch first", golden.isFile)
         val expected = JSONObject(golden.readText())
         val image = decode(File(DIR, "face.jpg"))
         val runtime = OnnxRuntime()
@@ -66,7 +66,7 @@ class PeopleRunnersTest {
 
     @Test
     fun aFaceMatchedAmongOthersGivesTheVectorItGetsAlone() {
-        assumeTrue("Run tools/ml/faces/golden.py first", File(DIR, "face.jpg").isFile)
+        assumeTrue("Run golden.py from the lab branch first", File(DIR, "face.jpg").isFile)
         val image = decode(File(DIR, "face.jpg"))
         val embedder =
             assertIs<Inferred.Done<*>>(

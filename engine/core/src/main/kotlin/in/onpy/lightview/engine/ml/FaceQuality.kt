@@ -57,13 +57,14 @@ data class FaceQuality(
     data class Bars(val good: Bar, val poor: Bar) {
         companion object {
             /**
-             * Measured on public faces with SCRFD and MobileFaceNet (`tools/ml/faces/grouping3.py`);
-             * measured again when a model changes.
+             * Measured on public faces with SCRFD and MobileFaceNet, portraits and made-up group
+             * photos; measured again when a model changes. Good is
+             * where faces are told apart 95% of the time, Poor under 60%; a yaw of 1 keeps profiles Fair.
              */
             val DEFAULT =
                 Bars(
-                    good = Bar(size = 60, score = 0.7f, sharpness = 40f, yaw = 0.6f, pitch = 0.3f, norm = 0f),
-                    poor = Bar(size = 32, score = 0.55f, sharpness = 10f, yaw = 0.9f, pitch = 0.45f, norm = 0f),
+                    good = Bar(size = 40, score = 0.75f, sharpness = 40f, yaw = 0.5f, pitch = 0.3f, norm = 22f),
+                    poor = Bar(size = 24, score = 0.6f, sharpness = 10f, yaw = 1f, pitch = 0.45f, norm = 18f),
                 )
         }
     }

@@ -13,6 +13,7 @@ import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../common_text.dart';
 import 'not_them_grid.dart';
+import 'people_actions.dart';
 import 'people_text.dart';
 import 'person_face.dart';
 import 'review_history.dart';
@@ -21,8 +22,10 @@ import 'review_history.dart';
 /// most alike first, one at a time as a strip of faces, least alike first so a mistake
 /// shows. Yes makes the whole group theirs; No refuses it for good; Some of them turns the
 /// strip into a grid where the faces that aren't them are tapped, and Done makes the rest
-/// theirs. Skip leaves a group for another time. History lists this visit's answers, each
-/// with Undo. Pops the person's ID (new when a group became a person).
+/// theirs. Another person who looks alike asks "Same person as Ravi?": Yes merges them into
+/// this one (asking which name to keep when both have one), No refuses their faces shown.
+/// Skip leaves a question for another time. History lists this app session's answers about
+/// the person, each with Undo. Pops the person's ID (new when a group became a person).
 class ReviewPage extends ConsumerStatefulWidget {
   const ReviewPage({super.key, required this.id});
 
@@ -36,16 +39,14 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   /// The person's ID now: a group's changes with the first answer.
   late String _id = widget.id;
 
-  /// The groups to ask about; an answer taken back is asked again next.
+  /// The groups and people to ask about; an answer taken back is asked again next.
   final _queue = <Suggestion>[];
   late Future<void> _loaded = _load();
 
-  /// The group asked about now, an index into [_queue].
   int _at = 0;
 
   /// While Some of them is open: the keys of the faces tapped as not the person.
   Set<String>? _excluded;
-  final _history = <ReviewAnswer>[];
   bool _answering = false;
 
   Future<void> _load() async => _queue
@@ -57,6 +58,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     final person = ref.watch(peopleProvider.select((v) => v.value?.where((p) => p.id == _id).firstOrNull));
     final name = person?.name;
     final excluded = _excluded;
+    final history = ref.watch(reviewHistoryProvider)[_id] ?? const <ReviewAnswer>[];
     return PopScope(
       // Back leaves Some of them first.
       canPop: excluded == null,
@@ -83,7 +85,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
               IconButton(
                 icon: const Icon(Icons.history),
                 tooltip: 'History',
-                onPressed: _history.isEmpty ? null : () => showReviewHistory(context, _history, _undo),
+                onPressed: history.isEmpty ? null : () => showReviewHistory(context, history, _undo),
               ),
             ],
             const SizedBox(width: Space.s),
@@ -115,11 +117,14 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     );
   }
 
-  /// The group as a card: the person, its strip of faces, and the answers.
+  /// The question as a card: the person, the strip of faces, and the answers.
   Widget _group(BuildContext context, Person person, Suggestion group) {
     final text = Theme.of(context).textTheme;
     final name = person.name;
     final photos = {for (final f in group.faces) f.itemId}.length;
+    final other = group.person
+        ? ref.watch(peopleProvider.select((v) => v.value?.where((p) => p.id == group.group).firstOrNull))
+        : null;
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(Space.l),
@@ -139,7 +144,12 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                     Text(personName(person), style: text.titleMedium),
                   ],
                 ),
-                Text('A group of ${photosText(photos)}', style: context.textStyles.muted),
+                Text(
+                  group.person
+                      ? 'Another person, in ${photosText(other?.photos ?? photos)}'
+                      : 'A group of ${photosText(photos)}',
+                  style: context.textStyles.muted,
+                ),
                 SizedBox(
                   height: 64,
                   child: ListView.separated(
@@ -151,7 +161,12 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                   ),
                 ),
                 Text(
-                  name == null ? 'Are these the same person?' : 'Are these $name?',
+                  switch ((group.person, name, other?.name)) {
+                    (true, _, final other?) => 'Same person as $other?',
+                    (true, _, null) => 'Same person?',
+                    (false, final name?, _) => 'Are these $name?',
+                    (false, null, _) => 'Are these the same person?',
+                  },
                   style: text.titleLarge,
                   textAlign: TextAlign.center,
                 ),
@@ -169,7 +184,10 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                       ),
                       Expanded(
                         child: AppButton(
-                          onPressed: _answering ? null : () => _answer(yes: group.faces, no: const []),
+                          onPressed: _answering
+                              ? null
+                              : () =>
+                                    group.person ? _samePerson(person, other) : _answer(yes: group.faces, no: const []),
                           label: 'Yes',
                         ),
                       ),
@@ -180,11 +198,12 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                   alignment: WrapAlignment.center,
                   spacing: Space.s,
                   children: [
-                    AppButton(
-                      emphasis: ButtonEmphasis.plain,
-                      onPressed: _answering ? null : () => setState(() => _excluded = {}),
-                      label: 'Some of them',
-                    ),
+                    if (!group.person)
+                      AppButton(
+                        emphasis: ButtonEmphasis.plain,
+                        onPressed: _answering ? null : () => setState(() => _excluded = {}),
+                        label: 'Some of them',
+                      ),
                     AppButton(emphasis: ButtonEmphasis.plain, onPressed: () => setState(() => _at++), label: 'Skip'),
                   ],
                 ),
@@ -211,16 +230,39 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     );
   }
 
-  Future<void> _answer({required List<Face> yes, required List<Face> no}) async {
+  Future<void> _answer({required List<Face> yes, required List<Face> no}) => _record(
+    () => ref.read(peopleClientProvider).answer(_id, yes: yes, no: no),
+    yes: yes.length,
+    no: no.length,
+  );
+
+  /// Yes to "Same person as Ravi?": merges [other] into [person], with the name the user
+  /// keeps when both have one.
+  Future<void> _samePerson(Person person, Person? other) async {
+    final name = await nameToKeep(context, [person, ?other]);
+    if (name == null || !mounted) return;
+    final suggestion = _queue[_at];
+    return _record(
+      () => ref.read(peopleClientProvider).merge(_id, [suggestion.group], name: name),
+      yes: suggestion.faces.length,
+      no: 0,
+    );
+  }
+
+  /// Makes [change], the answer to the question asked now, and keeps it in History.
+  Future<void> _record(Future<PersonOutcome> Function() change, {required int yes, required int no}) async {
     setState(() => _answering = true);
-    final group = _queue[_at];
-    final outcome = await ref.read(peopleClientProvider).answer(_id, yes: yes, no: no);
+    final suggestion = _queue[_at];
+    final suggested = suggestion.person ? _person(suggestion.group)?.name : null;
+    final outcome = await change();
     if (!mounted) return;
     setState(() {
       _answering = false;
       if (outcome case PersonDone(:final id, :final undo)) {
+        ref
+            .read(reviewHistoryProvider.notifier)
+            .add(_id, id, ReviewAnswer(suggestion: suggestion, yes: yes, no: no, undo: undo, name: suggested));
         _id = id;
-        _history.add(ReviewAnswer(suggestion: group, yes: yes.length, no: no.length, undo: undo));
         _excluded = null;
         _at++;
       }
@@ -231,7 +273,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     }
   }
 
-  /// Takes [answer] back, and asks about its group again next.
+  /// Takes [answer] back, and asks about it again next.
   Future<void> _undo(ReviewAnswer answer) async {
     await ref.read(peopleClientProvider).undo(answer.undo!);
     if (!mounted) return;
@@ -240,4 +282,6 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       _queue.insert(_at, answer.suggestion);
     });
   }
+
+  Person? _person(String id) => ref.read(peopleProvider).value?.where((p) => p.id == id).firstOrNull;
 }

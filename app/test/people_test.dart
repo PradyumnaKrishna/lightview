@@ -83,10 +83,25 @@ void main() {
     await tap(tester, find.text('Asha'));
     await tap(tester, find.text('Ravi'));
     await tap(tester, find.widgetWithText(TextButton, 'Merge'));
+    await tap(tester, find.descendant(of: find.byType(Dialog), matching: find.text('Asha')));
 
     expect(find.text('Ravi'), findsNothing);
     await tap(tester, find.text('Undo'));
     expect(find.text('Ravi'), findsOneWidget);
+  });
+
+  testWidgets('merging people with different names keeps the one chosen', (tester) async {
+    await openPeople(tester);
+    await tap(tester, find.byIcon(Icons.more_vert));
+    await tap(tester, find.text('Merge people'));
+    await tap(tester, find.text('Asha'));
+    await tap(tester, find.text('Ravi'));
+    await tap(tester, find.widgetWithText(TextButton, 'Merge'));
+
+    expect(find.text('Which name to keep?'), findsOneWidget);
+    await tap(tester, find.descendant(of: find.byType(Dialog), matching: find.text('Ravi')));
+
+    expect(engine.people.now.where((p) => p.id == asha).single.name, 'Ravi');
   });
 
   testWidgets('a person tapped in Hide people leaves People once Done', (tester) async {
@@ -142,6 +157,35 @@ void main() {
       expect((await engine.people.suggestions(asha)).map((s) => s.group), isNot(contains(group.group)));
     });
 
+    Future<String> skipToSamePerson(WidgetTester tester) async {
+      final other = (await engine.people.suggestions(asha)).firstWhere((s) => s.person).group;
+      while (find.textContaining('Same person as').evaluate().isEmpty) {
+        await tap(tester, find.text('Skip'));
+      }
+      return other;
+    }
+
+    testWidgets('Yes to another person merges them, keeping the name chosen', (tester) async {
+      await openReview(tester);
+      final other = await skipToSamePerson(tester);
+
+      await tap(tester, find.text('Yes'));
+      await tap(tester, find.descendant(of: find.byType(Dialog), matching: find.text('Asha')));
+
+      expect(shown(other), isFalse);
+      expect(engine.people.now.firstWhere((p) => p.id == asha).name, 'Asha');
+    });
+
+    testWidgets('No to another person keeps them apart and asks no more', (tester) async {
+      await openReview(tester);
+      final other = await skipToSamePerson(tester);
+
+      await tap(tester, find.text('No'));
+
+      expect(shown(other), isTrue);
+      expect((await engine.people.suggestions(asha)).map((s) => s.group), isNot(contains(other)));
+    });
+
     testWidgets('History takes an answer back', (tester) async {
       final group = await openReview(tester);
       await tap(tester, find.text('Yes'));
@@ -156,7 +200,7 @@ void main() {
 
   testWidgets('Split moves the part chosen to the person picked', (tester) async {
     await openPeople(tester);
-    final part = (await engine.people.parts(asha))[1];
+    final part = (await engine.people.parts(asha))[1].faces;
     await tap(tester, find.text('Asha'));
     await tap(tester, find.widgetWithText(ActionChip, 'Split'));
 

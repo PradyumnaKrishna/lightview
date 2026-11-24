@@ -3,7 +3,7 @@ import '../../domain/models/people.dart';
 import 'clients.dart';
 import 'pigeon/people.g.dart' as pigeon;
 
-/// People over contract v3: the only code that imports the people Pigeon file.
+/// People over contract v4: the only code that imports the people Pigeon file.
 class PigeonPeople implements PeopleClient {
   /// [api] is the generated one.
   PigeonPeople([pigeon.PeopleApi? api]) : _api = api ?? pigeon.PeopleApi();
@@ -16,7 +16,7 @@ class PigeonPeople implements PeopleClient {
   @override
   Future<List<Suggestion>> suggestions(String personId) async => [
     for (final s in await _api.suggestions(personId))
-      (group: s.group, faces: [for (final f in s.faces) _face(f)], score: s.score),
+      (group: s.group, faces: [for (final f in s.faces) _face(f)], score: s.score, person: s.person),
   ];
 
   @override
@@ -27,8 +27,8 @@ class PigeonPeople implements PeopleClient {
   Future<List<String>> candidates(Face face) => _api.candidates(face.key);
 
   @override
-  Future<List<List<Face>>> parts(String personId) async => [
-    for (final p in await _api.parts(personId)) [for (final f in p.faces) _face(f)],
+  Future<List<Part>> parts(String personId) async => [
+    for (final p in await _api.parts(personId)) (faces: [for (final f in p.faces) _face(f)], merged: p.merged),
   ];
 
   @override
@@ -68,7 +68,8 @@ class PigeonPeople implements PeopleClient {
   Future<void> ignoreFace(Face face, {required bool ignored}) => _api.ignoreFace(face.key, ignored);
 
   @override
-  Future<PersonOutcome> merge(String into, List<String> others) async => _outcome(await _api.merge(into, others));
+  Future<PersonOutcome> merge(String into, List<String> others, {String name = ''}) async =>
+      _outcome(await _api.merge(into, others, name));
 
   @override
   Future<void> undo(int undo) => _api.undo(undo);

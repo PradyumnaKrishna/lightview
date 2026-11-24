@@ -14,8 +14,8 @@ import 'people_grid.dart';
 import 'people_text.dart';
 
 /// Merging: "Merge Asha with…", every other person in People's grid,
-/// up to five picked; Merge moves their faces, and any names, to [into], with a "Merged"
-/// toast and Undo. Without [into] (People › ⋮ › Merge people) the first picked is the one
+/// up to five picked; Merge moves their faces, and a name, to [into], with a "Merged" toast
+/// and Undo; when they carry different names, it asks first which to keep. Without [into] (People › ⋮ › Merge people) the first picked is the one
 /// the others go into, and up to six are picked. Pops [into]'s ID after merging, which
 /// changes when [into] was a group.
 class MergePage extends ConsumerStatefulWidget {
@@ -93,8 +93,13 @@ class _MergePageState extends ConsumerState<MergePage> {
       for (final id in _picked)
         if (id != into) id,
     ];
+    final everyone = ref.read(peopleProvider).value ?? const <Person>[];
+    final name = await nameToKeep(context, [
+      for (final id in [into, ...others]) ?everyone.where((p) => p.id == id).firstOrNull,
+    ]);
+    if (name == null || !mounted) return;
     setState(() => _merging = true);
-    final outcome = await mergePeople(context, ref, into: into, others: others);
+    final outcome = await mergePeople(context, ref, into: into, others: others, name: name);
     if (!mounted) return;
     setState(() => _merging = false);
     if (outcome is PersonDone) context.pop(outcome.id);

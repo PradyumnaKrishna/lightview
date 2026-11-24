@@ -10,7 +10,6 @@ import java.io.File
 import kotlin.test.assertContentEquals
 import kotlin.test.assertIs
 
-/** ONNX Runtime loads and runs on the device; double.onnx is made by tools/ml/double_model.py. */
 @RunWith(AndroidJUnit4::class)
 class OnnxModelTest {
     private val context = InstrumentationRegistry.getInstrumentation().context

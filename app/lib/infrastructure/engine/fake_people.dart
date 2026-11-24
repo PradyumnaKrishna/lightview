@@ -7,9 +7,10 @@ import 'clients.dart';
 
 /// People for tests and `ENGINE=fake`: [named] people with names, then groups nobody named
 /// (big ones of 10 photos or more, then small ones under People's Show all), spread over the
-/// fake library's items ([itemIds], newest first). Review suggests groups to each person, Split
-/// cuts a person into a large part and smaller ones, and the picker's Looks like names a few
-/// people. Changes act on this copy only. No face has a picture ([faceImage] is null), so faces
+/// fake library's items ([itemIds], newest first). Review suggests groups to each person, and
+/// to the first named person the last one as well ("Same person?"); Split cuts a person into a
+/// large part and smaller ones, the smallest of which came with a merge; and the picker's Looks
+/// like names a few people. Changes act on this copy only. No face has a picture ([faceImage] is null), so faces
 /// show as the placeholder grey.
 class FakePeople implements PeopleClient {
   FakePeople(List<String> itemIds, {int named = 6}) {
@@ -77,17 +78,24 @@ class FakePeople implements PeopleClient {
     final person = _people[personId];
     if (person == null) return [];
     final refused = _refused[personId] ?? const <String>{};
-    final named = _people.values.where((p) => p.name != null).length;
-    // Each group looks like one named person, by its place among the groups.
+    final named = [
+      for (final p in _people.values)
+        if (p.name != null) p,
+    ];
+    List<Face> facesOf(_FakePerson g) => [
+      for (final item in g.name == null ? g.items : g.items.take(20))
+        if (!refused.contains(_faceOf(item, g.slot).key)) _faceOf(item, g.slot),
+    ];
+    final alike = named.length > 1 && person == named.first ? named.last : null;
+    final every = max(1, named.length);
     return [
       for (final g in _people.values)
-        if (g.name == null && g.id != personId && !g.hidden && g.slot % max(1, named) == person.slot % max(1, named))
-          if ([
-                for (final item in g.items)
-                  if (!refused.contains(_faceOf(item, g.slot).key)) _faceOf(item, g.slot),
-              ]
-              case final faces when faces.isNotEmpty)
-            (group: g.id, faces: faces.reversed.toList(), score: 0.9 - g.slot / 100),
+        if (g.name == null && g.id != personId && !g.hidden && g.slot % every == person.slot % every)
+          if (facesOf(g) case final faces when faces.isNotEmpty)
+            (group: g.id, faces: faces.reversed.toList(), score: 0.9 - g.slot / 100, person: false),
+      if (alike != null && !alike.hidden)
+        if (facesOf(alike) case final faces when faces.isNotEmpty)
+          (group: alike.id, faces: faces, score: 0.6, person: true),
     ];
   }
 
@@ -131,7 +139,7 @@ class FakePeople implements PeopleClient {
   }
 
   @override
-  Future<List<List<Face>>> parts(String personId) async {
+  Future<List<Part>> parts(String personId) async {
     final p = _people[personId];
     if (p == null) return [];
     final faces = [for (final item in p.items) _faceOf(item, p.slot)];
@@ -144,7 +152,8 @@ class FakePeople implements PeopleClient {
       from = until;
     }
     if (from < faces.length) parts.add(faces.sublist(from));
-    return parts..sort((a, b) => b.length.compareTo(a.length));
+    parts.sort((a, b) => b.length.compareTo(a.length));
+    return [for (var i = 0; i < parts.length; i++) (faces: parts[i], merged: i > 0 && i == parts.length - 1)];
   }
 
   @override
@@ -224,23 +233,24 @@ class FakePeople implements PeopleClient {
   }
 
   @override
-  Future<PersonOutcome> merge(String into, List<String> others) async {
+  Future<PersonOutcome> merge(String into, List<String> others, {String name = ''}) async {
     final target = _people[into];
     final gone = [for (final id in others) ?_people[id]];
     if (target == null || gone.length != others.length || others.contains(into)) return const PersonNotFound();
     final before = {...target.items};
-    final name = target.name;
+    final beforeName = target.name;
     for (final p in gone) {
       target.items.addAll(p.items);
       target.name ??= p.name;
       _people.remove(p.id);
     }
+    if (name.trim().isNotEmpty) target.name = name.trim();
     final undo = _nextId++;
     _undos[undo] = () {
       target.items
         ..clear()
         ..addAll(before);
-      target.name = name;
+      target.name = beforeName;
       for (final p in gone) {
         _people[p.id] = p;
       }

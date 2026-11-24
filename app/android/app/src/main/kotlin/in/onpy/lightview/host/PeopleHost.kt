@@ -54,6 +54,7 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
                             f.toMessage()
                         },
                         s.score.toDouble(),
+                        s.person,
                     )
                 }
             }
@@ -72,7 +73,7 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
                     .library
                     .facesWithKeys(part.faces.map { it.toString() })
                     .takeIf { it.isNotEmpty() }
-                    ?.let { faces -> PartMessage(faces.map { it.toMessage() }) }
+                    ?.let { faces -> PartMessage(faces.map { it.toMessage() }, part.merged) }
             }
         }
 
@@ -119,8 +120,10 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
         FaceKey.parse(faceKey)?.let { io { engine().people.ignore(it, ignored) } }
     }
 
-    override suspend fun merge(into: String, others: List<String>): PersonOutcomeMessage =
-        undoable(io { engine().people.merge(into, others) })
+    override suspend fun merge(into: String, others: List<String>, name: String): PersonOutcomeMessage {
+        val parsed = if (name.isBlank()) null else AlbumName.parse(name) ?: return outcome(PersonResult.BAD_NAME)
+        return undoable(io { engine().people.merge(into, others, parsed) })
+    }
 
     override suspend fun undo(undo: Long) {
         val taken = synchronized(undos) { undos.remove(undo) } ?: return

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/models/people.dart';
+import '../domain/models/settings.dart';
 import '../domain/models/smart_features.dart';
 import 'engine_providers.dart';
 
@@ -23,13 +26,16 @@ final facesInProvider = FutureProvider.autoDispose.family<List<FaceInItem>, Stri
   return ref.watch(peopleClientProvider).facesIn(itemId);
 });
 
-/// The people picked last in the picker this session, latest first, at most five: its
-/// Recent row.
+/// The people picked last in the picker, latest first, at most five: its Recent row. Kept
+/// in the settings on this phone, so they stay across app restarts.
 final recentPicksProvider = NotifierProvider<RecentPicks, List<String>>(RecentPicks.new);
 
 class RecentPicks extends Notifier<List<String>> {
   @override
-  List<String> build() => const [];
+  List<String> build() => ref.watch(settingsProvider).value?.recentPeople ?? const [];
 
-  void picked(String id) => state = [id, ...state.where((p) => p != id)].take(5).toList();
+  void picked(String id) {
+    state = [id, ...state.where((p) => p != id)].take(5).toList();
+    unawaited(ref.read(settingsClientProvider).updateSettings(SetRecentPeople(state)));
+  }
 }

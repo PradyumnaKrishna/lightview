@@ -44,6 +44,7 @@ class SettingsMessage {
     required this.backupEvery,
     required this.analysisWhileChargingOnly,
     required this.whosWhoClosed,
+    required this.recentPeople,
   });
 
   DailyLimitMessage dailyLimit;
@@ -76,6 +77,9 @@ class SettingsMessage {
 
   /// The user closed People's Who's who? card for good.
   bool whosWhoClosed;
+
+  /// The people last picked in People's picker, latest first: its Recent row.
+  List<String> recentPeople;
 }
 
 /// One setting changed, with its new value.
@@ -105,6 +109,12 @@ class SetBackupsWhileChargingOnlyMessage extends SettingChangeMessage {
 class SetWhosWhoClosedMessage extends SettingChangeMessage {
   SetWhosWhoClosedMessage({required this.closed});
   bool closed;
+}
+
+/// The picker's Recent row is now [people], latest first.
+class SetRecentPeopleMessage extends SettingChangeMessage {
+  SetRecentPeopleMessage({required this.people});
+  List<String> people;
 }
 
 class SetAnalysisWhileChargingOnlyMessage extends SettingChangeMessage {

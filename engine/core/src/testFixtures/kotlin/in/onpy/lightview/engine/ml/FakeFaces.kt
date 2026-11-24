@@ -34,8 +34,7 @@ class FakeFaces(seed: Int = 7) {
     companion object {
         const val DIMENSION = 64
 
-        /** A face clear enough to build groups. */
-        val GOOD = FaceQuality(size = 200, score = 0.9f, sharpness = 500f, yaw = 0f, pitch = 0f, norm = 20f)
+        val GOOD = FaceQuality(size = 200, score = 0.9f, sharpness = 500f, yaw = 0f, pitch = 0f, norm = 30f)
 
         val FAIR = GOOD.copy(score = 0.65f)
 

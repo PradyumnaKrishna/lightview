@@ -8,16 +8,13 @@ import java.nio.ByteBuffer
  * ([FaceGroups]) never compares every face with every other: adding a batch's faces costs
  * one pass over the library per new face, and removing faces only drops them from lists.
  *
- * Lists are exact for the faces present when each list was last touched: a face added later
- * enters every list it beats. A removed face leaves a list one entry short until a later face
- * fills it, which only makes grouping a little stricter there. A face whose vector changed
- * (analysed again, keeping its ID) has its list dropped by the store, and is taken out of
- * every list and added again.
+ * Lists are exact for the faces present: a face added later enters every list it beats, each
+ * pair is compared once, and a list that lost a face deleted from the library is made again over
+ * every face. A face whose vector changed (analysed again, keeping its ID) has its list dropped
+ * by the store, and is taken out of every list and added again, entering the lists it beats.
  *
- * Ties break by the lower face ID. Faces added alone give the same lists in any batches; after
- * removals, a list may stay short of what a fresh pass would give, so two phones whose faces
- * came and went differently can group a little differently. The user's choices, which are
- * what syncs, hold either way.
+ * Ties break by the lower face ID, so the same faces give the same lists whatever batches they
+ * came in, on any phone.
  */
 object FaceGraph {
     /** Neighbours kept per face. Changing it needs every face analysed again (`Analysis.FACES_VERSION`). */
@@ -90,51 +87,70 @@ object FaceGraph {
 
     /** Returns the IDs whose list changed (to store) and the IDs whose list went. */
     fun update(lists: MutableMap<Long, Near>, vectors: Vectors): Pair<Set<Long>, Set<Long>> {
-        val index = HashMap<Long, Int>(vectors.size * 2)
+        val n = vectors.size
+        val index = HashMap<Long, Int>(n * 2)
         vectors.ids.forEachIndexed { i, id -> index[id] = i }
         val gone = lists.keys.filterTo(mutableSetOf()) { it !in index }
         gone.forEach(lists::remove)
-        val added = vectors.ids.filter { it !in lists }.toSet()
-        // A face without a list may still sit in others' lists, at its old vector's cosine (it was
-        // analysed again, keeping its ID): it leaves them, and enters again as a new face.
-        val stale = gone + added
+        val fresh = BooleanArray(n) { vectors.ids[it] !in lists }
         val changed = mutableSetOf<Long>()
-        if (stale.isNotEmpty()) {
+        // Lists that lost a deleted face are made again whole; faces analysed again (fresh, yet
+        // still in others' lists at their old vector) only leave, and enter again below.
+        val remake = HashSet<Long>()
+        if (gone.isNotEmpty() || fresh.any { it }) {
             for ((id, near) in lists.entries) {
-                if (near.ids.none { it in stale }) continue
-                val keep = near.ids.indices.filter { near.ids[it] !in stale }
+                val keep = near.ids.indices.filter { e -> near.ids[e] !in gone && !fresh[index.getValue(near.ids[e])] }
+                if (keep.size == near.size) continue
+                if (near.ids.any { it in gone }) remake += id
                 lists[id] =
                     Near(LongArray(keep.size) { near.ids[keep[it]] }, FloatArray(keep.size) { near.scores[keep[it]] })
                 changed += id
             }
         }
-        val k = minOf(K, vectors.size - 1)
+        val k = minOf(K, n - 1)
         if (k <= 0) {
-            added.forEach { lists[it] = Near(LongArray(0), FloatArray(0)) }
-            return (changed + added) to gone
+            for (i in 0 until n) if (fresh[i]) lists[vectors.ids[i]] = Near(LongArray(0), FloatArray(0))
+            return (changed + vectors.ids.filterIndexed { i, _ -> fresh[i] }) to gone
         }
-        for (id in added) {
-            val i = index.getValue(id)
-            val ids = LongArray(k)
-            val scores = FloatArray(k)
-            var kept = 0
-            for (j in 0 until vectors.size) {
-                if (j == i) continue
+        val ids = arrayOfNulls<LongArray>(n)
+        val scores = arrayOfNulls<FloatArray>(n)
+        val kept = IntArray(n)
+        for (i in 0 until n) {
+            if (!fresh[i]) continue
+            ids[i] = LongArray(k)
+            scores[i] = FloatArray(k)
+        }
+        for (i in 0 until n) {
+            if (!fresh[i]) continue
+            val id = vectors.ids[i]
+            for (j in 0 until n) {
+                // A pair of new faces is compared once, when the first of them is.
+                if (j == i || (fresh[j] && j < i)) continue
                 val s = vectors.cosine(i, j)
                 val other = vectors.ids[j]
-                kept = insert(ids, scores, kept, k, other, s)
-                // An older face whose list this one beats takes it in; new faces get full lists.
-                if (other !in added) {
-                    val near = lists.getValue(other)
-                    val grown = with(near, other, id, s)
-                    if (grown != null) {
-                        lists[other] = grown
+                kept[i] = insert(ids[i]!!, scores[i]!!, kept[i], k, other, s)
+                if (fresh[j]) {
+                    kept[j] = insert(ids[j]!!, scores[j]!!, kept[j], k, id, s)
+                } else if (other !in remake) {
+                    with(lists.getValue(other), other, id, s)?.let {
+                        lists[other] = it
                         changed += other
                     }
                 }
             }
-            lists[id] = Near(ids.copyOf(kept), scores.copyOf(kept))
-            changed += id
+        }
+        for (i in 0 until n) {
+            if (!fresh[i]) continue
+            lists[vectors.ids[i]] = Near(ids[i]!!.copyOf(kept[i]), scores[i]!!.copyOf(kept[i]))
+            changed += vectors.ids[i]
+        }
+        for (id in remake) {
+            val i = index.getValue(id)
+            val near = LongArray(k)
+            val s = FloatArray(k)
+            var count = 0
+            for (j in 0 until n) if (j != i) count = insert(near, s, count, k, vectors.ids[j], vectors.cosine(i, j))
+            lists[id] = Near(near.copyOf(count), s.copyOf(count))
         }
         return changed to gone
     }

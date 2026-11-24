@@ -145,11 +145,11 @@ class PersonChoices internal constructor(private val data: UserData, private val
 
     /**
      * Merges [others] into person [into]: their confirmed and rejected faces become [into]'s
-     * (where [into] has not decided that face itself), [into] takes the first of their names
-     * when it has none, and they are gone. Null, writing nothing, when [into] or any of
-     * [others] is not a person, or [others] holds [into].
+     * (where [into] has not decided that face itself), and they are gone. [into] is named
+     * [name] when given, else keeps its name, else takes the first of theirs. Null, writing
+     * nothing, when [into] or any of [others] is not a person, or [others] holds [into].
      */
-    fun merge(into: String, others: Collection<String>): Undo? =
+    fun merge(into: String, others: Collection<String>, name: AlbumName? = null): Undo? =
         data.locked {
             val folded = folded()
             if (into !in folded.persons || others.isEmpty() || into in others || others.any { it !in folded.persons }) {
@@ -162,15 +162,16 @@ class PersonChoices internal constructor(private val data: UserData, private val
                     if (face !in own) faces.putIfAbsent(face, decision.confirmed)
                 }
             }
-            val name =
-                others.firstNotNullOfOrNull { folded.persons.getValue(it).name }.takeIf {
-                    folded.persons.getValue(into).name == null
-                }
+            val named =
+                name?.value?.takeIf { it != folded.persons.getValue(into).name }
+                    ?: others.firstNotNullOfOrNull { folded.persons.getValue(it).name }.takeIf {
+                        name == null && folded.persons.getValue(into).name == null
+                    }
             val changes =
                 faces.map { (face, confirmed) ->
                     Change(into, PERSON_FACE, face.toString(), if (confirmed) ON else OFF)
                 } +
-                    listOfNotNull(name?.let { Change(into, PERSON_NAME, value = it) }) +
+                    listOfNotNull(named?.let { Change(into, PERSON_NAME, value = it) }) +
                     others.flatMap { listOf(Change(it, MERGED_INTO, value = into), Change(it, PERSON, value = OFF)) }
             undoable(changes)
         }

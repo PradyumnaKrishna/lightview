@@ -52,4 +52,18 @@ class FaceGraphTest {
         assertEquals(setOf(7L), gone)
         assertEquals(emptyList(), lists.values.filter { 7L in it.ids })
     }
+
+    @Test
+    fun `after faces are deleted the lists are those of the faces left, made at once`() {
+        val all = (1L..80L).associateWith { unit() }
+        val lists = mutableMapOf<Long, FaceGraph.Near>()
+        FaceGraph.update(lists, vectors(all))
+        val left = all - setOf(3L, 17L, 40L, 41L, 66L)
+
+        FaceGraph.update(lists, vectors(left))
+
+        val atOnce = mutableMapOf<Long, FaceGraph.Near>()
+        FaceGraph.update(atOnce, vectors(left))
+        assertEquals(ids(atOnce), ids(lists))
+    }
 }

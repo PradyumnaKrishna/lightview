@@ -332,15 +332,17 @@ data class PersonMessage (
 }
 
 /**
- * A group that may be a person, for Review: its ID, its faces (least like the person
- * first, so a mistake shows), and how alike it is on average (0–1).
+ * A group, or another person ([person]: "Same person?", where yes is a merge), that may be
+ * a person, for Review: its ID, its faces (least like the person first, so a mistake
+ * shows), and how alike it is on average (0–1).
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class SuggestionMessage (
   val group: String,
   val faces: List<FaceMessage>,
-  val score: Double
+  val score: Double,
+  val person: Boolean
 )
  {
   companion object {
@@ -348,7 +350,8 @@ data class SuggestionMessage (
       val group = pigeonVar_list[0] as String
       val faces = pigeonVar_list[1] as List<FaceMessage>
       val score = pigeonVar_list[2] as Double
-      return SuggestionMessage(group, faces, score)
+      val person = pigeonVar_list[3] as Boolean
+      return SuggestionMessage(group, faces, score, person)
     }
   }
   fun toList(): List<Any?> {
@@ -356,6 +359,7 @@ data class SuggestionMessage (
       group,
       faces,
       score,
+      person,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -366,7 +370,7 @@ data class SuggestionMessage (
       return true
     }
     val other = other as SuggestionMessage
-    return PeoplePigeonUtils.deepEquals(this.group, other.group) && PeoplePigeonUtils.deepEquals(this.faces, other.faces) && PeoplePigeonUtils.deepEquals(this.score, other.score)
+    return PeoplePigeonUtils.deepEquals(this.group, other.group) && PeoplePigeonUtils.deepEquals(this.faces, other.faces) && PeoplePigeonUtils.deepEquals(this.score, other.score) && PeoplePigeonUtils.deepEquals(this.person, other.person)
   }
 
   override fun hashCode(): Int {
@@ -374,31 +378,36 @@ data class SuggestionMessage (
     result = 31 * result + PeoplePigeonUtils.deepHash(this.group)
     result = 31 * result + PeoplePigeonUtils.deepHash(this.faces)
     result = 31 * result + PeoplePigeonUtils.deepHash(this.score)
+    result = 31 * result + PeoplePigeonUtils.deepHash(this.person)
     return result
   }
   override fun toString(): String {
-    return "SuggestionMessage(group=$group, faces=$faces, score=$score)"
+    return "SuggestionMessage(group=$group, faces=$faces, score=$score, person=$person)"
   }
 }
 
 /**
- * Part of a person for Split: faces grouping holds tightly together.
+ * Part of a person for Split: faces grouping holds tightly together, and whether they
+ * came with a merge ([merged]), so a wrong merge shows.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class PartMessage (
-  val faces: List<FaceMessage>
+  val faces: List<FaceMessage>,
+  val merged: Boolean
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): PartMessage {
       val faces = pigeonVar_list[0] as List<FaceMessage>
-      return PartMessage(faces)
+      val merged = pigeonVar_list[1] as Boolean
+      return PartMessage(faces, merged)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       faces,
+      merged,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -409,16 +418,17 @@ data class PartMessage (
       return true
     }
     val other = other as PartMessage
-    return PeoplePigeonUtils.deepEquals(this.faces, other.faces)
+    return PeoplePigeonUtils.deepEquals(this.faces, other.faces) && PeoplePigeonUtils.deepEquals(this.merged, other.merged)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + PeoplePigeonUtils.deepHash(this.faces)
+    result = 31 * result + PeoplePigeonUtils.deepHash(this.merged)
     return result
   }
   override fun toString(): String {
-    return "PartMessage(faces=$faces)"
+    return "PartMessage(faces=$faces, merged=$merged)"
   }
 }
 
@@ -756,8 +766,11 @@ interface PeopleApi {
   /** A new person of [faceKeys], named [name]; its ID. */
   suspend fun newPerson(faceKeys: List<String>, name: String): PersonOutcomeMessage
   suspend fun ignoreFace(faceKey: String, ignored: Boolean)
-  /** Merges [others] into [into]: their faces, and a name when [into] has none, go to [into]. */
-  suspend fun merge(into: String, others: List<String>): PersonOutcomeMessage
+  /**
+   * Merges [others] into [into]: their faces go to [into], named [name] when not empty, else
+   * keeping its name, else taking the first of theirs.
+   */
+  suspend fun merge(into: String, others: List<String>, name: String): PersonOutcomeMessage
   /** Takes back the merge or answer [undo] names. */
   suspend fun undo(undo: Long)
 
@@ -1054,9 +1067,10 @@ interface PeopleApi {
             val args = message as List<Any?>
             val intoArg = args[0] as String
             val othersArg = args[1] as List<String>
+            val nameArg = args[2] as String
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.merge(intoArg, othersArg))
+                listOf(api.merge(intoArg, othersArg, nameArg))
               } catch (exception: Throwable) {
                 PeoplePigeonUtils.wrapError(exception)
               }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Contract v3: People. Regenerate: dart run pigeon --input pigeons/people.dart
+// Contract v4: People. Regenerate: dart run pigeon --input pigeons/people.dart
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(
@@ -41,21 +41,25 @@ class PersonMessage {
   int photos;
 }
 
-/// A group that may be a person, for Review: its ID, its faces (least like the person
-/// first, so a mistake shows), and how alike it is on average (0–1).
+/// A group, or another person ([person]: "Same person?", where yes is a merge), that may be
+/// a person, for Review: its ID, its faces (least like the person first, so a mistake
+/// shows), and how alike it is on average (0–1).
 class SuggestionMessage {
-  SuggestionMessage({required this.group, required this.faces, required this.score});
+  SuggestionMessage({required this.group, required this.faces, required this.score, required this.person});
 
   String group;
   List<FaceMessage> faces;
   double score;
+  bool person;
 }
 
-/// Part of a person for Split: faces grouping holds tightly together.
+/// Part of a person for Split: faces grouping holds tightly together, and whether they
+/// came with a merge ([merged]), so a wrong merge shows.
 class PartMessage {
-  PartMessage({required this.faces});
+  PartMessage({required this.faces, required this.merged});
 
   List<FaceMessage> faces;
+  bool merged;
 }
 
 class PeopleMessage {
@@ -147,9 +151,10 @@ abstract class PeopleApi {
   @async
   void ignoreFace(String faceKey, bool ignored);
 
-  /// Merges [others] into [into]: their faces, and a name when [into] has none, go to [into].
+  /// Merges [others] into [into]: their faces go to [into], named [name] when not empty, else
+  /// keeping its name, else taking the first of theirs.
   @async
-  PersonOutcomeMessage merge(String into, List<String> others);
+  PersonOutcomeMessage merge(String into, List<String> others, String name);
 
   /// Takes back the merge or answer [undo] names.
   @async

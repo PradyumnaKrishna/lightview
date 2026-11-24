@@ -122,6 +122,7 @@ class SettingsMessage {
     required this.backupEvery,
     required this.analysisWhileChargingOnly,
     required this.whosWhoClosed,
+    required this.recentPeople,
   });
 
   DailyLimitMessage dailyLimit;
@@ -161,6 +162,9 @@ class SettingsMessage {
   /// The user closed People's Who's who? card for good.
   bool whosWhoClosed;
 
+  /// The people last picked in People's picker, latest first: its Recent row.
+  List<String> recentPeople;
+
   List<Object?> _toList() {
     return <Object?>[
       dailyLimit,
@@ -178,6 +182,7 @@ class SettingsMessage {
       backupEvery,
       analysisWhileChargingOnly,
       whosWhoClosed,
+      recentPeople,
     ];
   }
 
@@ -203,6 +208,7 @@ class SettingsMessage {
       backupEvery: result[12]! as BackupEveryMessage,
       analysisWhileChargingOnly: result[13]! as bool,
       whosWhoClosed: result[14]! as bool,
+      recentPeople: (result[15]! as List<Object?>).cast<String>(),
     );
   }
 
@@ -229,7 +235,8 @@ class SettingsMessage {
         _deepEquals(syncBackup, other.syncBackup) &&
         _deepEquals(backupEvery, other.backupEvery) &&
         _deepEquals(analysisWhileChargingOnly, other.analysisWhileChargingOnly) &&
-        _deepEquals(whosWhoClosed, other.whosWhoClosed);
+        _deepEquals(whosWhoClosed, other.whosWhoClosed) &&
+        _deepEquals(recentPeople, other.recentPeople);
   }
 
   @override
@@ -238,7 +245,7 @@ class SettingsMessage {
 
   @override
   String toString() {
-    return 'SettingsMessage(dailyLimit: $dailyLimit, onMobile: $onMobile, previewsWhileChargingOnly: $previewsWhileChargingOnly, backupsWhileChargingOnly: $backupsWhileChargingOnly, previewScope: $previewScope, pause: $pause, pausedUntil: $pausedUntil, workInForeground: $workInForeground, originalCacheBytes: $originalCacheBytes, groupByDate: $groupByDate, timelineColumns: $timelineColumns, syncBackup: $syncBackup, backupEvery: $backupEvery, analysisWhileChargingOnly: $analysisWhileChargingOnly, whosWhoClosed: $whosWhoClosed)';
+    return 'SettingsMessage(dailyLimit: $dailyLimit, onMobile: $onMobile, previewsWhileChargingOnly: $previewsWhileChargingOnly, backupsWhileChargingOnly: $backupsWhileChargingOnly, previewScope: $previewScope, pause: $pause, pausedUntil: $pausedUntil, workInForeground: $workInForeground, originalCacheBytes: $originalCacheBytes, groupByDate: $groupByDate, timelineColumns: $timelineColumns, syncBackup: $syncBackup, backupEvery: $backupEvery, analysisWhileChargingOnly: $analysisWhileChargingOnly, whosWhoClosed: $whosWhoClosed, recentPeople: $recentPeople)';
   }
 }
 
@@ -444,6 +451,47 @@ class SetWhosWhoClosedMessage extends SettingChangeMessage {
   @override
   String toString() {
     return 'SetWhosWhoClosedMessage(closed: $closed)';
+  }
+}
+
+/// The picker's Recent row is now [people], latest first.
+class SetRecentPeopleMessage extends SettingChangeMessage {
+  SetRecentPeopleMessage({required this.people});
+
+  List<String> people;
+
+  List<Object?> _toList() {
+    return <Object?>[people];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static SetRecentPeopleMessage decode(Object result) {
+    result as List<Object?>;
+    return SetRecentPeopleMessage(people: (result[0]! as List<Object?>).cast<String>());
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SetRecentPeopleMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(people, other.people);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SetRecentPeopleMessage(people: $people)';
   }
 }
 
@@ -776,26 +824,29 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is SetWhosWhoClosedMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is SetAnalysisWhileChargingOnlyMessage) {
+    } else if (value is SetRecentPeopleMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is SetPreviewScopeMessage) {
+    } else if (value is SetAnalysisWhileChargingOnlyMessage) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is SetPauseMessage) {
+    } else if (value is SetPreviewScopeMessage) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is SetOriginalCacheMessage) {
+    } else if (value is SetPauseMessage) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is SetGroupByDateMessage) {
+    } else if (value is SetOriginalCacheMessage) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is SetTimelineColumnsMessage) {
+    } else if (value is SetGroupByDateMessage) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is SetSyncBackupMessage) {
+    } else if (value is SetTimelineColumnsMessage) {
       buffer.putUint8(148);
+      writeValue(buffer, value.encode());
+    } else if (value is SetSyncBackupMessage) {
+      buffer.putUint8(149);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -839,18 +890,20 @@ class _PigeonCodec extends StandardMessageCodec {
       case 141:
         return SetWhosWhoClosedMessage.decode(readValue(buffer)!);
       case 142:
-        return SetAnalysisWhileChargingOnlyMessage.decode(readValue(buffer)!);
+        return SetRecentPeopleMessage.decode(readValue(buffer)!);
       case 143:
-        return SetPreviewScopeMessage.decode(readValue(buffer)!);
+        return SetAnalysisWhileChargingOnlyMessage.decode(readValue(buffer)!);
       case 144:
-        return SetPauseMessage.decode(readValue(buffer)!);
+        return SetPreviewScopeMessage.decode(readValue(buffer)!);
       case 145:
-        return SetOriginalCacheMessage.decode(readValue(buffer)!);
+        return SetPauseMessage.decode(readValue(buffer)!);
       case 146:
-        return SetGroupByDateMessage.decode(readValue(buffer)!);
+        return SetOriginalCacheMessage.decode(readValue(buffer)!);
       case 147:
-        return SetTimelineColumnsMessage.decode(readValue(buffer)!);
+        return SetGroupByDateMessage.decode(readValue(buffer)!);
       case 148:
+        return SetTimelineColumnsMessage.decode(readValue(buffer)!);
+      case 149:
         return SetSyncBackupMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

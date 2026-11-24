@@ -220,10 +220,11 @@ class PersonMessage {
   }
 }
 
-/// A group that may be a person, for Review: its ID, its faces (least like the person
-/// first, so a mistake shows), and how alike it is on average (0–1).
+/// A group, or another person ([person]: "Same person?", where yes is a merge), that may be
+/// a person, for Review: its ID, its faces (least like the person first, so a mistake
+/// shows), and how alike it is on average (0–1).
 class SuggestionMessage {
-  SuggestionMessage({required this.group, required this.faces, required this.score});
+  SuggestionMessage({required this.group, required this.faces, required this.score, required this.person});
 
   String group;
 
@@ -231,8 +232,10 @@ class SuggestionMessage {
 
   double score;
 
+  bool person;
+
   List<Object?> _toList() {
-    return <Object?>[group, faces, score];
+    return <Object?>[group, faces, score, person];
   }
 
   Object encode() {
@@ -245,6 +248,7 @@ class SuggestionMessage {
       group: result[0]! as String,
       faces: (result[1]! as List<Object?>).cast<FaceMessage>(),
       score: result[2]! as double,
+      person: result[3]! as bool,
     );
   }
 
@@ -257,7 +261,10 @@ class SuggestionMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(group, other.group) && _deepEquals(faces, other.faces) && _deepEquals(score, other.score);
+    return _deepEquals(group, other.group) &&
+        _deepEquals(faces, other.faces) &&
+        _deepEquals(score, other.score) &&
+        _deepEquals(person, other.person);
   }
 
   @override
@@ -266,18 +273,21 @@ class SuggestionMessage {
 
   @override
   String toString() {
-    return 'SuggestionMessage(group: $group, faces: $faces, score: $score)';
+    return 'SuggestionMessage(group: $group, faces: $faces, score: $score, person: $person)';
   }
 }
 
-/// Part of a person for Split: faces grouping holds tightly together.
+/// Part of a person for Split: faces grouping holds tightly together, and whether they
+/// came with a merge ([merged]), so a wrong merge shows.
 class PartMessage {
-  PartMessage({required this.faces});
+  PartMessage({required this.faces, required this.merged});
 
   List<FaceMessage> faces;
 
+  bool merged;
+
   List<Object?> _toList() {
-    return <Object?>[faces];
+    return <Object?>[faces, merged];
   }
 
   Object encode() {
@@ -286,7 +296,7 @@ class PartMessage {
 
   static PartMessage decode(Object result) {
     result as List<Object?>;
-    return PartMessage(faces: (result[0]! as List<Object?>).cast<FaceMessage>());
+    return PartMessage(faces: (result[0]! as List<Object?>).cast<FaceMessage>(), merged: result[1]! as bool);
   }
 
   @override
@@ -298,7 +308,7 @@ class PartMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(faces, other.faces);
+    return _deepEquals(faces, other.faces) && _deepEquals(merged, other.merged);
   }
 
   @override
@@ -307,7 +317,7 @@ class PartMessage {
 
   @override
   String toString() {
-    return 'PartMessage(faces: $faces)';
+    return 'PartMessage(faces: $faces, merged: $merged)';
   }
 }
 
@@ -806,15 +816,16 @@ class PeopleApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  /// Merges [others] into [into]: their faces, and a name when [into] has none, go to [into].
-  Future<PersonOutcomeMessage> merge(String into, List<String> others) async {
+  /// Merges [others] into [into]: their faces go to [into], named [name] when not empty, else
+  /// keeping its name, else taking the first of theirs.
+  Future<PersonOutcomeMessage> merge(String into, List<String> others, String name) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.PeopleApi.merge$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[into, others]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[into, others, name]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(

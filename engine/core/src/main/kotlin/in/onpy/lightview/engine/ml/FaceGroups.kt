@@ -7,31 +7,42 @@ import java.util.PriorityQueue
  * Groups faces that are one person, strictly: a group holding two people costs the user a split, two
  * groups of one person only a "Same person?" tap.
  *
- * 1. **Strict links** between two [FaceQuality.Tier.Good] faces: each among the other's
- *    nearest ([FaceGraph]), sharing at least [Rules.shared] of their nearest, at cosine
- *    [Rules.link] or more, from different photos.
- * 2. **Tight groups:** what strict links connect, strongest link first, each link joining two
- *    groups only when their average linkage is [Rules.join] or more too: one face between two
- *    people may link to both, but the two people are not alike on average.
- * 3. **Joining** tight groups by average linkage (the mean cosine over every pair of their
- *    faces, exact from the sums of their vectors) while it is [Rules.join] or more, the closest
- *    pair first, among groups whose faces are neighbours. Never two groups sharing a photo, or
- *    holding faces the user confirmed for different people ([Face.person]).
- * 4. **Width check:** a joined group whose faces sit too far from its centre (the
- *    [Rules.widthShare] quantile of 1 − cosine over [Rules.width]) falls back to its tight groups.
- * 5. **Fair faces** ([FaceQuality.Tier.Fair]) join the neighbouring group they are closest to on
- *    average, at [Rules.link] + [Rules.fairMargin] or more and ahead of the next group by
- *    [Rules.fairLead], when it has no face from their photo. They never link groups.
- *    [FaceQuality.Tier.Poor] faces are never grouped.
- * 6. **IDs** carry over from the last grouping ([previous]): each group takes the ID of the earlier
- *    group it shares most faces with, one each, the largest overlaps first; others get new ones.
+ * Strict links between good faces form tight groups, which join by average linkage unless a cannot-link
+ * (two faces of one photo, or the user's choices) stands; a joined group too wide falls back to its tight
+ * groups. Fair faces join only a clear best group and never link groups; poor faces are never grouped. A
+ * group keeps an earlier ID when it holds more than half of that group's faces.
  *
  * The same faces, lists and choices give the same groups: everything goes in face ID order, ties break by
  * ID, and every pass starts from scratch (linear in faces × [FaceGraph.K]).
  */
 object FaceGroups {
-    /** A face to group: its ID in `derived.db`, its photo, its tier, and the person the user confirmed it as, if any. */
-    class Face(val id: Long, val photo: String, val tier: FaceQuality.Tier, val person: String? = null)
+    /**
+     * A face to group: its ID in `derived.db`, its photo, its tier, the person the user
+     * confirmed it as, if any, and the people the user said it is not.
+     */
+    class Face(
+        val id: Long,
+        val photo: String,
+        val tier: FaceQuality.Tier,
+        val person: String? = null,
+        val rejected: Set<String> = emptySet(),
+    )
+
+    private class Owners(val persons: MutableSet<String> = HashSet(), val refused: MutableSet<String> = HashSet()) {
+        fun add(face: Face) {
+            face.person?.let { persons += it }
+            refused += face.rejected
+        }
+
+        fun addAll(other: Owners) {
+            persons += other.persons
+            refused += other.refused
+        }
+
+        fun clashes(other: Owners): Boolean =
+            (persons + other.persons).size > 1 || persons.any { it in other.refused } ||
+                other.persons.any { it in refused }
+    }
 
     /** Where grouping put a face: its [group] (a stable ID) and its [tight] group within it (the lowest face ID there). */
     data class Placed(val group: Long, val tight: Long)
@@ -39,7 +50,7 @@ object FaceGroups {
     /** What a pass gave: each grouped face's place, and the next unused group ID. */
     data class Grouping(val placed: Map<Long, Placed>, val nextId: Long)
 
-    /** The thresholds, measured per model pack on public faces (`tools/ml/faces/grouping3.py`). */
+    /** The thresholds, measured per model pack on public faces. */
     data class Rules(
         val link: Float,
         val shared: Int,
@@ -50,13 +61,17 @@ object FaceGroups {
         val fairLead: Float,
     ) {
         companion object {
-            /** For InsightFace's MobileFaceNet (`w600k_mbf`). */
+            /**
+             * For InsightFace's MobileFaceNet (`w600k_mbf`). No setting grouped two unrelated
+             * people; join decides how often look-alike relatives share a group (twins in 10 of 49
+             * test libraries here, none from join 0.63), the user's choice of a middle way.
+             */
             val MOBILEFACENET =
                 Rules(
                     link = 0.55f,
                     shared = 4,
                     join = 0.50f,
-                    width = 0.55f,
+                    width = 0.35f,
                     widthShare = 0.95f,
                     fairMargin = 0.05f,
                     fairLead = 0.05f,
@@ -121,17 +136,20 @@ object FaceGroups {
             for (i in inside) group[i] = if (wide) tight.find(i) else root
         }
 
-        // 5. Fair faces join the neighbouring group they are closest to, well ahead of the next.
+        // 5. Fair faces join the neighbouring group they are closest to, well ahead of the next;
+        // the group's centre is its good faces', so which fair faces join doesn't depend on order.
         val sums = HashMap<Int, FloatArray>()
         val sizes = HashMap<Int, Int>()
         val photos = HashMap<Int, MutableSet<String>>()
+        val owners = HashMap<Int, Owners>()
         for (i in 0 until n) {
             if (group[i] < 0) continue
             vectors.addTo(sums.getOrPut(group[i]) { FloatArray(vectors.dimension) }, vec[i])
             sizes.merge(group[i], 1, Int::plus)
             photos.getOrPut(group[i]) { mutableSetOf() } += sorted[i].photo
+            owners.getOrPut(group[i]) { Owners() }.add(sorted[i])
         }
-        val fairGroup = HashMap<Int, Int>()
+        val fits = mutableListOf<Fit>()
         for (i in 0 until n) {
             if (sorted[i].tier != FaceQuality.Tier.Fair) continue
             val near = lists[sorted[i].id] ?: continue
@@ -142,30 +160,36 @@ object FaceGroups {
                     .filter { group[it] >= 0 }
                     .map { group[it] }
                     .distinct()
-                    .filter { sorted[i].photo !in photos.getValue(it) }
                     .map { g -> g to vectors.dot(vec[i], sums.getValue(g)) / sizes.getValue(g) }
                     .sortedWith(compareByDescending<Pair<Int, Float>> { it.second }.thenBy { it.first })
             val best = candidates.firstOrNull() ?: continue
             val lead = best.second - (candidates.getOrNull(1)?.second ?: -1f)
-            val owner = sorted[i].person
-            val clash = owner != null && clusters.persons(best.first).any { it != owner }
-            if (best.second >= rules.link + rules.fairMargin && lead >= rules.fairLead &&
-                !clash
-            ) {
-                fairGroup[i] = best.first
+            if (best.second >= rules.link + rules.fairMargin && lead >= rules.fairLead) {
+                fits += Fit(i, best.first, best.second)
             }
         }
-        fairGroup.forEach { (i, g) -> group[i] = g }
+        fits.sortWith(compareByDescending<Fit> { it.score }.thenBy { it.face })
+        for (fit in fits) {
+            val face = sorted[fit.face]
+            val own = Owners().apply { add(face) }
+            val theirs = owners.getValue(fit.group)
+            if (face.photo in photos.getValue(fit.group) || own.clashes(theirs)) continue
+            group[fit.face] = fit.group
+            photos.getValue(fit.group) += face.photo
+            theirs.addAll(own)
+        }
 
         // 6. Stable IDs.
         val byGroup = sortedMapOf<Int, MutableList<Int>>()
         for (i in 0 until n) if (group[i] >= 0) byGroup.getOrPut(group[i]) { mutableListOf() } += i
+        val oldSizes = previous.values.groupingBy { it }.eachCount()
         val overlaps = mutableListOf<Triple<Int, Long, Int>>()
         for ((g, inside) in byGroup) {
             inside
                 .mapNotNull { previous[sorted[it].id] }
                 .groupingBy { it }
                 .eachCount()
+                .filter { (old, count) -> count * 2 > oldSizes.getValue(old) }
                 .forEach { (old, count) -> overlaps += Triple(g, old, count) }
         }
         val ids = HashMap<Int, Long>()
@@ -195,11 +219,12 @@ object FaceGroups {
 
     private class Link(val a: Int, val b: Int, val score: Float)
 
+    private class Fit(val face: Int, val group: Int, val score: Float)
+
     /**
      * Union–find over [faces]' indices, the lowest index as each set's root, so roots don't
-     * depend on order. A union is refused when it would put two faces of one photo, or faces
-     * confirmed for two people, in one set, or when the two sets' average linkage is under
-     * [floor].
+     * depend on order. A union is refused when it would cross a cannot-link (two faces of one
+     * photo, or [Owners.clashes]), or when the two sets' average linkage is under [floor].
      */
     private class UnionFind(
         private val faces: List<Face>,
@@ -209,7 +234,7 @@ object FaceGroups {
     ) {
         private val parent = IntArray(faces.size) { it }
         private val photos = HashMap<Int, MutableSet<String>>()
-        private val persons = HashMap<Int, String>()
+        private val owners = HashMap<Int, Owners>()
         private val sums = HashMap<Int, FloatArray>()
         private val sizes = HashMap<Int, Int>()
 
@@ -217,6 +242,8 @@ object FaceGroups {
             sums.getOrPut(r) { FloatArray(vectors.dimension).also { vectors.addTo(it, vec[r]) } }
 
         private fun photosOf(r: Int) = photos.getOrPut(r) { mutableSetOf(faces[r].photo) }
+
+        private fun ownersOf(r: Int) = owners.getOrPut(r) { Owners().apply { add(faces[r]) } }
 
         fun find(i: Int): Int {
             var r = i
@@ -234,9 +261,9 @@ object FaceGroups {
             val ra = find(a)
             val rb = find(b)
             if (ra == rb) return
-            val pa = persons[ra] ?: faces[ra].person
-            val pb = persons[rb] ?: faces[rb].person
-            if (pa != null && pb != null && pa != pb) return
+            val oa = ownersOf(ra)
+            val ob = ownersOf(rb)
+            if (oa.clashes(ob)) return
             val sa = photosOf(ra)
             val sb = photosOf(rb)
             if (sa.size <= sb.size) {
@@ -257,7 +284,9 @@ object FaceGroups {
             large += small
             photos[keep] = large
             photos.remove(gone)
-            (pa ?: pb)?.let { persons[keep] = it }
+            oa.addAll(ob)
+            owners[keep] = oa
+            owners.remove(gone)
             for (d in suma.indices) suma[d] += sumb[d]
             sums[keep] = suma
             sums.remove(gone)
@@ -268,7 +297,7 @@ object FaceGroups {
 
     /**
      * Tight groups being joined: each keeps the sum of its vectors, its size, its photos and
-     * the persons its faces were confirmed as; average linkage is `sum_a · sum_b / (|a| |b|)`.
+     * its [Owners]; average linkage is `sum_a · sum_b / (|a| |b|)`.
      */
     private class Clusters(
         private val faces: List<Face>,
@@ -279,7 +308,7 @@ object FaceGroups {
         private val sum = HashMap<Int, FloatArray>()
         private val size = HashMap<Int, Int>()
         private val photos = HashMap<Int, MutableSet<String>>()
-        private val persons = HashMap<Int, MutableSet<String>>()
+        private val owners = HashMap<Int, Owners>()
         private val version = HashMap<Int, Int>()
 
         fun add(root: Int, i: Int) {
@@ -287,7 +316,7 @@ object FaceGroups {
             vectors.addTo(sum.getOrPut(root) { FloatArray(vectors.dimension) }, vec[i])
             size.merge(root, 1, Int::plus)
             photos.getOrPut(root) { mutableSetOf() } += faces[i].photo
-            faces[i].person?.let { persons.getOrPut(root) { mutableSetOf() } += it }
+            owners.getOrPut(root) { Owners() }.add(faces[i])
         }
 
         fun rootOf(c: Int): Int {
@@ -295,8 +324,6 @@ object FaceGroups {
             while (parent.getValue(r) != r) r = parent.getValue(r)
             return r
         }
-
-        fun persons(root: Int): Set<String> = persons[rootOf(root)].orEmpty()
 
         private fun linkage(a: Int, b: Int): Float {
             val sa = sum.getValue(a)
@@ -311,8 +338,7 @@ object FaceGroups {
             val pb = photos.getValue(b)
             val (small, large) = if (pa.size <= pb.size) pa to pb else pb to pa
             if (small.any { it in large }) return false
-            val people = persons[a].orEmpty() + persons[b].orEmpty()
-            return people.size <= 1
+            return !owners.getValue(a).clashes(owners.getValue(b))
         }
 
         /** A candidate join of [a] and [b] (roots, a < b) at [score], valid while both are at [va] and [vb]. */
@@ -363,7 +389,7 @@ object FaceGroups {
                 for (d in sk.indices) sk[d] += sg[d]
                 size[keep] = size.getValue(keep) + size.getValue(gone)
                 photos.getValue(keep) += photos.getValue(gone)
-                persons[gone]?.let { persons.getOrPut(keep) { mutableSetOf() } += it }
+                owners.getValue(keep).addAll(owners.getValue(gone))
                 version[keep] = (version[keep] ?: 0) + 1
                 val around = (neighbours[keep].orEmpty() + neighbours[gone].orEmpty()).map(::rootOf).toSortedSet()
                 around -= keep

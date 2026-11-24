@@ -9,6 +9,7 @@ import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
+import '../../ui/tokens.dart';
 import 'name_field.dart';
 import 'people_text.dart';
 import 'person_face.dart';
@@ -79,15 +80,17 @@ List<Person> namedPeople(WidgetRef ref, {String? except}) => [
     if (p.id != except && !p.hidden && p.name != null) p,
 ];
 
-/// Merges [others] into [into] and says "Merged" with Undo, for as long as the toast shows.
+/// Merges [others] into [into], named [name] unless it is empty ([PeopleClient.merge]), and
+/// says "Merged" with Undo, for as long as the toast shows.
 Future<PersonOutcome> mergePeople(
   BuildContext context,
   WidgetRef ref, {
   required String into,
   required List<String> others,
+  String name = '',
 }) async {
   final people = ref.read(peopleClientProvider);
-  final outcome = await people.merge(into, others);
+  final outcome = await people.merge(into, others, name: name);
   if (!context.mounted) return outcome;
   switch (outcome) {
     case PersonDone(:final undo):
@@ -103,6 +106,42 @@ Future<PersonOutcome> mergePeople(
       break;
   }
   return outcome;
+}
+
+/// The name [people], about to be merged, keep as one: when they carry two or more different
+/// names, the one the user chooses in "Which name to keep?", or null when dismissed; else
+/// empty, which leaves it to the merge (the name they have, if any).
+Future<String?> nameToKeep(BuildContext context, List<Person> people) async {
+  final named = <String, Person>{};
+  for (final p in people) {
+    if (p.name case final name?) named.putIfAbsent(name, () => p);
+  }
+  if (named.length < 2) return '';
+  return showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Which name to keep?'),
+      contentPadding: const EdgeInsets.symmetric(vertical: Space.l),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final MapEntry(key: name, value: p) in named.entries)
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl),
+              leading: PersonFace(face: p.cover, size: 40),
+              title: Text(name),
+              onTap: () => Navigator.pop(context, name),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Says the faces of person [id] in items [itemIds] are not theirs, for good (a person
