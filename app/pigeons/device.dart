@@ -23,6 +23,8 @@ class StorageMessage {
     required this.details,
     required this.catalog,
     required this.originalCache,
+    required this.models,
+    required this.analysis,
     required this.other,
   });
   int previews;
@@ -30,6 +32,8 @@ class StorageMessage {
   int details;
   int catalog;
   int originalCache;
+  int models;
+  int analysis;
   int other;
 }
 
@@ -51,7 +55,7 @@ class PreviewEstimateMessage {
   int? days;
 }
 
-enum WorkStageMessage { listing, readingDetails, downloadingPreview, opening }
+enum WorkStageMessage { listing, readingDetails, downloadingPreview, opening, analysing }
 
 enum WorkResultMessage { done, failed, stopped }
 

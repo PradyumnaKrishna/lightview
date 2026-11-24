@@ -45,18 +45,31 @@ enum class StageId(val needs: Needs) {
     Upload(Needs(setOf(DataKind.Backup), Charger.Backups, budgeted = true)),
 
     Copy(Needs(setOf(DataKind.Backup), Charger.Backups, budgeted = true)),
+
+    /**
+     * Smart features: faces and image vectors from kept previews, on the phone alone, after
+     * everything else so it never delays it. Hours of work on a first pass, so it runs only
+     * in runs the system's job scheduler started ([Needs.systemJob]).
+     */
+    Analysis(Needs(charger = Charger.Analysis, network = false, systemJob = true)),
 }
 
 /**
  * What a stage's work needs to run: a network when [network], mobile data allowed for every
  * kind in [mobile] when the network is metered (none: a few KB, any network), the charger
- * when the user's [charger] switch says so, and room under the daily limit when [budgeted].
+ * when the user's [charger] switch says so, room under the daily limit when [budgeted], and
+ * a run of its own job, which only the system's job scheduler starts, when [systemJob]:
+ * Samsung's process freezer stops long work started inside an already running process
+ * (the open app's loop, or a WorkManager worker run in-process), but leaves a job the
+ * scheduler started alone. Such a stage is never a follow-up's ([nextRequest]); the
+ * platform queues its job.
  */
 data class Needs(
     val mobile: Set<DataKind> = emptySet(),
     val charger: Charger = Charger.None,
     val budgeted: Boolean = false,
     val network: Boolean = true,
+    val systemJob: Boolean = false,
 ) {
     init {
         require(network || mobile.isEmpty()) { "Work on the phone uses no mobile data" }
@@ -94,6 +107,9 @@ enum class Charger {
 
     /** Backups only while charging. */
     Backups,
+
+    /** Smart features' analysis only while charging. */
+    Analysis,
 }
 
 /**
@@ -109,6 +125,7 @@ data class Rules(
     val onMobile: Set<DataKind>,
     val previewsWhileCharging: Boolean,
     val backupsWhileCharging: Boolean,
+    val analysisWhileCharging: Boolean = true,
 )
 
 /**
@@ -119,6 +136,8 @@ data class Rules(
  * @property storageLow storage is below the floor background work keeps free.
  * @property batteryLow the battery is low and not on power, as Android judges it.
  * @property budgetLeft bytes left today under the daily limit; [budgetResetsAt] when the next day starts.
+ * @property systemJob the run asking is the system-started job that [Needs.systemJob]
+ *   stages run in; [Pipeline.run] sets it per run.
  */
 data class Conditions(
     val signedIn: Boolean,
@@ -129,6 +148,7 @@ data class Conditions(
     val batteryLow: Boolean,
     val budgetLeft: Long,
     val budgetResetsAt: Instant,
+    val systemJob: Boolean = false,
 )
 
 /** Why a stage with work waits instead of running; shown with the stage. */
@@ -153,6 +173,12 @@ sealed interface Wait {
     data class DailyLimit(val resetsAt: Instant) : Wait
 
     data object NeedsPassphrase : Wait
+
+    /**
+     * The work runs only in a run the system's job scheduler starts ([Needs.systemJob]),
+     * which Android may hold a while (Samsung tablets, 30 minutes or more).
+     */
+    data object SystemJob : Wait
 }
 
 /** Whether work with these needs may use mobile data under [rules]. */
@@ -164,7 +190,7 @@ object Gate {
      * What work with [needs] waits for under [rules] and [conditions], or null when it may
      * run. A pause and a low battery hold every stage, local work too. Reasons are in the
      * order the user acts on them: a pause, storage, the battery, the sign-in, a network,
-     * the charger, then the limit.
+     * the charger, the system's scheduler, then the limit.
      */
     fun waitFor(needs: Needs, conditions: Conditions, rules: Rules): Wait? {
         val onMobile = needs.mayUseMobile(rules)
@@ -173,6 +199,7 @@ object Gate {
                 Charger.None -> false
                 Charger.Previews -> rules.previewsWhileCharging
                 Charger.Backups -> rules.backupsWhileCharging
+                Charger.Analysis -> rules.analysisWhileCharging
             }
         return when {
             rules.paused -> Wait.Paused(rules.pausedUntil)
@@ -182,6 +209,7 @@ object Gate {
             needs.network && !conditions.online -> Wait.Offline
             needs.network && conditions.metered && !onMobile -> Wait.Wifi
             charger && !conditions.onCharger -> Wait.Charger
+            needs.systemJob && !conditions.systemJob -> Wait.SystemJob
             needs.budgeted && conditions.budgetLeft <= 0 -> Wait.DailyLimit(conditions.budgetResetsAt)
             else -> null
         }

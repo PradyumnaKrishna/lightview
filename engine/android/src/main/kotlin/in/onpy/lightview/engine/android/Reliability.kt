@@ -195,5 +195,6 @@ enum class RunTrigger(val dbValue: String) {
     Asked("asked"),
     FollowUp("continue"),
     Job("job"),
+    Analysis("analysis"),
     Other("other"),
 }

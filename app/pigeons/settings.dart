@@ -42,6 +42,7 @@ class SettingsMessage {
     required this.groupByDate,
     required this.syncBackup,
     required this.backupEvery,
+    required this.analysisWhileChargingOnly,
   });
 
   DailyLimitMessage dailyLimit;
@@ -67,6 +68,9 @@ class SettingsMessage {
 
   SyncBackupMessage syncBackup;
   BackupEveryMessage backupEvery;
+
+  /// Smart features analyse photos only while charging.
+  bool analysisWhileChargingOnly;
 }
 
 /// One setting changed, with its new value.
@@ -90,6 +94,11 @@ class SetPreviewsWhileChargingOnlyMessage extends SettingChangeMessage {
 
 class SetBackupsWhileChargingOnlyMessage extends SettingChangeMessage {
   SetBackupsWhileChargingOnlyMessage({required this.on});
+  bool on;
+}
+
+class SetAnalysisWhileChargingOnlyMessage extends SettingChangeMessage {
+  SetAnalysisWhileChargingOnlyMessage({required this.on});
   bool on;
 }
 

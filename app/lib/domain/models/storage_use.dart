@@ -2,7 +2,9 @@
 import 'settings.dart';
 
 /// What Light View keeps on the phone, by kind.
-enum StoragePart { previews, thumbnails, details, catalog, originalCache, other }
+/// [models] and [analysis] are smart features': the downloaded model files, and what they
+/// found in photos.
+enum StoragePart { previews, thumbnails, details, models, analysis, catalog, originalCache, other }
 
 typedef StorageUse = Map<StoragePart, int>;
 

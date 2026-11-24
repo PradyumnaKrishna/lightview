@@ -55,7 +55,7 @@ WHERE (p.master IS NULL OR d.content_key IN (SELECT content_key FROM master_agai
 -- An attempt counts when it starts, so content that kills the process still uses up its
 -- attempts; running still set when the engine opens means the attempt died with the process.
 CREATE TABLE work_attempt (
-    stage TEXT NOT NULL,              -- 'metadata' | 'master'
+    stage TEXT NOT NULL,              -- 'metadata' | 'master' | 'analysis'
     content_key TEXT NOT NULL,
     asset_id TEXT NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
     attempts INTEGER NOT NULL,
@@ -100,7 +100,10 @@ WHERE w.error IS NOT NULL AND so.id NOT IN (SELECT id FROM skipped_object)
               WHERE s.asset_id = w.asset_id AND s.content_size = ac.size AND s.content_modified_at = ac.modified_at
                 AND s.extractor_version >= t.extractor_version AND s.rules_version >= t.rules_version
                 AND s.fingerprint IS NOT NULL)
-          ELSE NOT EXISTS (SELECT 1 FROM preview_state p WHERE p.content_key = w.content_key AND p.master IS NOT NULL)
+          WHEN 'master' THEN NOT EXISTS (
+              SELECT 1 FROM preview_state p WHERE p.content_key = w.content_key AND p.master IS NOT NULL)
+          -- Analysis closes its attempt when done, so one left open is a crash's.
+          ELSE w.content_key IN (SELECT content_key FROM analysis_due)
       END
 UNION ALL
 SELECT 'metadata', 'unreadable', d.asset_id, d.content_key, so.name, so.parent_path, so.size, d.kind,

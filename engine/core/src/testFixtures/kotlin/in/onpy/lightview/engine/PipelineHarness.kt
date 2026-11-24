@@ -2,11 +2,21 @@
 package `in`.onpy.lightview.engine
 
 import `in`.onpy.lightview.engine.budget.DownloadBudget
+import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
 import `in`.onpy.lightview.engine.library.Issues
 import `in`.onpy.lightview.engine.metadata.GeoPoint
 import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.StopReason
 import `in`.onpy.lightview.engine.metadata.testJpeg
+import `in`.onpy.lightview.engine.ml.Analysis
+import `in`.onpy.lightview.engine.ml.DerivedStore
+import `in`.onpy.lightview.engine.ml.FakePixelDecoder
+import `in`.onpy.lightview.engine.ml.FakeRuntime
+import `in`.onpy.lightview.engine.ml.ModelRuntime
+import `in`.onpy.lightview.engine.ml.Models
+import `in`.onpy.lightview.engine.ml.PixelDecoder
+import `in`.onpy.lightview.engine.ml.fakeCatalog
+import `in`.onpy.lightview.engine.ml.testDerived
 import `in`.onpy.lightview.engine.pipeline.Maintenance
 import `in`.onpy.lightview.engine.preview.FakeCodec
 import `in`.onpy.lightview.engine.preview.OpenedMaster
@@ -43,6 +53,8 @@ class PipelineHarness(
         Files.createTempDirectory("previews").toFile().let {
             PreviewFiles(File(it, "masters"), File(it, "thumbs"))
         },
+    val derived: DerivedDatabase = testDerived(),
+    val models: Models = Models(Files.createTempDirectory("models").toFile(), fakeCatalog()),
 ) {
     data class Tuning(
         val derivations: Derivations = Derivations(),
@@ -65,8 +77,31 @@ class PipelineHarness(
     /** What deriving thumbnails used. */
     data class ThumbnailResult(val fromPreviews: Int, val fromEmbedded: Int)
 
-    /** A fresh catalog over the same kept store, choices, previews and source. */
-    fun rebuilt(): PipelineHarness = PipelineHarness(source, TestCatalog(), kept, user, codec, clock, files)
+    fun rebuilt(): PipelineHarness =
+        PipelineHarness(source, TestCatalog(), kept, user, codec, clock, files, derived, models)
+
+    /** What the Analysis stage found, over this catalog's mirror. */
+    val store: DerivedStore by lazy { DerivedStore(derived, catalog.db, clock) }
+
+    /** A new instance each time, as after a crash, so attempts left open count. */
+    fun analysis(
+        runtime: ModelRuntime = FakeRuntime(),
+        decoder: PixelDecoder = FakePixelDecoder(),
+        tuning: Tuning = Tuning(),
+    ): Analysis =
+        Analysis(
+            catalog.db,
+            store,
+            models,
+            runtime,
+            decoder,
+            files,
+            WorkAttempts(catalog.db, clock),
+            tuning.activity,
+            clock,
+            unloadable = { component, reason -> models.markBrokenIfDamaged(component, reason) },
+            derivations = tuning.derivations,
+        )
 
     suspend fun list(from: MediaSource = source): ScanReport = Scanner(catalog.db, clock).scan(catalog.sourceId, from)
 
@@ -113,9 +148,17 @@ class PipelineHarness(
         Issues(catalog.db, kept, files, WorkAttempts(catalog.db, clock).maxAttempts, previews(tuning)::retryMasters) {}
 
     fun maintenance(tuning: Tuning = Tuning(), window: Long? = null) =
-        Maintenance(catalog.db, kept, files, tuning.derivations, previews(tuning)::again, { window }, clock) {
-            UserData(user, catalog.db, clock).hidesFolders()
-        }
+        Maintenance(
+            catalog.db,
+            kept,
+            files,
+            tuning.derivations,
+            previews(tuning)::again,
+            { window },
+            clock,
+            hidesFolders = { UserData(user, catalog.db, clock).hidesFolders() },
+            forgetAnalysis = store::forget,
+        )
 
     suspend fun indexed(vararg names: String) {
         for ((i, name) in names.withIndex()) source.put(name, testJpeg("2025:07:${10 + i} 10:00:00"))

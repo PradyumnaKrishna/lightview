@@ -120,6 +120,10 @@ internal class WorkNotification(private val context: Context) {
             StageId.Copy -> {
                 "Saving a restore point"
             }
+
+            StageId.Analysis -> {
+                "Analysing photos"
+            }
         }
 
     private fun notification(): Notification {

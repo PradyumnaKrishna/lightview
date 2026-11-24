@@ -58,6 +58,8 @@ internal suspend fun diagnosticsReport(
                     "Previews on this phone: ${settings.previewScope}",
                     "Previews only while charging: ${settings.mastersWhileChargingOnly}",
                     "Backups only while charging: ${settings.backupsWhileChargingOnly}",
+                    "Smart features only while charging: ${settings.analysisWhileChargingOnly}",
+                    "Model licences accepted: ${settings.licencesAccepted.sorted().joinToString().ifEmpty { "none" }}",
                     "Downloads paused: ${settings.downloadsPaused}" +
                         (settings.pausedUntil?.let { " until ${time(it)}" } ?: ""),
                     "Work in foreground: ${settings.workInForeground}",
@@ -73,6 +75,8 @@ internal suspend fun diagnosticsReport(
                     "Thumbnails: ${bytes(storage.thumbnailBytes)}",
                     "Photo details (kept): ${bytes(storage.detailBytes)}",
                     "Catalog: ${bytes(storage.catalogBytes)}",
+                    "Models: ${bytes(storage.modelBytes)}",
+                    "Analysis: ${bytes(storage.analysisBytes)}",
                     "Other: ${bytes(storage.otherBytes)}",
                 ),
             ).section(

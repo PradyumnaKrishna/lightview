@@ -42,13 +42,20 @@ enum class FollowNetwork { None, Connected, Unmetered }
  */
 fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
     when (outcome) {
+        // Analysis is never a follow-up's: it runs only in a job of its own, which the
+        // platform queues from the same outcome.
         is RunOutcome.More -> {
-            Next.FollowUps(listOf(followUp(outcome.next, rules, Duration.ZERO)))
+            if (outcome.next.needs.systemJob) {
+                Next.Nothing
+            } else {
+                Next.FollowUps(listOf(followUp(outcome.next, rules, Duration.ZERO)))
+            }
         }
 
         is RunOutcome.WaitFor -> {
             val waiting =
                 outcome.waits
+                    .filterKeys { !it.needs.systemJob }
                     .mapNotNull { (stage, wait) ->
                         when (wait) {
                             // Follow-ups also wait for the battery not to be low (Scheduler).
@@ -61,12 +68,16 @@ fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
                             }
 
                             // Only the user releases these: a resume, a sign-in, space, a key.
-                            is Wait.Paused, Wait.SignedOut, Wait.StorageLow, Wait.NeedsPassphrase -> {
+                            // SystemJob: only stages with jobs of their own wait for it, filtered out above.
+                            is Wait.Paused, Wait.SignedOut, Wait.StorageLow, Wait.NeedsPassphrase, Wait.SystemJob -> {
                                 null
                             }
                         }
                     }
-            val held = outcome.later.map { (stage, at) -> followUp(stage, rules, Duration.between(now, at)) }
+            val held =
+                outcome.later
+                    .filterKeys { !it.needs.systemJob }
+                    .map { (stage, at) -> followUp(stage, rules, Duration.between(now, at)) }
             val each = (waiting + held).distinct()
             // A run that another is looser than adds nothing: the looser one starts first.
             val runs = each.filter { run -> each.none { it != run && it.noStricterThan(run) } }
@@ -107,6 +118,38 @@ private fun followUp(stage: StageId, rules: Rules, delay: Duration): FollowUp {
             Charger.None -> false
             Charger.Previews -> rules.previewsWhileCharging
             Charger.Backups -> rules.backupsWhileCharging
+            Charger.Analysis -> rules.analysisWhileCharging
         }
     return FollowUp(network, charging, delay.coerceAtLeast(Duration.ZERO))
 }
+
+/**
+ * When the job of a stage that runs only in a job of its own ([Needs.systemJob]: analysis)
+ * should start after a run that ended in [outcome], at [now]: at once when it has work it
+ * could do, or waits for what its job's constraints cover (the charger, the battery, the
+ * system job itself); when its photos' backoff ends; after [BUSY_AGAIN] when that run found
+ * the pipeline busy; null when it has no work or only the user can release it (a pause,
+ * low storage).
+ */
+fun jobDelay(stage: StageId, outcome: RunOutcome, now: Instant): Duration? =
+    when (outcome) {
+        is RunOutcome.More -> {
+            Duration.ZERO.takeIf { outcome.next == stage }
+        }
+
+        is RunOutcome.WaitFor -> {
+            when (outcome.waits[stage]) {
+                Wait.SystemJob, Wait.Charger, Wait.BatteryLow -> Duration.ZERO
+                null -> outcome.later[stage]?.let { Duration.between(now, it).coerceAtLeast(Duration.ZERO) }
+                else -> null
+            }
+        }
+
+        RunOutcome.Busy -> {
+            BUSY_AGAIN
+        }
+
+        RunOutcome.Retry, RunOutcome.Idle, is RunOutcome.Paused -> {
+            null
+        }
+    }

@@ -32,7 +32,8 @@ class CopySyncTest {
         val key = libraryKey
         private val device = DeviceInfo(name, name, "test")
         private val budget = DownloadBudget(library.catalog.db, { Long.MAX_VALUE }, clock)
-        private val backup = LibraryBackup(library.catalog.db, library.kept, user, library.files, clock)
+        private val backup =
+            LibraryBackup(library.catalog.db, library.kept, user, library.files, clock, library.store::forget)
         val contents = ContentSync(drive, key, user, store, backup, budget, clock)
 
         var head: String? = null

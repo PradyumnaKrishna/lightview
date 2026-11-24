@@ -89,6 +89,8 @@ class Maintenance(
     private val previewWindow: suspend () -> Long?,
     private val clock: Clock,
     private val hidesFolders: () -> Boolean,
+    /** Forgets what smart features found in content that leaves the phone (`DerivedStore.forget`). */
+    private val forgetAnalysis: (contentKeys: List<String>) -> Unit,
 ) {
     suspend fun offers(target: RepairTarget): List<RepairOffer> =
         when (target) {
@@ -177,7 +179,11 @@ class Maintenance(
                 keys.chunked(CHUNK).forEach { db.previewQueries.rederiveThumbnails(it) }
             }
         }
-        if (RepairKind.PreviewAgain in kinds) again(keys)
+        if (RepairKind.PreviewAgain in kinds) {
+            again(keys)
+            // Found in the preview being replaced: analysed again from the new one.
+            forgetAnalysis(keys)
+        }
         return keys.size
     }
 
@@ -264,6 +270,7 @@ class Maintenance(
                 Triple(GoneDeletion.Deleted(rows.size), freed, thumbnails)
             }
         kept.forget(freed, files::master)
+        forgetAnalysis(freed)
         thumbnails.forEach { files.thumbnail(it.content_key, it.thumb_tier!!, it.thumb_version!!).delete() }
         return outcome
     }

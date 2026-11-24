@@ -71,7 +71,10 @@ enum Stage {
   local,
   previews,
   upload,
-  copy;
+  copy,
+
+  /// Smart features analysing kept previews, after every other stage.
+  analysis;
 
   bool get isSync =>
       this == keys ||
@@ -82,8 +85,19 @@ enum Stage {
       this == copy;
 }
 
-/// Why a stage with work waits.
-enum StageWait { paused, signedOut, storageLow, batteryLow, offline, wifi, charger, dailyLimit, needsPassphrase }
+/// [systemJob]: only analysis waits for it, until the system starts analysis's own job.
+enum StageWait {
+  paused,
+  signedOut,
+  storageLow,
+  batteryLow,
+  offline,
+  wifi,
+  charger,
+  dailyLimit,
+  needsPassphrase,
+  systemJob,
+}
 
 /// [left] is null when uncounted.
 typedef StageStatus = ({Stage stage, int? left, StageWait? waiting});

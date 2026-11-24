@@ -6,6 +6,7 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 
@@ -50,3 +51,6 @@ object KeptSchema : SquashedSchema(KeptDatabase.Schema, "kept.db")
 
 /** The user's choices' schema, from its squash point. */
 object UserSchema : SquashedSchema(UserDatabase.Schema, "user.db")
+
+/** What the Analysis stage found in photos; it started after the squash, at its first version. */
+object DerivedSchema : SquashedSchema(DerivedDatabase.Schema, "derived.db")

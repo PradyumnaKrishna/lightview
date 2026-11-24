@@ -23,6 +23,7 @@ class PigeonSettings implements SettingsClient {
       onMobile: {for (final kind in m.onMobile) _kind(kind)},
       previewsWhileChargingOnly: m.previewsWhileChargingOnly,
       backupsWhileChargingOnly: m.backupsWhileChargingOnly,
+      analysisWhileChargingOnly: m.analysisWhileChargingOnly,
       previewScope: switch (m.previewScope) {
         pigeon.PreviewScopeMessage.all => PreviewScope.all,
         pigeon.PreviewScopeMessage.lastYear => PreviewScope.lastYear,
@@ -62,6 +63,7 @@ class PigeonSettings implements SettingsClient {
     SetOnMobile(:final kind, :final on) => pigeon.SetOnMobileMessage(kind: _kindMessage(kind), on: on),
     SetPreviewsWhileChargingOnly(:final on) => pigeon.SetPreviewsWhileChargingOnlyMessage(on: on),
     SetBackupsWhileChargingOnly(:final on) => pigeon.SetBackupsWhileChargingOnlyMessage(on: on),
+    SetAnalysisWhileChargingOnly(:final on) => pigeon.SetAnalysisWhileChargingOnlyMessage(on: on),
     SetPreviewScope(:final scope) => pigeon.SetPreviewScopeMessage(
       scope: switch (scope) {
         PreviewScope.all => pigeon.PreviewScopeMessage.all,

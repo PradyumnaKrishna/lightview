@@ -23,10 +23,12 @@ import '../../domain/models/scope.dart';
 import '../../domain/models/search_query.dart';
 import '../../domain/models/selection_summary.dart';
 import '../../domain/models/settings.dart';
+import '../../domain/models/smart_features.dart';
 import '../../domain/models/storage_use.dart';
 import '../../domain/models/sync.dart';
 import '../../providers/engine_providers.dart';
 import 'clients.dart';
+import 'fake_smart_features.dart';
 
 /// Days and capture times are wall-clock values held in UTC fields, so no time zone or
 /// daylight-saving change can move an item to another day.
@@ -52,7 +54,11 @@ class FakeEngine
     deviceClientProvider.overrideWithValue(this),
     backupClientProvider.overrideWithValue(this),
     syncClientProvider.overrideWithValue(this),
+    smartFeaturesClientProvider.overrideWithValue(smartFeatures),
   ];
+
+  /// Smart features, faked on their own.
+  final FakeSmartFeatures smartFeatures;
 
   FakeEngine({
     this.itemCount = 15600,
@@ -60,7 +66,9 @@ class FakeEngine
     int seed = 7,
     this.auth = AuthOutcome.passed,
     bool signedIn = true,
-  }) : _account = signedIn ? 'user@example.com' : null,
+    FakeSmartFeatures? smartFeatures,
+  }) : smartFeatures = smartFeatures ?? FakeSmartFeatures(),
+       _account = signedIn ? 'user@example.com' : null,
        _crypt = itemCount > 0 ? 'gcrypt:Library' : null {
     if (!signedIn) _status = const LibraryStatus(state: SyncState.signedOut);
     final random = Random(seed);
@@ -178,6 +186,7 @@ class FakeEngine
   void setStatus(LibraryStatus status) => _statusChanges.add(_status = status);
 
   int _originalCache = 640000000;
+  static const _analysisBytes = 30000000;
 
   /// What [repair] was last asked to run, for tests.
   Set<String> repaired = const {};
@@ -230,6 +239,7 @@ class FakeEngine
       timelineColumns: change is SetTimelineColumns ? change.columns : s.timelineColumns,
       syncBackup: change is SetSyncBackup ? change.level : s.syncBackup,
       backupEvery: s.backupEvery,
+      analysisWhileChargingOnly: change is SetAnalysisWhileChargingOnly ? change.on : s.analysisWhileChargingOnly,
     );
     _settingsChanges.add(_settings);
   }
@@ -287,6 +297,8 @@ class FakeEngine
     StoragePart.previews: 1800000000,
     StoragePart.thumbnails: 200000000,
     StoragePart.details: 1100000000,
+    StoragePart.models: Feature.values.fold(0, (sum, f) => sum + smartFeatures.bytesOnPhone(f)),
+    StoragePart.analysis: Feature.values.any((f) => smartFeatures.bytesOnPhone(f) > 0) ? _analysisBytes : 0,
     StoragePart.catalog: 42000000,
     StoragePart.originalCache: _originalCache,
     StoragePart.other: 3000000,

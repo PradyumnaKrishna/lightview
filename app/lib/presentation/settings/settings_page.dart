@@ -11,7 +11,7 @@ import '../../ui/tokens.dart';
 
 /// Settings, laid out as Signal's: one row per page, an icon and
 /// a title alone, with no state under them: Backup and sync, Data and battery, Storage,
-/// Devices, then About. Share diagnostics is the app bar's bug icon.
+/// Devices, Smart features, then About. Share diagnostics is the app bar's bug icon.
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -35,6 +35,11 @@ class SettingsPage extends ConsumerWidget {
           LinkRow(icon: Icons.swap_vert, title: 'Data and battery', onTap: () => open(Routes.settingsData)),
           LinkRow(icon: Icons.pie_chart_outline, title: 'Storage', onTap: () => open(Routes.settingsStorage)),
           LinkRow(icon: Icons.devices_outlined, title: 'Devices', onTap: () => open(Routes.settingsDevices)),
+          LinkRow(
+            icon: Icons.auto_awesome_outlined,
+            title: 'Smart features',
+            onTap: () => open(Routes.settingsSmartFeatures),
+          ),
           LinkRow(icon: Icons.help_outline, title: 'About', onTap: () => open(Routes.settingsAbout)),
         ],
       ),

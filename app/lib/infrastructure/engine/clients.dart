@@ -17,6 +17,7 @@ import '../../domain/models/scope.dart';
 import '../../domain/models/search_query.dart';
 import '../../domain/models/selection_summary.dart';
 import '../../domain/models/settings.dart';
+import '../../domain/models/smart_features.dart';
 import '../../domain/models/storage_use.dart';
 import '../../domain/models/sync.dart';
 
@@ -298,3 +299,22 @@ enum Destination { activity, health, backup }
 
 /// What asking for the device credential gave.
 enum AuthOutcome { passed, failed, unavailable }
+
+/// The user's smart features on this phone.
+abstract interface class SmartFeaturesClient {
+  /// Every feature now, then after each change: a download's progress at each whole percent.
+  Stream<List<SmartFeature>> features();
+
+  /// Records that the user accepted [feature]'s model licence on this phone.
+  Future<void> acceptLicence(Feature feature);
+
+  /// Runs as the user's own work, which goes on when the app leaves; joins one already under way.
+  Future<void> download(Feature feature);
+
+  /// Cancels [feature]'s download, if one runs; nothing of it is kept.
+  Future<void> cancelDownload(Feature feature);
+
+  /// Removes [feature]'s models and what they found; the user's choices stay. False while
+  /// it downloads.
+  Future<bool> remove(Feature feature);
+}

@@ -214,7 +214,8 @@ enum class StageMessage(val raw: Int) {
   LOCAL(6),
   PREVIEWS(7),
   UPLOAD(8),
-  COPY(9);
+  COPY(9),
+  ANALYSIS(10);
 
   companion object {
     fun ofRaw(raw: Int): StageMessage? {
@@ -245,7 +246,8 @@ enum class WaitMessage(val raw: Int) {
   CHARGER(5),
   DAILY_LIMIT(6),
   NEEDS_PASSPHRASE(7),
-  BATTERY_LOW(8);
+  BATTERY_LOW(8),
+  SYSTEM_JOB(9);
 
   companion object {
     fun ofRaw(raw: Int): WaitMessage? {

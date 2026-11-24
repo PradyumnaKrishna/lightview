@@ -73,15 +73,17 @@ class StoragePage extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: Space.s),
-              // The ring's key: each part with its colour and its size.
+              // The ring's key: each part with its colour and its size; smart features' parts
+              // only while a feature's models are on the phone.
               for (final (i, part) in StoragePart.values.indexed)
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: Space.l),
-                  leading: _Dot(color: _color(context, i)),
-                  minLeadingWidth: Space.m,
-                  title: Text(_part(part)),
-                  trailing: Text(formatBytes(use[part] ?? 0), style: Theme.of(context).textTheme.bodyLarge),
-                ),
+                if (!_smart.contains(part) || (use[StoragePart.models] ?? 0) > 0)
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: Space.l),
+                    leading: _Dot(color: _color(context, i)),
+                    minLeadingWidth: Space.m,
+                    title: Text(_part(part)),
+                    trailing: Text(formatBytes(use[part] ?? 0), style: Theme.of(context).textTheme.bodyLarge),
+                  ),
               const GroupTitle('Previews', subtitle: 'So photos open fast, without the original.'),
               ListRow(
                 title: 'Keep previews for',
@@ -275,6 +277,8 @@ String _part(StoragePart p) => switch (p) {
   StoragePart.details => 'Photo details',
   StoragePart.catalog => 'Catalog',
   StoragePart.originalCache => 'Original cache',
+  StoragePart.models => 'Models',
+  StoragePart.analysis => 'Analysis',
   StoragePart.other => 'Other',
 };
 
@@ -283,3 +287,6 @@ String _scope(PreviewScope s) => switch (s) {
   PreviewScope.lastYear => 'Last 12 months',
   PreviewScope.openedOnly => 'Only ones I open',
 };
+
+/// Smart features' parts, kept off the key while no feature's models are on the phone.
+const _smart = {StoragePart.models, StoragePart.analysis};

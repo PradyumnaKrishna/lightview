@@ -114,8 +114,7 @@ enum DeleteGoneOutcomeMessage { deleted, walkRunning, sweepHeld }
 
 enum ProblemKindMessage { waiting, setAside, unreadable, undecodable }
 
-/// The work that failed: reading details, or making the preview.
-enum ProblemStageMessage { details, preview }
+enum ProblemStageMessage { details, preview, analysis }
 
 enum ProblemFailureMessage { notFound, changed, readFailed, interrupted, other }
 

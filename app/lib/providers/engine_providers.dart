@@ -22,6 +22,7 @@ import '../infrastructure/engine/pigeon_device.dart';
 import '../infrastructure/engine/pigeon_health.dart';
 import '../infrastructure/engine/pigeon_library.dart';
 import '../infrastructure/engine/pigeon_settings.dart';
+import '../infrastructure/engine/pigeon_smart_features.dart';
 import '../infrastructure/engine/pigeon_sources.dart';
 import '../infrastructure/engine/pigeon_sync.dart';
 import '../infrastructure/engine/pigeon_viewer.dart';
@@ -37,6 +38,7 @@ final healthClientProvider = Provider<HealthClient>((ref) => PigeonHealth());
 final deviceClientProvider = Provider<DeviceClient>((ref) => PigeonDevice());
 final backupClientProvider = Provider<BackupClient>((ref) => PigeonBackup());
 final syncClientProvider = Provider<SyncClient>((ref) => PigeonSync());
+final smartFeaturesClientProvider = Provider<SmartFeaturesClient>((ref) => PigeonSmartFeatures());
 
 /// A scope's days with items, newest first: its whole extent, before any item loads.
 final daysProvider = FutureProvider.autoDispose.family<List<LibraryDay>, Scope>((ref, scope) {
@@ -169,6 +171,11 @@ final backupSizesProvider = FutureProvider.autoDispose((ref) => ref.watch(backup
 /// Whether this phone keeps its choices in step through Drive, as the engine pushes it
 /// (with a run's progress), while Backup or the Library watches it. The one listener of its channel.
 final syncStatusProvider = StreamProvider.autoDispose((ref) => ref.watch(syncClientProvider).syncStatus());
+
+/// The smart features on this phone, pushed as they change (a download at each whole
+/// percent), while Settings › Smart features or its dialogs watch them. The one listener of
+/// their channel.
+final smartFeaturesProvider = StreamProvider.autoDispose((ref) => ref.watch(smartFeaturesClientProvider).features());
 
 /// Moves only as the problem changes, not with a run's progress.
 final syncProblemProvider = Provider.autoDispose<SyncTrouble?>(

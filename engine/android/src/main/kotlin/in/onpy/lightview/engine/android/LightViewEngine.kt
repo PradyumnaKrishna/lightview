@@ -23,6 +23,7 @@ import `in`.onpy.lightview.engine.android.preview.PlayableOriginal
 import `in`.onpy.lightview.engine.android.preview.Playback
 import `in`.onpy.lightview.engine.android.preview.SourceDescriptors
 import `in`.onpy.lightview.engine.android.preview.VideoFrames
+import `in`.onpy.lightview.engine.android.work.AnalysisJobs
 import `in`.onpy.lightview.engine.android.work.ResumeWork
 import `in`.onpy.lightview.engine.android.work.Scheduler
 import `in`.onpy.lightview.engine.android.work.TransferJobs
@@ -32,6 +33,7 @@ import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport
 import `in`.onpy.lightview.engine.diagnostics.LogFile
 import `in`.onpy.lightview.engine.io.LocalFiles
@@ -42,6 +44,16 @@ import `in`.onpy.lightview.engine.library.Health
 import `in`.onpy.lightview.engine.library.Issues
 import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.library.LibraryStatus
+import `in`.onpy.lightview.engine.ml.Analysis
+import `in`.onpy.lightview.engine.ml.Component
+import `in`.onpy.lightview.engine.ml.DerivedStore
+import `in`.onpy.lightview.engine.ml.ModelCatalog
+import `in`.onpy.lightview.engine.ml.ModelFetcher
+import `in`.onpy.lightview.engine.ml.ModelRuntime
+import `in`.onpy.lightview.engine.ml.Models
+import `in`.onpy.lightview.engine.ml.PixelDecoder
+import `in`.onpy.lightview.engine.ml.SmartFeatures
+import `in`.onpy.lightview.engine.ml.onnx.OnnxRuntime
 import `in`.onpy.lightview.engine.pipeline.Conditions
 import `in`.onpy.lightview.engine.pipeline.DataKind
 import `in`.onpy.lightview.engine.pipeline.GoneDeletion
@@ -116,6 +128,8 @@ class LightViewEngine internal constructor(
     private val database: CatalogDatabase,
     private val kept: KeptStore,
     user: UserDatabase,
+    /** What smart features found in photos; see [DerivedStore]. */
+    derived: DerivedDatabase,
     private val settingsStore: SettingsStore,
     private val workManager: WorkManager,
     /** Schedules the user's job; tests pass one that declines, so WorkManager runs the work. */
@@ -130,7 +144,19 @@ class LightViewEngine internal constructor(
     // Masters are kept, as they cost a download; thumbnails are rebuildable.
     private val files: PreviewFiles =
         LocalFiles(context.noBackupFilesDir).let { PreviewFiles(it.masters, it.thumbnails) },
+    /** The models smart features may download; tests offer fake packs from a local server. */
+    modelCatalog: ModelCatalog = ModelCatalog.RELEASE,
+    /** Hosts and schemes model files may come from; tests add their local server. */
+    modelHosts: Set<String> = ModelCatalog.HOSTS,
+    modelSchemes: Set<String> = setOf("https"),
+    /** Runs smart features' models; tests run fakes. */
+    modelRuntime: ModelRuntime = OnnxRuntime(),
+    /** Decodes kept masters for analysis. */
+    pixels: PixelDecoder = AndroidPixels,
 ) {
+    /** What smart features found in photos, with its mirror in the catalog. */
+    private val derivedStore = DerivedStore(derived, database, clock)
+
     /** The user's choices; [recover] brings its copy in the catalog up to date. */
     private val userData = UserData(user, database, clock)
 
@@ -210,7 +236,7 @@ class LightViewEngine internal constructor(
             UnlockedSecretStore(context, File(context.noBackupFilesDir, "backup.passphrase.enc")),
         )
 
-    private val libraryBackup = LibraryBackup(database, kept, userData, files, clock)
+    private val libraryBackup = LibraryBackup(database, kept, userData, files, clock, derivedStore::forget)
 
     private val requests = PipelineRequests(File(context.noBackupFilesDir, "pipeline.json"))
 
@@ -266,6 +292,40 @@ class LightViewEngine internal constructor(
             sync::keyShown,
         )
 
+    /** Smart features' model files, in no-backup storage. */
+    private val models = Models(File(context.noBackupFilesDir, MODELS), modelCatalog)
+
+    /** Smart features on this phone: what each is, downloading and removing it. */
+    val smartFeatures =
+        SmartFeatures(
+            modelCatalog,
+            models,
+            ModelFetcher(
+                models,
+                freeBytes = { StatFs(context.noBackupFilesDir.path).availableBytes },
+                hosts = modelHosts,
+                schemes = modelSchemes,
+            ),
+            derivedStore,
+            consented = { it.id in live.value.licencesAccepted },
+            changed = { ask(StageId.Analysis) },
+        )
+
+    /** Model downloads as the user's own work, in the foreground with their notification. */
+    val modelDownloads = ModelDownloads(smartFeatures, OwnerTasks(context), onDemand)
+
+    /**
+     * Removes [component]'s models and everything analysis found with them ([SmartFeatures.remove]);
+     * false while it downloads.
+     */
+    suspend fun removeModel(component: Component): Boolean =
+        withContext(Dispatchers.IO) { smartFeatures.remove(component) }
+
+    /** Records that the user accepted [component]'s model licence on this phone. */
+    suspend fun acceptLicence(component: Component) {
+        updateSettings { it.copy(licencesAccepted = it.licencesAccepted + component.id) }
+    }
+
     private val starting = Mutex()
 
     // Until set, every start tries again, so one failure is not kept for the process.
@@ -311,6 +371,11 @@ class LightViewEngine internal constructor(
         WorkNotification.clearLeftOver(context)
         // So status counts are right before any run.
         Derivations().record(database)
+        // An install a dead process left, and models this release no longer offers, with what
+        // was found by them: a new pack version re-derives once the user downloads it.
+        models.cleanUp().forEach { derivedStore.forget(it.analysis) }
+        // The catalog's copy of what analysis did, which a rebuild leaves empty.
+        derivedStore.mirror()
         onDemand.launch { reliability.recordExits() }
         onDemand.launch { alerts.check() }
         // The schedule follows the settings even if a process died between a change and
@@ -354,6 +419,7 @@ class LightViewEngine internal constructor(
             { previewWindow(settingsStore.current()) },
             clock,
             userData::hidesFolders,
+            derivedStore::forget,
         )
 
     suspend fun repair(target: RepairTarget, kinds: Set<RepairKind>): Int {
@@ -362,11 +428,11 @@ class LightViewEngine internal constructor(
         return touched
     }
 
-    /** Asks for details, local work and previews again: after a repair, or to sync files again. */
     private fun workAgain() {
         ask(StageId.Details)
         ask(StageId.Local)
         ask(StageId.Previews)
+        ask(StageId.Analysis)
     }
 
     /** Never deletes anything in Drive, nor the user's choices. */
@@ -441,6 +507,18 @@ class LightViewEngine internal constructor(
             stages.previews,
             sync.upload,
             sync.copy,
+            Analysis(
+                database,
+                derivedStore,
+                models,
+                modelRuntime,
+                pixels,
+                files,
+                attempts,
+                activity,
+                clock,
+                unloadable = smartFeatures::unloadable,
+            ),
         )
 
     /** All background work, one stage at a time; see [Pipeline]. */
@@ -484,6 +562,7 @@ class LightViewEngine internal constructor(
             onMobile = settings.onMobile + asks.mobileOnce?.liveAt(clock.instant()).orEmpty(),
             previewsWhileCharging = settings.mastersWhileChargingOnly && !asks.previewsNow,
             backupsWhileCharging = settings.backupsWhileChargingOnly,
+            analysisWhileCharging = settings.analysisWhileChargingOnly,
         )
     }
 
@@ -741,13 +820,15 @@ class LightViewEngine internal constructor(
      * ends (a frozen process never reaches the end), and how the run ended in [log], a pause
      * never as a failure, and queues the follow-up the outcome calls for ([queueFollowUp]),
      * except a retry: both callers, a worker and the job, retry themselves with backoff.
-     * Ending, it wakes the app's loop, which found the pipeline busy.
+     * Ending, it wakes the app's loop, which found the pipeline busy. [systemJob]: the
+     * analysis job's run ([AnalysisJobs]), the only one where analysis may run.
      */
     internal suspend fun runInBackground(
         deadline: Instant,
         log: Reliability.Run,
         notification: WorkNotification,
         turn: Pipeline.Turn,
+        systemJob: Boolean,
     ): RunOutcome =
         coroutineScope {
             val shown = launch { pipeline.status.collect(notification::show) }
@@ -756,7 +837,7 @@ class LightViewEngine internal constructor(
             try {
                 outcome =
                     withContext(Dispatchers.IO) {
-                        pipeline.run(deadline, turn) { stage, slice ->
+                        pipeline.run(deadline, turn, systemJob) { stage, slice ->
                             val note = note(stage, slice)
                             slices += note
                             EngineLog.info("background: $note")
@@ -776,7 +857,8 @@ class LightViewEngine internal constructor(
                 (slices.distinct() + listOfNotNull(waits(outcome))).joinToString(" · ").ifEmpty { null },
             )
             withContext(Dispatchers.IO) {
-                if (outcome != RunOutcome.Retry) queueFollowUp(outcome)
+                // The analysis job queues its own next start once it has finished.
+                if (outcome != RunOutcome.Retry) queueFollowUp(outcome, queueAnalysis = !systemJob)
             }
             outcome
         }
@@ -786,16 +868,30 @@ class LightViewEngine internal constructor(
      * the app is in front: its loop goes on with the work, and queues the follow-up for what
      * is left as the app leaves ([followTheApp]), so a worker's run neither chains another
      * nor comes back while the app is open. A [RunOutcome.Busy] one, only a safety net, never
-     * replaces a run already waiting ([Scheduler.after]). Blocks; call on an IO thread.
+     * replaces a run already waiting ([Scheduler.after]). Analysis's own job is queued in
+     * front too, with [queueAnalysis] ([AnalysisJobs.after]). Blocks; call on an IO thread.
      */
-    private fun queueFollowUp(outcome: RunOutcome) {
+    private fun queueFollowUp(outcome: RunOutcome, queueAnalysis: Boolean = true) {
+        val rules = rules(live.value)
+        // Analysis's own job even with the app in front: its loop never runs analysis.
+        if (queueAnalysis) AnalysisJobs.after(context, outcome, rules.analysisWhileCharging, clock.instant())
         if (inFront) return
         Scheduler.after(
             workManager,
-            nextRequest(outcome, rules(live.value), clock.instant()),
-            replaceWaiting = outcome != RunOutcome.Busy,
+            nextRequest(outcome, rules, clock.instant()),
+            replaceWaiting =
+                outcome != RunOutcome.Busy,
         )
     }
+
+    /**
+     * Queues the analysis job's next start, if [outcome] leaves analysis to do; [replace]
+     * schedules it afresh, as the job itself does once it has finished ([AnalysisJobs.after]).
+     */
+    internal suspend fun queueAnalysisAfter(outcome: RunOutcome, replace: Boolean = false) =
+        withContext(Dispatchers.IO) {
+            AnalysisJobs.after(context, outcome, rules(live.value).analysisWhileCharging, clock.instant(), replace)
+        }
 
     /** A slice in the run log and logcat: the stage and how it ended, never a file's name. */
     private fun note(stage: StageId, slice: Pipeline.Slice): String =
@@ -864,6 +960,14 @@ class LightViewEngine internal constructor(
                     }
                 // Only a run that did something: the loop looks again every minute while idle.
                 if (sliced) EngineLog.info("app run ended: $outcome")
+                // The open app never runs analysis: what it left goes to analysis's own job.
+                try {
+                    queueAnalysisAfter(outcome)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    EngineLog.error("analysis job not queued", e)
+                }
                 if (outcome !is RunOutcome.More) {
                     shown.dismiss()
                     notification = null
@@ -946,9 +1050,13 @@ class LightViewEngine internal constructor(
                 after.mastersWhileChargingOnly != before.mastersWhileChargingOnly ||
                 after.backupsWhileChargingOnly != before.backupsWhileChargingOnly
         if (rulesChanged) Scheduler.schedulePeriodic(workManager, after.onMobile, ExistingPeriodicWorkPolicy.UPDATE)
+        if (after.analysisWhileChargingOnly != before.analysisWhileChargingOnly) {
+            AnalysisJobs.chargingChanged(context, after.analysisWhileChargingOnly)
+        }
         val moreWork =
             before.downloadsPaused ||
                 rulesChanged ||
+                after.analysisWhileChargingOnly != before.analysisWhileChargingOnly ||
                 after.previewScope != before.previewScope ||
                 after.syncBackup > before.syncBackup
         if (!after.downloadsPaused && moreWork) {
@@ -1086,6 +1194,7 @@ class LightViewEngine internal constructor(
                 database = databases.catalog,
                 kept = databases.kept,
                 user = databases.user,
+                derived = databases.derived,
                 settingsStore = SettingsStore(app),
                 workManager = WorkManager.getInstance(app),
                 drive = if (fake != null) FakeDriveAccess else DriveAuth(app),

@@ -92,4 +92,5 @@ private fun Activity.Stage.toMessage() =
         Activity.Stage.Details -> WorkStageMessage.READING_DETAILS
         Activity.Stage.Preview -> WorkStageMessage.DOWNLOADING_PREVIEW
         Activity.Stage.Opening -> WorkStageMessage.OPENING
+        Activity.Stage.Analysis -> WorkStageMessage.ANALYSING
     }

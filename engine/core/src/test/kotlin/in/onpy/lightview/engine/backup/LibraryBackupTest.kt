@@ -14,7 +14,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class LibraryBackupTest {
-    private fun PipelineHarness.backup() = LibraryBackup(catalog.db, kept, catalog.userData(user), files, clock)
+    private fun PipelineHarness.backup() =
+        LibraryBackup(catalog.db, kept, catalog.userData(user), files, clock, store::forget)
 
     private fun PipelineHarness.write(level: BackupLevel): ByteArray =
         ByteArrayOutputStream()

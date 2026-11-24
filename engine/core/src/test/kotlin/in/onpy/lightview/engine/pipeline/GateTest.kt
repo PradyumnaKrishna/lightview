@@ -73,4 +73,21 @@ class GateTest {
 
         assertNull(Gate.waitFor(StageId.Choices.needs, hotspot, rules.copy(onMobile = emptySet())))
     }
+
+    @Test
+    fun `analysis waits for the charger while Smart features only while charging is on`() {
+        val scheduled = ready.copy(systemJob = true)
+
+        assertEquals(Wait.Charger, Gate.waitFor(StageId.Analysis.needs, scheduled, rules))
+        assertNull(Gate.waitFor(StageId.Analysis.needs, scheduled.copy(onCharger = true), rules))
+        assertNull(Gate.waitFor(StageId.Analysis.needs, scheduled, rules.copy(analysisWhileCharging = false)))
+    }
+
+    @Test
+    fun `analysis runs only in a run the system's scheduler started`() {
+        val charging = ready.copy(onCharger = true)
+
+        assertEquals(Wait.SystemJob, Gate.waitFor(StageId.Analysis.needs, charging, rules))
+        assertNull(Gate.waitFor(StageId.Previews.needs, charging, rules))
+    }
 }

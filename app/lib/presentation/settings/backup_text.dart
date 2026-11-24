@@ -38,7 +38,8 @@ String syncWorkText(Stage stage, int? left) {
     Stage.walk ||
     Stage.details ||
     Stage.local ||
-    Stage.previews => throw ArgumentError.value(stage, 'stage', 'not sync\'s'),
+    Stage.previews ||
+    Stage.analysis => throw ArgumentError.value(stage, 'stage', 'not sync\'s'),
   };
   return left != null ? '$what · ${formatCount(left)} left' : what;
 }
@@ -54,6 +55,7 @@ String stageWaitText(StageWait w) => switch (w) {
   StageWait.charger => 'Waiting for the charger',
   StageWait.dailyLimit => 'Today\'s data limit reached',
   StageWait.needsPassphrase => 'Needs your recovery key',
+  StageWait.systemJob => 'Starts when Android runs it',
 };
 
 /// The user's words for [p]; [device] names the device it is about, when it is about one.

@@ -5,6 +5,7 @@
 
 import '../domain/models/health.dart';
 import '../domain/models/scope.dart';
+import '../domain/models/smart_features.dart';
 
 /// Every path in the app, so links are written once.
 abstract final class Routes {
@@ -40,6 +41,8 @@ abstract final class Routes {
   static const settingsDevices = '/settings/devices';
   static const settingsStorage = '/settings/storage';
   static const settingsAbout = '/settings/about';
+  static const settingsSmartFeatures = '/settings/smart-features';
+  static String smartFeature(Feature feature) => '/settings/smart-features/${feature.name}';
   static const favorites = '/favorites';
   static const archive = '/archive';
   static const hidden = '/hidden';

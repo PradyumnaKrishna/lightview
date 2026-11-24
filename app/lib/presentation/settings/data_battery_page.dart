@@ -81,6 +81,11 @@ class DataBatteryPage extends ConsumerWidget {
                 value: s.backupsWhileChargingOnly,
                 onChanged: (on) => client.updateSettings(SetBackupsWhileChargingOnly(on)),
               ),
+              SwitchRow(
+                title: 'Smart features',
+                value: s.analysisWhileChargingOnly,
+                onChanged: (on) => client.updateSettings(SetAnalysisWhileChargingOnly(on)),
+              ),
             ],
           );
         },

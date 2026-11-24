@@ -15,8 +15,9 @@ internal class PhoneStorage(private val root: File, private val originals: Origi
     /**
      * Space the app takes on the phone, by what it holds: kept master previews,
      * thumbnails, the photo details downloaded from the cloud (header blocks and tag
-     * dumps, in the kept store), the catalog built from them, everything else (the
-     * user's choices, settings), and the original cache. Measured from the files.
+     * dumps, in the kept store), the catalog built from them, smart features' models and
+     * what they found, everything else (the user's choices, settings), and the original
+     * cache. Measured from the files.
      */
     suspend fun use(): StorageUse =
         withContext(Dispatchers.IO) {
@@ -31,12 +32,16 @@ internal class PhoneStorage(private val root: File, private val originals: Origi
                     .sumOf { it.length() }
             val details = database("kept.db")
             val catalog = database("catalog.db")
+            val models = sizeOf(File(root, MODELS))
+            val analysis = database("derived.db")
             StorageUse(
                 previewBytes = previews,
                 thumbnailBytes = thumbnails,
                 detailBytes = details,
                 catalogBytes = catalog,
-                otherBytes = sizeOf(root) - previews - thumbnails - details - catalog,
+                modelBytes = models,
+                analysisBytes = analysis,
+                otherBytes = sizeOf(root) - previews - thumbnails - details - catalog - models - analysis,
                 originalCacheBytes = originals.cachedBytes(),
             )
         }
@@ -56,7 +61,12 @@ data class StorageUse(
     val thumbnailBytes: Long,
     val detailBytes: Long,
     val catalogBytes: Long,
-    /** Everything else: the user's albums and choices, settings. */
+    /** Smart features' downloaded model files. */
+    val modelBytes: Long,
+    val analysisBytes: Long,
     val otherBytes: Long,
     val originalCacheBytes: Long,
 )
+
+/** The folder in no-backup storage that holds smart features' model files. */
+internal const val MODELS = "models"

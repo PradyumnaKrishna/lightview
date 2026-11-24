@@ -316,7 +316,8 @@ enum class ProblemKindMessage(val raw: Int) {
 
 enum class ProblemStageMessage(val raw: Int) {
   DETAILS(0),
-  PREVIEW(1);
+  PREVIEW(1),
+  ANALYSIS(2);
 
   companion object {
     fun ofRaw(raw: Int): ProblemStageMessage? {

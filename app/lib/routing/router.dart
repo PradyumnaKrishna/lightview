@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../domain/models/health.dart';
 import '../domain/models/scope.dart';
+import '../domain/models/smart_features.dart';
 import '../presentation/activity/activity_page.dart';
 import '../presentation/folders/add_folder_page.dart';
 import '../presentation/folders/cloud_folder_page.dart';
@@ -29,6 +30,8 @@ import '../presentation/settings/devices_page.dart';
 import '../presentation/settings/settings_page.dart';
 import '../presentation/settings/storage_page.dart';
 import '../presentation/shell/home_shell.dart';
+import '../presentation/smart_features/smart_feature_page.dart';
+import '../presentation/smart_features/smart_features_page.dart';
 import '../presentation/viewer/viewer_page.dart';
 import 'routes.dart';
 
@@ -120,6 +123,20 @@ GoRouter appRouter() => GoRouter(
         GoRoute(path: 'devices', builder: (_, _) => const DevicesPage()),
         GoRoute(path: 'storage', builder: (_, _) => const StoragePage()),
         GoRoute(path: 'about', builder: (_, _) => const AboutPage()),
+        GoRoute(
+          path: 'smart-features',
+          builder: (_, _) => const SmartFeaturesPage(),
+          routes: [
+            GoRoute(
+              path: ':feature',
+              // A feature this build doesn't know (an old link) shows the list.
+              builder: (_, state) => switch (Feature.values.asNameMap()[state.pathParameters['feature']]) {
+                final feature? => SmartFeaturePage(feature: feature),
+                null => const SmartFeaturesPage(),
+              },
+            ),
+          ],
+        ),
       ],
     ),
     GoRoute(path: Routes.hidden, builder: (_, _) => const HiddenPage()),

@@ -6,6 +6,7 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.db.UserDatabase
@@ -22,6 +23,10 @@ fun openKept(driver: SqlDriver): KeptStore = KeptStore(KeptDatabase(driver).also
 
 /** Opens the user's choices (marks, albums); see `User.sq` and `UserData`. */
 fun openUser(driver: SqlDriver): UserDatabase = UserDatabase(driver).also { ensureSchema(driver, UserSchema) }
+
+/** Opens what the Analysis stage found in photos; see `Derived.sq` and `DerivedStore`. */
+fun openDerived(driver: SqlDriver): DerivedDatabase =
+    DerivedDatabase(driver).also { ensureSchema(driver, DerivedSchema) }
 
 /**
  * Creates or migrates [schema] inside one transaction.

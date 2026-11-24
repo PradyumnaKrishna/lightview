@@ -70,6 +70,7 @@ class Palette extends ThemeExtension<Palette> {
     Color(0xFFCC79A7),
     Color(0xFF56B4E9),
     Color(0xFFD55E00),
+    Color(0xFFF0E442),
   ];
 
   /// Material 3's tonal palette seeded with indigo, its

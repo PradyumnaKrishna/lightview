@@ -73,7 +73,15 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
                 withContext(
                     Dispatchers.IO,
                 ) { engine.reliability.begin(Reliability.Work.Pipeline, triggerOf(tags), foreground) }
-            val outcome = engine.runInBackground(Instant.now().plus(JOB_PASS), run, notification, Pipeline.Turn.Await)
+            val outcome =
+                engine.runInBackground(
+                    Instant.now().plus(JOB_PASS),
+                    run,
+                    notification,
+                    Pipeline.Turn.Await,
+                    // WorkManager may run a worker in-process: analysis waits for its own job (AnalysisJobs).
+                    systemJob = false,
+                )
             if (outcome == RunOutcome.Retry) Result.retry() else Result.success()
         } catch (e: CancellationException) {
             run?.let { stopped(it, Reliability.stopReason(stopReason)) }

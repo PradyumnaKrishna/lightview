@@ -65,6 +65,7 @@ class _Body extends ConsumerWidget {
     ];
     // Sync's stages with work, one line each with what holds it; the card's title names the one running.
     final sync = status.stages.where((s) => s.stage.isSync).toList();
+    final analysis = status.stages.where((s) => s.stage == Stage.analysis).firstOrNull;
     final running = status.running;
     final now = activity?.now ?? const [];
     final recent = activity?.recent ?? const [];
@@ -83,8 +84,12 @@ class _Body extends ConsumerWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        // One stage runs at a time: a sync stage running means indexing is idle.
-                        running != null && running.isSync ? syncWorkText(running, null) : syncStateText(status),
+                        // One stage runs at a time: a sync stage or analysis running means indexing is idle.
+                        switch (running) {
+                          final stage? when stage.isSync => syncWorkText(stage, null),
+                          Stage.analysis => 'Analysing photos',
+                          _ => syncStateText(status),
+                        },
                         style: text.titleMedium,
                       ),
                     ),
@@ -108,7 +113,7 @@ class _Body extends ConsumerWidget {
           ),
         ),
         const SectionHeader('Left to do'),
-        if (left.isEmpty && sync.isEmpty)
+        if (left.isEmpty && sync.isEmpty && analysis == null)
           ListRow(title: 'Nothing left to do.', subtitle: _nextCheck(status.nextCheck))
         else ...[
           for (final line in left) ListRow(title: line),
@@ -116,6 +121,17 @@ class _Body extends ConsumerWidget {
             ListRow(
               title: syncWorkText(s.stage, s.left),
               subtitle: switch (s.waiting) {
+                final wait? => stageWaitText(wait),
+                null => null,
+              },
+            ),
+          if (analysis != null)
+            ListRow(
+              title: switch (analysis.left) {
+                final n? => 'Analysing photos · ${formatCount(n)} left',
+                null => 'Analysing photos',
+              },
+              subtitle: switch (analysis.waiting) {
                 final wait? => stageWaitText(wait),
                 null => null,
               },
@@ -193,10 +209,13 @@ String _stage(WorkStage s) => switch (s) {
   WorkStage.readingDetails => 'Reading details',
   WorkStage.downloadingPreview => 'Downloading preview',
   WorkStage.opening => 'Opening',
+  WorkStage.analysing => 'Analysing photos',
 };
 
-/// "1.2 MB of 4.6 MB · 7 s": bytes read, and the time since [w] started until [now].
+/// "1.2 MB of 4.6 MB · 7 s": bytes read, and the time since [w] started until [now];
+/// analysing reads nothing, so only the time.
 String _progress(WorkNow w, DateTime now) {
+  if (w.stage == WorkStage.analysing) return '${now.difference(w.started).inSeconds} s';
   final bytes = w.total == null ? formatBytes(w.bytes) : '${formatBytes(w.bytes)} of ${formatBytes(w.total!)}';
   return '$bytes · ${now.difference(w.started).inSeconds} s';
 }

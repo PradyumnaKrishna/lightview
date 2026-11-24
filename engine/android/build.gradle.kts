@@ -30,6 +30,7 @@ kotlin {
 
 dependencies {
     api(project(":engine:core"))
+    implementation(project(":engine:ml"))
     implementation(libs.coroutines.core)
     implementation(libs.sqldelight.android.driver)
     implementation(libs.sqldelight.coroutines)

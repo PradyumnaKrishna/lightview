@@ -84,14 +84,24 @@ enum SyncStateMessage {
 
 enum WaitReasonMessage { charger, wifi, dailyLimit }
 
-/// The background pipeline's stages, in the order they run.
-enum StageMessage { keys, choices, walk, fetchDetails, fetchPreviews, details, local, previews, upload, copy }
+/// In the order they run.
+enum StageMessage { keys, choices, walk, fetchDetails, fetchPreviews, details, local, previews, upload, copy, analysis }
 
 /// [metered]: mobile data, a hotspot or metered Wi-Fi.
 enum NetworkMessage { unmetered, metered, offline }
 
-/// Why a stage with work waits.
-enum WaitMessage { paused, signedOut, storageLow, offline, wifi, charger, dailyLimit, needsPassphrase, batteryLow }
+enum WaitMessage {
+  paused,
+  signedOut,
+  storageLow,
+  offline,
+  wifi,
+  charger,
+  dailyLimit,
+  needsPassphrase,
+  batteryLow,
+  systemJob,
+}
 
 /// [left] null when uncounted.
 class StageStatusMessage {

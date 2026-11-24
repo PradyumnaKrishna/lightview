@@ -95,7 +95,7 @@ enum AuthMessage { passed, failed, unavailable }
 
 enum PreviewScopeMessage { all, lastYear, openedOnly }
 
-enum WorkStageMessage { listing, readingDetails, downloadingPreview, opening }
+enum WorkStageMessage { listing, readingDetails, downloadingPreview, opening, analysing }
 
 enum WorkResultMessage { done, failed, stopped }
 
@@ -120,6 +120,8 @@ class StorageMessage {
     required this.details,
     required this.catalog,
     required this.originalCache,
+    required this.models,
+    required this.analysis,
     required this.other,
   });
 
@@ -133,10 +135,14 @@ class StorageMessage {
 
   int originalCache;
 
+  int models;
+
+  int analysis;
+
   int other;
 
   List<Object?> _toList() {
-    return <Object?>[previews, thumbnails, details, catalog, originalCache, other];
+    return <Object?>[previews, thumbnails, details, catalog, originalCache, models, analysis, other];
   }
 
   Object encode() {
@@ -151,7 +157,9 @@ class StorageMessage {
       details: result[2]! as int,
       catalog: result[3]! as int,
       originalCache: result[4]! as int,
-      other: result[5]! as int,
+      models: result[5]! as int,
+      analysis: result[6]! as int,
+      other: result[7]! as int,
     );
   }
 
@@ -169,6 +177,8 @@ class StorageMessage {
         _deepEquals(details, other.details) &&
         _deepEquals(catalog, other.catalog) &&
         _deepEquals(originalCache, other.originalCache) &&
+        _deepEquals(models, other.models) &&
+        _deepEquals(analysis, other.analysis) &&
         _deepEquals(other, other.other);
   }
 
@@ -178,7 +188,7 @@ class StorageMessage {
 
   @override
   String toString() {
-    return 'StorageMessage(previews: $previews, thumbnails: $thumbnails, details: $details, catalog: $catalog, originalCache: $originalCache, other: $other)';
+    return 'StorageMessage(previews: $previews, thumbnails: $thumbnails, details: $details, catalog: $catalog, originalCache: $originalCache, models: $models, analysis: $analysis, other: $other)';
   }
 }
 

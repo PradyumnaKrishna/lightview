@@ -44,6 +44,15 @@ sqldelight {
             verifyMigrations.set(true)
             dialect(libs.sqldelight.dialect.sqlite324)
         }
+        // What the Analysis stage found in photos: rebuildable from kept previews, but hours
+        // of work on a phone, so it lives apart from the catalog and outlives its rebuilds.
+        create("DerivedDatabase") {
+            packageName.set("in.onpy.lightview.engine.derived.db")
+            srcDirs("src/main/sqldelight-derived")
+            schemaOutputDirectory.set(file("src/main/sqldelight-derived/databases"))
+            verifyMigrations.set(true)
+            dialect(libs.sqldelight.dialect.sqlite324)
+        }
     }
 }
 

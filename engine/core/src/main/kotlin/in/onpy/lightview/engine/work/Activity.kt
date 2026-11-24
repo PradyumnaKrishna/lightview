@@ -22,7 +22,8 @@ import java.util.concurrent.atomic.AtomicLong
  * [Work.finish] it with its outcome. Safe to use from any thread. [changes] pushes each
  * new state to whoever watches (the app's Activity page and viewer).
  *
- * @param keepRecent finished items kept for "recently".
+ * @param keepRecent finished items kept for "recently", per stage, so a long run of one
+ *   stage (hours of analysis) never pushes the others out.
  * @param log receives one line per finished item, its stage, outcome, bytes and the
  *   time to each phase it [Work.mark]ed, for measuring where time goes. No file names.
  */
@@ -31,7 +32,7 @@ class Activity(
     private val keepRecent: Int = 30,
     private val log: (String) -> Unit = {},
 ) {
-    enum class Stage { Listing, Details, Preview, Opening }
+    enum class Stage { Listing, Details, Preview, Opening, Analysis }
 
     enum class Outcome { Done, Failed, Stopped }
 
@@ -97,7 +98,9 @@ class Activity(
             log("$stage $outcome ${bytesRead}B ${elapsed}ms ${synchronized(marks) { marks.joinToString(" ") }}")
             synchronized(recent) {
                 recent.addFirst(Finished(this, outcome, why, clock.instant()))
-                while (recent.size > keepRecent) recent.removeLast()
+                if (recent.count { it.work.stage == stage } > keepRecent) {
+                    recent.removeAt(recent.indexOfLast { it.work.stage == stage })
+                }
             }
             changed()
         }

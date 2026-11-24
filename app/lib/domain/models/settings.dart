@@ -85,6 +85,7 @@ class AppSettings {
     required this.syncBackup,
     this.backupEvery = BackupEvery.daily,
     this.timelineColumns,
+    this.analysisWhileChargingOnly = true,
   });
 
   static const gb = 1000000000;
@@ -112,6 +113,9 @@ class AppSettings {
 
   /// How often a dated copy of the library is saved to Drive while sync is on.
   final BackupEvery backupEvery;
+
+  /// Smart features analyse photos only while charging; on by default.
+  final bool analysisWhileChargingOnly;
 }
 
 enum BackupEvery { daily, weekly }
@@ -141,6 +145,12 @@ final class SetPreviewsWhileChargingOnly extends SettingChange {
 
 final class SetBackupsWhileChargingOnly extends SettingChange {
   const SetBackupsWhileChargingOnly(this.on);
+  final bool on;
+}
+
+/// Smart features analyse photos only while charging when [on].
+final class SetAnalysisWhileChargingOnly extends SettingChange {
+  const SetAnalysisWhileChargingOnly(this.on);
   final bool on;
 }
 

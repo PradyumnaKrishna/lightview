@@ -119,6 +119,7 @@ class PigeonHealth implements HealthClient {
         stage: switch (p.stage) {
           pigeon.ProblemStageMessage.details => ProblemStage.details,
           pigeon.ProblemStageMessage.preview => ProblemStage.preview,
+          pigeon.ProblemStageMessage.analysis => ProblemStage.analysis,
         },
         failure: switch (p.failure) {
           pigeon.ProblemFailureMessage.notFound => ProblemFailure.notFound,

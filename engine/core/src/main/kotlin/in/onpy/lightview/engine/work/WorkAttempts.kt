@@ -37,10 +37,10 @@ class WorkAttempts(
     private val firstBackoff: Duration = Duration.ofMinutes(15),
     private val maxBackoff: Duration = Duration.ofHours(24),
 ) {
-    /** Stages that read originals, and so can fail per item. */
     enum class Stage(val dbValue: String) {
         Metadata("metadata"),
         Master("master"),
+        Analysis("analysis"),
         ;
 
         companion object {

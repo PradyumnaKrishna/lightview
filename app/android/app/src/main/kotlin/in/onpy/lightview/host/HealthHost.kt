@@ -220,6 +220,7 @@ internal class HealthHost(
                 when (stage) {
                     WorkAttempts.Stage.Metadata -> ProblemStageMessage.DETAILS
                     WorkAttempts.Stage.Master -> ProblemStageMessage.PREVIEW
+                    WorkAttempts.Stage.Analysis -> ProblemStageMessage.ANALYSIS
                 },
             failure =
                 when (cause) {

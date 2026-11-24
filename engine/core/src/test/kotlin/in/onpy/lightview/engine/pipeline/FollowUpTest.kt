@@ -64,4 +64,23 @@ class FollowUpTest {
 
         assertEquals(listOf(FollowUp(FollowNetwork.Connected, false, RETRY_AFTER)), assertIs<Next.FollowUps>(next).runs)
     }
+
+    @Test
+    fun `analysis is never a worker's follow-up, as it has a job of its own`() {
+        val waiting = RunOutcome.WaitFor(mapOf(StageId.Analysis to Wait.SystemJob))
+
+        assertEquals(Next.Nothing, nextRequest(waiting, rules, Instant.EPOCH))
+        assertEquals(Next.Nothing, nextRequest(RunOutcome.More(StageId.Analysis), rules, Instant.EPOCH))
+    }
+
+    @Test
+    fun `analysis's own job starts at once while it has work it could do`() {
+        val now = Instant.EPOCH
+        val waiting = RunOutcome.WaitFor(mapOf(StageId.Analysis to Wait.SystemJob))
+
+        assertEquals(Duration.ZERO, jobDelay(StageId.Analysis, RunOutcome.More(StageId.Analysis), now))
+        assertEquals(Duration.ZERO, jobDelay(StageId.Analysis, waiting, now))
+        assertEquals(BUSY_AGAIN, jobDelay(StageId.Analysis, RunOutcome.Busy, now))
+        assertEquals(null, jobDelay(StageId.Analysis, RunOutcome.Idle, now))
+    }
 }

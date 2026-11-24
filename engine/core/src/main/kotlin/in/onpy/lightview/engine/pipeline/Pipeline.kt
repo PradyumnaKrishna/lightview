@@ -203,11 +203,13 @@ class Pipeline(
      * or takes its turn, and the run holding it ends within one file (as [RunOutcome.More]).
      * Anything asked for while the loop was ending is looked at before returning, or, past
      * [deadline], ends the run as [RunOutcome.More]. Cancelling the caller ends the run
-     * within one file, releasing the pipeline.
+     * within one file, releasing the pipeline. [systemJob]: the caller is the system-started
+     * job that stages needing one ([Needs.systemJob]) run in.
      */
     suspend fun run(
         deadline: Instant,
         turn: Turn = Turn.Skip,
+        systemJob: Boolean = false,
         onSlice: (StageId, Slice) -> Unit = { _, _ -> },
     ): RunOutcome {
         when (turn) {
@@ -232,7 +234,7 @@ class Pipeline(
         var outcome: RunOutcome
         while (true) {
             try {
-                outcome = loop(deadline, onSlice)
+                outcome = loop(deadline, systemJob, onSlice)
             } finally {
                 state.update { it.copy(running = null) }
                 lock.unlock()
@@ -250,7 +252,9 @@ class Pipeline(
         return outcome
     }
 
-    private suspend fun loop(deadline: Instant, onSlice: (StageId, Slice) -> Unit): RunOutcome {
+    private suspend fun loop(deadline: Instant, systemJob: Boolean, onSlice: (StageId, Slice) -> Unit): RunOutcome {
+        // The phone's state as this run's gate sees it: whether a system job runs it is the run's.
+        val phone = { conditions().copy(systemJob = systemJob) }
         // Stages set aside (see the class), with the waits and problems their slices found.
         val settled = mutableMapOf<StageId, SetAside>()
         // Stages held back until a time: a run ending with them must come back then.
@@ -262,7 +266,7 @@ class Pipeline(
             asked.set(false)
             requested.getAndSet(emptySet()).forEach { settled -= it }
             val rules = rules()
-            val conditions = conditions()
+            val conditions = phone()
             val states = mutableListOf<StageState>()
             // Stages whose count threw: not in the status, but work as far as a grant goes.
             val uncounted = mutableListOf<StageState>()
@@ -322,7 +326,7 @@ class Pipeline(
                     clock.instant().isBefore(sliceEnd) &&
                     requested.get().none { it < stage.id } &&
                     waiters.get() == 0 &&
-                    Gate.waitFor(stage.id.needs, conditions(), rules()) == null
+                    Gate.waitFor(stage.id.needs, phone(), rules()) == null
             }
             state.update { it.copy(running = stage.id) }
             val slice =

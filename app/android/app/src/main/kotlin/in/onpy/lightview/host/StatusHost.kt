@@ -85,6 +85,7 @@ private fun StageId.toMessage() =
         StageId.Previews -> StageMessage.PREVIEWS
         StageId.Upload -> StageMessage.UPLOAD
         StageId.Copy -> StageMessage.COPY
+        StageId.Analysis -> StageMessage.ANALYSIS
     }
 
 private fun Wait.toMessage() =
@@ -98,4 +99,5 @@ private fun Wait.toMessage() =
         Wait.Charger -> WaitMessage.CHARGER
         is Wait.DailyLimit -> WaitMessage.DAILY_LIMIT
         Wait.NeedsPassphrase -> WaitMessage.NEEDS_PASSPHRASE
+        Wait.SystemJob -> WaitMessage.SYSTEM_JOB
     }

@@ -34,7 +34,8 @@ class ContentSyncTest {
         val user = library.catalog.userData(library.user)
         val store = SyncStore(library.user)
         val key = libraryKey
-        val backup = LibraryBackup(library.catalog.db, library.kept, user, library.files, library.clock)
+        val backup =
+            LibraryBackup(library.catalog.db, library.kept, user, library.files, library.clock, library.store::forget)
         val contents =
             ContentSync(data, key, user, store, backup, budget, library.clock, packBytes, spanBytes = spanBytes)
 

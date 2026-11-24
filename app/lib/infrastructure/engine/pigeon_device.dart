@@ -53,6 +53,8 @@ class PigeonDevice implements DeviceClient {
       StoragePart.thumbnails: m.thumbnails,
       StoragePart.details: m.details,
       StoragePart.catalog: m.catalog,
+      StoragePart.models: m.models,
+      StoragePart.analysis: m.analysis,
       StoragePart.originalCache: m.originalCache,
       StoragePart.other: m.other,
     };
@@ -97,6 +99,7 @@ class PigeonDevice implements DeviceClient {
               pigeon.WorkStageMessage.readingDetails => WorkStage.readingDetails,
               pigeon.WorkStageMessage.downloadingPreview => WorkStage.downloadingPreview,
               pigeon.WorkStageMessage.opening => WorkStage.opening,
+              pigeon.WorkStageMessage.analysing => WorkStage.analysing,
             },
             itemId: w.itemId,
             name: w.name,

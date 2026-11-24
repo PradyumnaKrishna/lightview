@@ -31,7 +31,8 @@ class DeletionRaceTest {
             val store = SyncStore(library.user)
             val key = DataKey.random()
             val budget = DownloadBudget(library.catalog.db, { Long.MAX_VALUE }, clock)
-            val backup = LibraryBackup(library.catalog.db, library.kept, user, library.files, clock)
+            val backup =
+                LibraryBackup(library.catalog.db, library.kept, user, library.files, clock, library.store::forget)
             val device = DeviceInfo("tablet", "tablet", "test")
             library.indexed("a.jpg")
             ChoiceSync(drive, key, user, store, device, clock).run()

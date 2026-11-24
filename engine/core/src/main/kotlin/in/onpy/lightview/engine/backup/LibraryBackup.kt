@@ -48,6 +48,7 @@ class LibraryBackup(
     private val user: UserData,
     private val previews: PreviewFiles,
     private val clock: Clock,
+    private val forgetAnalysis: (contentKeys: List<String>) -> Unit,
 ) {
     fun sizes(): Map<BackupLevel, Long> {
         val choices = user.log().size.toLong() * OP_BYTES
@@ -521,6 +522,7 @@ class LibraryBackup(
             }
         }
         kept.forget(unmatched, previews::master)
+        forgetAnalysis(unmatched)
         states.forEach { s ->
             s.thumb_version?.let { v -> s.thumb_tier?.let { previews.thumbnail(s.content_key, it, v).delete() } }
         }

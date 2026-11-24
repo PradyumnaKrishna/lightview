@@ -170,6 +170,7 @@ String _technical(ProblemFile f) => [
   '${f.kind.name} while ${switch (f.stage) {
     ProblemStage.details => 'reading details',
     ProblemStage.preview => 'making the preview',
+    ProblemStage.analysis => 'analysing it',
   }}${f.attempts > 0 ? ', attempt ${f.attempts} of ${f.maxAttempts}' : ''}',
   if (f.failure case final failure?) 'Cause: ${failure.name}',
   ?f.detail,

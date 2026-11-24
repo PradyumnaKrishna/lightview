@@ -1,0 +1,85 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Rebuildable from kept previews with no downloads, so never backed up or synced.
+
+-- One row per content and kind of analysis: what it was derived from (a pack and our
+-- pre-processing version), and whether it gave a result ('done') or the photo could
+-- not be analysed under that derivation ('failed'; not tried again until it changes).
+CREATE TABLE analysis (
+    content_key TEXT NOT NULL,
+    kind TEXT NOT NULL,              -- 'faces' | 'image'
+    derivation TEXT NOT NULL,        -- ModelPack.derivation
+    outcome TEXT NOT NULL,           -- 'done' | 'failed'
+    analysed_at INTEGER NOT NULL,
+    PRIMARY KEY (content_key, kind)
+);
+
+-- Faces found in a content's upright master: the box and keypoints in thousandths of
+-- its width and height, the detector's score and the matcher's vector.
+CREATE TABLE face (
+    content_key TEXT NOT NULL,
+    x0 INTEGER NOT NULL,
+    y0 INTEGER NOT NULL,
+    x1 INTEGER NOT NULL,
+    y1 INTEGER NOT NULL,
+    keypoints TEXT NOT NULL,         -- ten numbers, x then y per point, comma-separated
+    score REAL NOT NULL,
+    vector BLOB NOT NULL,
+    scale REAL NOT NULL,
+    PRIMARY KEY (content_key, x0, y0, x1, y1)
+);
+
+CREATE TABLE image_vector (
+    content_key TEXT NOT NULL PRIMARY KEY,
+    vector BLOB NOT NULL,
+    scale REAL NOT NULL
+);
+
+putAnalysis:
+INSERT OR REPLACE INTO analysis(content_key, kind, derivation, outcome, analysed_at)
+VALUES (?, ?, ?, ?, ?);
+
+dropFaces:
+DELETE FROM face WHERE content_key = ?;
+
+putFace:
+INSERT OR REPLACE INTO face(content_key, x0, y0, x1, y1, keypoints, score, vector, scale)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+putImageVector:
+INSERT OR REPLACE INTO image_vector(content_key, vector, scale) VALUES (?, ?, ?);
+
+dropImageVector:
+DELETE FROM image_vector WHERE content_key = ?;
+
+facesOf:
+SELECT * FROM face WHERE content_key = ? ORDER BY y0, x0;
+
+imageVectorOf:
+SELECT vector, scale FROM image_vector WHERE content_key = ?;
+
+-- Everything recorded, for the catalog's mirror (AnalysisState).
+analyses:
+SELECT content_key, kind, derivation FROM analysis;
+
+analysisCount:
+SELECT count(*) FROM analysis;
+
+-- A kind's results, when its component is removed.
+forgetKind:
+DELETE FROM analysis WHERE kind = ?;
+
+forgetFaces:
+DELETE FROM face;
+
+forgetImageVectors:
+DELETE FROM image_vector;
+
+-- A content's results, when it leaves the phone.
+forgetContentAnalysis:
+DELETE FROM analysis WHERE content_key IN ?;
+
+forgetContentFaces:
+DELETE FROM face WHERE content_key IN ?;
+
+forgetContentImageVector:
+DELETE FROM image_vector WHERE content_key IN ?;

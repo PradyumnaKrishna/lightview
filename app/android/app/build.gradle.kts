@@ -55,6 +55,15 @@ android {
     }
 }
 
+// arm64 only: the other architectures' uncompressed ONNX Runtime and Flutter libraries would more than
+// double the APK. Flutter ignores abiFilters, so the others are left out when packaging.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.excludes
+            .addAll(listOf("lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**"))
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17

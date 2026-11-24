@@ -19,12 +19,12 @@ device=false
 step() { printf '\n== %s\n' "$*"; }
 
 step "Kotlin: format, engine tests, migrations, lint"
-./gradlew -q spotlessCheck :engine:core:check :engine:android:lintDebug
+./gradlew -q spotlessCheck :engine:core:check :engine:ml:lintDebug :engine:android:lintDebug
 
 if $device; then
   : "${ANDROID_SERIAL:?set ANDROID_SERIAL to the emulator, never a personal device}"
   step "Instrumented engine tests on $ANDROID_SERIAL"
-  ./gradlew -q :engine:android:connectedDebugAndroidTest
+  ./gradlew -q :engine:ml:connectedDebugAndroidTest :engine:android:connectedDebugAndroidTest
 fi
 
 step "Shell scripts"

@@ -108,7 +108,7 @@ typedef GoneDeletion = ({GoneDeletionOutcome outcome, int deleted});
 enum ProblemKind { waiting, setAside, unreadable, undecodable }
 
 /// The work that failed: reading details, or making the preview.
-enum ProblemStage { details, preview }
+enum ProblemStage { details, preview, analysis }
 
 enum ProblemFailure { notFound, changed, readFailed, interrupted, other }
 

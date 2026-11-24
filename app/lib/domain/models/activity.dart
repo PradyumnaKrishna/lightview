@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-enum WorkStage { listing, readingDetails, downloadingPreview, opening }
+enum WorkStage { listing, readingDetails, downloadingPreview, opening, analysing }
 
 /// [total] is null while unknown.
 typedef WorkNow = ({WorkStage stage, String? itemId, String name, int bytes, int? total, DateTime started});

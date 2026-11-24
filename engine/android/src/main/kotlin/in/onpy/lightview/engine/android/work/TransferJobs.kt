@@ -110,7 +110,14 @@ class TransferJobService : JobService() {
                     val log = engine.reliability.begin(Reliability.Work.Pipeline, RunTrigger.Job, foreground = true)
                     execution.run.set(log)
                     val outcome =
-                        engine.runInBackground(Instant.now().plus(TRANSFER_JOB_PASS), log, shown, Pipeline.Turn.Take)
+                        // The user's job does the user's work: analysis waits for its own job (AnalysisJobs).
+                        engine.runInBackground(
+                            Instant.now().plus(TRANSFER_JOB_PASS),
+                            log,
+                            shown,
+                            Pipeline.Turn.Take,
+                            systemJob = false,
+                        )
                     execution.run.set(null)
                     reschedule = outcome == RunOutcome.Retry
                 } catch (e: CancellationException) {

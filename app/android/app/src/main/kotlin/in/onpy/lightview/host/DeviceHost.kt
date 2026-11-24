@@ -146,6 +146,8 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
             details = use.detailBytes,
             catalog = use.catalogBytes,
             originalCache = use.originalCacheBytes,
+            models = use.modelBytes,
+            analysis = use.analysisBytes,
             other = use.otherBytes,
         )
     }

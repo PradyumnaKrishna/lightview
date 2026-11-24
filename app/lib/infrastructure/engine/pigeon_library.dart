@@ -70,6 +70,7 @@ class PigeonLibrary implements LibraryClient {
     pigeon.StageMessage.previews => Stage.previews,
     pigeon.StageMessage.upload => Stage.upload,
     pigeon.StageMessage.copy => Stage.copy,
+    pigeon.StageMessage.analysis => Stage.analysis,
   };
 
   static StageWait? _wait(pigeon.WaitMessage? w) => switch (w) {
@@ -82,6 +83,7 @@ class PigeonLibrary implements LibraryClient {
     pigeon.WaitMessage.charger => StageWait.charger,
     pigeon.WaitMessage.dailyLimit => StageWait.dailyLimit,
     pigeon.WaitMessage.needsPassphrase => StageWait.needsPassphrase,
+    pigeon.WaitMessage.systemJob => StageWait.systemJob,
     null => null,
   };
 

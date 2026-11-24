@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Contract v2: smart features. Regenerate: dart run pigeon --input pigeons/analysis.dart
+import 'package:pigeon/pigeon.dart';
+
+@ConfigurePigeon(
+  PigeonOptions(
+    dartOut: 'lib/infrastructure/engine/pigeon/analysis.g.dart',
+    kotlinOut: 'android/app/src/main/kotlin/in/onpy/lightview/host/analysis/Analysis.g.kt',
+    kotlinOptions: KotlinOptions(package: '`in`.onpy.lightview.host.analysis'),
+    copyrightHeader: 'pigeons/copyright.txt',
+  ),
+)
+enum ComponentMessage { people, photoSearch }
+
+enum FeatureStateMessage { off, downloading, on, cantLoad }
+
+/// [mismatch]: not the pinned file, or missing from the zip; [hostRefused]: a redirect to an unpinned host.
+enum DownloadFailureMessage { noSpace, mismatch, unreachable, hostRefused }
+
+/// One smart feature on this phone: its state ([downloadedBytes] of [downloadBytes] while
+/// downloading, [cantLoadReason] while it can't load), what it takes, its licence, and
+/// whether the user accepted that licence here. [lastFailure]: the last download's, until
+/// the next one starts.
+class FeatureMessage {
+  FeatureMessage({
+    required this.component,
+    required this.state,
+    required this.downloadedBytes,
+    required this.downloadBytes,
+    required this.installedBytes,
+    required this.licenceName,
+    required this.licenceText,
+    required this.needsConsent,
+    required this.consented,
+  });
+  ComponentMessage component;
+  FeatureStateMessage state;
+  int downloadedBytes;
+  int downloadBytes;
+  int installedBytes;
+  String? cantLoadReason;
+  String licenceName;
+  String licenceText;
+  bool needsConsent;
+  bool consented;
+  DownloadFailureMessage? lastFailure;
+}
+
+class FeaturesMessage {
+  FeaturesMessage({required this.features});
+  List<FeatureMessage> features;
+}
+
+@EventChannelApi()
+abstract class AnalysisEvents {
+  FeaturesMessage smartFeatures();
+}
+
+@HostApi()
+abstract class AnalysisApi {
+  @async
+  void acceptLicence(ComponentMessage component);
+
+  /// Runs as user-started work that goes on after the app leaves; returns when it ends, joining one under way.
+  @async
+  void download(ComponentMessage component);
+
+  /// Cancels [component]'s download, if one runs; nothing of it is kept.
+  void cancelDownload(ComponentMessage component);
+
+  /// Removes [component]'s models and what they found; false while it downloads.
+  @async
+  bool remove(ComponentMessage component);
+}
