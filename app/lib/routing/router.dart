@@ -22,6 +22,15 @@ import '../presentation/onboarding/first_run_page.dart';
 import '../presentation/pages/kit/kit_page.dart';
 import '../presentation/pages/library_page.dart';
 import '../presentation/pages/photos_page.dart';
+import '../presentation/people/cover_page.dart';
+import '../presentation/people/edit_faces_page.dart';
+import '../presentation/people/hide_people_page.dart';
+import '../presentation/people/merge_page.dart';
+import '../presentation/people/people_page.dart';
+import '../presentation/people/person_page.dart';
+import '../presentation/people/review_page.dart';
+import '../presentation/people/split_page.dart';
+import '../presentation/people/whos_who_page.dart';
 import '../presentation/search/search_page.dart';
 import '../presentation/settings/about_page.dart';
 import '../presentation/settings/backup_page.dart';
@@ -140,6 +149,45 @@ GoRouter appRouter() => GoRouter(
       ],
     ),
     GoRoute(path: Routes.hidden, builder: (_, _) => const HiddenPage()),
+    GoRoute(
+      path: Routes.people,
+      builder: (_, _) => const PeoplePage(),
+      routes: [
+        GoRoute(path: 'hide', builder: (_, _) => const HidePeoplePage()),
+        GoRoute(path: 'all', builder: (_, _) => const PeoplePage(all: true)),
+        GoRoute(path: 'whos-who', builder: (_, _) => const WhosWhoPage()),
+        GoRoute(path: 'merge', builder: (_, _) => const MergePage()),
+      ],
+    ),
+    // Not under People: a person opens from Library, Search and the viewer too, and back
+    // returns there.
+    GoRoute(
+      path: '/person/:id',
+      // Keyed by the person, so moving to a group's new ID builds the page afresh.
+      builder: (_, state) => PersonPage(key: ValueKey(state.pathParameters['id']), id: state.pathParameters['id']!),
+      routes: [
+        GoRoute(
+          path: 'merge',
+          builder: (_, state) => MergePage(into: state.pathParameters['id']),
+        ),
+        GoRoute(
+          path: 'review',
+          builder: (_, state) => ReviewPage(id: state.pathParameters['id']!),
+        ),
+        GoRoute(
+          path: 'split',
+          builder: (_, state) => SplitPage(id: state.pathParameters['id']!),
+        ),
+        GoRoute(
+          path: 'cover',
+          builder: (_, state) => CoverPage(id: state.pathParameters['id']!),
+        ),
+      ],
+    ),
+    GoRoute(
+      path: '/faces/:id',
+      builder: (_, state) => EditFacesPage(itemId: state.pathParameters['id']!),
+    ),
     GoRoute(path: Routes.albums, builder: (_, _) => const AlbumsPage()),
     GoRoute(
       path: Routes.albumPath,

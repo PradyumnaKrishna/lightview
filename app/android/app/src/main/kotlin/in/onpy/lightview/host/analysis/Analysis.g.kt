@@ -510,6 +510,11 @@ interface AnalysisApi {
   fun cancelDownload(component: ComponentMessage)
   /** Removes [component]'s models and what they found; false while it downloads. */
   suspend fun remove(component: ComponentMessage): Boolean
+  /**
+   * Forgets what [component] found and finds it again from the previews on the phone, with
+   * no downloads; the user's choices stay. False while it downloads or isn't on.
+   */
+  suspend fun analyseAgain(component: ComponentMessage): Boolean
 
   companion object {
     /** The codec used by AnalysisApi. */
@@ -587,6 +592,25 @@ interface AnalysisApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.remove(componentArg))
+              } catch (exception: Throwable) {
+                AnalysisPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.AnalysisApi.analyseAgain$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val componentArg = args[0] as ComponentMessage
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.analyseAgain(componentArg))
               } catch (exception: Throwable) {
                 AnalysisPigeonUtils.wrapError(exception)
               }

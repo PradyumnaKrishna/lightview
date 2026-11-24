@@ -155,6 +155,7 @@ class PigeonLibrary implements LibraryClient {
     ScopeKind.hidden => pigeon.ScopeMessage(kind: pigeon.ScopeKind.hidden),
     ScopeKind.album => pigeon.ScopeMessage(kind: pigeon.ScopeKind.album, albumId: scope.key),
     ScopeKind.folder => pigeon.ScopeMessage(kind: pigeon.ScopeKind.folder, folder: _folder(scope.key!)),
+    ScopeKind.person => pigeon.ScopeMessage(kind: pigeon.ScopeKind.person, personId: scope.key),
     ScopeKind.search => () {
       final q = SearchQuery.decode(scope.key!);
       return pigeon.ScopeMessage(
@@ -177,6 +178,7 @@ class PigeonLibrary implements LibraryClient {
                 SearchType.panoramas => pigeon.MediaTypeMessage.panoramas,
               },
           ],
+          people: q.people.toList(),
         ),
       );
     }(),

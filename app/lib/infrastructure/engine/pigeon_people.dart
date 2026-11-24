@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import '../../domain/models/people.dart';
+import 'clients.dart';
+import 'pigeon/people.g.dart' as pigeon;
+
+/// People over contract v3: the only code that imports the people Pigeon file.
+class PigeonPeople implements PeopleClient {
+  /// [api] is the generated one.
+  PigeonPeople([pigeon.PeopleApi? api]) : _api = api ?? pigeon.PeopleApi();
+
+  final pigeon.PeopleApi _api;
+
+  @override
+  Stream<List<Person>> people() => pigeon.people().map((m) => [for (final p in m.people) _person(p)]);
+
+  @override
+  Future<List<Suggestion>> suggestions(String personId) async => [
+    for (final s in await _api.suggestions(personId))
+      (group: s.group, faces: [for (final f in s.faces) _face(f)], score: s.score),
+  ];
+
+  @override
+  Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no}) async =>
+      _outcome(await _api.answer(id, [for (final f in yes) f.key], [for (final f in no) f.key]));
+
+  @override
+  Future<List<String>> candidates(Face face) => _api.candidates(face.key);
+
+  @override
+  Future<List<List<Face>>> parts(String personId) async => [
+    for (final p in await _api.parts(personId)) [for (final f in p.faces) _face(f)],
+  ];
+
+  @override
+  Future<List<Face>> personFaces(String personId) async => [for (final f in await _api.personFaces(personId)) _face(f)];
+
+  @override
+  Future<List<FaceInItem>> facesIn(String itemId) async => [
+    for (final f in await _api.facesIn(itemId))
+      (face: _face(f.face), personId: f.personId, name: f.name, personHidden: f.personHidden),
+  ];
+
+  @override
+  Future<String?> faceImage(Face face) => _api.faceImage(face.key);
+
+  @override
+  Future<PersonOutcome> rename(String id, String name) async => _outcome(await _api.rename(id, name));
+
+  @override
+  Future<PersonOutcome> setHidden(String id, bool hidden) async => _outcome(await _api.setHidden(id, hidden));
+
+  @override
+  Future<PersonOutcome> setCover(String id, Face face) async => _outcome(await _api.setCover(id, face.key));
+
+  @override
+  Future<PersonOutcome> decide(String id, List<Face> faces, {required bool confirmed}) async =>
+      _outcome(await _api.decide(id, [for (final f in faces) f.key], confirmed));
+
+  @override
+  Future<PersonOutcome> removeItems(String id, Set<String> itemIds) async =>
+      _outcome(await _api.removeItems(id, itemIds.toList()));
+
+  @override
+  Future<PersonOutcome> newPerson(List<Face> faces, String name) async =>
+      _outcome(await _api.newPerson([for (final f in faces) f.key], name));
+
+  @override
+  Future<void> ignoreFace(Face face, {required bool ignored}) => _api.ignoreFace(face.key, ignored);
+
+  @override
+  Future<PersonOutcome> merge(String into, List<String> others) async => _outcome(await _api.merge(into, others));
+
+  @override
+  Future<void> undo(int undo) => _api.undo(undo);
+}
+
+Face _face(pigeon.FaceMessage m) => (itemId: m.itemId, key: m.key, x0: m.x0, y0: m.y0, x1: m.x1, y1: m.y1);
+
+Person _person(pigeon.PersonMessage m) =>
+    (id: m.id, name: m.name, hidden: m.hidden, cover: _face(m.cover), photos: m.photos);
+
+PersonOutcome _outcome(pigeon.PersonOutcomeMessage m) => switch (m.result) {
+  // The host sends an ID with every person done.
+  pigeon.PersonResult.done => PersonDone(m.id!, undo: m.undo),
+  pigeon.PersonResult.notFound => const PersonNotFound(),
+  pigeon.PersonResult.badName => const PersonBadName(),
+};

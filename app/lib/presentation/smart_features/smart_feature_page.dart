@@ -77,12 +77,34 @@ class SmartFeaturePage extends ConsumerWidget {
                 onTap: () => showLicence(context, f, forConsent: false),
               ),
               const Divider(),
+              if (f.state is FeatureOn)
+                ListRow(
+                  title: 'Analyse again',
+                  subtitle: 'Find everything again from the previews on this phone',
+                  onTap: () => _analyseAgain(context, ref),
+                ),
               ListRow(title: 'Remove', destructive: true, onTap: () => _remove(context, ref)),
             ],
           );
         },
       ),
     );
+  }
+
+  Future<void> _analyseAgain(BuildContext context, WidgetRef ref) async {
+    final title = featureTitle(feature);
+    final sure = await confirm(
+      context,
+      title: 'Analyse again?',
+      message:
+          'What $title found is forgotten and found again from the previews on this phone, while charging. '
+          'Nothing is downloaded. Names and corrections stay.',
+      action: 'Analyse again',
+    );
+    if (!sure || !context.mounted) return;
+    final started = await ref.read(smartFeaturesClientProvider).analyseAgain(feature);
+    if (!context.mounted) return;
+    showToast(context, started ? 'Analysing again' : '$title isn\'t on');
   }
 
   Future<void> _remove(BuildContext context, WidgetRef ref) async {

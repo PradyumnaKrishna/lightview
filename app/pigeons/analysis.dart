@@ -72,4 +72,9 @@ abstract class AnalysisApi {
   /// Removes [component]'s models and what they found; false while it downloads.
   @async
   bool remove(ComponentMessage component);
+
+  /// Forgets what [component] found and finds it again from the previews on the phone, with
+  /// no downloads; the user's choices stay. False while it downloads or isn't on.
+  @async
+  bool analyseAgain(ComponentMessage component);
 }

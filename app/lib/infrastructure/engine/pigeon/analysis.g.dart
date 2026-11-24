@@ -389,4 +389,25 @@ class AnalysisApi {
     );
     return pigeonVar_replyValue! as bool;
   }
+
+  /// Forgets what [component] found and finds it again from the previews on the phone, with
+  /// no downloads; the user's choices stay. False while it downloads or isn't on.
+  Future<bool> analyseAgain(ComponentMessage component) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.AnalysisApi.analyseAgain$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[component]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
+  }
 }

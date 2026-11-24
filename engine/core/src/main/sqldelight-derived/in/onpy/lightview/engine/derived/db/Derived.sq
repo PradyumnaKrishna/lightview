@@ -14,8 +14,10 @@ CREATE TABLE analysis (
 );
 
 -- Faces found in a content's upright master: the box and keypoints in thousandths of
--- its width and height, the detector's score and the matcher's vector.
+-- its width and height, the detector's score and the matcher's vector. IDs are never
+-- reused (AUTOINCREMENT), so a neighbour list never names another face by a gone one's ID.
 CREATE TABLE face (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     content_key TEXT NOT NULL,
     x0 INTEGER NOT NULL,
     y0 INTEGER NOT NULL,
@@ -25,7 +27,40 @@ CREATE TABLE face (
     score REAL NOT NULL,
     vector BLOB NOT NULL,
     scale REAL NOT NULL,
-    PRIMARY KEY (content_key, x0, y0, x1, y1)
+    -- Its quality (FaceQuality): the box's longer side in pixels of the master, the chip's
+    -- sharpness, yaw and pitch, and the matcher's vector length before it was made unit
+    -- length. 0 for faces found before these were kept (they are found again).
+    size INTEGER NOT NULL DEFAULT 0,
+    sharpness REAL NOT NULL DEFAULT 0,
+    yaw REAL NOT NULL DEFAULT 0,
+    pitch REAL NOT NULL DEFAULT 0,
+    norm REAL NOT NULL DEFAULT 0,
+    UNIQUE (content_key, x0, y0, x1, y1)
+);
+
+-- Each face's nearest other faces (FaceGraph), kept as faces come and go so grouping never
+-- compares every face with every other: up to FaceGraph.K entries, nearest first, each a
+-- face ID (8 bytes) and the cosine (4 bytes), big-endian.
+CREATE TABLE face_near (
+    face_id INTEGER NOT NULL PRIMARY KEY,
+    near BLOB NOT NULL
+);
+
+-- Where grouping (FaceGroups) put each grouped face: its group, an ID kept while the group
+-- changes, and its tight group within it (the lowest face ID there). Rebuildable: a pass
+-- starts from scratch and only reads these for the IDs.
+CREATE TABLE face_group (
+    face_id INTEGER NOT NULL PRIMARY KEY,
+    group_id INTEGER NOT NULL,
+    tight_id INTEGER NOT NULL
+);
+
+CREATE INDEX face_group_group ON face_group(group_id);
+
+-- The next group ID never used, so a gone group's ID never names another.
+CREATE TABLE grouping_state (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    next_group INTEGER NOT NULL
 );
 
 CREATE TABLE image_vector (
@@ -42,8 +77,73 @@ dropFaces:
 DELETE FROM face WHERE content_key = ?;
 
 putFace:
-INSERT OR REPLACE INTO face(content_key, x0, y0, x1, y1, keypoints, score, vector, scale)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO face(content_key, x0, y0, x1, y1, keypoints, score, vector, scale, size, sharpness, yaw, pitch, norm)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- A face found again by a new analysis of its photo: it keeps its ID (and so its group).
+restateFace:
+UPDATE face SET x0 = ?, y0 = ?, x1 = ?, y1 = ?, keypoints = ?, score = ?, vector = ?, scale = ?, size = ?,
+    sharpness = ?, yaw = ?, pitch = ?, norm = ?
+WHERE id = ?;
+
+dropFace:
+DELETE FROM face WHERE id = ?;
+
+lastFaceId:
+SELECT last_insert_rowid();
+
+faceIds:
+SELECT id FROM face;
+
+faceIdsOf:
+SELECT id FROM face WHERE content_key IN ?;
+
+-- Every face's vector, for FaceGraph.
+faceVectors:
+SELECT id, vector, scale FROM face ORDER BY id;
+
+-- Every face but its vector, for grouping.
+faceRows:
+SELECT id, content_key, x0, y0, x1, y1, score, size, sharpness, yaw, pitch, norm FROM face ORDER BY id;
+
+vectorsOf:
+SELECT id, vector, scale FROM face WHERE id IN ?;
+
+nearLists:
+SELECT * FROM face_near;
+
+-- Whether every face has a list and every list a face: false after a process died between
+-- writing faces and their lists.
+nearInStep:
+SELECT (SELECT count(*) FROM face) = (SELECT count(*) FROM face_near)
+   AND NOT EXISTS (SELECT 1 FROM face f WHERE NOT EXISTS (SELECT 1 FROM face_near n WHERE n.face_id = f.id));
+
+putNear:
+INSERT OR REPLACE INTO face_near(face_id, near) VALUES (?, ?);
+
+dropNear:
+DELETE FROM face_near WHERE face_id IN ?;
+
+forgetNear:
+DELETE FROM face_near;
+
+groups:
+SELECT * FROM face_group;
+
+putGroup:
+INSERT OR REPLACE INTO face_group(face_id, group_id, tight_id) VALUES (?, ?, ?);
+
+dropGroup:
+DELETE FROM face_group WHERE face_id = ?;
+
+forgetGroups:
+DELETE FROM face_group;
+
+nextGroup:
+SELECT next_group FROM grouping_state WHERE id = 1;
+
+setNextGroup:
+INSERT OR REPLACE INTO grouping_state(id, next_group) VALUES (1, ?);
 
 putImageVector:
 INSERT OR REPLACE INTO image_vector(content_key, vector, scale) VALUES (?, ?, ?);

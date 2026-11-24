@@ -9,7 +9,15 @@ typedef Facet = ({String name, int count});
 /// Empty, it matches every visible item. It travels as text in a [Scope] key and a route, so
 /// [encode] and [decode] must round-trip.
 class SearchQuery {
-  const SearchQuery({this.words = '', this.place, this.camera, this.from, this.until, this.types = const {}});
+  const SearchQuery({
+    this.words = '',
+    this.place,
+    this.camera,
+    this.from,
+    this.until,
+    this.types = const {},
+    this.people = const {},
+  });
 
   final String words;
   final String? place;
@@ -18,7 +26,10 @@ class SearchQuery {
   final DateTime? until;
   final Set<SearchType> types;
 
-  bool get hasFilters => place != null || camera != null || from != null || types.isNotEmpty;
+  /// All must be in the item.
+  final Set<String> people;
+
+  bool get hasFilters => place != null || camera != null || from != null || types.isNotEmpty || people.isNotEmpty;
 
   /// Asks for nothing: no words, no filters.
   bool get isEmpty => words.isEmpty && !hasFilters;
@@ -29,6 +40,7 @@ class SearchQuery {
     (String?,)? camera,
     (DateTime?, DateTime?)? dates,
     Set<SearchType>? types,
+    Set<String>? people,
   }) => SearchQuery(
     words: words ?? this.words,
     place: place == null ? this.place : place.$1,
@@ -36,6 +48,7 @@ class SearchQuery {
     from: dates == null ? from : dates.$1,
     until: dates == null ? until : dates.$2,
     types: types ?? this.types,
+    people: people ?? this.people,
   );
 
   String encode() => Uri(
@@ -46,6 +59,7 @@ class SearchQuery {
       if (from != null) 'from': _day(from!),
       if (until != null) 'until': _day(until!),
       if (types.isNotEmpty) 'type': (types.map((t) => t.name).toList()..sort()).join(','),
+      if (people.isNotEmpty) 'people': (people.toList()..sort()).join(','),
     },
   ).query;
 
@@ -58,6 +72,10 @@ class SearchQuery {
       from: p['from'] == null ? null : DateTime.parse('${p['from']}T00:00:00Z'),
       until: p['until'] == null ? null : DateTime.parse('${p['until']}T00:00:00Z'),
       types: {for (final name in (p['type'] ?? '').split(',')) ...SearchType.values.where((t) => t.name == name)},
+      people: {
+        for (final id in (p['people'] ?? '').split(','))
+          if (id.isNotEmpty) id,
+      },
     );
   }
 

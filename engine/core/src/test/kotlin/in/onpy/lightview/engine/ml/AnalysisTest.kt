@@ -62,6 +62,29 @@ class AnalysisTest {
         }
 
     @Test
+    fun `a face found again by a new analysis keeps its ID, and so its group`() =
+        runTest {
+            val h = library()
+            h.analysis().slice { true }
+            val before =
+                h.store
+                    .faceRows()
+                    .map { it.id }
+                    .toSet()
+            val bumped = PipelineHarness.Tuning(derivations = Derivations(faces = Analysis.FACES_VERSION + 1))
+
+            h.analysis(FakeRuntime(), tuning = bumped).slice { true }
+
+            assertEquals(
+                before,
+                h.store
+                    .faceRows()
+                    .map { it.id }
+                    .toSet(),
+            )
+        }
+
+    @Test
     fun `a photo that keeps crashing a model is set aside after its last attempt`() =
         runTest {
             val h = PipelineHarness().apply { indexed("a.jpg") }

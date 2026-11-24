@@ -207,7 +207,8 @@ enum class ScopeKind(val raw: Int) {
   HIDDEN(3),
   ALBUM(4),
   FOLDER(5),
-  SEARCH(6);
+  SEARCH(6),
+  PERSON(7);
 
   companion object {
     fun ofRaw(raw: Int): ScopeKind? {
@@ -278,13 +279,15 @@ data class FolderKeyMessage (
 }
 
 /**
- * What a grid shows: [albumId] for an album, [folder] for a folder, [search] for a search.
+ * What a grid shows: [albumId] for an album, [folder] for a folder, [search] for a search,
+ * [personId] for a person's photos.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class ScopeMessage (
   val kind: ScopeKind,
   val albumId: String? = null,
+  val personId: String? = null,
   val folder: FolderKeyMessage? = null,
   val search: SearchMessage? = null
 )
@@ -293,15 +296,17 @@ data class ScopeMessage (
     fun fromList(pigeonVar_list: List<Any?>): ScopeMessage {
       val kind = pigeonVar_list[0] as ScopeKind
       val albumId = pigeonVar_list[1] as String?
-      val folder = pigeonVar_list[2] as FolderKeyMessage?
-      val search = pigeonVar_list[3] as SearchMessage?
-      return ScopeMessage(kind, albumId, folder, search)
+      val personId = pigeonVar_list[2] as String?
+      val folder = pigeonVar_list[3] as FolderKeyMessage?
+      val search = pigeonVar_list[4] as SearchMessage?
+      return ScopeMessage(kind, albumId, personId, folder, search)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       kind,
       albumId,
+      personId,
       folder,
       search,
     )
@@ -314,19 +319,20 @@ data class ScopeMessage (
       return true
     }
     val other = other as ScopeMessage
-    return LibraryPigeonUtils.deepEquals(this.kind, other.kind) && LibraryPigeonUtils.deepEquals(this.albumId, other.albumId) && LibraryPigeonUtils.deepEquals(this.folder, other.folder) && LibraryPigeonUtils.deepEquals(this.search, other.search)
+    return LibraryPigeonUtils.deepEquals(this.kind, other.kind) && LibraryPigeonUtils.deepEquals(this.albumId, other.albumId) && LibraryPigeonUtils.deepEquals(this.personId, other.personId) && LibraryPigeonUtils.deepEquals(this.folder, other.folder) && LibraryPigeonUtils.deepEquals(this.search, other.search)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + LibraryPigeonUtils.deepHash(this.kind)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.albumId)
+    result = 31 * result + LibraryPigeonUtils.deepHash(this.personId)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.folder)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.search)
     return result
   }
   override fun toString(): String {
-    return "ScopeMessage(kind=$kind, albumId=$albumId, folder=$folder, search=$search)"
+    return "ScopeMessage(kind=$kind, albumId=$albumId, personId=$personId, folder=$folder, search=$search)"
   }
 }
 
@@ -341,7 +347,9 @@ data class SearchMessage (
   val camera: String? = null,
   val fromDay: Long? = null,
   val untilDay: Long? = null,
-  val types: List<MediaTypeMessage>
+  val types: List<MediaTypeMessage>,
+  /** Every one of these people is in the item, not any. */
+  val people: List<String>? = null
 )
  {
   companion object {
@@ -352,7 +360,8 @@ data class SearchMessage (
       val fromDay = pigeonVar_list[3] as Long?
       val untilDay = pigeonVar_list[4] as Long?
       val types = pigeonVar_list[5] as List<MediaTypeMessage>
-      return SearchMessage(words, place, camera, fromDay, untilDay, types)
+      val people = pigeonVar_list[6] as List<String>?
+      return SearchMessage(words, place, camera, fromDay, untilDay, types, people)
     }
   }
   fun toList(): List<Any?> {
@@ -363,6 +372,7 @@ data class SearchMessage (
       fromDay,
       untilDay,
       types,
+      people,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -373,7 +383,7 @@ data class SearchMessage (
       return true
     }
     val other = other as SearchMessage
-    return LibraryPigeonUtils.deepEquals(this.words, other.words) && LibraryPigeonUtils.deepEquals(this.place, other.place) && LibraryPigeonUtils.deepEquals(this.camera, other.camera) && LibraryPigeonUtils.deepEquals(this.fromDay, other.fromDay) && LibraryPigeonUtils.deepEquals(this.untilDay, other.untilDay) && LibraryPigeonUtils.deepEquals(this.types, other.types)
+    return LibraryPigeonUtils.deepEquals(this.words, other.words) && LibraryPigeonUtils.deepEquals(this.place, other.place) && LibraryPigeonUtils.deepEquals(this.camera, other.camera) && LibraryPigeonUtils.deepEquals(this.fromDay, other.fromDay) && LibraryPigeonUtils.deepEquals(this.untilDay, other.untilDay) && LibraryPigeonUtils.deepEquals(this.types, other.types) && LibraryPigeonUtils.deepEquals(this.people, other.people)
   }
 
   override fun hashCode(): Int {
@@ -384,10 +394,11 @@ data class SearchMessage (
     result = 31 * result + LibraryPigeonUtils.deepHash(this.fromDay)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.untilDay)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.types)
+    result = 31 * result + LibraryPigeonUtils.deepHash(this.people)
     return result
   }
   override fun toString(): String {
-    return "SearchMessage(words=$words, place=$place, camera=$camera, fromDay=$fromDay, untilDay=$untilDay, types=$types)"
+    return "SearchMessage(words=$words, place=$place, camera=$camera, fromDay=$fromDay, untilDay=$untilDay, types=$types, people=$people)"
   }
 }
 

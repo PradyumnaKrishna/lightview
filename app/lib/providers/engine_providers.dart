@@ -21,6 +21,7 @@ import '../infrastructure/engine/pigeon_choices.dart';
 import '../infrastructure/engine/pigeon_device.dart';
 import '../infrastructure/engine/pigeon_health.dart';
 import '../infrastructure/engine/pigeon_library.dart';
+import '../infrastructure/engine/pigeon_people.dart';
 import '../infrastructure/engine/pigeon_settings.dart';
 import '../infrastructure/engine/pigeon_smart_features.dart';
 import '../infrastructure/engine/pigeon_sources.dart';
@@ -39,6 +40,7 @@ final deviceClientProvider = Provider<DeviceClient>((ref) => PigeonDevice());
 final backupClientProvider = Provider<BackupClient>((ref) => PigeonBackup());
 final syncClientProvider = Provider<SyncClient>((ref) => PigeonSync());
 final smartFeaturesClientProvider = Provider<SmartFeaturesClient>((ref) => PigeonSmartFeatures());
+final peopleClientProvider = Provider<PeopleClient>((ref) => PigeonPeople());
 
 /// A scope's days with items, newest first: its whole extent, before any item loads.
 final daysProvider = FutureProvider.autoDispose.family<List<LibraryDay>, Scope>((ref, scope) {
@@ -176,6 +178,9 @@ final syncStatusProvider = StreamProvider.autoDispose((ref) => ref.watch(syncCli
 /// percent), while Settings › Smart features or its dialogs watch them. The one listener of
 /// their channel.
 final smartFeaturesProvider = StreamProvider.autoDispose((ref) => ref.watch(smartFeaturesClientProvider).features());
+
+/// Everyone People shows, as it changes.
+final peopleProvider = StreamProvider.autoDispose((ref) => ref.watch(peopleClientProvider).people());
 
 /// Moves only as the problem changes, not with a run's progress.
 final syncProblemProvider = Provider.autoDispose<SyncTrouble?>(

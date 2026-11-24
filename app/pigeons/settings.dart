@@ -43,10 +43,12 @@ class SettingsMessage {
     required this.syncBackup,
     required this.backupEvery,
     required this.analysisWhileChargingOnly,
+    required this.whosWhoClosed,
   });
 
   DailyLimitMessage dailyLimit;
-  /// The kinds of work that may use mobile data (hotspots and metered Wi-Fi count as it).
+
+  /// Hotspots and metered Wi-Fi count as mobile data.
   List<DataKindMessage> onMobile;
   bool previewsWhileChargingOnly;
 
@@ -71,6 +73,9 @@ class SettingsMessage {
 
   /// Smart features analyse photos only while charging.
   bool analysisWhileChargingOnly;
+
+  /// The user closed People's Who's who? card for good.
+  bool whosWhoClosed;
 }
 
 /// One setting changed, with its new value.
@@ -95,6 +100,11 @@ class SetPreviewsWhileChargingOnlyMessage extends SettingChangeMessage {
 class SetBackupsWhileChargingOnlyMessage extends SettingChangeMessage {
   SetBackupsWhileChargingOnlyMessage({required this.on});
   bool on;
+}
+
+class SetWhosWhoClosedMessage extends SettingChangeMessage {
+  SetWhosWhoClosedMessage({required this.closed});
+  bool closed;
 }
 
 class SetAnalysisWhileChargingOnlyMessage extends SettingChangeMessage {

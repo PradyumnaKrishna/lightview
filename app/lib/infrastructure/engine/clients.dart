@@ -12,6 +12,7 @@ import '../../domain/models/mark.dart';
 import '../../domain/models/media_item.dart';
 import '../../domain/models/opened.dart';
 import '../../domain/models/outcome.dart';
+import '../../domain/models/people.dart';
 import '../../domain/models/repair.dart';
 import '../../domain/models/scope.dart';
 import '../../domain/models/search_query.dart';
@@ -317,4 +318,57 @@ abstract interface class SmartFeaturesClient {
   /// Removes [feature]'s models and what they found; the user's choices stay. False while
   /// it downloads.
   Future<bool> remove(Feature feature);
+
+  /// Forgets what [feature] found and finds it again from the previews on the phone, with
+  /// no downloads; the user's choices stay. False while it downloads or isn't on.
+  Future<bool> analyseAgain(Feature feature);
+}
+
+/// People: who is in the user's photos, found on the phone, and the
+/// user's changes, which sync and are backed up.
+abstract interface class PeopleClient {
+  /// Everyone now, then after each change: named people first, then the rest, each by most
+  /// photos; hidden people included and marked.
+  Stream<List<Person>> people();
+
+  /// Groups that may be [personId], most alike first, at most 20: Review's questions.
+  Future<List<Suggestion>> suggestions(String personId);
+
+  Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no});
+
+  Future<List<String>> candidates(Face face);
+
+  /// [personId]'s faces in the parts grouping holds together, largest first: Split's rows.
+  Future<List<List<Face>>> parts(String personId);
+
+  /// [personId]'s faces, clearest first, to choose a cover from.
+  Future<List<Face>> personFaces(String personId);
+
+  /// None for a hidden item.
+  Future<List<FaceInItem>> facesIn(String itemId);
+
+  /// The path of [face]'s round picture; null while its photo has no kept preview.
+  Future<String?> faceImage(Face face);
+
+  /// Names [id]; an empty [name] takes the name away.
+  Future<PersonOutcome> rename(String id, String name);
+
+  Future<PersonOutcome> setHidden(String id, bool hidden);
+
+  Future<PersonOutcome> setCover(String id, Face face);
+
+  Future<PersonOutcome> decide(String id, List<Face> faces, {required bool confirmed});
+
+  Future<PersonOutcome> removeItems(String id, Set<String> itemIds);
+
+  /// A new person of [faces], named [name].
+  Future<PersonOutcome> newPerson(List<Face> faces, String name);
+
+  Future<void> ignoreFace(Face face, {required bool ignored});
+
+  /// Merges [others] into [into]: their faces, and a name when [into] has none, go to [into].
+  Future<PersonOutcome> merge(String into, List<String> others);
+
+  /// Takes back the merge or Review answer whose [PersonDone.undo] is [undo].
+  Future<void> undo(int undo);
 }

@@ -1,0 +1,26 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- User 2 → 3: the user's choices about people (People.sq), folded from the log.
+CREATE TABLE person (
+    id TEXT NOT NULL PRIMARY KEY,      -- UUID
+    name TEXT,                         -- null: not named yet
+    hidden INTEGER NOT NULL,
+    cover TEXT                         -- a face key; null: People picks the clearest face
+);
+CREATE TABLE person_face (
+    person_id TEXT NOT NULL,
+    face TEXT NOT NULL,
+    confirmed INTEGER NOT NULL,
+    at INTEGER NOT NULL,               -- the winning operation's (at, n, id), so the newest
+    n INTEGER NOT NULL,                -- of several persons' choices on a face wins (ml/People)
+    op TEXT NOT NULL,
+    PRIMARY KEY (person_id, face)
+);
+CREATE TABLE person_merged (
+    id TEXT NOT NULL PRIMARY KEY,
+    into_id TEXT NOT NULL
+);
+CREATE TABLE face_ignored (
+    fingerprint TEXT NOT NULL,
+    box TEXT NOT NULL,
+    PRIMARY KEY (fingerprint, box)
+);

@@ -20,6 +20,7 @@ import `in`.onpy.lightview.host.ExportProgressHost
 import `in`.onpy.lightview.host.HealthHost
 import `in`.onpy.lightview.host.LibraryHost
 import `in`.onpy.lightview.host.NavigationHost
+import `in`.onpy.lightview.host.PeopleHost
 import `in`.onpy.lightview.host.RestoreProgressHost
 import `in`.onpy.lightview.host.SettingsHost
 import `in`.onpy.lightview.host.SourcesHost
@@ -38,6 +39,8 @@ import `in`.onpy.lightview.host.device.DeviceApi
 import `in`.onpy.lightview.host.device.NavigationStreamHandler
 import `in`.onpy.lightview.host.health.HealthApi
 import `in`.onpy.lightview.host.library.LibraryApi
+import `in`.onpy.lightview.host.people.PeopleApi
+import `in`.onpy.lightview.host.people.PeopleStreamHandler
 import `in`.onpy.lightview.host.settings.SettingsApi
 import `in`.onpy.lightview.host.settings.SettingsStreamHandler
 import `in`.onpy.lightview.host.sources.SourcesApi
@@ -111,6 +114,9 @@ class MainActivity : FlutterFragmentActivity() {
         val analysis = AnalysisHost(lifecycleScope, engine)
         AnalysisApi.setUp(messenger, analysis)
         SmartFeaturesStreamHandler.register(messenger, analysis)
+        val people = PeopleHost(lifecycleScope, engine)
+        PeopleApi.setUp(messenger, people)
+        PeopleStreamHandler.register(messenger, people)
         SyncStatusStreamHandler.register(messenger, SyncStatusHost(lifecycleScope, engine))
         ExportProgressStreamHandler.register(messenger, ExportProgressHost(lifecycleScope, engine))
         BackupProgressStreamHandler.register(messenger, BackupProgressHost(lifecycleScope, engine))

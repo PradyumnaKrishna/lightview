@@ -39,6 +39,8 @@ class SearchTest {
                 city = null,
                 region = null,
                 country = null,
+                people = emptyList(),
+                peopleCount = 0,
                 limit = 100,
                 offset = 0,
             ).executeAsList()

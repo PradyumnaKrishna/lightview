@@ -86,6 +86,7 @@ class AppSettings {
     this.backupEvery = BackupEvery.daily,
     this.timelineColumns,
     this.analysisWhileChargingOnly = true,
+    this.whosWhoClosed = false,
   });
 
   static const gb = 1000000000;
@@ -116,6 +117,9 @@ class AppSettings {
 
   /// Smart features analyse photos only while charging; on by default.
   final bool analysisWhileChargingOnly;
+
+  /// The user closed People's Who's who? card for good.
+  final bool whosWhoClosed;
 }
 
 enum BackupEvery { daily, weekly }
@@ -149,6 +153,10 @@ final class SetBackupsWhileChargingOnly extends SettingChange {
 }
 
 /// Smart features analyse photos only while charging when [on].
+final class SetWhosWhoClosed extends SettingChange {
+  const SetWhosWhoClosed();
+}
+
 final class SetAnalysisWhileChargingOnly extends SettingChange {
   const SetAnalysisWhileChargingOnly(this.on);
   final bool on;

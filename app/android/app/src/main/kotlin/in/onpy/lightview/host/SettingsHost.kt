@@ -27,6 +27,7 @@ import `in`.onpy.lightview.host.settings.SetPreviewScopeMessage
 import `in`.onpy.lightview.host.settings.SetPreviewsWhileChargingOnlyMessage
 import `in`.onpy.lightview.host.settings.SetSyncBackupMessage
 import `in`.onpy.lightview.host.settings.SetTimelineColumnsMessage
+import `in`.onpy.lightview.host.settings.SetWhosWhoClosedMessage
 import `in`.onpy.lightview.host.settings.SettingChangeMessage
 import `in`.onpy.lightview.host.settings.SettingsApi
 import `in`.onpy.lightview.host.settings.SettingsMessage
@@ -69,6 +70,10 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
 
                     is SetBackupsWhileChargingOnlyMessage -> {
                         s.copy(backupsWhileChargingOnly = change.on)
+                    }
+
+                    is SetWhosWhoClosedMessage -> {
+                        s.copy(whosWhoClosed = change.closed)
                     }
 
                     is SetAnalysisWhileChargingOnlyMessage -> {
@@ -150,6 +155,7 @@ internal fun EngineSettings.toMessage() =
         previewsWhileChargingOnly = mastersWhileChargingOnly,
         backupsWhileChargingOnly = backupsWhileChargingOnly,
         analysisWhileChargingOnly = analysisWhileChargingOnly,
+        whosWhoClosed = whosWhoClosed,
         previewScope =
             when (previewScope) {
                 PreviewScope.All -> PreviewScopeMessage.ALL

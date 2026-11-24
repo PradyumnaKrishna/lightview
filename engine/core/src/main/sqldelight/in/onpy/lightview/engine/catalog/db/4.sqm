@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- Catalog 4 → 5: the Analysis stage's targets, the mirror of what it did, and what is due;
+-- Catalog 4 → 5: the Analysis stage's targets, the mirror of what it did, what is due and People's mirror;
 -- problems include the analysis attempts a crash left.
 
 -- The Analysis stage's targets: for each kind of analysis whose component is on and
@@ -93,3 +93,26 @@ JOIN asset a ON a.id = ac.asset_id
 JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
 WHERE p.master = 'undecodable' AND so.id NOT IN (SELECT id FROM skipped_object);
+
+
+-- People's mirror (People.sq): who is in which photo; rebuildable.
+CREATE TABLE people_person (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT,
+    hidden INTEGER NOT NULL,
+    cover TEXT                          -- the user's cover, a face key of people_face; null: the clearest face
+);
+CREATE TABLE people_face (
+    face_key TEXT NOT NULL PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    content_key TEXT NOT NULL,
+    x0 INTEGER NOT NULL,
+    y0 INTEGER NOT NULL,
+    x1 INTEGER NOT NULL,
+    y1 INTEGER NOT NULL,
+    score REAL NOT NULL,                -- the detector's, for the clearest face
+    person_id TEXT,
+    how TEXT
+);
+CREATE INDEX people_face_person ON people_face(person_id, how);
+CREATE INDEX people_face_fingerprint ON people_face(fingerprint);

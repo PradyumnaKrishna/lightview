@@ -20,12 +20,14 @@ class GridTileItem {
 
 /// Links laid out as Google Photos lays out its collections: [columns] of rounded
 /// tiles, each an icon and a label, the group's outer corners rounder than the inner
-/// ones so the tiles read as one block.
+/// ones so the tiles read as one block. [top], when given, is a wide tile across the
+/// block's first row, in the tiles' grey, holding what it is given.
 class TileGrid extends StatelessWidget {
-  const TileGrid({super.key, required this.items, this.columns = 2});
+  const TileGrid({super.key, required this.items, this.columns = 2, this.top});
 
   final List<GridTileItem> items;
   final int columns;
+  final Widget? top;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +37,18 @@ class TileGrid extends StatelessWidget {
       child: Column(
         spacing: Space.xs,
         children: [
+          if (top case final top?)
+            Material(
+              color: context.palette.raised,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.vertical(
+                  top: const Radius.circular(Radii.l),
+                  bottom: Radius.circular(items.isEmpty ? Radii.l : Radii.s),
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: top,
+            ),
           for (var row = 0; row < rows; row++)
             IntrinsicHeight(
               child: Row(
@@ -57,7 +71,7 @@ class TileGrid extends StatelessWidget {
 
   BorderRadius _shape(int index) {
     final column = index % columns;
-    final top = index < columns;
+    final top = index < columns && this.top == null;
     final bottom = index + columns >= items.length;
     final left = column == 0;
     final right = column == columns - 1 || index == items.length - 1;

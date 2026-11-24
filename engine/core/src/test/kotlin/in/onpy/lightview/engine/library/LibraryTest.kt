@@ -2,6 +2,8 @@
 package `in`.onpy.lightview.engine.library
 
 import `in`.onpy.lightview.engine.PipelineHarness
+import `in`.onpy.lightview.engine.catalog.db.People_face
+import `in`.onpy.lightview.engine.catalog.db.People_person
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
@@ -93,4 +95,39 @@ class LibraryTest {
 
         assertEquals(3000L to 4000L, tile.shownWidth to tile.shownHeight)
     }
+
+    @Test
+    fun `a hidden photo counts for no one in People, and leaves the person's photos`() =
+        runBlocking {
+            listOf("a", "b", "c").forEachIndexed {
+                hour,
+                name,
+                ->
+                pipeline.source.put("$name.jpg", testJpeg("2025:07:14 1$hour:00:00"))
+            }
+            pipeline.list()
+            pipeline.readDetails()
+            val fingerprints =
+                listOf("a", "b", "c").associateWith { name ->
+                    val id = pipeline.catalog.assetAt("$name.jpg")!!.id
+                    pipeline.catalog.db.assetMetadataQueries
+                        .fingerprintsOf(listOf(id))
+                        .executeAsOne()
+                        .fingerprint!!
+                }
+            val people = pipeline.catalog.db.peopleQueries
+            people.putPerson(People_person("asha", "Asha", 0, null))
+            fingerprints.values.forEach { fp ->
+                people.putFace(
+                    People_face("$fp:100,100,300,300", fp, fp, 100, 100, 300, 300, 0.9, "asha", "grouped", null, null),
+                )
+            }
+            pipeline.catalog
+                .userData(
+                    pipeline.user,
+                ).mark(setOf(Fingerprint(fingerprints.getValue("c"))), Mark.Hidden, on = true)
+
+            assertEquals(2, library.people().single().photos)
+            assertEquals(2, library.count(ItemQuery.Person("asha")))
+        }
 }

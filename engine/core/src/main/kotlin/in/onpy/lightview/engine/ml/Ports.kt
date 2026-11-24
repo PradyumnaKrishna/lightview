@@ -72,7 +72,11 @@ interface FaceDetector : ModelPort {
     fun detect(image: Pixels): Inferred<List<DetectedFace>>
 }
 
-/** Turns face chips ([FaceChips]; the pack's input size, square) into one vector each, in order. */
+/**
+ * Turns face chips (aligned to ArcFace's template by [Align]; the pack's input size, square)
+ * into one vector each, in order, as the model gives them: not made unit length, since the
+ * length says how well the model sees the face ([FaceQuality.norm]).
+ */
 interface FaceEmbedder : ModelPort {
     fun embed(chips: List<Pixels>): Inferred<List<FloatArray>>
 }

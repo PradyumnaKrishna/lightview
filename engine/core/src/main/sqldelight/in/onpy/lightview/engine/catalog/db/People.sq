@@ -1,0 +1,106 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- People's mirror (ml/People): who is in which photo, made from the faces analysis kept
+-- (derived.db) and the user's choices about people (user.db), again whenever either
+-- changes. Rebuildable, like the rest of the catalog. Hidden photos stay in it; every query
+-- that shows people leaves them out.
+
+-- Everyone People shows or keeps: the persons the user made (by UUID) and the groups
+-- nobody named yet ('group:' and the face key of the group's first face).
+CREATE TABLE people_person (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT,
+    hidden INTEGER NOT NULL,
+    cover TEXT                          -- the user's cover, a face key of people_face; null: the clearest face
+);
+
+-- Every face found, one per face key (copies of a photo share theirs), and whose it is:
+-- 'confirmed' (the user said so), 'grouped' (its group is the person's, or its nearest
+-- faces voted it theirs), or no one (person_id and how null); and where grouping put it.
+CREATE TABLE people_face (
+    face_key TEXT NOT NULL PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    content_key TEXT NOT NULL,
+    x0 INTEGER NOT NULL,
+    y0 INTEGER NOT NULL,
+    x1 INTEGER NOT NULL,
+    y1 INTEGER NOT NULL,
+    score REAL NOT NULL,                -- clarity: higher is clearer (People.clarity), for covers and order
+    person_id TEXT,
+    how TEXT,
+    group_id INTEGER,                   -- its group (FaceGroups), null when it is in none
+    tight_id INTEGER                    -- its tight group within that, for Split
+);
+
+CREATE INDEX people_face_person ON people_face(person_id, how);
+CREATE INDEX people_face_group ON people_face(group_id);
+CREATE INDEX people_face_fingerprint ON people_face(fingerprint);
+
+-- Copies of a file share a fingerprint; the earliest time stands.
+faceContent:
+SELECT ps.content_key, ps.fingerprint, min(coalesce(a.local_date_time, 0)) AS taken_at
+FROM processing_state ps
+JOIN asset a ON a.id = ps.asset_id
+WHERE ps.fingerprint IS NOT NULL
+GROUP BY ps.content_key;
+
+dropPerson:
+DELETE FROM people_person WHERE id = ?;
+
+dropFace:
+DELETE FROM people_face WHERE face_key = ?;
+
+putPerson:
+INSERT OR REPLACE INTO people_person VALUES ?;
+
+putFace:
+INSERT OR REPLACE INTO people_face VALUES ?;
+
+visibleFaces:
+SELECT f.face_key, f.fingerprint, f.x0, f.y0, f.x1, f.y1, f.score, f.person_id, f.how, min(t.id) AS item_id
+FROM people_face f
+JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.hidden = 0
+WHERE f.person_id IS NOT NULL
+GROUP BY f.face_key;
+
+persons:
+SELECT * FROM people_person;
+
+allFaces:
+SELECT * FROM people_face;
+
+visibleFacesOf:
+SELECT f.face_key, f.fingerprint, f.x0, f.y0, f.x1, f.y1, f.score, f.person_id, f.how, min(t.id) AS item_id
+FROM people_face f
+JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.hidden = 0
+WHERE f.person_id = :personId
+GROUP BY f.face_key;
+
+-- The faces of one photo the user hasn't hidden, with whose each is; none for a hidden photo.
+facesIn:
+SELECT f.face_key, f.x0, f.y0, f.x1, f.y1, f.person_id, f.how, p.name, p.hidden AS person_hidden
+FROM people_face f
+JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.id = :itemId AND t.hidden = 0
+LEFT JOIN people_person p ON p.id = f.person_id
+ORDER BY f.x0, f.y0;
+
+-- One person's faces, clearest first, as decided or grouped.
+facesOf:
+SELECT * FROM people_face WHERE person_id = :personId
+ORDER BY score DESC, face_key;
+
+visibleFacesWithKeys:
+SELECT f.face_key, f.fingerprint, f.x0, f.y0, f.x1, f.y1, f.score, f.person_id, f.how, min(t.id) AS item_id
+FROM people_face f
+JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.hidden = 0
+WHERE f.face_key IN :keys
+GROUP BY f.face_key;
+
+-- A person's faces, as decided or grouped, in items :itemIds: what "Not them" takes away.
+facesOnItems:
+SELECT DISTINCT f.face_key FROM people_face f
+JOIN processing_state ps ON ps.fingerprint = f.fingerprint
+WHERE f.person_id = :personId AND f.how IN ('confirmed', 'grouped') AND ps.asset_id IN :itemIds;
+
+-- The photo a face was found in, by its content key, for its crop.
+contentOfFace:
+SELECT content_key FROM people_face WHERE face_key = ?;

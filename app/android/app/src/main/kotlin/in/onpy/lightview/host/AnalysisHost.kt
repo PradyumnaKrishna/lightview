@@ -50,6 +50,9 @@ internal class AnalysisHost(scope: CoroutineScope, private val engine: () -> Lig
     override fun cancelDownload(component: ComponentMessage) = engine().modelDownloads.cancel(component.toEngine())
 
     override suspend fun remove(component: ComponentMessage): Boolean = engine().removeModel(component.toEngine())
+
+    override suspend fun analyseAgain(component: ComponentMessage): Boolean =
+        io { engine().smartFeatures.analyseAgain(component.toEngine()) }
 }
 
 // Translations only: Pigeon files can't share the engine's types.

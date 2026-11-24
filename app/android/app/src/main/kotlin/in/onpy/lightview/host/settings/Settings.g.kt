@@ -314,7 +314,9 @@ data class SettingsMessage (
   val syncBackup: SyncBackupMessage,
   val backupEvery: BackupEveryMessage,
   /** Smart features analyse photos only while charging. */
-  val analysisWhileChargingOnly: Boolean
+  val analysisWhileChargingOnly: Boolean,
+  /** The user closed People's Who's who? card for good. */
+  val whosWhoClosed: Boolean
 )
  {
   companion object {
@@ -333,7 +335,8 @@ data class SettingsMessage (
       val syncBackup = pigeonVar_list[11] as SyncBackupMessage
       val backupEvery = pigeonVar_list[12] as BackupEveryMessage
       val analysisWhileChargingOnly = pigeonVar_list[13] as Boolean
-      return SettingsMessage(dailyLimit, onMobile, previewsWhileChargingOnly, backupsWhileChargingOnly, previewScope, pause, pausedUntil, workInForeground, originalCacheBytes, groupByDate, timelineColumns, syncBackup, backupEvery, analysisWhileChargingOnly)
+      val whosWhoClosed = pigeonVar_list[14] as Boolean
+      return SettingsMessage(dailyLimit, onMobile, previewsWhileChargingOnly, backupsWhileChargingOnly, previewScope, pause, pausedUntil, workInForeground, originalCacheBytes, groupByDate, timelineColumns, syncBackup, backupEvery, analysisWhileChargingOnly, whosWhoClosed)
     }
   }
   fun toList(): List<Any?> {
@@ -352,6 +355,7 @@ data class SettingsMessage (
       syncBackup,
       backupEvery,
       analysisWhileChargingOnly,
+      whosWhoClosed,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -362,7 +366,7 @@ data class SettingsMessage (
       return true
     }
     val other = other as SettingsMessage
-    return SettingsPigeonUtils.deepEquals(this.dailyLimit, other.dailyLimit) && SettingsPigeonUtils.deepEquals(this.onMobile, other.onMobile) && SettingsPigeonUtils.deepEquals(this.previewsWhileChargingOnly, other.previewsWhileChargingOnly) && SettingsPigeonUtils.deepEquals(this.backupsWhileChargingOnly, other.backupsWhileChargingOnly) && SettingsPigeonUtils.deepEquals(this.previewScope, other.previewScope) && SettingsPigeonUtils.deepEquals(this.pause, other.pause) && SettingsPigeonUtils.deepEquals(this.pausedUntil, other.pausedUntil) && SettingsPigeonUtils.deepEquals(this.workInForeground, other.workInForeground) && SettingsPigeonUtils.deepEquals(this.originalCacheBytes, other.originalCacheBytes) && SettingsPigeonUtils.deepEquals(this.groupByDate, other.groupByDate) && SettingsPigeonUtils.deepEquals(this.timelineColumns, other.timelineColumns) && SettingsPigeonUtils.deepEquals(this.syncBackup, other.syncBackup) && SettingsPigeonUtils.deepEquals(this.backupEvery, other.backupEvery) && SettingsPigeonUtils.deepEquals(this.analysisWhileChargingOnly, other.analysisWhileChargingOnly)
+    return SettingsPigeonUtils.deepEquals(this.dailyLimit, other.dailyLimit) && SettingsPigeonUtils.deepEquals(this.onMobile, other.onMobile) && SettingsPigeonUtils.deepEquals(this.previewsWhileChargingOnly, other.previewsWhileChargingOnly) && SettingsPigeonUtils.deepEquals(this.backupsWhileChargingOnly, other.backupsWhileChargingOnly) && SettingsPigeonUtils.deepEquals(this.previewScope, other.previewScope) && SettingsPigeonUtils.deepEquals(this.pause, other.pause) && SettingsPigeonUtils.deepEquals(this.pausedUntil, other.pausedUntil) && SettingsPigeonUtils.deepEquals(this.workInForeground, other.workInForeground) && SettingsPigeonUtils.deepEquals(this.originalCacheBytes, other.originalCacheBytes) && SettingsPigeonUtils.deepEquals(this.groupByDate, other.groupByDate) && SettingsPigeonUtils.deepEquals(this.timelineColumns, other.timelineColumns) && SettingsPigeonUtils.deepEquals(this.syncBackup, other.syncBackup) && SettingsPigeonUtils.deepEquals(this.backupEvery, other.backupEvery) && SettingsPigeonUtils.deepEquals(this.analysisWhileChargingOnly, other.analysisWhileChargingOnly) && SettingsPigeonUtils.deepEquals(this.whosWhoClosed, other.whosWhoClosed)
   }
 
   override fun hashCode(): Int {
@@ -381,10 +385,11 @@ data class SettingsMessage (
     result = 31 * result + SettingsPigeonUtils.deepHash(this.syncBackup)
     result = 31 * result + SettingsPigeonUtils.deepHash(this.backupEvery)
     result = 31 * result + SettingsPigeonUtils.deepHash(this.analysisWhileChargingOnly)
+    result = 31 * result + SettingsPigeonUtils.deepHash(this.whosWhoClosed)
     return result
   }
   override fun toString(): String {
-    return "SettingsMessage(dailyLimit=$dailyLimit, onMobile=$onMobile, previewsWhileChargingOnly=$previewsWhileChargingOnly, backupsWhileChargingOnly=$backupsWhileChargingOnly, previewScope=$previewScope, pause=$pause, pausedUntil=$pausedUntil, workInForeground=$workInForeground, originalCacheBytes=$originalCacheBytes, groupByDate=$groupByDate, timelineColumns=$timelineColumns, syncBackup=$syncBackup, backupEvery=$backupEvery, analysisWhileChargingOnly=$analysisWhileChargingOnly)"
+    return "SettingsMessage(dailyLimit=$dailyLimit, onMobile=$onMobile, previewsWhileChargingOnly=$previewsWhileChargingOnly, backupsWhileChargingOnly=$backupsWhileChargingOnly, previewScope=$previewScope, pause=$pause, pausedUntil=$pausedUntil, workInForeground=$workInForeground, originalCacheBytes=$originalCacheBytes, groupByDate=$groupByDate, timelineColumns=$timelineColumns, syncBackup=$syncBackup, backupEvery=$backupEvery, analysisWhileChargingOnly=$analysisWhileChargingOnly, whosWhoClosed=$whosWhoClosed)"
   }
 }
 
@@ -544,6 +549,43 @@ data class SetBackupsWhileChargingOnlyMessage (
   }
   override fun toString(): String {
     return "SetBackupsWhileChargingOnlyMessage(on=$on)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class SetWhosWhoClosedMessage (
+  val closed: Boolean
+) : SettingChangeMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): SetWhosWhoClosedMessage {
+      val closed = pigeonVar_list[0] as Boolean
+      return SetWhosWhoClosedMessage(closed)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      closed,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as SetWhosWhoClosedMessage
+    return SettingsPigeonUtils.deepEquals(this.closed, other.closed)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SettingsPigeonUtils.deepHash(this.closed)
+    return result
+  }
+  override fun toString(): String {
+    return "SetWhosWhoClosedMessage(closed=$closed)"
   }
 }
 
@@ -878,35 +920,40 @@ private open class SettingsPigeonCodec : StandardMessageCodec() {
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SetAnalysisWhileChargingOnlyMessage.fromList(it)
+          SetWhosWhoClosedMessage.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SetPreviewScopeMessage.fromList(it)
+          SetAnalysisWhileChargingOnlyMessage.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SetPauseMessage.fromList(it)
+          SetPreviewScopeMessage.fromList(it)
         }
       }
       144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SetOriginalCacheMessage.fromList(it)
+          SetPauseMessage.fromList(it)
         }
       }
       145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SetGroupByDateMessage.fromList(it)
+          SetOriginalCacheMessage.fromList(it)
         }
       }
       146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SetTimelineColumnsMessage.fromList(it)
+          SetGroupByDateMessage.fromList(it)
         }
       }
       147.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          SetTimelineColumnsMessage.fromList(it)
+        }
+      }
+      148.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           SetSyncBackupMessage.fromList(it)
         }
@@ -964,32 +1011,36 @@ private open class SettingsPigeonCodec : StandardMessageCodec() {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is SetAnalysisWhileChargingOnlyMessage -> {
+      is SetWhosWhoClosedMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is SetPreviewScopeMessage -> {
+      is SetAnalysisWhileChargingOnlyMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is SetPauseMessage -> {
+      is SetPreviewScopeMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is SetOriginalCacheMessage -> {
+      is SetPauseMessage -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is SetGroupByDateMessage -> {
+      is SetOriginalCacheMessage -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is SetTimelineColumnsMessage -> {
+      is SetGroupByDateMessage -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is SetSyncBackupMessage -> {
+      is SetTimelineColumnsMessage -> {
         stream.write(147)
+        writeValue(stream, value.toList())
+      }
+      is SetSyncBackupMessage -> {
+        stream.write(148)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)

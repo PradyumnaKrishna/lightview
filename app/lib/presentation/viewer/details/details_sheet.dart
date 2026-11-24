@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../domain/models/item_details.dart';
+import '../../../domain/models/people.dart';
 import '../../../providers/engine_providers.dart';
+import '../../../providers/people_providers.dart';
+import '../../../routing/routes.dart';
 import '../../../ui/components/app_button.dart';
 import '../../../ui/components/state_view.dart';
 import '../../../ui/format.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
+import '../../../ui/typography.dart';
 import '../../common_text.dart';
+import '../../people/person_face.dart';
 import '../../timeline/timeline_text.dart';
 
 /// Shows everything known about item [id] in a sheet the user drags from 60% to 95% of
@@ -37,7 +43,11 @@ class _DetailsBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => switch (ref.watch(itemDetailsProvider(id))) {
-    AsyncData(value: final details?) => ListView(controller: scroll, children: _rows(context, details)),
+    // Who is in it comes right under its name.
+    AsyncData(value: final details?) => ListView(
+      controller: scroll,
+      children: _rows(context, details)..insert(1, _People(itemId: id)),
+    ),
     AsyncData() => const StateView.empty(
       icon: Icons.hide_image_outlined,
       title: 'This file is no longer in the library',
@@ -115,6 +125,67 @@ class _DetailsBody extends ConsumerWidget {
           },
         ),
     ];
+  }
+}
+
+/// The faces in the item, once People is on and found any: each round, with the name or
+/// no caption; a person's face opens them, and Edit faces the boxes over the photo.
+/// Hidden people's faces don't show. Opening either closes the sheet first.
+class _People extends ConsumerWidget {
+  const _People({required this.itemId});
+
+  final String itemId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(peopleOnProvider) != true) return const SizedBox.shrink();
+    final faces = [
+      for (final f in ref.watch(facesInProvider(itemId)).value ?? const <FaceInItem>[])
+        if (!f.personHidden) f,
+    ];
+    if (faces.isEmpty) return const SizedBox.shrink();
+    final router = GoRouter.of(context);
+    void open(String location) {
+      Navigator.pop(context);
+      router.push(location);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.s, Space.s),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text('PEOPLE', style: Theme.of(context).textTheme.labelMedium?.merge(context.textStyles.muted)),
+              ),
+              TextButton(onPressed: () => open(Routes.editFaces(itemId)), child: const Text('Edit faces')),
+            ],
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: Space.l,
+              children: [
+                for (final f in faces)
+                  FaceWithCaption(
+                    face: f.face,
+                    size: 56,
+                    caption: f.name,
+                    onTap: switch (f.personId) {
+                      final person? => () => open(Routes.person(person)),
+                      // No one yet: who it is is set in Edit faces.
+                      null => () => open(Routes.editFaces(itemId)),
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

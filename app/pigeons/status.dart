@@ -12,7 +12,16 @@ import 'package:pigeon/pigeon.dart';
     copyrightHeader: 'pigeons/copyright.txt',
   ),
 )
-enum SyncStateMessage { signedOut, paused, storageLow, checking, readingDetails, downloadingPreviews, waiting, upToDate }
+enum SyncStateMessage {
+  signedOut,
+  paused,
+  storageLow,
+  checking,
+  readingDetails,
+  downloadingPreviews,
+  waiting,
+  upToDate,
+}
 
 enum WaitReasonMessage { charger, wifi, dailyLimit }
 
@@ -22,8 +31,18 @@ enum StageMessage { keys, choices, walk, fetchDetails, fetchPreviews, details, l
 /// [metered]: mobile data, a hotspot or metered Wi-Fi.
 enum NetworkMessage { unmetered, metered, offline }
 
-/// Why a stage with work waits.
-enum WaitMessage { paused, signedOut, storageLow, offline, wifi, charger, dailyLimit, needsPassphrase, batteryLow, systemJob }
+enum WaitMessage {
+  paused,
+  signedOut,
+  storageLow,
+  offline,
+  wifi,
+  charger,
+  dailyLimit,
+  needsPassphrase,
+  batteryLow,
+  systemJob,
+}
 
 /// [left] null when uncounted.
 class StageStatusMessage {

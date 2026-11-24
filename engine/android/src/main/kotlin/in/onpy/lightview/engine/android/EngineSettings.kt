@@ -55,6 +55,7 @@ import java.time.ZoneOffset
  *   sync is on: nothing more ([BackupLevel.Data]), photo details, or details and previews.
  * @property backupEvery how often a dated copy of the library is saved to Drive while sync is on.
  * @property analysisWhileChargingOnly smart features analyse photos only while charging.
+ * @property whosWhoClosed the user closed People's Who's who? card for good.
  * @property licencesAccepted the smart features whose model licence the user accepted on
  *   this phone (`Component.id`); per device, never synced or backed up.
  */
@@ -74,6 +75,7 @@ data class EngineSettings(
     val syncBackup: BackupLevel = BackupLevel.Data,
     val backupEvery: BackupEvery = BackupEvery.Daily,
     val analysisWhileChargingOnly: Boolean = true,
+    val whosWhoClosed: Boolean = false,
     val licencesAccepted: Set<String> = emptySet(),
 ) {
     init {
@@ -129,6 +131,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             prefs[SYNC_BACKUP] = updated.syncBackup.wire
             prefs[BACKUP_EVERY] = updated.backupEvery.name
             prefs[ANALYSIS_WHILE_CHARGING_ONLY] = updated.analysisWhileChargingOnly
+            prefs[WHOS_WHO_CLOSED] = updated.whosWhoClosed
             prefs[LICENCES_ACCEPTED] = updated.licencesAccepted
         }
         return updated
@@ -168,6 +171,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             syncBackup = prefs[SYNC_BACKUP]?.let(BackupLevel::parse) ?: defaults.syncBackup,
             backupEvery = BackupEvery.entries.firstOrNull { it.name == prefs[BACKUP_EVERY] } ?: defaults.backupEvery,
             analysisWhileChargingOnly = prefs[ANALYSIS_WHILE_CHARGING_ONLY] ?: defaults.analysisWhileChargingOnly,
+            whosWhoClosed = prefs[WHOS_WHO_CLOSED] ?: defaults.whosWhoClosed,
             licencesAccepted = prefs[LICENCES_ACCEPTED] ?: defaults.licencesAccepted,
         )
     }
@@ -199,6 +203,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         val SYNC_BACKUP = stringPreferencesKey("sync_backup")
         val BACKUP_EVERY = stringPreferencesKey("backup_every")
         val ANALYSIS_WHILE_CHARGING_ONLY = booleanPreferencesKey("analysis_while_charging_only")
+        val WHOS_WHO_CLOSED = booleanPreferencesKey("whos_who_closed")
         val LICENCES_ACCEPTED = stringSetPreferencesKey("licences_accepted")
     }
 }

@@ -512,7 +512,7 @@ class ChoiceSync(
                 try {
                     val root = JSONObject(String(plain))
                     if (root.optString("format") != FORMAT ||
-                        DocumentVersion.of(root, VERSION, oldest = VERSION) != DocumentVersion.Readable
+                        DocumentVersion.of(root, VERSION, oldest = OLDEST) != DocumentVersion.Readable
                     ) {
                         null
                     } else {
@@ -527,9 +527,12 @@ class ChoiceSync(
     companion object {
         const val FORMAT = "lightview-choice-batch"
 
-        /** 2 carries the library's folders' fields, 3 `movedTo`; older readers keep them unfolded. */
-        const val VERSION = 3
+        /** 2 carries the library's folders' fields, 3 `movedTo`, 4 people's; older readers keep them unfolded. */
+        const val VERSION = 4
         const val READ_VERSION = 1
+
+        /** The oldest version this build reads. */
+        const val OLDEST = 3
 
         /**
          * Files downloaded at once, each through the app-data client's pacing: a first run

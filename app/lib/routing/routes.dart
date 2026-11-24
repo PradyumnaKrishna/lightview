@@ -43,6 +43,25 @@ abstract final class Routes {
   static const settingsAbout = '/settings/about';
   static const settingsSmartFeatures = '/settings/smart-features';
   static String smartFeature(Feature feature) => '/settings/smart-features/${feature.name}';
+
+  /// A person's ID can be a group's, `group:…`, which changes when the user changes the group.
+  static const people = '/people';
+  static const hidePeople = '/people/hide';
+
+  /// Every group nobody named, from 2 photos: People's Show all.
+  static const allPeople = '/people/all';
+  static const whosWho = '/people/whos-who';
+
+  /// Picking people to merge, from People: they go into the first picked.
+  static const mergePeople = '/people/merge';
+  static String person(String id) => '/person/${Uri.encodeComponent(id)}';
+  static String mergeWith(String id) => '${person(id)}/merge';
+  static String reviewPerson(String id) => '${person(id)}/review';
+  static String splitPerson(String id) => '${person(id)}/split';
+  static String personCover(String id) => '${person(id)}/cover';
+
+  /// The boxes on the faces in item [itemId], to correct who they are.
+  static String editFaces(String itemId) => '/faces/${Uri.encodeComponent(itemId)}';
   static const favorites = '/favorites';
   static const archive = '/archive';
   static const hidden = '/hidden';

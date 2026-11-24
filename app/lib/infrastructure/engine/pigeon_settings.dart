@@ -24,6 +24,7 @@ class PigeonSettings implements SettingsClient {
       previewsWhileChargingOnly: m.previewsWhileChargingOnly,
       backupsWhileChargingOnly: m.backupsWhileChargingOnly,
       analysisWhileChargingOnly: m.analysisWhileChargingOnly,
+      whosWhoClosed: m.whosWhoClosed,
       previewScope: switch (m.previewScope) {
         pigeon.PreviewScopeMessage.all => PreviewScope.all,
         pigeon.PreviewScopeMessage.lastYear => PreviewScope.lastYear,
@@ -64,6 +65,7 @@ class PigeonSettings implements SettingsClient {
     SetPreviewsWhileChargingOnly(:final on) => pigeon.SetPreviewsWhileChargingOnlyMessage(on: on),
     SetBackupsWhileChargingOnly(:final on) => pigeon.SetBackupsWhileChargingOnlyMessage(on: on),
     SetAnalysisWhileChargingOnly(:final on) => pigeon.SetAnalysisWhileChargingOnlyMessage(on: on),
+    SetWhosWhoClosed() => pigeon.SetWhosWhoClosedMessage(closed: true),
     SetPreviewScope(:final scope) => pigeon.SetPreviewScopeMessage(
       scope: switch (scope) {
         PreviewScope.all => pigeon.PreviewScopeMessage.all,

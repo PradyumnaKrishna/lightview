@@ -7,6 +7,7 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import android.os.Build
 import `in`.onpy.lightview.engine.android.EngineLog
 import `in`.onpy.lightview.engine.android.Reliability
 import `in`.onpy.lightview.engine.android.RunTrigger
@@ -80,7 +81,14 @@ object AnalysisJobs {
                 // Kept across a reboot, so a first pass over the library goes on after one.
                 .setPersisted(true)
                 .setBackoffCriteria(BACKOFF.toMillis(), JobInfo.BACKOFF_POLICY_EXPONENTIAL)
-                .build()
+                .apply {
+                    // Unplugged by the user's choice, Android's flexible scheduling (13 and later)
+                    // would hold a default-priority job until the phone charges or idles: hours
+                    // after the app leaves. A high-priority job isn't held so.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        setPriority(if (charging) JobInfo.PRIORITY_DEFAULT else JobInfo.PRIORITY_HIGH)
+                    }
+                }.build()
         val result = scheduler.schedule(job)
         EngineLog.info(
             "analysis job in ${delay.seconds} s, charger $charging: ${result == JobScheduler.RESULT_SUCCESS}",

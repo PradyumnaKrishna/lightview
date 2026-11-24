@@ -88,7 +88,7 @@ int _deepHash(Object? value) {
   return value.hashCode;
 }
 
-enum ScopeKind { timeline, favorites, archived, hidden, album, folder, search }
+enum ScopeKind { timeline, favorites, archived, hidden, album, folder, search, person }
 
 enum MediaTypeMessage { photos, videos, motionPhotos, livePhotos, raw, screenshots, panoramas }
 
@@ -135,20 +135,23 @@ class FolderKeyMessage {
   }
 }
 
-/// What a grid shows: [albumId] for an album, [folder] for a folder, [search] for a search.
+/// What a grid shows: [albumId] for an album, [folder] for a folder, [search] for a search,
+/// [personId] for a person's photos.
 class ScopeMessage {
-  ScopeMessage({required this.kind, this.albumId, this.folder, this.search});
+  ScopeMessage({required this.kind, this.albumId, this.personId, this.folder, this.search});
 
   ScopeKind kind;
 
   String? albumId;
+
+  String? personId;
 
   FolderKeyMessage? folder;
 
   SearchMessage? search;
 
   List<Object?> _toList() {
-    return <Object?>[kind, albumId, folder, search];
+    return <Object?>[kind, albumId, personId, folder, search];
   }
 
   Object encode() {
@@ -160,8 +163,9 @@ class ScopeMessage {
     return ScopeMessage(
       kind: result[0]! as ScopeKind,
       albumId: result[1] as String?,
-      folder: result[2] as FolderKeyMessage?,
-      search: result[3] as SearchMessage?,
+      personId: result[2] as String?,
+      folder: result[3] as FolderKeyMessage?,
+      search: result[4] as SearchMessage?,
     );
   }
 
@@ -176,6 +180,7 @@ class ScopeMessage {
     }
     return _deepEquals(kind, other.kind) &&
         _deepEquals(albumId, other.albumId) &&
+        _deepEquals(personId, other.personId) &&
         _deepEquals(folder, other.folder) &&
         _deepEquals(search, other.search);
   }
@@ -186,13 +191,21 @@ class ScopeMessage {
 
   @override
   String toString() {
-    return 'ScopeMessage(kind: $kind, albumId: $albumId, folder: $folder, search: $search)';
+    return 'ScopeMessage(kind: $kind, albumId: $albumId, personId: $personId, folder: $folder, search: $search)';
   }
 }
 
 /// Days are wall-clock dates as epoch days; [untilDay] is excluded.
 class SearchMessage {
-  SearchMessage({required this.words, this.place, this.camera, this.fromDay, this.untilDay, required this.types});
+  SearchMessage({
+    required this.words,
+    this.place,
+    this.camera,
+    this.fromDay,
+    this.untilDay,
+    required this.types,
+    this.people,
+  });
 
   String words;
 
@@ -206,8 +219,11 @@ class SearchMessage {
 
   List<MediaTypeMessage> types;
 
+  /// Every one of these people is in the item, not any.
+  List<String>? people;
+
   List<Object?> _toList() {
-    return <Object?>[words, place, camera, fromDay, untilDay, types];
+    return <Object?>[words, place, camera, fromDay, untilDay, types, people];
   }
 
   Object encode() {
@@ -223,6 +239,7 @@ class SearchMessage {
       fromDay: result[3] as int?,
       untilDay: result[4] as int?,
       types: (result[5]! as List<Object?>).cast<MediaTypeMessage>(),
+      people: (result[6] as List<Object?>?)?.cast<String>(),
     );
   }
 
@@ -240,7 +257,8 @@ class SearchMessage {
         _deepEquals(camera, other.camera) &&
         _deepEquals(fromDay, other.fromDay) &&
         _deepEquals(untilDay, other.untilDay) &&
-        _deepEquals(types, other.types);
+        _deepEquals(types, other.types) &&
+        _deepEquals(people, other.people);
   }
 
   @override
@@ -249,7 +267,7 @@ class SearchMessage {
 
   @override
   String toString() {
-    return 'SearchMessage(words: $words, place: $place, camera: $camera, fromDay: $fromDay, untilDay: $untilDay, types: $types)';
+    return 'SearchMessage(words: $words, place: $place, camera: $camera, fromDay: $fromDay, untilDay: $untilDay, types: $types, people: $people)';
   }
 }
 

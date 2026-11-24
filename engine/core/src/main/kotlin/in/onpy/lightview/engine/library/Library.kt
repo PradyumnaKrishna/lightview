@@ -5,6 +5,8 @@ import app.cash.sqldelight.coroutines.asFlow
 import `in`.onpy.lightview.engine.catalog.db.Browse_item
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Search_item
+import `in`.onpy.lightview.engine.catalog.db.VisibleFaces
+import `in`.onpy.lightview.engine.catalog.db.VisibleFacesOf
 import `in`.onpy.lightview.engine.metadata.UnreadableCause
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.source.MediaKind
@@ -35,6 +37,9 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
     private companion object {
         /** Items per page: a few screens of tiles. */
         const val PAGE = 256L
+
+        /** Keys per `IN` list, well under SQLite's variable limit. */
+        const val CHUNK = 500
     }
 
     /** Days that contain media, newest first, with how many items each holds. */
@@ -56,9 +61,9 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
                 }
 
                 is ItemQuery.Scope -> {
-                    val (mark, folder, album) = scope(query)
+                    val (mark, folder, album, person) = scope(query)
                     db.browseQueries
-                        .days(mark, folder?.first, folder?.second, album)
+                        .days(mark, folder?.first, folder?.second, album, person)
                         .executeAsList()
                         .map { DayBucket(LocalDate.parse(it.day!!), it.count, it.signature) }
                 }
@@ -72,9 +77,10 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
             // query's first emission is the library as it is, not a change, so a caller
             // opening a page loads it once.
             combine(
-                db.browseQueries.days("timeline", null, null, null).asFlow(),
+                db.browseQueries.days("timeline", null, null, null, null).asFlow(),
                 db.browseQueries.albums().asFlow(),
-            ) { _, _ -> }
+                db.peopleQueries.persons().asFlow(),
+            ) { _, _, _ -> }
                 .conflate()
                 .collect {
                     emit(Unit)
@@ -91,10 +97,17 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
                 }
 
                 is ItemQuery.Scope -> {
-                    val (mark, folder, album) = scope(query)
+                    val (mark, folder, album, person) = scope(query)
                     db.browseQueries
-                        .inRange(mark, folder?.first, folder?.second, album, from.startMillis(), until.startMillis())
-                        .executeAsList()
+                        .inRange(
+                            mark,
+                            folder?.first,
+                            folder?.second,
+                            album,
+                            person,
+                            from.startMillis(),
+                            until.startMillis(),
+                        ).executeAsList()
                         .map { it.toItem() }
                 }
             }
@@ -137,9 +150,9 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
                 }
 
                 is ItemQuery.Scope -> {
-                    val (mark, folder, album) = scope(query)
+                    val (mark, folder, album, person) = scope(query)
                     db.browseQueries
-                        .scoped(mark, folder?.first, folder?.second, album, limit, offset)
+                        .scoped(mark, folder?.first, folder?.second, album, person, limit, offset)
                         .executeAsList()
                         .map { it.toItem() }
                 }
@@ -155,21 +168,29 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
                 }
 
                 is ItemQuery.Scope -> {
-                    val (mark, folder, album) = scope(query)
-                    db.browseQueries.scopedCount(mark, folder?.first, folder?.second, album).executeAsOne()
+                    val (mark, folder, album, person) = scope(query)
+                    db.browseQueries.scopedCount(mark, folder?.first, folder?.second, album, person).executeAsOne()
                 }
             }
         }
 
-    /** The scoped query's parameters for [query]: a mark (none is ""), a folder, or an album. */
-    private fun scope(query: ItemQuery.Scope): Triple<String, Pair<Long, String>?, String?> =
+    /** The scoped queries' parameters: a mark (none is ""), a folder, an album or a person. */
+    private data class ScopeArgs(
+        val mark: String,
+        val folder: Pair<Long, String>? = null,
+        val album: String? = null,
+        val person: String? = null,
+    )
+
+    private fun scope(query: ItemQuery.Scope): ScopeArgs =
         when (query) {
-            ItemQuery.Timeline -> Triple("timeline", null, null)
-            is ItemQuery.Folder -> Triple("", query.sourceId to query.path, null)
-            ItemQuery.Favorites -> Triple("favorite", null, null)
-            ItemQuery.Archived -> Triple("archived", null, null)
-            ItemQuery.Hidden -> Triple("hidden", null, null)
-            is ItemQuery.Album -> Triple("", null, query.id)
+            ItemQuery.Timeline -> ScopeArgs("timeline")
+            is ItemQuery.Folder -> ScopeArgs("", folder = query.sourceId to query.path)
+            ItemQuery.Favorites -> ScopeArgs("favorite")
+            ItemQuery.Archived -> ScopeArgs("archived")
+            ItemQuery.Hidden -> ScopeArgs("hidden")
+            is ItemQuery.Album -> ScopeArgs("", album = query.id)
+            is ItemQuery.Person -> ScopeArgs("", person = query.id)
         }
 
     /** Albums, most recently changed first, each with its cover item. */
@@ -185,6 +206,74 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
                             .albumCover(album.id)
                             .executeAsOneOrNull()
                             ?.toItem(),
+                )
+            }
+        }
+
+    /**
+     * Everyone People shows (`ml/People`), hidden people included and marked: each with the
+     * photos they are in, the faces waiting for "Same person?", and their cover face, the
+     * user's choice while its photo is shown, else their clearest face. Named people come
+     * first, then the rest, each by most photos. Hidden photos count for no one, and a person
+     * left with no photo is left out.
+     */
+    suspend fun people(): List<PersonSummary> =
+        withContext(Dispatchers.IO) {
+            val faces =
+                db.peopleQueries
+                    .visibleFaces()
+                    .executeAsList()
+                    .groupBy { it.person_id!! }
+            db.peopleQueries
+                .persons()
+                .executeAsList()
+                .mapNotNull { p ->
+                    val shown = faces[p.id].orEmpty()
+                    if (shown.isEmpty()) return@mapNotNull null
+                    val cover =
+                        shown.firstOrNull { it.face_key == p.cover }
+                            ?: shown.maxWith(compareBy<VisibleFaces>({ it.score }).thenByDescending { it.face_key })
+                    PersonSummary(
+                        id = p.id,
+                        name = p.name,
+                        hidden = p.hidden != 0L,
+                        cover = ItemFace(cover.item_id!!, cover.face_key, cover.x0, cover.y0, cover.x1, cover.y1),
+                        photos = shown.distinctBy { it.fingerprint }.size,
+                    )
+                }.sortedWith(compareBy({ it.name == null }, { -it.photos }, { it.name.orEmpty() }, { it.id }))
+        }
+
+    /** [personId]'s faces, clearest first, for choosing a cover; photos hidden left out. */
+    suspend fun personFaces(personId: String): List<ItemFace> =
+        withContext(Dispatchers.IO) {
+            db.peopleQueries
+                .visibleFacesOf(personId)
+                .executeAsList()
+                .sortedWith(compareByDescending<VisibleFacesOf> { it.score }.thenBy { it.face_key })
+                .map { ItemFace(it.item_id!!, it.face_key, it.x0, it.y0, it.x1, it.y1) }
+        }
+
+    /** Faces [keys] that are in photos shown (not hidden, present), in the order given; others left out. */
+    suspend fun facesWithKeys(keys: List<String>): List<ItemFace> =
+        withContext(Dispatchers.IO) {
+            val found =
+                keys
+                    .distinct()
+                    .chunked(CHUNK)
+                    .flatMap { db.peopleQueries.visibleFacesWithKeys(it).executeAsList() }
+                    .associateBy { it.face_key }
+            keys.mapNotNull { k -> found[k]?.let { ItemFace(it.item_id!!, it.face_key, it.x0, it.y0, it.x1, it.y1) } }
+        }
+
+    /** The faces found in item [itemId], left to right, with whose each is; none when it is hidden. */
+    suspend fun facesIn(itemId: String): List<FaceInItem> =
+        withContext(Dispatchers.IO) {
+            db.peopleQueries.facesIn(itemId).executeAsList().map {
+                FaceInItem(
+                    face = ItemFace(itemId, it.face_key, it.x0, it.y0, it.x1, it.y1),
+                    personId = it.person_id,
+                    name = it.name,
+                    personHidden = it.person_hidden == 1L,
                 )
             }
         }
@@ -223,6 +312,8 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
                     city = query.place?.city,
                     region = query.place?.region,
                     country = query.place?.country,
+                    people = query.people,
+                    peopleCount = query.people.size.toLong(),
                     limit = if (paged) limit else Long.MAX_VALUE,
                     offset = if (paged) offset else 0,
                 ).executeAsList()
@@ -428,6 +519,14 @@ data class TimelineItem(
 
 data class AlbumSummary(val id: String, val name: String, val count: Long, val cover: TimelineItem?)
 
+/** The box is in thousandths of the upright photo's width and height. */
+data class ItemFace(val itemId: String, val key: String, val x0: Long, val y0: Long, val x1: Long, val y1: Long)
+
+data class PersonSummary(val id: String, val name: String?, val hidden: Boolean, val cover: ItemFace, val photos: Int)
+
+/** A face in an item, and the person it is ([personId] null for no one). */
+data class FaceInItem(val face: ItemFace, val personId: String?, val name: String?, val personHidden: Boolean)
+
 /** A town and how many visible items were taken there. */
 data class PlaceCount(val city: String, val region: String?, val country: String?, val count: Long)
 
@@ -449,6 +548,7 @@ data class SearchQuery(
     /** As [Library.cameras] lists it. */
     val camera: String? = null,
     val place: PlaceFilter? = null,
+    val people: Set<String> = emptySet(),
 ) {
     val words: List<String> get() = text.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
 }
@@ -507,6 +607,9 @@ sealed interface ItemQuery {
     data object Hidden : Scope
 
     data class Album(val id: String) : Scope
+
+    /** The photos a person ([Library.people]) is in, as decided or grouped; not those only suggested. */
+    data class Person(val id: String) : Scope
 
     data class Search(val query: SearchQuery) : ItemQuery
 }

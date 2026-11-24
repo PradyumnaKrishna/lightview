@@ -6,12 +6,14 @@ import '../../domain/models/mark.dart';
 import '../../domain/models/repair.dart';
 import '../../domain/models/scope.dart';
 import '../../domain/models/selection_summary.dart';
+import '../../providers/engine_providers.dart';
 import '../../providers/selection_provider.dart';
 import '../../ui/components/action_sheet.dart';
 import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../choices/choice_actions.dart';
+import '../people/people_actions.dart';
 import '../repair/repair_sheet.dart';
 
 /// The timeline's selection chrome while [selecting]: the count at the top left and the
@@ -118,6 +120,12 @@ class _SelectionSheet extends ConsumerWidget {
     };
     return ActionSheet(
       actions: [
+        if (scope.kind == ScopeKind.person)
+          (
+            icon: Icons.person_remove_outlined,
+            label: 'Not ${_personName(ref, scope.key!) ?? 'them'}',
+            onPressed: act((ids) => notThisPerson(context, ref, scope.key!, ids)),
+          ),
         // Hidden items are neither shared nor saved to Downloads, which other apps can read.
         if (!hidden) ...[
           (
@@ -167,6 +175,10 @@ class _SelectionSheet extends ConsumerWidget {
     );
   }
 }
+
+/// Person [id]'s name, null until named.
+String? _personName(WidgetRef ref, String id) =>
+    ref.watch(peopleProvider.select((v) => v.value?.where((p) => p.id == id).firstOrNull?.name));
 
 class _SlideIn extends StatelessWidget {
   const _SlideIn({required this.from, required this.child});

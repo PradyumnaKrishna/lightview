@@ -5,31 +5,102 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtException
 import ai.onnxruntime.OrtSession
+import `in`.onpy.lightview.engine.ml.DetectedFace
 import `in`.onpy.lightview.engine.ml.FaceDetector
 import `in`.onpy.lightview.engine.ml.FaceEmbedder
 import `in`.onpy.lightview.engine.ml.ImageEncoder
 import `in`.onpy.lightview.engine.ml.Inferred
 import `in`.onpy.lightview.engine.ml.ModelPack
 import `in`.onpy.lightview.engine.ml.ModelRuntime
+import `in`.onpy.lightview.engine.ml.Pixels
 import `in`.onpy.lightview.engine.ml.Role
+import `in`.onpy.lightview.engine.ml.Scrfd
 import java.io.File
 import java.nio.FloatBuffer
 
 /**
- * The core's [ModelRuntime] on ONNX Runtime, CPU only. Each role's runner (the detector's
- * decoding, the encoders' pre-processing) arrives with the feature that needs it; until
- * then [roles] leaves it out, and the Analysis stage doesn't analyse for it.
+ * The core's [ModelRuntime] on ONNX Runtime, CPU only: People's detector and matcher run here.
+ * The image encoder arrives with Photo search; until then [roles] leaves it out, and the
+ * Analysis stage doesn't analyse for it.
  */
 class OnnxRuntime : ModelRuntime {
-    override val roles: Set<Role> = emptySet()
+    override val roles: Set<Role> = setOf(Role.FaceDetector, Role.FaceEmbedder)
 
-    override fun faceDetector(pack: ModelPack, file: File): Inferred<FaceDetector> = missing(Role.FaceDetector)
+    override fun faceDetector(pack: ModelPack, file: File): Inferred<FaceDetector> =
+        when (val model = OnnxModel.open(file)) {
+            is Inferred.Done -> Inferred.Done(ScrfdDetector(pack, model.value))
+            is Inferred.ModelBroken -> model
+            is Inferred.InputRejected -> model
+        }
 
-    override fun faceEmbedder(pack: ModelPack, file: File): Inferred<FaceEmbedder> = missing(Role.FaceEmbedder)
+    override fun faceEmbedder(pack: ModelPack, file: File): Inferred<FaceEmbedder> =
+        when (val model = OnnxModel.open(file)) {
+            is Inferred.Done -> Inferred.Done(MobileFaceNetEmbedder(pack, model.value))
+            is Inferred.ModelBroken -> model
+            is Inferred.InputRejected -> model
+        }
 
-    override fun imageEncoder(pack: ModelPack, file: File): Inferred<ImageEncoder> = missing(Role.ImageEncoder)
+    override fun imageEncoder(pack: ModelPack, file: File): Inferred<ImageEncoder> =
+        Inferred.ModelBroken("No runner for ${Role.ImageEncoder} in this build")
+}
 
-    private fun missing(role: Role) = Inferred.ModelBroken("No runner for $role in this build")
+/** SCRFD on ONNX Runtime: the core's [Scrfd] makes its input and decodes its outputs. */
+internal class ScrfdDetector(override val pack: ModelPack, private val model: OnnxModel) : FaceDetector {
+    private val contract = pack.model(Role.FaceDetector).contract
+    private val scrfd = Scrfd(side = contract.width)
+
+    override fun detect(image: Pixels): Inferred<List<DetectedFace>> {
+        val shape = longArrayOf(1, 3, contract.height.toLong(), contract.width.toLong())
+        return when (val out = model.run(contract.input, scrfd.input(image), shape, contract.outputs)) {
+            is Inferred.Done -> Inferred.Done(scrfd.decode(out.value, image))
+            is Inferred.ModelBroken -> out
+            is Inferred.InputRejected -> out
+        }
+    }
+
+    override fun close() = model.close()
+}
+
+/**
+ * MobileFaceNet on ONNX Runtime: aligned chips as (v - mean) / std, channels first, all at once;
+ * one vector per chip, in order, as the model gives it (not unit length).
+ */
+internal class MobileFaceNetEmbedder(override val pack: ModelPack, private val model: OnnxModel) : FaceEmbedder {
+    private val contract = pack.model(Role.FaceEmbedder).contract
+
+    override fun embed(chips: List<Pixels>): Inferred<List<FloatArray>> {
+        if (chips.isEmpty()) return Inferred.Done(emptyList())
+        val side = contract.width
+        val plane = side * side
+        val input = FloatArray(chips.size * 3 * plane)
+        for ((n, chip) in chips.withIndex()) {
+            require(chip.width == side && chip.height == side) { "A chip must be $side px" }
+            for (i in 0 until plane) {
+                for (c in 0 until 3) {
+                    input[(n * 3 + c) * plane + i] =
+                        ((chip.rgb[i * 3 + c].toInt() and 0xFF) - contract.mean) / contract.std
+                }
+            }
+        }
+        val shape = longArrayOf(chips.size.toLong(), 3, side.toLong(), side.toLong())
+        return when (val out = model.run(contract.input, input, shape, contract.outputs)) {
+            is Inferred.Done -> {
+                val flat = out.value.single()
+                val d = contract.dimension
+                Inferred.Done(List(chips.size) { n -> flat.copyOfRange(n * d, n * d + d) })
+            }
+
+            is Inferred.ModelBroken -> {
+                out
+            }
+
+            is Inferred.InputRejected -> {
+                out
+            }
+        }
+    }
+
+    override fun close() = model.close()
 }
 
 /**
@@ -67,7 +138,8 @@ class OnnxModel private constructor(private val session: OrtSession) : AutoClose
         /** Threads per session: the phones' big and middle cores, measured best on both. */
         const val THREADS = 4
 
-        private val ENV: OrtEnvironment by lazy { OrtEnvironment.getEnvironment() }
+        // ONNX Runtime's telemetry is off: inference stays on the phone, and so does what it learns.
+        private val ENV: OrtEnvironment by lazy { OrtEnvironment.getEnvironment().apply { setTelemetry(false) } }
 
         /** Loads [file]; [Inferred.ModelBroken] when ONNX Runtime refuses it. */
         fun open(file: File): Inferred<OnnxModel> =

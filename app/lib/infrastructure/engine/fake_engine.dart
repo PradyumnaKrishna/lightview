@@ -28,6 +28,7 @@ import '../../domain/models/storage_use.dart';
 import '../../domain/models/sync.dart';
 import '../../providers/engine_providers.dart';
 import 'clients.dart';
+import 'fake_people.dart';
 import 'fake_smart_features.dart';
 
 /// Days and capture times are wall-clock values held in UTC fields, so no time zone or
@@ -55,10 +56,14 @@ class FakeEngine
     backupClientProvider.overrideWithValue(this),
     syncClientProvider.overrideWithValue(this),
     smartFeaturesClientProvider.overrideWithValue(smartFeatures),
+    peopleClientProvider.overrideWithValue(people),
   ];
 
   /// Smart features, faked on their own.
   final FakeSmartFeatures smartFeatures;
+
+  /// People in the fake library's items, faked on their own.
+  late final FakePeople people = FakePeople([for (final f in _items) f.item.id]);
 
   FakeEngine({
     this.itemCount = 15600,
@@ -132,7 +137,7 @@ class FakeEngine
   var _created = 0;
 
   /// Which items [scope] holds.
-  static bool Function(_Fake) _filter(Scope scope) => switch (scope.kind) {
+  bool Function(_Fake) _filter(Scope scope) => switch (scope.kind) {
     ScopeKind.timeline => (f) => !f.hidden && !f.archived,
     ScopeKind.favorites => (f) => !f.hidden && f.item.isFavorite,
     ScopeKind.archived => (f) => !f.hidden && f.archived,
@@ -141,11 +146,12 @@ class FakeEngine
     // Keyed "id:path", as the engine's; the fake's one tree is library folder 1's.
     ScopeKind.folder => (f) => !f.hidden && '1:${f.folder}' == scope.key,
     ScopeKind.search => _matcher(SearchQuery.decode(scope.key!)),
+    ScopeKind.person => (f) => !f.hidden && people.holds(scope.key!, f.item.id),
   };
 
   /// The search rules: every word somewhere in the name, folder,
   /// camera, place or album names; every filter; never hidden, archived included.
-  static bool Function(_Fake) _matcher(SearchQuery query) {
+  bool Function(_Fake) _matcher(SearchQuery query) {
     final terms = query.words.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     return (f) {
       if (f.hidden) return false;
@@ -155,6 +161,7 @@ class FakeEngine
       if (query.from != null && day.isBefore(query.from!)) return false;
       if (query.until != null && !day.isBefore(query.until!)) return false;
       if (query.types.isNotEmpty && !query.types.any(f.types.contains)) return false;
+      if (!query.people.every((p) => people.holds(p, f.item.id))) return false;
       if (terms.isEmpty) return true;
       final text = [f.name, f.folder, f.camera, f.place, ...f.albums].join(' ').toLowerCase();
       return terms.every(text.contains);
@@ -240,6 +247,7 @@ class FakeEngine
       syncBackup: change is SetSyncBackup ? change.level : s.syncBackup,
       backupEvery: s.backupEvery,
       analysisWhileChargingOnly: change is SetAnalysisWhileChargingOnly ? change.on : s.analysisWhileChargingOnly,
+      whosWhoClosed: change is SetWhosWhoClosed || s.whosWhoClosed,
     );
     _settingsChanges.add(_settings);
   }

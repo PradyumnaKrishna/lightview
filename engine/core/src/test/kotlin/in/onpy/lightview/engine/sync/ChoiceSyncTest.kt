@@ -5,6 +5,8 @@ import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.testUser
 import `in`.onpy.lightview.engine.user.AlbumName
+import `in`.onpy.lightview.engine.user.FaceBox
+import `in`.onpy.lightview.engine.user.FaceKey
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.engine.user.UserData
@@ -44,6 +46,27 @@ class ChoiceSyncTest {
         tablet.sync.run()
         phone.sync.run()
         assertEquals(emptySet(), phone.favorites())
+    }
+
+    @Test
+    fun `a person named on one device, and a merge done on the other, reach both`() {
+        val phone = Device("phone")
+        val tablet = Device("tablet")
+        val face = { box: Int -> FaceKey(a, FaceBox(box, box, box + 100, box + 100)) }
+        val asha = phone.choices.people.create(listOf(face(100)), AlbumName.parse("Asha"))
+        val other = phone.choices.people.create(listOf(face(400)))
+        phone.sync.run()
+        tablet.sync.run()
+
+        clock.advance(Duration.ofMinutes(1))
+        tablet.choices.people.merge(asha, listOf(other))
+        tablet.sync.run()
+        phone.sync.run()
+
+        val folded = phone.choices.people.folded()
+        assertEquals(setOf(asha), folded.persons.keys)
+        assertEquals("Asha", folded.persons.getValue(asha).name)
+        assertEquals(asha, folded.resolve(other))
     }
 
     @Test

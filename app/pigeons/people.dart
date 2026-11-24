@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Contract v3: People. Regenerate: dart run pigeon --input pigeons/people.dart
+import 'package:pigeon/pigeon.dart';
+
+@ConfigurePigeon(
+  PigeonOptions(
+    dartOut: 'lib/infrastructure/engine/pigeon/people.g.dart',
+    kotlinOut: 'android/app/src/main/kotlin/in/onpy/lightview/host/people/People.g.kt',
+    kotlinOptions: KotlinOptions(package: '`in`.onpy.lightview.host.people'),
+    copyrightHeader: 'pigeons/copyright.txt',
+  ),
+)
+/// The box is in thousandths of the upright photo's width and height.
+class FaceMessage {
+  FaceMessage({
+    required this.itemId,
+    required this.key,
+    required this.x0,
+    required this.y0,
+    required this.x1,
+    required this.y1,
+  });
+
+  String itemId;
+  String key;
+  int x0;
+  int y0;
+  int x1;
+  int y1;
+}
+
+/// A person, or an unnamed group (from 2 photos); [name] null until named.
+class PersonMessage {
+  PersonMessage({required this.id, required this.hidden, required this.cover, required this.photos});
+
+  String id;
+  String? name;
+  bool hidden;
+  FaceMessage cover;
+  int photos;
+}
+
+/// A group that may be a person, for Review: its ID, its faces (least like the person
+/// first, so a mistake shows), and how alike it is on average (0–1).
+class SuggestionMessage {
+  SuggestionMessage({required this.group, required this.faces, required this.score});
+
+  String group;
+  List<FaceMessage> faces;
+  double score;
+}
+
+/// Part of a person for Split: faces grouping holds tightly together.
+class PartMessage {
+  PartMessage({required this.faces});
+
+  List<FaceMessage> faces;
+}
+
+class PeopleMessage {
+  PeopleMessage({required this.people});
+
+  /// Named people first, then the rest, each by most photos; hidden ones included and marked.
+  List<PersonMessage> people;
+}
+
+/// A face in an item, and who it is ([personId] null: no one yet).
+class FaceInItemMessage {
+  FaceInItemMessage({required this.face, required this.personHidden});
+
+  FaceMessage face;
+  String? personId;
+  String? name;
+  bool personHidden;
+}
+
+/// done: a group the user changed becomes a person with a new ID; badName: blank or over 100 characters.
+enum PersonResult { done, notFound, badName }
+
+class PersonOutcomeMessage {
+  PersonOutcomeMessage({required this.result});
+
+  PersonResult result;
+  String? id;
+
+  /// For a merge or an answer: what [PeopleApi.undo] takes, while its toast or History shows.
+  int? undo;
+}
+
+@EventChannelApi()
+abstract class PeopleEvents {
+  /// Everyone now, then after each change.
+  PeopleMessage people();
+}
+
+@HostApi()
+abstract class PeopleApi {
+  /// Most alike first, at most 20.
+  @async
+  List<SuggestionMessage> suggestions(String personId);
+
+  /// [id] may be a group, which becomes a person.
+  @async
+  PersonOutcomeMessage answer(String id, List<String> yes, List<String> no);
+
+  /// Most alike first, at most 5.
+  @async
+  List<String> candidates(String faceKey);
+
+  /// [personId]'s faces in the parts grouping holds together, largest first, for Split.
+  @async
+  List<PartMessage> parts(String personId);
+
+  /// [personId]'s faces, clearest first, to choose a cover from.
+  @async
+  List<FaceMessage> personFaces(String personId);
+
+  /// Left to right; none for a hidden item.
+  @async
+  List<FaceInItemMessage> facesIn(String itemId);
+
+  /// Null while there is none.
+  @async
+  String? faceImage(String faceKey);
+
+  /// An empty [name] takes the name away.
+  @async
+  PersonOutcomeMessage rename(String id, String name);
+
+  @async
+  PersonOutcomeMessage setHidden(String id, bool hidden);
+
+  @async
+  PersonOutcomeMessage setCover(String id, String faceKey);
+
+  @async
+  PersonOutcomeMessage decide(String id, List<String> faceKeys, bool confirmed);
+
+  @async
+  PersonOutcomeMessage removeItems(String id, List<String> itemIds);
+
+  /// A new person of [faceKeys], named [name]; its ID.
+  @async
+  PersonOutcomeMessage newPerson(List<String> faceKeys, String name);
+
+  @async
+  void ignoreFace(String faceKey, bool ignored);
+
+  /// Merges [others] into [into]: their faces, and a name when [into] has none, go to [into].
+  @async
+  PersonOutcomeMessage merge(String into, List<String> others);
+
+  /// Takes back the merge or answer [undo] names.
+  @async
+  void undo(int undo);
+}

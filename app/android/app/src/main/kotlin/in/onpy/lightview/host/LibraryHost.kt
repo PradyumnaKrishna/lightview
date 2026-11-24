@@ -79,6 +79,10 @@ internal class LibraryHost(private val engine: () -> LightViewEngine) : LibraryA
                 ItemQuery.Folder(folder!!.sourceId, folder!!.path)
             }
 
+            ScopeKind.PERSON -> {
+                ItemQuery.Person(personId!!)
+            }
+
             ScopeKind.SEARCH -> {
                 search!!.let { s ->
                     ItemQuery.Search(
@@ -90,6 +94,7 @@ internal class LibraryHost(private val engine: () -> LightViewEngine) : LibraryA
                             camera = s.camera,
                             // A city alone matches it in any region and country.
                             place = s.place?.let { PlaceFilter(it, null, null) },
+                            people = s.people.orEmpty().toSet(),
                         ),
                     )
                 }

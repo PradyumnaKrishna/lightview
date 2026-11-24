@@ -42,6 +42,22 @@ class SmartFeaturesTest {
         }
 
     @Test
+    fun `analysing again finds everything again from the kept previews, reading nothing`() =
+        runTest {
+            val h = PipelineHarness().apply { indexed("a.jpg") }
+            h.models.installFake(fakeCatalog().packFor(Component.People))
+            h.analysis().slice { true }
+            val opens = h.source.opens
+
+            h.features().analyseAgain(Component.People)
+            assertEquals(1, h.analysis().pending()?.left)
+            h.analysis().slice { true }
+
+            assertEquals(1, h.store.faces(h.contentKey("a.jpg")).size)
+            assertEquals(opens, h.source.opens)
+        }
+
+    @Test
     fun `what a batch found before its component was removed is not written back`() =
         runTest {
             val h = PipelineHarness().apply { indexed("a.jpg") }

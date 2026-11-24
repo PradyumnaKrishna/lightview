@@ -59,6 +59,7 @@ WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'timeline' THEN b.hidden =
   AND (:sourceId IS NULL OR b.source_id = :sourceId)
   AND (:path IS NULL OR b.parent_path = :path)
   AND (:albumId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
+  AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId AND how IN ('confirmed', 'grouped')))
 GROUP BY day
 ORDER BY day DESC;
 
@@ -70,6 +71,7 @@ WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'timeline' THEN b.hidden =
   AND (:sourceId IS NULL OR b.source_id = :sourceId)
   AND (:path IS NULL OR b.parent_path = :path)
   AND (:albumId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
+  AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId AND how IN ('confirmed', 'grouped')))
   AND b.local_date_time >= :fromMillis AND b.local_date_time < :toMillis
 ORDER BY b.local_date_time DESC, b.id;
 
@@ -82,9 +84,6 @@ LEFT JOIN processing_state ps ON ps.asset_id = t.id
 LEFT JOIN asset_place pl ON pl.asset_id = t.id
 WHERE t.id = ?;
 
--- One page of a scope, newest first: a folder (:sourceId and :path), a mark
--- ('favorite', 'archived' or 'hidden'), or an album. Hidden items appear only when
--- the scope asks for them.
 scoped:
 SELECT * FROM browse_item
 WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'timeline' THEN hidden = 0 AND archived = 0 ELSE hidden = 0 END
@@ -93,6 +92,7 @@ WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'timeline' THEN hidden = 0 A
   AND (:sourceId IS NULL OR source_id = :sourceId)
   AND (:path IS NULL OR parent_path = :path)
   AND (:albumId IS NULL OR fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
+  AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId AND how IN ('confirmed', 'grouped')))
 ORDER BY local_date_time DESC, id
 LIMIT :limit OFFSET :offset;
 
@@ -103,7 +103,8 @@ WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'timeline' THEN hidden = 0 A
   AND (:mark IS NOT 'archived' OR archived = 1)
   AND (:sourceId IS NULL OR source_id = :sourceId)
   AND (:path IS NULL OR parent_path = :path)
-  AND (:albumId IS NULL OR fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId));
+  AND (:albumId IS NULL OR fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
+  AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId AND how IN ('confirmed', 'grouped')));
 
 albums:
 SELECT al.id, al.name, al.cover, al.updated_at,
@@ -139,6 +140,8 @@ WHERE hidden = 0
         AND max(width, height) >= 2.5 * min(width, height)))
   AND (:camera IS NULL OR trim(coalesce(make, '') || ' ' || coalesce(model, '')) = :camera)
   AND (:city IS NULL OR (city = :city AND (:region IS NULL OR region = :region) AND (:country IS NULL OR country = :country)))
+  AND (SELECT count(DISTINCT f.person_id) FROM people_face f
+       WHERE f.fingerprint = search_item.fingerprint AND f.person_id IN :people AND f.how IN ('confirmed', 'grouped')) = :peopleCount
 ORDER BY local_date_time DESC, id
 LIMIT :limit OFFSET :offset;
 

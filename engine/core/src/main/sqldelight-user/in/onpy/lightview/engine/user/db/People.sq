@@ -1,0 +1,86 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Faces are named by their key ('<fingerprint>:<x0,y0,x1,y1>'), never by a detector's row, so
+-- these outlive regrouping and new models.
+
+-- A person merged into another, or removed, has no row; its faces stay in person_face.
+CREATE TABLE person (
+    id TEXT NOT NULL PRIMARY KEY,      -- UUID
+    name TEXT,                         -- null: not named yet
+    hidden INTEGER NOT NULL,
+    cover TEXT                         -- a face key; null: People picks the clearest face
+);
+
+-- Faces the user said are (confirmed 1) or are not (0) a person, merged or not.
+CREATE TABLE person_face (
+    person_id TEXT NOT NULL,
+    face TEXT NOT NULL,
+    confirmed INTEGER NOT NULL,
+    at INTEGER NOT NULL,               -- the winning operation's (at, n, id), so the newest
+    n INTEGER NOT NULL,                -- of several persons' choices on a face wins (ml/People)
+    op TEXT NOT NULL,
+    PRIMARY KEY (person_id, face)
+);
+
+-- Persons merged into another: a late choice on one lands on where it went.
+CREATE TABLE person_merged (
+    id TEXT NOT NULL PRIMARY KEY,
+    into_id TEXT NOT NULL
+);
+
+-- Boxes the user said are not a face.
+CREATE TABLE face_ignored (
+    fingerprint TEXT NOT NULL,
+    box TEXT NOT NULL,
+    PRIMARY KEY (fingerprint, box)
+);
+
+persons:
+SELECT * FROM person;
+
+personRow:
+SELECT * FROM person WHERE id = ?;
+
+putPerson:
+INSERT OR REPLACE INTO person VALUES ?;
+
+removePerson:
+DELETE FROM person WHERE id = ?;
+
+personFaces:
+SELECT * FROM person_face;
+
+facesOfPerson:
+SELECT * FROM person_face WHERE person_id = ?;
+
+clearFacesOf:
+DELETE FROM person_face WHERE person_id = ?;
+
+putPersonFace:
+INSERT OR REPLACE INTO person_face VALUES ?;
+
+merges:
+SELECT * FROM person_merged;
+
+setMerged:
+INSERT OR REPLACE INTO person_merged VALUES (?, ?);
+
+clearMerged:
+DELETE FROM person_merged WHERE id = ?;
+
+ignoredFaces:
+SELECT * FROM face_ignored;
+
+setIgnored:
+INSERT OR REPLACE INTO face_ignored VALUES (?, ?);
+
+clearIgnoredOf:
+DELETE FROM face_ignored WHERE fingerprint = ?;
+
+-- The winning operation for each item of one subject's field: a person's faces, a photo's
+-- ignored boxes.
+itemWinnersOf:
+SELECT o.* FROM choice_op o
+WHERE o.subject = :subject AND o.field = :field
+  AND NOT EXISTS (SELECT 1 FROM choice_op p
+                  WHERE p.subject = o.subject AND p.field = o.field AND p.item = o.item
+                    AND (p.at > o.at OR (p.at = o.at AND (p.n > o.n OR (p.n = o.n AND p.id > o.id)))));

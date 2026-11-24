@@ -80,6 +80,9 @@ class FakeSmartFeatures implements SmartFeaturesClient {
     return true;
   }
 
+  @override
+  Future<bool> analyseAgain(Feature feature) async => _states[feature] is FeatureOn;
+
   void _changed() => _changes.add(now);
 
   SmartFeature _feature(Feature f) => (

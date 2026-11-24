@@ -12,7 +12,7 @@ import 'package:pigeon/pigeon.dart';
     copyrightHeader: 'pigeons/copyright.txt',
   ),
 )
-enum ScopeKind { timeline, favorites, archived, hidden, album, folder, search }
+enum ScopeKind { timeline, favorites, archived, hidden, album, folder, search, person }
 
 /// [path] below the library folder; "" for the library folder itself.
 class FolderKeyMessage {
@@ -24,12 +24,14 @@ class FolderKeyMessage {
 
 enum MediaTypeMessage { photos, videos, motionPhotos, livePhotos, raw, screenshots, panoramas }
 
-/// What a grid shows: [albumId] for an album, [folder] for a folder, [search] for a search.
+/// What a grid shows: [albumId] for an album, [folder] for a folder, [search] for a search,
+/// [personId] for a person's photos.
 class ScopeMessage {
   ScopeMessage({required this.kind});
 
   ScopeKind kind;
   String? albumId;
+  String? personId;
   FolderKeyMessage? folder;
   SearchMessage? search;
 }
@@ -45,6 +47,9 @@ class SearchMessage {
   int? untilDay;
 
   List<MediaTypeMessage> types;
+
+  /// Every one of these people is in the item, not any.
+  List<String>? people;
 }
 
 /// [signature] moves when any of its tiles changes.

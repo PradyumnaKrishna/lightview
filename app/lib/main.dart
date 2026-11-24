@@ -20,10 +20,19 @@ void main() {
   PaintingBinding.instance.imageCache
     ..maximumSizeBytes = 256 << 20
     ..maximumSize = 3000;
-  // Credited in Settings › About › Licence (the licences page): GeoNames requires attribution.
+  // Credited in Settings › About › Licence (the licences page): GeoNames requires attribution;
+  // the engine's native parts aren't Dart packages, so Flutter doesn't list them by itself.
   LicenseRegistry.addLicense(
     () => Stream.fromIterable(const [
       LicenseEntryWithLineBreaks(['GeoNames'], 'Place names from GeoNames (geonames.org), CC BY 4.0.'),
+      LicenseEntryWithLineBreaks(
+        ['InsightFace buffalo_sc'],
+        'People finds and recognises faces with InsightFace\'s buffalo_sc models (SCRFD and MobileFaceNet), '
+        'which are available for non-commercial research purposes only. They are never bundled with Light '
+        'View: they are downloaded from InsightFace\'s own release only after the licence is accepted on '
+        'this phone.',
+      ),
+      LicenseEntryWithLineBreaks(['ONNX Runtime'], _onnxRuntimeLicence),
     ]),
   );
   // The real engine, or with --dart-define=ENGINE=fake the generated library.
@@ -82,3 +91,26 @@ class _LightViewAppState extends ConsumerState<LightViewApp> {
     );
   }
 }
+
+/// ONNX Runtime's licence, which runs the smart features' models.
+const _onnxRuntimeLicence = '''MIT License
+
+Copyright (c) Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.''';

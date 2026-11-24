@@ -13,6 +13,7 @@ import java.time.Clock
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * The pipeline's Analysis stage ([StageId.Analysis]): finds faces and image vectors in
@@ -187,15 +188,33 @@ class Analysis(
                         is Inferred.ModelBroken -> return Analysed.Unloadable(r.detail)
                     }
                 if (found.isEmpty()) return Analysed.Kept(DerivedStore.Result.Faces(emptyList()))
+                // Chips are cut from the whole master, not the detector's smaller input, so small
+                // faces in group photos keep their detail.
+                val whole = ports.decode(master, WHOLE) ?: return failed(UNDECODABLE)
                 val side = pack.model(Role.FaceEmbedder).contract.width
-                val vectors =
-                    when (val r = embedder.embed(found.map { FaceChips.crop(image, it, side) })) {
+                val template = Faces.arcface(side)
+                val points = found.map { Align.pointsIn(whole, it) }
+                val chips = points.map { Align.chip(whole, it, template, side) }
+                val raw =
+                    when (val r = embedder.embed(chips)) {
                         is Inferred.Done -> r.value
                         is Inferred.InputRejected -> return failed(r.detail)
                         is Inferred.ModelBroken -> return Analysed.Unloadable(r.detail)
                     }
-                if (vectors.size != found.size) return failed("${vectors.size} vectors for ${found.size} faces")
-                val faces = found.zip(vectors) { face, vector -> stored(face, vector) ?: return failed(NOT_FINITE) }
+                if (raw.size != found.size) return failed("${raw.size} vectors for ${found.size} faces")
+                val faces =
+                    found.indices.map { i ->
+                        val norm = sqrt(raw[i].fold(0.0) { s, x -> s + x * x }).toFloat()
+                        if (!(norm > 0f) || !norm.isFinite()) return failed(NOT_FINITE)
+                        val f = found[i]
+                        val size =
+                            maxOf(
+                                (f.right - f.left) * whole.width,
+                                (f.bottom - f.top) * whole.height,
+                            ).roundToInt()
+                        val quality = FaceQuality.of(points[i], template, size, f.score, chips[i], norm)
+                        stored(f, FloatArray(raw[i].size) { raw[i][it] / norm }, quality) ?: return failed(NOT_FINITE)
+                    }
                 Analysed.Kept(DerivedStore.Result.Faces(faces))
             }
 
@@ -282,13 +301,14 @@ class Analysis(
 
     /**
      * [face] as kept: its box (edges in order) and keypoints in thousandths of the photo,
-     * with [vector]; null when the model gave a value that isn't a number.
+     * with its unit [vector] and [quality]; null when a value isn't a number.
      */
-    private fun stored(face: DetectedFace, vector: FloatArray): DerivedStore.Face? {
+    private fun stored(face: DetectedFace, vector: FloatArray, quality: FaceQuality): DerivedStore.Face? {
         val values =
             listOf(face.left, face.top, face.right, face.bottom, face.score) +
                 face.keypoints.flatMap { listOf(it.x, it.y) }
-        if (!values.all(Float::isFinite) || !vector.all(Float::isFinite)) return null
+        val measures = listOf(quality.sharpness, quality.yaw, quality.pitch)
+        if (!(values + measures).all(Float::isFinite) || !vector.all(Float::isFinite)) return null
 
         fun t(v: Float) = (v * DerivedStore.Face.THOUSANDTHS).roundToInt().coerceIn(0, DerivedStore.Face.THOUSANDTHS)
         return DerivedStore.Face(
@@ -297,18 +317,19 @@ class Analysis(
             t(maxOf(face.left, face.right)),
             t(maxOf(face.top, face.bottom)),
             face.keypoints.flatMap { listOf(t(it.x), t(it.y)) },
-            face.score,
             vector,
+            quality,
         )
     }
 
     /**
-     * The ports a slice opened, each once, and the photo it last decoded, so two kinds
-     * wanting the same size decode it once.
+     * The ports a slice opened, each once, and the photo it last decoded at each size, so
+     * two kinds wanting the same size decode it once.
      */
     private class Ports(private val runtime: ModelRuntime, private val decoder: PixelDecoder) : AutoCloseable {
         private val opened = mutableMapOf<Role, Inferred<ModelPort>>()
-        private var decoded: Triple<File, Int, Pixels?>? = null
+        private var decodedFrom: File? = null
+        private val decoded = HashMap<Int, Pixels?>()
 
         fun detector(t: Target) =
             open(Role.FaceDetector) {
@@ -326,8 +347,11 @@ class Analysis(
             }
 
         fun decode(master: File, longSide: Int): Pixels? {
-            decoded?.let { (file, side, pixels) -> if (file == master && side == longSide) return pixels }
-            return decoder.decode(master, longSide).also { decoded = Triple(master, longSide, it) }
+            if (decodedFrom != master) {
+                decoded.clear()
+                decodedFrom = master
+            }
+            return decoded.getOrPut(longSide) { decoder.decode(master, longSide) }
         }
 
         @Suppress("UNCHECKED_CAST")
@@ -341,10 +365,13 @@ class Analysis(
 
     companion object {
         /** Our pre-processing for faces (decoding, cropping or alignment, what is kept); see [Derivations.faces]. */
-        const val FACES_VERSION = 1L
+        const val FACES_VERSION = 2L
 
         /** Our pre-processing for image vectors; see [Derivations.image]. */
         const val IMAGE_VERSION = 1L
+
+        /** A long side larger than any master: decoded whole. */
+        private const val WHOLE = 1 shl 14
 
         const val BATCH = 32
 

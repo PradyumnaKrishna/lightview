@@ -10,6 +10,7 @@ class FilterPill extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.icon,
+    this.leading,
     this.onDeleted,
   });
 
@@ -18,13 +19,15 @@ class FilterPill extends StatelessWidget {
   final ValueChanged<bool> onSelected;
   final IconData? icon;
 
+  final Widget? leading;
+
   /// With it, a selected pill shows ✕ to clear itself (the Material input-chip way).
   final VoidCallback? onDeleted;
 
   @override
   Widget build(BuildContext context) => FilterChip(
     label: Text(label),
-    avatar: icon == null ? null : Icon(icon, size: IconSizes.small),
+    avatar: leading ?? (icon == null ? null : Icon(icon, size: IconSizes.small)),
     selected: selected,
     showCheckmark: false,
     shape: const StadiumBorder(),

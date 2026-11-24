@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/library_status.dart';
+import '../../domain/models/people.dart';
 import '../../domain/models/settings.dart';
 import '../../providers/engine_providers.dart';
+import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/list_row.dart';
@@ -15,9 +17,12 @@ import '../../ui/components/state_view.dart';
 import '../../ui/components/status_card.dart';
 import '../../ui/components/tile_grid.dart';
 import '../../ui/format.dart';
+import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../../ui/typography.dart';
 import '../common_text.dart';
 import '../folders/folders_text.dart';
+import '../people/person_face.dart';
 import '../settings/backup_text.dart';
 import '../settings/settings_text.dart';
 
@@ -78,7 +83,7 @@ class LibraryPage extends ConsumerWidget {
         children: [
           if (_card(context, ref) case final card?)
             Padding(padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.l), child: card),
-          TileGrid(items: tiles),
+          TileGrid(items: tiles, top: ref.watch(peopleOnProvider) == true ? const _PeopleTile() : null),
           if (kDebugMode)
             ListRow(title: 'Components', icon: Icons.widgets_outlined, onTap: () => context.push(Routes.kit)),
         ],
@@ -122,6 +127,58 @@ class LibraryPage extends ConsumerWidget {
       ),
       _ => null,
     };
+  }
+}
+
+/// The People tile, once People is on: how many people, and the four with most photos;
+/// a face opens that person, anywhere else People. Hidden people are left out.
+class _PeopleTile extends ConsumerWidget {
+  const _PeopleTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final people = [
+      for (final p in ref.watch(peopleProvider).value ?? const <Person>[])
+        if (!p.hidden) p,
+    ];
+    // Named people come first, each by most photos; the tile wants most photos of all.
+    final top = ([...people]..sort((a, b) => b.photos.compareTo(a.photos))).take(4).toList();
+    final palette = context.palette;
+    return InkWell(
+      onTap: () => context.push(Routes.people),
+      child: Padding(
+        padding: const EdgeInsets.all(Space.l),
+        child: Column(
+          spacing: Space.m,
+          children: [
+            Row(
+              spacing: Space.l,
+              children: [
+                Icon(Icons.people_outline, color: palette.muted),
+                Expanded(child: Text('People', style: Theme.of(context).textTheme.bodyLarge)),
+                if (people.isNotEmpty) Text(formatCount(people.length), style: context.textStyles.muted),
+              ],
+            ),
+            if (top.isNotEmpty)
+              Row(
+                children: [
+                  for (final p in top)
+                    Expanded(
+                      child: FaceWithCaption(
+                        face: p.cover,
+                        size: 56,
+                        caption: p.name ?? '',
+                        onTap: () => context.push(Routes.person(p.id)),
+                      ),
+                    ),
+                  // Fewer than four keep their places on the left.
+                  for (var i = top.length; i < 4; i++) const Spacer(),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

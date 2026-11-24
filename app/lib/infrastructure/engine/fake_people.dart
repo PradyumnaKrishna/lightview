@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+import 'dart:math';
+
+import '../../domain/models/people.dart';
+import 'clients.dart';
+
+/// People for tests and `ENGINE=fake`: [named] people with names, then groups nobody named
+/// (big ones of 10 photos or more, then small ones under People's Show all), spread over the
+/// fake library's items ([itemIds], newest first). Review suggests groups to each person, Split
+/// cuts a person into a large part and smaller ones, and the picker's Looks like names a few
+/// people. Changes act on this copy only. No face has a picture ([faceImage] is null), so faces
+/// show as the placeholder grey.
+class FakePeople implements PeopleClient {
+  FakePeople(List<String> itemIds, {int named = 6}) {
+    const names = ['Asha', 'Ravi', 'Maa', 'Papa', 'Kabir', 'Meera', 'Dev', 'Nani'];
+    final scale = max(1, itemIds.length ~/ 400);
+    final sizes = [
+      for (var p = 0; p < named; p++) [120, 80, 60, 45, 30, 20, 16, 12][p % 8] * scale,
+      ...[40, 32, 25, 18, 14, 11],
+      ...[9, 8, 6, 5, 4, 3, 3, 2, 2, 2],
+    ];
+    for (var p = 0; p < sizes.length; p++) {
+      final count = min(sizes[p], itemIds.length);
+      if (count < 2) continue;
+      final every = itemIds.length / count;
+      final id = p < named ? 'person-$p' : 'group:fake-$p';
+      final items = {for (var i = 0; i < count; i++) itemIds[(p * 3 + (i * every).floor()) % itemIds.length]};
+      _people[id] = _FakePerson(
+        id: id,
+        name: p < named ? names[p % names.length] : null,
+        items: items,
+        cover: _faceOf(items.first, p),
+        slot: p,
+      );
+    }
+    _nextSlot = sizes.length;
+  }
+
+  final _people = <String, _FakePerson>{};
+  final _changes = StreamController<List<Person>>.broadcast();
+
+  /// What each undo handle takes back.
+  final _undos = <int, void Function()>{};
+
+  final _refused = <String, Set<String>>{};
+  final _ignored = <String>{};
+  var _nextId = 0;
+  var _nextSlot = 0;
+
+  /// The handles [undo] was called with, for tests.
+  final undone = <int>[];
+
+  /// Whether person [id] is in item [itemId], as decided or grouped: the Person scope.
+  bool holds(String id, String itemId) => _people[id]?.items.contains(itemId) ?? false;
+
+  List<Person> get now {
+    final shown = [
+      for (final p in _people.values)
+        if (p.items.length >= 2) (id: p.id, name: p.name, hidden: p.hidden, cover: p.cover, photos: p.items.length),
+    ];
+    shown.sort((a, b) {
+      if ((a.name == null) != (b.name == null)) return a.name == null ? 1 : -1;
+      return b.photos.compareTo(a.photos);
+    });
+    return shown;
+  }
+
+  @override
+  Stream<List<Person>> people() async* {
+    yield now;
+    yield* _changes.stream;
+  }
+
+  @override
+  Future<List<Suggestion>> suggestions(String personId) async {
+    final person = _people[personId];
+    if (person == null) return [];
+    final refused = _refused[personId] ?? const <String>{};
+    final named = _people.values.where((p) => p.name != null).length;
+    // Each group looks like one named person, by its place among the groups.
+    return [
+      for (final g in _people.values)
+        if (g.name == null && g.id != personId && !g.hidden && g.slot % max(1, named) == person.slot % max(1, named))
+          if ([
+                for (final item in g.items)
+                  if (!refused.contains(_faceOf(item, g.slot).key)) _faceOf(item, g.slot),
+              ]
+              case final faces when faces.isNotEmpty)
+            (group: g.id, faces: faces.reversed.toList(), score: 0.9 - g.slot / 100),
+    ];
+  }
+
+  @override
+  Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no}) async {
+    final person = _people[id];
+    if (person == null) return const PersonNotFound();
+    // Who each face came from, and whether the photo was new to the person.
+    final moved = <(_FakePerson?, String, bool)>[];
+    for (final f in yes) {
+      final from = _owner(f);
+      if (from == person) continue;
+      from?.items.remove(f.itemId);
+      moved.add((from, f.itemId, person.items.add(f.itemId)));
+    }
+    final refused = _refused.putIfAbsent(id, () => {});
+    final added = {for (final f in no) f.key}.difference(refused);
+    refused.addAll(added);
+    final undo = _nextId++;
+    _undos[undo] = () {
+      for (final (from, item, added) in moved) {
+        if (added) person.items.remove(item);
+        from?.items.add(item);
+      }
+      refused.removeAll(added);
+    };
+    _changed();
+    return PersonDone(id, undo: undo);
+  }
+
+  @override
+  Future<List<String>> candidates(Face face) async {
+    final owner = _owner(face);
+    final named = [
+      for (final p in _people.values)
+        if (p.name != null && !p.hidden && p != owner) p,
+    ];
+    final slot = owner?.slot ?? 0;
+    named.sort((a, b) => (a.slot - slot).abs().compareTo((b.slot - slot).abs()));
+    return [if (owner != null && owner.name != null && !owner.hidden) owner.id, for (final p in named.take(4)) p.id];
+  }
+
+  @override
+  Future<List<List<Face>>> parts(String personId) async {
+    final p = _people[personId];
+    if (p == null) return [];
+    final faces = [for (final item in p.items) _faceOf(item, p.slot)];
+    // Most of them together, then a few smaller parts, as a wrong merge leaves.
+    final parts = <List<Face>>[];
+    var from = 0;
+    for (final share in [0.7, 0.15, 0.1]) {
+      final until = min<int>(faces.length, from + max<int>(1, (faces.length * share).round()));
+      if (from < until) parts.add(faces.sublist(from, until));
+      from = until;
+    }
+    if (from < faces.length) parts.add(faces.sublist(from));
+    return parts..sort((a, b) => b.length.compareTo(a.length));
+  }
+
+  @override
+  Future<List<Face>> personFaces(String personId) async {
+    final p = _people[personId];
+    if (p == null) return [];
+    return [for (final item in p.items.take(24)) _faceOf(item, p.slot)];
+  }
+
+  @override
+  Future<List<FaceInItem>> facesIn(String itemId) async => [
+    for (final p in _people.values)
+      if (p.items.contains(itemId) && !_ignored.contains(_faceOf(itemId, p.slot).key))
+        (face: _faceOf(itemId, p.slot), personId: p.id, name: p.name, personHidden: p.hidden),
+  ];
+
+  @override
+  Future<String?> faceImage(Face face) async => null;
+
+  @override
+  Future<PersonOutcome> rename(String id, String name) async {
+    final trimmed = name.trim();
+    if (trimmed.length > 100) return const PersonBadName();
+    return _edit(id, (p) => p.name = trimmed.isEmpty ? null : trimmed);
+  }
+
+  @override
+  Future<PersonOutcome> setHidden(String id, bool hidden) async => _edit(id, (p) => p.hidden = hidden);
+
+  @override
+  Future<PersonOutcome> setCover(String id, Face face) async => _edit(id, (p) => p.cover = face);
+
+  @override
+  Future<PersonOutcome> decide(String id, List<Face> faces, {required bool confirmed}) async => _edit(id, (p) {
+    for (final f in faces) {
+      if (confirmed) {
+        // A face is one person's: confirmed here, it leaves whoever had it.
+        if (_owner(f) case final from? when from != p) from.items.remove(f.itemId);
+        p.items.add(f.itemId);
+      } else {
+        p.items.remove(f.itemId);
+      }
+    }
+  });
+
+  @override
+  Future<PersonOutcome> removeItems(String id, Set<String> itemIds) async =>
+      _edit(id, (p) => p.items.removeAll(itemIds));
+
+  @override
+  Future<PersonOutcome> newPerson(List<Face> faces, String name) async {
+    final trimmed = name.trim();
+    if (trimmed.length > 100) return const PersonBadName();
+    final id = 'person-new-${_nextId++}';
+    for (final f in faces) {
+      _owner(f)?.items.remove(f.itemId);
+    }
+    _people[id] = _FakePerson(
+      id: id,
+      name: trimmed.isEmpty ? null : trimmed,
+      items: {for (final f in faces) f.itemId},
+      cover: faces.first,
+      slot: _nextSlot++,
+    );
+    _changed();
+    return PersonDone(id);
+  }
+
+  @override
+  Future<void> ignoreFace(Face face, {required bool ignored}) async {
+    if (ignored) {
+      _ignored.add(face.key);
+    } else {
+      _ignored.remove(face.key);
+    }
+    _changed();
+  }
+
+  @override
+  Future<PersonOutcome> merge(String into, List<String> others) async {
+    final target = _people[into];
+    final gone = [for (final id in others) ?_people[id]];
+    if (target == null || gone.length != others.length || others.contains(into)) return const PersonNotFound();
+    final before = {...target.items};
+    final name = target.name;
+    for (final p in gone) {
+      target.items.addAll(p.items);
+      target.name ??= p.name;
+      _people.remove(p.id);
+    }
+    final undo = _nextId++;
+    _undos[undo] = () {
+      target.items
+        ..clear()
+        ..addAll(before);
+      target.name = name;
+      for (final p in gone) {
+        _people[p.id] = p;
+      }
+    };
+    _changed();
+    return PersonDone(into, undo: undo);
+  }
+
+  @override
+  Future<void> undo(int undo) async {
+    undone.add(undo);
+    _undos.remove(undo)?.call();
+    _changed();
+  }
+
+  PersonOutcome _edit(String id, void Function(_FakePerson) change) {
+    final p = _people[id];
+    if (p == null) return const PersonNotFound();
+    change(p);
+    _changed();
+    return PersonDone(id);
+  }
+
+  void _changed() => _changes.add(now);
+
+  _FakePerson? _owner(Face face) {
+    final slot = int.parse(face.key.split(':').last);
+    for (final p in _people.values) {
+      if (p.slot == slot && p.items.contains(face.itemId)) return p;
+    }
+    return null;
+  }
+
+  /// Person [slot]'s face in [itemId]: each person at their own place across the photo.
+  static Face _faceOf(String itemId, int slot) {
+    final x0 = 80 + (slot % 5) * 160;
+    final y0 = 200 + (slot % 3) * 120;
+    return (itemId: itemId, key: 'fake:$itemId:$slot', x0: x0, y0: y0, x1: x0 + 140, y1: y0 + 180);
+  }
+}
+
+class _FakePerson {
+  _FakePerson({required this.id, required this.name, required this.items, required this.cover, required this.slot});
+
+  final String id;
+  String? name;
+  bool hidden = false;
+  final Set<String> items;
+  Face cover;
+  final int slot;
+}

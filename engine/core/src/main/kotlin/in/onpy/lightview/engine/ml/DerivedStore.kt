@@ -3,9 +3,17 @@ package `in`.onpy.lightview.engine.ml
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
+import `in`.onpy.lightview.engine.user.FaceBox
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.lang.ref.SoftReference
 import java.time.Clock
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+import `in`.onpy.lightview.engine.derived.db.Face as StoredFace
 
 /**
  * The one API in front of `derived.db`, what the Analysis stage found in photos, and of
@@ -21,14 +29,33 @@ import kotlin.math.roundToInt
  * master, not about to be replaced, so a batch analysed before a component was removed,
  * its photo deleted or its preview asked for again, is dropped instead of written back.
  *
+ * Owns as well **every face's neighbour list matches the faces kept** ([FaceGraph]): each
+ * write or forget of faces brings the lists up to date before it returns, and [mirror] does
+ * when the engine opens, after a process that died in between.
+ *
  * Rows are keyed by the kept content key, which outlives catalog rebuilds.
  */
 class DerivedStore(
     private val derived: DerivedDatabase,
     private val catalog: CatalogDatabase,
     private val clock: Clock,
+    /** Told how long each neighbour update took, for the log's timing lines. */
+    private val timing: (String) -> Unit = {},
 ) {
     private val q = derived.derivedQueries
+
+    /**
+     * The faces' vectors and lists as last stored, kept between batches so each one reads only
+     * its new faces; a soft reference, so a phone short of memory drops it and the next update
+     * reads them again.
+     */
+    private var graph: SoftReference<Graph>? = null
+
+    private class Graph(val vectors: HashMap<Long, Pair<ByteArray, Float>>, val lists: HashMap<Long, FaceGraph.Near>)
+
+    private val facesChanged = MutableStateFlow(0L)
+
+    val facesChanges: StateFlow<Long> = facesChanged.asStateFlow()
 
     /** What analysing one photo for one kind gave. */
     sealed interface Result {
@@ -51,7 +78,7 @@ class DerivedStore(
     /**
      * A face in a photo: its box and keypoints in thousandths of the upright master's width
      * and height (0–1000), so the same face has the same box on any device and under any
-     * model; the detector's [score] and the matcher's [vector].
+     * model; the matcher's unit [vector], and its [quality] (the detector's score among it).
      */
     data class Face(
         val x0: Int,
@@ -59,8 +86,8 @@ class DerivedStore(
         val x1: Int,
         val y1: Int,
         val keypoints: List<Int>,
-        val score: Float,
         val vector: FloatArray,
+        val quality: FaceQuality,
     ) {
         companion object {
             /** The scale of a face's box and keypoints: thousandths of the photo's width and height. */
@@ -111,25 +138,58 @@ class DerivedStore(
             }
         if (records.isEmpty()) return
         val now = clock.millis()
+        val restated = mutableListOf<Long>()
         derived.transaction {
             for ((key, derivation, result) in records) {
                 when (result) {
                     is Result.Faces -> {
-                        q.dropFaces(key)
-                        for (f in result.faces) {
+                        // A face found again (same photo, boxes overlapping enough) keeps its ID,
+                        // so its group outlives a new model or pre-processing.
+                        val before = q.facesOf(key).executeAsList()
+                        val again = foundAgain(result.faces, before)
+                        for ((i, f) in result.faces.withIndex()) {
                             val (bytes, scale) = Int8Vector.encode(f.vector)
-                            q.putFace(
-                                key,
-                                f.x0.toLong(),
-                                f.y0.toLong(),
-                                f.x1.toLong(),
-                                f.y1.toLong(),
-                                f.keypoints.joinToString(","),
-                                f.score.toDouble(),
-                                bytes,
-                                scale.toDouble(),
-                            )
+                            val quality = f.quality
+                            val id = again[i]
+                            if (id != null) {
+                                q.restateFace(
+                                    f.x0.toLong(),
+                                    f.y0.toLong(),
+                                    f.x1.toLong(),
+                                    f.y1.toLong(),
+                                    f.keypoints.joinToString(","),
+                                    quality.score.toDouble(),
+                                    bytes,
+                                    scale.toDouble(),
+                                    quality.size.toLong(),
+                                    quality.sharpness.toDouble(),
+                                    quality.yaw.toDouble(),
+                                    quality.pitch.toDouble(),
+                                    quality.norm.toDouble(),
+                                    id,
+                                )
+                                restated += id
+                            } else {
+                                q.putFace(
+                                    key,
+                                    f.x0.toLong(),
+                                    f.y0.toLong(),
+                                    f.x1.toLong(),
+                                    f.y1.toLong(),
+                                    f.keypoints.joinToString(","),
+                                    quality.score.toDouble(),
+                                    bytes,
+                                    scale.toDouble(),
+                                    quality.size.toLong(),
+                                    quality.sharpness.toDouble(),
+                                    quality.yaw.toDouble(),
+                                    quality.pitch.toDouble(),
+                                    quality.norm.toDouble(),
+                                )
+                            }
                         }
+                        val kept = again.values.toSet()
+                        before.forEach { if (it.id !in kept) q.dropFace(it.id) }
                     }
 
                     is Result.Image -> {
@@ -147,6 +207,8 @@ class DerivedStore(
                 val outcome = if (result is Result.Failed) FAILED else DONE
                 q.putAnalysis(key, result.kind.dbValue, derivation, outcome, now)
             }
+            // Their vectors changed: their lists are made again (FaceGraph).
+            restated.chunked(CHUNK).forEach(q::dropNear)
         }
         catalog.transaction {
             records.forEach {
@@ -156,6 +218,137 @@ class DerivedStore(
                     it.derivation,
                 )
             }
+        }
+        if (records.any { it.result.kind == AnalysisKind.Faces }) updateNeighbours(restated)
+    }
+
+    /** A face kept, without its vector: its ID, photo, box in thousandths and quality. */
+    data class FaceRow(
+        val id: Long,
+        val contentKey: String,
+        val x0: Int,
+        val y0: Int,
+        val x1: Int,
+        val y1: Int,
+        val quality: FaceQuality,
+    ) {
+        /** Its box, or null when it is too small to have one in thousandths. */
+        val box: FaceBox? get() = if (x0 < x1 && y0 < y1) FaceBox(x0, y0, x1, y1) else null
+    }
+
+    /** Every face kept, by ID. */
+    fun faceRows(): List<FaceRow> =
+        q.faceRows().executeAsList().map {
+            FaceRow(
+                it.id,
+                it.content_key,
+                it.x0.toInt(),
+                it.y0.toInt(),
+                it.x1.toInt(),
+                it.y1.toInt(),
+                FaceQuality(
+                    it.size.toInt(),
+                    it.score.toFloat(),
+                    it.sharpness.toFloat(),
+                    it.yaw.toFloat(),
+                    it.pitch.toFloat(),
+                    it.norm.toFloat(),
+                ),
+            )
+        }
+
+    /** Every face's neighbour list ([FaceGraph]), by face ID. */
+    fun neighbourLists(): Map<Long, FaceGraph.Near> =
+        q.nearLists().executeAsList().associate { it.face_id to FaceGraph.Near.decode(it.near) }
+
+    /** The vectors of faces [ids], by ID; gone ones are left out. */
+    fun vectorsOf(ids: Collection<Long>): Map<Long, FloatArray> =
+        ids.chunked(CHUNK).flatMap { q.vectorsOf(it).executeAsList() }.associate {
+            it.id to Int8Vector.decode(it.vector, it.scale.toFloat())
+        }
+
+    /** Brings the neighbour lists up to date with the faces kept now, faces [restated] with new vectors. */
+    private fun updateNeighbours(restated: Collection<Long> = emptyList()) {
+        val started = System.nanoTime()
+        val kept =
+            graph?.get() ?: Graph(
+                q.faceVectors().executeAsList().associateTo(HashMap()) { it.id to (it.vector to it.scale.toFloat()) },
+                HashMap(neighbourLists()),
+            )
+        restated.forEach {
+            kept.vectors.remove(it)
+            kept.lists.remove(it)
+        }
+        // Bring the cached vectors in step with the faces kept now: new ones read, gone ones dropped.
+        val ids = q.faceIds().executeAsList()
+        val present = ids.toHashSet()
+        kept.vectors.keys.retainAll(present)
+        val missing = ids.filter { it !in kept.vectors }
+        missing.chunked(CHUNK).forEach { chunk ->
+            q.vectorsOf(chunk).executeAsList().forEach { kept.vectors[it.id] = it.vector to it.scale.toFloat() }
+        }
+        val sorted = ids.sorted()
+        val vectors =
+            FaceGraph.Vectors(
+                sorted.toLongArray(),
+                sorted.map { kept.vectors.getValue(it).first },
+                FloatArray(sorted.size) { kept.vectors.getValue(sorted[it]).second },
+            )
+        val (changed, gone) = FaceGraph.update(kept.lists, vectors)
+        graph = SoftReference(kept)
+        if (changed.isEmpty() && gone.isEmpty()) return
+        derived.transaction {
+            gone.chunked(CHUNK).forEach(q::dropNear)
+            changed.forEach { q.putNear(it, kept.lists.getValue(it).encode()) }
+        }
+        timing("neighbours ${missing.size} new of ${ids.size} faces ${(System.nanoTime() - started) / 1_000_000}ms")
+        facesChanged.value++
+    }
+
+    /** The faces kept at one moment: their rows, neighbour lists and vectors, all for the same faces. */
+    class Faces(val rows: List<FaceRow>, val lists: Map<Long, FaceGraph.Near>, val vectors: FaceGraph.Vectors)
+
+    /** Every face kept, with its list and vector, as one consistent [Faces]. */
+    @Synchronized
+    fun faces(): Faces = Faces(faceRows(), neighbourLists(), vectors())
+
+    /**
+     * Every face's vector as kept (int8), by ascending ID: from the copy neighbour updates
+     * keep, read again when memory dropped it.
+     */
+    private fun vectors(): FaceGraph.Vectors {
+        val kept =
+            graph?.get() ?: run {
+                updateNeighbours()
+                graph?.get()
+            }
+        val all =
+            kept?.vectors
+                ?: q.faceVectors().executeAsList().associateTo(HashMap()) { it.id to (it.vector to it.scale.toFloat()) }
+        val ids = all.keys.sorted()
+        return FaceGraph.Vectors(
+            ids.toLongArray(),
+            ids.map { all.getValue(it).first },
+            FloatArray(ids.size) { all.getValue(ids[it]).second },
+        )
+    }
+
+    fun grouping(): FaceGroups.Grouping =
+        FaceGroups.Grouping(
+            q.groups().executeAsList().associate { it.face_id to FaceGroups.Placed(it.group_id, it.tight_id) },
+            q.nextGroup().executeAsOneOrNull() ?: 1,
+        )
+
+    /** Keeps [grouping] in place of the last, writing only what changed. */
+    fun keep(grouping: FaceGroups.Grouping) {
+        val before = grouping()
+        if (before == grouping) return
+        derived.transaction {
+            before.placed.keys.forEach { if (it !in grouping.placed) q.dropGroup(it) }
+            grouping.placed.forEach { (face, placed) ->
+                if (before.placed[face] != placed) q.putGroup(face, placed.group, placed.tight)
+            }
+            if (before.nextId != grouping.nextId) q.setNextGroup(grouping.nextId)
         }
     }
 
@@ -168,8 +361,15 @@ class DerivedStore(
                 it.x1.toInt(),
                 it.y1.toInt(),
                 it.keypoints.split(',').map(String::toInt),
-                it.score.toFloat(),
                 Int8Vector.decode(it.vector, it.scale.toFloat()),
+                FaceQuality(
+                    it.size.toInt(),
+                    it.score.toFloat(),
+                    it.sharpness.toFloat(),
+                    it.yaw.toFloat(),
+                    it.pitch.toFloat(),
+                    it.norm.toFloat(),
+                ),
             )
         }
 
@@ -190,8 +390,17 @@ class DerivedStore(
         derived.transaction {
             q.forgetKind(kind.dbValue)
             when (kind) {
-                AnalysisKind.Faces -> q.forgetFaces()
-                AnalysisKind.Image -> q.forgetImageVectors()
+                AnalysisKind.Faces -> {
+                    q.forgetFaces()
+                    q.forgetNear()
+                    q.forgetGroups()
+                    graph = null
+                    facesChanged.value++
+                }
+
+                AnalysisKind.Image -> {
+                    q.forgetImageVectors()
+                }
             }
         }
         catalog.analysisQueries.forgetAnalysisKind(kind.dbValue)
@@ -207,6 +416,7 @@ class DerivedStore(
             }
             catalog.analysisQueries.forgetAnalysisContent(chunk)
         }
+        updateNeighbours()
     }
 
     /**
@@ -215,7 +425,9 @@ class DerivedStore(
      * two writes of a new photo. A re-derived photo whose mirror row stayed old is only
      * analysed again. Call when the engine opens.
      */
+    @Synchronized
     fun mirror() {
+        if (!q.nearInStep().executeAsOne()) updateNeighbours()
         val held = q.analysisCount().executeAsOne()
         if (catalog.analysisQueries.analysisStateCount().executeAsOne() == held) return
         val rows = q.analyses().executeAsList()
@@ -225,7 +437,41 @@ class DerivedStore(
         }
     }
 
+    /**
+     * For each of [found] (by index), the ID of the face [before] it is found again as: the
+     * one its box overlaps most, at IoU [AGAIN] or more, each used once, the best overlaps first.
+     */
+    private fun foundAgain(found: List<Face>, before: List<StoredFace>): Map<Int, Long> {
+        val pairs =
+            found.indices.flatMap { i ->
+                before.map { b ->
+                    val f = found[i]
+                    val w = max(0, min(f.x1.toLong(), b.x1) - max(f.x0.toLong(), b.x0))
+                    val h = max(0, min(f.y1.toLong(), b.y1) - max(f.y0.toLong(), b.y0))
+                    val inter = w * h
+                    val union = (f.x1 - f.x0).toLong() * (f.y1 - f.y0) + (b.x1 - b.x0) * (b.y1 - b.y0) - inter
+                    Triple(i, b.id, if (union > 0) inter.toFloat() / union else 0f)
+                }
+            }
+        val out = HashMap<Int, Long>()
+        val used = HashSet<Long>()
+        for ((i, id, iou) in pairs.sortedWith(
+            compareByDescending<Triple<Int, Long, Float>> {
+                it.third
+            }.thenBy { it.second },
+        )) {
+            if (iou < AGAIN) break
+            if (i in out || id in used) continue
+            out[i] = id
+            used += id
+        }
+        return out
+    }
+
     private companion object {
+        /** Overlap at which a face found by a new analysis is the face found before. */
+        const val AGAIN = 0.5f
+
         const val DONE = "done"
         const val KEPT = "kept"
         const val FAILED = "failed"
