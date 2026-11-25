@@ -1,8 +1,0 @@
--- SPDX-License-Identifier: GPL-3.0-or-later
--- User 1 → 2: milestones the user was told once (Milestones' notifications).
-CREATE TABLE sync_milestone (
-    library TEXT NOT NULL,
-    milestone TEXT NOT NULL,
-    reached INTEGER NOT NULL,
-    PRIMARY KEY (library, milestone)
-);

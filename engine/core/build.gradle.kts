@@ -19,11 +19,8 @@ sqldelight {
         create("CatalogDatabase") {
             packageName.set("in.onpy.lightview.engine.catalog.db")
             srcDirs("src/main/sqldelight")
-            // Snapshots of every released schema; `verifyMigrations` checks that migrating
-            // each one yields exactly the current schema. Generate the next snapshot with
-            // `generateMainCatalogDatabaseSchema` whenever the version changes.
-            schemaOutputDirectory.set(file("src/main/sqldelight/databases"))
-            verifyMigrations.set(true)
+            // One starting schema until the next release: an older file is replaced at open.
+            verifyMigrations.set(false)
             // minSdk 31 ships SQLite 3.32; the 3.24 dialect is a safe floor (no DROP COLUMN, 3.35).
             dialect(libs.sqldelight.dialect.sqlite324)
         }
@@ -31,7 +28,7 @@ sqldelight {
         create("KeptDatabase") {
             packageName.set("in.onpy.lightview.engine.kept.db")
             srcDirs("src/main/sqldelight-kept")
-            // Never rebuilt, so every change is an additive migration checked like the catalog's.
+            // Never rebuilt, so every change is an additive migration, each snapshot verified.
             schemaOutputDirectory.set(file("src/main/sqldelight-kept/databases"))
             verifyMigrations.set(true)
             dialect(libs.sqldelight.dialect.sqlite324)
@@ -40,8 +37,7 @@ sqldelight {
         create("UserDatabase") {
             packageName.set("in.onpy.lightview.engine.user.db")
             srcDirs("src/main/sqldelight-user")
-            schemaOutputDirectory.set(file("src/main/sqldelight-user/databases"))
-            verifyMigrations.set(true)
+            verifyMigrations.set(false)
             dialect(libs.sqldelight.dialect.sqlite324)
         }
         // What the Analysis stage found in photos: rebuildable from kept previews, but hours
@@ -49,8 +45,7 @@ sqldelight {
         create("DerivedDatabase") {
             packageName.set("in.onpy.lightview.engine.derived.db")
             srcDirs("src/main/sqldelight-derived")
-            schemaOutputDirectory.set(file("src/main/sqldelight-derived/databases"))
-            verifyMigrations.set(true)
+            verifyMigrations.set(false)
             dialect(libs.sqldelight.dialect.sqlite324)
         }
     }

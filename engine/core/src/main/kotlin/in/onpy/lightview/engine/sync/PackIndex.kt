@@ -68,7 +68,7 @@ data class PackIndex(
 
     companion object {
         const val FORMAT = "lightview-pack-index"
-        const val VERSION = 1
+        const val VERSION = 2
 
         fun decode(logical: Logical, plain: ByteArray): PackIndex? =
             try {

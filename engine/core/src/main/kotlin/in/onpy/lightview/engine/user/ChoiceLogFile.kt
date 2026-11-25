@@ -11,7 +11,7 @@ import org.json.JSONObject
  * A backup's `choices.json`. Restoring merges logs, so restoring twice adds nothing and the newest change wins.
  *
  * ```
- * {"format": "lightview-choices", "version": 5, "readVersion": 2,
+ * {"format": "lightview-choices", "version": 6, "readVersion": 6,
  *  "ops": [{"id": "…", "at": 1761559200000, "n": 0, "origin": "…", "subject": "<fingerprint or album ID>",
  *           "field": "favorite", "item": "", "value": "1"}]}
  * ```
@@ -19,15 +19,8 @@ import org.json.JSONObject
 object ChoiceLogFile {
     const val FORMAT = "lightview-choices"
 
-    /**
-     * 3 added the library's folders' fields, 4 `movedTo`, 5 people's;
-     * older readers keep them unfolded.
-     */
-    const val VERSION = 5
-    const val READ_VERSION = 2
-
-    /** The oldest version this build reads. */
-    private const val OLDEST = 4
+    const val VERSION = 6
+    const val READ_VERSION = 6
 
     fun encode(ops: List<UserData.LoggedOp>): String =
         JSONObject()
@@ -93,10 +86,10 @@ object ChoiceLogFile {
                 return Decoded.Invalid(BackupRefusal.Damaged)
             }
         if (root.optString("format") != FORMAT) return Decoded.Invalid(BackupRefusal.Damaged)
-        when (DocumentVersion.of(root, VERSION, oldest = OLDEST)) {
+        when (DocumentVersion.of(root, VERSION, oldest = VERSION)) {
             DocumentVersion.Readable -> Unit
             DocumentVersion.Newer -> return Decoded.Invalid(BackupRefusal.MadeByNewer)
-            DocumentVersion.Older -> return Decoded.Invalid(BackupRefusal.MadeBefore050)
+            DocumentVersion.Older -> return Decoded.Invalid(BackupRefusal.MadeEarlier)
         }
         val array = root.optJSONArray("ops") ?: return Decoded.Invalid(BackupRefusal.Damaged)
         val (ops, skipped) = opsFromJson(array)

@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- User data: what the user chose. Never rebuilt and never touched by scans; its
--- schema only grows, from this one starting schema. Keyed by content fingerprint (see Fingerprint), not by catalog
--- IDs, so it outlives moves, catalog rebuilds and reinstalls. A row may name a
+-- User data: what the user chose. Never rebuilt and never touched by scans; one starting
+-- schema, edited directly until the next release (an older file is replaced). Keyed by content fingerprint (see
+-- Fingerprint), not by catalog IDs, so it outlives moves, catalog rebuilds and reinstalls. A row may name a
 -- fingerprint no catalog asset has (yet): it attaches when that file is indexed.
 
 CREATE TABLE mark (

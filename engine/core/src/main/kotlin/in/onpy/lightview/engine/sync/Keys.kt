@@ -201,12 +201,8 @@ class Keys(
     }
 
     /**
-     * Starts a library: a new data key, and its genesis wrapped by [recovery], a recovery key
-     * the user was shown and can enter on another device (none: one is needed first). Two
-     * devices starting at once each upload a genesis; both then follow the one with the
-     * smallest ID, and the other is deleted by the device that made it, which joins the
-     * winner as any device would. Never beside epochs this build can't read (a newer app's,
-     * or damaged): the user is told instead.
+     * Two devices starting at once each upload a genesis; both follow the smallest ID, and the
+     * other's maker deletes it and joins the winner. Never beside epochs this build can't read.
      */
     private fun start(m: Membership?, recovery: BackupKey?, tried: Passphrase?, typed: Boolean): Joining {
         val present = listed.mapTo(mutableSetOf()) { it.id }
@@ -713,7 +709,9 @@ class Keys(
             when {
                 epoch == null -> {
                     refused += file.id
-                    unreadable[file.id] = bytes?.let(Epoch::refusal) ?: TurnOnRefusal.Damaged
+                    (if (bytes == null) TurnOnRefusal.Damaged else Epoch.refusal(bytes))?.let {
+                        unreadable[file.id] = it
+                    }
                 }
 
                 epoch.library in marks -> {

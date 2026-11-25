@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.sync
 import `in`.onpy.lightview.engine.MutableClock
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -39,11 +40,34 @@ class KeysStartTest {
                 .values
                 .single()
         val body = org.json.JSONObject(String(genesis.bytes)).getString("body")
-        val newer = """{"body":${org.json.JSONObject.quote(body.replace("\"readVersion\":1", "\"readVersion\":2"))}}"""
+        val newer = """{"body":${org.json.JSONObject.quote(body.replace("\"readVersion\":2", "\"readVersion\":3"))}}"""
         drive.create(Epoch.PREFIX + Epoch.sha256(newer.toByteArray()), newer.toByteArray())
 
         assertEquals(Unlock.State.Refused(TurnOnRefusal.NewerApp), phone.turnOn().turnOn)
         assertEquals(1, drive.names.size)
+    }
+
+    @Test
+    fun `a library an earlier app made is passed over, and a new one starts beside it`() {
+        val made = SyncDevice("tablet", FakeAppData(), clock, recoveryKey()).also { it.turnOn() }
+        val body =
+            org.json
+                .JSONObject(
+                    String(
+                        made.store
+                            .epochs()
+                            .values
+                            .single()
+                            .bytes,
+                    ),
+                ).getString("body")
+        val earlier =
+            """{"body":${org.json.JSONObject.quote(
+                body.replace("\"version\":2,\"readVersion\":2", "\"version\":1,\"readVersion\":1"),
+            )}}"""
+        drive.create(Epoch.PREFIX + Epoch.sha256(earlier.toByteArray()), earlier.toByteArray())
+
+        assertIs<Unlock.State.On>(phone.turnOn().turnOn)
     }
 
     @Test

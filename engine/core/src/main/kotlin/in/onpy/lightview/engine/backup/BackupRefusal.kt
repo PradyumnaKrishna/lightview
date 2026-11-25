@@ -7,8 +7,7 @@ enum class BackupRefusal {
 
     MadeByNewer,
 
-    /** A backup older than format 2, which is not read. */
-    MadeBefore050,
+    MadeEarlier,
 
     Damaged,
 

@@ -23,19 +23,19 @@ class BackupManifestTest {
     fun `a newer format is read when it needs no more than this app reads, and refused when it does`() {
         val additive =
             manifest
-                .replace("\"version\": 2", "\"version\": 3")
+                .replace("\"version\": 3", "\"version\": 4")
                 .replace("\"bytes\"", "\"later\": 1, \"bytes\"")
-        val breaking = additive.replace("\"readVersion\": 2", "\"readVersion\": 3")
+        val breaking = additive.replace("\"readVersion\": 3", "\"readVersion\": 4")
 
         assertIs<BackupManifest.Decoded.Valid>(BackupManifest.decode(additive))
         assertEquals(BackupManifest.Decoded.Invalid(BackupRefusal.MadeByNewer), BackupManifest.decode(breaking))
     }
 
     @Test
-    fun `a backup from before 0_5_0 is refused`() {
+    fun `a backup of an earlier format is refused`() {
         val old =
-            """{"format": "lightview-backup", "version": 1, "createdAt": "2026-11-04T10:00:00Z", "level": "data"}"""
+            """{"format": "lightview-backup", "version": 2, "readVersion": 2, "createdAt": "2026-11-04T10:00:00Z", "level": "data"}"""
 
-        assertEquals(BackupManifest.Decoded.Invalid(BackupRefusal.MadeBefore050), BackupManifest.decode(old))
+        assertEquals(BackupManifest.Decoded.Invalid(BackupRefusal.MadeEarlier), BackupManifest.decode(old))
     }
 }

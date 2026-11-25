@@ -124,7 +124,8 @@ Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupCl
 String _refused(BackupRefusal refusal) => switch (refusal) {
   BackupRefusal.notABackup => 'This isn\'t a Light View backup.',
   BackupRefusal.madeByNewer => 'This backup was made by a newer version of Light View. Update the app first.',
-  BackupRefusal.madeBefore050 => 'This backup was made by Light View 0.4 or earlier, which this version doesn\'t read.',
+  BackupRefusal.madeEarlier =>
+    'This backup was made by an earlier version of Light View, which this version doesn\'t read.',
   BackupRefusal.damaged => 'This backup is damaged.',
   BackupRefusal.incomplete => 'This backup is incomplete: its collections are missing.',
 };

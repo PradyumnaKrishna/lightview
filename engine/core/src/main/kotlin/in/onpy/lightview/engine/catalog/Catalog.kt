@@ -12,7 +12,7 @@ import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 
 /**
- * Opens the catalog on [driver], creating or migrating the schema as needed.
+ * Opens the catalog on [driver], creating its schema when there is none.
  * The engine is the catalog's only writer.
  */
 fun openCatalog(driver: SqlDriver): CatalogDatabase =
@@ -29,7 +29,7 @@ fun openDerived(driver: SqlDriver): DerivedDatabase =
     DerivedDatabase(driver).also { ensureSchema(driver, DerivedSchema) }
 
 /**
- * Creates or migrates [schema] inside one transaction.
+ * Creates [schema] when the file has none, or migrates `kept.db`, inside one transaction.
  *
  * The version lives in SQLite's `user_version`, where Android's
  * `SupportSQLiteOpenHelper` keeps it, so a driver that already created or migrated

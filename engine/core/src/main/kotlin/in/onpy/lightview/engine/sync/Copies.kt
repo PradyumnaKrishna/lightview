@@ -60,12 +60,8 @@ data class CopyFile(
     companion object {
         const val FORMAT = "lightview-copy"
 
-        /** 2 carries the library's folders' fields in its choices, 3 `movedTo`, 4 people's; older readers keep them unfolded. */
-        const val VERSION = 4
-        const val READ_VERSION = 1
-
-        /** The oldest version this build reads. */
-        const val OLDEST = 3
+        const val VERSION = 5
+        const val READ_VERSION = 5
 
         fun decode(logical: Logical, plain: ByteArray): CopyFile? =
             try {
@@ -93,7 +89,7 @@ data class CopyFile(
                     items = (0 until items.length()).map { items.getString(it) },
                 ).takeIf {
                     root.optString("format") == FORMAT &&
-                        DocumentVersion.of(root, VERSION, oldest = OLDEST) == DocumentVersion.Readable &&
+                        DocumentVersion.of(root, VERSION, oldest = VERSION) == DocumentVersion.Readable &&
                         logical == Logical.copy(it.stream, it.seq)
                 }
             } catch (_: JSONException) {

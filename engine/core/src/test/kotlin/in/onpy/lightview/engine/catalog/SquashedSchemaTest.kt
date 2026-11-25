@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.catalog
+
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import `in`.onpy.lightview.engine.user.Fingerprint
+import java.io.File
+import java.nio.file.Files
+import java.sql.DriverManager
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class SquashedSchemaTest {
+    private val folder = Files.createTempDirectory("databases").toFile()
+
+    @AfterTest
+    fun cleanUp() {
+        folder.deleteRecursively()
+    }
+
+    private fun url(name: String) = "jdbc:sqlite:${File(folder, name).path}"
+
+    private fun jdbc(name: String) = JdbcSqliteDriver(url(name))
+
+    private fun storedVersion(file: File): Long? =
+        DriverManager.getConnection("jdbc:sqlite:${file.path}").use { c ->
+            c.createStatement().use { s -> s.executeQuery("PRAGMA user_version").use { it.getLong(1) } }
+        }
+
+    private fun write(name: String, version: Long) {
+        DriverManager.getConnection(url(name)).use { c ->
+            c.createStatement().use {
+                it.execute("CREATE TABLE leftover(x)")
+                it.execute("PRAGMA user_version = $version")
+            }
+        }
+    }
+
+    private fun discard(schema: SquashedSchema, name: String) =
+        schema.discardIfOlder(File(folder, name), ::storedVersion)
+
+    @Test
+    fun `an older catalog, user or derived file is replaced at open while kept data stays`() {
+        val fingerprint = Fingerprint.of(3, byteArrayOf(1, 2, 3))
+        jdbc("kept.db").let { driver ->
+            openKept(driver).putRead("k1", fingerprint, mapOf(0L to byteArrayOf(1, 2, 3)), 1, ByteArray(0), null)
+            driver.close()
+        }
+        listOf("catalog.db", "user.db", "derived.db").forEach { write(it, SquashedSchema.SQUASHED) }
+
+        discard(CatalogSchema, "catalog.db")
+        discard(UserSchema, "user.db")
+        discard(DerivedSchema, "derived.db")
+        openCatalog(jdbc("catalog.db"))
+        openUser(jdbc("user.db"))
+        openDerived(jdbc("derived.db"))
+
+        listOf("catalog.db", "user.db", "derived.db").forEach {
+            assertEquals(SquashedSchema.SQUASHED + 1, storedVersion(File(folder, it)), it)
+        }
+        assertEquals("k1", openKept(jdbc("kept.db")).idFor(fingerprint))
+    }
+
+    @Test
+    fun `a file of the current version is kept, and an empty one is left alone`() {
+        write("user.db", SquashedSchema.SQUASHED + 1)
+        File(folder, "derived.db").createNewFile()
+
+        discard(UserSchema, "user.db")
+        discard(DerivedSchema, "derived.db")
+
+        assertEquals(true, File(folder, "user.db").exists())
+        assertEquals(true, File(folder, "derived.db").exists())
+    }
+}

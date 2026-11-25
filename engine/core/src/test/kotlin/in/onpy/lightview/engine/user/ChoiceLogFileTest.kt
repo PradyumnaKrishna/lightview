@@ -62,11 +62,11 @@ class ChoiceLogFileTest {
     }
 
     @Test
-    fun `a log of a version too old to read is refused as such, not as damaged`() {
-        val text = """{"format": "lightview-choices", "version": 1, "readVersion": 1, "ops": []}"""
+    fun `a log of an earlier version is refused as such, not misread or called damaged`() {
+        val text = """{"format": "lightview-choices", "version": 5, "readVersion": 2, "ops": []}"""
 
         assertEquals(
-            ChoiceLogFile.Decoded.Invalid(BackupRefusal.MadeBefore050),
+            ChoiceLogFile.Decoded.Invalid(BackupRefusal.MadeEarlier),
             ChoiceLogFile.decode(text),
         )
     }

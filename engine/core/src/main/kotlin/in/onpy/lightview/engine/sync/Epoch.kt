@@ -107,7 +107,7 @@ class Epoch private constructor(
 
     companion object {
         const val FORMAT = "lightview-epoch"
-        const val VERSION = 1
+        const val VERSION = 2
 
         /** Every epoch's name, and every card's, starts so: one listing finds them all. */
         const val PREFIX = "epoch-"
@@ -260,12 +260,23 @@ class Epoch private constructor(
             }
         }
 
-        /** Why [parse] refused [bytes]: a newer app's epoch, or one damaged. */
-        fun refusal(bytes: ByteArray): TurnOnRefusal =
+        /** Null for an earlier app's epoch, which is passed over. */
+        fun refusal(bytes: ByteArray): TurnOnRefusal? =
             try {
                 val body = JSONObject(JSONObject(String(bytes)).getString("body"))
-                val newer = DocumentVersion.of(body, VERSION, oldest = VERSION) == DocumentVersion.Newer
-                if (newer) TurnOnRefusal.NewerApp else TurnOnRefusal.Damaged
+                when {
+                    DocumentVersion.of(
+                        body,
+                        VERSION,
+                        oldest = VERSION,
+                    ) == DocumentVersion.Newer -> TurnOnRefusal.NewerApp
+
+                    body.has(
+                        "version",
+                    ) && DocumentVersion.of(body, VERSION, oldest = VERSION) == DocumentVersion.Older -> null
+
+                    else -> TurnOnRefusal.Damaged
+                }
             } catch (_: JSONException) {
                 TurnOnRefusal.Damaged
             }
@@ -348,7 +359,7 @@ class Epoch private constructor(
 object EpochCard {
     const val FORMAT = "lightview-card"
 
-    const val VERSION = 2
+    const val VERSION = 3
 
     /** A card holds a few hundred bytes. */
     const val MOST = 64L shl 10

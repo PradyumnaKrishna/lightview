@@ -17,7 +17,7 @@ import `in`.onpy.lightview.engine.user.db.Person as PersonRow
  * person or rejected from one; merges; boxes that are not a face. Faces are named by
  * [FaceKey], never by a detector's row, so every choice outlives regrouping and new models.
  *
- * Owns the people fields of the log: what each holds ([isWellFormed]), what "no choice" is
+ * Owns the people fields of the log: what each holds ([isWellFormed], checked when merged), what "no choice" is
  * ([cleared]) and how they fold into `user.db`'s people tables ([fold]). Owns too the invariants
  * of the choices themselves: a person exists only once made ([create]); a merged person's faces
  * and name go to the person it was merged into, and a choice that arrives later for it lands
@@ -205,9 +205,7 @@ class PersonChoices internal constructor(private val data: UserData, private val
 
     /** A merged or removed person loses its row, but its faces stay for `ml/People` to carry to where it went. */
     private fun foldPerson(id: String) {
-        // A build that didn't know these fields kept their operations unchecked: one that isn't
-        // well formed counts as none, here as when merged.
-        fun won(field: String) = data.winner(id, field)?.takeIf(::isWellFormed)?.value
+        fun won(field: String) = data.winner(id, field)?.value
         if (won(PERSON) == ON) {
             rows.putPerson(PersonRow(id, won(PERSON_NAME), if (won(PERSON_HIDDEN) == ON) 1 else 0, won(PERSON_COVER)))
         } else {
@@ -216,7 +214,7 @@ class PersonChoices internal constructor(private val data: UserData, private val
         val into = won(MERGED_INTO)
         if (into != null) rows.setMerged(id, into) else rows.clearMerged(id)
         rows.clearFacesOf(id)
-        data.itemWinners(id, PERSON_FACE).filter(::isWellFormed).forEach {
+        data.itemWinners(id, PERSON_FACE).forEach {
             val value = it.value ?: return@forEach
             rows.putPersonFace(Person_face(id, it.item, if (value == ON) 1 else 0, it.at, it.n, it.id))
         }
@@ -224,7 +222,7 @@ class PersonChoices internal constructor(private val data: UserData, private val
 
     private fun foldIgnored(fingerprint: String) {
         rows.clearIgnoredOf(fingerprint)
-        data.itemWinners(fingerprint, FACE_IGNORED).filter { it.value == ON && isWellFormed(it) }.forEach {
+        data.itemWinners(fingerprint, FACE_IGNORED).filter { it.value == ON }.forEach {
             rows.setIgnored(fingerprint, it.item)
         }
     }

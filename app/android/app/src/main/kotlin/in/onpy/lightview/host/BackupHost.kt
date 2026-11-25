@@ -183,7 +183,7 @@ internal class BackupHost(
                     when (refusal) {
                         BackupRefusal.NotABackup -> BackupRefusalMessage.NOT_ABACKUP
                         BackupRefusal.MadeByNewer -> BackupRefusalMessage.MADE_BY_NEWER
-                        BackupRefusal.MadeBefore050 -> BackupRefusalMessage.MADE_BEFORE050
+                        BackupRefusal.MadeEarlier -> BackupRefusalMessage.MADE_EARLIER
                         BackupRefusal.Damaged -> BackupRefusalMessage.DAMAGED
                         BackupRefusal.Incomplete -> BackupRefusalMessage.INCOMPLETE
                     },

@@ -227,14 +227,10 @@ enum class BackupLevelMessage(val raw: Int) {
   }
 }
 
-/**
- * Why a file can't be restored: not a Light View backup, made by a newer Light View or by
- * an early one, damaged, or with a part missing (its choices).
- */
 enum class BackupRefusalMessage(val raw: Int) {
   NOT_ABACKUP(0),
   MADE_BY_NEWER(1),
-  MADE_BEFORE050(2),
+  MADE_EARLIER(2),
   DAMAGED(3),
   INCOMPLETE(4);
 

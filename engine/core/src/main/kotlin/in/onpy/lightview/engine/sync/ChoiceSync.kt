@@ -380,16 +380,23 @@ class ChoiceSync(
 
     /**
      * Counts a document that opened but didn't decode: one a newer app wrote ([DocumentVersion.Newer]
-     * than [version]) needs this app updated; any other is damaged.
+     * than [version]) needs this app updated, one an earlier app wrote is passed over, and any
+     * other is damaged.
      */
     private fun unreadable(plain: ByteArray, version: Int, tally: Tally) {
-        val newer =
+        val judged =
             try {
-                DocumentVersion.of(JSONObject(String(plain)), version, oldest = 0) == DocumentVersion.Newer
+                JSONObject(String(plain)).let { root ->
+                    DocumentVersion.of(root, version, oldest = version).takeIf { root.has("version") }
+                }
             } catch (_: JSONException) {
-                false
+                null
             }
-        if (newer) newerApp = true else tally.damaged++
+        when (judged) {
+            DocumentVersion.Newer -> newerApp = true
+            DocumentVersion.Older -> Unit
+            else -> tally.damaged++
+        }
     }
 
     /**
@@ -468,9 +475,10 @@ class ChoiceSync(
         val entry = (decoded as? DeviceEntry.Decoded.Valid)?.entry
         if (entry == null) {
             store.unreadable(file.id, FileKind.Device)
-            // A newer app's entry is no damage: this app needs updating to read it.
+            // A newer app's entry is no damage: this app needs updating to read it. An earlier
+            // app's is passed over.
             if (decoded == DeviceEntry.Decoded.Newer) newerApp = true
-            return decoded == DeviceEntry.Decoded.Newer
+            return decoded == DeviceEntry.Decoded.Newer || decoded == DeviceEntry.Decoded.Older
         }
         store.read(file.id)
         if (entry.stream == stream && entry.seq > store.ownEntry().seq) {
@@ -512,7 +520,7 @@ class ChoiceSync(
                 try {
                     val root = JSONObject(String(plain))
                     if (root.optString("format") != FORMAT ||
-                        DocumentVersion.of(root, VERSION, oldest = OLDEST) != DocumentVersion.Readable
+                        DocumentVersion.of(root, VERSION, oldest = VERSION) != DocumentVersion.Readable
                     ) {
                         null
                     } else {
@@ -527,12 +535,8 @@ class ChoiceSync(
     companion object {
         const val FORMAT = "lightview-choice-batch"
 
-        /** 2 carries the library's folders' fields, 3 `movedTo`, 4 people's; older readers keep them unfolded. */
-        const val VERSION = 4
-        const val READ_VERSION = 1
-
-        /** The oldest version this build reads. */
-        const val OLDEST = 3
+        const val VERSION = 5
+        const val READ_VERSION = 5
 
         /**
          * Files downloaded at once, each through the app-data client's pacing: a first run

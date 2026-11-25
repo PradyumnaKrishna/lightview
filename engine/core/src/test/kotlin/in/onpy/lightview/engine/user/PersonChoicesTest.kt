@@ -39,6 +39,45 @@ class PersonChoicesTest {
     }
 
     @Test
+    fun `the people fields of a choices file fold as written, whatever else changes`() {
+        val a = "a".repeat(64)
+        val b = "b".repeat(64)
+        val asha = "11111111-1111-4111-8111-111111111111"
+        val ravi = "22222222-2222-4222-8222-222222222222"
+
+        fun op(id: Int, subject: String, field: String, item: String, value: String?) =
+            """{"id": "op$id", "at": 1000, "n": $id, "origin": "o", "subject": "$subject", "field": "$field", """ +
+                """"item": "$item", "value": ${value?.let { "\"$it\"" }}}"""
+        val ops =
+            listOf(
+                op(1, asha, "person", "", "1"),
+                op(2, asha, "personName", "", "Asha"),
+                op(3, asha, "personHidden", "", "1"),
+                op(4, asha, "personCover", "", "$a:100,120,300,380"),
+                op(5, asha, "personFace", "$a:100,120,300,380", "1"),
+                op(6, asha, "personFace", "$b:500,0,700,250", "0"),
+                op(7, ravi, "person", "", "0"),
+                op(8, ravi, "mergedInto", "", asha),
+                op(9, b, "faceIgnored", "0,0,10,10", "1"),
+            )
+        val file =
+            """{"format": "lightview-choices", "version": ${ChoiceLogFile.VERSION}, """ +
+                """"readVersion": ${ChoiceLogFile.READ_VERSION}, "ops": [${ops.joinToString()}]}"""
+
+        here.mergeLog((ChoiceLogFile.decode(file) as ChoiceLogFile.Decoded.Valid).ops)
+
+        val folded = here.people.folded()
+        assertEquals(
+            PersonChoices.Person(asha, "Asha", hidden = true, cover = face1),
+            folded.persons.getValue(asha),
+        )
+        assertEquals(setOf(ravi), folded.merged.keys)
+        assertEquals(asha, folded.merged.getValue(ravi))
+        assertEquals(mapOf(face1 to true, face2 to false), folded.faces.getValue(asha).mapValues { it.value.confirmed })
+        assertEquals(setOf(FaceKey(face2.fingerprint, FaceBox(0, 0, 10, 10))), folded.ignored)
+    }
+
+    @Test
     fun `a face confirmed on a person merged elsewhere counts for the person it went to`() {
         val asha = here.people.create(listOf(face1), AlbumName.parse("Asha"))
         val other = here.people.create(listOf(face2))

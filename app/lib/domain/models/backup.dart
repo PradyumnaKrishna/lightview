@@ -66,9 +66,9 @@ final class LockedFile extends RestoreFile {
   final bool wrong;
 }
 
-/// Why a file can't be restored: not a Light View backup, made by a newer Light View or by
-/// an early one, damaged, or with a part missing (its choices).
-enum BackupRefusal { notABackup, madeByNewer, madeBefore050, damaged, incomplete }
+/// Why a file can't be restored: not a Light View backup, made by a newer or an earlier
+/// Light View, damaged, or with a part missing (its choices).
+enum BackupRefusal { notABackup, madeByNewer, madeEarlier, damaged, incomplete }
 
 /// Not a backup this app restores, for [refusal]. Nothing changes.
 final class RefusedFile extends RestoreFile {

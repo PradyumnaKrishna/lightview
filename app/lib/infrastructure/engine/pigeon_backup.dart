@@ -153,7 +153,7 @@ class PigeonBackup implements BackupClient {
     pigeon.RefusedFileMessage(:final refusal) => RefusedFile(switch (refusal) {
       pigeon.BackupRefusalMessage.notABackup => BackupRefusal.notABackup,
       pigeon.BackupRefusalMessage.madeByNewer => BackupRefusal.madeByNewer,
-      pigeon.BackupRefusalMessage.madeBefore050 => BackupRefusal.madeBefore050,
+      pigeon.BackupRefusalMessage.madeEarlier => BackupRefusal.madeEarlier,
       pigeon.BackupRefusalMessage.damaged => BackupRefusal.damaged,
       pigeon.BackupRefusalMessage.incomplete => BackupRefusal.incomplete,
     }),

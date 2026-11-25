@@ -220,7 +220,6 @@ sealed interface BackupResult {
 sealed interface Refusal :
     RestoreFile,
     RestoreResult {
-    /** Not a backup this app restores (made by a newer or a much older app, say), or a damaged one: [refusal] says. */
     data class Invalid(val refusal: BackupRefusal) : Refusal
 
     data class Unreadable(val reason: String, val cause: Cause = Cause.Unreadable) : Refusal

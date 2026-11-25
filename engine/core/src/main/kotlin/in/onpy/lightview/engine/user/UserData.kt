@@ -1010,11 +1010,9 @@ class UserData(
 
         /**
          * What this build folds, as a number raised whenever [FIELDS] grows or the fold
-         * changes: a log last folded with a lower one is folded again ([foldNewFields]). 1: marks,
-         * albums and the library's folders; 2: folders moved ([MOVED_TO]); 3: the fold no
-         * longer writes this device's choices ([FolderFold]); 4: people ([PersonChoices.FIELDS]).
+         * changes: a log last folded with a lower one is folded again ([foldNewFields]).
          */
-        const val FOLD_VERSION = 4L
+        const val FOLD_VERSION = 5L
 
         val AHEAD: Duration = Duration.ofDays(1)
         const val ON = "1"

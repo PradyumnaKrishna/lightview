@@ -4,12 +4,12 @@ package `in`.onpy.lightview.engine.io
 import org.json.JSONObject
 
 enum class DocumentVersion {
-    /** This app reads it: older versions within its range are upgraded as read, unknown fields ignored. */
+    /** Unknown fields are ignored. */
     Readable,
 
     Newer,
 
-    /** Older than the oldest version this app still reads. */
+    /** Refused, never converted. */
     Older,
 
     ;

@@ -80,14 +80,10 @@ data class BackupManifest(
     companion object {
         const val FORMAT = "lightview-backup"
 
-        /** The format version this app writes. */
-        const val VERSION = 2
+        const val VERSION = 3
 
         /** The lowest format version a reader needs for what this app writes. */
-        const val READ_VERSION = 2
-
-        /** The oldest format version this app reads; format 1 is not read. */
-        private const val OLDEST_READ = 2
+        const val READ_VERSION = 3
 
         /** A new backup's manifest, with a fresh ID. */
         fun new(
@@ -108,10 +104,10 @@ data class BackupManifest(
             try {
                 val root = JSONObject(text)
                 if (root.optString("format") != FORMAT) return Decoded.Invalid(BackupRefusal.NotABackup)
-                when (DocumentVersion.of(root, VERSION, OLDEST_READ)) {
+                when (DocumentVersion.of(root, VERSION, VERSION)) {
                     DocumentVersion.Readable -> Unit
                     DocumentVersion.Newer -> return Decoded.Invalid(BackupRefusal.MadeByNewer)
-                    DocumentVersion.Older -> return Decoded.Invalid(BackupRefusal.MadeBefore050)
+                    DocumentVersion.Older -> return Decoded.Invalid(BackupRefusal.MadeEarlier)
                 }
                 val level =
                     BackupLevel.parse(root.getString("level"))

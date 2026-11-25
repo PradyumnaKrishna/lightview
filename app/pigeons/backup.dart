@@ -81,9 +81,7 @@ class LockedFileMessage extends RestoreFileMessage {
   bool wrong;
 }
 
-/// Why a file can't be restored: not a Light View backup, made by a newer Light View or by
-/// an early one, damaged, or with a part missing (its choices).
-enum BackupRefusalMessage { notABackup, madeByNewer, madeBefore050, damaged, incomplete }
+enum BackupRefusalMessage { notABackup, madeByNewer, madeEarlier, damaged, incomplete }
 
 /// Not a backup this app restores, for [refusal].
 class RefusedFileMessage extends RestoreFileMessage {

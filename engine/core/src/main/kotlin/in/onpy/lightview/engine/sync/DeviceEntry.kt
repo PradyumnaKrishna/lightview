@@ -91,14 +91,16 @@ data class DeviceEntry(
         /** This app can't tell what it says, and never writes over it. */
         data object Newer : Decoded
 
+        data object Older : Decoded
+
         data object Damaged : Decoded
     }
 
     companion object {
         const val FORMAT = "lightview-device"
 
-        const val VERSION = 6
-        const val READ_VERSION = 3
+        const val VERSION = 7
+        const val READ_VERSION = 7
 
         /**
          * Refused unless it names the device its logical name does, so an entry copied under
@@ -117,7 +119,7 @@ data class DeviceEntry(
                     }
 
                     DocumentVersion.of(root, VERSION, oldest = VERSION) == DocumentVersion.Older -> {
-                        Decoded.Damaged
+                        Decoded.Older
                     }
 
                     root.getString("stream") != logical.stream || logical.kind != FileKind.Device -> {
