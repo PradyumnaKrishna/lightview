@@ -9,14 +9,10 @@ import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
+import 'faces.dart';
 import 'people_gate.dart';
-import 'people_grid.dart';
 import 'people_text.dart';
 
-/// Hide people: everyone, named first, then groups, hidden ones dimmed
-/// under a crossed-out eye. A tap dims or brightens a face; Done saves each change as a hide
-/// or a show, and ✕ leaves without saving. A hidden person leaves People, Search and the
-/// Library tile; their photos stay everywhere else.
 class HidePeoplePage extends ConsumerStatefulWidget {
   const HidePeoplePage({super.key});
 
@@ -42,10 +38,6 @@ class _HidePeoplePageState extends ConsumerState<HidePeoplePage> {
     body: PeopleGate(
       builder: (context, everyone) {
         if (everyone.isEmpty) return const StateView.empty(icon: Icons.people_outline, title: 'No people yet');
-        final dimmed = {
-          for (final p in everyone)
-            if (p.hidden != _flipped.contains(p.id)) p.id,
-        };
         return CustomScrollView(
           slivers: [
             SliverToBoxAdapter(
@@ -54,10 +46,12 @@ class _HidePeoplePageState extends ConsumerState<HidePeoplePage> {
                 child: Text('Tap the people you don\'t want to see', style: context.textStyles.muted),
               ),
             ),
-            PeopleGrid(
-              people: everyone,
-              captions: true,
-              dimmed: dimmed,
+            FaceGrid(
+              items: everyone,
+              face: (p) => p.cover,
+              caption: (p) => p.name,
+              label: notNamedYet,
+              mark: (p) => p.hidden != _flipped.contains(p.id) ? FaceMark.hidden : FaceMark.none,
               onTap: (p) => setState(() => _flipped.contains(p.id) ? _flipped.remove(p.id) : _flipped.add(p.id)),
             ),
             SliverPadding(padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + Space.l)),

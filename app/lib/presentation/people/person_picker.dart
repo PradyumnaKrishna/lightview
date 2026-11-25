@@ -8,15 +8,14 @@ import '../../providers/people_providers.dart';
 import '../../ui/components/section_header.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import 'people_actions.dart';
-import 'person_face.dart';
+import 'faces.dart';
+import 'naming.dart';
 
 /// Who the user picked in the picker: someone named, or a new person.
 sealed class PersonPick {
   const PersonPick();
 }
 
-/// A named person.
 final class PickedPerson extends PersonPick {
   const PickedPerson(this.person);
   final Person person;
@@ -28,11 +27,9 @@ final class NewPersonPick extends PersonPick {
   final String name;
 }
 
-/// The picker: [face], then Looks like (the people it
-/// is closest to, best first), a search over named people's names, Recent picks (kept on the
-/// phone), and New person last, which asks a name (a name someone has picks them). Groups nobody
-/// named, hidden people and [exclude] don't appear. [message] says what is asked about; with
-/// [skip], the way out is Skip rather than Cancel. The pick, or null when skipped.
+/// The picker for [face], leaving out [exclude];
+/// [message] says what is asked about, and with [skip] the way out reads Skip. The pick, or
+/// null when the user left.
 Future<PersonPick?> pickPerson(
   BuildContext context, {
   required Face face,
@@ -77,8 +74,8 @@ class _PickerState extends ConsumerState<_Picker> {
   @override
   Widget build(BuildContext context) {
     final named = {
-      for (final p in ref.watch(peopleProvider).value ?? const <Person>[])
-        if (p.name != null && !p.hidden && !widget.exclude.contains(p.id)) p.id: p,
+      for (final p in ref.watch(namedPeopleProvider))
+        if (!widget.exclude.contains(p.id)) p.id: p,
     };
     final text = Theme.of(context).textTheme;
     return Dialog(
@@ -174,10 +171,7 @@ class _PickerState extends ConsumerState<_Picker> {
   );
 
   Future<void> _newPerson() async {
-    final named = namedPeople(ref);
-    final name = await askPersonName(context, named, initial: _search.text.trim(), required: true);
-    if (name == null || !mounted) return;
-    final same = named.where((p) => p.name!.toLowerCase() == name.toLowerCase()).firstOrNull;
-    Navigator.pop(context, same == null ? NewPersonPick(name) : PickedPerson(same));
+    final pick = await askNewPerson(context, ref.read(namedPeopleProvider), initial: _search.text.trim());
+    if (pick != null && mounted) Navigator.pop(context, pick);
   }
 }

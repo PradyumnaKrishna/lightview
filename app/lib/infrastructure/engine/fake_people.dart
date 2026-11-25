@@ -5,15 +5,12 @@ import 'dart:math';
 import '../../domain/models/people.dart';
 import 'clients.dart';
 
-/// People for tests and `ENGINE=fake`: [named] people with names, then groups nobody named
-/// (big ones of 10 photos or more, then small ones under People's Show all), spread over the
-/// fake library's items ([itemIds], newest first). Review suggests groups to each person, and
-/// to the first named person the last one as well ("Same person?"); Split cuts a person into a
-/// large part and smaller ones, the smallest of which came with a merge; and the picker's Looks
-/// like names a few people. Changes act on this copy only. No face has a picture ([faceImage] is null), so faces
-/// show as the placeholder grey.
+/// People for tests and `ENGINE=fake`, over the fake library's [itemIds]: [named] people,
+/// then groups of 10 photos or more and smaller ones. The first named person is also
+/// suggested the last one ("Same person?"); a part of each Split came with a merge. No face
+/// has a picture, so faces show as the placeholder grey. [onChanged] follows every change.
 class FakePeople implements PeopleClient {
-  FakePeople(List<String> itemIds, {int named = 6}) {
+  FakePeople(List<String> itemIds, {int named = 6, this.onChanged}) {
     const names = ['Asha', 'Ravi', 'Maa', 'Papa', 'Kabir', 'Meera', 'Dev', 'Nani'];
     final scale = max(1, itemIds.length ~/ 400);
     final sizes = [
@@ -38,6 +35,7 @@ class FakePeople implements PeopleClient {
     _nextSlot = sizes.length;
   }
 
+  final void Function()? onChanged;
   final _people = <String, _FakePerson>{};
   final _changes = StreamController<List<Person>>.broadcast();
 
@@ -48,9 +46,6 @@ class FakePeople implements PeopleClient {
   final _ignored = <String>{};
   var _nextId = 0;
   var _nextSlot = 0;
-
-  /// The handles [undo] was called with, for tests.
-  final undone = <int>[];
 
   /// Whether person [id] is in item [itemId], as decided or grouped: the Person scope.
   bool holds(String id, String itemId) => _people[id]?.items.contains(itemId) ?? false;
@@ -103,7 +98,7 @@ class FakePeople implements PeopleClient {
   Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no}) async {
     final person = _people[id];
     if (person == null) return const PersonNotFound();
-    // Who each face came from, and whether the photo was new to the person.
+    _own(person);
     final moved = <(_FakePerson?, String, bool)>[];
     for (final f in yes) {
       final from = _owner(f);
@@ -111,7 +106,7 @@ class FakePeople implements PeopleClient {
       from?.items.remove(f.itemId);
       moved.add((from, f.itemId, person.items.add(f.itemId)));
     }
-    final refused = _refused.putIfAbsent(id, () => {});
+    final refused = _refused.putIfAbsent(person.id, () => {});
     final added = {for (final f in no) f.key}.difference(refused);
     refused.addAll(added);
     final undo = _nextId++;
@@ -123,7 +118,7 @@ class FakePeople implements PeopleClient {
       refused.removeAll(added);
     };
     _changed();
-    return PersonDone(id, undo: undo);
+    return PersonDone(person.id, undo: undo);
   }
 
   @override
@@ -237,6 +232,7 @@ class FakePeople implements PeopleClient {
     final target = _people[into];
     final gone = [for (final id in others) ?_people[id]];
     if (target == null || gone.length != others.length || others.contains(into)) return const PersonNotFound();
+    _own(target);
     final before = {...target.items};
     final beforeName = target.name;
     for (final p in gone) {
@@ -256,12 +252,11 @@ class FakePeople implements PeopleClient {
       }
     };
     _changed();
-    return PersonDone(into, undo: undo);
+    return PersonDone(target.id, undo: undo);
   }
 
   @override
   Future<void> undo(int undo) async {
-    undone.add(undo);
     _undos.remove(undo)?.call();
     _changed();
   }
@@ -269,12 +264,28 @@ class FakePeople implements PeopleClient {
   PersonOutcome _edit(String id, void Function(_FakePerson) change) {
     final p = _people[id];
     if (p == null) return const PersonNotFound();
-    change(p);
+    change(_own(p));
     _changed();
-    return PersonDone(id);
+    return PersonDone(p.id);
   }
 
-  void _changed() => _changes.add(now);
+  /// A group the user changes becomes a person with a new ID, as the engine's do.
+  _FakePerson _own(_FakePerson p) {
+    if (!p.id.startsWith('group:')) return p;
+    final id = 'person-new-${_nextId++}';
+    final entries = [for (final e in _people.entries) e.key == p.id ? MapEntry(id, p) : e];
+    _people
+      ..clear()
+      ..addEntries(entries);
+    if (_refused.remove(p.id) case final refused?) _refused[id] = refused;
+    return p..id = id;
+  }
+
+  /// Every change is a choice, which moves the library generation as the engine's do.
+  void _changed() {
+    _changes.add(now);
+    onChanged?.call();
+  }
 
   _FakePerson? _owner(Face face) {
     final slot = int.parse(face.key.split(':').last);
@@ -295,7 +306,7 @@ class FakePeople implements PeopleClient {
 class _FakePerson {
   _FakePerson({required this.id, required this.name, required this.items, required this.cover, required this.slot});
 
-  final String id;
+  String id;
   String? name;
   bool hidden = false;
   final Set<String> items;

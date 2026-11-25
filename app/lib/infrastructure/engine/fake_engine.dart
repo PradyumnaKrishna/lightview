@@ -62,8 +62,13 @@ class FakeEngine
   /// Smart features, faked on their own.
   final FakeSmartFeatures smartFeatures;
 
-  /// People in the fake library's items, faked on their own.
-  late final FakePeople people = FakePeople([for (final f in _items) f.item.id]);
+  /// People in the fake library's items, faked on their own: [namedPeople] of them named.
+  late final FakePeople people = FakePeople(
+    [for (final f in _items) f.item.id],
+    named: namedPeople,
+    onChanged: _libraryChanged,
+  );
+  final int namedPeople;
 
   FakeEngine({
     this.itemCount = 15600,
@@ -72,6 +77,7 @@ class FakeEngine
     this.auth = AuthOutcome.passed,
     bool signedIn = true,
     FakeSmartFeatures? smartFeatures,
+    this.namedPeople = 6,
   }) : smartFeatures = smartFeatures ?? FakeSmartFeatures(),
        _account = signedIn ? 'user@example.com' : null,
        _crypt = itemCount > 0 ? 'gcrypt:Library' : null {
@@ -218,6 +224,7 @@ class FakeEngine
     libraryGeneration: s.libraryGeneration,
     running: s.running,
     stages: s.stages,
+    network: s.network,
   );
 
   @override
@@ -1384,6 +1391,9 @@ class FakeEngine
         waitingFor: _status.waitingFor,
         needsOwner: _status.needsOwner,
         libraryGeneration: _status.libraryGeneration + 1,
+        running: _status.running,
+        stages: _status.stages,
+        network: _status.network,
       ),
     );
   }

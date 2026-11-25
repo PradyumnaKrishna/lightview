@@ -13,10 +13,7 @@ import '../../ui/components/state_view.dart';
 import '../../ui/format.dart';
 import '../common_text.dart';
 
-/// Every People page's body: "People is off" with Turn on
-/// (Settings › Smart features › People) while it is off; a spinner, or "Couldn't load
-/// this" with Try again, until people first arrive; then [builder] with everyone, hidden
-/// people included. Once shown, a failed refresh keeps the people shown.
+/// Once shown, a failed refresh keeps the people.
 class PeopleGate extends ConsumerWidget {
   const PeopleGate({super.key, required this.builder});
 

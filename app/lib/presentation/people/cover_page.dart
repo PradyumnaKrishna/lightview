@@ -5,77 +5,48 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
 import '../../providers/engine_providers.dart';
-import '../../ui/components/app_button.dart';
+import '../../providers/people_providers.dart';
+import '../../ui/components/async_body.dart';
 import '../../ui/components/state_view.dart';
-import '../../ui/components/toast.dart';
 import '../../ui/tokens.dart';
 import '../common_text.dart';
-import 'people_text.dart';
-import 'person_face.dart';
+import 'faces.dart';
+import 'people_actions.dart';
 
-/// Choose cover: person [id]'s faces, clearest first, three across; tapping one makes it
-/// their face and pops their ID (new when a group became a person).
-class CoverPage extends ConsumerStatefulWidget {
+/// Choose cover: person [id]'s faces, clearest first; tapping one makes it their face.
+class CoverPage extends ConsumerWidget {
   const CoverPage({super.key, required this.id});
 
   final String id;
 
   @override
-  ConsumerState<CoverPage> createState() => _CoverPageState();
-}
-
-class _CoverPageState extends ConsumerState<CoverPage> {
-  late Future<List<Face>> _faces = ref.read(peopleClientProvider).personFaces(widget.id);
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(leading: const CloseButton(), title: const Text('Choose cover')),
-    body: FutureBuilder(
-      future: _faces,
-      builder: (context, snapshot) => switch (snapshot) {
-        AsyncSnapshot(:final data?) when data.isEmpty => const StateView.empty(
-          icon: Icons.face_outlined,
-          title: 'No faces to choose from',
-        ),
-        AsyncSnapshot(:final data?) => LayoutBuilder(
-          builder: (context, constraints) {
-            const columns = 3;
-            final face = (constraints.maxWidth - 2 * Space.l - (columns - 1) * Space.s) / columns * 0.86;
-            return GridView.count(
-              crossAxisCount: columns,
-              crossAxisSpacing: Space.s,
-              mainAxisSpacing: Space.l,
-              padding: const EdgeInsets.all(Space.l),
-              children: [
-                for (final f in data)
-                  Center(
-                    child: FaceWithCaption(face: f, size: face, caption: null, onTap: () => _choose(f)),
-                  ),
-              ],
-            );
-          },
-        ),
-        AsyncSnapshot(hasError: true) => StateView.error(
-          title: loadFailed,
-          action: AppButton(
-            onPressed: () => setState(() => _faces = ref.read(peopleClientProvider).personFaces(widget.id)),
-            label: tryAgain,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final faces = ref.watch(personFacesProvider(id));
+    return Scaffold(
+      appBar: AppBar(leading: const CloseButton(), title: const Text('Choose cover')),
+      body: AsyncBody(
+        values: [faces],
+        errorTitle: loadFailed,
+        retryLabel: tryAgain,
+        onRetry: () => ref.invalidate(personFacesProvider(id)),
+        builder: (context) => switch (faces.requireValue) {
+          final faces when faces.isEmpty => const StateView.empty(
+            icon: Icons.face_outlined,
+            title: 'No faces to choose from',
           ),
-        ),
-        _ => const StateView.loading(),
-      },
-    ),
-  );
+          final faces => CustomScrollView(
+            slivers: [
+              FaceGrid(items: faces, face: (f) => f, onTap: (f) => _choose(context, ref, f)),
+              SliverPadding(padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + Space.l)),
+            ],
+          ),
+        },
+      ),
+    );
+  }
 
-  Future<void> _choose(Face face) async {
-    final outcome = await ref.read(peopleClientProvider).setCover(widget.id, face);
-    if (!mounted) return;
-    switch (outcome) {
-      case PersonDone(:final id):
-        context.pop(id);
-      case PersonNotFound() || PersonBadName():
-        showToast(context, personNotFound, kind: ToastKind.error);
-        context.pop();
-    }
+  Future<void> _choose(BuildContext context, WidgetRef ref, Face face) async {
+    final outcome = await changePerson(context, ref.read(peopleClientProvider).setCover(id, face), person: id);
+    if (outcome is PersonDone && context.mounted) context.pop();
   }
 }

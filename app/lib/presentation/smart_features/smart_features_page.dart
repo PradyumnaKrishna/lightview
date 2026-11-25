@@ -32,7 +32,7 @@ class SmartFeaturesPage extends ConsumerWidget {
       for (final f in after.value ?? const <SmartFeature>[]) {
         final was = before?.value?.firstWhere((b) => b.feature == f.feature).state;
         if (was is FeatureDownloading && f.state is FeatureOn) {
-          showToast(context, '${featureTitle(f.feature)} is on', kind: ToastKind.success);
+          showToast(context, '${featureText(f.feature).title} is on', kind: ToastKind.success);
         }
       }
     });
@@ -57,8 +57,8 @@ class SmartFeaturesPage extends ConsumerWidget {
             ),
             for (final f in features.requireValue)
               ListRow(
-                title: featureTitle(f.feature),
-                subtitle: '${featureSummary(f.feature)} · ${formatBytes(f.downloadBytes)}',
+                title: featureText(f.feature).title,
+                subtitle: '${featureText(f.feature).summary} · ${formatBytes(f.downloadBytes)}',
                 trailing: Text(featureValue(f.state)),
                 onTap: () => switch (f.state) {
                   FeatureOff() || FeatureDownloading() => turnOn(context, ref, f),

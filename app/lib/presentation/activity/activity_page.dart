@@ -65,7 +65,7 @@ class _Body extends ConsumerWidget {
     ];
     // Sync's stages with work, one line each with what holds it; the card's title names the one running.
     final sync = status.stages.where((s) => s.stage.isSync).toList();
-    final analysis = status.stages.where((s) => s.stage == Stage.analysis).firstOrNull;
+    final analysis = ref.watch(analysisStageProvider);
     final running = status.running;
     final now = activity?.now ?? const [];
     final recent = activity?.recent ?? const [];

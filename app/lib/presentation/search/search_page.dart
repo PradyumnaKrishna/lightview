@@ -14,8 +14,8 @@ import '../../ui/components/list_row.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
+import '../people/faces.dart';
 import '../people/people_text.dart';
-import '../people/person_face.dart';
 import '../timeline/timeline_view.dart';
 import 'search_filters.dart';
 
@@ -86,7 +86,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 for (final person in _chosen(current.people))
                   FilterPill(
                     leading: PersonFace(face: person.cover, size: IconSizes.small),
-                    label: person.name ?? notNamedYet,
+                    label: personName(person),
                     selected: true,
                     onSelected: (_) {},
                     onDeleted: () => _set(_current.copyWith(people: {...current.people}..remove(person.id))),
@@ -162,7 +162,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   List<Person> _chosen(Set<String> ids) => [
     if (ids.isNotEmpty)
-      for (final p in ref.watch(peopleProvider).value ?? const <Person>[])
+      for (final p in ref.watch(visiblePeopleProvider) ?? const <Person>[])
         if (ids.contains(p.id)) p,
   ];
 
@@ -200,9 +200,8 @@ class _PeopleRow extends ConsumerWidget {
     if (ref.watch(peopleOnProvider) != true) return const SizedBox.shrink();
     final words = typed.toLowerCase();
     final people = [
-      for (final p in ref.watch(peopleProvider).value ?? const <Person>[])
-        if (!p.hidden && !chosen.contains(p.id) && (words.isEmpty || (p.name?.toLowerCase().contains(words) ?? false)))
-          p,
+      for (final p in ref.watch(visiblePeopleProvider) ?? const <Person>[])
+        if (!chosen.contains(p.id) && (words.isEmpty || (p.name?.toLowerCase().contains(words) ?? false))) p,
     ];
     if (people.isEmpty) return const SizedBox.shrink();
     return Column(
@@ -212,22 +211,15 @@ class _PeopleRow extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.s),
           child: Text('PEOPLE', style: Theme.of(context).textTheme.labelMedium?.merge(context.textStyles.muted)),
         ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
+        FaceStrip(
+          items: people,
+          face: (p) => p.cover,
+          size: 56,
+          caption: (p) => p.name,
+          label: notNamedYet,
+          spacing: Space.l,
           padding: const EdgeInsets.symmetric(horizontal: Space.l),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: Space.l,
-            children: [
-              for (final p in people)
-                FaceWithCaption(
-                  face: p.cover,
-                  size: 56,
-                  caption: p.name ?? '',
-                  onTap: () => onPicked(p.id, byName: words.isNotEmpty),
-                ),
-            ],
-          ),
+          onTap: (p) => onPicked(p.id, byName: words.isNotEmpty),
         ),
       ],
     );

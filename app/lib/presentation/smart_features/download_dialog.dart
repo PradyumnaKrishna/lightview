@@ -38,7 +38,7 @@ class _DownloadDialog extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final client = ref.read(smartFeaturesClientProvider);
-    final title = featureTitle(feature);
+    final title = featureText(feature).title;
     SmartFeature? of(AsyncValue<List<SmartFeature>> all) => all.value?.firstWhere((f) => f.feature == feature);
     ref.listen(smartFeaturesProvider.select(of), (before, after) {
       final ended = before?.state is FeatureDownloading && after?.state is! FeatureDownloading;
@@ -96,7 +96,7 @@ class _DownloadDialog extends ConsumerWidget {
     return AlertDialog(
       title: Text('Download $title?'),
       content: Text(
-        '${formatBytes(now.downloadBytes)} from ${_source(feature)}. '
+        '${formatBytes(now.downloadBytes)} from ${featureText(feature).source}. '
         '${whileCharging ? 'Photos are analysed while charging.' : 'Photos are analysed in the background.'}',
       ),
       actions: [
@@ -107,17 +107,11 @@ class _DownloadDialog extends ConsumerWidget {
   }
 }
 
-/// Where [f]'s models are downloaded from.
-String _source(Feature f) => switch (f) {
-  Feature.people => 'InsightFace\'s release on GitHub',
-  Feature.photoSearch => 'Hugging Face',
-};
-
 /// Why [f]'s download of [bytes] failed, for the user.
 String _failure(Feature f, DownloadFailure failure, int bytes) => switch (failure) {
-  DownloadFailure.noSpace => 'Not enough space: ${featureTitle(f)} needs ${formatBytes(bytes)}.',
+  DownloadFailure.noSpace => 'Not enough space: ${featureText(f).title} needs ${formatBytes(bytes)}.',
   DownloadFailure.mismatch => 'The download didn\'t match the expected file. Nothing was installed.',
-  DownloadFailure.unreachable => 'Couldn\'t reach ${_source(f)}. Check the connection and try again.',
+  DownloadFailure.unreachable => 'Couldn\'t reach ${featureText(f).source}. Check the connection and try again.',
   DownloadFailure.hostRefused =>
     'The download was sent somewhere Light View doesn\'t download from. Nothing was installed.',
 };

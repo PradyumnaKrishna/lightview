@@ -29,7 +29,8 @@ class SmartFeaturePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final features = ref.watch(smartFeaturesProvider);
-    final title = featureTitle(feature);
+    final wording = featureText(feature);
+    final title = wording.title;
     return PageScaffold(
       title: title,
       body: AsyncBody(
@@ -52,7 +53,7 @@ class SmartFeaturePage extends ConsumerWidget {
                       FeatureCantLoad(:final reason) => 'Can\'t load: $reason. Download it again.',
                       final state => featureValue(state),
                     }, style: Theme.of(context).textTheme.titleMedium),
-                    Text('${featureSummary(feature)}.', style: context.textStyles.muted),
+                    Text('${wording.summary}.', style: context.textStyles.muted),
                     if (f.state is FeatureCantLoad)
                       AppButton(
                         emphasis: ButtonEmphasis.tonal,
@@ -64,16 +65,10 @@ class SmartFeaturePage extends ConsumerWidget {
               ),
               const Divider(),
               ListRow(title: 'Size', trailing: Text(formatBytes(f.installedBytes))),
-              ListRow(
-                title: 'Models',
-                subtitle: switch (feature) {
-                  Feature.people => 'InsightFace buffalo_sc (SCRFD and MobileFaceNet)',
-                  Feature.photoSearch => 'SigLIP, image half (Xenova\'s int8 files)',
-                },
-              ),
+              ListRow(title: 'Models', subtitle: wording.models),
               ListRow(
                 title: 'Licence',
-                subtitle: f.needsConsent ? 'Non-commercial research only' : f.licenceName,
+                subtitle: wording.licence ?? f.licenceName,
                 onTap: () => showLicence(context, f, forConsent: false),
               ),
               const Divider(),
@@ -92,7 +87,7 @@ class SmartFeaturePage extends ConsumerWidget {
   }
 
   Future<void> _analyseAgain(BuildContext context, WidgetRef ref) async {
-    final title = featureTitle(feature);
+    final title = featureText(feature).title;
     final sure = await confirm(
       context,
       title: 'Analyse again?',
@@ -108,7 +103,7 @@ class SmartFeaturePage extends ConsumerWidget {
   }
 
   Future<void> _remove(BuildContext context, WidgetRef ref) async {
-    final title = featureTitle(feature);
+    final title = featureText(feature).title;
     final sure = await confirm(
       context,
       title: 'Remove $title?',

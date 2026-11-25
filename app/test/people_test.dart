@@ -7,7 +7,8 @@ import 'package:light_view/domain/models/smart_features.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/infrastructure/engine/fake_smart_features.dart';
 import 'package:light_view/main.dart';
-import 'package:light_view/presentation/people/person_face.dart';
+import 'package:light_view/presentation/people/people_text.dart';
+import 'package:light_view/ui/components/media_tile.dart';
 
 void main() {
   late FakeEngine engine;
@@ -20,13 +21,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Opens People over a fake engine with People on.
-  Future<void> openPeople(WidgetTester tester) async {
+  /// Opens People over a fake engine with People on, [namedPeople] of its people named.
+  Future<void> openPeople(WidgetTester tester, {int namedPeople = 6}) async {
     final features = FakeSmartFeatures(stepTime: Duration.zero);
     await features.acceptLicence(Feature.people);
     // Its steps wait on real timers, which the test's clock doesn't run.
     await tester.runAsync(() => features.download(Feature.people));
-    engine = FakeEngine(itemCount: 400, smartFeatures: features);
+    engine = FakeEngine(itemCount: 400, smartFeatures: features, namedPeople: namedPeople);
     await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
     await tap(tester, find.bySemanticsLabel('Library'));
@@ -40,10 +41,13 @@ void main() {
     await tap(tester, link);
   }
 
+  /// The faces of people not named yet in the page's list, leaving out its title.
+  Finder unnamedFaces() => find.descendant(of: find.byType(Scrollable), matching: find.bySemanticsLabel(notNamedYet));
+
   /// Opens the first person not named yet.
   Future<void> openUnnamed(WidgetTester tester) async {
     await showAll(tester);
-    await tap(tester, find.byType(FaceWithCaption).first);
+    await tap(tester, unnamedFaces().first);
   }
 
   /// Names the open person [name] in the naming dialog.
@@ -120,9 +124,22 @@ void main() {
     await showAll(tester);
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -5000));
     await tester.pumpAndSettle();
-    await tap(tester, find.byType(FaceWithCaption).last);
+    await tap(tester, unnamedFaces().last);
 
     expect(find.text('2 photos'), findsOneWidget);
+  });
+
+  testWidgets('back from Review shows the group that became a person', (tester) async {
+    await openPeople(tester);
+    await openUnnamed(tester);
+    await tap(tester, find.widgetWithText(ActionChip, 'Review'));
+    await tap(tester, find.text('Yes'));
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.text(personNotFound), findsNothing);
+    expect(find.widgetWithText(ActionChip, 'Add a name'), findsOneWidget);
   });
 
   group('Review', () {
@@ -149,8 +166,8 @@ void main() {
       final group = await openReview(tester);
 
       await tap(tester, find.text('Some of them'));
-      await tap(tester, find.byType(PersonFace).at(0));
-      await tap(tester, find.byType(PersonFace).at(1));
+      await tap(tester, find.bySemanticsLabel(aFace).at(0));
+      await tap(tester, find.bySemanticsLabel(aFace).at(1));
       await tap(tester, find.text('Done'));
 
       expect(engine.people.now.firstWhere((p) => p.id == group.group).photos, 2);
@@ -193,7 +210,7 @@ void main() {
       await tap(tester, find.byTooltip('History'));
       await tap(tester, find.text('Undo'));
 
-      expect(engine.people.undone, hasLength(1));
+      expect(find.text('Undone'), findsOneWidget);
       expect(shown(group.group), isTrue);
     });
   });
@@ -210,5 +227,100 @@ void main() {
 
     final ravi = engine.people.now.firstWhere((p) => p.name == 'Ravi').id;
     expect(part.every((f) => engine.people.holds(ravi, f.itemId) && !engine.people.holds(asha, f.itemId)), isTrue);
+  });
+
+  testWidgets("Who's who asks for the biggest groups' names, and a name given shows in People", (tester) async {
+    await openPeople(tester, namedPeople: 0);
+    await tap(tester, find.text('Start'));
+
+    expect(find.text('Which one is you?'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Asha');
+    await tap(tester, find.text('Next'));
+    expect(find.text('Who is this?'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Asha'), findsOneWidget);
+    expect(find.text("Who's who?"), findsNothing);
+  });
+
+  group('Not Asha', () {
+    Future<int> notAsha(WidgetTester tester) async {
+      await openPeople(tester);
+      final before = engine.people.now.firstWhere((p) => p.id == asha).photos;
+      await tap(tester, find.text('Asha'));
+      await tester.longPress(find.byType(MediaTile).first);
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Not Asha'));
+      expect(find.text('Who is it?'), findsOneWidget);
+      return before;
+    }
+
+    testWidgets('takes the photo off her, and Skip leaves it with no one', (tester) async {
+      final before = await notAsha(tester);
+      await tap(tester, find.text('Skip'));
+
+      expect(find.text('Removed 1 photo'), findsOneWidget);
+      expect(find.text(photosText(before - 1)), findsOneWidget);
+    });
+
+    testWidgets('her grid no longer shows the photo', (tester) async {
+      await openPeople(tester);
+      await tap(tester, find.text('Asha'));
+      final photo = tester.widget<MediaTile>(find.byType(MediaTile).first).label;
+      await tester.longPress(find.byType(MediaTile).first);
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Not Asha'));
+      await tap(tester, find.text('Skip'));
+
+      expect(find.bySemanticsLabel(photo), findsNothing);
+    });
+
+    testWidgets("a new person given someone's name moves the photo to them", (tester) async {
+      await notAsha(tester);
+      await tap(tester, find.text('New person'));
+      await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)).last, 'ravi');
+      // The selection's own Save (to Downloads) sits under the dialog.
+      await tap(tester, find.widgetWithText(FilledButton, 'Save'));
+
+      expect(find.text('Moved to Ravi'), findsOneWidget);
+    });
+  });
+
+  group('Edit faces', () {
+    final face = find.descendant(of: find.byType(Stack), matching: find.text('Asha'));
+
+    /// Opens Edit faces on Asha's first photo and taps her box.
+    Future<void> tapAshasBox(WidgetTester tester) async {
+      await openPeople(tester);
+      await tap(tester, find.text('Asha'));
+      await tap(tester, find.byType(MediaTile).first);
+      await tester.drag(find.byType(PageView), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Edit faces'));
+      expect(face, findsOneWidget);
+      // The name sits just under the box, which takes the tap: one node for both.
+      await tap(tester, find.bySemanticsLabel('Asha'));
+    }
+
+    testWidgets('Not a face takes the face away, and Undo brings it back', (tester) async {
+      await tapAshasBox(tester);
+      await tap(tester, find.text('Not a face'));
+      expect(face, findsNothing);
+      await tap(tester, find.text('Undo'));
+
+      expect(face, findsOneWidget);
+    });
+
+    testWidgets('Name… moves the face to someone new, a Recent pick', (tester) async {
+      await tapAshasBox(tester);
+      await tap(tester, find.text('Name…'));
+      await tester.enterText(find.byType(TextField), 'Zara');
+      await tap(tester, find.text('Save'));
+
+      expect(find.text('Moved to Zara'), findsOneWidget);
+      expect(find.descendant(of: find.byType(Stack), matching: find.text('Zara')), findsOneWidget);
+      expect((await engine.settings().first).recentPeople, hasLength(1));
+    });
   });
 }

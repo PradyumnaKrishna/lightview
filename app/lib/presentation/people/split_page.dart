@@ -5,23 +5,21 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
 import '../../providers/engine_providers.dart';
+import '../../providers/people_providers.dart';
 import '../../ui/components/app_button.dart';
+import '../../ui/components/async_body.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../common_text.dart';
+import 'faces.dart';
 import 'people_actions.dart';
 import 'people_text.dart';
-import 'person_face.dart';
 import 'person_picker.dart';
 
-/// Split: person [id]'s faces in the parts grouping holds together,
-/// largest first, each a row of faces with its photo count, and "Came with a merge" on a
-/// part that mostly did, so a wrong merge shows. A tap chooses a whole part;
-/// Open shows a part's faces to choose single ones. Who is it? asks the picker, then moves
-/// everything chosen at once: theirs for good, this person's no longer. How a wrong merge
-/// is taken apart. Pops the person's ID (new when a group became a person).
+/// Split: person [id]'s parts, whole or face by face, moved to whoever
+/// the picker names.
 class SplitPage extends ConsumerStatefulWidget {
   const SplitPage({super.key, required this.id});
 
@@ -32,8 +30,7 @@ class SplitPage extends ConsumerStatefulWidget {
 }
 
 class _SplitPageState extends ConsumerState<SplitPage> {
-  late String _id = widget.id;
-  late Future<List<Part>> _parts = ref.read(peopleClientProvider).parts(_id);
+  String get _id => ref.read(personMovesProvider)[widget.id] ?? widget.id;
 
   /// The keys of the faces chosen, across parts.
   final _chosen = <String>{};
@@ -44,56 +41,51 @@ class _SplitPageState extends ConsumerState<SplitPage> {
 
   @override
   Widget build(BuildContext context) {
-    final name = ref.watch(peopleProvider.select((v) => v.value?.where((p) => p.id == _id).firstOrNull?.name));
+    final name = ref.watch(personProvider(widget.id).select((p) => p?.name));
+    final id = ref.watch(personMovesProvider.select((m) => m[widget.id])) ?? widget.id;
+    final parts = ref.watch(partsProvider(id));
+    final open = _open;
+    final chosen = [
+      for (final part in parts.value ?? const <Part>[])
+        for (final f in part.faces)
+          if (_chosen.contains(f.key)) f,
+    ];
     return PopScope(
       // Back closes an opened part first.
-      canPop: _open == null,
+      canPop: open == null,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) setState(() => _open = null);
       },
-      child: FutureBuilder(
-        future: _parts,
-        builder: (context, snapshot) {
-          final parts = snapshot.data ?? const <Part>[];
-          final open = _open;
-          final chosen = [
-            for (final part in parts)
-              for (final f in part.faces)
-                if (_chosen.contains(f.key)) f,
-          ];
-          return Scaffold(
-            appBar: AppBar(
-              leading: open == null
-                  ? CloseButton(onPressed: () => context.pop(_id))
-                  : BackButton(onPressed: () => setState(() => _open = null)),
-              title: Text(name == null ? 'Split' : 'Split $name'),
+      child: Scaffold(
+        appBar: AppBar(
+          leading: open == null ? const CloseButton() : BackButton(onPressed: () => setState(() => _open = null)),
+          title: Text(name == null ? 'Split' : 'Split $name'),
+        ),
+        body: AsyncBody(
+          values: [parts],
+          errorTitle: loadFailed,
+          retryLabel: tryAgain,
+          onRetry: () => ref.invalidate(partsProvider(id)),
+          builder: (context) => switch (parts.requireValue) {
+            final parts when parts.isEmpty => const StateView.empty(
+              icon: Icons.face_outlined,
+              title: 'No faces to split',
             ),
-            body: switch (snapshot) {
-              AsyncSnapshot(:final data?) when data.isEmpty => const StateView.empty(
-                icon: Icons.face_outlined,
-                title: 'No faces to split',
-              ),
-              AsyncSnapshot(hasData: true) when open != null => _faces(parts[open].faces),
-              AsyncSnapshot(hasData: true) => _list(context, parts),
-              AsyncSnapshot(hasError: true) => StateView.error(
-                title: loadFailed,
-                action: AppButton(onPressed: _reload, label: tryAgain),
-              ),
-              _ => const StateView.loading(),
-            },
-            bottomNavigationBar: chosen.isEmpty
-                ? null
-                : SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.all(Space.l),
-                      child: AppButton(
-                        onPressed: _moving ? null : () => _move(chosen),
-                        label: 'Who is it? · ${photosText({for (final f in chosen) f.itemId}.length)}',
-                      ),
-                    ),
+            final parts when open != null && open < parts.length => _faces(parts[open].faces),
+            final parts => _list(context, parts),
+          },
+        ),
+        bottomNavigationBar: chosen.isEmpty
+            ? null
+            : SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(Space.l),
+                  child: AppButton(
+                    onPressed: _moving ? null : () => _move(chosen),
+                    label: 'Who is it? · ${photosText({for (final f in chosen) f.itemId}.length)}',
                   ),
-          );
-        },
+                ),
+              ),
       ),
     );
   }
@@ -145,16 +137,7 @@ class _SplitPageState extends ConsumerState<SplitPage> {
                       TextButton(onPressed: () => setState(() => _open = i), child: const Text('Open')),
                     ],
                   ),
-                  LayoutBuilder(
-                    builder: (context, box) {
-                      const size = 48.0;
-                      final fit = ((box.maxWidth + Space.s) / (size + Space.s)).floor();
-                      return Row(
-                        spacing: Space.s,
-                        children: [for (final f in part.take(fit)) PersonFace(face: f, size: size)],
-                      );
-                    },
-                  ),
+                  FaceStrip(items: part, face: (f) => f, size: 48),
                 ],
               ),
             ),
@@ -164,55 +147,45 @@ class _SplitPageState extends ConsumerState<SplitPage> {
     },
   );
 
-  /// An opened part: its faces four across, each chosen on its own.
-  Widget _faces(List<Face> part) => LayoutBuilder(
-    builder: (context, box) {
-      const columns = 4;
-      final size = (box.maxWidth - 2 * Space.l - (columns - 1) * Space.m) / columns;
-      return GridView.count(
-        crossAxisCount: columns,
-        mainAxisSpacing: Space.m,
-        crossAxisSpacing: Space.m,
-        padding: const EdgeInsets.all(Space.l),
-        children: [
-          for (final f in part)
-            FaceWithCaption(
-              face: f,
-              size: size,
-              caption: null,
-              selected: _chosen.contains(f.key),
-              onTap: () => setState(() => _chosen.contains(f.key) ? _chosen.remove(f.key) : _chosen.add(f.key)),
-            ),
-        ],
-      );
-    },
+  /// An opened part: its faces, each chosen on its own.
+  Widget _faces(List<Face> part) => CustomScrollView(
+    slivers: [
+      FaceGrid(
+        items: part,
+        face: (f) => f,
+        columns: 4,
+        mark: (f) => _chosen.contains(f.key) ? FaceMark.picked : FaceMark.none,
+        onTap: (f) => setState(() => _chosen.contains(f.key) ? _chosen.remove(f.key) : _chosen.add(f.key)),
+      ),
+    ],
   );
 
   /// Asks who [faces] are, then makes them that person's and not this one's.
   Future<void> _move(List<Face> faces) async {
-    final pick = await pickPerson(context, face: faces.first, title: 'Who is it?', exclude: {_id});
+    final asked = _id;
+    final pick = await pickPerson(context, face: faces.first, title: 'Who is it?', exclude: {asked});
     if (pick == null || !mounted) return;
     setState(() => _moving = true);
     // Where they went is said by moveFaces, which also says when it failed.
-    final moved = await moveFaces(context, ref, faces, pick);
-    final left = moved is PersonDone ? await ref.read(peopleClientProvider).decide(_id, faces, confirmed: false) : null;
+    final moved = await moveFaces(context, faces, pick);
+    final left = moved is PersonDone && mounted
+        ? await ref.read(peopleClientProvider).decide(asked, faces, confirmed: false)
+        : null;
     if (!mounted) return;
     setState(() => _moving = false);
     switch (left) {
       case null:
         return;
-      case PersonDone(:final id):
-        _id = id;
-        _reload();
+      // The parts follow the change by themselves.
+      case PersonDone():
+        ref.read(personMovesProvider.notifier).record(asked, left);
+        setState(() {
+          _chosen.clear();
+          _open = null;
+        });
       // Nothing of them is left here, or regrouping took them meanwhile.
       case PersonNotFound() || PersonBadName():
         context.pop();
     }
   }
-
-  void _reload() => setState(() {
-    _chosen.clear();
-    _open = null;
-    _parts = ref.read(peopleClientProvider).parts(_id);
-  });
 }

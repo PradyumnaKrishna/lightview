@@ -5,10 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../domain/models/library_status.dart';
 import '../../domain/models/people.dart';
 import '../../domain/models/settings.dart';
 import '../../providers/engine_providers.dart';
+import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/state_view.dart';
@@ -17,16 +17,11 @@ import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../settings/backup_text.dart';
+import 'faces.dart';
 import 'people_gate.dart';
-import 'people_grid.dart';
 import 'people_text.dart';
 
-/// People: named people with their names, then "Not named yet": groups
-/// in [bigGroup] photos or more, faces only; each by most photos, three across, and Show all
-/// for the rest. With [all], Show all itself: every group nobody named, from 2 photos.
-/// ⌕ filters by name; ⋮ opens Hide people and Merge people. Hidden people are left out.
-/// While nobody is named and there are five big groups, the Who's who? card offers to
-/// name them, until it is closed.
+/// People; with [all], its Show all: every group nobody named.
 class PeoplePage extends ConsumerStatefulWidget {
   const PeoplePage({super.key, this.all = false});
 
@@ -35,9 +30,6 @@ class PeoplePage extends ConsumerStatefulWidget {
   @override
   ConsumerState<PeoplePage> createState() => _PeoplePageState();
 }
-
-/// The fewest photos a group not named yet is in to show on People itself.
-const bigGroup = 10;
 
 class _PeoplePageState extends ConsumerState<PeoplePage> {
   final _filter = TextEditingController();
@@ -81,11 +73,8 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
       ],
     ),
     body: PeopleGate(
-      builder: (context, everyone) {
-        final shown = [
-          for (final p in everyone)
-            if (!p.hidden) p,
-        ];
+      builder: (context, _) {
+        final shown = ref.watch(visiblePeopleProvider) ?? const <Person>[];
         if (shown.isEmpty) {
           return const StateView.empty(
             icon: Icons.people_outline,
@@ -100,7 +89,7 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
         if (widget.all) {
           return CustomScrollView(
             slivers: [
-              PeopleGrid(people: groups, captions: false, onTap: _open),
+              FaceGrid(items: groups, face: (p) => p.cover, label: notNamedYet, onTap: _open),
               SliverPadding(padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + Space.l)),
             ],
           );
@@ -117,18 +106,16 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
                   if (p.photos >= bigGroup) p,
               ]
             : const <Person>[];
-        final anyNamed = shown.any((p) => p.name != null);
         return CustomScrollView(
           slivers: [
             const SliverToBoxAdapter(child: _Finding()),
-            if (!anyNamed && big.length >= 5 && ref.watch(settingsProvider).value?.whosWhoClosed == false)
-              const SliverToBoxAdapter(child: _WhosWhoCard()),
+            if (typed.isEmpty && ref.watch(whosWhoOfferProvider)) const SliverToBoxAdapter(child: _WhosWhoCard()),
             if (named.isEmpty && big.isEmpty && typed.isNotEmpty)
               const SliverFillRemaining(
                 hasScrollBody: false,
                 child: StateView.empty(icon: Icons.search_off, title: 'No one by that name'),
               ),
-            if (named.isNotEmpty) PeopleGrid(people: named, captions: true, onTap: _open),
+            if (named.isNotEmpty) FaceGrid(items: named, face: (p) => p.cover, caption: (p) => p.name, onTap: _open),
             if (big.isNotEmpty) ...[
               SliverToBoxAdapter(
                 child: Padding(
@@ -139,7 +126,7 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
                   ),
                 ),
               ),
-              PeopleGrid(people: big, captions: false, onTap: _open),
+              FaceGrid(items: big, face: (p) => p.cover, label: notNamedYet, onTap: _open),
             ],
             if (typed.isEmpty && groups.length > big.length)
               SliverToBoxAdapter(
@@ -210,9 +197,7 @@ class _Finding extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final analysis = ref.watch(
-      statusProvider.select((s) => s.value?.stages.where((s) => s.stage == Stage.analysis).firstOrNull),
-    );
+    final analysis = ref.watch(analysisStageProvider);
     final left = analysis?.left;
     if (analysis == null || left == null || left == 0) return const SizedBox.shrink();
     final text = Theme.of(context).textTheme;

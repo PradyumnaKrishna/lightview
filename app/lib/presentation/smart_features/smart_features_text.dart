@@ -3,16 +3,39 @@ import '../../domain/models/smart_features.dart';
 
 // Wording shared by Settings › Smart features, its component page and its dialogs.
 
-/// The feature's name.
-String featureTitle(Feature f) => switch (f) {
-  Feature.people => 'People',
-  Feature.photoSearch => 'Photo search',
-};
+/// A feature's wording: what it is called and does, where its models come from and what
+/// they are, its licence in short (null to show the engine's name for it), and, for a
+/// licence the user accepts first, the consent dialog's.
+typedef FeatureText = ({
+  String title,
+  String summary,
+  String source,
+  String models,
+  String? licence,
+  ({String title, String intro, String outro})? consent,
+});
 
-/// What the feature does, as one line.
-String featureSummary(Feature f) => switch (f) {
-  Feature.people => 'Find and name the people in your photos',
-  Feature.photoSearch => 'Find photos by what\'s in them',
+FeatureText featureText(Feature f) => switch (f) {
+  Feature.people => (
+    title: 'People',
+    summary: 'Find and name the people in your photos',
+    source: 'InsightFace\'s release on GitHub',
+    models: 'InsightFace buffalo_sc (SCRFD and MobileFaceNet)',
+    licence: 'Non-commercial research only',
+    consent: (
+      title: 'InsightFace\'s licence',
+      intro: 'People uses face models from InsightFace. Their licence allows non-commercial research use only:',
+      outro: 'You accept it for this phone. The models come from InsightFace\'s own release.',
+    ),
+  ),
+  Feature.photoSearch => (
+    title: 'Photo search',
+    summary: 'Find photos by what\'s in them',
+    source: 'Hugging Face',
+    models: 'SigLIP, image half (Xenova\'s int8 files)',
+    licence: null,
+    consent: null,
+  ),
 };
 
 /// The feature's state as its row's value.

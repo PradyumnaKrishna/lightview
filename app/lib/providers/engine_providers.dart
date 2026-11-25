@@ -175,11 +175,15 @@ final backupSizesProvider = FutureProvider.autoDispose((ref) => ref.watch(backup
 final syncStatusProvider = StreamProvider.autoDispose((ref) => ref.watch(syncClientProvider).syncStatus());
 
 /// The smart features on this phone, pushed as they change (a download at each whole
-/// percent), while Settings › Smart features or its dialogs watch them. The one listener of
-/// their channel.
+/// percent), while anything watches them: Settings › Smart features and its dialogs, and
+/// whatever asks whether People is on. The one listener of their channel.
 final smartFeaturesProvider = StreamProvider.autoDispose((ref) => ref.watch(smartFeaturesClientProvider).features());
 
-/// Everyone People shows, as it changes.
+final analysisStageProvider = Provider.autoDispose<StageStatus?>(
+  (ref) => ref.watch(statusProvider.select((s) => s.value?.stages.where((s) => s.stage == Stage.analysis).firstOrNull)),
+);
+
+/// Everyone People shows, hidden people included, as it changes.
 final peopleProvider = StreamProvider.autoDispose((ref) => ref.watch(peopleClientProvider).people());
 
 /// Moves only as the problem changes, not with a run's progress.

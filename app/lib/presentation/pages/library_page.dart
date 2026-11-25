@@ -22,7 +22,8 @@ import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../common_text.dart';
 import '../folders/folders_text.dart';
-import '../people/person_face.dart';
+import '../people/faces.dart';
+import '../people/people_text.dart';
 import '../settings/backup_text.dart';
 import '../settings/settings_text.dart';
 
@@ -137,10 +138,7 @@ class _PeopleTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final people = [
-      for (final p in ref.watch(peopleProvider).value ?? const <Person>[])
-        if (!p.hidden) p,
-    ];
+    final people = ref.watch(visiblePeopleProvider) ?? const <Person>[];
     // Named people come first, each by most photos; the tile wants most photos of all.
     final top = ([...people]..sort((a, b) => b.photos.compareTo(a.photos))).take(4).toList();
     final palette = context.palette;
@@ -160,20 +158,14 @@ class _PeopleTile extends ConsumerWidget {
               ],
             ),
             if (top.isNotEmpty)
-              Row(
-                children: [
-                  for (final p in top)
-                    Expanded(
-                      child: FaceWithCaption(
-                        face: p.cover,
-                        size: 56,
-                        caption: p.name ?? '',
-                        onTap: () => context.push(Routes.person(p.id)),
-                      ),
-                    ),
-                  // Fewer than four keep their places on the left.
-                  for (var i = top.length; i < 4; i++) const Spacer(),
-                ],
+              FaceStrip(
+                items: top,
+                face: (p) => p.cover,
+                size: 56,
+                caption: (p) => p.name,
+                label: notNamedYet,
+                spacing: Space.l,
+                onTap: (p) => context.push(Routes.person(p.id)),
               ),
           ],
         ),

@@ -15,7 +15,8 @@ import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 import '../../../ui/typography.dart';
 import '../../common_text.dart';
-import '../../people/person_face.dart';
+import '../../people/faces.dart';
+import '../../people/people_text.dart';
 import '../../timeline/timeline_text.dart';
 
 /// Shows everything known about item [id] in a sheet the user drags from 60% to 95% of
@@ -163,25 +164,15 @@ class _People extends ConsumerWidget {
               TextButton(onPressed: () => open(Routes.editFaces(itemId)), child: const Text('Edit faces')),
             ],
           ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: Space.l,
-              children: [
-                for (final f in faces)
-                  FaceWithCaption(
-                    face: f.face,
-                    size: 56,
-                    caption: f.name,
-                    onTap: switch (f.personId) {
-                      final person? => () => open(Routes.person(person)),
-                      // No one yet: who it is is set in Edit faces.
-                      null => () => open(Routes.editFaces(itemId)),
-                    },
-                  ),
-              ],
-            ),
+          FaceStrip(
+            items: faces,
+            face: (f) => f.face,
+            size: 56,
+            caption: (f) => f.name,
+            label: notNamedYet,
+            spacing: Space.l,
+            // No one yet: who it is is set in Edit faces.
+            onTap: (f) => open(f.personId == null ? Routes.editFaces(itemId) : Routes.person(f.personId!)),
           ),
         ],
       ),
