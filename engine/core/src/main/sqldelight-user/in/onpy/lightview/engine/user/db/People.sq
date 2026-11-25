@@ -49,9 +49,6 @@ DELETE FROM person WHERE id = ?;
 personFaces:
 SELECT * FROM person_face;
 
-facesOfPerson:
-SELECT * FROM person_face WHERE person_id = ?;
-
 clearFacesOf:
 DELETE FROM person_face WHERE person_id = ?;
 
@@ -75,12 +72,3 @@ INSERT OR REPLACE INTO face_ignored VALUES (?, ?);
 
 clearIgnoredOf:
 DELETE FROM face_ignored WHERE fingerprint = ?;
-
--- The winning operation for each item of one subject's field: a person's faces, a photo's
--- ignored boxes.
-itemWinnersOf:
-SELECT o.* FROM choice_op o
-WHERE o.subject = :subject AND o.field = :field
-  AND NOT EXISTS (SELECT 1 FROM choice_op p
-                  WHERE p.subject = o.subject AND p.field = o.field AND p.item = o.item
-                    AND (p.at > o.at OR (p.at = o.at AND (p.n > o.n OR (p.n = o.n AND p.id > o.id)))));

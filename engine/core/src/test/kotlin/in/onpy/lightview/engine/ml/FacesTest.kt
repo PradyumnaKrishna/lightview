@@ -8,6 +8,14 @@ import kotlin.test.assertTrue
 
 class FacesTest {
     private val photo = Pixels(640, 480, ByteArray(640 * 480 * 3))
+    private val scrfd =
+        Scrfd(
+            ModelCatalog.RELEASE
+                .packFor(Component.People)
+                .model(Role.FaceDetector)
+                .contract,
+            Scrfd.FLOOR,
+        )
 
     private fun outputs(hit: (List<FloatArray>) -> Unit): List<FloatArray> {
         val cells = listOf(80, 40, 20).map { it * it * 2 }
@@ -27,7 +35,7 @@ class FacesTest {
     fun `a confident anchor becomes a face around its cell, in fractions of the photo`() {
         // Anchor 2 * (row 10 * 80 + column 20): the cell at (160, 80) in the 640 px input.
         val a = 2 * (10 * 80 + 20)
-        val faces = Scrfd().decode(outputs { face(it, a, 0.9f) }, photo)
+        val faces = scrfd.decode(outputs { face(it, a, 0.9f) }, photo)
 
         val f = faces.single()
         assertEquals(128f / 640, f.left, 1e-4f)
@@ -40,7 +48,7 @@ class FacesTest {
     fun `of two overlapping faces only the more confident stays, and weak ones are dropped`() {
         val a = 2 * (10 * 80 + 20)
         val faces =
-            Scrfd().decode(
+            scrfd.decode(
                 outputs {
                     face(it, a, 0.7f)
                     face(it, a + 2, 0.95f) // the next cell along, almost the same box

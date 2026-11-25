@@ -32,9 +32,9 @@ data class FaceQuality(
         Poor,
     }
 
-    /** The face's [Tier] under [bars]. */
-    fun tier(bars: Bars = Bars.DEFAULT): Tier =
-        when {
+    fun tier(profile: FaceProfile): Tier {
+        val bars = profile.bars
+        return when {
             size < bars.poor.size || score < bars.poor.score || sharpness < bars.poor.sharpness ||
                 abs(yaw) > bars.poor.yaw || abs(pitch) > bars.poor.pitch || norm < bars.poor.norm -> Tier.Poor
 
@@ -43,6 +43,7 @@ data class FaceQuality(
 
             else -> Tier.Good
         }
+    }
 
     data class Bar(
         val size: Int,
@@ -53,21 +54,7 @@ data class FaceQuality(
         val norm: Float,
     )
 
-    /** The bar a face must meet to be [Tier.Good], and the one under which it is [Tier.Poor]. */
-    data class Bars(val good: Bar, val poor: Bar) {
-        companion object {
-            /**
-             * Measured on public faces with SCRFD and MobileFaceNet, portraits and made-up group
-             * photos; measured again when a model changes. Good is
-             * where faces are told apart 95% of the time, Poor under 60%; a yaw of 1 keeps profiles Fair.
-             */
-            val DEFAULT =
-                Bars(
-                    good = Bar(size = 40, score = 0.75f, sharpness = 40f, yaw = 0.5f, pitch = 0.3f, norm = 22f),
-                    poor = Bar(size = 24, score = 0.6f, sharpness = 10f, yaw = 1f, pitch = 0.45f, norm = 18f),
-                )
-        }
-    }
+    data class Bars(val good: Bar, val poor: Bar)
 
     companion object {
         /** How far the nose may sit from the eyes' midline, over half the eyes' distance, and still face the camera. */

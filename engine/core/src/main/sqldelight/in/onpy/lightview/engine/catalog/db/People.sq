@@ -4,8 +4,7 @@
 -- changes. Rebuildable, like the rest of the catalog. Hidden photos stay in it; every query
 -- that shows people leaves them out.
 
--- Everyone People shows or keeps: the persons the user made (by UUID) and the groups
--- nobody named yet ('group:' and the face key of the group's first face).
+-- Groups nobody named yet show once they hold faces from two photos ('group:' and the group's ID).
 CREATE TABLE people_person (
     id TEXT NOT NULL PRIMARY KEY,
     name TEXT,
@@ -13,9 +12,7 @@ CREATE TABLE people_person (
     cover TEXT                          -- the user's cover, a face key of people_face; null: the clearest face
 );
 
--- Every face found, one per face key (copies of a photo share theirs), and whose it is:
--- 'confirmed' (the user said so), 'grouped' (its group is the person's, or its nearest
--- faces voted it theirs), or no one (person_id and how null); and where grouping put it.
+-- One per face key: copies of a photo share theirs.
 CREATE TABLE people_face (
     face_key TEXT NOT NULL PRIMARY KEY,
     fingerprint TEXT NOT NULL,
@@ -24,7 +21,7 @@ CREATE TABLE people_face (
     y0 INTEGER NOT NULL,
     x1 INTEGER NOT NULL,
     y1 INTEGER NOT NULL,
-    score REAL NOT NULL,                -- clarity: higher is clearer (People.clarity), for covers and order
+    score REAL NOT NULL,                -- clarity: higher is clearer (People.Face.clarity), for covers and order
     person_id TEXT,
     how TEXT,
     group_id INTEGER,                   -- its group (FaceGroups), null when it is in none
@@ -83,7 +80,7 @@ JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.id = :itemId AND t.
 LEFT JOIN people_person p ON p.id = f.person_id
 ORDER BY f.x0, f.y0;
 
--- One person's faces, clearest first, as decided or grouped.
+-- One person's or group's faces, clearest first.
 facesOf:
 SELECT * FROM people_face WHERE person_id = :personId
 ORDER BY score DESC, face_key;
@@ -95,12 +92,15 @@ JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.hidden = 0
 WHERE f.face_key IN :keys
 GROUP BY f.face_key;
 
--- A person's faces, as decided or grouped, in items :itemIds: what "Not them" takes away.
 facesOnItems:
 SELECT DISTINCT f.face_key FROM people_face f
 JOIN processing_state ps ON ps.fingerprint = f.fingerprint
-WHERE f.person_id = :personId AND f.how IN ('confirmed', 'grouped') AND ps.asset_id IN :itemIds;
+WHERE f.person_id = :personId AND ps.asset_id IN :itemIds;
 
 -- The photo a face was found in, by its content key, for its crop.
 contentOfFace:
 SELECT content_key FROM people_face WHERE face_key = ?;
+
+-- The photos the user hid, for the People stream: hiding one changes who People shows.
+hiddenPhotos:
+SELECT fingerprint FROM user_mark WHERE kind = 'hidden';

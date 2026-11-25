@@ -3,7 +3,10 @@ package `in`.onpy.lightview.engine.ml.onnx
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import `in`.onpy.lightview.engine.ml.Component
 import `in`.onpy.lightview.engine.ml.Inferred
+import `in`.onpy.lightview.engine.ml.ModelCatalog
+import `in`.onpy.lightview.engine.ml.Pixels
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -34,5 +37,15 @@ class OnnxModelTest {
         val junk = File(dir, "junk.onnx").apply { writeText("not a model") }
 
         assertIs<Inferred.ModelBroken>(OnnxModel.open(junk))
+    }
+
+    @Test
+    fun aRunnerFailingItsContractReportsTheModelBrokenInsteadOfThrowing() {
+        val model = assertIs<Inferred.Done<OnnxModel>>(OnnxModel.open(asset("double.onnx"))).value
+        val embedder = MobileFaceNetEmbedder(ModelCatalog.RELEASE.packFor(Component.People), model)
+
+        val out = embedder.use { it.embed(listOf(Pixels(8, 8, ByteArray(8 * 8 * 3)))) }
+
+        assertIs<Inferred.ModelBroken>(out)
     }
 }

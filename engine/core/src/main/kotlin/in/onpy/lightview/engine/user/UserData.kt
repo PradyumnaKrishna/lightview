@@ -4,13 +4,12 @@ package `in`.onpy.lightview.engine.user
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.User_album
 import `in`.onpy.lightview.engine.catalog.db.User_album_item
+import `in`.onpy.lightview.engine.user.PersonChoices.Companion.PERSON_FACE
 import `in`.onpy.lightview.engine.user.db.Album
 import `in`.onpy.lightview.engine.user.db.Choice_clock
 import `in`.onpy.lightview.engine.user.db.Choice_held
 import `in`.onpy.lightview.engine.user.db.Choice_op
 import `in`.onpy.lightview.engine.user.db.Library_folder
-import `in`.onpy.lightview.engine.user.db.Person
-import `in`.onpy.lightview.engine.user.db.Person_face
 import `in`.onpy.lightview.engine.user.db.Sync_state
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -87,15 +86,13 @@ class UserData(
     val peopleChanges: StateFlow<Long> = peopleChanged.asStateFlow()
 
     /**
-     * One operation: [field] of [subject] (and [obj] for an album's item) set to [value].
-     * [id] and [at] are given for operations from elsewhere (an import, a carried choice),
-     * so the same operation always has the same ID; local ones get both here, but a
-     * revert's, dated when the user asked ([revertTo]).
+     * [id] and [at] are null for local operations, which get both here. Ones from elsewhere keep theirs so an
+     * operation has one ID everywhere; a revert keeps its [at], and an undoable change sets [id] to know it.
      */
-    private data class Op(
+    internal data class Op(
         val subject: String,
         val field: String,
-        val obj: String = "",
+        val item: String = "",
         val value: String?,
         val id: String? = null,
         val at: Long? = null,
@@ -430,38 +427,14 @@ class UserData(
                 item.isNotEmpty() && value in SWITCH
             }
 
-            PERSON, PERSON_HIDDEN -> {
-                isPersonId(subject) && item.isEmpty() && value in SWITCH
-            }
-
-            PERSON_NAME -> {
-                isPersonId(subject) && item.isEmpty() &&
-                    (value == null || AlbumName.parse(value)?.value == value)
-            }
-
-            PERSON_COVER -> {
-                isPersonId(subject) && item.isEmpty() && (value == null || FaceKey.parse(value) != null)
-            }
-
-            PERSON_FACE -> {
-                isPersonId(subject) && FaceKey.parse(item) != null && (value == null || value in SWITCH)
-            }
-
-            MERGED_INTO -> {
-                isPersonId(subject) && item.isEmpty() &&
-                    (value == null || (isPersonId(value) && value != subject))
-            }
-
-            FACE_IGNORED -> {
-                Fingerprint.isValid(subject) && FaceBox.parse(item) != null && value in SWITCH
+            in PersonChoices.FIELDS -> {
+                PersonChoices.isWellFormed(this)
             }
 
             else -> {
                 false
             }
         }
-
-    private fun isPersonId(id: String) = UUID_TEXT.matches(id)
 
     /**
      * Counts gains on the choices, not the log, which may grow while nothing changes. Only the keys [ops]
@@ -598,7 +571,7 @@ class UserData(
             // The folder list is left as it is: a revert is about marks, albums and people.
             fun winners(ops: List<LoggedOp>) =
                 ops
-                    .filter { it.field in CHOICE_FIELDS || it.field in PERSON_FIELDS }
+                    .filter { it.field in CHOICE_FIELDS || it.field in PersonChoices.FIELDS }
                     .groupBy { Triple(it.subject, it.field, it.item) }
                     .mapValues { (_, same) -> same.maxWith(compareBy({ it.at }, { it.n }, { it.id })) }
             val want = winners(target)
@@ -663,30 +636,19 @@ class UserData(
                 copy()
                 mirror.setGeneration(generation)
             }
-            if (ops.any { it.field in PERSON_FIELDS }) peopleChanged.value++
+            if (ops.any { it.field in PersonChoices.FIELDS }) peopleChanged.value++
         }
 
-    /** One change to a choice, for [PersonChoices]: [field] of [subject] (and [item]) set to [value]. */
-    internal data class Change(
-        val subject: String,
-        val field: String,
-        val item: String = "",
-        val value: String?,
-        /** The operation's ID, when the caller must know it later ([winningId]); a new one otherwise. */
-        val id: String? = null,
-    )
+    /** Logs [ops] as the user's, now, and folds them. */
+    internal fun writeChoices(ops: List<Op>) = write(ops, copy = {})
 
-    /** Logs [changes] as the user's, now, and folds them. */
-    internal fun writeChoices(changes: List<Change>) =
-        write(changes.map { Op(it.subject, it.field, it.item, it.value, id = it.id) }, copy = {})
+    /** One key's winning operation, or null when the log holds none. */
+    internal fun winner(subject: String, field: String, item: String = ""): LoggedOp? =
+        choices.winner(subject, field, item).executeAsOneOrNull()?.toLogged()
 
-    /** The winning value of one key; null also when the log holds no operation on it. */
-    internal fun winning(subject: String, field: String, item: String = ""): String? =
-        choices.winner(subject, field, item).executeAsOneOrNull()?.value_
-
-    /** The ID of one key's winning operation; null when the log holds none. */
-    internal fun winningId(subject: String, field: String, item: String = ""): String? =
-        choices.winner(subject, field, item).executeAsOneOrNull()?.id
+    /** The winning operation of each item of one subject's [field]. */
+    internal fun itemWinners(subject: String, field: String): List<LoggedOp> =
+        choices.itemWinners(subject, field).executeAsList().map { it.toLogged() }
 
     /** For a read and the writes it decides, with no other write in between. */
     internal fun <T> locked(block: () -> T): T = synchronized(lock, block)
@@ -708,7 +670,7 @@ class UserData(
                     origin = op.origin ?: stamp.origin,
                     subject = op.subject,
                     field_ = op.field,
-                    item = op.obj,
+                    item = op.item,
                     value_ = op.value,
                 ),
             )
@@ -761,88 +723,10 @@ class UserData(
             .map { it.first }
             .toSet()
             .forEach(::foldFolder)
-        keys
-            .filter { it.second in PERSON_FIELDS && it.second != FACE_IGNORED }
-            .map { it.first }
-            .toSet()
-            .forEach(::foldPerson)
-        keys
-            .filter { it.second == FACE_IGNORED }
-            .map { it.first }
-            .toSet()
-            .forEach(::foldIgnored)
-    }
-
-    /**
-     * A person's row, faces and merge as its winning operations have them. A person merged or
-     * removed has no row; its confirmed and rejected faces stay, for `ml/People` to carry to
-     * where it was merged.
-     */
-    private fun foldPerson(id: String) {
-        // Operations a build that didn't know these fields kept were never checked: one that
-        // isn't well formed counts as none, here as when merged.
-        fun won(field: String) =
-            choices
-                .winner(id, field, "")
-                .executeAsOneOrNull()
-                ?.takeIf { it.toLogged().isWellFormed() }
-                ?.value_
-        if (won(PERSON) == ON) {
-            personRows.putPerson(
-                Person(
-                    id,
-                    won(PERSON_NAME),
-                    if (won(PERSON_HIDDEN) ==
-                        ON
-                    ) {
-                        1
-                    } else {
-                        0
-                    },
-                    won(PERSON_COVER),
-                ),
-            )
-        } else {
-            personRows.removePerson(id)
-        }
-        val into = won(MERGED_INTO)
-        if (into != null) personRows.setMerged(id, into) else personRows.clearMerged(id)
-        personRows.clearFacesOf(id)
-        personRows.itemWinnersOf(id, PERSON_FACE).executeAsList().filter { it.toLogged().isWellFormed() }.forEach {
-            it.value_?.let { v ->
-                personRows.putPersonFace(
-                    Person_face(
-                        id,
-                        it.item,
-                        if (v ==
-                            ON
-                        ) {
-                            1
-                        } else {
-                            0
-                        },
-                        it.at,
-                        it.n,
-                        it.id,
-                    ),
-                )
-            }
-        }
+        people.fold(keys)
     }
 
     private fun Choice_op.toLogged() = LoggedOp(id, at, n, origin, subject, field_, item, value_)
-
-    private fun foldIgnored(fingerprint: String) {
-        personRows.clearIgnoredOf(fingerprint)
-        personRows
-            .itemWinnersOf(fingerprint, FACE_IGNORED)
-            .executeAsList()
-            .filter {
-                it.value_ == ON && it.toLogged().isWellFormed()
-            }.forEach {
-                personRows.setIgnored(fingerprint, it.item)
-            }
-    }
 
     /** A removed folder loses its row; its operations and this device's choices about it stay for [folded]. */
     private fun foldFolder(key: String) {
@@ -860,7 +744,7 @@ class UserData(
             ),
         )
         choices.clearExcluded(key)
-        choices.exclusionWinners(key).executeAsList().filter { it.value_ == ON }.forEach {
+        choices.itemWinners(key, EXCLUDED).executeAsList().filter { it.value_ == ON }.forEach {
             choices.putExcluded(key, it.item)
         }
     }
@@ -888,7 +772,7 @@ class UserData(
         )
         // The row was replaced, which drops its items: write the winners back.
         choices.removeItemsOf(id)
-        choices.itemWinners(id).executeAsList().filter { it.value_ == ON }.forEach {
+        choices.itemWinners(id, ITEM).executeAsList().filter { it.value_ == ON }.forEach {
             choices.setAlbumItem(id, it.item, it.at)
         }
     }
@@ -1039,7 +923,16 @@ class UserData(
             val key = folderKey(kind, root)
             val moved = key != from
             val excluded =
-                if (moved) choices.exclusionWinners(from).executeAsList().filter { it.value_ == ON } else emptyList()
+                if (moved) {
+                    choices
+                        .itemWinners(
+                            from,
+                            EXCLUDED,
+                        ).executeAsList()
+                        .filter { it.value_ == ON }
+                } else {
+                    emptyList()
+                }
             val ops =
                 listOfNotNull(
                     Op(from, FOLDER, value = null).takeIf { moved },
@@ -1119,7 +1012,7 @@ class UserData(
          * What this build folds, as a number raised whenever [FIELDS] grows or the fold
          * changes: a log last folded with a lower one is folded again ([foldNewFields]). 1: marks,
          * albums and the library's folders; 2: folders moved ([MOVED_TO]); 3: the fold no
-         * longer writes this device's choices ([FolderFold]); 4: people ([PERSON_FIELDS]).
+         * longer writes this device's choices ([FolderFold]); 4: people ([PersonChoices.FIELDS]).
          */
         const val FOLD_VERSION = 4L
 
@@ -1138,18 +1031,6 @@ class UserData(
         /** On a folder removed because it moved: the key of its new place. */
         const val MOVED_TO = "movedTo"
 
-        // People (PersonChoices): a person by its UUID, and boxes that are not a face.
-        const val PERSON = "person"
-        const val PERSON_NAME = "personName"
-        const val PERSON_HIDDEN = "personHidden"
-        const val PERSON_COVER = "personCover"
-        const val PERSON_FACE = "personFace"
-        const val MERGED_INTO = "mergedInto"
-        const val FACE_IGNORED = "faceIgnored"
-
-        /** A person's ID: a UUID as `UUID.toString` writes it. */
-        val UUID_TEXT = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-
         val CHECK = Regex("[0-9a-f]{32}")
 
         /** This phone's clean-up; never exported. */
@@ -1160,14 +1041,12 @@ class UserData(
         val MARK_FIELDS = Mark.entries.map { it.dbValue }.toSet()
         val ALBUM_FIELDS = setOf(ALBUM, NAME, COVER, ITEM)
         val FOLDER_FIELDS = setOf(FOLDER, FOLDER_NAME, CRYPT_CHECK, EXCLUDED, MOVED_TO)
-        val PERSON_FIELDS =
-            setOf(PERSON, PERSON_NAME, PERSON_HIDDEN, PERSON_COVER, PERSON_FACE, MERGED_INTO, FACE_IGNORED)
 
         val CHOICE_FIELDS = MARK_FIELDS + ALBUM_FIELDS
-        val FIELDS = CHOICE_FIELDS + FOLDER_FIELDS + PERSON_FIELDS
+        val FIELDS = CHOICE_FIELDS + FOLDER_FIELDS + PersonChoices.FIELDS
 
-        /** Fields that are on or off: what a revert clears when the copy doesn't hold them. */
-        val SWITCHED = MARK_FIELDS + setOf(ALBUM, ITEM, PERSON, PERSON_HIDDEN, FACE_IGNORED)
+        /** What a revert clears when the copy doesn't hold them. */
+        val SWITCHED = MARK_FIELDS + setOf(ALBUM, ITEM) + PersonChoices.SWITCHED
 
         fun carried(from: Fingerprint, to: Fingerprint, what: String) = "carry:${from.hex}:${to.hex}:$what"
     }

@@ -16,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.sqrt
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -58,8 +59,8 @@ class PeopleRunnersTest {
             )
         for (i in 0 until 4) assertTrue(abs(found[i] - box.getDouble(i)) <= 2, "box $found against $box")
         val mac = expected.getJSONArray("vector")
-        // The runner gives the model's raw vector; the reference one is unit length.
-        val norm = kotlin.math.sqrt(vector.sumOf { it.toDouble() * it })
+        // The runner gives the model's raw vector; the reference is unit length.
+        val norm = sqrt(vector.sumOf { it.toDouble() * it })
         val cosine = (0 until mac.length()).sumOf { vector[it] * mac.getDouble(it) } / norm
         assertTrue(cosine >= 0.99, "cosine with the Mac's vector $cosine")
     }
@@ -90,9 +91,12 @@ class PeopleRunnersTest {
                 alone to assertIs<Inferred.Done<List<FloatArray>>>(it.embed(listOf(other, chip, other))).value[1]
             }
 
-        val cosine = alone.indices.sumOf { (alone[it] * together[it]).toDouble() }
+        // Raw vectors, not unit length: their dot product alone would pass at any angle.
+        val cosine = dot(alone, together) / sqrt(dot(alone, alone) * dot(together, together))
         assertTrue(cosine > 0.9999, "cosine $cosine")
     }
+
+    private fun dot(a: FloatArray, b: FloatArray) = a.indices.sumOf { a[it].toDouble() * b[it] }
 
     private fun decode(file: File): Pixels {
         val bitmap = BitmapFactory.decodeFile(file.path)

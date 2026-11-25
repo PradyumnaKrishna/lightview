@@ -14,7 +14,9 @@ import `in`.onpy.lightview.engine.ml.FakePixelDecoder
 import `in`.onpy.lightview.engine.ml.FakeRuntime
 import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.Models
+import `in`.onpy.lightview.engine.ml.People
 import `in`.onpy.lightview.engine.ml.PixelDecoder
+import `in`.onpy.lightview.engine.ml.Pixels
 import `in`.onpy.lightview.engine.ml.fakeCatalog
 import `in`.onpy.lightview.engine.ml.testDerived
 import `in`.onpy.lightview.engine.pipeline.Maintenance
@@ -82,6 +84,19 @@ class PipelineHarness(
 
     /** What the Analysis stage found, over this catalog's mirror. */
     val store: DerivedStore by lazy { DerivedStore(derived, catalog.db, clock) }
+
+    val choices: UserData by lazy { UserData(user, catalog.db, clock).also { it.syncMirror() } }
+
+    /** People over what analysis kept and the user's choices. */
+    val people: People by lazy { People(store, catalog.db, choices.people) }
+
+    fun faces(decoder: PixelDecoder, who: Map<String, FloatArray>): (Pixels) -> FloatArray? {
+        val byPixels =
+            who.entries.associate { (locator, vector) ->
+                decoder.decode(files.master(contentKey(locator)), 0)!!.rgb.toList() to vector
+            }
+        return { byPixels[it.rgb.toList()] }
+    }
 
     /** A new instance each time, as after a crash, so attempts left open count. */
     fun analysis(

@@ -10,8 +10,10 @@ import kotlin.test.assertNull
 class FaceGroupsTest {
     private val fake = FakeFaces()
 
-    private fun group(faces: List<FaceGroups.Face>, previous: Map<Long, Long> = emptyMap()) =
-        FaceGroups.group(faces, fake.lists(), fake.vectors(), previous = previous)
+    private fun group(
+        faces: List<FaceGroups.Face>,
+        previous: FaceGroups.Grouping = FaceGroups.Grouping(emptyMap(), 1),
+    ) = FaceGroups.group(faces, fake.lists(), fake.vectors(), mbfProfile, previous)
 
     private fun faces(ids: LongRange, centre: FloatArray, tier: Tier = Tier.Good) =
         ids.map {
@@ -93,7 +95,7 @@ class FaceGroupsTest {
     @Test
     fun `a group that holds little of an earlier one doesn't take its ID`() {
         val asha = fake.person()
-        val earlier = (1L..8L).associateWith { 5L }
+        val earlier = FaceGroups.Grouping((1L..8L).associateWith { FaceGroups.Placed(5L, 1L) }, 6)
         faces(1L..8L, asha)
 
         val after = group(faces(8L..16L, asha), earlier)
@@ -112,12 +114,11 @@ class FaceGroupsTest {
     @Test
     fun `a group keeps its ID as faces join it`() {
         val asha = fake.person()
-        val first = group(faces(1L..8L, asha))
-        val before = first.placed.mapValues { it.value.group }
+        val before = group(faces(1L..8L, asha))
 
         val after = group(faces(1L..8L, asha) + faces(9L..12L, asha), before)
 
-        assertEquals(before.getValue(1), after.placed.getValue(12).group)
+        assertEquals(before.placed.getValue(1).group, after.placed.getValue(12).group)
     }
 
     @Test

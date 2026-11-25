@@ -32,7 +32,7 @@ class PeopleTest {
         val faces =
             (0 until count).map { i ->
                 fake.face(firstId + i, of(i))
-                People.Face(firstId + i, FaceKey(photo(i), box(shift)), "c$i", quality(i))
+                rated(firstId + i, FaceKey(photo(i), box(shift)), "c$i", quality(i))
             }
         return Found(fake, faces)
     }
@@ -41,7 +41,10 @@ class PeopleTest {
         found: Found,
         chosen: PersonChoices.Folded = nobody,
         previous: FaceGroups.Grouping = FaceGroups.Grouping(emptyMap(), 1),
-    ) = People.assign(found.faces, found.fake.lists(), found.fake.vectors(), chosen, previous)
+    ) = People.assign(found.faces, found.fake.lists(), found.fake.vectors(), chosen, previous, mbfProfile)
+
+    private fun rated(id: Long, key: FaceKey, content: String, quality: FaceQuality, taken: Long = 0) =
+        People.Face(id, key, content, quality, quality.tier(mbfProfile), taken)
 
     private val nobody = PersonChoices.Folded(emptyMap(), emptyMap(), emptyMap(), emptySet())
 
@@ -57,7 +60,7 @@ class PeopleTest {
             emptySet(),
         )
 
-    private fun People.State.personOf(photo: Fingerprint) = placed.single { it.face.key.fingerprint == photo }.person
+    private fun People.State.personOf(photo: Fingerprint) = placed.single { it.face.key.fingerprint == photo }.who?.id
 
     @Test
     fun `a named person keeps their photos after a new model finds the faces again`() {
@@ -74,7 +77,7 @@ class PeopleTest {
             (0 until 6).map(::photo).toSet(),
             after.placed
                 .filter {
-                    it.person == asha
+                    it.who?.id == asha
                 }.map { it.face.key.fingerprint }
                 .toSet(),
         )
@@ -100,7 +103,7 @@ class PeopleTest {
         val notHer = fake.face(20, c, spread = 0.15f)
         fake.face(21, notHer, spread = 0.01f)
         val extra =
-            listOf(20, 21).map { People.Face(it.toLong(), FaceKey(photo(it), box()), "c$it", FakeFaces.GOOD) }
+            listOf(20, 21).map { rated(it.toLong(), FaceKey(photo(it), box()), "c$it", FakeFaces.GOOD) }
         val chosen = choices(mapOf(asha to mapOf(faces.faces[0].key to true, extra[0].key to false)))
 
         val state = assign(Found(fake, faces.faces + extra), chosen)
@@ -145,7 +148,7 @@ class PeopleTest {
         val faces = found(8, { c }, fake = fake)
         // A second face of her in photo 0, as a mirror or a print on a wall would give.
         fake.face(50, c)
-        val second = People.Face(50, FaceKey(photo(0), FaceBox(600, 200, 800, 460)), "c0", FakeFaces.FAIR)
+        val second = rated(50, FaceKey(photo(0), FaceBox(600, 200, 800, 460)), "c0", FakeFaces.FAIR)
         val chosen = choices(mapOf(asha to mapOf(faces.faces[0].key to true)))
 
         val state = assign(Found(fake, faces.faces + second), chosen)
@@ -153,7 +156,8 @@ class PeopleTest {
         assertNull(
             state.placed
                 .single { it.face.id == 50L }
-                .person
+                .who
+                ?.id
                 ?.takeIf { it == asha },
         )
     }
@@ -175,7 +179,7 @@ class PeopleTest {
         val group = before.personOf(photo(0))!!
 
         fake.face(100, c)
-        val older = People.Face(100, FaceKey(photo(40), box()), "c40", FakeFaces.GOOD)
+        val older = rated(100, FaceKey(photo(40), box()), "c40", FakeFaces.GOOD)
         val after = assign(Found(fake, first.faces + older), previous = previous)
 
         assertEquals(group, after.personOf(photo(40)))
@@ -191,7 +195,7 @@ class PeopleTest {
         val hers =
             (0 until 12).map { i ->
                 fake.face(1L + i, if (i < 6) young else old)
-                People.Face(
+                rated(
                     1L + i,
                     FaceKey(photo(i), box()),
                     "c$i",
@@ -209,17 +213,17 @@ class PeopleTest {
         val his =
             (20 until 26).map { i ->
                 fake.face(i.toLong(), between)
-                People.Face(i.toLong(), FaceKey(photo(i), box()), "c$i", FakeFaces.GOOD, taken = Y2020)
+                rated(i.toLong(), FaceKey(photo(i), box()), "c$i", FakeFaces.GOOD, taken = Y2020)
             }
         fake.face(40, old)
         val chosen =
             choices(mapOf(asha to hers.associate { it.key to true }, ravi to his.associate { it.key to true }))
-        val face = People.Face(40, FaceKey(photo(40), box()), "c40", FakeFaces.GOOD, taken = Y2020)
+        val face = rated(40, FaceKey(photo(40), box()), "c40", FakeFaces.GOOD, taken = Y2020)
 
         val state = assign(Found(fake, hers + his + face), chosen)
 
         val at = state.vectors.indexOf(40)
-        assertTrue(state.likeness(at, asha) > state.likeness(at, ravi))
+        assertTrue(state.likeness(at, Who.Person(asha)) > state.likeness(at, Who.Person(ravi)))
     }
 
     @Test
@@ -242,12 +246,15 @@ class PeopleTest {
                 faces.faces +
                     (30 until 40).map { i ->
                         fake.face(100L + i, b)
-                        People.Face(100L + i, FaceKey(photo(i), box()), "c$i", FakeFaces.GOOD)
+                        rated(100L + i, FaceKey(photo(i), box()), "c$i", FakeFaces.GOOD)
                     },
             )
         val state = assign(grown, chosen)
 
-        assertEquals(emptyList(), People.suggest(state, asha, floor = -1f).filter { !it.person })
+        assertEquals(
+            emptyList(),
+            state.suggest(asha, mbfProfile.copy(suggestFloor = -1f)).filter { !it.person },
+        )
     }
 
     @Test
@@ -265,7 +272,7 @@ class PeopleTest {
 
         val state = assign(faces, chosen)
 
-        val suggestion = People.suggest(state, asha).first()
+        val suggestion = state.suggest(asha, mbfProfile).first()
         assertEquals(ravi, suggestion.group)
         assertTrue(suggestion.person)
     }

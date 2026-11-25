@@ -1,32 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.user
 
-import kotlin.math.max
-import kotlin.math.min
-
 /**
- * Where a face is in a photo: its box in thousandths of the upright photo's width and height,
- * `0 <= x0 < x1 <= 1000` and `0 <= y0 < y1 <= 1000`. Written `x0,y0,x1,y1`.
- *
- * Thousandths of the upright photo, not pixels, so the same face has the same box at any
- * preview size and under any future detector, give or take its own wobble: boxes are matched
- * by overlap ([iou]), never compared exactly.
+ * In thousandths of the upright photo, not pixels, so a face keeps its box at any preview size and
+ * under any detector, give or take its wobble: boxes are matched by overlap, never compared exactly.
  */
 data class FaceBox(val x0: Int, val y0: Int, val x1: Int, val y1: Int) {
     init {
         require(x0 in 0 until x1 && x1 <= SCALE && y0 in 0 until y1 && y1 <= SCALE) { "Not a face box: $this" }
     }
-
-    /** Intersection over union with [other]: 1 for the same box, 0 for boxes apart. */
-    fun iou(other: FaceBox): Float {
-        val w = max(0, min(x1, other.x1) - max(x0, other.x0))
-        val h = max(0, min(y1, other.y1) - max(y0, other.y0))
-        val inter = w.toLong() * h
-        val union = area + other.area - inter
-        return if (union > 0) inter.toFloat() / union else 0f
-    }
-
-    private val area: Long get() = (x1 - x0).toLong() * (y1 - y0)
 
     override fun toString() = "$x0,$y0,$x1,$y1"
 

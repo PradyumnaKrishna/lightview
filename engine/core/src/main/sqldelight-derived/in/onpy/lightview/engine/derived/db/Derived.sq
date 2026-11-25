@@ -76,27 +76,16 @@ VALUES (?, ?, ?, ?, ?);
 dropFaces:
 DELETE FROM face WHERE content_key = ?;
 
+-- A face found again by a new analysis of its photo keeps its ID, and so its group.
 putFace:
-INSERT OR REPLACE INTO face(content_key, x0, y0, x1, y1, keypoints, score, vector, scale, size, sharpness, yaw, pitch, norm)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-
--- A face found again by a new analysis of its photo: it keeps its ID (and so its group).
-restateFace:
-UPDATE face SET x0 = ?, y0 = ?, x1 = ?, y1 = ?, keypoints = ?, score = ?, vector = ?, scale = ?, size = ?,
-    sharpness = ?, yaw = ?, pitch = ?, norm = ?
-WHERE id = ?;
+INSERT OR REPLACE INTO face(id, content_key, x0, y0, x1, y1, keypoints, score, vector, scale, size, sharpness, yaw, pitch, norm)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 dropFace:
 DELETE FROM face WHERE id = ?;
 
-lastFaceId:
-SELECT last_insert_rowid();
-
 faceIds:
 SELECT id FROM face;
-
-faceIdsOf:
-SELECT id FROM face WHERE content_key IN ?;
 
 -- Every face's vector, for FaceGraph.
 faceVectors:

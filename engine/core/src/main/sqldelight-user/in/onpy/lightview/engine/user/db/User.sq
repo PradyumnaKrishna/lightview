@@ -195,12 +195,11 @@ winner:
 SELECT * FROM choice_op WHERE subject = :subject AND field = :field AND item = :item
 ORDER BY at DESC, n DESC, id DESC LIMIT 1;
 
--- The winning operation for each item of an album.
 itemWinners:
 SELECT o.* FROM choice_op o
-WHERE o.subject = :album AND o.field = 'item'
+WHERE o.subject = :subject AND o.field = :field
   AND NOT EXISTS (SELECT 1 FROM choice_op p
-                  WHERE p.subject = o.subject AND p.field = 'item' AND p.item = o.item
+                  WHERE p.subject = o.subject AND p.field = o.field AND p.item = o.item
                     AND (p.at > o.at OR (p.at = o.at AND (p.n > o.n OR (p.n = o.n AND p.id > o.id)))));
 
 -- Compaction always keeps an album's first 'album' operation, so its creation time never moves.
@@ -338,14 +337,6 @@ SELECT o.subject, o.value FROM choice_op o
 WHERE o.field = :field AND o.item = ''
   AND NOT EXISTS (SELECT 1 FROM choice_op p
                   WHERE p.subject = o.subject AND p.field = o.field AND p.item = ''
-                    AND (p.at > o.at OR (p.at = o.at AND (p.n > o.n OR (p.n = o.n AND p.id > o.id)))));
-
--- The winning operation for each folder excluded inside a library folder.
-exclusionWinners:
-SELECT o.* FROM choice_op o
-WHERE o.subject = :folder AND o.field = 'excluded'
-  AND NOT EXISTS (SELECT 1 FROM choice_op p
-                  WHERE p.subject = o.subject AND p.field = 'excluded' AND p.item = o.item
                     AND (p.at > o.at OR (p.at = o.at AND (p.n > o.n OR (p.n = o.n AND p.id > o.id)))));
 
 clearExcluded:

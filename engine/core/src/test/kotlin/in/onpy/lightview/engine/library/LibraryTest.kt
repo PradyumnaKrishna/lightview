@@ -12,11 +12,13 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Duration
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 
 class LibraryTest {
     private val pipeline = PipelineHarness()
@@ -52,6 +54,25 @@ class LibraryTest {
             assertNotEquals(thumbed[july14], marked[july14])
             assertEquals(thumbed[july15], marked[july15])
 
+            withTimeout(5_000) { changes.receive() }
+            changes.cancel()
+        }
+
+    @Test
+    fun `people's changes skip thumbnails and wake on the people mirror`() =
+        runBlocking {
+            pipeline.source.put("a.jpg", testJpeg("2025:07:14 10:00:00"))
+            pipeline.list()
+            pipeline.readDetails()
+            val changes = library.peopleChanges(Duration.ofMillis(10)).flowOn(Dispatchers.Default).produceIn(this)
+            withTimeout(5_000) { changes.receive() }
+
+            pipeline.deriveThumbnails()
+            val afterThumbnails = withTimeoutOrNull(300) { changes.receive() }
+            pipeline.catalog.db.peopleQueries
+                .putPerson(People_person("asha", "Asha", 0, null))
+
+            assertNull(afterThumbnails)
             withTimeout(5_000) { changes.receive() }
             changes.cancel()
         }

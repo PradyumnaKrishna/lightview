@@ -7,6 +7,14 @@ import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
 import java.io.File
 import java.security.MessageDigest
 
+val mbfProfile: FaceProfile =
+    checkNotNull(
+        ModelCatalog.RELEASE
+            .packFor(Component.People)
+            .model(Role.FaceEmbedder)
+            .profile,
+    )
+
 fun testDerived(): DerivedDatabase = openDerived(JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY))
 
 fun fakeModelBytes(name: String): ByteArray = "fake model $name".toByteArray()
@@ -49,10 +57,16 @@ fun sha256(bytes: ByteArray): String =
  * @property broken roles whose model won't load.
  * @property crashOn the photos on which a model throws, standing in for a native crash
  *   that kills the process.
+ * @property faceIn when set, who is in each photo: the vector its one face embeds to, or
+ *   null for a photo with no face. Unset, every photo has one face of its own.
  */
 class FakeRuntime(override val roles: Set<Role> = Role.entries.toSet()) : ModelRuntime {
     var broken: Set<Role> = emptySet()
     var crashOn: (Pixels) -> Boolean = { false }
+    var faceIn: ((Pixels) -> FloatArray?)? = null
+
+    // The embedder sees only chips; it embeds the face the detector last found.
+    private var scripted: FloatArray? = null
 
     /** Photos the detector was run on. */
     var detected = 0
@@ -67,6 +81,9 @@ class FakeRuntime(override val roles: Set<Role> = Role.entries.toSet()) : ModelR
                 override fun detect(image: Pixels): Inferred<List<DetectedFace>> {
                     if (crashOn(image)) throw SimulatedModelCrash()
                     detected++
+                    faceIn?.let { who ->
+                        scripted = who(image) ?: return Inferred.Done(emptyList())
+                    }
                     val eyes = listOf(DetectedFace.Point(0.4f, 0.4f), DetectedFace.Point(0.6f, 0.4f))
                     val rest =
                         listOf(
@@ -82,7 +99,13 @@ class FakeRuntime(override val roles: Set<Role> = Role.entries.toSet()) : ModelR
     override fun faceEmbedder(pack: ModelPack, file: File): Inferred<FaceEmbedder> =
         load(Role.FaceEmbedder) {
             object : FaceEmbedder, Port(pack) {
-                override fun embed(chips: List<Pixels>) = Inferred.Done(chips.map { vectorOf(it, 512) })
+                override fun embed(chips: List<Pixels>) =
+                    Inferred.Done(
+                        chips.map { chip ->
+                            scripted?.let { v -> FloatArray(v.size) { v[it] * NORM } }
+                                ?: vectorOf(chip, 512)
+                        },
+                    )
             }
         }
 
@@ -110,20 +133,16 @@ class FakeRuntime(override val roles: Set<Role> = Role.entries.toSet()) : ModelR
     }
 }
 
+/** A clear face's length before normalising, as the quality bars see it. */
+private const val NORM = 30f
+
 class SimulatedModelCrash : Error("simulated model crash")
 
-/**
- * Decodes a master as an 8 × 8 image whose colours come from its bytes, so a photo's
- * result follows its content; null when the file is missing.
- */
-class FakePixelDecoder : PixelDecoder {
+/** A [side] of a few hundred makes the fake runtime's faces large enough to group. */
+class FakePixelDecoder(private val side: Int = 8) : PixelDecoder {
     override fun decode(master: File, longSide: Int): Pixels? {
         if (!master.isFile) return null
         val digest = MessageDigest.getInstance("SHA-256").digest(master.readBytes())
-        return Pixels(SIDE, SIDE, ByteArray(SIDE * SIDE * 3) { digest[it % digest.size] })
-    }
-
-    private companion object {
-        const val SIDE = 8
+        return Pixels(side, side, ByteArray(side * side * 3) { digest[it % digest.size] })
     }
 }

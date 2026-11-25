@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.user
 
-import `in`.onpy.lightview.engine.user.UserData.Change
-import `in`.onpy.lightview.engine.user.UserData.Companion.FACE_IGNORED
-import `in`.onpy.lightview.engine.user.UserData.Companion.MERGED_INTO
 import `in`.onpy.lightview.engine.user.UserData.Companion.OFF
 import `in`.onpy.lightview.engine.user.UserData.Companion.ON
-import `in`.onpy.lightview.engine.user.UserData.Companion.PERSON
-import `in`.onpy.lightview.engine.user.UserData.Companion.PERSON_COVER
-import `in`.onpy.lightview.engine.user.UserData.Companion.PERSON_FACE
-import `in`.onpy.lightview.engine.user.UserData.Companion.PERSON_HIDDEN
-import `in`.onpy.lightview.engine.user.UserData.Companion.PERSON_NAME
+import `in`.onpy.lightview.engine.user.UserData.Companion.SWITCH
+import `in`.onpy.lightview.engine.user.UserData.LoggedOp
+import `in`.onpy.lightview.engine.user.UserData.Op
 import `in`.onpy.lightview.engine.user.db.PeopleQueries
+import `in`.onpy.lightview.engine.user.db.Person_face
 import java.util.UUID
+import `in`.onpy.lightview.engine.user.db.Person as PersonRow
 
 /**
  * The user's choices about people, kept in the choice log ([UserData]) so they sync and are
@@ -20,20 +17,17 @@ import java.util.UUID
  * person or rejected from one; merges; boxes that are not a face. Faces are named by
  * [FaceKey], never by a detector's row, so every choice outlives regrouping and new models.
  *
- * Owns the invariants of the choices themselves: a person exists only once made ([create]);
- * a merged person's faces and name go to the person it was merged into, and a choice that
- * arrives later for it lands there too ([Folded.resolve]). Who is in which photo is
- * `ml/People`'s: it reads [folded] and the faces analysis found.
+ * Owns the people fields of the log: what each holds ([isWellFormed]), what "no choice" is
+ * ([cleared]) and how they fold into `user.db`'s people tables ([fold]). Owns too the invariants
+ * of the choices themselves: a person exists only once made ([create]); a merged person's faces
+ * and name go to the person it was merged into, and a choice that arrives later for it lands
+ * there too ([Folded.resolve]). Who is in which photo is `ml/People`'s.
  */
 class PersonChoices internal constructor(private val data: UserData, private val rows: PeopleQueries) {
     /** [name] null until named; [cover] null for People's pick. */
     data class Person(val id: String, val name: String?, val hidden: Boolean, val cover: FaceKey?)
 
-    /**
-     * A choice on a face: [confirmed] (it is the person) or not, and when it was made, the
-     * winning operation's place in the log ([at], [n], [op]): of several persons' choices
-     * on one face, the newest stands.
-     */
+    /** Ordered by place in the log: of several persons' choices on one face, the newest stands. */
     data class Decision(val confirmed: Boolean, val at: Long, val n: Long, val op: String) : Comparable<Decision> {
         override fun compareTo(other: Decision) = compareValuesBy(this, other, { it.at }, { it.n }, { it.op })
     }
@@ -56,13 +50,9 @@ class PersonChoices internal constructor(private val data: UserData, private val
         }
     }
 
-    /**
-     * What a change ([merge], [answer]) wrote, for [undo]: each key it wrote, with the value it
-     * had before and the ID of the operation written there.
-     */
-    class Undo internal constructor(internal val keys: List<Pair<Change, String>>)
+    /** What a change ([merge], [answer]) wrote, for [undo]: each key it wrote, with its value before and the operation written there. */
+    class Undo internal constructor(internal val keys: List<Pair<Op, String>>)
 
-    /** Every person choice, folded. */
     fun folded(): Folded =
         data.locked {
             Folded(
@@ -92,56 +82,47 @@ class PersonChoices internal constructor(private val data: UserData, private val
             )
         }
 
-    /**
-     * Makes a person of [faces] (confirmed as theirs), named [name] and hidden if [hidden]:
-     * how a group analysis found becomes the user's, kept by its faces so it survives
-     * regrouping. Returns its ID.
-     */
-    fun create(faces: Collection<FaceKey>, name: AlbumName? = null, hidden: Boolean = false): String {
+    fun has(id: String): Boolean = rows.personRow(id).executeAsOneOrNull() != null
+
+    /** Kept by its confirmed faces, so the person survives regrouping. Returns its ID. */
+    fun create(faces: Collection<FaceKey>, name: AlbumName? = null): String {
         val id = UUID.randomUUID().toString()
         data.writeChoices(
             listOfNotNull(
-                Change(id, PERSON, value = ON),
-                name?.let { Change(id, PERSON_NAME, value = it.value) },
-                Change(id, PERSON_HIDDEN, value = ON).takeIf { hidden },
-            ) + faces.map { Change(id, PERSON_FACE, it.toString(), ON) },
+                Op(id, PERSON, value = ON),
+                name?.let { Op(id, PERSON_NAME, value = it.value) },
+            ) + faces.map { Op(id, PERSON_FACE, it.toString(), ON) },
         )
         return id
     }
 
-    /** Names person [id], or takes its name away with null. False when there is no such person. */
+    /** False when there is no such person, as for every change to one. */
     fun rename(id: String, name: AlbumName?): Boolean =
-        personWrite(id) { listOf(Change(id, PERSON_NAME, value = name?.value)) }
+        personWrite(id) { listOf(Op(id, PERSON_NAME, value = name?.value)) }
 
-    /** Hides person [id] from People and Search, or shows them again. False when there is no such person. */
     fun setHidden(id: String, hidden: Boolean): Boolean =
-        personWrite(id) { listOf(Change(id, PERSON_HIDDEN, value = if (hidden) ON else OFF)) }
+        personWrite(id) { listOf(Op(id, PERSON_HIDDEN, value = if (hidden) ON else OFF)) }
 
-    /** Makes [face] person [id]'s cover; null leaves it to People. False when there is no such person. */
+    /** Null leaves the cover to People. */
     fun setCover(id: String, face: FaceKey?): Boolean =
-        personWrite(id) { listOf(Change(id, PERSON_COVER, value = face?.toString())) }
+        personWrite(id) { listOf(Op(id, PERSON_COVER, value = face?.toString())) }
 
-    /**
-     * Says [faces] are person [id] ([confirmed]) or are not: either holds over anything
-     * grouping finds. False when there is no such person.
-     */
+    /** Either answer holds over anything grouping finds. */
     fun decide(id: String, faces: Collection<FaceKey>, confirmed: Boolean): Boolean =
-        personWrite(id) { faces.map { Change(id, PERSON_FACE, it.toString(), if (confirmed) ON else OFF) } }
+        personWrite(id) { faces.map { Op(id, PERSON_FACE, it.toString(), if (confirmed) ON else OFF) } }
 
     /** Null, writing nothing, when there is no such person or nothing to say. */
     fun answer(id: String, yes: Collection<FaceKey>, no: Collection<FaceKey>): Undo? =
         data.locked {
-            if (rows.personRow(id).executeAsOneOrNull() == null || (yes.isEmpty() && no.isEmpty())) return@locked null
+            if (!has(id) || (yes.isEmpty() && no.isEmpty())) return@locked null
             undoable(
-                yes.map { Change(id, PERSON_FACE, it.toString(), ON) } +
-                    no.filter { it !in yes }.map { Change(id, PERSON_FACE, it.toString(), OFF) },
+                yes.map { Op(id, PERSON_FACE, it.toString(), ON) } +
+                    no.filter { it !in yes }.map { Op(id, PERSON_FACE, it.toString(), OFF) },
             )
         }
 
     fun ignore(face: FaceKey, ignored: Boolean) =
-        data.writeChoices(
-            listOf(Change(face.fingerprint.hex, FACE_IGNORED, face.box.toString(), if (ignored) ON else OFF)),
-        )
+        data.writeChoices(listOf(Op(face.fingerprint.hex, FACE_IGNORED, face.box.toString(), if (ignored) ON else OFF)))
 
     /**
      * Merges [others] into person [into]: their confirmed and rejected faces become [into]'s
@@ -168,21 +149,18 @@ class PersonChoices internal constructor(private val data: UserData, private val
                         name == null && folded.persons.getValue(into).name == null
                     }
             val changes =
-                faces.map { (face, confirmed) ->
-                    Change(into, PERSON_FACE, face.toString(), if (confirmed) ON else OFF)
-                } +
-                    listOfNotNull(named?.let { Change(into, PERSON_NAME, value = it) }) +
-                    others.flatMap { listOf(Change(it, MERGED_INTO, value = into), Change(it, PERSON, value = OFF)) }
+                faces.map { (face, confirmed) -> Op(into, PERSON_FACE, face.toString(), if (confirmed) ON else OFF) } +
+                    listOfNotNull(named?.let { Op(into, PERSON_NAME, value = it) }) +
+                    others.flatMap { listOf(Op(it, MERGED_INTO, value = into), Op(it, PERSON, value = OFF)) }
             undoable(changes)
         }
 
-    /** Writes [changes], each under a new operation ID, and returns how to take them back. */
-    private fun undoable(changes: List<Change>): Undo {
+    private fun undoable(changes: List<Op>): Undo {
         val written = changes.map { it.copy(id = UUID.randomUUID().toString()) }
         val before =
             written.map {
                 it.copy(
-                    value = data.winning(it.subject, it.field, it.item) ?: cleared(it.field),
+                    value = data.winner(it.subject, it.field, it.item)?.value ?: cleared(it.field),
                     id = null,
                 )
             }
@@ -199,18 +177,113 @@ class PersonChoices internal constructor(private val data: UserData, private val
             data.writeChoices(
                 undo.keys
                     .filter { (key, op) ->
-                        data.winningId(key.subject, key.field, key.item) == op
+                        data.winner(key.subject, key.field, key.item)?.id == op
                     }.map { it.first },
             )
         }
 
-    private fun personWrite(id: String, changes: () -> List<Change>): Boolean =
+    private fun personWrite(id: String, changes: () -> List<Op>): Boolean =
         data.locked {
-            if (rows.personRow(id).executeAsOneOrNull() == null) return@locked false
+            if (!has(id)) return@locked false
             data.writeChoices(changes())
             true
         }
 
-    /** The value that means "no choice" for [field], for a key [merge] wrote that had none. */
-    private fun cleared(field: String): String? = if (field == PERSON) OFF else null
+    /** Runs inside the log's transaction. */
+    internal fun fold(keys: List<Pair<String, String>>) {
+        keys
+            .filter { it.second in FIELDS && it.second != FACE_IGNORED }
+            .map { it.first }
+            .toSet()
+            .forEach(::foldPerson)
+        keys
+            .filter { it.second == FACE_IGNORED }
+            .map { it.first }
+            .toSet()
+            .forEach(::foldIgnored)
+    }
+
+    /** A merged or removed person loses its row, but its faces stay for `ml/People` to carry to where it went. */
+    private fun foldPerson(id: String) {
+        // A build that didn't know these fields kept their operations unchecked: one that isn't
+        // well formed counts as none, here as when merged.
+        fun won(field: String) = data.winner(id, field)?.takeIf(::isWellFormed)?.value
+        if (won(PERSON) == ON) {
+            rows.putPerson(PersonRow(id, won(PERSON_NAME), if (won(PERSON_HIDDEN) == ON) 1 else 0, won(PERSON_COVER)))
+        } else {
+            rows.removePerson(id)
+        }
+        val into = won(MERGED_INTO)
+        if (into != null) rows.setMerged(id, into) else rows.clearMerged(id)
+        rows.clearFacesOf(id)
+        data.itemWinners(id, PERSON_FACE).filter(::isWellFormed).forEach {
+            val value = it.value ?: return@forEach
+            rows.putPersonFace(Person_face(id, it.item, if (value == ON) 1 else 0, it.at, it.n, it.id))
+        }
+    }
+
+    private fun foldIgnored(fingerprint: String) {
+        rows.clearIgnoredOf(fingerprint)
+        data.itemWinners(fingerprint, FACE_IGNORED).filter { it.value == ON && isWellFormed(it) }.forEach {
+            rows.setIgnored(fingerprint, it.item)
+        }
+    }
+
+    internal companion object {
+        const val PERSON = "person"
+        const val PERSON_NAME = "personName"
+        const val PERSON_HIDDEN = "personHidden"
+        const val PERSON_COVER = "personCover"
+        const val PERSON_FACE = "personFace"
+        const val MERGED_INTO = "mergedInto"
+        const val FACE_IGNORED = "faceIgnored"
+
+        val FIELDS = setOf(PERSON, PERSON_NAME, PERSON_HIDDEN, PERSON_COVER, PERSON_FACE, MERGED_INTO, FACE_IGNORED)
+
+        val SWITCHED = setOf(PERSON, PERSON_HIDDEN, FACE_IGNORED)
+
+        private val UUID_TEXT = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+        private fun isPersonId(id: String) = UUID_TEXT.matches(id)
+
+        fun isWellFormed(op: LoggedOp): Boolean =
+            with(op) {
+                when (field) {
+                    PERSON, PERSON_HIDDEN -> {
+                        isPersonId(subject) && item.isEmpty() && value in SWITCH
+                    }
+
+                    PERSON_NAME -> {
+                        isPersonId(subject) && item.isEmpty() &&
+                            (value == null || AlbumName.parse(value)?.value == value)
+                    }
+
+                    PERSON_COVER -> {
+                        isPersonId(subject) && item.isEmpty() &&
+                            (value == null || FaceKey.parse(value) != null)
+                    }
+
+                    PERSON_FACE -> {
+                        isPersonId(subject) && FaceKey.parse(item) != null &&
+                            (value == null || value in SWITCH)
+                    }
+
+                    MERGED_INTO -> {
+                        isPersonId(subject) && item.isEmpty() &&
+                            (value == null || (isPersonId(value) && value != subject))
+                    }
+
+                    FACE_IGNORED -> {
+                        Fingerprint.isValid(subject) && FaceBox.parse(item) != null && value in SWITCH
+                    }
+
+                    else -> {
+                        false
+                    }
+                }
+            }
+
+        /** "No choice" for [field]: what undo writes back for a key that had none. */
+        fun cleared(field: String): String? = if (field == PERSON) OFF else null
+    }
 }

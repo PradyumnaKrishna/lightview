@@ -59,7 +59,7 @@ WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'timeline' THEN b.hidden =
   AND (:sourceId IS NULL OR b.source_id = :sourceId)
   AND (:path IS NULL OR b.parent_path = :path)
   AND (:albumId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
-  AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId AND how IN ('confirmed', 'grouped')))
+  AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId))
 GROUP BY day
 ORDER BY day DESC;
 
@@ -71,7 +71,7 @@ WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'timeline' THEN b.hidden =
   AND (:sourceId IS NULL OR b.source_id = :sourceId)
   AND (:path IS NULL OR b.parent_path = :path)
   AND (:albumId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
-  AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId AND how IN ('confirmed', 'grouped')))
+  AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId))
   AND b.local_date_time >= :fromMillis AND b.local_date_time < :toMillis
 ORDER BY b.local_date_time DESC, b.id;
 
@@ -92,7 +92,7 @@ WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'timeline' THEN hidden = 0 A
   AND (:sourceId IS NULL OR source_id = :sourceId)
   AND (:path IS NULL OR parent_path = :path)
   AND (:albumId IS NULL OR fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
-  AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId AND how IN ('confirmed', 'grouped')))
+  AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId))
 ORDER BY local_date_time DESC, id
 LIMIT :limit OFFSET :offset;
 
@@ -104,7 +104,7 @@ WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'timeline' THEN hidden = 0 A
   AND (:sourceId IS NULL OR source_id = :sourceId)
   AND (:path IS NULL OR parent_path = :path)
   AND (:albumId IS NULL OR fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
-  AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId AND how IN ('confirmed', 'grouped')));
+  AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId));
 
 albums:
 SELECT al.id, al.name, al.cover, al.updated_at,
@@ -141,7 +141,7 @@ WHERE hidden = 0
   AND (:camera IS NULL OR trim(coalesce(make, '') || ' ' || coalesce(model, '')) = :camera)
   AND (:city IS NULL OR (city = :city AND (:region IS NULL OR region = :region) AND (:country IS NULL OR country = :country)))
   AND (SELECT count(DISTINCT f.person_id) FROM people_face f
-       WHERE f.fingerprint = search_item.fingerprint AND f.person_id IN :people AND f.how IN ('confirmed', 'grouped')) = :peopleCount
+       WHERE f.fingerprint = search_item.fingerprint AND f.person_id IN :people) = :peopleCount
 ORDER BY local_date_time DESC, id
 LIMIT :limit OFFSET :offset;
 

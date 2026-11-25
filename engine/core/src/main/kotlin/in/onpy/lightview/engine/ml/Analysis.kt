@@ -12,8 +12,6 @@ import java.io.File
 import java.time.Clock
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 /**
  * The pipeline's Analysis stage ([StageId.Analysis]): finds faces and image vectors in
@@ -114,11 +112,11 @@ class Analysis(
                                 .filter { done[it.kind] != it.derivation }
                                 .mapNotNull { target ->
                                     when (val outcome = analyse(target, item.content_key, ports)) {
-                                        is Analysed.Kept -> {
+                                        is PassRunner.Result.Kept -> {
                                             DerivedStore.Record(item.content_key, target.derivation, outcome.result)
                                         }
 
-                                        is Analysed.Unloadable -> {
+                                        is PassRunner.Result.Unloadable -> {
                                             holdBack(target, outcome.detail)
                                             targets -= target.kind
                                             null
@@ -153,93 +151,21 @@ class Analysis(
             .mapNotNull { row -> AnalysisKind.of(row.kind)?.let { it to row.derivation } }
             .toMap()
 
-    /** How analysing one photo for one kind went. */
-    private sealed interface Analysed {
-        /** A result to keep, a failure of the photo's own included. */
-        data class Kept(val result: DerivedStore.Result) : Analysed
-
-        /** The model won't load or run ([detail]): no photo can be analysed with it. */
-        data class Unloadable(val detail: String) : Analysed
-    }
-
-    /** Analyses [contentKey]'s master for [target]. */
-    private fun analyse(target: Target, contentKey: String, ports: Ports): Analysed {
+    /** Analyses [contentKey]'s master for [target], with the ports a slice holds open. */
+    private fun analyse(target: Target, contentKey: String, ports: Ports): PassRunner.Result {
         val master = files.master(contentKey)
-        val failed = { detail: String -> Analysed.Kept(DerivedStore.Result.Failed(target.kind, detail)) }
+        val photo = { longSide: Int -> ports.decode(master, longSide) }
         val pack = target.installed.pack
         return when (target.kind) {
             AnalysisKind.Faces -> {
-                val detector =
-                    when (val r = ports.detector(target)) {
-                        is Inferred.Done -> r.value
-                        else -> return Analysed.Unloadable(r.detail())
-                    }
-                val embedder =
-                    when (val r = ports.embedder(target)) {
-                        is Inferred.Done -> r.value
-                        else -> return Analysed.Unloadable(r.detail())
-                    }
-                val image =
-                    ports.decode(master, pack.model(Role.FaceDetector).contract.width) ?: return failed(UNDECODABLE)
-                val found =
-                    when (val r = detector.detect(image)) {
-                        is Inferred.Done -> r.value
-                        is Inferred.InputRejected -> return failed(r.detail)
-                        is Inferred.ModelBroken -> return Analysed.Unloadable(r.detail)
-                    }
-                if (found.isEmpty()) return Analysed.Kept(DerivedStore.Result.Faces(emptyList()))
-                // Chips are cut from the whole master, not the detector's smaller input, so small
-                // faces in group photos keep their detail.
-                val whole = ports.decode(master, WHOLE) ?: return failed(UNDECODABLE)
-                val side = pack.model(Role.FaceEmbedder).contract.width
-                val template = Faces.arcface(side)
-                val points = found.map { Align.pointsIn(whole, it) }
-                val chips = points.map { Align.chip(whole, it, template, side) }
-                val raw =
-                    when (val r = embedder.embed(chips)) {
-                        is Inferred.Done -> r.value
-                        is Inferred.InputRejected -> return failed(r.detail)
-                        is Inferred.ModelBroken -> return Analysed.Unloadable(r.detail)
-                    }
-                if (raw.size != found.size) return failed("${raw.size} vectors for ${found.size} faces")
-                val faces =
-                    found.indices.map { i ->
-                        val norm = sqrt(raw[i].fold(0.0) { s, x -> s + x * x }).toFloat()
-                        if (!(norm > 0f) || !norm.isFinite()) return failed(NOT_FINITE)
-                        val f = found[i]
-                        val size =
-                            maxOf(
-                                (f.right - f.left) * whole.width,
-                                (f.bottom - f.top) * whole.height,
-                            ).roundToInt()
-                        val quality = FaceQuality.of(points[i], template, size, f.score, chips[i], norm)
-                        stored(f, FloatArray(raw[i].size) { raw[i][it] / norm }, quality) ?: return failed(NOT_FINITE)
-                    }
-                Analysed.Kept(DerivedStore.Result.Faces(faces))
+                val detector = ports.detector(target).orElse { return PassRunner.Result.Unloadable(it.detail) }
+                val embedder = ports.embedder(target).orElse { return PassRunner.Result.Unloadable(it.detail) }
+                PassRunner.faces(pack, detector, embedder, photo)
             }
 
             AnalysisKind.Image -> {
-                val encoder =
-                    when (val r = ports.encoder(target)) {
-                        is Inferred.Done -> r.value
-                        else -> return Analysed.Unloadable(r.detail())
-                    }
-                val image =
-                    ports.decode(master, pack.model(Role.ImageEncoder).contract.width) ?: return failed(UNDECODABLE)
-                when (val r = encoder.encode(image)) {
-                    is Inferred.Done -> {
-                        val finite = r.value.all(Float::isFinite)
-                        if (finite) Analysed.Kept(DerivedStore.Result.Image(r.value)) else failed(NOT_FINITE)
-                    }
-
-                    is Inferred.InputRejected -> {
-                        failed(r.detail)
-                    }
-
-                    is Inferred.ModelBroken -> {
-                        Analysed.Unloadable(r.detail)
-                    }
-                }
+                val encoder = ports.encoder(target).orElse { return PassRunner.Result.Unloadable(it.detail) }
+                PassRunner.image(pack, encoder, photo)
             }
         }
     }
@@ -300,29 +226,6 @@ class Analysis(
         }
 
     /**
-     * [face] as kept: its box (edges in order) and keypoints in thousandths of the photo,
-     * with its unit [vector] and [quality]; null when a value isn't a number.
-     */
-    private fun stored(face: DetectedFace, vector: FloatArray, quality: FaceQuality): DerivedStore.Face? {
-        val values =
-            listOf(face.left, face.top, face.right, face.bottom, face.score) +
-                face.keypoints.flatMap { listOf(it.x, it.y) }
-        val measures = listOf(quality.sharpness, quality.yaw, quality.pitch)
-        if (!(values + measures).all(Float::isFinite) || !vector.all(Float::isFinite)) return null
-
-        fun t(v: Float) = (v * DerivedStore.Face.THOUSANDTHS).roundToInt().coerceIn(0, DerivedStore.Face.THOUSANDTHS)
-        return DerivedStore.Face(
-            t(minOf(face.left, face.right)),
-            t(minOf(face.top, face.bottom)),
-            t(maxOf(face.left, face.right)),
-            t(maxOf(face.top, face.bottom)),
-            face.keypoints.flatMap { listOf(t(it.x), t(it.y)) },
-            vector,
-            quality,
-        )
-    }
-
-    /**
      * The ports a slice opened, each once, and the photo it last decoded at each size, so
      * two kinds wanting the same size decode it once.
      */
@@ -370,20 +273,6 @@ class Analysis(
         /** Our pre-processing for image vectors; see [Derivations.image]. */
         const val IMAGE_VERSION = 1L
 
-        /** A long side larger than any master: decoded whole. */
-        private const val WHOLE = 1 shl 14
-
         const val BATCH = 32
-
-        private const val UNDECODABLE = "the preview couldn't be decoded"
-        private const val NOT_FINITE = "the model gave values that aren't numbers"
     }
 }
-
-/** Why an inference gave nothing; never asked of [Inferred.Done]. */
-private fun Inferred<*>.detail(): String =
-    when (this) {
-        is Inferred.Done -> error("An inference that was done has no failure")
-        is Inferred.ModelBroken -> detail
-        is Inferred.InputRejected -> detail
-    }

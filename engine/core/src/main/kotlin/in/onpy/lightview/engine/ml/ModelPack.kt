@@ -103,11 +103,21 @@ data class ModelPack(
         ) : Download
     }
 
-    /** One model file and what the core relies on to use it. */
-    data class Model(val role: Role, val file: String, val sha256: String, val bytes: Long, val contract: Contract) {
+    /** One model file and what the core relies on to use it; a [Role.FaceEmbedder] has its [profile]. */
+    data class Model(
+        val role: Role,
+        val file: String,
+        val sha256: String,
+        val bytes: Long,
+        val contract: Contract,
+        val profile: FaceProfile? = null,
+    ) {
         init {
             require(file.matches(SAFE_NAME)) { "Model file $file is not a safe file name" }
             require(sha256.matches(SHA256)) { "Model $file: not a SHA-256: $sha256" }
+            require(
+                (profile != null) == (role == Role.FaceEmbedder),
+            ) { "Model $file: a profile goes with a face embedder" }
         }
     }
 

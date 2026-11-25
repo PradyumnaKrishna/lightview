@@ -30,8 +30,6 @@ import java.time.ZoneOffset
  *
  * The user's marks decide where items show: archived items leave the timeline but
  * stay in folders, albums and search; hidden items appear only in [hidden].
- *
- * @param sourceId restricts results to one library folder; null means all.
  */
 class Library(private val db: CatalogDatabase, private val files: PreviewFiles) {
     private companion object {
@@ -80,6 +78,24 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
                 db.browseQueries.days("timeline", null, null, null, null).asFlow(),
                 db.browseQueries.albums().asFlow(),
                 db.peopleQueries.persons().asFlow(),
+            ) { _, _, _ -> }
+                .conflate()
+                .collect {
+                    emit(Unit)
+                    delay(every.toMillis())
+                }
+        }
+
+    /**
+     * As [changes], for [people] alone: emits once, then whenever People's mirror changes or the
+     * user hides or shows photos, not on every file read or thumbnail made.
+     */
+    fun peopleChanges(every: Duration = Duration.ofSeconds(1)): Flow<Unit> =
+        flow {
+            combine(
+                db.peopleQueries.persons().asFlow(),
+                db.peopleQueries.allFaces().asFlow(),
+                db.peopleQueries.hiddenPhotos().asFlow(),
             ) { _, _, _ -> }
                 .conflate()
                 .collect {
@@ -608,7 +624,7 @@ sealed interface ItemQuery {
 
     data class Album(val id: String) : Scope
 
-    /** The photos a person ([Library.people]) is in, as decided or grouped; not those only suggested. */
+    /** The photos where [id] (a person, or a group nobody named yet: [Library.people]) has a face, confirmed or grouped. */
     data class Person(val id: String) : Scope
 
     data class Search(val query: SearchQuery) : ItemQuery
