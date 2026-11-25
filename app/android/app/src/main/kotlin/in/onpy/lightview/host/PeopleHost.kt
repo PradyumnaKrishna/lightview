@@ -22,7 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.map
 
 /**
- * People over contract v3: everyone People shows, pushed as it changes,
+ * People over contract v4: everyone People shows, pushed as it changes,
  * the faces of a photo and of a person, and the user's changes. Face keys from the app are
  * checked here once; one that isn't a key changes nothing.
  */
@@ -38,44 +38,38 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
     override fun onListen(p0: Any?, sink: PigeonEventSink<PeopleMessage>) =
         streaming.start({
             val library = engine().library
-            library.changes().map { PeopleMessage(library.people().map { it.toMessage() }) }
+            library.peopleChanges().map { PeopleMessage(library.people().map { it.toMessage() }) }
         }, sink::success) { sink.error("engine", it.message, null) }
 
     override fun onCancel(p0: Any?) = streaming.stop()
 
     override suspend fun suggestions(personId: String): List<SuggestionMessage> =
         io {
-            engine().people.suggestions(personId).mapNotNull { s ->
-                val faces = engine().library.facesWithKeys(s.faces.map { it.toString() })
-                faces.takeIf { it.isNotEmpty() }?.let {
-                    SuggestionMessage(
-                        s.group,
-                        it.map { f ->
-                            f.toMessage()
-                        },
-                        s.score.toDouble(),
-                        s.person,
-                    )
-                }
+            val suggestions = people().suggestions(personId)
+            val shown = shownFaces(suggestions.flatMap { it.faces })
+            suggestions.mapNotNull { s ->
+                shown(s.faces)?.let { SuggestionMessage(s.group, it, s.score.toDouble(), s.person) }
             }
         }
 
     override suspend fun answer(id: String, yes: List<String>, no: List<String>): PersonOutcomeMessage =
-        undoable(io { engine().people.answer(id, yes.mapNotNull(FaceKey::parse), no.mapNotNull(FaceKey::parse)) })
+        undoable(io { people().answer(id, yes.mapNotNull(FaceKey::parse), no.mapNotNull(FaceKey::parse)) })
 
     override suspend fun candidates(faceKey: String): List<String> =
-        FaceKey.parse(faceKey)?.let { face -> io { engine().people.candidates(face) } }.orEmpty()
+        FaceKey.parse(faceKey)?.let { face -> io { people().candidates(face) } }.orEmpty()
 
     override suspend fun parts(personId: String): List<PartMessage> =
         io {
-            engine().people.parts(personId).mapNotNull { part ->
-                engine()
-                    .library
-                    .facesWithKeys(part.faces.map { it.toString() })
-                    .takeIf { it.isNotEmpty() }
-                    ?.let { faces -> PartMessage(faces.map { it.toMessage() }, part.merged) }
-            }
+            val parts = people().parts(personId)
+            val shown = shownFaces(parts.flatMap { it.faces })
+            parts.mapNotNull { part -> shown(part.faces)?.let { PartMessage(it, part.merged) } }
         }
+
+    /** One lookup of [faces]; the function gives a subset's shown faces in order, null when none is. */
+    private suspend fun shownFaces(faces: List<FaceKey>): (List<FaceKey>) -> List<FaceMessage>? {
+        val found = engine().library.facesWithKeys(faces.map { it.toString() }).associateBy { it.key }
+        return { some -> some.mapNotNull { found[it.toString()]?.toMessage() }.ifEmpty { null } }
+    }
 
     override suspend fun personFaces(personId: String): List<FaceMessage> =
         io { engine().library.personFaces(personId).map { it.toMessage() } }
@@ -88,46 +82,45 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
         }
 
     override suspend fun faceImage(faceKey: String): String? =
-        FaceKey.parse(faceKey)?.let { engine().faceImage(it)?.path }
+        FaceKey.parse(faceKey)?.let { io { engine().smartFeatures.faceImage(it)?.path } }
 
-    override suspend fun rename(id: String, name: String): PersonOutcomeMessage {
-        val parsed = if (name.isBlank()) null else AlbumName.parse(name) ?: return outcome(PersonResult.BAD_NAME)
-        return io { engine().people.rename(id, parsed).toMessage() }
-    }
+    override suspend fun rename(id: String, name: String): PersonOutcomeMessage =
+        named(name) { io { people().rename(id, it).toMessage() } }
 
     override suspend fun setHidden(id: String, hidden: Boolean): PersonOutcomeMessage =
-        io { engine().people.setHidden(id, hidden).toMessage() }
+        io { people().setHidden(id, hidden).toMessage() }
 
     override suspend fun setCover(id: String, faceKey: String): PersonOutcomeMessage {
         val face = FaceKey.parse(faceKey) ?: return outcome(PersonResult.NOT_FOUND)
-        return io { engine().people.setCover(id, face).toMessage() }
+        return io { people().setCover(id, face).toMessage() }
     }
 
     override suspend fun decide(id: String, faceKeys: List<String>, confirmed: Boolean): PersonOutcomeMessage =
-        io { engine().people.decide(id, faceKeys.mapNotNull(FaceKey::parse), confirmed).toMessage() }
+        io { people().decide(id, faceKeys.mapNotNull(FaceKey::parse), confirmed).toMessage() }
 
     override suspend fun removeItems(id: String, itemIds: List<String>): PersonOutcomeMessage =
-        io { engine().people.removeItems(id, itemIds).toMessage() }
+        io { people().removeItems(id, itemIds).toMessage() }
 
-    override suspend fun newPerson(faceKeys: List<String>, name: String): PersonOutcomeMessage {
-        val parsed = if (name.isBlank()) null else AlbumName.parse(name) ?: return outcome(PersonResult.BAD_NAME)
-        val faces = faceKeys.mapNotNull(FaceKey::parse)
-        if (faces.isEmpty()) return outcome(PersonResult.NOT_FOUND)
-        return io { PersonOutcomeMessage(PersonResult.DONE, engine().people.newPerson(faces, parsed)) }
-    }
+    override suspend fun newPerson(faceKeys: List<String>, name: String): PersonOutcomeMessage =
+        named(name) { parsed ->
+            val faces = faceKeys.mapNotNull(FaceKey::parse)
+            if (faces.isEmpty()) {
+                outcome(PersonResult.NOT_FOUND)
+            } else {
+                io { PersonOutcomeMessage(PersonResult.DONE, people().newPerson(faces, parsed)) }
+            }
+        }
 
     override suspend fun ignoreFace(faceKey: String, ignored: Boolean) {
-        FaceKey.parse(faceKey)?.let { io { engine().people.ignore(it, ignored) } }
+        FaceKey.parse(faceKey)?.let { io { people().ignore(it, ignored) } }
     }
 
-    override suspend fun merge(into: String, others: List<String>, name: String): PersonOutcomeMessage {
-        val parsed = if (name.isBlank()) null else AlbumName.parse(name) ?: return outcome(PersonResult.BAD_NAME)
-        return undoable(io { engine().people.merge(into, others, parsed) })
-    }
+    override suspend fun merge(into: String, others: List<String>, name: String): PersonOutcomeMessage =
+        named(name) { undoable(io { people().merge(into, others, it) }) }
 
     override suspend fun undo(undo: Long) {
         val taken = synchronized(undos) { undos.remove(undo) } ?: return
-        io { engine().people.undo(taken) }
+        io { people().undo(taken) }
     }
 
     /** [done] as a message, its undo kept under a handle the app passes back to [undo]. */
@@ -151,6 +144,14 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
         }
 
     private fun outcome(result: PersonResult) = PersonOutcomeMessage(result)
+
+    /** [then] with [name] as a person's name, null when blank; a name that can't be one is refused. */
+    private inline fun named(name: String, then: (AlbumName?) -> PersonOutcomeMessage): PersonOutcomeMessage {
+        if (name.isBlank()) return then(null)
+        return then(AlbumName.parse(name) ?: return outcome(PersonResult.BAD_NAME))
+    }
+
+    private fun people() = engine().smartFeatures.people
 
     private companion object {
         const val KEPT_UNDOS = 64

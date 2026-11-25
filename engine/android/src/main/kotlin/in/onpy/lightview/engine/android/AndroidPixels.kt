@@ -16,11 +16,9 @@ internal object AndroidPixels : PixelDecoder {
         BitmapFactory.decodeFile(master.path, bounds)
         val longest = max(bounds.outWidth, bounds.outHeight)
         if (longest <= 0) return null
-        var sample = 1
-        while (longest / (sample * 2) >= longSide) sample *= 2
         val options =
             BitmapFactory.Options().apply {
-                inSampleSize = sample
+                inSampleSize = sampleSize(longest, longSide)
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
         val decoded = BitmapFactory.decodeFile(master.path, options) ?: return null
@@ -38,15 +36,7 @@ internal object AndroidPixels : PixelDecoder {
                 decoded
             }
         try {
-            val argb = IntArray(bitmap.width * bitmap.height)
-            bitmap.getPixels(argb, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            val rgb = ByteArray(argb.size * 3)
-            for ((i, p) in argb.withIndex()) {
-                rgb[i * 3] = (p shr 16).toByte()
-                rgb[i * 3 + 1] = (p shr 8).toByte()
-                rgb[i * 3 + 2] = p.toByte()
-            }
-            return Pixels(bitmap.width, bitmap.height, rgb)
+            return bitmap.toPixels()
         } finally {
             bitmap.recycle()
         }

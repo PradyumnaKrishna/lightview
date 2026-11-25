@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.android.ModelDownloads
 import `in`.onpy.lightview.engine.ml.Component
 import `in`.onpy.lightview.engine.ml.ModelFetcher
 import `in`.onpy.lightview.engine.ml.SmartFeatures
@@ -11,18 +12,21 @@ import `in`.onpy.lightview.host.analysis.DownloadFailureMessage
 import `in`.onpy.lightview.host.analysis.FeatureMessage
 import `in`.onpy.lightview.host.analysis.FeatureStateMessage
 import `in`.onpy.lightview.host.analysis.FeaturesMessage
+import `in`.onpy.lightview.host.analysis.FlutterError
 import `in`.onpy.lightview.host.analysis.PigeonEventSink
 import `in`.onpy.lightview.host.analysis.SmartFeaturesStreamHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * Smart features over contract v2: each feature's state with
  * the licence consent given on this phone, pushed as they change, and the user's
  * download, cancel and remove.
  */
-internal class AnalysisHost(scope: CoroutineScope, private val engine: () -> LightViewEngine) :
+internal class AnalysisHost(private val scope: CoroutineScope, private val engine: () -> LightViewEngine) :
     SmartFeaturesStreamHandler(),
     AnalysisApi {
     private val streaming = Streaming(scope)
@@ -31,7 +35,7 @@ internal class AnalysisHost(scope: CoroutineScope, private val engine: () -> Lig
         streaming.start({
             val engine = engine()
             combine(
-                engine.smartFeatures.features,
+                engine.smartFeatures.features.features,
                 engine.settingsChanges().map { it.licencesAccepted },
             ) { features, accepted ->
                 FeaturesMessage(features.map { it.toMessage(it.component.id in accepted) })
@@ -40,19 +44,35 @@ internal class AnalysisHost(scope: CoroutineScope, private val engine: () -> Lig
 
     override fun onCancel(p0: Any?) = streaming.stop()
 
-    override suspend fun acceptLicence(component: ComponentMessage) = engine().acceptLicence(component.toEngine())
+    override suspend fun acceptLicence(component: ComponentMessage) =
+        io { engine().smartFeatures.acceptLicence(component.toEngine()) }
 
-    // How it went shows in the stream: the feature on, or its last failure.
+    // A fetch shows how it went in the stream (the feature on, or its last failure); a download
+    // that never started has no place there, so the call fails with why.
     override suspend fun download(component: ComponentMessage) {
-        engine().modelDownloads.download(component.toEngine())
+        val outcome = io { engine().smartFeatures.downloads.download(component.toEngine()) }
+        when ((outcome as? ModelDownloads.Outcome.Ended)?.download) {
+            SmartFeatures.Download.NeedsConsent -> throw FlutterError(
+                "needsConsent",
+                "The licence isn't accepted on this phone",
+            )
+
+            SmartFeatures.Download.Busy -> throw FlutterError("busy", "A download or removal is under way")
+
+            else -> Unit
+        }
     }
 
-    override fun cancelDownload(component: ComponentMessage) = engine().modelDownloads.cancel(component.toEngine())
+    // A synchronous call on the main thread, where the engine must not be opened.
+    override fun cancelDownload(component: ComponentMessage) {
+        scope.launch(Dispatchers.IO) { engine().smartFeatures.downloads.cancel(component.toEngine()) }
+    }
 
-    override suspend fun remove(component: ComponentMessage): Boolean = engine().removeModel(component.toEngine())
+    override suspend fun remove(component: ComponentMessage): Boolean =
+        io { engine().smartFeatures.remove(component.toEngine()) }
 
     override suspend fun analyseAgain(component: ComponentMessage): Boolean =
-        io { engine().smartFeatures.analyseAgain(component.toEngine()) }
+        io { engine().smartFeatures.features.analyseAgain(component.toEngine()) }
 }
 
 // Translations only: Pigeon files can't share the engine's types.

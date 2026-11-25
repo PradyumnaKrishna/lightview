@@ -126,10 +126,10 @@ class SmartFeaturesTest {
         runBlocking {
             engine.start()
             shell("dumpsys battery unplug")
-            engine.acceptLicence(Component.People)
+            engine.smartFeatures.acceptLicence(Component.People)
             assertEquals(
                 ModelDownloads.Outcome.Ended(SmartFeatures.Download.Installed),
-                engine.modelDownloads.download(Component.People),
+                engine.smartFeatures.downloads.download(Component.People),
             )
             source.put("a.jpg", photo(Color.RED))
             source.put("b.jpg", photo(Color.BLUE))

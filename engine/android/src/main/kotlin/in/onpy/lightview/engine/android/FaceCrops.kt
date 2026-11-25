@@ -15,34 +15,55 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/**
- * Round faces' pictures: a square around a face, cut from its photo's kept preview (already
- * upright) and kept in [dir], a cache, at most [SIDE] pixels. Made once per face key; nothing
- * is downloaded, so a photo whose preview isn't kept has no crop yet.
- */
+// Made once per face key and preview, so a preview made again gets new crops.
 internal class FaceCrops(private val dir: File, private val files: PreviewFiles) {
     /** [face]'s crop from the preview of [contentKey], made now if needed; null when there is no preview to cut it from. */
     fun crop(face: FaceKey, contentKey: String): File? {
-        val out = File(dir, "${name(face)}.jpg")
-        if (out.isFile) return out
         val master = files.master(contentKey)
         if (!master.isFile) return null
+        val out =
+            File(
+                dir,
+                "${name(face.toString())}-${master.lastModified().toString(36)}-${master.length().toString(36)}.jpg",
+            )
+        if (out.isFile) return out
         return try {
             cut(master, face)?.let { bitmap ->
                 dir.mkdirs()
-                val partial = File(dir, "${out.name}.part")
+                // A name of its own, so two requests for one crop never write the same file.
+                val partial = File.createTempFile("crop", PART, dir)
                 try {
                     partial.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
+                    if (partial.renameTo(out)) out else null
                 } finally {
                     bitmap.recycle()
+                    partial.delete()
                 }
-                if (partial.renameTo(out)) out else null
             }
         } catch (e: IOException) {
             EngineLog.error("face crop failed", e)
             null
         }
     }
+
+    // Older crops of a face were cut from a replaced preview.
+    fun prune(faces: () -> Collection<String>) {
+        val all = dir.listFiles()?.takeIf { it.isNotEmpty() } ?: return
+        val (crops, partial) = all.partition { it.name.endsWith(".jpg") }
+        val stale = System.currentTimeMillis() - PART_AGE_MS
+        partial.filter { it.lastModified() < stale }.forEach(File::delete)
+        val live = faces().mapTo(HashSet()) { name(it) }
+        crops.groupBy { it.name.substringBefore('-') }.forEach { (face, its) ->
+            val kept = if (face in live) its.maxBy(::masterTime) else null
+            its.filter { it !== kept }.forEach(File::delete)
+        }
+    }
+
+    private fun masterTime(crop: File): Long =
+        crop.name
+            .split('-')
+            .getOrNull(1)
+            ?.toLongOrNull(36) ?: 0
 
     private fun cut(master: File, face: FaceKey): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -60,8 +81,7 @@ internal class FaceCrops(private val dir: File, private val files: PreviewFiles)
         val top = (cy - half).coerceIn(0f, h - 2 * half).roundToInt()
         val size = (2 * half).roundToInt().coerceAtLeast(1)
         val rect = Rect(left, top, min(w, left + size), min(h, top + size))
-        var sample = 1
-        while (rect.width() / (sample * 2) >= SIDE) sample *= 2
+        val sample = sampleSize(rect.width(), SIDE)
         val decoder = BitmapRegionDecoder.newInstance(master.path) ?: return null
         val region =
             try {
@@ -81,10 +101,10 @@ internal class FaceCrops(private val dir: File, private val files: PreviewFiles)
             }
     }
 
-    private fun name(face: FaceKey): String =
+    private fun name(face: String): String =
         MessageDigest
             .getInstance("SHA-256")
-            .digest(face.toString().toByteArray())
+            .digest(face.toByteArray())
             .take(16)
             .joinToString("") { "%02x".format(it) }
 
@@ -92,5 +112,7 @@ internal class FaceCrops(private val dir: File, private val files: PreviewFiles)
         const val SIDE = 256
         const val QUALITY = 88
         const val MARGIN = 1.6f
+        const val PART = ".part"
+        const val PART_AGE_MS = 60_000L
     }
 }

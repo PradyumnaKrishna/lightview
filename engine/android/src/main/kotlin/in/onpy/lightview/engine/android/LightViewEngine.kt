@@ -9,7 +9,6 @@ import android.content.pm.ApplicationInfo
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.StatFs
-import android.os.SystemClock
 import android.os.storage.StorageManager
 import android.provider.Settings
 import android.util.Log
@@ -45,16 +44,10 @@ import `in`.onpy.lightview.engine.library.Health
 import `in`.onpy.lightview.engine.library.Issues
 import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.library.LibraryStatus
-import `in`.onpy.lightview.engine.ml.Analysis
-import `in`.onpy.lightview.engine.ml.Component
 import `in`.onpy.lightview.engine.ml.DerivedStore
 import `in`.onpy.lightview.engine.ml.ModelCatalog
-import `in`.onpy.lightview.engine.ml.ModelFetcher
 import `in`.onpy.lightview.engine.ml.ModelRuntime
-import `in`.onpy.lightview.engine.ml.Models
-import `in`.onpy.lightview.engine.ml.People
 import `in`.onpy.lightview.engine.ml.PixelDecoder
-import `in`.onpy.lightview.engine.ml.SmartFeatures
 import `in`.onpy.lightview.engine.ml.onnx.OnnxRuntime
 import `in`.onpy.lightview.engine.pipeline.Conditions
 import `in`.onpy.lightview.engine.pipeline.DataKind
@@ -84,7 +77,6 @@ import `in`.onpy.lightview.engine.sync.DriveSpace
 import `in`.onpy.lightview.engine.sync.IntentSecrets
 import `in`.onpy.lightview.engine.sync.Intents
 import `in`.onpy.lightview.engine.sync.SyncStore
-import `in`.onpy.lightview.engine.user.FaceKey
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
@@ -103,7 +95,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -117,7 +108,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.time.Duration.Companion.minutes
 
 /**
  * One instance per process, owned by the app's `Application` ([EngineHost]), as the catalog has a
@@ -133,7 +123,6 @@ class LightViewEngine internal constructor(
     private val database: CatalogDatabase,
     private val kept: KeptStore,
     user: UserDatabase,
-    /** What smart features found in photos; see [DerivedStore]. */
     derived: DerivedDatabase,
     private val settingsStore: SettingsStore,
     private val workManager: WorkManager,
@@ -156,7 +145,6 @@ class LightViewEngine internal constructor(
     modelSchemes: Set<String> = setOf("https"),
     /** Runs smart features' models; tests run fakes. */
     modelRuntime: ModelRuntime = OnnxRuntime(),
-    /** Decodes kept masters for analysis. */
     pixels: PixelDecoder = AndroidPixels,
 ) {
     /** What smart features found in photos, with its mirror in the catalog. */
@@ -169,7 +157,6 @@ class LightViewEngine internal constructor(
 
     private val descriptors = SourceDescriptors(context.getSystemService(StorageManager::class.java))
 
-    /** Failed attempts of metadata and master work. */
     private val attempts = WorkAttempts(database, clock)
 
     /** The volume the kept stores, previews and catalog live on; background work pauses when it runs low. */
@@ -231,10 +218,8 @@ class LightViewEngine internal constructor(
 
     private val settingsLock = Mutex()
 
-    /** Notifications about what only the user can fix. */
     private val alerts = AccessAlerts(context, database, drive, clock)
 
-    /** The user's backup key. */
     private val backupKeys =
         BackupKeys(
             SecretStore(File(context.noBackupFilesDir, "backup.key.enc")),
@@ -283,13 +268,30 @@ class LightViewEngine internal constructor(
     /** The user's marks and albums; each change is synced soon. */
     val choices = Choices(database, userData, sync::requestSoon)
 
-    /**
-     * Who is in which photo, and the user's changes to people: its mirror is made again
-     * whenever faces or choices about people change ([recover]); each change is synced soon.
-     */
-    val people = People(derivedStore, database, userData.people, changed = sync::requestSoon)
+    /** Each change to people is synced soon. */
+    val smartFeatures =
+        SmartFeaturesOnPhone(
+            context,
+            database,
+            derivedStore,
+            userData.people,
+            userData.peopleChanges,
+            files,
+            modelCatalog,
+            modelHosts,
+            modelSchemes,
+            modelRuntime,
+            pixels,
+            attempts,
+            activity,
+            clock,
+            settings = { live.value },
+            updateSettings = ::updateSettings,
+            askAnalysis = { ask(StageId.Analysis) },
+            peopleChanged = sync::requestSoon,
+            scope = onDemand,
+        )
 
-    /** Backups to a file, and restoring them by merging. */
     val backups =
         Backups(
             libraryBackup,
@@ -302,46 +304,6 @@ class LightViewEngine internal constructor(
             sync::keyChanged,
             sync::keyShown,
         )
-
-    private val faceCrops = FaceCrops(File(context.cacheDir, "faces"), files)
-
-    /** [face]'s round picture, cut from its photo's kept preview; null while there is none. */
-    suspend fun faceImage(face: FaceKey): File? =
-        withContext(Dispatchers.IO) { people.contentOf(face.toString())?.let { faceCrops.crop(face, it) } }
-
-    /** Smart features' model files, in no-backup storage. */
-    private val models = Models(File(context.noBackupFilesDir, MODELS), modelCatalog)
-
-    /** Smart features on this phone: what each is, downloading and removing it. */
-    val smartFeatures =
-        SmartFeatures(
-            modelCatalog,
-            models,
-            ModelFetcher(
-                models,
-                freeBytes = { StatFs(context.noBackupFilesDir.path).availableBytes },
-                hosts = modelHosts,
-                schemes = modelSchemes,
-            ),
-            derivedStore,
-            consented = { it.id in live.value.licencesAccepted },
-            changed = { ask(StageId.Analysis) },
-        )
-
-    /** Model downloads as the user's own work, in the foreground with their notification. */
-    val modelDownloads = ModelDownloads(smartFeatures, OwnerTasks(context), onDemand)
-
-    /**
-     * Removes [component]'s models and everything analysis found with them ([SmartFeatures.remove]);
-     * false while it downloads.
-     */
-    suspend fun removeModel(component: Component): Boolean =
-        withContext(Dispatchers.IO) { smartFeatures.remove(component) }
-
-    /** Records that the user accepted [component]'s model licence on this phone. */
-    suspend fun acceptLicence(component: Component) {
-        updateSettings { it.copy(licencesAccepted = it.licencesAccepted + component.id) }
-    }
 
     private val starting = Mutex()
 
@@ -388,34 +350,7 @@ class LightViewEngine internal constructor(
         WorkNotification.clearLeftOver(context)
         // So status counts are right before any run.
         Derivations().record(database)
-        // An install a dead process left, and models this release no longer offers, with what
-        // was found by them: a new pack version re-derives once the user downloads it.
-        models.cleanUp().forEach { derivedStore.forget(it.analysis) }
-        // The catalog's copy of what analysis did, which a rebuild leaves empty.
-        derivedStore.mirror()
-        // People's mirror: now, at once after a choice about people (here or synced), and while
-        // analysis keeps adding faces at most every REGROUP_EVERY, so regrouping doesn't take the
-        // CPU from analysis batch after batch. A failed pass (a bug) is logged, and the next
-        // change tries again rather than ending them all.
-        val regroup = Channel<Unit>(Channel.CONFLATED)
-        onDemand.launch { userData.peopleChanges.collect { regroup.send(Unit) } }
-        onDemand.launch {
-            derivedStore.facesChanges
-                .drop(1)
-                .sample(REGROUP_EVERY)
-                .collect { regroup.send(Unit) }
-        }
-        onDemand.launch {
-            for (ask in regroup) {
-                try {
-                    val started = SystemClock.elapsedRealtime()
-                    people.refresh()
-                    Log.i(AndroidPreviewCodec.PERF_TAG, "people regrouped ${SystemClock.elapsedRealtime() - started}ms")
-                } catch (e: Exception) {
-                    EngineLog.error("people refresh failed", e)
-                }
-            }
-        }
+        smartFeatures.recover()
         onDemand.launch { reliability.recordExits() }
         onDemand.launch { alerts.check() }
         // The schedule follows the settings even if a process died between a change and
@@ -440,7 +375,6 @@ class LightViewEngine internal constructor(
     private fun previewsSince(settings: EngineSettings) =
         settings.previewScope.since(LocalDateTime.now(clock.withZone(ZoneId.systemDefault())))
 
-    /** Read-only views of the catalog for browsing. */
     val library = Library(database, files)
 
     val issues =
@@ -496,7 +430,6 @@ class LightViewEngine internal constructor(
             clock = clock,
         )
 
-    /** The library's folders and the source each reads through. */
     val folders =
         Folders(
             database,
@@ -508,7 +441,6 @@ class LightViewEngine internal constructor(
             driveApi,
         )
 
-    /** The pipeline's stages over the library's folders. */
     private val stages =
         LibraryStages(
             database,
@@ -547,18 +479,7 @@ class LightViewEngine internal constructor(
             stages.previews,
             sync.upload,
             sync.copy,
-            Analysis(
-                database,
-                derivedStore,
-                models,
-                modelRuntime,
-                pixels,
-                files,
-                attempts,
-                activity,
-                clock,
-                unloadable = smartFeatures::unloadable,
-            ),
+            smartFeatures.stage,
         )
 
     /** All background work, one stage at a time; see [Pipeline]. */
@@ -1209,9 +1130,6 @@ class LightViewEngine internal constructor(
     companion object {
         /** How long the open app waits for something to be asked before looking for work again. */
         private val OPEN_IDLE = Duration.ofMinutes(1)
-
-        /** While analysis adds faces, how often People regroups at most. */
-        private val REGROUP_EVERY = 1.minutes
 
         /** Download estimate per file's metadata: measured about 130 KB on the fixtures. */
         private const val TYPICAL_HEADER_BYTES = 150_000L
