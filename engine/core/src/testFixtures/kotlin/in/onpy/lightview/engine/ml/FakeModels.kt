@@ -19,12 +19,10 @@ fun testDerived(): DerivedDatabase = openDerived(JdbcSqliteDriver(JdbcSqliteDriv
 
 fun fakeModelBytes(name: String): ByteArray = "fake model $name".toByteArray()
 
-/**
- * A pack for [component] with the roles the real one has, each file fetched on its own
- * from [baseUrl] (a test server), pinned to [fakeModelBytes].
- */
-fun fakePack(component: Component, baseUrl: String = "https://huggingface.co/fake/"): ModelPack {
-    val real = ModelCatalog.RELEASE.packFor(component)
+fun fakePack(component: Component, baseUrl: String = "https://huggingface.co/fake/"): ModelPack =
+    fakePack(ModelCatalog.RELEASE.packFor(component), baseUrl)
+
+fun fakePack(real: ModelPack, baseUrl: String): ModelPack {
     val models =
         real.models.map {
             val bytes = fakeModelBytes(it.file)
@@ -36,9 +34,59 @@ fun fakePack(component: Component, baseUrl: String = "https://huggingface.co/fak
     )
 }
 
-/** A catalog of [fakePack]s, one per component. */
-fun fakeCatalog(baseUrl: String = "https://huggingface.co/fake/") =
-    ModelCatalog(Component.entries.map { fakePack(it, baseUrl) })
+private const val FINDER_ADD_ON = "insightface-scrfd-2.5g"
+
+val ModelCatalog.finderAddOn: ModelPack get() = packs.single { it.id == FINDER_ADD_ON }
+
+/**
+ * A catalog of [fakePack]s: People's base pack and the medium finder's add-on, which add the
+ * refining pass once installed, and Photo search's. [facesVersion] and [refineVersion] are the
+ * find passes' own pre-processing versions.
+ */
+fun fakeCatalog(
+    baseUrl: String = "https://huggingface.co/fake/",
+    facesVersion: Long = Analysis.FACES_VERSION,
+    refineVersion: Long = facesVersion,
+): ModelCatalog {
+    val real = ModelCatalog.RELEASE
+    val packs =
+        listOf(
+            fakePack(real.packFor(Component.People), baseUrl),
+            fakePack(real.packs.single { it.id == FINDER_ADD_ON }, baseUrl),
+            fakePack(real.packFor(Component.PhotoSearch), baseUrl),
+        )
+    val people = packs.first()
+    val finder = people.model(Role.FaceDetector)
+    val comparer = people.model(Role.FaceEmbedder)
+    val encoder = packs.last().model(Role.ImageEncoder)
+    return ModelCatalog(
+        packs,
+        listOf(
+            Plan(
+                Component.People,
+                null,
+                listOf(
+                    Pass.Find(PassId.Faces, 10, facesVersion, finder, comparer, Select.Every),
+                    Pass.Find(
+                        PassId.Refine,
+                        20,
+                        refineVersion,
+                        packs[1].models.single(),
+                        comparer,
+                        Select.Gated(PassId.Faces, ModelCatalog.REFINE_GATE),
+                    ),
+                ),
+                comparer,
+            ),
+            Plan(
+                Component.PhotoSearch,
+                null,
+                listOf(Pass.Encode(PassId.Image, 40, Analysis.IMAGE_VERSION, encoder)),
+                null,
+            ),
+        ),
+    )
+}
 
 fun Models.installFake(pack: ModelPack) {
     val staged = staging(pack)
@@ -54,35 +102,43 @@ fun sha256(bytes: ByteArray): String =
 /**
  * Vectors come from the pixels the models see, so the same photo always gives the same result.
  *
- * @property broken roles whose model won't load.
+ * @property broken the models that won't load.
  * @property crashOn the photos on which a model throws, standing in for a native crash
  *   that kills the process.
  * @property faceIn when set, who is in each photo: the vector its one face embeds to, or
  *   null for a photo with no face. Unset, every photo has one face of its own.
+ * @property sees when set, what each finder sees in a photo, or null for the face in the
+ *   middle every finder sees by default.
  */
 class FakeRuntime(override val roles: Set<Role> = Role.entries.toSet()) : ModelRuntime {
-    var broken: Set<Role> = emptySet()
+    var broken: (Model) -> Boolean = { false }
     var crashOn: (Pixels) -> Boolean = { false }
     var faceIn: ((Pixels) -> FloatArray?)? = null
+    var sees: ((Model, Pixels) -> Detection?)? = null
 
     // The embedder sees only chips; it embeds the face the detector last found.
     private var scripted: FloatArray? = null
 
-    /** Photos the detector was run on. */
-    var detected = 0
-        private set
+    val ran = mutableListOf<Pair<Model, Pixels>>()
+
+    val embedCalls = mutableListOf<List<Pixels>>()
+
+    val closed = mutableListOf<Model>()
+
+    val detected get() = ran.size
 
     var encoded = 0
         private set
 
-    override fun faceDetector(pack: ModelPack, file: File): Inferred<FaceDetector> =
-        load(Role.FaceDetector) {
-            object : FaceDetector, Port(pack) {
-                override fun detect(image: Pixels): Inferred<List<DetectedFace>> {
+    override fun faceDetector(model: Model, file: File): Inferred<FaceDetector> =
+        load(model) {
+            object : FaceDetector, Port(model) {
+                override fun detect(image: Pixels): Inferred<Detection> {
                     if (crashOn(image)) throw SimulatedModelCrash()
-                    detected++
+                    ran += model to image
+                    sees?.invoke(model, image)?.let { return Inferred.Done(it) }
                     faceIn?.let { who ->
-                        scripted = who(image) ?: return Inferred.Done(emptyList())
+                        scripted = who(image) ?: return Inferred.Done(Detection(emptyList(), 0f))
                     }
                     val eyes = listOf(DetectedFace.Point(0.4f, 0.4f), DetectedFace.Point(0.6f, 0.4f))
                     val rest =
@@ -91,27 +147,31 @@ class FakeRuntime(override val roles: Set<Role> = Role.entries.toSet()) : ModelR
                             DetectedFace.Point(0.42f, 0.6f),
                             DetectedFace.Point(0.58f, 0.6f),
                         )
-                    return Inferred.Done(listOf(DetectedFace(0.25f, 0.25f, 0.75f, 0.75f, eyes + rest, 0.9f)))
+                    return Inferred.Done(
+                        Detection(listOf(DetectedFace(0.25f, 0.25f, 0.75f, 0.75f, eyes + rest, 0.9f)), 0.9f),
+                    )
                 }
             }
         }
 
-    override fun faceEmbedder(pack: ModelPack, file: File): Inferred<FaceEmbedder> =
-        load(Role.FaceEmbedder) {
-            object : FaceEmbedder, Port(pack) {
-                override fun embed(chips: List<Pixels>) =
-                    Inferred.Done(
+    override fun faceEmbedder(model: Model, file: File): Inferred<FaceEmbedder> =
+        load(model) {
+            object : FaceEmbedder, Port(model) {
+                override fun embed(chips: List<Pixels>): Inferred<List<FloatArray>> {
+                    embedCalls += chips
+                    return Inferred.Done(
                         chips.map { chip ->
                             scripted?.let { v -> FloatArray(v.size) { v[it] * NORM } }
                                 ?: vectorOf(chip, 512)
                         },
                     )
+                }
             }
         }
 
-    override fun imageEncoder(pack: ModelPack, file: File): Inferred<ImageEncoder> =
-        load(Role.ImageEncoder) {
-            object : ImageEncoder, Port(pack) {
+    override fun imageEncoder(model: Model, file: File): Inferred<ImageEncoder> =
+        load(model) {
+            object : ImageEncoder, Port(model) {
                 override fun encode(image: Pixels): Inferred<FloatArray> {
                     if (crashOn(image)) throw SimulatedModelCrash()
                     encoded++
@@ -120,17 +180,35 @@ class FakeRuntime(override val roles: Set<Role> = Role.entries.toSet()) : ModelR
             }
         }
 
-    private fun <P> load(role: Role, port: () -> P): Inferred<P> =
-        if (role in broken) Inferred.ModelBroken("$role won't load") else Inferred.Done(port())
+    private fun <P> load(model: Model, port: () -> P): Inferred<P> =
+        if (broken(model)) Inferred.ModelBroken("${model.name} won't load") else Inferred.Done(port())
 
-    private abstract class Port(override val pack: ModelPack) : ModelPort {
-        override fun close() = Unit
+    private abstract inner class Port(override val model: Model) : ModelPort {
+        override fun close() {
+            closed += model
+        }
     }
 
     private fun vectorOf(image: Pixels, size: Int): FloatArray {
         val seed = image.rgb.fold(17) { h, b -> h * 31 + b }
         return FloatArray(size) { ((seed + it * 7919) % 1000) / 1000f }
     }
+}
+
+/** The box is in fractions of the image. */
+fun fakeFace(left: Float, top: Float, right: Float, bottom: Float, score: Float = 0.9f): DetectedFace {
+    val w = right - left
+    val h = bottom - top
+
+    fun at(x: Float, y: Float) = DetectedFace.Point(left + w * x, top + h * y)
+    return DetectedFace(
+        left,
+        top,
+        right,
+        bottom,
+        listOf(at(0.3f, 0.35f), at(0.7f, 0.35f), at(0.5f, 0.55f), at(0.35f, 0.75f), at(0.65f, 0.75f)),
+        score,
+    )
 }
 
 /** A clear face's length before normalising, as the quality bars see it. */

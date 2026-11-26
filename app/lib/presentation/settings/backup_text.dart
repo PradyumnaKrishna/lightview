@@ -56,6 +56,8 @@ String stageWaitText(StageWait w) => switch (w) {
   StageWait.dailyLimit => 'Today\'s data limit reached',
   StageWait.needsPassphrase => 'Needs your recovery key',
   StageWait.systemJob => 'Starts when Android runs it',
+  StageWait.memory => 'Waiting for memory',
+  StageWait.hot => 'Waiting for the phone to cool',
 };
 
 /// The user's words for [p]; [device] names the device it is about, when it is about one.

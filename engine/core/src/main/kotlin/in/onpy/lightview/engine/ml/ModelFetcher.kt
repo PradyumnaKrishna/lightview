@@ -10,15 +10,25 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import okhttp3.Call
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.SequenceInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.time.Duration
+import java.util.zip.Inflater
+import java.util.zip.InflaterInputStream
 import java.util.zip.ZipInputStream
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -35,6 +45,9 @@ import kotlin.coroutines.cancellation.CancellationException
  *   match the pin; a zip's model entries are taken by base name only, then every model
  *   file is checked again as [Models.install] moves it into place. Any failure leaves the
  *   component as it was.
+ * - **One entry of a large zip by ranged reads** ([ModelPack.Download.ZipEntry]), never the
+ *   whole archive: a server that doesn't answer a range with a 206 is a failure, not a reason to
+ *   fetch it all. A signed redirect is resolved once, by the first request, and its URL reused.
  * - **Space first:** refused with [Outcome.NoSpace] when the download and the installed
  *   files would leave less than [LocalStorage.floorBytes] free; a disk that fills anyway
  *   ends the same way.
@@ -91,37 +104,33 @@ class ModelFetcher(
     }
 
     suspend fun fetch(pack: ModelPack, progress: (Progress) -> Unit = {}): Outcome {
-        val needed = pack.downloadBytes + pack.installedBytes
+        // Staging holds the zips and files downloaded whole, and the inflated entries.
+        val needed =
+            pack.downloads.sumOf { if (it is ModelPack.Download.ZipEntry) 0 else it.bytes } + pack.installedBytes
         if (freeBytes() - needed < floorBytes) return Outcome.NoSpace(needed)
         val staged = models.staging(pack)
         var installed = false
         try {
             var done = 0L
-            for (download in pack.downloads) {
-                val target = File(staged, "$DOWNLOAD${pack.downloads.indexOf(download)}")
-                val hash =
-                    when (
-                        val got =
-                            get(
-                                download.url,
-                                target,
-                            ) { n -> progress(Progress(done + n, pack.downloadBytes)) }
-                    ) {
-                        is Got.Failed -> return got.outcome
-                        is Got.Hashed -> got.sha256
-                    }
-                if (hash != download.sha256) return Outcome.HashMismatch
-                done += download.bytes
+            for ((i, download) in pack.downloads.withIndex()) {
+                val onRead = { n: Long -> progress(Progress(done + n, pack.downloadBytes)) }
                 when (download) {
                     is ModelPack.Download.File -> {
-                        check(target.renameTo(File(staged, download.file))) { "Cannot name ${download.file}" }
+                        getChecked(download, File(staged, download.file), onRead)?.let { return it }
                     }
 
                     is ModelPack.Download.Zip -> {
+                        val target = File(staged, "$DOWNLOAD$i")
+                        getChecked(download, target, onRead)?.let { return it }
                         unzip(target, staged, download.holds)
                         target.delete()
                     }
+
+                    is ModelPack.Download.ZipEntry -> {
+                        fetchEntry(download, File(staged, download.file), onRead)?.let { return it }
+                    }
                 }
+                done += download.bytes
             }
             return when (models.install(pack, staged)) {
                 Models.Install.Installed -> Outcome.Installed.also { installed = true }
@@ -131,6 +140,8 @@ class ModelFetcher(
             throw e
         } catch (e: Refused) {
             return Outcome.HostRefused(e.host)
+        } catch (e: Unusable) {
+            return Outcome.Unreachable(e.detail)
         } catch (e: IOException) {
             // A call cancelled with the caller is the caller's cancellation, not the host's failure.
             currentCoroutineContext().ensureActive()
@@ -141,22 +152,23 @@ class ModelFetcher(
         }
     }
 
+    private suspend fun getChecked(download: ModelPack.Download, target: File, read: (Long) -> Unit): Outcome.Failure? {
+        val got = execute(request(download.url.toHttpUrl())) { receive(it, target, read) }
+        return when {
+            got is Got.Failed -> got.outcome
+            got is Got.Hashed && got.sha256 != download.sha256 -> Outcome.HashMismatch
+            else -> null
+        }
+    }
+
     private sealed interface Got {
         data class Hashed(val sha256: String) : Got
 
-        data class Failed(val outcome: Outcome) : Got
+        data class Failed(val outcome: Outcome.Failure) : Got
     }
 
-    /** GETs [url] into [target], hashing it as it arrives; [read] hears the bytes so far. */
-    private suspend fun get(url: String, target: File, read: (Long) -> Unit): Got {
-        val call =
-            client.newCall(
-                Request
-                    .Builder()
-                    .url(url)
-                    .get()
-                    .build(),
-            )
+    private suspend fun <T> execute(request: Request, handle: suspend (Response) -> T): T {
+        val call = client.newCall(request)
         return coroutineScope {
             // A read blocked on the network ends at once when the caller is cancelled: the
             // watcher, cancelled with it, cancels the call. Its caller runs on an IO thread.
@@ -169,35 +181,195 @@ class ModelFetcher(
                     }
                 }
             try {
-                receive(call, target, read)
+                call.execute().use { handle(it) }
             } finally {
                 watcher.cancel()
             }
         }
     }
 
-    private suspend fun receive(call: Call, target: File, read: (Long) -> Unit): Got {
-        call.execute().use { response ->
-            if (!response.isSuccessful) return Got.Failed(Outcome.Unreachable("HTTP ${response.code}"))
-            val digest = MessageDigest.getInstance("SHA-256")
-            val buffer = ByteArray(1 shl 16)
-            var total = 0L
-            response.body.byteStream().use { input ->
-                target.outputStream().use { out ->
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        digest.update(buffer, 0, n)
-                        out.write(buffer, 0, n)
-                        total += n
-                        read(total)
-                    }
+    private suspend fun receive(response: Response, target: File, read: (Long) -> Unit): Got {
+        if (!response.isSuccessful) return Got.Failed(Outcome.Unreachable("HTTP ${response.code}"))
+        val digest = MessageDigest.getInstance("SHA-256")
+        response.body.byteStream().use { input ->
+            target.outputStream().use { out -> copy(input, out, digest, read) }
+        }
+        return Got.Hashed(digest.digest().toHex())
+    }
+
+    /** Copies [input] to [out], hashing it, until [limit] bytes at most; [read] hears the bytes so far. */
+    private suspend fun copy(
+        input: InputStream,
+        out: OutputStream,
+        digest: MessageDigest,
+        read: (Long) -> Unit,
+        limit: Long = Long.MAX_VALUE,
+    ): Long {
+        val buffer = ByteArray(1 shl 16)
+        var total = 0L
+        while (total < limit) {
+            currentCoroutineContext().ensureActive()
+            val n = input.read(buffer, 0, minOf(buffer.size.toLong(), limit - total).toInt())
+            if (n < 0) break
+            digest.update(buffer, 0, n)
+            out.write(buffer, 0, n)
+            total += n
+            read(total)
+        }
+        return total
+    }
+
+    /** The ranged read of [length] bytes at [start] was not answered as asked; [detail] is for the log. */
+    private class Unusable(val detail: String) : IOException(detail)
+
+    /**
+     * In four requests when the central directory is in the zip's last 64 KB: a probe resolving the
+     * redirect and size, that tail, the entry's local header, and its bytes.
+     */
+    private suspend fun fetchEntry(
+        download: ModelPack.Download.ZipEntry,
+        target: File,
+        read: (Long) -> Unit,
+    ): Outcome.Failure? {
+        val (url, total) =
+            execute(request(download.url.toHttpUrl(), 0, 1)) { r ->
+                checkRange(r, 0, 1, "probe")
+                r.request.url to
+                    (r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: throw Unusable("probe: no size"))
+            }
+        val tailStart = maxOf(0L, total - TAIL)
+        val tail = bytesAt(url, tailStart, total - tailStart, "tail")
+        val located = locate(url, tail, tailStart, download.entry)
+        val header = bytesAt(url, located.offset, LOCAL_HEADER, "local header").le()
+        if (header.getInt(0) != LOCAL_SIGNATURE) throw Unusable("damaged local header")
+        val data = located.offset + LOCAL_HEADER + u16(header, 26) + u16(header, 28)
+        val digest = MessageDigest.getInstance("SHA-256")
+        if (located.compressed !=
+            download.compressed
+        ) {
+            throw Unusable("${download.entry}: ${located.compressed} bytes stored")
+        }
+        val written =
+            execute(request(url, data, located.compressed)) { r ->
+                checkRange(r, data, located.compressed, "entry")
+                val raw = Counting(r.body.byteStream(), read)
+                val inflater = Inflater(true)
+                try {
+                    val input =
+                        when (located.method) {
+                            STORED -> {
+                                raw
+                            }
+
+                            // A raw deflate stream needs one more byte than it has to finish.
+                            DEFLATED -> {
+                                InflaterInputStream(
+                                    SequenceInputStream(raw, ByteArrayInputStream(ByteArray(1))),
+                                    inflater,
+                                )
+                            }
+
+                            else -> {
+                                throw Unusable("compression method ${located.method}")
+                            }
+                        }
+                    target.outputStream().use { copy(input, it, digest, {}, limit = download.bytes + 1) }
+                } finally {
+                    inflater.end()
                 }
             }
-            return Got.Hashed(digest.digest().toHex())
+        return if (written == download.bytes &&
+            digest.digest().toHex() == download.sha256
+        ) {
+            null
+        } else {
+            Outcome.HashMismatch
         }
     }
+
+    /** [source] as it is read, telling [read] the bytes so far: the stored bytes of an entry are what progress counts. */
+    private class Counting(source: InputStream, private val read: (Long) -> Unit) : FilterInputStream(source) {
+        private var total = 0L
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int =
+            super.read(b, off, len).also {
+                if (it > 0) {
+                    total += it
+                    read(total)
+                }
+            }
+    }
+
+    private class Located(val method: Int, val compressed: Long, val offset: Long)
+
+    /**
+     * [entry] in the zip's central directory, which is in [tail] (the archive's last bytes, from
+     * [tailStart]) or read from [url] when it starts before it.
+     */
+    private suspend fun locate(url: HttpUrl, tail: ByteArray, tailStart: Long, entry: String): Located {
+        try {
+            val end = tail.le()
+            val record =
+                (tail.size - END_RECORD downTo 0).firstOrNull { end.getInt(it) == END_SIGNATURE }
+                    ?: throw Unusable("no end of central directory")
+            val count = u16(end, record + 10)
+            val size = u32(end, record + 12)
+            val start = u32(end, record + 16)
+            if (count == 0xFFFF || size == UNSET || start == UNSET) throw Unusable("zip64 archive")
+            if (size > MAX_DIRECTORY) throw Unusable("central directory of $size bytes")
+            val directory =
+                if (start >= tailStart) {
+                    tail.copyOfRange((start - tailStart).toInt(), (start - tailStart + size).toInt())
+                } else {
+                    bytesAt(url, start, size, "directory")
+                }.le()
+            var at = 0
+            repeat(count) {
+                if (directory.getInt(at) != ENTRY_SIGNATURE) throw Unusable("damaged central directory")
+                val name = u16(directory, at + 28)
+                val extra = u16(directory, at + 30)
+                val comment = u16(directory, at + 32)
+                val bytes = ByteArray(name).also { directory.get(at + 46, it) }
+                if (String(bytes, Charsets.UTF_8) == entry) {
+                    val compressed = u32(directory, at + 20)
+                    if (compressed == UNSET || compressed == 0L) throw Unusable("$entry: unusable size")
+                    return Located(u16(directory, at + 10), compressed, u32(directory, at + 42))
+                }
+                at += 46 + name + extra + comment
+            }
+            throw Unusable("$entry is not in the archive")
+        } catch (e: IndexOutOfBoundsException) {
+            throw Unusable("damaged zip")
+        }
+    }
+
+    /** The one request the fetcher makes: a GET of [url], of the bytes [start] for [length] when given. */
+    private fun request(url: HttpUrl, start: Long = 0, length: Long = 0): Request =
+        Request
+            .Builder()
+            .url(url)
+            .get()
+            .apply { if (length > 0) header("Range", "bytes=$start-${start + length - 1}") }
+            .build()
+
+    /** Only a 206 for exactly the range asked is a ranged read; a 200 with the whole archive is not. */
+    private fun checkRange(r: Response, start: Long, length: Long, what: String) {
+        if (r.code != 206 || r.header("Content-Range")?.startsWith("bytes $start-${start + length - 1}/") != true) {
+            throw Unusable("$what: HTTP ${r.code}, not the range asked")
+        }
+    }
+
+    private suspend fun bytesAt(url: HttpUrl, start: Long, length: Long, what: String): ByteArray =
+        execute(request(url, start, length)) { r ->
+            checkRange(r, start, length, what)
+            r.body.bytes().also { if (it.size.toLong() != length) throw Unusable("$what: ${it.size} of $length bytes") }
+        }
+
+    private fun ByteArray.le(): ByteBuffer = ByteBuffer.wrap(this).order(ByteOrder.LITTLE_ENDIAN)
+
+    private fun u16(b: ByteBuffer, at: Int): Int = b.getShort(at).toInt() and 0xFFFF
+
+    private fun u32(b: ByteBuffer, at: Int): Long = b.getInt(at).toLong() and UNSET
 
     /** A path in the zip never chooses where a file goes. */
     private suspend fun unzip(zip: File, dir: File, holds: List<String>) {
@@ -215,5 +387,18 @@ class ModelFetcher(
     private companion object {
         /** Never a model file's name. */
         const val DOWNLOAD = ".download-"
+
+        const val END_RECORD = 22
+
+        /** The archive's last bytes: the end record (22) and the longest zip comment (65,535) fit in them. */
+        const val TAIL = END_RECORD + 0xFFFFL
+        const val MAX_DIRECTORY = 16L shl 20
+        const val UNSET = 0xFFFFFFFFL
+        const val END_SIGNATURE = 0x06054b50
+        const val ENTRY_SIGNATURE = 0x02014b50
+        const val LOCAL_SIGNATURE = 0x04034b50
+        const val LOCAL_HEADER = 30L
+        const val STORED = 0
+        const val DEFLATED = 8
     }
 }

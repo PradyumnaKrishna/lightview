@@ -3,8 +3,10 @@ package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.ModelDownloads
+import `in`.onpy.lightview.engine.ml.Analysis
 import `in`.onpy.lightview.engine.ml.Component
 import `in`.onpy.lightview.engine.ml.ModelFetcher
+import `in`.onpy.lightview.engine.ml.PassId
 import `in`.onpy.lightview.engine.ml.SmartFeatures
 import `in`.onpy.lightview.host.analysis.AnalysisApi
 import `in`.onpy.lightview.host.analysis.ComponentMessage
@@ -37,8 +39,9 @@ internal class AnalysisHost(private val scope: CoroutineScope, private val engin
             combine(
                 engine.smartFeatures.features.features,
                 engine.settingsChanges().map { it.licencesAccepted },
-            ) { features, accepted ->
-                FeaturesMessage(features.map { it.toMessage(it.component.id in accepted) })
+                engine.smartFeatures.left,
+            ) { features, accepted, left ->
+                FeaturesMessage(features.map { it.toMessage(it.component.id in accepted, left) })
             }
         }, sink::success) { sink.error("engine", it.message, null) }
 
@@ -88,7 +91,8 @@ private fun Component.toMessage() =
         Component.PhotoSearch -> ComponentMessage.PHOTO_SEARCH
     }
 
-private fun SmartFeatures.Feature.toMessage(consented: Boolean): FeatureMessage {
+private fun SmartFeatures.Feature.toMessage(consented: Boolean, left: Map<PassId, Int>): FeatureMessage {
+    val progress = Analysis.progress(left, kind)
     val (shown, done, reason) =
         when (val s = state) {
             SmartFeatures.State.Off -> Triple(FeatureStateMessage.OFF, 0L, null)
@@ -100,8 +104,16 @@ private fun SmartFeatures.Feature.toMessage(consented: Boolean): FeatureMessage 
         component = component.toMessage(),
         state = shown,
         downloadedBytes = done,
-        downloadBytes = pack.downloadBytes,
-        installedBytes = pack.installedBytes,
+        downloadBytes = (state as? SmartFeatures.State.Downloading)?.progress?.total ?: downloadBytes,
+        installedBytes = installedBytes,
+        missingBytes = if (state == SmartFeatures.State.On) missing.sumOf { it.downloadBytes } else 0L,
+        left =
+            left
+                .filterKeys { it.kind == kind }
+                .values
+                .sum()
+                .toLong(),
+        firstPassDone = PassId.entries.first { it.kind == kind } !in left,
         cantLoadReason = reason,
         licenceName = pack.licence.name,
         licenceText = pack.licence.text,

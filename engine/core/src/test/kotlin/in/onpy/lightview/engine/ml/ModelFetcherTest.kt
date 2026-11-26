@@ -59,6 +59,108 @@ class ModelFetcherTest {
 
     private fun serveAll(pack: ModelPack) = pack.models.forEach { serve(it.file, fakeModelBytes(it.file)) }
 
+    /** [zip] answered by ranges, behind a redirect as a release's is; [served] counts the bytes sent. */
+    private fun serveRanged(path: String, zip: ByteArray, ranged: Boolean = true) {
+        routes["/$path"] = { ex ->
+            ex.responseHeaders.add("Location", "${base}signed/$path")
+            ex.sendResponseHeaders(302, -1)
+        }
+        routes["/signed/$path"] = { ex ->
+            val range =
+                ex.requestHeaders
+                    .getFirst("Range")
+                    ?.removePrefix("bytes=")
+                    ?.split('-')
+            if (range == null || !ranged) {
+                ex.sendResponseHeaders(200, zip.size.toLong())
+                ex.responseBody.write(zip)
+                served += zip.size
+            } else {
+                val (from, to) = range.map { it.toInt() }
+                val end = minOf(to, zip.size - 1)
+                ex.responseHeaders.add("Content-Range", "bytes $from-$end/${zip.size}")
+                ex.sendResponseHeaders(206, (end - from + 1).toLong())
+                ex.responseBody.write(zip, from, end - from + 1)
+                served += end - from + 1
+            }
+        }
+    }
+
+    private var served = 0L
+
+    /** A release zip with a large entry that is not wanted, and [entry] holding [content]. */
+    private fun releaseZip(entry: String, content: ByteArray): ByteArray =
+        ByteArrayOutputStream()
+            .also { out ->
+                ZipOutputStream(out).use { z ->
+                    z.putNextEntry(ZipEntry("decoy.onnx"))
+                    z.write(java.util.Random(1).let { r -> ByteArray(300_000).also(r::nextBytes) })
+                    z.putNextEntry(ZipEntry(entry))
+                    z.write(content)
+                }
+            }.toByteArray()
+
+    /** The catalog's PhotoSearch pack, its one file taken from [entry] of [zip] by ranges. */
+    private fun entryPack(entry: String, zip: ByteArray): ModelPack {
+        val fake = catalog.packFor(Component.PhotoSearch)
+        val model = fake.models.single()
+        val whole = ModelPack.Download.Zip(base + "release.zip", sha256(zip), zip.size.toLong(), listOf(model.file))
+        val stored =
+            java.util.zip.ZipFile(Files.createTempFile("release", ".zip").toFile().apply { writeBytes(zip) }).use {
+                it.getEntry(entry).compressedSize
+            }
+        return fake.copy(
+            downloads = listOf(ModelPack.Download.ZipEntry(entry, model.sha256, model.bytes, whole, stored)),
+        )
+    }
+
+    @Test
+    fun `one entry of a zip installs by ranges, without the rest of the archive`() =
+        runBlocking<Unit> {
+            val pack = catalog.packFor(Component.PhotoSearch)
+            val zip = releaseZip("dir/${pack.models.single().file}", fakeModelBytes(pack.models.single().file))
+            serveRanged("release.zip", zip)
+
+            assertEquals(
+                ModelFetcher.Outcome.Installed,
+                fetcher().fetch(entryPack("dir/${pack.models.single().file}", zip)),
+            )
+
+            assertIs<Models.State.On>(models.state(Component.PhotoSearch))
+            assertTrue(served < zip.size / 2, "fetched $served of ${zip.size} bytes")
+        }
+
+    @Test
+    fun `an entry whose bytes aren't the pinned ones installs nothing`() =
+        runBlocking<Unit> {
+            val pack = catalog.packFor(Component.PhotoSearch)
+            val file = pack.models.single().file
+            val zip = releaseZip(file, "tampered".toByteArray())
+            serveRanged("release.zip", zip)
+
+            assertEquals(ModelFetcher.Outcome.HashMismatch, fetcher().fetch(entryPack(file, zip)))
+
+            assertEquals(Models.State.Off, models.state(Component.PhotoSearch))
+            assertEquals(emptyList(), root.list()!!.toList())
+        }
+
+    @Test
+    fun `a server that ignores ranges fails rather than sending the whole archive`() =
+        runBlocking<Unit> {
+            val file =
+                catalog
+                    .packFor(Component.PhotoSearch)
+                    .models
+                    .single()
+                    .file
+            val zip = releaseZip(file, fakeModelBytes(file))
+            serveRanged("release.zip", zip, ranged = false)
+
+            assertIs<ModelFetcher.Outcome.Unreachable>(fetcher().fetch(entryPack(file, zip)))
+
+            assertEquals(Models.State.Off, models.state(Component.PhotoSearch))
+        }
+
     @AfterTest
     fun stop() = server.stop(0)
 
@@ -100,7 +202,7 @@ class ModelFetcherTest {
                 )
 
             assertEquals(ModelFetcher.Outcome.Installed, fetcher().fetch(pack))
-            assertIs<Models.State.On>(Models(root, ModelCatalog(listOf(pack))).state(Component.People))
+            assertIs<Models.State.On>(Models(root, ModelCatalog(listOf(pack), emptyList())).state(pack))
         }
 
     @Test

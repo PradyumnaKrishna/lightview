@@ -20,7 +20,8 @@ import 'licence_dialog.dart';
 import 'smart_features_text.dart';
 
 /// One smart feature's page: its state, size, models and
-/// licence, and Remove; Download again while it can't load.
+/// licence, and Remove; Download again while it can't load, and Download while it works
+/// without a file it needs for Standard.
 class SmartFeaturePage extends ConsumerWidget {
   const SmartFeaturePage({super.key, required this.feature});
 
@@ -54,6 +55,16 @@ class SmartFeaturePage extends ConsumerWidget {
                       final state => featureValue(state),
                     }, style: Theme.of(context).textTheme.titleMedium),
                     Text('${wording.summary}.', style: context.textStyles.muted),
+                    if (f.state is FeatureOn && f.missingBytes > 0) ...[
+                      Text('Standard needs one more file (${formatBytes(f.missingBytes)})'),
+                      if (f.lastFailure case final failure?)
+                        Text(failureText(feature, failure, f.missingBytes), style: context.textStyles.danger),
+                      AppButton(
+                        emphasis: ButtonEmphasis.tonal,
+                        onPressed: () => turnOn(context, ref, f),
+                        label: 'Download',
+                      ),
+                    ],
                     if (f.state is FeatureCantLoad)
                       AppButton(
                         emphasis: ButtonEmphasis.tonal,

@@ -100,4 +100,6 @@ private fun Wait.toMessage() =
         is Wait.DailyLimit -> WaitMessage.DAILY_LIMIT
         Wait.NeedsPassphrase -> WaitMessage.NEEDS_PASSPHRASE
         Wait.SystemJob -> WaitMessage.SYSTEM_JOB
+        Wait.Memory -> WaitMessage.MEMORY
+        Wait.Hot -> WaitMessage.HOT
     }

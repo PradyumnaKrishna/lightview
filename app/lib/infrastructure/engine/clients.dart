@@ -312,7 +312,6 @@ abstract interface class SmartFeaturesClient {
   /// Runs as the user's own work, which goes on when the app leaves; joins one already under way.
   Future<void> download(Feature feature);
 
-  /// Cancels [feature]'s download, if one runs; nothing of it is kept.
   Future<void> cancelDownload(Feature feature);
 
   /// Removes [feature]'s models and what they found; the user's choices stay. False while

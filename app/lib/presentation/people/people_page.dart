@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
+import '../../domain/models/smart_features.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
@@ -94,24 +95,31 @@ class PeoplePage extends ConsumerWidget {
   }
 }
 
-/// "Finding faces · 3,120 photos left" and what analysis waits for, while it has work.
+/// "Finding faces · 3,120 photos left" while the first pass runs, then a quieter "Looking
+/// closer · 3,120 photos left" while the deeper pass does; and what analysis waits for.
 class _Finding extends ConsumerWidget {
   const _Finding();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final people = ref.watch(
+      smartFeaturesProvider.select((all) => all.value?.where((f) => f.feature == Feature.people).firstOrNull),
+    );
+    if (people == null || people.left == 0) return const SizedBox.shrink();
     final analysis = ref.watch(analysisStageProvider);
-    final left = analysis?.left;
-    if (analysis == null || left == null || left == 0) return const SizedBox.shrink();
     final text = Theme.of(context).textTheme;
+    final muted = context.palette.muted;
     return Padding(
       padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.s),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Finding faces · ${_photosLeft(left)}', style: text.bodyMedium),
-          if (analysis.waiting case final wait?)
-            Text(stageWaitText(wait), style: text.bodySmall?.copyWith(color: context.palette.muted)),
+          if (people.firstPassDone)
+            Text('Looking closer · ${_photosLeft(people.left)}', style: text.bodySmall?.copyWith(color: muted))
+          else
+            Text('Finding faces · ${_photosLeft(people.left)}', style: text.bodyMedium),
+          if (analysis?.waiting case final wait?)
+            Text(stageWaitText(wait), style: text.bodySmall?.copyWith(color: muted)),
         ],
       ),
     );

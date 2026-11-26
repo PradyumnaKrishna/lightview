@@ -9,7 +9,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The user's smart features on this phone, one [Component] at a time: what each is now,
- * downloading it, and removing it. The one place a component changes, so what the user
+ * downloading it, and removing it. A component is its base pack and the add-ons its plan
+ * needs ([ModelCatalog.packsFor]): one consent and one download cover them all. The one place a component changes, so what the user
  * sees ([features]) and what the Analysis stage uses never disagree.
  *
  * - A component needing consent ([ModelPack.Licence.needsConsent]) is downloaded only once
@@ -27,13 +28,26 @@ class SmartFeatures(
     private val consented: (Component) -> Boolean,
     private val changed: () -> Unit,
 ) {
-    /** One component as the user sees it, with the [pack] this release offers. */
+    /**
+     * One component as the user sees it, with the [packs] this release offers, base pack
+     * first. [missing] are its add-ons that aren't usable now (not installed, or broken): the
+     * component works without them, and [download] fetches them alone. [kind] is what its
+     * passes find.
+     */
     data class Feature(
         val component: Component,
-        val pack: ModelPack,
+        val kind: AnalysisKind,
+        val packs: List<ModelPack>,
         val state: State,
         val lastFailure: Download.Failed?,
-    )
+        val missing: List<ModelPack>,
+    ) {
+        val pack: ModelPack get() = packs.first()
+
+        /** Bytes to download for every pack, and what they take once installed. */
+        val downloadBytes: Long get() = packs.sumOf { it.downloadBytes }
+        val installedBytes: Long get() = packs.sumOf { it.installedBytes }
+    }
 
     /** What a component is now. */
     sealed interface State {
@@ -61,50 +75,63 @@ class SmartFeatures(
     private val progress = ConcurrentHashMap<Component, ModelFetcher.Progress>()
     private val failures = ConcurrentHashMap<Component, Download.Failed>()
 
-    /** Components whose intact files the runtime refused in this process, with why. */
-    private val unloadable = ConcurrentHashMap<Component, String>()
+    /** Packs whose intact files the runtime refused in this process. */
+    private val unloadable = ConcurrentHashMap<String, String>()
     private val state = MutableStateFlow(read())
 
     val features: StateFlow<List<Feature>> = state.asStateFlow()
 
     /**
-     * The Analysis stage found [component]'s model won't load or run ([reason]): broken on
-     * disk when its files are damaged ([Models.markBrokenIfDamaged]), else broken for this
-     * process, as the runtime refused files that match their pins. Either way the user sees
-     * it can't load; downloading it again tries afresh.
+     * An add-on's trouble costs its pass, not the component, so only the base pack's shows as the
+     * component's state.
      */
-    fun unloadable(component: Component, reason: String) {
-        if (!models.markBrokenIfDamaged(component, reason)) unloadable[component] = reason
+    fun unloadable(pack: ModelPack, reason: String) {
+        if (!models.markBrokenIfDamaged(pack, reason)) unloadable[pack.id] = reason
         refresh()
     }
+
+    private fun forgetUnloadable(component: Component) =
+        catalog.packs.filter { it.component == component }.forEach { unloadable -= it.id }
+
+    private fun usable(pack: ModelPack) = models.state(pack) is Models.State.On && !unloadable.containsKey(pack.id)
 
     private fun refresh() = state.update { read() }
 
     /**
-     * Downloads and installs [component]'s pack, showing progress in [features]. Cancelling
-     * the caller cancels the download and leaves the component as it was.
+     * Downloads and installs what [component] still lacks, in one progress: every pack when it
+     * is off, else only its broken or missing packs (the add-ons alone when its base pack is
+     * fine), or its base pack again when nothing lacks. A pack installed stays installed when
+     * a later one fails. Cancelling the caller cancels the download and leaves what was
+     * installed before it.
      */
     suspend fun download(component: Component): Download {
-        val pack = catalog.packFor(component)
-        if (pack.licence.needsConsent && !consented(component)) return Download.NeedsConsent
+        val packs = catalog.packsFor(component)
+        if (packs.any { it.licence.needsConsent } && !consented(component)) return Download.NeedsConsent
         if (!busy.add(component)) return Download.Busy
         try {
             failures -= component
-            unloadable -= component
-            progress[component] = ModelFetcher.Progress(0, pack.downloadBytes)
+            val wanted = packs.filterNot(::usable).ifEmpty { packs.take(1) }
+            val total = wanted.sumOf { it.downloadBytes }
+            progress[component] = ModelFetcher.Progress(0, total)
             refresh()
-            val outcome =
-                fetcher.fetch(pack) {
-                    // Each whole percent, not each buffer: the user sees no finer, and a
-                    // refresh reads every component's files.
-                    val before = progress[component]
-                    progress[component] = it
-                    if (before == null || before.percent != it.percent) refresh()
+            var before = 0L
+            for (pack in wanted) {
+                val outcome =
+                    fetcher.fetch(pack) {
+                        // Each whole percent, not each buffer: the user sees no finer, and a
+                        // refresh reads every component's files.
+                        val seen = progress[component]
+                        val now = ModelFetcher.Progress(before + it.done, total)
+                        progress[component] = now
+                        if (seen == null || seen.percent != now.percent) refresh()
+                    }
+                if (outcome is ModelFetcher.Outcome.Failure) {
+                    return Download.Failed(outcome).also { failures[component] = it }
                 }
-            if (outcome is ModelFetcher.Outcome.Failure) {
-                return Download.Failed(outcome).also { failures[component] = it }
+                unloadable -= pack.id
+                before += pack.downloadBytes
+                changed()
             }
-            changed()
             return Download.Installed
         } finally {
             progress -= component
@@ -126,10 +153,10 @@ class SmartFeatures(
             // between the files going and its results going.
             store.locked {
                 models.remove(component)
-                store.forget(component.analysis)
+                store.forget(catalog.kindOf(component))
             }
             failures -= component
-            unloadable -= component
+            forgetUnloadable(component)
         } finally {
             busy -= component
             refresh()
@@ -147,7 +174,7 @@ class SmartFeatures(
     fun analyseAgain(component: Component): Boolean {
         if (models.state(component) !is Models.State.On || !busy.add(component)) return false
         try {
-            store.locked { store.forget(component.analysis) }
+            store.locked { store.forget(catalog.kindOf(component)) }
         } finally {
             busy -= component
         }
@@ -156,15 +183,22 @@ class SmartFeatures(
     }
 
     private fun read(): List<Feature> =
-        catalog.packs.map { pack ->
-            val component = pack.component
+        Component.entries.map { component ->
+            val packs = catalog.packsFor(component)
             val state =
                 progress[component]?.let { State.Downloading(it) }
-                    ?: when (val installed = models.state(component)) {
+                    ?: when (val installed = models.state(packs.first())) {
                         Models.State.Off -> State.Off
-                        is Models.State.On -> unloadable[component]?.let { State.Broken(it) } ?: State.On
+                        is Models.State.On -> unloadable[packs.first().id]?.let { State.Broken(it) } ?: State.On
                         is Models.State.Broken -> State.Broken(installed.reason)
                     }
-            Feature(component, pack, state, failures[component])
+            Feature(
+                component,
+                catalog.kindOf(component),
+                packs,
+                state,
+                failures[component],
+                packs.drop(1).filterNot(::usable),
+            )
         }
 }

@@ -1,21 +1,24 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- Rebuildable from kept previews with no downloads, so never backed up or synced.
 
--- One row per content and kind of analysis: what it was derived from (a pack and our
--- pre-processing version), and whether it gave a result ('done') or the photo could
--- not be analysed under that derivation ('failed'; not tried again until it changes).
+-- One row per content and pass of analysis: what it was derived from (the
+-- models and our pre-processing version), and whether it gave a result ('done') or the
+-- photo could not be analysed under that derivation ('failed'; not tried again until it
+-- changes). A find pass also keeps the detector's best raw score on the photo, floor
+-- included, and how many faces it found: what says whether a deeper pass is worth running.
 CREATE TABLE analysis (
     content_key TEXT NOT NULL,
-    kind TEXT NOT NULL,              -- 'faces' | 'image'
-    derivation TEXT NOT NULL,        -- ModelPack.derivation
+    pass TEXT NOT NULL,              -- 'faces' | 'faces.refine' | 'faces.compare' | 'image'
+    derivation TEXT NOT NULL,
     outcome TEXT NOT NULL,           -- 'done' | 'failed'
     analysed_at INTEGER NOT NULL,
-    PRIMARY KEY (content_key, kind)
+    best REAL,
+    found INTEGER,
+    PRIMARY KEY (content_key, pass)
 );
 
--- Faces found in a content's upright master: the box and keypoints in thousandths of
--- its width and height, the detector's score and the matcher's vector. IDs are never
--- reused (AUTOINCREMENT), so a neighbour list never names another face by a gone one's ID.
+-- Box and keypoints in thousandths of the master's width and height. IDs are never reused
+-- (AUTOINCREMENT), so a neighbour list never names another face by a gone one's ID.
 CREATE TABLE face (
     id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     content_key TEXT NOT NULL,
@@ -25,29 +28,34 @@ CREATE TABLE face (
     y1 INTEGER NOT NULL,
     keypoints TEXT NOT NULL,         -- ten numbers, x then y per point, comma-separated
     score REAL NOT NULL,
-    vector BLOB NOT NULL,
-    scale REAL NOT NULL,
-    -- Its quality (FaceQuality): the box's longer side in pixels of the master, the chip's
-    -- sharpness, yaw and pitch, and the matcher's vector length before it was made unit
-    -- length. 0 for faces found before these were kept (they are found again).
-    size INTEGER NOT NULL DEFAULT 0,
-    sharpness REAL NOT NULL DEFAULT 0,
-    yaw REAL NOT NULL DEFAULT 0,
-    pitch REAL NOT NULL DEFAULT 0,
-    norm REAL NOT NULL DEFAULT 0,
+    size INTEGER NOT NULL,           -- the box's longer side in pixels of the master
+    sharpness REAL NOT NULL,
+    yaw REAL NOT NULL,
+    pitch REAL NOT NULL,
+    finder TEXT NOT NULL,            -- the ModelKey of the detector that found it
     UNIQUE (content_key, x0, y0, x1, y1)
 );
 
--- Each face's nearest other faces (FaceGraph), kept as faces come and go so grouping never
--- compares every face with every other: up to FaceGraph.K entries, nearest first, each a
--- face ID (8 bytes) and the cosine (4 bytes), big-endian.
-CREATE TABLE face_near (
-    face_id INTEGER NOT NULL PRIMARY KEY,
-    near BLOB NOT NULL
+-- Unit length as int8 with its scale, and its length before.
+CREATE TABLE face_vector (
+    face_id INTEGER NOT NULL,
+    comparer TEXT NOT NULL,          -- ModelKey
+    vector BLOB NOT NULL,
+    scale REAL NOT NULL,
+    norm REAL NOT NULL,
+    PRIMARY KEY (face_id, comparer)
 );
 
--- Where grouping (FaceGroups) put each grouped face: its group, an ID kept while the group
--- changes. Rebuildable: a pass starts from scratch and only reads these for the IDs.
+-- Kept as faces come and go so grouping never compares every face with every other. Up to
+-- FaceGraph.K entries, nearest first, each a face ID (8 bytes) and cosine (4 bytes), big-endian.
+CREATE TABLE face_near (
+    face_id INTEGER NOT NULL,
+    comparer TEXT NOT NULL,
+    near BLOB NOT NULL,
+    PRIMARY KEY (face_id, comparer)
+);
+
+-- Always the active comparer's grouping. A pass starts from scratch and reads these only for IDs.
 CREATE TABLE face_group (
     face_id INTEGER NOT NULL PRIMARY KEY,
     group_id INTEGER NOT NULL
@@ -55,10 +63,11 @@ CREATE TABLE face_group (
 
 CREATE INDEX face_group_group ON face_group(group_id);
 
--- The next group ID never used, so a gone group's ID never names another.
+-- next_group is never reused, so a gone group's ID never names another.
 CREATE TABLE grouping_state (
     id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
-    next_group INTEGER NOT NULL
+    next_group INTEGER NOT NULL,
+    comparer TEXT NOT NULL
 );
 
 CREATE TABLE image_vector (
@@ -68,51 +77,74 @@ CREATE TABLE image_vector (
 );
 
 putAnalysis:
-INSERT OR REPLACE INTO analysis(content_key, kind, derivation, outcome, analysed_at)
-VALUES (?, ?, ?, ?, ?);
-
-dropFaces:
-DELETE FROM face WHERE content_key = ?;
+INSERT OR REPLACE INTO analysis(content_key, pass, derivation, outcome, analysed_at, best, found)
+VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- A face found again by a new analysis of its photo keeps its ID, and so its group.
 putFace:
-INSERT OR REPLACE INTO face(id, content_key, x0, y0, x1, y1, keypoints, score, vector, scale, size, sharpness, yaw, pitch, norm)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO face(id, content_key, x0, y0, x1, y1, keypoints, score, size, sharpness, yaw, pitch, finder)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+lastFaceId:
+SELECT last_insert_rowid();
+
+hasDoneAnalysis:
+SELECT count(*) > 0 FROM analysis WHERE content_key = ? AND pass = ? AND outcome = 'done';
+
+dropAnalysis:
+DELETE FROM analysis WHERE content_key = ? AND pass = ?;
 
 dropFace:
 DELETE FROM face WHERE id = ?;
 
-faceIds:
-SELECT id FROM face;
+dropFaceVectors:
+DELETE FROM face_vector WHERE face_id = ?;
 
--- Every face's vector, for FaceGraph.
+dropFaceNear:
+DELETE FROM face_near WHERE face_id = ?;
+
+-- A face found again has the vectors and lists of its comparer made again, and no other's.
+dropOtherVectors:
+DELETE FROM face_vector WHERE face_id = ? AND comparer <> ?;
+
+dropOtherNear:
+DELETE FROM face_near WHERE face_id = ? AND comparer <> ?;
+
+putFaceVector:
+INSERT OR REPLACE INTO face_vector(face_id, comparer, vector, scale, norm) VALUES (?, ?, ?, ?, ?);
+
+vectorIds:
+SELECT face_id FROM face_vector WHERE comparer = ?;
+
+-- Every face that has a vector of the comparer: its vector, for FaceGraph.
 faceVectors:
-SELECT id, vector, scale FROM face ORDER BY id;
-
--- Every face but its vector, for grouping.
-faceRows:
-SELECT id, content_key, x0, y0, x1, y1, score, size, sharpness, yaw, pitch, norm FROM face ORDER BY id;
+SELECT face_id, vector, scale FROM face_vector WHERE comparer = ? ORDER BY face_id;
 
 vectorsOf:
-SELECT id, vector, scale FROM face WHERE id IN ?;
+SELECT face_id, vector, scale FROM face_vector WHERE comparer = :comparer AND face_id IN :ids;
+
+-- Every face that has a vector of the comparer, but its vector, for grouping.
+faceRows:
+SELECT f.id, f.content_key, f.x0, f.y0, f.x1, f.y1, f.score, f.size, f.sharpness, f.yaw, f.pitch, v.norm
+FROM face f JOIN face_vector v ON v.face_id = f.id AND v.comparer = ?
+ORDER BY f.id;
 
 nearLists:
-SELECT * FROM face_near;
+SELECT face_id, near FROM face_near WHERE comparer = ?;
 
--- Whether every face has a list and every list a face: false after a process died between
--- writing faces and their lists.
+-- False after a process died between writing faces and their lists.
 nearInStep:
-SELECT (SELECT count(*) FROM face) = (SELECT count(*) FROM face_near)
-   AND NOT EXISTS (SELECT 1 FROM face f WHERE NOT EXISTS (SELECT 1 FROM face_near n WHERE n.face_id = f.id));
+SELECT (SELECT count(*) FROM face_vector WHERE comparer = :comparer) = (SELECT count(*) FROM face_near WHERE comparer = :comparer)
+   AND NOT EXISTS (
+       SELECT 1 FROM face_vector v WHERE v.comparer = :comparer
+         AND NOT EXISTS (SELECT 1 FROM face_near n WHERE n.face_id = v.face_id AND n.comparer = :comparer)
+   );
 
 putNear:
-INSERT OR REPLACE INTO face_near(face_id, near) VALUES (?, ?);
+INSERT OR REPLACE INTO face_near(face_id, comparer, near) VALUES (?, ?, ?);
 
 dropNear:
-DELETE FROM face_near WHERE face_id IN ?;
-
-forgetNear:
-DELETE FROM face_near;
+DELETE FROM face_near WHERE comparer = :comparer AND face_id IN :ids;
 
 groups:
 SELECT * FROM face_group;
@@ -123,14 +155,18 @@ INSERT OR REPLACE INTO face_group(face_id, group_id) VALUES (?, ?);
 dropGroup:
 DELETE FROM face_group WHERE face_id = ?;
 
-forgetGroups:
-DELETE FROM face_group;
-
 nextGroup:
 SELECT next_group FROM grouping_state WHERE id = 1;
 
 setNextGroup:
-INSERT OR REPLACE INTO grouping_state(id, next_group) VALUES (1, ?);
+UPDATE grouping_state SET next_group = ? WHERE id = 1;
+
+activeComparer:
+SELECT comparer FROM grouping_state WHERE id = 1;
+
+-- The first comparer to embed faces is the active one; a later one changes it only by a switch.
+startGrouping:
+INSERT OR IGNORE INTO grouping_state(id, next_group, comparer) VALUES (1, 1, ?);
 
 putImageVector:
 INSERT OR REPLACE INTO image_vector(content_key, vector, scale) VALUES (?, ?, ?);
@@ -138,25 +174,40 @@ INSERT OR REPLACE INTO image_vector(content_key, vector, scale) VALUES (?, ?, ?)
 dropImageVector:
 DELETE FROM image_vector WHERE content_key = ?;
 
+-- A content's faces with their vector of the comparer, top to bottom.
 facesOf:
-SELECT * FROM face WHERE content_key = ? ORDER BY y0, x0;
+SELECT f.x0, f.y0, f.x1, f.y1, f.keypoints, f.score, f.size, f.sharpness, f.yaw, f.pitch, v.vector, v.scale, v.norm
+FROM face f JOIN face_vector v ON v.face_id = f.id AND v.comparer = :comparer
+WHERE f.content_key = :contentKey ORDER BY f.y0, f.x0;
+
+boxesOf:
+SELECT id, x0, y0, x1, y1 FROM face WHERE content_key = ?;
 
 imageVectorOf:
 SELECT vector, scale FROM image_vector WHERE content_key = ?;
 
 -- Everything recorded, for the catalog's mirror (AnalysisState).
 analyses:
-SELECT content_key, kind, derivation FROM analysis;
+SELECT content_key, pass, derivation, best, found FROM analysis;
 
 analysisCount:
 SELECT count(*) FROM analysis;
 
--- A kind's results, when its component is removed.
-forgetKind:
-DELETE FROM analysis WHERE kind = ?;
+-- The results of passes, when their component is removed.
+forgetPasses:
+DELETE FROM analysis WHERE pass IN ?;
 
 forgetFaces:
 DELETE FROM face;
+
+forgetFaceVectors:
+DELETE FROM face_vector;
+
+forgetNear:
+DELETE FROM face_near;
+
+forgetGroups:
+DELETE FROM face_group;
 
 forgetImageVectors:
 DELETE FROM image_vector;
@@ -164,6 +215,12 @@ DELETE FROM image_vector;
 -- A content's results, when it leaves the phone.
 forgetContentAnalysis:
 DELETE FROM analysis WHERE content_key IN ?;
+
+forgetContentFaceVectors:
+DELETE FROM face_vector WHERE face_id IN (SELECT id FROM face WHERE content_key IN ?);
+
+forgetContentNear:
+DELETE FROM face_near WHERE face_id IN (SELECT id FROM face WHERE content_key IN ?);
 
 forgetContentFaces:
 DELETE FROM face WHERE content_key IN ?;

@@ -20,6 +20,7 @@ import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.catalog.openUser
 import `in`.onpy.lightview.engine.ml.Component
 import `in`.onpy.lightview.engine.ml.FakeRuntime
+import `in`.onpy.lightview.engine.ml.PhoneLoad
 import `in`.onpy.lightview.engine.ml.SmartFeatures
 import `in`.onpy.lightview.engine.ml.fakeCatalog
 import `in`.onpy.lightview.engine.ml.fakeModelBytes
@@ -104,6 +105,7 @@ class SmartFeaturesTest {
                 modelHosts = setOf("127.0.0.1"),
                 modelSchemes = setOf("http"),
                 modelRuntime = runtime,
+                phone = PhoneLoad.Idle,
             )
         }
 
@@ -154,7 +156,8 @@ class SmartFeaturesTest {
             val opens = source.opens
             engine.pipeline.run(Instant.MAX, systemJob = true)
 
-            assertEquals(2, runtime.detected)
+            // Both photos, by the first detector and again by the one turning People on installs.
+            assertEquals(4, runtime.detected)
             assertEquals(opens, source.opens)
             assertNull(
                 engine.pipeline.status.value.stages

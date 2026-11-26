@@ -67,7 +67,7 @@ internal fun persons(
     }
 
     val members = sortedMapOf<Long, MutableList<Face>>()
-    for (f in faces) grouping.placed[f.id]?.let { members.getOrPut(it.group) { mutableListOf() } += f }
+    for (f in faces) grouping.placed[f.id]?.let { members.getOrPut(it) { mutableListOf() } += f }
     for ((gid, inside) in members) {
         val named = inside.mapNotNullTo(HashSet()) { confirmed[it.id] }
         check(named.size <= 1) { "Group $gid holds faces confirmed for ${named.size} people" }
@@ -95,7 +95,7 @@ internal fun persons(
         val current = placed[f.id]?.first
         if (current is Who.Person) continue
         // Only faces alone in their group: a group of several is the user's to accept.
-        if (current != null && members.getValue(grouping.placed.getValue(f.id).group).size > 1) continue
+        if (current != null && members.getValue(grouping.placed.getValue(f.id)).size > 1) continue
         val near = lists[f.id] ?: continue
         val floor = vote.floor + if (f.tier == FaceQuality.Tier.Fair) vote.fair else 0f
         val votes = mutableListOf<Pair<String, Float>>()

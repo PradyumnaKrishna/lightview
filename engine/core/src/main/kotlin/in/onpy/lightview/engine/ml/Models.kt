@@ -31,8 +31,10 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
     }
 
     /** [component]'s state now, from the files on disk. */
-    fun state(component: Component): State {
-        val pack = catalog.packFor(component)
+    fun state(component: Component): State = state(catalog.packFor(component))
+
+    /** [pack]'s state now, from the files on disk. */
+    fun state(pack: ModelPack): State {
         val dir = folderOf(pack)
         if (!dir.isDirectory) return State.Off
         File(dir, BROKEN).takeIf { it.isFile }?.let { return State.Broken(pack, it.readText()) }
@@ -57,8 +59,8 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
 
     /**
      * Checks every file of [pack] in [staged] against its pinned hash and, when all match,
-     * moves the folder into place in one rename, replacing any installed copy (a broken
-     * one, or an older version). On any other outcome [staged] is deleted and nothing
+     * moves the folder into place in one rename, replacing any installed copy of the same
+     * pack id (a broken one, or an older version); other packs stay. On any other outcome [staged] is deleted and nothing
      * installed changes.
      */
     fun install(pack: ModelPack, staged: File): Install {
@@ -92,66 +94,55 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
             error("Cannot move $staged into place")
         }
         previous.deleteRecursively()
-        removeFolders(pack.component, except = target)
+        removeFolders(setOf(pack.id), except = target)
         return Install.Installed
     }
 
     /**
-     * [component]'s model won't load or run ([reason]): when its files no longer match their
-     * pins it is marked [State.Broken] (shown to the user) until downloaded again, which
-     * replaces them, or removed. When they do match, the runtime is at fault, the same bytes
-     * again would not help, and nothing is marked.
-     *
-     * @return whether it was marked broken.
+     * Marks [State.Broken] only when the files no longer match their pins: otherwise the runtime is at
+     * fault, and the same bytes again would not help.
      */
-    fun markBrokenIfDamaged(component: Component, reason: String): Boolean {
-        val dir = folderOf(catalog.packFor(component))
-        if (!dir.isDirectory || intact(component)) return false
+    fun markBrokenIfDamaged(pack: ModelPack, reason: String): Boolean {
+        val dir = folderOf(pack)
+        if (!dir.isDirectory || intact(pack)) return false
         File(dir, BROKEN).writeText(reason.take(MAX_REASON))
         return true
     }
 
-    /** Deletes [component]'s model files, any version. Its analysis is the caller's to forget. */
-    fun remove(component: Component) = removeFolders(component)
-
-    /**
-     * Whether [component]'s installed files still match their pins, read again in full: a
-     * model that won't load is then the runtime's trouble, not the files'.
-     */
-    fun intact(component: Component): Boolean {
-        val pack = catalog.packFor(component)
-        return pack.models.all { File(folderOf(pack), it.file).let { f -> f.isFile && sha256(f) == it.sha256 } }
-    }
-
-    /**
-     * Removes what no current pack owns: staging folders an install left as its process
-     * died, and folders of packs this release no longer offers (older versions). Call when
-     * the engine opens, before any install.
-     *
-     * @return the components whose installed pack this release superseded: they are Off
-     *   until downloaded again, and what was found with the old pack is theirs to forget.
-     */
-    fun cleanUp(): Set<Component> {
-        val current = catalog.packs.map { folderOf(it).name }.toSet()
-        val stale = root.listFiles().orEmpty().filter { it.name !in current }
-        stale.forEach { it.deleteRecursively() }
-        return stale
-            .mapNotNull { f -> catalog.packs.firstOrNull { f.name.startsWith("${it.id}-v") }?.component }
-            .toSet()
-    }
-
-    private fun removeFolders(component: Component, except: File? = null) {
-        val ids =
+    /** Its analysis is the caller's to forget. */
+    fun remove(component: Component) =
+        removeFolders(
             catalog.packs
                 .filter { it.component == component }
                 .map { it.id }
-                .toSet()
+                .toSet(),
+        )
+
+    /** What [component]'s passes write; the same under every mode. */
+    fun kindOf(component: Component): AnalysisKind = catalog.kindOf(component)
+
+    fun intact(pack: ModelPack): Boolean =
+        pack.models.all { File(folderOf(pack), it.file).let { f -> f.isFile && sha256(f) == it.sha256 } }
+
+    /** Call when the engine opens, before any install. What was found with a superseded pack stays. */
+    fun cleanUp() {
+        val current = catalog.packs.map { folderOf(it).name }.toSet()
         root
             .listFiles()
             .orEmpty()
-            .filter { f -> f != except && !f.name.startsWith(STAGING) && ids.any { f.name.startsWith("$it-v") } }
+            .filter { it.name !in current }
             .forEach { it.deleteRecursively() }
     }
+
+    private fun removeFolders(ids: Set<String>, except: File? = null) {
+        root
+            .listFiles()
+            .orEmpty()
+            .filter { f -> f != except && idOf(f) in ids }
+            .forEach { it.deleteRecursively() }
+    }
+
+    private fun idOf(folder: File): String? = FOLDER.matchEntire(folder.name)?.groupValues?.get(1)
 
     private fun folderOf(pack: ModelPack) = File(root, "${pack.id}-v${pack.version}")
 
@@ -160,6 +151,8 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
         private const val STAGING = ".staging-"
 
         private const val BROKEN = ".broken"
+
+        private val FOLDER = Regex("(.+)-v\\d+")
 
         private const val MAX_REASON = 300
 

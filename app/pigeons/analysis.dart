@@ -19,9 +19,12 @@ enum FeatureStateMessage { off, downloading, on, cantLoad }
 enum DownloadFailureMessage { noSpace, mismatch, unreachable, hostRefused }
 
 /// One smart feature on this phone: its state ([downloadedBytes] of [downloadBytes] while
-/// downloading, [cantLoadReason] while it can't load), what it takes, its licence, and
-/// whether the user accepted that licence here. [lastFailure]: the last download's, until
-/// the next one starts.
+/// downloading, [cantLoadReason] while it can't load), what it takes (every file it needs, one
+/// download), its licence, and whether the user accepted that licence here. [missingBytes]:
+/// what an add-on file still to fetch takes while the feature is on and works without it, else
+/// 0; downloading again fetches it alone. [left]: photos left over every pass of its analysis,
+/// and [firstPassDone]: its first pass has nothing left, only deeper ones. [lastFailure]: the
+/// last download's, until the next one starts.
 class FeatureMessage {
   FeatureMessage({
     required this.component,
@@ -29,6 +32,9 @@ class FeatureMessage {
     required this.downloadedBytes,
     required this.downloadBytes,
     required this.installedBytes,
+    required this.missingBytes,
+    required this.left,
+    required this.firstPassDone,
     required this.licenceName,
     required this.licenceText,
     required this.needsConsent,
@@ -39,6 +45,9 @@ class FeatureMessage {
   int downloadedBytes;
   int downloadBytes;
   int installedBytes;
+  int missingBytes;
+  int left;
+  bool firstPassDone;
   String? cantLoadReason;
   String licenceName;
   String licenceText;
@@ -66,7 +75,7 @@ abstract class AnalysisApi {
   @async
   void download(ComponentMessage component);
 
-  /// Cancels [component]'s download, if one runs; nothing of it is kept.
+  /// Cancels [component]'s download, if one runs; a pack already installed stays, the one being fetched is not kept.
   void cancelDownload(ComponentMessage component);
 
   /// Removes [component]'s models and what they found; false while it downloads.

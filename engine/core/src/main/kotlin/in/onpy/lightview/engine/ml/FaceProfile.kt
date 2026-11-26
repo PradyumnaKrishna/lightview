@@ -2,10 +2,8 @@
 package `in`.onpy.lightview.engine.ml
 
 /**
- * What People's grouping, placing and suggestions need to know about one comparer's cosines,
- * measured on public faces. It sits on the
- * comparer's [ModelPack.Model], and nothing groups without one: a new profile only regroups
- * from stored faces, with no analysis.
+ * One comparer's cosine thresholds, measured on public faces. A new profile only regroups from stored
+ * faces, with no analysis.
  *
  * @property lead by how much a person must beat the next to take a face by vote.
  * @property suggestFloor the likeness under which a group is not suggested for a person.

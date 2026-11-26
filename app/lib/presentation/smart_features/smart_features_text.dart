@@ -20,7 +20,7 @@ FeatureText featureText(Feature f) => switch (f) {
     title: 'People',
     summary: 'Find and name the people in your photos',
     source: 'InsightFace\'s release on GitHub',
-    models: 'InsightFace buffalo_sc (SCRFD and MobileFaceNet)',
+    models: 'InsightFace buffalo_sc (SCRFD and MobileFaceNet) and det_2.5g (SCRFD)',
     licence: 'Non-commercial research only',
     consent: (
       title: 'InsightFace\'s licence',

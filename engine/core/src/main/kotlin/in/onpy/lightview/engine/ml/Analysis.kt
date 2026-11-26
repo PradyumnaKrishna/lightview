@@ -1,51 +1,74 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.ml
 
+import app.cash.sqldelight.coroutines.asFlow
+import app.cash.sqldelight.coroutines.mapToList
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.catalog.db.DueForPass
 import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.StageId
+import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.work.Activity
-import `in`.onpy.lightview.engine.work.Derivations
 import `in`.onpy.lightview.engine.work.WorkAttempts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.io.File
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The pipeline's Analysis stage ([StageId.Analysis]): finds faces and image vectors in
- * kept masters, for each component that is on, and keeps them in `derived.db`.
+ * Runs each component's [Plan] over kept masters only, never downloading: a photo is due for a pass when
+ * its result is missing or came from another [Pass.derivation], so a bump re-derives offline.
  *
  * - **Reads kept masters only:** it never downloads. A photo is due
- *   for a kind when its master is kept and its result for that kind is missing or was
- *   derived from anything but the current [target][ModelPack.derivation]: another pack,
- *   pack version or pre-processing version ([Derivations.faces], [Derivations.image]). A
- *   bump therefore re-derives everything from kept masters with no Drive reads.
- * - **Targets** are the kinds whose component is installed and whose roles the [runtime]
- *   runs, less any held back in this process; they are written to the catalog before
- *   work, as other stages record theirs, and only when they changed.
- * - **Batches** of [batch] photos, newest first, kept in one transaction each: a stop
- *   loses at most the batch in hand, which is due again.
+ *   for a pass when its master is kept and its result for the pass is missing or was derived
+ *   from anything but the current [Pass.derivation]: other model files or another
+ *   pre-processing version. A bump therefore re-derives from kept masters with no Drive reads.
+ *   What is due follows `analysis_due` (a deeper find pass runs only where the pass before it
+ *   gated the photo in, and covers that pass).
+ * - **Targets** are the passes whose models are all installed and which the [runtime] runs,
+ *   less any held back in this process; they are written to the catalog before work, as
+ *   other stages record theirs, and only when they changed.
+ * - **Pass by pass:** a slice runs the lowest-ranked pass with photos due, newest first, and
+ *   looks again after each batch, so a new photo's first pass comes before any old photo's
+ *   deeper one. It opens only that pass's models and closes them before another pass.
+ * - **Batches** of [batch] photos kept in one transaction each: a stop loses at most the
+ *   batch in hand, which is due again for that pass only.
  * - **Outcomes, not retries, for photos:** a master that won't decode, or that a model
  *   refuses or answers with nonsense (non-finite values, a vector per face missing), is
  *   recorded as failed for that derivation and not tried again until it changes.
  *   **Attempts are for crashes:** each photo's attempt is counted before its models run, so
  *   a photo that keeps killing the process is set aside after [WorkAttempts.maxAttempts].
- * - **A model that won't load or run** stops its kind for this process, and [unloadable]
- *   hears it (which marks the component broken when its files are damaged); the other
- *   kinds go on.
- * - Ports are opened when a slice first needs them and closed as it ends.
+ * - **A model that won't load or run** holds back that pass for this process, and [unloadable]
+ *   hears its pack (which marks it broken when its files are damaged); the other passes go
+ *   on, so a deeper finder's trouble leaves the first pass and People as they were.
+ *
+ * **Memory and heat:** before each photo the stage reads the [phone] once. When memory is low, or
+ * its headroom is under what the pass's sessions not open yet need ([Pass.sessionBytes]) plus
+ * [MEMORY_MARGIN] (open ones are already out of it), or the phone is hot, it closes its ports and
+ * ends the slice as [Pipeline.Slice.Waiting] for [Wait.Memory] or [Wait.Hot]; it then rests for
+ * [REST] (a slice started meanwhile ends the same way, and [later] says when to come back), so a
+ * stage that keeps failing the check doesn't spin.
  *
  * Hidden photos are analysed like any other: hiding them from people and search is the
  * queries' job.
  *
- * @param unloadable hears a component whose model won't load or run, with why
+ * @param plans what each component runs; the committed mode is [PeopleMode.Standard] until
+ *   Most accurate is offered.
+ * @param unloadable hears a pack whose model won't load or run, with why
  *   ([SmartFeatures.unloadable]).
+ * @param phone its memory and heat, read before each photo.
+ * @param timing told one [PassReport] line for each pass a slice ran, for the log.
  */
 class Analysis(
     private val catalog: CatalogDatabase,
     private val store: DerivedStore,
+    private val plans: ModelCatalog,
     private val models: Models,
     private val runtime: ModelRuntime,
     private val decoder: PixelDecoder,
@@ -53,20 +76,27 @@ class Analysis(
     private val attempts: WorkAttempts,
     private val activity: Activity,
     private val clock: Clock,
-    private val unloadable: (Component, String) -> Unit,
-    private val derivations: Derivations = Derivations(),
+    private val unloadable: (ModelPack, String) -> Unit,
+    private val phone: PhoneLoad = PhoneLoad.Idle,
+    private val timing: (String) -> Unit = {},
     private val batch: Int = BATCH,
 ) : Pipeline.Stage {
     override val id = StageId.Analysis
 
-    /** A kind to analyse for: its component's installed files, and the derivation results must have. */
-    private class Target(val kind: AnalysisKind, val installed: Models.State.On, val derivation: String)
+    /** A pass to run: the installed file of each of its models, and when they were installed. */
+    private class Target(val pass: Pass, val files: Map<Model, File>, val installs: List<Long>)
 
-    /**
-     * Kinds whose model wouldn't load or run in this process, with the install that failed:
-     * tried again by the next process, or once downloaded again.
-     */
-    private val heldBack = ConcurrentHashMap<AnalysisKind, Long>()
+    /** With the installs that failed: retried by the next process, or after any of them is downloaded again. */
+    private val heldBack = ConcurrentHashMap<PassId, List<Long>>()
+
+    /** A rest after a stop for memory or heat: why, and until when. */
+    private class Rest(val why: Wait, val until: Instant)
+
+    @Volatile
+    private var rest: Rest? = null
+
+    /** How a batch of one pass ended. */
+    private enum class Batch { Kept, Held, Stopped, Strained, Empty }
 
     /**
      * What is left, counting photos waiting out a backoff, but only while one is due now:
@@ -84,127 +114,203 @@ class Analysis(
         return if (left > 0) Pipeline.Pending(left) else null
     }
 
-    override suspend fun later(): Instant? =
+    /** What is left of each pass that has any, waiting out a backoff included. */
+    fun left(): Map<PassId, Int> =
         catalog.analysisQueries
-            .analysisNextAttempt(clock.millis())
-            .executeAsOneOrNull()
-            ?.next_at
-            ?.let(Instant::ofEpochMilli)
+            .analysisLeftByPass()
+            .executeAsList()
+            .associate { row -> passOf(row.pass) to row.count.toInt() }
+
+    /** [left] again after every change that could alter it. */
+    fun leftChanges(): Flow<Map<PassId, Int>> =
+        catalog.analysisQueries
+            .analysisLeftByPass()
+            .asFlow()
+            .mapToList(Dispatchers.IO)
+            .map { rows -> rows.associate { row -> passOf(row.pass) to row.count.toInt() } }
+            .distinctUntilChanged()
+
+    override suspend fun later(): Instant? {
+        val backoff =
+            catalog.analysisQueries
+                .analysisNextAttempt(clock.millis())
+                .executeAsOneOrNull()
+                ?.next_at
+                ?.let(Instant::ofEpochMilli)
+        val until = resting()?.until ?: return backoff
+        return if (backoff == null || backoff.isBefore(until)) until else backoff
+    }
+
+    private fun resting() = rest?.takeIf { it.until.isAfter(clock.instant()) }
 
     override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
+        resting()?.let { return Pipeline.Slice.Waiting(it.why) }
         val targets = recordTargets().toMutableMap()
-        Ports(runtime, decoder).use { ports ->
-            while (targets.isNotEmpty()) {
-                val due = catalog.analysisQueries.dueForAnalysis(clock.millis(), batch.toLong()).executeAsList()
-                if (due.isEmpty()) return Pipeline.Slice.Done
-                val records = mutableListOf<DerivedStore.Record>()
-                var work: Activity.Work? = null
-                try {
-                    for (item in due) {
-                        if (!keepGoing()) return Pipeline.Slice.More
-                        // One row per content, grouped from files that all have both.
-                        val assetId = checkNotNull(item.asset_id)
-                        attempts.begin(WorkAttempts.Stage.Analysis, item.content_key, assetId)
-                        work = activity.start(Activity.Stage.Analysis, assetId, item.name.orEmpty())
-                        val done = state(item.content_key)
-                        val results =
-                            targets.values
-                                .filter { done[it.kind] != it.derivation }
-                                .mapNotNull { target ->
-                                    when (val outcome = analyse(target, item.content_key, ports)) {
-                                        is PassRunner.Result.Kept -> {
-                                            DerivedStore.Record(item.content_key, target.derivation, outcome.result)
-                                        }
+        while (true) {
+            val pass = lowestDue() ?: return Pipeline.Slice.Done
+            val target = targets[pass] ?: return Pipeline.Slice.Done
+            val ports = PassPorts(runtime, target.files)
+            val report = PassReport(target.pass)
+            try {
+                ports.use {
+                    var again = true
+                    while (again) {
+                        val due =
+                            catalog.analysisQueries
+                                .dueForPass(pass.value, clock.millis(), batch.toLong())
+                                .executeAsList()
+                        again =
+                            when (batch(target, ports, due, keepGoing, report)) {
+                                Batch.Stopped -> return Pipeline.Slice.More
 
-                                        is PassRunner.Result.Unloadable -> {
-                                            holdBack(target, outcome.detail)
-                                            targets -= target.kind
-                                            null
-                                        }
-                                    }
-                                }
-                        records += results
-                        // The models are done with it: its attempt is closed now, not with the batch,
-                        // so a crash on a later photo counts against that photo alone. Results not
-                        // kept yet are only due again.
-                        attempts.finish(WorkAttempts.Stage.Analysis, item.content_key, assetId)
-                        val failed = results.any { it.result is DerivedStore.Result.Failed }
-                        work.finish(if (failed) Activity.Outcome.Failed else Activity.Outcome.Done)
+                                Batch.Strained -> return Pipeline.Slice.Waiting(checkNotNull(rest).why)
+
+                                // The store kept nothing of the batch (a component removed, a preview replaced):
+                                // the same photos would be due again, so the slice ends.
+                                Batch.Empty -> return Pipeline.Slice.Done
+
+                                Batch.Held -> false.also { targets -= pass }
+
+                                Batch.Kept -> lowestDue() == pass
+                            }
                     }
-                } finally {
-                    // Stopped part-way by a failure of the code's own: the photo stays counted.
-                    work?.finish(Activity.Outcome.Stopped)
-                    store.record(records)
                 }
-                // Nothing kept from a whole batch: what is due can't be analysed now, and looking again would spin.
-                if (records.isEmpty()) return Pipeline.Slice.Done
+            } finally {
+                timing(report.line(ports))
             }
         }
-        return Pipeline.Slice.Done
     }
 
-    /** What [contentKey]'s analysis was derived from, by kind. */
-    private fun state(contentKey: String): Map<AnalysisKind, String> =
+    private fun lowestDue(): PassId? =
         catalog.analysisQueries
-            .analysisStateOf(contentKey)
-            .executeAsList()
-            .mapNotNull { row -> AnalysisKind.of(row.kind)?.let { it to row.derivation } }
-            .toMap()
+            .lowestDuePass(clock.millis())
+            .executeAsOneOrNull()
+            ?.let(::passOf)
 
-    /** Analyses [contentKey]'s master for [target], with the ports a slice holds open. */
-    private fun analyse(target: Target, contentKey: String, ports: Ports): PassRunner.Result {
-        val master = files.master(contentKey)
-        val photo = { longSide: Int -> ports.decode(master, longSide) }
-        val pack = target.installed.pack
-        return when (target.kind) {
-            AnalysisKind.Faces -> {
-                val detector = ports.detector(target).orElse { return PassRunner.Result.Unloadable(it.detail) }
-                val embedder = ports.embedder(target).orElse { return PassRunner.Result.Unloadable(it.detail) }
-                PassRunner.faces(pack, detector, embedder, photo)
-            }
+    private fun passOf(value: String) = PassId.entries.first { it.value == value }
 
-            AnalysisKind.Image -> {
-                val encoder = ports.encoder(target).orElse { return PassRunner.Result.Unloadable(it.detail) }
-                PassRunner.image(pack, encoder, photo)
+    /** Runs [target]'s pass on [due] in turn, and keeps what it found. */
+    private fun batch(
+        target: Target,
+        ports: PassPorts,
+        due: List<DueForPass>,
+        keepGoing: () -> Boolean,
+        report: PassReport,
+    ): Batch {
+        if (due.isEmpty()) return Batch.Empty
+        val records = mutableListOf<DerivedStore.Record>()
+        var kept = 0
+        var work: Activity.Work? = null
+        try {
+            for (item in due) {
+                if (!keepGoing()) {
+                    report.stop = PassReport.Stop.KeepGoing
+                    return Batch.Stopped
+                }
+                strain(target.pass, ports)?.let { why ->
+                    report.stop = if (why == Wait.Memory) PassReport.Stop.Memory else PassReport.Stop.Heat
+                    return Batch.Strained
+                }
+                // One row per content, grouped from files that all have both.
+                val assetId = checkNotNull(item.asset_id)
+                attempts.begin(WorkAttempts.Stage.Analysis, item.content_key, assetId)
+                work = activity.start(Activity.Stage.Analysis, assetId, item.name.orEmpty())
+                val result =
+                    when (val outcome = analyse(target.pass, item.content_key, ports, report)) {
+                        is PassResult.Kept -> {
+                            report.done++
+                            outcome.result
+                        }
+
+                        is PassResult.PhotoFailed -> {
+                            report.failed++
+                            DerivedStore.Result.Failed(target.pass.kind, outcome.detail)
+                        }
+
+                        is PassResult.Unloadable -> {
+                            holdBack(target, outcome)
+                            attempts.finish(WorkAttempts.Stage.Analysis, item.content_key, assetId)
+                            report.stop = PassReport.Stop.Unloadable
+                            return Batch.Held
+                        }
+                    }
+                records += DerivedStore.Record(item.content_key, target.pass.id, target.pass.derivation, result)
+                // The models are done with it: its attempt is closed now, not with the batch,
+                // so a crash on a later photo counts against that photo alone. Results not
+                // kept yet are only due again.
+                attempts.finish(WorkAttempts.Stage.Analysis, item.content_key, assetId)
+                work.finish(
+                    if (result is DerivedStore.Result.Failed) Activity.Outcome.Failed else Activity.Outcome.Done,
+                )
             }
+        } finally {
+            // Stopped part-way by a failure of the code's own: the photo stays counted.
+            work?.finish(Activity.Outcome.Stopped)
+            kept = store.record(records)
+            report.kept += kept
         }
+        if (kept > 0) return Batch.Kept
+        report.stop = PassReport.Stop.NothingKept
+        return Batch.Empty
     }
 
-    /**
-     * The kinds to analyse for now, written to the catalog when they differ from what it
-     * holds, so the due queries see them. A kind whose derivation changed (a new pack or
-     * pre-processing) starts afresh: attempts a crash left under the old one say nothing.
-     */
-    private fun recordTargets(): Map<AnalysisKind, Target> =
+    private fun strain(pass: Pass, ports: PassPorts): Wait? {
+        val memory = phone.memory()
+        val why =
+            when {
+                memory.low || memory.headroomBytes < ports.unopenedBytes(pass) + MEMORY_MARGIN -> Wait.Memory
+                phone.hot() -> Wait.Hot
+                else -> return null
+            }
+        rest = Rest(why, clock.instant().plus(REST))
+        return why
+    }
+
+    /** Runs [pass] on [contentKey]'s master with the ports a pass holds open. */
+    private fun analyse(pass: Pass, contentKey: String, ports: PassPorts, report: PassReport): PassResult {
+        val pixels =
+            report.time(Step.Decode) { decoder.decode(files.master(contentKey), PassRunner.decodeSide(pass)) }
+                ?: return PassResult.PhotoFailed(UNDECODABLE)
+        return PassRunner.run(pass, ports, pixels, report)
+    }
+
+    /** A pass whose derivation changed starts afresh: attempts a crash left under the old one say nothing. */
+    private fun recordTargets(): Map<PassId, Target> =
         // Under the store's lock: a component removed meanwhile can't get its target back.
         store.locked { recordTargetsNow() }
 
-    private fun recordTargetsNow(): Map<AnalysisKind, Target> {
+    private fun recordTargetsNow(): Map<PassId, Target> {
         val targets =
             Component.entries
-                .mapNotNull { component ->
-                    val installed = models.state(component) as? Models.State.On ?: return@mapNotNull null
-                    val kind = component.analysis
-                    if (heldBack[kind] == installed.installedAt ||
-                        !runtime.roles.containsAll(installed.pack.models.map { it.role })
-                    ) {
-                        return@mapNotNull null
-                    }
-                    Target(kind, installed, installed.pack.derivation(prep(kind)))
-                }.associateBy { it.kind }
-        val wanted = targets.values.associate { it.kind.dbValue to it.derivation }
+                .flatMap { plans.plan(it, PeopleMode.Standard).passes }
+                // faces.compare has no runner before Most accurate.
+                .filter { it !is Pass.Compare }
+                .mapNotNull(::target)
+                .associateBy { it.pass.id }
+        val wanted = targets.mapValues { it.value.row() }
         val held =
             catalog.analysisQueries
                 .analysisTargets()
                 .executeAsList()
-                .associate { it.kind to it.derivation }
-        if (wanted != held) {
+                .associate { it.pass to TargetRow(it.kind, it.derivation, it.rank, it.after, it.gate) }
+        if (wanted.mapKeys { it.key.value } != held) {
             catalog.transaction {
-                AnalysisKind.entries.forEach { kind ->
-                    wanted[kind.dbValue]?.let { catalog.analysisQueries.setAnalysisTarget(kind.dbValue, it) }
-                        ?: catalog.analysisQueries.dropAnalysisTarget(kind.dbValue)
+                PassId.entries.forEach { id ->
+                    val row = wanted[id]
+                    if (row == null) {
+                        catalog.analysisQueries.dropAnalysisTarget(id.value)
+                    } else {
+                        catalog.analysisQueries.setAnalysisTarget(
+                            id.value,
+                            row.kind,
+                            row.derivation,
+                            row.rank,
+                            row.after,
+                            row.gate,
+                        )
+                    }
                 }
-                if (wanted.any { (kind, derivation) -> held[kind] != null && held[kind] != derivation }) {
+                if (wanted.any { (id, row) -> held[id.value]?.derivation.let { it != null && it != row.derivation } }) {
                     catalog.analysisQueries.dropAnalysisAttempts()
                 }
             }
@@ -212,67 +318,78 @@ class Analysis(
         return targets
     }
 
-    /** Stops [target]'s kind for this process, and says so ([unloadable]). */
-    private fun holdBack(target: Target, detail: String) {
-        heldBack[target.kind] = target.installed.installedAt
-        catalog.analysisQueries.dropAnalysisTarget(target.kind.dbValue)
-        unloadable(target.installed.pack.component, detail)
+    private fun target(pass: Pass): Target? {
+        val states =
+            pass.models
+                .map { plans.packOf(it) }
+                .distinct()
+                .map { models.state(it) }
+        val installed = states.filterIsInstance<Models.State.On>()
+        if (installed.size != states.size || !runtime.roles.containsAll(pass.models.map { it.role })) return null
+        val installs = installed.map { it.installedAt }
+        if (heldBack[pass.id] == installs) return null
+        val files =
+            pass.models.associateWith { model ->
+                installed.single { it.pack == plans.packOf(model) }.files.getValue(model.role)
+            }
+        return Target(pass, files, installs)
     }
 
-    private fun prep(kind: AnalysisKind): Long =
-        when (kind) {
-            AnalysisKind.Faces -> derivations.faces
-            AnalysisKind.Image -> derivations.image
-        }
+    private data class TargetRow(
+        val kind: String,
+        val derivation: String,
+        val rank: Long,
+        val after: String?,
+        val gate: Double?,
+    )
 
-    /**
-     * The ports a slice opened, each once, and the photo it last decoded at each size, so
-     * two kinds wanting the same size decode it once.
-     */
-    private class Ports(private val runtime: ModelRuntime, private val decoder: PixelDecoder) : AutoCloseable {
-        private val opened = mutableMapOf<Role, Inferred<ModelPort>>()
-        private var decodedFrom: File? = null
-        private val decoded = HashMap<Int, Pixels?>()
+    private fun Target.row(): TargetRow {
+        val gated = pass.select as? Select.Gated
+        return TargetRow(
+            pass.kind.dbValue,
+            pass.derivation,
+            pass.rank.toLong(),
+            gated?.after?.value,
+            gated?.gate?.toDouble(),
+        )
+    }
 
-        fun detector(t: Target) =
-            open(Role.FaceDetector) {
-                runtime.faceDetector(t.installed.pack, t.installed.files.getValue(it))
-            }
-
-        fun embedder(t: Target) =
-            open(Role.FaceEmbedder) {
-                runtime.faceEmbedder(t.installed.pack, t.installed.files.getValue(it))
-            }
-
-        fun encoder(t: Target) =
-            open(Role.ImageEncoder) {
-                runtime.imageEncoder(t.installed.pack, t.installed.files.getValue(it))
-            }
-
-        fun decode(master: File, longSide: Int): Pixels? {
-            if (decodedFrom != master) {
-                decoded.clear()
-                decodedFrom = master
-            }
-            return decoded.getOrPut(longSide) { decoder.decode(master, longSide) }
-        }
-
-        @Suppress("UNCHECKED_CAST")
-        private fun <P : ModelPort> open(role: Role, open: (Role) -> Inferred<P>): Inferred<P> =
-            opened.getOrPut(role) { open(role) } as Inferred<P>
-
-        override fun close() {
-            opened.values.forEach { (it as? Inferred.Done)?.value?.close() }
-        }
+    private fun holdBack(target: Target, outcome: PassResult.Unloadable) {
+        heldBack[target.pass.id] = target.installs
+        catalog.analysisQueries.dropAnalysisTarget(target.pass.id.value)
+        unloadable(plans.packOf(outcome.model), outcome.detail)
     }
 
     companion object {
-        /** Our pre-processing for faces (decoding, cropping or alignment, what is kept); see [Derivations.faces]. */
-        const val FACES_VERSION = 2L
+        /** Bump when our face pre-processing (decoding, cropping, alignment, what is kept) changes. */
+        const val FACES_VERSION = 3L
 
-        /** Our pre-processing for image vectors; see [Derivations.image]. */
+        /** Bump when our image-vector pre-processing changes. */
         const val IMAGE_VERSION = 1L
 
+        const val MEMORY_MARGIN = 64L shl 20
+
+        /**
+         * [left] as People shows it for [kind]: the photos the first pass has left while it runs
+         * (so ones moving on to a deeper pass don't lower it), then the deeper passes'.
+         */
+        fun progress(left: Map<PassId, Int>, kind: AnalysisKind): Progress {
+            val first = left[PassId.entries.first { it.kind == kind }] ?: 0
+            return if (first > 0) {
+                Progress(first, firstPassDone = false)
+            } else {
+                Progress(left.filterKeys { it.kind == kind }.values.sum(), firstPassDone = true)
+            }
+        }
+
+        /** How long the stage rests after a stop for memory or heat. */
+        val REST: Duration = Duration.ofMinutes(1)
+
         const val BATCH = 32
+
+        private const val UNDECODABLE = "the preview couldn't be decoded"
     }
 }
+
+/** What is left of one kind's analysis: [left] photos, and whether its first pass has none left, only deeper ones. */
+data class Progress(val left: Int, val firstPassDone: Boolean)

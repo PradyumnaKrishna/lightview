@@ -46,6 +46,8 @@ class _DownloadDialog extends ConsumerWidget {
       if (ended && after?.lastFailure == null && ModalRoute.of(context)?.isCurrent == true) Navigator.pop(context);
     });
     final now = of(ref.watch(smartFeaturesProvider));
+    // A feature that is on and lacks a file downloads that alone.
+    final bytes = now == null ? 0 : (now.missingBytes > 0 ? now.missingBytes : now.downloadBytes);
     // How it went comes through the stream the dialog follows; a call that failed outright
     // leaves the dialog as it was, to try again.
     void start() => unawaited(client.download(feature).catchError((Object _) {}));
@@ -82,10 +84,10 @@ class _DownloadDialog extends ConsumerWidget {
         ],
       );
     }
-    if (now.lastFailure case final failure? when now.state is! FeatureOn) {
+    if (now.lastFailure case final failure?) {
       return AlertDialog(
         title: Text('Couldn\'t download $title'),
-        content: Text(_failure(feature, failure, now.downloadBytes), style: context.textStyles.danger),
+        content: Text(failureText(feature, failure, bytes), style: context.textStyles.danger),
         actions: [
           close,
           FilledButton(onPressed: start, child: const Text('Try again')),
@@ -96,7 +98,7 @@ class _DownloadDialog extends ConsumerWidget {
     return AlertDialog(
       title: Text('Download $title?'),
       content: Text(
-        '${formatBytes(now.downloadBytes)} from ${featureText(feature).source}. '
+        '${formatBytes(bytes)} from ${featureText(feature).source}. '
         '${whileCharging ? 'Photos are analysed while charging.' : 'Photos are analysed in the background.'}',
       ),
       actions: [
@@ -108,7 +110,7 @@ class _DownloadDialog extends ConsumerWidget {
 }
 
 /// Why [f]'s download of [bytes] failed, for the user.
-String _failure(Feature f, DownloadFailure failure, int bytes) => switch (failure) {
+String failureText(Feature f, DownloadFailure failure, int bytes) => switch (failure) {
   DownloadFailure.noSpace => 'Not enough space: ${featureText(f).title} needs ${formatBytes(bytes)}.',
   DownloadFailure.mismatch => 'The download didn\'t match the expected file. Nothing was installed.',
   DownloadFailure.unreachable => 'Couldn\'t reach ${featureText(f).source}. Check the connection and try again.',

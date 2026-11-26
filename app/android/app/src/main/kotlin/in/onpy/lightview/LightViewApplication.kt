@@ -17,8 +17,9 @@ class LightViewApplication :
     Application(),
     EngineHost,
     Configuration.Provider {
-    /** Opens the databases on first access, which callers make off the main thread. */
-    override val engine: LightViewEngine by lazy { LightViewEngine.create(this) }
+    /** Opens the databases on first access, so callers must be off the main thread. */
+    private val opened = lazy { LightViewEngine.create(this) }
+    override val engine: LightViewEngine by opened
 
     override fun onCreate() {
         super.onCreate()
@@ -31,6 +32,12 @@ class LightViewApplication :
                 Log.w("LightView", "engine start failed; retried on next use", e)
             }
         }
+    }
+
+    // Delivered only as UI_HIDDEN and BACKGROUND since Android 14; an engine not open has nothing to give back.
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND && opened.isInitialized()) engine.smartFeatures.trimMemory()
     }
 
     // Every pass runs under its JobScheduler job. The greedy scheduler would run it

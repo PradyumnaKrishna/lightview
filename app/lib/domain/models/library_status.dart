@@ -86,6 +86,7 @@ enum Stage {
 }
 
 /// [systemJob]: only analysis waits for it, until the system starts analysis's own job.
+/// [memory] and [hot]: only analysis stops for them, for a minute.
 enum StageWait {
   paused,
   signedOut,
@@ -97,6 +98,8 @@ enum StageWait {
   dailyLimit,
   needsPassphrase,
   systemJob,
+  memory,
+  hot,
 }
 
 /// [left] is null when uncounted.

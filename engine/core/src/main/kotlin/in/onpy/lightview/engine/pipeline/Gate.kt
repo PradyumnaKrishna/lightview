@@ -165,6 +165,12 @@ sealed interface Wait {
 
     data object Offline : Wait
 
+    /** Analysis stopped for want of memory; it tries again in a minute. */
+    data object Memory : Wait
+
+    /** Analysis stopped while the phone cools; it tries again in a minute. */
+    data object Hot : Wait
+
     data object Wifi : Wait
 
     data object Charger : Wait

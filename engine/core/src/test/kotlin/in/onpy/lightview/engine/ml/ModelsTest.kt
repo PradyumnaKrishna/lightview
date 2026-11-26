@@ -13,7 +13,7 @@ class ModelsTest {
     private val models = Models(root, catalog)
     private val pack = catalog.packFor(Component.People)
 
-    private fun staged(write: (ModelPack.Model) -> ByteArray = { fakeModelBytes(it.file) }): File =
+    private fun staged(write: (Model) -> ByteArray = { fakeModelBytes(it.file) }): File =
         models.staging(pack).also { dir -> pack.models.forEach { File(dir, it.file).writeBytes(write(it)) } }
 
     @Test
@@ -48,6 +48,59 @@ class ModelsTest {
         models.remove(Component.People)
 
         assertEquals(Models.State.Off, models.state(Component.People))
+        assertEquals(emptyList(), root.list()!!.toList())
+    }
+
+    private fun addOn(): ModelPack {
+        val bytes = fakeModelBytes("add-on.onnx")
+        val hash = sha256(bytes)
+        val contract = pack.model(Role.FaceDetector).contract
+        return ModelPack(
+            id = "fake-add-on",
+            version = 1,
+            component = Component.People,
+            downloads =
+                listOf(
+                    ModelPack.Download.File(
+                        "https://huggingface.co/fake/add-on.onnx",
+                        hash,
+                        bytes.size.toLong(),
+                        "add-on.onnx",
+                    ),
+                ),
+            models = listOf(Model(Role.FaceDetector, "add-on", "add-on.onnx", hash, bytes.size.toLong(), contract)),
+            licence = pack.licence,
+        )
+    }
+
+    @Test
+    fun `installing an add-on pack leaves the base installed`() {
+        val both = Models(root, ModelCatalog(listOf(pack, addOn()), emptyList()))
+        both.installFake(pack)
+
+        both.installFake(addOn())
+
+        assertIs<Models.State.On>(both.state(pack))
+        assertIs<Models.State.On>(both.state(addOn()))
+    }
+
+    @Test
+    fun `removing a component deletes its add-on packs too`() {
+        val both = Models(root, ModelCatalog(listOf(pack, addOn()), emptyList()))
+        both.installFake(pack)
+        both.installFake(addOn())
+
+        both.remove(Component.People)
+
+        assertEquals(emptyList(), root.list()!!.toList())
+    }
+
+    @Test
+    fun `a pack whose version this release replaced is cleaned away`() {
+        models.installFake(pack)
+
+        Models(root, ModelCatalog(listOf(pack.copy(version = pack.version + 1)), emptyList())).cleanUp()
+
         assertEquals(emptyList(), root.list()!!.toList())
     }
 }

@@ -14,7 +14,9 @@ import `in`.onpy.lightview.engine.ml.ModelCatalog
 import `in`.onpy.lightview.engine.ml.ModelFetcher
 import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.Models
+import `in`.onpy.lightview.engine.ml.PassId
 import `in`.onpy.lightview.engine.ml.People
+import `in`.onpy.lightview.engine.ml.PhoneLoad
 import `in`.onpy.lightview.engine.ml.PixelDecoder
 import `in`.onpy.lightview.engine.ml.SmartFeatures
 import `in`.onpy.lightview.engine.preview.PreviewFiles
@@ -34,13 +36,8 @@ import java.io.File
 import java.time.Clock
 import kotlin.time.Duration.Companion.minutes
 
-/**
- * Smart features on this phone: their models and downloads, People and its faces' pictures,
- * and the Analysis stage that runs the models. It owns the stage's model sessions, so memory
- * the application is asked to give back (closing idle sessions) comes in through here.
- */
 class SmartFeaturesOnPhone internal constructor(
-    context: Context,
+    private val context: Context,
     private val database: CatalogDatabase,
     private val derivedStore: DerivedStore,
     personChoices: PersonChoices,
@@ -51,6 +48,7 @@ class SmartFeaturesOnPhone internal constructor(
     schemes: Set<String>,
     runtime: ModelRuntime,
     pixels: PixelDecoder,
+    phone: PhoneLoad,
     attempts: WorkAttempts,
     activity: Activity,
     clock: Clock,
@@ -92,6 +90,7 @@ class SmartFeaturesOnPhone internal constructor(
         Analysis(
             database,
             derivedStore,
+            catalog,
             models,
             runtime,
             pixels,
@@ -100,7 +99,19 @@ class SmartFeaturesOnPhone internal constructor(
             activity,
             clock,
             unloadable = features::unloadable,
+            phone = phone,
+            timing = { Log.i(AndroidPreviewCodec.PERF_TAG, it) },
         )
+
+    /** What is left of each pass of analysis, again after every change that could alter it. */
+    val left: Flow<Map<PassId, Int>> get() = stage.leftChanges()
+
+    /**
+     * Gives memory back when Android asks the app to (it is in the background). The stage opens
+     * its sessions for a slice and closes them with it, so none sits idle: only the graph
+     * caches are dropped, and the next update reads them again.
+     */
+    fun trimMemory() = derivedStore.dropCaches()
 
     /** Removes [component]'s models and everything analysis found with them; false while it downloads. */
     suspend fun remove(component: Component): Boolean = withContext(Dispatchers.IO) { features.remove(component) }
@@ -116,9 +127,8 @@ class SmartFeaturesOnPhone internal constructor(
 
     /** Run once per process, before any work. */
     internal fun recover() {
-        // An install a dead process left, and models this release no longer offers, with what
-        // was found by them: a new pack version re-derives once the user downloads it.
-        models.cleanUp().forEach { derivedStore.forget(it.analysis) }
+        // What models no longer offered found stays; a new pack version re-derives once downloaded.
+        models.cleanUp()
         // The catalog's copy of what analysis did, which a rebuild leaves empty.
         derivedStore.mirror()
         // People's mirror: now, at once after a choice about people (here or synced), and while

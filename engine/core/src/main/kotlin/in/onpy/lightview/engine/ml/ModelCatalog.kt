@@ -4,22 +4,48 @@ package `in`.onpy.lightview.engine.ml
 import `in`.onpy.lightview.engine.ml.ModelPack.Contract
 import `in`.onpy.lightview.engine.ml.ModelPack.Download
 import `in`.onpy.lightview.engine.ml.ModelPack.Licence
-import `in`.onpy.lightview.engine.ml.ModelPack.Model
 
-/**
- * The packs this release offers, one per [Component]: the only model files Light View
- * ever downloads, each from its publisher's own host at a pinned URL and SHA-256, used as
- * published.
- *
- * Tests pass their own packs to [Models] and the fetcher; nothing else names a URL.
- */
-class ModelCatalog(val packs: List<ModelPack>) {
+/** The only model files Light View ever downloads, each from its publisher's own host at a pinned URL and SHA-256. */
+class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
     init {
-        require(packs.map { it.component }.toSet().size == packs.size) { "One pack per component" }
+        require(packs.map { it.id }.toSet().size == packs.size) { "A pack id is used once" }
+        val provided = packs.flatMap { it.models }.toSet()
+        plans.forEach { plan ->
+            plan.passes.forEach { pass ->
+                require(
+                    provided.containsAll(pass.models),
+                ) { "${plan.component}'s pass ${pass.id.value} names a model no pack gives" }
+            }
+        }
     }
 
-    /** The pack [component] installs now. */
-    fun packFor(component: Component): ModelPack = packs.single { it.component == component }
+    fun packFor(component: Component): ModelPack {
+        val first = plan(component, PeopleMode.Standard).passes.first()
+        return packs.single { pack -> pack.models.containsAll(first.models) }
+    }
+
+    /**
+     * Every pack turning [component] on installs: [packFor] first, then the add-ons the rest of its
+     * Standard plan needs (the refining finder).
+     */
+    fun packsFor(component: Component): List<ModelPack> =
+        plan(component, PeopleMode.Standard)
+            .passes
+            .flatMap { it.models }
+            .map(::packOf)
+            .distinct()
+
+    /** The pack that gives [model]. */
+    fun packOf(model: Model): ModelPack = packs.first { model in it.models }
+
+    fun plan(component: Component, mode: PeopleMode): Plan =
+        plans.single { it.component == component && (it.mode == null || it.mode == mode) }
+
+    fun kindOf(component: Component): AnalysisKind =
+        PeopleMode.entries
+            .map { plan(component, it).passes.first().kind }
+            .distinct()
+            .single()
 
     companion object {
         /**
@@ -68,8 +94,175 @@ class ModelCatalog(val packs: List<ModelPack>) {
                 sameFloor = 0.45f,
             )
 
-        /** The release's own catalog. */
-        val RELEASE = ModelCatalog(listOf(people(), photoSearch()))
+        /**
+         * `w600k_r50`'s middle setting: its cosines run
+         * higher than MobileFaceNet's, so the norm Good bar, link, join and the vote floor move up.
+         */
+        private val ARCFACE_R50 =
+            MOBILEFACENET.copy(
+                bars = MOBILEFACENET.bars.copy(good = MOBILEFACENET.bars.good.copy(norm = 19f)),
+                rules = MOBILEFACENET.rules.copy(link = 0.60f, join = 0.54f),
+                vote = MOBILEFACENET.vote.copy(floor = 0.55f),
+            )
+
+        private const val MB = 1L shl 20
+
+        // PSS a session adds on a mid-range tablet: det_500m 58, det_2.5g 47, mbf 41 with
+        // up to 4 faces and 93 with a batch of 16 (PassRunner's EMBED_BATCH). The others: architecture
+        // §8.2 (r50 about 460 MB on CPU); Photo search's has no measure: twice its file.
+        private const val SCRFD_500M_BYTES = 70 * MB
+        private const val SCRFD_2_5G_BYTES = 60 * MB
+        private const val SCRFD_10G_BYTES = 125 * MB
+        private const val MBF_BYTES = 100 * MB
+        private const val R50_BYTES = 460 * MB
+        private const val SIGLIP_BYTES = 190 * MB
+
+        const val REFINE_GATE = 0.3f
+
+        private fun release(): ModelCatalog {
+            val packs = listOf(people(), scrfd25g(), scrfd10g(), arcfaceR50(), photoSearch())
+            val models = packs.flatMap { it.models }.associateBy { it.name }
+            val find = models.getValue("scrfd-500m")
+            val mbf = models.getValue("arcface-mbf")
+            val r50 = models.getValue("arcface-r50")
+            val first = Pass.Find(PassId.Faces, 10, Analysis.FACES_VERSION, find, mbf, Select.Every)
+            val gate = Select.Gated(PassId.Faces, REFINE_GATE)
+
+            fun refine(finder: String) =
+                Pass.Find(PassId.Refine, 20, Analysis.FACES_VERSION, models.getValue(finder), mbf, gate)
+            val plans =
+                listOf(
+                    Plan(Component.People, PeopleMode.Standard, listOf(first, refine("scrfd-2.5g")), mbf),
+                    Plan(
+                        Component.People,
+                        PeopleMode.MostAccurate,
+                        listOf(
+                            first,
+                            refine("scrfd-10g"),
+                            Pass.Compare(PassId.Compare, 30, Analysis.FACES_VERSION, r50),
+                        ),
+                        r50,
+                    ),
+                    Plan(
+                        Component.PhotoSearch,
+                        null,
+                        listOf(
+                            Pass.Encode(PassId.Image, 40, Analysis.IMAGE_VERSION, models.getValue("siglip-b16-image")),
+                        ),
+                        null,
+                    ),
+                )
+            return ModelCatalog(packs, plans)
+        }
+
+        private const val RELEASE_URL = "https://github.com/deepinsight/insightface/releases/download/v0.7/"
+
+        private val INSIGHTFACE =
+            Licence(
+                name = "InsightFace: non-commercial research only",
+                url = "https://github.com/deepinsight/insightface#license",
+                text =
+                    "The training data containing the annotation (and the models trained with these " +
+                        "data) are available for non-commercial research purposes only.",
+                needsConsent = true,
+            )
+
+        private fun scrfd(vararg outputs: String) = Contract("input.1", 640, 640, 127.5f, 128f, outputs.toList(), 0)
+
+        private val BUFFALO_M =
+            Download.Zip(
+                RELEASE_URL + "buffalo_m.zip",
+                "d98264bd8f2dc75cbc2ddce2a14e636e02bb857b3051c234b737bf3b614edca9",
+                275_951_529,
+                listOf("det_2.5g.onnx"),
+            )
+
+        private val BUFFALO_L =
+            Download.Zip(
+                RELEASE_URL + "buffalo_l.zip",
+                "80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f",
+                288_621_354,
+                listOf("det_10g.onnx", "w600k_r50.onnx"),
+            )
+
+        private fun scrfd25g(): ModelPack {
+            val sha = "041f73f47371333d1d17a6fee6c8ab4e6aecabefe398ff32cca4e2d5eaee0af9"
+            return ModelPack(
+                id = "insightface-scrfd-2.5g",
+                version = 1,
+                component = Component.People,
+                downloads =
+                    listOf(
+                        Download.ZipEntry("buffalo_m/det_2.5g.onnx", sha, 3_292_009, BUFFALO_M, compressed = 3_051_684),
+                    ),
+                models =
+                    listOf(
+                        Model(
+                            Role.FaceDetector,
+                            "scrfd-2.5g",
+                            "det_2.5g.onnx",
+                            sha,
+                            3_292_009,
+                            scrfd("446", "466", "486", "449", "469", "489", "452", "472", "492"),
+                            sessionBytes = SCRFD_2_5G_BYTES,
+                        ),
+                    ),
+                licence = INSIGHTFACE,
+            )
+        }
+
+        private fun scrfd10g(): ModelPack {
+            val sha = "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91"
+            return ModelPack(
+                id = "insightface-scrfd-10g",
+                version = 1,
+                component = Component.People,
+                downloads =
+                    listOf(
+                        Download.ZipEntry("det_10g.onnx", sha, 16_923_827, BUFFALO_L, compressed = 15_721_951),
+                    ),
+                models =
+                    listOf(
+                        Model(
+                            Role.FaceDetector,
+                            "scrfd-10g",
+                            "det_10g.onnx",
+                            sha,
+                            16_923_827,
+                            scrfd("448", "471", "494", "451", "474", "497", "454", "477", "500"),
+                            sessionBytes = SCRFD_10G_BYTES,
+                        ),
+                    ),
+                licence = INSIGHTFACE,
+            )
+        }
+
+        private fun arcfaceR50(): ModelPack {
+            val sha = "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43"
+            return ModelPack(
+                id = "insightface-arcface-r50",
+                version = 1,
+                component = Component.People,
+                downloads =
+                    listOf(
+                        Download.ZipEntry("w600k_r50.onnx", sha, 174_383_860, BUFFALO_L, compressed = 160_260_914),
+                    ),
+                models =
+                    listOf(
+                        Model(
+                            Role.FaceEmbedder,
+                            "arcface-r50",
+                            "w600k_r50.onnx",
+                            sha,
+                            174_383_860,
+                            Contract("input.1", 112, 112, 127.5f, 127.5f, listOf("683"), 512),
+                            ARCFACE_R50,
+                            R50_BYTES,
+                        ),
+                    ),
+                licence = INSIGHTFACE,
+            )
+        }
 
         /** Redirects included. */
         val HOSTS: Set<String> = setOf("github.com", "githubusercontent.com", "huggingface.co", "hf.co")
@@ -82,7 +275,7 @@ class ModelCatalog(val packs: List<ModelPack>) {
                 downloads =
                     listOf(
                         Download.Zip(
-                            url = "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_sc.zip",
+                            url = RELEASE_URL + "buffalo_sc.zip",
                             sha256 = "57d31b56b6ffa911c8a73cfc1707c73cab76efe7f13b675a05223bf42de47c72",
                             bytes = 14_969_382,
                             holds = listOf("det_500m.onnx", "w600k_mbf.onnx"),
@@ -92,38 +285,25 @@ class ModelCatalog(val packs: List<ModelPack>) {
                     listOf(
                         Model(
                             Role.FaceDetector,
+                            "scrfd-500m",
                             "det_500m.onnx",
                             "5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a",
                             2_524_817,
-                            // Scores, boxes, then keypoints, each for strides 8, 16 and 32.
-                            Contract(
-                                "input.1",
-                                640,
-                                640,
-                                127.5f,
-                                128f,
-                                listOf("443", "468", "493", "446", "471", "496", "449", "474", "499"),
-                                0,
-                            ),
+                            scrfd("443", "468", "493", "446", "471", "496", "449", "474", "499"),
+                            sessionBytes = SCRFD_500M_BYTES,
                         ),
                         Model(
                             Role.FaceEmbedder,
+                            "arcface-mbf",
                             "w600k_mbf.onnx",
                             "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f",
                             13_616_099,
                             Contract("input.1", 112, 112, 127.5f, 127.5f, listOf("516"), 512),
                             MOBILEFACENET,
+                            MBF_BYTES,
                         ),
                     ),
-                licence =
-                    Licence(
-                        name = "InsightFace: non-commercial research only",
-                        url = "https://github.com/deepinsight/insightface#license",
-                        text =
-                            "The training data containing the annotation (and the models trained with these " +
-                                "data) are available for non-commercial research purposes only.",
-                        needsConsent = true,
-                    ),
+                licence = INSIGHTFACE,
             )
 
         /**
@@ -150,10 +330,12 @@ class ModelCatalog(val packs: List<ModelPack>) {
                     listOf(
                         Model(
                             Role.ImageEncoder,
+                            "siglip-b16-image",
                             "vision_model_int8.onnx",
                             SIGLIP_IMAGE_SHA256,
                             94_098_316,
                             Contract("pixel_values", 224, 224, 127.5f, 127.5f, listOf("pooler_output"), 768),
+                            sessionBytes = SIGLIP_BYTES,
                         ),
                     ),
                 licence =
@@ -168,5 +350,8 @@ class ModelCatalog(val packs: List<ModelPack>) {
             )
 
         private const val SIGLIP_IMAGE_SHA256 = "6d00762fcb4aef9bdee1b886fcccc7df466f9eae321e180f97d88e24fa13ac72"
+
+        /** Last, as it reads the values above. */
+        val RELEASE = release()
     }
 }

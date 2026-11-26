@@ -7,6 +7,7 @@ import `in`.onpy.lightview.engine.ml.Component
 import `in`.onpy.lightview.engine.ml.Inferred
 import `in`.onpy.lightview.engine.ml.ModelCatalog
 import `in`.onpy.lightview.engine.ml.Pixels
+import `in`.onpy.lightview.engine.ml.Role
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -42,7 +43,7 @@ class OnnxModelTest {
     @Test
     fun aRunnerFailingItsContractReportsTheModelBrokenInsteadOfThrowing() {
         val model = assertIs<Inferred.Done<OnnxModel>>(OnnxModel.open(asset("double.onnx"))).value
-        val embedder = MobileFaceNetEmbedder(ModelCatalog.RELEASE.packFor(Component.People), model)
+        val embedder = ArcFaceEmbedder(ModelCatalog.RELEASE.packFor(Component.People).model(Role.FaceEmbedder), model)
 
         val out = embedder.use { it.embed(listOf(Pixels(8, 8, ByteArray(8 * 8 * 3)))) }
 

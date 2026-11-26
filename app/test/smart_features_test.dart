@@ -76,4 +76,20 @@ void main() {
     await tap(tester, inDialog('Try again'));
     expect(stateOf(Feature.photoSearch), isA<FeatureOn>());
   });
+
+  testWidgets('a det_2.5g that fails to download leaves People on and says why on its page', (tester) async {
+    await openSmartFeatures(tester);
+    features.failAddOnNext = DownloadFailure.unreachable;
+
+    await tap(tester, row('People'));
+    await tap(tester, inDialog('Accept'));
+    await tap(tester, inDialog('Download'));
+    expect(find.textContaining('Couldn\'t reach'), findsOneWidget);
+    expect(stateOf(Feature.people), isA<FeatureOn>());
+
+    await tap(tester, inDialog('Cancel'));
+    await tap(tester, row('People'));
+    expect(find.textContaining('Standard needs one more file'), findsOneWidget);
+    expect(find.textContaining('Couldn\'t reach'), findsOneWidget);
+  });
 }

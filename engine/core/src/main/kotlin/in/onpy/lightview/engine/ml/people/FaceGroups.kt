@@ -44,11 +44,7 @@ object FaceGroups {
                 other.persons.any { it in refused }
     }
 
-    /** Where grouping put a face: its [group], a stable ID. */
-    data class Placed(val group: Long)
-
-    /** What a pass gave: each grouped face's place, and the next unused group ID. */
-    data class Grouping(val placed: Map<Long, Placed>, val nextId: Long)
+    data class Grouping(val placed: Map<Long, Long>, val nextId: Long)
 
     data class Rules(
         val link: Float,
@@ -68,7 +64,7 @@ object FaceGroups {
         previous: Grouping,
     ): Grouping {
         val rules = profile.rules
-        val before = previous.placed.mapValues { it.value.group }
+        val before = previous.placed
         val sorted = faces.sortedBy { it.id }
         val at = HashMap<Long, Int>(sorted.size * 2).apply { sorted.forEachIndexed { i, f -> put(f.id, i) } }
         val n = sorted.size
@@ -175,10 +171,10 @@ object FaceGroups {
         }
         var next = maxOf(previous.nextId, (before.values.maxOrNull() ?: 0) + 1)
         for (g in byGroup.keys) if (g !in ids) ids[g] = next++
-        val placed = HashMap<Long, Placed>()
+        val placed = HashMap<Long, Long>()
         for ((g, inside) in byGroup) {
             for (i in inside) {
-                placed[sorted[i].id] = Placed(ids.getValue(g))
+                placed[sorted[i].id] = ids.getValue(g)
             }
         }
         return Grouping(placed, next)

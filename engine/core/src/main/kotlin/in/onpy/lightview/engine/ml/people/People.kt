@@ -20,7 +20,7 @@ import `in`.onpy.lightview.engine.user.PersonChoices
  *
  * @param changed told after each change the user made here, so it syncs.
  * @param timing told how long each refresh took, for the log.
- * @param models where the People pack's comparer, and so its [FaceProfile], comes from.
+ * @param models where the active comparer, and so the [FaceProfile] People groups with, comes from.
  */
 class People(
     private val derived: DerivedStore,
@@ -31,7 +31,7 @@ class People(
     models: ModelCatalog = ModelCatalog.RELEASE,
 ) {
     private val q = catalog.peopleQueries
-    private val profile = checkNotNull(models.packFor(Component.People).model(Role.FaceEmbedder).profile)
+    private val profile = checkNotNull(models.plan(Component.People, PeopleMode.Standard).comparer?.profile)
 
     /** What a change to a person did. */
     sealed interface Outcome {
@@ -303,9 +303,8 @@ class People(
             val whose = persons(decisions, grouping, lists, profile)
             val placed =
                 decisions.faces.map { f ->
-                    val g = grouping.placed[f.id]
                     val w = whose[f.id]
-                    Placed(f, w?.first, w?.second, g?.group)
+                    Placed(f, w?.first, w?.second, grouping.placed[f.id])
                 }
             return State(
                 chosen,

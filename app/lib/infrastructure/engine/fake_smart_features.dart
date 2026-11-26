@@ -15,6 +15,16 @@ class FakeSmartFeatures implements SmartFeaturesClient {
   /// Fails once, then clears.
   DownloadFailure? failNext;
 
+  /// As the engine: the feature's own files install and it is on, lacking the add-on. Fails
+  /// once, then clears.
+  DownloadFailure? failAddOnNext;
+
+  /// Features that are on without their add-on file, as a test sets them ([loseAddOn]).
+  final _lacking = <Feature>{};
+
+  final _left = <Feature, int>{};
+  final _firstPassDone = <Feature>{};
+
   final _states = <Feature, FeatureState>{for (final f in Feature.values) f: const FeatureOff()};
   final _consented = <Feature>{};
   final _failures = <Feature, DownloadFailure>{};
@@ -23,6 +33,19 @@ class FakeSmartFeatures implements SmartFeaturesClient {
 
   /// The features now, as [features] gives them.
   List<SmartFeature> get now => [for (final f in Feature.values) _feature(f)];
+
+  /// Leaves [feature], when on, working without its add-on file: the page offers to download it.
+  void loseAddOn(Feature feature) {
+    if (_addOnBytes.containsKey(feature) && _states[feature] is FeatureOn) _lacking.add(feature);
+    _changed();
+  }
+
+  /// Sets what is left of [feature]'s analysis: [left] photos, with its first pass [firstPassDone] or not.
+  void analysing(Feature feature, {required int left, bool firstPassDone = false}) {
+    _left[feature] = left;
+    firstPassDone ? _firstPassDone.add(feature) : _firstPassDone.remove(feature);
+    _changed();
+  }
 
   /// Bytes [feature]'s models take on the phone now, for Storage: none while it is off.
   int bytesOnPhone(Feature feature) => _states[feature] is FeatureOn ? _sizes[feature]!.installed : 0;
@@ -43,12 +66,12 @@ class FakeSmartFeatures implements SmartFeaturesClient {
   Future<void> download(Feature feature) async {
     if (_licences[feature]!.needsConsent && !_consented.contains(feature)) return;
     if (_states[feature] is FeatureDownloading) return;
-    final total = _sizes[feature]!.download;
+    final total = _lacking.contains(feature) ? _addOnBytes[feature]! : _sizes[feature]!.download;
     _failures.remove(feature);
     _cancelled.remove(feature);
     for (var i = 0; i <= steps; i++) {
       if (_cancelled.remove(feature)) {
-        _states[feature] = const FeatureOff();
+        _states[feature] = _lacking.contains(feature) ? const FeatureOn() : const FeatureOff();
         _changed();
         return;
       }
@@ -56,13 +79,22 @@ class FakeSmartFeatures implements SmartFeaturesClient {
       _changed();
       if (i < steps) await Future<void>.delayed(stepTime);
     }
-    if (failNext case final failure?) {
-      failNext = null;
+    if (failAddOnNext case final failure? when _addOnBytes.containsKey(feature)) {
+      failAddOnNext = null;
       _failures[feature] = failure;
-      _states[feature] = const FeatureOff();
+      _lacking.add(feature);
+      _states[feature] = const FeatureOn();
       _changed();
       return;
     }
+    if (failNext case final failure?) {
+      failNext = null;
+      _failures[feature] = failure;
+      _states[feature] = _lacking.contains(feature) ? const FeatureOn() : const FeatureOff();
+      _changed();
+      return;
+    }
+    _lacking.remove(feature);
     _states[feature] = const FeatureOn();
     _changed();
   }
@@ -75,6 +107,7 @@ class FakeSmartFeatures implements SmartFeaturesClient {
   @override
   Future<bool> remove(Feature feature) async {
     if (_states[feature] is FeatureDownloading) return false;
+    _lacking.remove(feature);
     _states[feature] = const FeatureOff();
     _changed();
     return true;
@@ -90,6 +123,9 @@ class FakeSmartFeatures implements SmartFeaturesClient {
     state: _states[f]!,
     downloadBytes: _sizes[f]!.download,
     installedBytes: _sizes[f]!.installed,
+    missingBytes: _lacking.contains(f) ? _addOnBytes[f]! : 0,
+    left: _left[f] ?? 0,
+    firstPassDone: _left[f] == null || _firstPassDone.contains(f),
     licenceName: _licences[f]!.name,
     licenceText: _licences[f]!.text,
     needsConsent: _licences[f]!.needsConsent,
@@ -98,11 +134,14 @@ class FakeSmartFeatures implements SmartFeaturesClient {
   );
 }
 
-/// The release's own sizes and licences, as the engine's catalog pins them.
+/// The release's own sizes and licences, as the engine's catalog pins them: People is
+/// buffalo_sc and the refining finder's file (3,051,684 bytes of download).
 const _sizes = {
-  Feature.people: (download: 14969382, installed: 16140916),
+  Feature.people: (download: 18021066, installed: 19432925),
   Feature.photoSearch: (download: 94098316, installed: 94098316),
 };
+
+const _addOnBytes = {Feature.people: 3051684};
 
 const _licences = {
   Feature.people: (

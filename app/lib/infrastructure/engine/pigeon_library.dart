@@ -84,6 +84,8 @@ class PigeonLibrary implements LibraryClient {
     pigeon.WaitMessage.dailyLimit => StageWait.dailyLimit,
     pigeon.WaitMessage.needsPassphrase => StageWait.needsPassphrase,
     pigeon.WaitMessage.systemJob => StageWait.systemJob,
+    pigeon.WaitMessage.memory => StageWait.memory,
+    pigeon.WaitMessage.hot => StageWait.hot,
     null => null,
   };
 

@@ -2,12 +2,80 @@
 package `in`.onpy.lightview.engine.ml
 
 import java.io.File
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 /** Upright, interleaved RGB bytes, row by row from the top left. */
 class Pixels(val width: Int, val height: Int, val rgb: ByteArray) {
     init {
         require(width > 0 && height > 0) { "Empty image: ${width}x$height" }
         require(rgb.size == width * height * 3) { "Expected ${width * height * 3} bytes, got ${rgb.size}" }
+    }
+
+    /** Area-weighted averaging, so every platform gets the same detector input. Never enlarges. */
+    fun scaledTo(longSide: Int): Pixels {
+        require(longSide > 0) { "Long side must be positive" }
+        val long = max(width, height)
+        if (long <= longSide) return this
+        val w = max(1, (width * longSide.toDouble() / long).roundToInt())
+        val h = max(1, (height * longSide.toDouble() / long).roundToInt())
+        val cols = Spans(width, w)
+        val rows = Spans(height, h)
+        val across = DoubleArray(w * 3)
+        val acc = DoubleArray(w * 3)
+        val out = ByteArray(w * h * 3)
+        for (y in 0 until h) {
+            acc.fill(0.0)
+            for (k in rows.offset[y] until rows.offset[y + 1]) {
+                val rowAt = (rows.first[y] + k - rows.offset[y]) * width
+                for (x in 0 until w) {
+                    var r = 0.0
+                    var g = 0.0
+                    var b = 0.0
+                    val from = cols.offset[x]
+                    for (j in from until cols.offset[x + 1]) {
+                        val at = (rowAt + cols.first[x] + j - from) * 3
+                        val share = cols.share[j]
+                        r += share * (rgb[at].toInt() and 0xFF)
+                        g += share * (rgb[at + 1].toInt() and 0xFF)
+                        b += share * (rgb[at + 2].toInt() and 0xFF)
+                    }
+                    across[x * 3] = r
+                    across[x * 3 + 1] = g
+                    across[x * 3 + 2] = b
+                }
+                val weight = rows.share[k]
+                for (i in acc.indices) acc[i] += weight * across[i]
+            }
+            for (i in acc.indices) out[y * w * 3 + i] = (acc[i] + 0.5).toInt().coerceIn(0, 255).toByte()
+        }
+        return Pixels(w, h, out)
+    }
+
+    /**
+     * The source indices under each of [to] destinations along an axis of [from] pixels: destination
+     * `d` covers `first[d]` onward, one index for each entry of `share` from `offset[d]` to
+     * `offset[d + 1]`, the entry being that index's share of `d` (summing to 1).
+     */
+    private class Spans(from: Int, to: Int) {
+        val first = IntArray(to)
+        val offset = IntArray(to + 1)
+        val share = DoubleArray(from + to)
+
+        init {
+            var n = 0
+            for (at in 0 until to) {
+                val start = at.toDouble() * from / to
+                val end = (at + 1).toDouble() * from / to
+                first[at] = start.toInt()
+                offset[at] = n
+                for (i in start.toInt() until minOf(ceil(end).toInt(), from)) {
+                    share[n++] = (minOf(i + 1.0, end) - maxOf(i.toDouble(), start)) / (end - start)
+                }
+            }
+            offset[to] = n
+        }
     }
 }
 
@@ -33,6 +101,12 @@ data class DetectedFace(
         const val KEYPOINTS = 5
     }
 }
+
+/**
+ * [best] is the highest raw score of any anchor, under the floor included: how close a photo without
+ * faces came to having one.
+ */
+data class Detection(val faces: List<DetectedFace>, val best: Float)
 
 /** Classified once where the runtime is called, so the core never handles a runtime's exceptions. */
 sealed interface Inferred<out T> {
@@ -63,11 +137,11 @@ inline fun <T, R> Inferred<T>.map(transform: (T) -> R): Inferred<R> =
 
 /** Used from one thread at a time. */
 interface ModelPort : AutoCloseable {
-    val pack: ModelPack
+    val model: Model
 }
 
 interface FaceDetector : ModelPort {
-    fun detect(image: Pixels): Inferred<List<DetectedFace>>
+    fun detect(image: Pixels): Inferred<Detection>
 }
 
 /** Not unit length: the length says how well the model sees the face ([FaceQuality.norm]). */
@@ -79,19 +153,18 @@ interface ImageEncoder : ModelPort {
     fun encode(image: Pixels): Inferred<FloatArray>
 }
 
-/** Opens [ModelPort]s from an installed pack's files; a file that won't load gives [Inferred.ModelBroken]. */
 interface ModelRuntime {
     /** A component is analysed only when all its roles are here. */
     val roles: Set<Role>
 
-    fun faceDetector(pack: ModelPack, file: File): Inferred<FaceDetector>
+    fun faceDetector(model: Model, file: File): Inferred<FaceDetector>
 
-    fun faceEmbedder(pack: ModelPack, file: File): Inferred<FaceEmbedder>
+    fun faceEmbedder(model: Model, file: File): Inferred<FaceEmbedder>
 
-    fun imageEncoder(pack: ModelPack, file: File): Inferred<ImageEncoder>
+    fun imageEncoder(model: Model, file: File): Inferred<ImageEncoder>
 }
 
 fun interface PixelDecoder {
-    /** Null when undecodable; never enlarges. */
+    /** [master] (a kept preview, upright) with its longer side at most [longSide], never enlarged; null when undecodable. Faces ask for it whole. */
     fun decode(master: File, longSide: Int): Pixels?
 }

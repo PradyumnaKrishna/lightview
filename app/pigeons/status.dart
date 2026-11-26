@@ -42,6 +42,8 @@ enum WaitMessage {
   needsPassphrase,
   batteryLow,
   systemJob,
+  memory,
+  hot,
 }
 
 /// [left] null when uncounted.

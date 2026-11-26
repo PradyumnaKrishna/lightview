@@ -5,12 +5,12 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtException
 import ai.onnxruntime.OrtSession
-import `in`.onpy.lightview.engine.ml.DetectedFace
+import `in`.onpy.lightview.engine.ml.Detection
 import `in`.onpy.lightview.engine.ml.FaceDetector
 import `in`.onpy.lightview.engine.ml.FaceEmbedder
 import `in`.onpy.lightview.engine.ml.ImageEncoder
 import `in`.onpy.lightview.engine.ml.Inferred
-import `in`.onpy.lightview.engine.ml.ModelPack
+import `in`.onpy.lightview.engine.ml.Model
 import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.Pixels
 import `in`.onpy.lightview.engine.ml.Role
@@ -27,36 +27,32 @@ import java.nio.FloatBuffer
 class OnnxRuntime : ModelRuntime {
     override val roles: Set<Role> = setOf(Role.FaceDetector, Role.FaceEmbedder)
 
-    override fun faceDetector(pack: ModelPack, file: File): Inferred<FaceDetector> =
-        OnnxModel.open(file).map { ScrfdDetector(pack, it) }
+    override fun faceDetector(model: Model, file: File): Inferred<FaceDetector> =
+        OnnxModel.open(file).map { ScrfdDetector(model, it) }
 
-    override fun faceEmbedder(pack: ModelPack, file: File): Inferred<FaceEmbedder> =
-        OnnxModel.open(file).map { MobileFaceNetEmbedder(pack, it) }
+    override fun faceEmbedder(model: Model, file: File): Inferred<FaceEmbedder> =
+        OnnxModel.open(file).map { ArcFaceEmbedder(model, it) }
 
-    override fun imageEncoder(pack: ModelPack, file: File): Inferred<ImageEncoder> =
+    override fun imageEncoder(model: Model, file: File): Inferred<ImageEncoder> =
         Inferred.ModelBroken("No runner for ${Role.ImageEncoder} in this build")
 }
 
-/** SCRFD on ONNX Runtime: the core's [Scrfd] makes its input and decodes its outputs. */
-internal class ScrfdDetector(override val pack: ModelPack, private val model: OnnxModel) : FaceDetector {
-    private val contract = pack.model(Role.FaceDetector).contract
+internal class ScrfdDetector(override val model: Model, private val session: OnnxModel) : FaceDetector {
+    private val contract = model.contract
     private val scrfd = Scrfd(contract, Scrfd.FLOOR)
 
-    override fun detect(image: Pixels): Inferred<List<DetectedFace>> =
+    override fun detect(image: Pixels): Inferred<Detection> =
         broken {
             val shape = longArrayOf(1, 3, contract.height.toLong(), contract.width.toLong())
-            scrfd.decode(model.outputs(contract.input, scrfd.input(image), shape, contract.outputs), image)
+            scrfd.decode(session.outputs(contract.input, scrfd.input(image), shape, contract.outputs), image)
         }
 
-    override fun close() = model.close()
+    override fun close() = session.close()
 }
 
-/**
- * MobileFaceNet on ONNX Runtime: aligned chips as (v - mean) / std, channels first, all at once;
- * one vector per chip, in order, as the model gives it (not unit length).
- */
-internal class MobileFaceNetEmbedder(override val pack: ModelPack, private val model: OnnxModel) : FaceEmbedder {
-    private val contract = pack.model(Role.FaceEmbedder).contract
+// Vectors come out as the model gives them, not unit length.
+internal class ArcFaceEmbedder(override val model: Model, private val session: OnnxModel) : FaceEmbedder {
+    private val contract = model.contract
 
     override fun embed(chips: List<Pixels>): Inferred<List<FloatArray>> =
         broken {
@@ -74,12 +70,12 @@ internal class MobileFaceNetEmbedder(override val pack: ModelPack, private val m
                 }
             }
             val shape = longArrayOf(chips.size.toLong(), 3, side.toLong(), side.toLong())
-            val flat = model.outputs(contract.input, input, shape, contract.outputs).single()
+            val flat = session.outputs(contract.input, input, shape, contract.outputs).single()
             val d = contract.dimension
             List(chips.size) { n -> flat.copyOfRange(n * d, n * d + d) }
         }
 
-    override fun close() = model.close()
+    override fun close() = session.close()
 }
 
 /**

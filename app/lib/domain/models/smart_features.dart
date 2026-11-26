@@ -46,14 +46,20 @@ enum DownloadFailure {
   hostRefused,
 }
 
-/// One feature: its state, what it downloads and takes on the phone, its licence, and
-/// whether the user accepted that licence on this phone. [lastFailure] is the last
-/// download's, until the next one starts.
+/// One feature: its state, what it downloads (every file it needs) and takes on the phone,
+/// its licence, and whether the user accepted that licence on this phone. [missingBytes] is
+/// what an add-on file it works without takes to download, while it is on; 0 otherwise.
+/// [left] is the photos left over every pass of its analysis, and [firstPassDone] that its
+/// first pass has nothing left, only deeper ones. [lastFailure] is the last download's, until
+/// the next one starts.
 typedef SmartFeature = ({
   Feature feature,
   FeatureState state,
   int downloadBytes,
   int installedBytes,
+  int missingBytes,
+  int left,
+  bool firstPassDone,
   String licenceName,
   String licenceText,
   bool needsConsent,

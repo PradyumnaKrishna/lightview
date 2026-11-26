@@ -1,14 +1,60 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.ml
 
+import com.sun.net.httpserver.HttpServer
 import `in`.onpy.lightview.engine.PipelineHarness
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
+import java.net.InetSocketAddress
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class SmartFeaturesTest {
+    private val requested = mutableListOf<String>()
+    private val refused = mutableSetOf<String>()
+
+    private val server =
+        HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { ex ->
+                val file = ex.requestURI.path.removePrefix("/")
+                requested += file
+                if (file in refused) {
+                    ex.sendResponseHeaders(500, -1)
+                } else {
+                    val bytes = fakeModelBytes(file)
+                    ex.sendResponseHeaders(200, bytes.size.toLong())
+                    ex.responseBody.use { it.write(bytes) }
+                }
+                ex.close()
+            }
+            start()
+        }
+
+    @AfterTest
+    fun stopServer() = server.stop(0)
+
+    private fun PipelineHarness.downloading() =
+        SmartFeatures(
+            fakeCatalog("http://127.0.0.1:${server.address.port}/"),
+            models,
+            ModelFetcher(
+                models,
+                { Long.MAX_VALUE },
+                OkHttpClient(),
+                hosts = setOf("127.0.0.1"),
+                schemes = setOf("http"),
+                floorBytes = 0,
+            ),
+            store,
+            { true },
+            {},
+        )
+
     private fun PipelineHarness.features(consented: Boolean = false) =
         SmartFeatures(
             fakeCatalog(),
@@ -61,26 +107,154 @@ class SmartFeaturesTest {
     fun `what a batch found before its component was removed is not written back`() =
         runTest {
             val h = PipelineHarness().apply { indexed("a.jpg") }
-            val pack = fakeCatalog().packFor(Component.PhotoSearch)
-            h.models.installFake(pack)
+            val plans = fakeCatalog()
+            h.models.installFake(plans.packFor(Component.PhotoSearch))
             h.analysis().pending()
             val key = h.contentKey("a.jpg")
+            val pass = plans.plan(Component.PhotoSearch, PeopleMode.Standard).passes.single()
             val late =
                 DerivedStore.Record(
                     key,
-                    pack.derivation(
-                        Analysis.IMAGE_VERSION,
-                    ),
-                    DerivedStore.Result.Image(
-                        FloatArray(4) {
-                            1f
-                        },
-                    ),
+                    pass.id,
+                    pass.derivation,
+                    DerivedStore.Result.Image(FloatArray(4) { 1f }),
                 )
 
             h.features().remove(Component.PhotoSearch)
             h.store.record(listOf(late))
 
             assertNull(h.store.imageVector(key))
+        }
+
+    @Test
+    fun `removing People during a pass leaves nothing of it behind`() =
+        runTest {
+            val h = PipelineHarness().apply { indexed("a.jpg", "b.jpg") }
+            val plans = fakeCatalog()
+            h.models.installFake(plans.packFor(Component.People))
+            h.models.installFake(plans.finderAddOn)
+            val features = h.features()
+            // The user removes People while the medium finder is on its first photo.
+            val runtime =
+                FakeRuntime().apply {
+                    sees = { model, _ ->
+                        if (model.name == "scrfd-2.5g") features.remove(Component.People)
+                        null
+                    }
+                }
+
+            h.analysis(runtime).slice { true }
+
+            assertEquals(emptyList(), h.store.faceRows())
+            assertEquals(
+                0,
+                h.catalog.db.analysisQueries
+                    .analysisStateCount()
+                    .executeAsOne(),
+            )
+            assertNull(h.analysis().pending())
+        }
+
+    @Test
+    fun `a medium finder that won't load leaves People on, a base model that won't is broken`() =
+        runTest {
+            val h = PipelineHarness()
+            val plans = fakeCatalog()
+            h.models.installFake(plans.packFor(Component.People))
+            h.models.installFake(plans.finderAddOn)
+            val features = h.features()
+
+            fun people() =
+                features.features.value
+                    .first { it.component == Component.People }
+                    .state
+
+            features.unloadable(plans.finderAddOn, "won't load")
+            assertEquals(SmartFeatures.State.On, people())
+
+            features.unloadable(plans.packFor(Component.People), "won't load")
+            assertIs<SmartFeatures.State.Broken>(people())
+        }
+
+    @Test
+    fun `turning People on installs the base pack and the medium finder, and removing it removes both`() =
+        runBlocking<Unit> {
+            val h = PipelineHarness()
+            val plans = fakeCatalog()
+
+            val features = h.downloading()
+
+            assertEquals(SmartFeatures.Download.Installed, features.download(Component.People))
+            assertIs<Models.State.On>(h.models.state(plans.packFor(Component.People)))
+            assertIs<Models.State.On>(h.models.state(plans.finderAddOn))
+
+            features.remove(Component.People)
+            assertEquals(Models.State.Off, h.models.state(plans.packFor(Component.People)))
+            assertEquals(Models.State.Off, h.models.state(plans.finderAddOn))
+        }
+
+    @Test
+    fun `a medium finder that is broken shows as one more file, and downloading it again makes refining due`() =
+        runBlocking<Unit> {
+            val h = PipelineHarness().apply { indexed("a.jpg") }
+            val plans = fakeCatalog()
+            h.models.installFake(plans.packFor(Component.People))
+            h.models.installFake(plans.finderAddOn)
+            val features = h.downloading()
+            val runtime = FakeRuntime().apply { broken = { it.name == "scrfd-2.5g" } }
+            val analysis = h.analysis(runtime, unloadable = features::unloadable)
+
+            fun people() = features.features.value.first { it.component == Component.People }
+            analysis.slice { true }
+
+            assertEquals(SmartFeatures.State.On, people().state)
+            assertEquals(listOf(plans.finderAddOn.id), people().missing.map { it.id })
+            assertNull(analysis.pending())
+
+            runtime.broken = { false }
+            features.download(Component.People)
+
+            assertEquals(emptyList(), people().missing)
+            assertNotNull(analysis.pending())
+            assertEquals(mapOf(PassId.Refine to 1), analysis.left())
+        }
+
+    @Test
+    fun `a medium finder that fails to download leaves People on and says why, and again fetches only it`() =
+        runBlocking<Unit> {
+            val h = PipelineHarness()
+            val plans = fakeCatalog()
+            val features = h.downloading()
+            refused +=
+                plans.finderAddOn.models
+                    .single()
+                    .file
+
+            val failed = features.download(Component.People)
+
+            val people = features.features.value.first { it.component == Component.People }
+            assertIs<SmartFeatures.Download.Failed>(failed)
+            assertEquals(SmartFeatures.State.On, people.state)
+            assertEquals(listOf(plans.finderAddOn.id), people.missing.map { it.id })
+            assertNotNull(people.lastFailure)
+
+            refused.clear()
+            requested.clear()
+            features.download(Component.People)
+
+            assertEquals(
+                listOf(
+                    plans.finderAddOn.models
+                        .single()
+                        .file,
+                ),
+                requested,
+            )
+            assertEquals(
+                emptyList(),
+                features.features.value
+                    .first { it.component == Component.People }
+                    .missing,
+            )
         }
 }

@@ -1,76 +1,109 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 
--- The Analysis stage's targets: for each kind of analysis whose component is on and
--- loads, the derivation its results must come from (ModelPack.derivation). The stage
--- records them before it works, as work_target does for the other stages.
+-- The Analysis stage's targets: one row per pass whose models are installed and load, with the
+-- derivation its results must have, its rank (lowest first), and for a pass that deepens
+-- another the pass it follows (after) and the raw score (gate) that sends a photo on. The
+-- stage records them before it works, as work_target does for the other stages.
 CREATE TABLE analysis_target (
-    kind TEXT NOT NULL PRIMARY KEY,  -- 'faces' | 'image'
-    derivation TEXT NOT NULL
+    pass TEXT NOT NULL PRIMARY KEY,  -- 'faces' | 'faces.refine' | 'faces.compare' | 'image'
+    kind TEXT NOT NULL,              -- 'faces' | 'image'
+    derivation TEXT NOT NULL,
+    rank INTEGER NOT NULL,
+    after TEXT,
+    gate REAL
 );
 
 -- A mirror of derived.db's analysis rows, so what is due is one query. Written after derived.db;
 -- refilled from it when the two differ.
 CREATE TABLE analysis_state (
     content_key TEXT NOT NULL,
-    kind TEXT NOT NULL,
+    pass TEXT NOT NULL,
     derivation TEXT NOT NULL,
-    PRIMARY KEY (content_key, kind)
+    best REAL,
+    found INTEGER,
+    PRIMARY KEY (content_key, pass)
 );
 
--- Content with a kept master (upright, so analysis needs no orientation) that a target's
--- results are missing or outdated for, one row per content, with its newest capture time.
+-- One row per content and pass due, with the pass's rank and the content's newest capture
+-- time. Content with a kept master (upright, so analysis needs no orientation) is due for a
+-- pass when its result for it is missing or outdated and:
+--   - the pass follows none: no deeper pass that follows it is current (a current deeper find
+--     covers it); or
+--   - the pass follows another: that one is current with a face found, or a best score of
+--     at least the gate.
 -- Analysis reads only kept masters: it never downloads.
 CREATE VIEW analysis_due AS
-SELECT d.content_key, min(d.asset_id) AS asset_id, min(d.name) AS name, max(d.local_date_time) AS local_date_time
+SELECT d.content_key, t.pass, t.rank,
+       min(d.asset_id) AS asset_id, min(d.name) AS name, max(d.local_date_time) AS local_date_time
 FROM metadata_done d
 JOIN preview_state p ON p.content_key = d.content_key AND p.master = 'kept'
+CROSS JOIN analysis_target t
 -- A preview asked for again is analysed once it is replaced, not before.
-WHERE d.content_key NOT IN (SELECT content_key FROM master_again) AND EXISTS (
-    SELECT 1 FROM analysis_target t
-    WHERE NOT EXISTS (
-        SELECT 1 FROM analysis_state s
-        WHERE s.content_key = d.content_key AND s.kind = t.kind AND s.derivation = t.derivation
-    )
-)
-GROUP BY d.content_key;
+WHERE d.content_key NOT IN (SELECT content_key FROM master_again)
+  AND NOT EXISTS (
+      SELECT 1 FROM analysis_state s
+      WHERE s.content_key = d.content_key AND s.pass = t.pass AND s.derivation = t.derivation
+  )
+  AND CASE WHEN t.after IS NULL
+      THEN NOT EXISTS (
+          SELECT 1 FROM analysis_target deeper
+          JOIN analysis_state s ON s.pass = deeper.pass AND s.derivation = deeper.derivation
+          WHERE deeper.after = t.pass AND s.content_key = d.content_key
+      )
+      ELSE EXISTS (
+          SELECT 1 FROM analysis_target prior
+          JOIN analysis_state s ON s.pass = prior.pass AND s.derivation = prior.derivation
+          WHERE prior.pass = t.after AND s.content_key = d.content_key AND (s.found > 0 OR s.best >= t.gate)
+      )
+  END
+GROUP BY d.content_key, t.pass;
 
 setAnalysisTarget:
-INSERT OR REPLACE INTO analysis_target(kind, derivation) VALUES (?, ?);
+INSERT OR REPLACE INTO analysis_target(pass, kind, derivation, rank, after, gate) VALUES (?, ?, ?, ?, ?, ?);
 
 dropAnalysisTarget:
+DELETE FROM analysis_target WHERE pass = ?;
+
+dropAnalysisTargetsOfKind:
 DELETE FROM analysis_target WHERE kind = ?;
 
--- Due content, newest first, but for content waiting out an attempt's backoff, set
--- aside after too many (a photo that keeps crashing a model), or whose problem the
--- user ignores.
-dueForAnalysis:
-SELECT a.content_key, a.asset_id, a.name FROM analysis_due a
-WHERE NOT EXISTS (
-    SELECT 1 FROM work_attempt w
-    WHERE w.stage = 'analysis' AND w.content_key = a.content_key AND (w.parked OR w.next_attempt_at > :now)
-)
-  AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'analysis' AND i.content_key = a.content_key)
-ORDER BY a.local_date_time DESC, a.content_key
-LIMIT :limit;
-
--- What is left, for the stage's count and Activity: content waiting out a backoff
--- included, set-aside and ignored content not.
-analysisLeft:
-SELECT count(*) FROM analysis_due a
+CREATE VIEW analysis_open AS
+SELECT a.content_key, a.pass, a.rank, a.asset_id, a.name, a.local_date_time FROM analysis_due a
 WHERE NOT EXISTS (SELECT 1 FROM work_attempt w WHERE w.stage = 'analysis' AND w.content_key = a.content_key AND w.parked)
   AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'analysis' AND i.content_key = a.content_key);
 
+lowestDuePass:
+SELECT a.pass FROM analysis_open a
+WHERE NOT EXISTS (SELECT 1 FROM work_attempt w WHERE w.stage = 'analysis' AND w.content_key = a.content_key AND w.next_attempt_at > :now)
+ORDER BY a.rank
+LIMIT 1;
+
+dueForPass:
+SELECT a.content_key, a.asset_id, a.name FROM analysis_open a
+WHERE a.pass = :pass
+  AND NOT EXISTS (SELECT 1 FROM work_attempt w WHERE w.stage = 'analysis' AND w.content_key = a.content_key AND w.next_attempt_at > :now)
+ORDER BY a.local_date_time DESC, a.content_key
+LIMIT :limit;
+
+-- What is left, for the stage's count and Activity: photos open for any pass, waiting out a
+-- backoff included.
+analysisLeft:
+SELECT count(DISTINCT a.content_key) FROM analysis_open a;
+
+-- What is left of each pass with any: content open for it, waiting out a backoff included.
+analysisLeftByPass:
+SELECT pass, count(*) FROM analysis_open GROUP BY pass;
+
 analysisNextAttempt:
-SELECT min(w.next_attempt_at) AS next_at FROM work_attempt w JOIN analysis_due a ON a.content_key = w.content_key
-WHERE w.stage = 'analysis' AND w.parked = 0 AND w.next_attempt_at > :now
-  AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'analysis' AND i.content_key = w.content_key);
+SELECT min(w.next_attempt_at) AS next_at FROM work_attempt w JOIN analysis_open a ON a.content_key = w.content_key
+WHERE w.stage = 'analysis' AND w.next_attempt_at > :now;
 
 -- Attempts a crash left, which say nothing once the derivation or the component changes.
 dropAnalysisAttempts:
 DELETE FROM work_attempt WHERE stage = 'analysis';
 
 putAnalysisState:
-INSERT OR REPLACE INTO analysis_state(content_key, kind, derivation) VALUES (?, ?, ?);
+INSERT OR REPLACE INTO analysis_state(content_key, pass, derivation, best, found) VALUES (?, ?, ?, ?, ?);
 
 analysisStateCount:
 SELECT count(*) FROM analysis_state;
@@ -78,29 +111,28 @@ SELECT count(*) FROM analysis_state;
 clearAnalysisState:
 DELETE FROM analysis_state;
 
-forgetAnalysisKind:
-DELETE FROM analysis_state WHERE kind = ?;
+dropAnalysisState:
+DELETE FROM analysis_state WHERE content_key = ? AND pass = ?;
+
+forgetAnalysisPasses:
+DELETE FROM analysis_state WHERE pass IN ?;
 
 forgetAnalysisContent:
 DELETE FROM analysis_state WHERE content_key IN ?;
 
--- What a content's analysis was derived from, kind by kind.
+-- What a content's analysis was derived from, pass by pass.
 analysisStateOf:
-SELECT kind, derivation FROM analysis_state WHERE content_key = ?;
+SELECT pass, derivation FROM analysis_state WHERE content_key = ?;
 
--- The derivations results are kept under now, by kind.
+-- The derivations results are kept under now, by pass.
 analysisTargets:
-SELECT kind, derivation FROM analysis_target;
+SELECT pass, kind, derivation, rank, after, gate FROM analysis_target;
 
 replacedAmong:
 SELECT content_key FROM master_again WHERE content_key IN ?;
 
 -- Whether any content is due now, not waiting out a backoff.
 anyDueForAnalysis:
-SELECT count(*) > 0 FROM (SELECT 1 FROM analysis_due a
-WHERE NOT EXISTS (
-    SELECT 1 FROM work_attempt w
-    WHERE w.stage = 'analysis' AND w.content_key = a.content_key AND (w.parked OR w.next_attempt_at > :now)
-)
-  AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'analysis' AND i.content_key = a.content_key)
+SELECT count(*) > 0 FROM (SELECT 1 FROM analysis_open a
+WHERE NOT EXISTS (SELECT 1 FROM work_attempt w WHERE w.stage = 'analysis' AND w.content_key = a.content_key AND w.next_attempt_at > :now)
 LIMIT 1);

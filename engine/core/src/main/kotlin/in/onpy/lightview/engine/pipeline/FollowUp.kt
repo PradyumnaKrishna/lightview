@@ -69,7 +69,9 @@ fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
 
                             // Only the user releases these: a resume, a sign-in, space, a key.
                             // SystemJob: only stages with jobs of their own wait for it, filtered out above.
-                            is Wait.Paused, Wait.SignedOut, Wait.StorageLow, Wait.NeedsPassphrase, Wait.SystemJob -> {
+                            is Wait.Paused, Wait.SignedOut, Wait.StorageLow, Wait.NeedsPassphrase, Wait.SystemJob,
+                            Wait.Memory, Wait.Hot,
+                            -> {
                                 null
                             }
                         }
@@ -139,9 +141,23 @@ fun jobDelay(stage: StageId, outcome: RunOutcome, now: Instant): Duration? =
 
         is RunOutcome.WaitFor -> {
             when (outcome.waits[stage]) {
-                Wait.SystemJob, Wait.Charger, Wait.BatteryLow -> Duration.ZERO
-                null -> outcome.later[stage]?.let { Duration.between(now, it).coerceAtLeast(Duration.ZERO) }
-                else -> null
+                Wait.SystemJob, Wait.Charger, Wait.BatteryLow -> {
+                    Duration.ZERO
+                }
+
+                null, Wait.Memory, Wait.Hot -> {
+                    outcome.later[stage]?.let {
+                        Duration
+                            .between(
+                                now,
+                                it,
+                            ).coerceAtLeast(Duration.ZERO)
+                    }
+                }
+
+                else -> {
+                    null
+                }
             }
         }
 

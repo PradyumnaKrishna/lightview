@@ -6,10 +6,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import `in`.onpy.lightview.engine.ml.Align
 import `in`.onpy.lightview.engine.ml.Component
 import `in`.onpy.lightview.engine.ml.DetectedFace
+import `in`.onpy.lightview.engine.ml.Detection
 import `in`.onpy.lightview.engine.ml.Faces
 import `in`.onpy.lightview.engine.ml.Inferred
 import `in`.onpy.lightview.engine.ml.ModelCatalog
 import `in`.onpy.lightview.engine.ml.Pixels
+import `in`.onpy.lightview.engine.ml.Role
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -28,6 +30,8 @@ import kotlin.test.assertTrue
 @RunWith(AndroidJUnit4::class)
 class PeopleRunnersTest {
     private val pack = ModelCatalog.RELEASE.packFor(Component.People)
+    private val finder = pack.model(Role.FaceDetector)
+    private val comparer = pack.model(Role.FaceEmbedder)
 
     @Test
     fun findsAndMatchesAFaceAsTheMacDoes() {
@@ -38,14 +42,14 @@ class PeopleRunnersTest {
         val runtime = OnnxRuntime()
         val detector =
             assertIs<Inferred.Done<*>>(
-                runtime.faceDetector(pack, File(DIR, "det_500m.onnx")),
+                runtime.faceDetector(finder, File(DIR, "det_500m.onnx")),
             ).value as ScrfdDetector
         val embedder =
             assertIs<Inferred.Done<*>>(
-                runtime.faceEmbedder(pack, File(DIR, "w600k_mbf.onnx")),
-            ).value as MobileFaceNetEmbedder
+                runtime.faceEmbedder(comparer, File(DIR, "w600k_mbf.onnx")),
+            ).value as ArcFaceEmbedder
 
-        val face = assertIs<Inferred.Done<List<DetectedFace>>>(detector.use { it.detect(image) }).value.first()
+        val face = assertIs<Inferred.Done<Detection>>(detector.use { it.detect(image) }).value.faces.first()
         val chip = Align.chip(image, Align.pointsIn(image, face), Faces.ARCFACE_112, 112)
         val vector = assertIs<Inferred.Done<List<FloatArray>>>(embedder.use { it.embed(listOf(chip)) }).value.single()
 
@@ -71,9 +75,8 @@ class PeopleRunnersTest {
         val image = decode(File(DIR, "face.jpg"))
         val embedder =
             assertIs<Inferred.Done<*>>(
-                OnnxRuntime().faceEmbedder(pack, File(DIR, "w600k_mbf.onnx")),
-            ).value as MobileFaceNetEmbedder
-        // Chips cut from two places of the photo: what matters is that the batch keeps them apart.
+                OnnxRuntime().faceEmbedder(comparer, File(DIR, "w600k_mbf.onnx")),
+            ).value as ArcFaceEmbedder
         val chip = Align.chip(image, Faces.ARCFACE_112, Faces.ARCFACE_112, 112)
         val other =
             Align.chip(

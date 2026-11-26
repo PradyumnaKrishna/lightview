@@ -15,6 +15,8 @@ import `in`.onpy.lightview.engine.library.DeviceFacts
 import `in`.onpy.lightview.engine.library.StandbyBucket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 import java.time.Clock
 
 /**
@@ -58,15 +60,19 @@ class Reliability internal constructor(
             EngineLog.info(
                 "${work.dbValue} run (${trigger.dbValue}) ended: ${outcome.dbValue}${detail?.let {
                     ", $it"
-                }.orEmpty()}",
+                }.orEmpty()}; ${placement()}",
             )
             db.runLogQueries.finish(clock.millis(), outcome.dbValue, detail?.take(300), id)
         }
     }
 
-    /** Logs a run starting now, with the device's state; keeps the newest [KEEP_RUNS] of its [work]. */
-    fun begin(work: Work, trigger: RunTrigger, foreground: Boolean): Run =
-        db.transactionWithResult {
+    /**
+     * Logs a run starting now, with the device's state and where it runs ([placement]); keeps the
+     * newest [KEEP_RUNS] of its [work].
+     */
+    fun begin(work: Work, trigger: RunTrigger, foreground: Boolean): Run {
+        EngineLog.info("${work.dbValue} run (${trigger.dbValue}) started; ${placement()}")
+        return db.transactionWithResult {
             db.runLogQueries.begin(
                 work.dbValue,
                 trigger.dbValue,
@@ -81,6 +87,18 @@ class Reliability internal constructor(
             db.runLogQueries.prune(work.dbValue, KEEP_RUNS)
             Run(id, work, trigger)
         }
+    }
+
+    /** Which cores the process may use (`/proc/self/cpuset`: a background run is held to the little ones) and how hot the phone is. */
+    private fun placement(): String {
+        val cpuset =
+            try {
+                File("/proc/self/cpuset").readText().trim()
+            } catch (e: IOException) {
+                "unknown"
+            }
+        return "cpuset $cpuset, thermal ${thermalName(power.currentThermalStatus)}"
+    }
 
     /** Logs how the app's process ended since the last time; call when the engine opens. */
     fun recordExits() {
@@ -96,7 +114,7 @@ class Reliability internal constructor(
                 .filter { it.timestamp > since }
         db.transaction {
             for (exit in exits.sortedBy { it.timestamp }) {
-                db.runLogQueries.exited(exitReason(exit.reason), exit.timestamp, exit.timestamp, exit.description)
+                db.runLogQueries.exited(exitReason(exit), exit.timestamp, exit.timestamp, exit.description)
             }
             db.runLogQueries.prune(EXIT, KEEP_RUNS)
         }
@@ -133,9 +151,13 @@ class Reliability internal constructor(
 
     private fun Boolean.asLong() = if (this) 1L else 0L
 
+    // Android 17's memory limiter names itself in the description, under a reason of its own choosing.
+    private fun exitReason(exit: ApplicationExitInfo) =
+        if (exit.description?.contains("MemoryLimiter") == true) MEMORY_LIMIT else exitReason(exit.reason)
+
     private fun exitReason(reason: Int) =
         when (reason) {
-            ApplicationExitInfo.REASON_LOW_MEMORY -> "low memory"
+            ApplicationExitInfo.REASON_LOW_MEMORY -> LOW_MEMORY
             ApplicationExitInfo.REASON_CRASH -> "crash"
             ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
             ApplicationExitInfo.REASON_ANR -> "not responding"
@@ -154,7 +176,37 @@ class Reliability internal constructor(
     companion object {
         private const val KEEP_RUNS = 300L
         private const val EXIT = "exit"
+        private const val LOW_MEMORY = "low memory"
+        private const val MEMORY_LIMIT = "memory limit"
         private const val MAX_EXITS = 20
+
+        private fun thermalName(status: Int) =
+            when (status) {
+                PowerManager.THERMAL_STATUS_NONE -> "none"
+                PowerManager.THERMAL_STATUS_LIGHT -> "light"
+                PowerManager.THERMAL_STATUS_MODERATE -> "moderate"
+                PowerManager.THERMAL_STATUS_SEVERE -> "severe"
+                PowerManager.THERMAL_STATUS_CRITICAL -> "critical"
+                PowerManager.THERMAL_STATUS_EMERGENCY -> "emergency"
+                PowerManager.THERMAL_STATUS_SHUTDOWN -> "shutdown"
+                else -> "status $status"
+            }
+
+        /**
+         * What ended the newest analysis run, when it was memory: the reason of a process exit
+         * after it started (the first, not the newest) and left it unfinished. [runs] are newest first, as [recentRuns] gives them.
+         */
+        fun analysisEndedByMemory(runs: List<Run_log>): String? {
+            val run =
+                runs.firstOrNull { it.work == Work.Pipeline.dbValue && it.trigger == RunTrigger.Analysis.dbValue }
+                    ?: return null
+            if (run.outcome != null) return null
+            return runs
+                .filter { it.work == EXIT && it.started_at >= run.started_at }
+                .minByOrNull { it.started_at }
+                ?.trigger
+                ?.takeIf { it == LOW_MEMORY || it == MEMORY_LIMIT }
+        }
 
         /**
          * A stop reason (WorkManager's `WorkInfo.STOP_REASON_*`, the same values as

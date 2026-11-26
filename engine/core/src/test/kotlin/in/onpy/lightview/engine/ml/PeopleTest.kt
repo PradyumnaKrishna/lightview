@@ -170,7 +170,7 @@ class PeopleTest {
         val before = assign(first)
         val previous =
             FaceGroups.Grouping(
-                before.placed.filter { it.group != null }.associate { it.face.id to FaceGroups.Placed(it.group!!) },
+                before.placed.filter { it.group != null }.associate { it.face.id to it.group!! },
                 100,
             )
         val group = before.personOf(photo(0))!!

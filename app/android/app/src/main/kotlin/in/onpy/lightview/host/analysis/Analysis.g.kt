@@ -240,9 +240,12 @@ enum class DownloadFailureMessage(val raw: Int) {
 
 /**
  * One smart feature on this phone: its state ([downloadedBytes] of [downloadBytes] while
- * downloading, [cantLoadReason] while it can't load), what it takes, its licence, and
- * whether the user accepted that licence here. [lastFailure]: the last download's, until
- * the next one starts.
+ * downloading, [cantLoadReason] while it can't load), what it takes (every file it needs, one
+ * download), its licence, and whether the user accepted that licence here. [missingBytes]:
+ * what an add-on file still to fetch takes while the feature is on and works without it, else
+ * 0; downloading again fetches it alone. [left]: photos left over every pass of its analysis,
+ * and [firstPassDone]: its first pass has nothing left, only deeper ones. [lastFailure]: the
+ * last download's, until the next one starts.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -252,6 +255,9 @@ data class FeatureMessage (
   val downloadedBytes: Long,
   val downloadBytes: Long,
   val installedBytes: Long,
+  val missingBytes: Long,
+  val left: Long,
+  val firstPassDone: Boolean,
   val cantLoadReason: String? = null,
   val licenceName: String,
   val licenceText: String,
@@ -267,13 +273,16 @@ data class FeatureMessage (
       val downloadedBytes = pigeonVar_list[2] as Long
       val downloadBytes = pigeonVar_list[3] as Long
       val installedBytes = pigeonVar_list[4] as Long
-      val cantLoadReason = pigeonVar_list[5] as String?
-      val licenceName = pigeonVar_list[6] as String
-      val licenceText = pigeonVar_list[7] as String
-      val needsConsent = pigeonVar_list[8] as Boolean
-      val consented = pigeonVar_list[9] as Boolean
-      val lastFailure = pigeonVar_list[10] as DownloadFailureMessage?
-      return FeatureMessage(component, state, downloadedBytes, downloadBytes, installedBytes, cantLoadReason, licenceName, licenceText, needsConsent, consented, lastFailure)
+      val missingBytes = pigeonVar_list[5] as Long
+      val left = pigeonVar_list[6] as Long
+      val firstPassDone = pigeonVar_list[7] as Boolean
+      val cantLoadReason = pigeonVar_list[8] as String?
+      val licenceName = pigeonVar_list[9] as String
+      val licenceText = pigeonVar_list[10] as String
+      val needsConsent = pigeonVar_list[11] as Boolean
+      val consented = pigeonVar_list[12] as Boolean
+      val lastFailure = pigeonVar_list[13] as DownloadFailureMessage?
+      return FeatureMessage(component, state, downloadedBytes, downloadBytes, installedBytes, missingBytes, left, firstPassDone, cantLoadReason, licenceName, licenceText, needsConsent, consented, lastFailure)
     }
   }
   fun toList(): List<Any?> {
@@ -283,6 +292,9 @@ data class FeatureMessage (
       downloadedBytes,
       downloadBytes,
       installedBytes,
+      missingBytes,
+      left,
+      firstPassDone,
       cantLoadReason,
       licenceName,
       licenceText,
@@ -299,7 +311,7 @@ data class FeatureMessage (
       return true
     }
     val other = other as FeatureMessage
-    return AnalysisPigeonUtils.deepEquals(this.component, other.component) && AnalysisPigeonUtils.deepEquals(this.state, other.state) && AnalysisPigeonUtils.deepEquals(this.downloadedBytes, other.downloadedBytes) && AnalysisPigeonUtils.deepEquals(this.downloadBytes, other.downloadBytes) && AnalysisPigeonUtils.deepEquals(this.installedBytes, other.installedBytes) && AnalysisPigeonUtils.deepEquals(this.cantLoadReason, other.cantLoadReason) && AnalysisPigeonUtils.deepEquals(this.licenceName, other.licenceName) && AnalysisPigeonUtils.deepEquals(this.licenceText, other.licenceText) && AnalysisPigeonUtils.deepEquals(this.needsConsent, other.needsConsent) && AnalysisPigeonUtils.deepEquals(this.consented, other.consented) && AnalysisPigeonUtils.deepEquals(this.lastFailure, other.lastFailure)
+    return AnalysisPigeonUtils.deepEquals(this.component, other.component) && AnalysisPigeonUtils.deepEquals(this.state, other.state) && AnalysisPigeonUtils.deepEquals(this.downloadedBytes, other.downloadedBytes) && AnalysisPigeonUtils.deepEquals(this.downloadBytes, other.downloadBytes) && AnalysisPigeonUtils.deepEquals(this.installedBytes, other.installedBytes) && AnalysisPigeonUtils.deepEquals(this.missingBytes, other.missingBytes) && AnalysisPigeonUtils.deepEquals(this.left, other.left) && AnalysisPigeonUtils.deepEquals(this.firstPassDone, other.firstPassDone) && AnalysisPigeonUtils.deepEquals(this.cantLoadReason, other.cantLoadReason) && AnalysisPigeonUtils.deepEquals(this.licenceName, other.licenceName) && AnalysisPigeonUtils.deepEquals(this.licenceText, other.licenceText) && AnalysisPigeonUtils.deepEquals(this.needsConsent, other.needsConsent) && AnalysisPigeonUtils.deepEquals(this.consented, other.consented) && AnalysisPigeonUtils.deepEquals(this.lastFailure, other.lastFailure)
   }
 
   override fun hashCode(): Int {
@@ -309,6 +321,9 @@ data class FeatureMessage (
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.downloadedBytes)
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.downloadBytes)
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.installedBytes)
+    result = 31 * result + AnalysisPigeonUtils.deepHash(this.missingBytes)
+    result = 31 * result + AnalysisPigeonUtils.deepHash(this.left)
+    result = 31 * result + AnalysisPigeonUtils.deepHash(this.firstPassDone)
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.cantLoadReason)
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.licenceName)
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.licenceText)
@@ -318,7 +333,7 @@ data class FeatureMessage (
     return result
   }
   override fun toString(): String {
-    return "FeatureMessage(component=$component, state=$state, downloadedBytes=$downloadedBytes, downloadBytes=$downloadBytes, installedBytes=$installedBytes, cantLoadReason=$cantLoadReason, licenceName=$licenceName, licenceText=$licenceText, needsConsent=$needsConsent, consented=$consented, lastFailure=$lastFailure)"
+    return "FeatureMessage(component=$component, state=$state, downloadedBytes=$downloadedBytes, downloadBytes=$downloadBytes, installedBytes=$installedBytes, missingBytes=$missingBytes, left=$left, firstPassDone=$firstPassDone, cantLoadReason=$cantLoadReason, licenceName=$licenceName, licenceText=$licenceText, needsConsent=$needsConsent, consented=$consented, lastFailure=$lastFailure)"
   }
 }
 
@@ -506,7 +521,7 @@ interface AnalysisApi {
   suspend fun acceptLicence(component: ComponentMessage)
   /** Runs as user-started work that goes on after the app leaves; returns when it ends, joining one under way. */
   suspend fun download(component: ComponentMessage)
-  /** Cancels [component]'s download, if one runs; nothing of it is kept. */
+  /** Cancels [component]'s download, if one runs; a pack already installed stays, the one being fetched is not kept. */
   fun cancelDownload(component: ComponentMessage)
   /** Removes [component]'s models and what they found; false while it downloads. */
   suspend fun remove(component: ComponentMessage): Boolean

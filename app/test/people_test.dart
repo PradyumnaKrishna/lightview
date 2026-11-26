@@ -64,6 +64,22 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('the analysis line turns from finding faces to looking closer when the first pass is done', (
+    tester,
+  ) async {
+    await openPeople(tester);
+    final features = engine.smartFeatures;
+
+    features.analysing(Feature.people, left: 3120);
+    await tester.pumpAndSettle();
+    expect(find.text('Finding faces · 3,120 photos left'), findsOneWidget);
+
+    features.analysing(Feature.people, left: 3120, firstPassDone: true);
+    await tester.pumpAndSettle();
+    expect(find.text('Looking closer · 3,120 photos left'), findsOneWidget);
+    expect(find.textContaining('Finding faces'), findsNothing);
+  });
+
   testWidgets('naming someone shows the name on their page', (tester) async {
     await openPeople(tester);
     await openUnnamed(tester);

@@ -47,6 +47,7 @@ import `in`.onpy.lightview.engine.library.LibraryStatus
 import `in`.onpy.lightview.engine.ml.DerivedStore
 import `in`.onpy.lightview.engine.ml.ModelCatalog
 import `in`.onpy.lightview.engine.ml.ModelRuntime
+import `in`.onpy.lightview.engine.ml.PhoneLoad
 import `in`.onpy.lightview.engine.ml.PixelDecoder
 import `in`.onpy.lightview.engine.ml.onnx.OnnxRuntime
 import `in`.onpy.lightview.engine.pipeline.Conditions
@@ -146,6 +147,8 @@ class LightViewEngine internal constructor(
     /** Runs smart features' models; tests run fakes. */
     modelRuntime: ModelRuntime = OnnxRuntime(),
     pixels: PixelDecoder = AndroidPixels,
+    /** The memory and heat analysis reads before each photo; tests give a phone with plenty. */
+    phone: PhoneLoad = AndroidPhoneLoad(context),
 ) {
     /** What smart features found in photos, with its mirror in the catalog. */
     private val derivedStore = DerivedStore(derived, database, clock) { Log.i(AndroidPreviewCodec.PERF_TAG, it) }
@@ -282,6 +285,7 @@ class LightViewEngine internal constructor(
             modelSchemes,
             modelRuntime,
             pixels,
+            phone,
             attempts,
             activity,
             clock,

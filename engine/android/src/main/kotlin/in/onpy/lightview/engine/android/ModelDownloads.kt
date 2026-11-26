@@ -49,7 +49,7 @@ class ModelDownloads internal constructor(
         }
     }
 
-    /** Cancels [component]'s download, if one runs; nothing of it is kept. */
+    /** Cancels [component]'s download, if one runs; a pack already installed stays, the one being fetched is not kept. */
     fun cancel(component: Component) {
         running[component]?.cancel()
     }

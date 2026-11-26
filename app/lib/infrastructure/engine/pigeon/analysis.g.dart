@@ -96,9 +96,12 @@ enum FeatureStateMessage { off, downloading, on, cantLoad }
 enum DownloadFailureMessage { noSpace, mismatch, unreachable, hostRefused }
 
 /// One smart feature on this phone: its state ([downloadedBytes] of [downloadBytes] while
-/// downloading, [cantLoadReason] while it can't load), what it takes, its licence, and
-/// whether the user accepted that licence here. [lastFailure]: the last download's, until
-/// the next one starts.
+/// downloading, [cantLoadReason] while it can't load), what it takes (every file it needs, one
+/// download), its licence, and whether the user accepted that licence here. [missingBytes]:
+/// what an add-on file still to fetch takes while the feature is on and works without it, else
+/// 0; downloading again fetches it alone. [left]: photos left over every pass of its analysis,
+/// and [firstPassDone]: its first pass has nothing left, only deeper ones. [lastFailure]: the
+/// last download's, until the next one starts.
 class FeatureMessage {
   FeatureMessage({
     required this.component,
@@ -106,6 +109,9 @@ class FeatureMessage {
     required this.downloadedBytes,
     required this.downloadBytes,
     required this.installedBytes,
+    required this.missingBytes,
+    required this.left,
+    required this.firstPassDone,
     this.cantLoadReason,
     required this.licenceName,
     required this.licenceText,
@@ -123,6 +129,12 @@ class FeatureMessage {
   int downloadBytes;
 
   int installedBytes;
+
+  int missingBytes;
+
+  int left;
+
+  bool firstPassDone;
 
   String? cantLoadReason;
 
@@ -143,6 +155,9 @@ class FeatureMessage {
       downloadedBytes,
       downloadBytes,
       installedBytes,
+      missingBytes,
+      left,
+      firstPassDone,
       cantLoadReason,
       licenceName,
       licenceText,
@@ -164,12 +179,15 @@ class FeatureMessage {
       downloadedBytes: result[2]! as int,
       downloadBytes: result[3]! as int,
       installedBytes: result[4]! as int,
-      cantLoadReason: result[5] as String?,
-      licenceName: result[6]! as String,
-      licenceText: result[7]! as String,
-      needsConsent: result[8]! as bool,
-      consented: result[9]! as bool,
-      lastFailure: result[10] as DownloadFailureMessage?,
+      missingBytes: result[5]! as int,
+      left: result[6]! as int,
+      firstPassDone: result[7]! as bool,
+      cantLoadReason: result[8] as String?,
+      licenceName: result[9]! as String,
+      licenceText: result[10]! as String,
+      needsConsent: result[11]! as bool,
+      consented: result[12]! as bool,
+      lastFailure: result[13] as DownloadFailureMessage?,
     );
   }
 
@@ -187,6 +205,9 @@ class FeatureMessage {
         _deepEquals(downloadedBytes, other.downloadedBytes) &&
         _deepEquals(downloadBytes, other.downloadBytes) &&
         _deepEquals(installedBytes, other.installedBytes) &&
+        _deepEquals(missingBytes, other.missingBytes) &&
+        _deepEquals(left, other.left) &&
+        _deepEquals(firstPassDone, other.firstPassDone) &&
         _deepEquals(cantLoadReason, other.cantLoadReason) &&
         _deepEquals(licenceName, other.licenceName) &&
         _deepEquals(licenceText, other.licenceText) &&
@@ -201,7 +222,7 @@ class FeatureMessage {
 
   @override
   String toString() {
-    return 'FeatureMessage(component: $component, state: $state, downloadedBytes: $downloadedBytes, downloadBytes: $downloadBytes, installedBytes: $installedBytes, cantLoadReason: $cantLoadReason, licenceName: $licenceName, licenceText: $licenceText, needsConsent: $needsConsent, consented: $consented, lastFailure: $lastFailure)';
+    return 'FeatureMessage(component: $component, state: $state, downloadedBytes: $downloadedBytes, downloadBytes: $downloadBytes, installedBytes: $installedBytes, missingBytes: $missingBytes, left: $left, firstPassDone: $firstPassDone, cantLoadReason: $cantLoadReason, licenceName: $licenceName, licenceText: $licenceText, needsConsent: $needsConsent, consented: $consented, lastFailure: $lastFailure)';
   }
 }
 
@@ -356,7 +377,7 @@ class AnalysisApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  /// Cancels [component]'s download, if one runs; nothing of it is kept.
+  /// Cancels [component]'s download, if one runs; a pack already installed stays, the one being fetched is not kept.
   Future<void> cancelDownload(ComponentMessage component) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.light_view.AnalysisApi.cancelDownload$pigeonVar_messageChannelSuffix';

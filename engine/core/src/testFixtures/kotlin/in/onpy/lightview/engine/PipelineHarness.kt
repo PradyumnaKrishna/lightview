@@ -12,9 +12,12 @@ import `in`.onpy.lightview.engine.ml.Analysis
 import `in`.onpy.lightview.engine.ml.DerivedStore
 import `in`.onpy.lightview.engine.ml.FakePixelDecoder
 import `in`.onpy.lightview.engine.ml.FakeRuntime
+import `in`.onpy.lightview.engine.ml.ModelCatalog
+import `in`.onpy.lightview.engine.ml.ModelPack
 import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.Models
 import `in`.onpy.lightview.engine.ml.People
+import `in`.onpy.lightview.engine.ml.PhoneLoad
 import `in`.onpy.lightview.engine.ml.PixelDecoder
 import `in`.onpy.lightview.engine.ml.Pixels
 import `in`.onpy.lightview.engine.ml.fakeCatalog
@@ -103,10 +106,15 @@ class PipelineHarness(
         runtime: ModelRuntime = FakeRuntime(),
         decoder: PixelDecoder = FakePixelDecoder(),
         tuning: Tuning = Tuning(),
+        plans: ModelCatalog = fakeCatalog(),
+        batch: Int = Analysis.BATCH,
+        unloadable: (ModelPack, String) -> Unit = { pack, reason -> models.markBrokenIfDamaged(pack, reason) },
+        phone: PhoneLoad = PhoneLoad.Idle,
     ): Analysis =
         Analysis(
             catalog.db,
             store,
+            plans,
             models,
             runtime,
             decoder,
@@ -114,8 +122,9 @@ class PipelineHarness(
             WorkAttempts(catalog.db, clock),
             tuning.activity,
             clock,
-            unloadable = { component, reason -> models.markBrokenIfDamaged(component, reason) },
-            derivations = tuning.derivations,
+            unloadable,
+            phone = phone,
+            batch = batch,
         )
 
     suspend fun list(from: MediaSource = source): ScanReport = Scanner(catalog.db, clock).scan(catalog.sourceId, from)

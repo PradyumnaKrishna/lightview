@@ -51,7 +51,8 @@ val FaceBox.edges: FloatArray get() = floatArrayOf(x0.toFloat(), y0.toFloat(), x
  * InsightFace's SCRFD detectors: a square input of [contract]'s side, fed as its mean and std;
  * strides 8, 16 and 32, two anchors per cell, a score, four box distances and five keypoints
  * per anchor, distances in stride units. Scores under [floor] are dropped ([FLOOR] as measured
- * for People's faces), and boxes overlapping a better one by [OVERLAP] or more.
+ * for People's faces), boxes overlapping a better one by [OVERLAP] or more are dropped, and
+ * at most [MAX_FACES] stay.
  */
 class Scrfd(private val contract: ModelPack.Contract, private val floor: Float) {
     private val side = contract.width
@@ -60,30 +61,27 @@ class Scrfd(private val contract: ModelPack.Contract, private val floor: Float) 
     fun input(image: Pixels): FloatArray {
         require(
             image.width <= side && image.height <= side,
-        ) { "Decode the photo to a long side of at most $side first" }
+        ) { "Scale the photo to a long side of at most $side first" }
         val mean = contract.mean
         val std = contract.std
         val plane = side * side
+        val normalised = FloatArray(256) { (it - mean) / std }
         // Black padding, normalised as every other pixel is.
-        val out = FloatArray(3 * plane) { (0f - mean) / std }
+        val out = FloatArray(3 * plane) { normalised[0] }
         for (y in 0 until image.height) {
             for (x in 0 until image.width) {
                 val from = (y * image.width + x) * 3
                 val to = y * side + x
-                for (c in 0 until 3) out[c * plane + to] = ((image.rgb[from + c].toInt() and 0xFF) - mean) / std
+                for (c in 0 until 3) out[c * plane + to] = normalised[image.rgb[from + c].toInt() and 0xFF]
             }
         }
         return out
     }
 
-    /**
-     * The faces in [outputs] (the model's nine, in its published order: scores, box distances,
-     * keypoints, each for strides 8, 16, 32), best first, overlaps dropped, as fractions of
-     * [image], the photo [input] was made from.
-     */
-    fun decode(outputs: List<FloatArray>, image: Pixels): List<DetectedFace> {
+    fun decode(outputs: List<FloatArray>, image: Pixels): Detection {
         require(outputs.size == 9) { "SCRFD gives 9 outputs, got ${outputs.size}" }
         val found = mutableListOf<Candidate>()
+        var best = 0f
         for ((i, stride) in STRIDES.withIndex()) {
             val scores = outputs[i]
             val boxes = outputs[i + 3]
@@ -93,6 +91,7 @@ class Scrfd(private val contract: ModelPack.Contract, private val floor: Float) 
                 scores.size == cells * cells * ANCHORS,
             ) { "Stride $stride: ${scores.size} scores for $cells² cells" }
             for (a in scores.indices) {
+                if (scores[a] > best) best = scores[a]
                 if (scores[a] < floor) continue
                 val cell = a / ANCHORS
                 val cx = (cell % cells) * stride.toFloat()
@@ -118,25 +117,29 @@ class Scrfd(private val contract: ModelPack.Contract, private val floor: Float) 
         val kept = mutableListOf<Candidate>()
         for (c in found.sortedByDescending { it.score }) {
             if (kept.none { Faces.iou(it.box, c.box) >= OVERLAP }) kept += c
+            if (kept.size == MAX_FACES) break
         }
         val w = image.width.toFloat()
         val h = image.height.toFloat()
-        return kept.map { c ->
-            DetectedFace(
-                (c.box[0] / w).coerceIn(0f, 1f),
-                (c.box[1] / h).coerceIn(0f, 1f),
-                (c.box[2] / w).coerceIn(0f, 1f),
-                (c.box[3] / h).coerceIn(0f, 1f),
-                c.points.map { DetectedFace.Point(it[0] / w, it[1] / h) },
-                c.score,
-            )
-        }
+        val faces =
+            kept.map { c ->
+                DetectedFace(
+                    (c.box[0] / w).coerceIn(0f, 1f),
+                    (c.box[1] / h).coerceIn(0f, 1f),
+                    (c.box[2] / w).coerceIn(0f, 1f),
+                    (c.box[3] / h).coerceIn(0f, 1f),
+                    c.points.map { DetectedFace.Point(it[0] / w, it[1] / h) },
+                    c.score,
+                )
+            }
+        return Detection(faces, best)
     }
 
     private class Candidate(val box: FloatArray, val points: List<FloatArray>, val score: Float)
 
     companion object {
         const val FLOOR = 0.5f
+        const val MAX_FACES = 100
         private const val OVERLAP = 0.4f
         private val STRIDES = intArrayOf(8, 16, 32)
         private const val ANCHORS = 2

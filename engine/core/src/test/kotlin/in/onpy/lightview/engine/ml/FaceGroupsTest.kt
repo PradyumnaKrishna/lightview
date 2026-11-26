@@ -30,7 +30,7 @@ class FaceGroupsTest {
 
         val placed = group(faces).placed
 
-        assertNotEquals(placed.getValue(1).group, placed.getValue(11).group)
+        assertNotEquals(placed.getValue(1), placed.getValue(11))
     }
 
     @Test
@@ -43,7 +43,7 @@ class FaceGroupsTest {
 
         val placed = group(faces).placed
 
-        assertNotEquals(placed[1]?.group, placed[2]?.group)
+        assertNotEquals(placed[1], placed[2])
     }
 
     @Test
@@ -60,7 +60,7 @@ class FaceGroupsTest {
 
         val placed = group(faces).placed
 
-        assertNotEquals(placed.getValue(1).group, placed.getValue(2).group)
+        assertNotEquals(placed.getValue(1), placed.getValue(2))
     }
 
     @Test
@@ -77,7 +77,7 @@ class FaceGroupsTest {
 
         val placed = group(faces).placed
 
-        assertNotEquals(placed[1]?.group, placed[2]?.group)
+        assertNotEquals(placed[1], placed[2])
     }
 
     @Test
@@ -89,18 +89,18 @@ class FaceGroupsTest {
 
         val placed = group(faces(1L..8L, asha) + fair).placed
 
-        assertNotEquals(placed[20]?.group ?: -20, placed[21]?.group ?: -21)
+        assertNotEquals(placed[20] ?: -20, placed[21] ?: -21)
     }
 
     @Test
     fun `a group that holds little of an earlier one doesn't take its ID`() {
         val asha = fake.person()
-        val earlier = FaceGroups.Grouping((1L..8L).associateWith { FaceGroups.Placed(5L) }, 6)
+        val earlier = FaceGroups.Grouping((1L..8L).associateWith { 5L }, 6)
         faces(1L..8L, asha)
 
         val after = group(faces(8L..16L, asha), earlier)
 
-        assertNotEquals(5L, after.placed.getValue(9).group)
+        assertNotEquals(5L, after.placed.getValue(9))
     }
 
     @Test
@@ -118,7 +118,7 @@ class FaceGroupsTest {
 
         val after = group(faces(1L..8L, asha) + faces(9L..12L, asha), before)
 
-        assertEquals(before.placed.getValue(1).group, after.placed.getValue(12).group)
+        assertEquals(before.placed.getValue(1), after.placed.getValue(12))
     }
 
     @Test

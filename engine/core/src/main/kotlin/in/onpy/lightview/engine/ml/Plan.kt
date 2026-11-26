@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.ml
+
+enum class PeopleMode { Standard, MostAccurate }
+
+/**
+ * What the Analysis stage runs for one [component] under [mode] (null: the same under every
+ * mode), lowest rank first. [comparer] is the model People must end up grouping with.
+ */
+data class Plan(val component: Component, val mode: PeopleMode?, val passes: List<Pass>, val comparer: Model?)
+
+/** Values are kept in the database. */
+enum class PassId(val value: String, val kind: AnalysisKind) {
+    Faces("faces", AnalysisKind.Faces),
+    Refine("faces.refine", AnalysisKind.Faces),
+    Compare("faces.compare", AnalysisKind.Faces),
+    Image("image", AnalysisKind.Image),
+}
+
+sealed interface Select {
+    data object Every : Select
+
+    /** Photos [after] left with a face, or with its best raw score at [gate] or more. */
+    data class Gated(val after: PassId, val gate: Float) : Select
+
+    /** Photos that have faces. */
+    data object WithFaces : Select
+}
+
+/** Ranks order every pass of every plan. */
+sealed interface Pass {
+    val id: PassId
+    val rank: Int
+
+    val version: Long
+    val models: List<Model>
+    val select: Select
+
+    /** A pass opens all its models at once. */
+    val sessionBytes: Long get() = models.sumOf { it.sessionBytes }
+
+    val kind: AnalysisKind get() = id.kind
+
+    /** No pack id or pack version: only model files and [version]. */
+    val derivation: String get() = "${id.value}/${models.joinToString("+") { it.key.value }}/$version"
+
+    /** Replaces the photo's face set. */
+    data class Find(
+        override val id: PassId,
+        override val rank: Int,
+        override val version: Long,
+        val finder: Model,
+        val comparer: Model,
+        override val select: Select,
+    ) : Pass {
+        override val models get() = listOf(finder, comparer)
+    }
+
+    data class Compare(
+        override val id: PassId,
+        override val rank: Int,
+        override val version: Long,
+        val comparer: Model,
+        override val select: Select = Select.WithFaces,
+    ) : Pass {
+        override val models get() = listOf(comparer)
+    }
+
+    data class Encode(
+        override val id: PassId,
+        override val rank: Int,
+        override val version: Long,
+        val encoder: Model,
+        override val select: Select = Select.Every,
+    ) : Pass {
+        override val models get() = listOf(encoder)
+    }
+}

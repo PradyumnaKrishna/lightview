@@ -41,6 +41,7 @@ internal suspend fun diagnosticsReport(
 ): String {
     val checks = health.checks()
     val runs = reliability.recentRuns(RUNS)
+    val endedByMemory = Reliability.analysisEndedByMemory(runs)
     return withContext(Dispatchers.IO) {
         DiagnosticsReport("Light View diagnostics", now)
             .section(
@@ -86,6 +87,9 @@ internal suspend fun diagnosticsReport(
                     val facts = check.facts?.takeIf { it !is CheckFacts.Listing }
                     "${check.kind}: $state" + (facts?.let { " ($it)" } ?: "")
                 },
+            ).section(
+                "Analysis",
+                listOf("Last run: ${endedByMemory?.let { "ended by $it" } ?: "not ended by memory"}"),
             ).section(
                 "Background runs, newest first (last $RUNS)",
                 runs.map { run ->
