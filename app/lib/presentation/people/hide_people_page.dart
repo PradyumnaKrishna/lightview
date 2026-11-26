@@ -51,7 +51,7 @@ class _HidePeoplePageState extends ConsumerState<HidePeoplePage> {
               face: (p) => p.cover,
               caption: (p) => p.name,
               label: notNamedYet,
-              mark: (p) => p.hidden != _flipped.contains(p.id) ? FaceMark.hidden : FaceMark.none,
+              mark: (p) => p.hidden != _flipped.contains(p.id) ? FaceMark.off : FaceMark.none,
               onTap: (p) => setState(() => _flipped.contains(p.id) ? _flipped.remove(p.id) : _flipped.add(p.id)),
             ),
             SliverPadding(padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + Space.l)),

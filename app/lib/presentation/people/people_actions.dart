@@ -15,8 +15,7 @@ import 'person_picker.dart';
 
 /// Makes [change], asked of [person]: a group's new ID is recorded for pages on it to
 /// follow, and [done] is said, with Undo when [undo] gives an action. A person gone meanwhile
-/// is said instead, and [context]'s page closes when [close]. A refused name is left to the
-/// caller, which asks again.
+/// is said instead, and [context]'s page closes when [close]; a name refused is said too.
 Future<PersonOutcome> changePerson(
   BuildContext context,
   FutureOr<PersonOutcome> change, {
@@ -39,25 +38,24 @@ Future<PersonOutcome> changePerson(
       showToast(context, personNotFound, kind: ToastKind.error);
       if (close) context.pop();
     case PersonBadName():
-      break;
+      showToast(context, 'Names are 1 to 100 characters', kind: ToastKind.error);
   }
   return outcome;
 }
 
-/// Merges [others] into [into], named [name] unless it is empty ([PeopleClient.merge]), with
-/// "Merged" and Undo; the page on [person] (by default [into]) follows.
+/// Merges [others] into [into] ([PeopleClient.merge]), with "Merged" and Undo; the page on
+/// [person] (by default [into]) follows.
 Future<PersonOutcome> mergePeople(
   BuildContext context, {
   required String into,
   required List<String> others,
   String? person,
-  String name = '',
   bool close = true,
 }) {
   final people = ProviderScope.containerOf(context, listen: false).read(peopleClientProvider);
   return changePerson(
     context,
-    people.merge(into, others, name: name),
+    people.merge(into, others),
     person: person ?? into,
     done: 'Merged',
     undo: (outcome) => switch (outcome.undo) {
@@ -82,9 +80,6 @@ Future<void> hidePerson(BuildContext context, Person person) async {
   if (outcome is PersonDone && context.mounted) context.pop();
 }
 
-/// Says the faces of person [id] in items [itemIds] are not theirs, for good (a person
-/// page's selection, "Not Asha"); then the picker asks "Who is it?", or Skip, and moves those
-/// faces there.
 Future<void> notThisPerson(BuildContext context, String id, Set<String> itemIds) async {
   // The selection that started this goes once its photos leave the grid: carry on over the page.
   context = ModalRoute.of(context)!.subtreeContext!;
@@ -107,25 +102,22 @@ Future<void> notThisPerson(BuildContext context, String id, Set<String> itemIds)
       : await pickPerson(
           context,
           face: faces.first,
-          title: 'Who is it?',
           message: n == 1 ? '1 photo isn\'t ${called(person)}.' : '${formatCount(n)} photos aren\'t ${called(person)}.',
           exclude: {person.id},
-          skip: true,
         );
   if (!context.mounted) return;
-  if (pick == null) {
-    showToast(context, n == 1 ? 'Removed 1 photo' : 'Removed ${formatCount(n)} photos');
-  } else {
+  if (pick is PersonTarget) {
     await moveFaces(context, faces, pick);
+  } else {
+    showToast(context, n == 1 ? 'Removed 1 photo' : 'Removed ${formatCount(n)} photos');
   }
 }
 
 /// Makes [faces] the person the user [pick]ed, for good: a person, or a new one with the
-/// name typed. Says where they went, and remembers the pick for the picker's Recent.
-Future<PersonOutcome> moveFaces(BuildContext context, List<Face> faces, PersonPick pick) async {
-  final container = ProviderScope.containerOf(context, listen: false);
-  final people = container.read(peopleClientProvider);
-  final outcome = await changePerson(
+/// name typed. Says where they went.
+Future<PersonOutcome> moveFaces(BuildContext context, List<Face> faces, PersonTarget pick) {
+  final people = ProviderScope.containerOf(context, listen: false).read(peopleClientProvider);
+  return changePerson(
     context,
     switch (pick) {
       PickedPerson(:final person) => people.decide(person.id, faces, confirmed: true),
@@ -141,6 +133,4 @@ Future<PersonOutcome> moveFaces(BuildContext context, List<Face> faces, PersonPi
     },
     close: false,
   );
-  if (outcome case PersonDone(:final id)) container.read(recentPicksProvider.notifier).picked(id);
-  return outcome;
 }

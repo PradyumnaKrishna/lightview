@@ -386,52 +386,6 @@ data class SuggestionMessage (
   }
 }
 
-/**
- * Part of a person for Split: faces grouping holds tightly together, and whether they
- * came with a merge ([merged]), so a wrong merge shows.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
-data class PartMessage (
-  val faces: List<FaceMessage>,
-  val merged: Boolean
-)
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): PartMessage {
-      val faces = pigeonVar_list[0] as List<FaceMessage>
-      val merged = pigeonVar_list[1] as Boolean
-      return PartMessage(faces, merged)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      faces,
-      merged,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as PartMessage
-    return PeoplePigeonUtils.deepEquals(this.faces, other.faces) && PeoplePigeonUtils.deepEquals(this.merged, other.merged)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + PeoplePigeonUtils.deepHash(this.faces)
-    result = 31 * result + PeoplePigeonUtils.deepHash(this.merged)
-    return result
-  }
-  override fun toString(): String {
-    return "PartMessage(faces=$faces, merged=$merged)"
-  }
-}
-
 /** Generated class from Pigeon that represents data sent in messages. */
 data class PeopleMessage (
   /** Named people first, then the rest, each by most photos; hidden ones included and marked. */
@@ -527,7 +481,7 @@ data class FaceInItemMessage (
 data class PersonOutcomeMessage (
   val result: PersonResult,
   val id: String? = null,
-  /** For a merge or an answer: what [PeopleApi.undo] takes, while its toast or History shows. */
+  /** For a merge or an answer: what [PeopleApi.undo] takes, while its toast shows. */
   val undo: Long? = null
 )
  {
@@ -593,20 +547,15 @@ private open class PeoplePigeonCodec : StandardMessageCodec() {
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PartMessage.fromList(it)
+          PeopleMessage.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PeopleMessage.fromList(it)
-        }
-      }
-      135.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
           FaceInItemMessage.fromList(it)
         }
       }
-      136.toByte() -> {
+      135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           PersonOutcomeMessage.fromList(it)
         }
@@ -632,20 +581,16 @@ private open class PeoplePigeonCodec : StandardMessageCodec() {
         stream.write(132)
         writeValue(stream, value.toList())
       }
-      is PartMessage -> {
+      is PeopleMessage -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is PeopleMessage -> {
+      is FaceInItemMessage -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is FaceInItemMessage -> {
-        stream.write(135)
-        writeValue(stream, value.toList())
-      }
       is PersonOutcomeMessage -> {
-        stream.write(136)
+        stream.write(135)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -749,8 +694,6 @@ interface PeopleApi {
   suspend fun answer(id: String, yes: List<String>, no: List<String>): PersonOutcomeMessage
   /** Most alike first, at most 5. */
   suspend fun candidates(faceKey: String): List<String>
-  /** [personId]'s faces in the parts grouping holds together, largest first, for Split. */
-  suspend fun parts(personId: String): List<PartMessage>
   /** [personId]'s faces, clearest first, to choose a cover from. */
   suspend fun personFaces(personId: String): List<FaceMessage>
   /** Left to right; none for a hidden item. */
@@ -766,11 +709,8 @@ interface PeopleApi {
   /** A new person of [faceKeys], named [name]; its ID. */
   suspend fun newPerson(faceKeys: List<String>, name: String): PersonOutcomeMessage
   suspend fun ignoreFace(faceKey: String, ignored: Boolean)
-  /**
-   * Merges [others] into [into]: their faces go to [into], named [name] when not empty, else
-   * keeping its name, else taking the first of theirs.
-   */
-  suspend fun merge(into: String, others: List<String>, name: String): PersonOutcomeMessage
+  /** [into] keeps its name, else takes the first of theirs. */
+  suspend fun merge(into: String, others: List<String>): PersonOutcomeMessage
   /** Takes back the merge or answer [undo] names. */
   suspend fun undo(undo: Long)
 
@@ -832,25 +772,6 @@ interface PeopleApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.candidates(faceKeyArg))
-              } catch (exception: Throwable) {
-                PeoplePigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.PeopleApi.parts$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val personIdArg = args[0] as String
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.parts(personIdArg))
               } catch (exception: Throwable) {
                 PeoplePigeonUtils.wrapError(exception)
               }
@@ -1067,10 +988,9 @@ interface PeopleApi {
             val args = message as List<Any?>
             val intoArg = args[0] as String
             val othersArg = args[1] as List<String>
-            val nameArg = args[2] as String
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.merge(intoArg, othersArg, nameArg))
+                listOf(api.merge(intoArg, othersArg))
               } catch (exception: Throwable) {
                 PeoplePigeonUtils.wrapError(exception)
               }

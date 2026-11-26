@@ -99,7 +99,7 @@ class PeopleChangesTest {
             val (h, library) = library(mapOf("a" to 8, "b" to 8))
             val groups = library.people().map { it.id }
 
-            val merged = h.people.merge(groups[0], groups.drop(1) + "6f1c0b2e-0000-4000-8000-00000000dead", null)
+            val merged = h.people.merge(groups[0], groups.drop(1) + "6f1c0b2e-0000-4000-8000-00000000dead")
 
             assertIs<People.Undoable.NotFound>(merged)
             assertTrue(

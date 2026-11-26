@@ -9,7 +9,6 @@ import `in`.onpy.lightview.engine.user.FaceKey
 import `in`.onpy.lightview.engine.user.PersonChoices
 import `in`.onpy.lightview.host.people.FaceInItemMessage
 import `in`.onpy.lightview.host.people.FaceMessage
-import `in`.onpy.lightview.host.people.PartMessage
 import `in`.onpy.lightview.host.people.PeopleApi
 import `in`.onpy.lightview.host.people.PeopleMessage
 import `in`.onpy.lightview.host.people.PeopleStreamHandler
@@ -57,13 +56,6 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
 
     override suspend fun candidates(faceKey: String): List<String> =
         FaceKey.parse(faceKey)?.let { face -> io { people().candidates(face) } }.orEmpty()
-
-    override suspend fun parts(personId: String): List<PartMessage> =
-        io {
-            val parts = people().parts(personId)
-            val shown = shownFaces(parts.flatMap { it.faces })
-            parts.mapNotNull { part -> shown(part.faces)?.let { PartMessage(it, part.merged) } }
-        }
 
     /** One lookup of [faces]; the function gives a subset's shown faces in order, null when none is. */
     private suspend fun shownFaces(faces: List<FaceKey>): (List<FaceKey>) -> List<FaceMessage>? {
@@ -115,8 +107,8 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
         FaceKey.parse(faceKey)?.let { io { people().ignore(it, ignored) } }
     }
 
-    override suspend fun merge(into: String, others: List<String>, name: String): PersonOutcomeMessage =
-        named(name) { undoable(io { people().merge(into, others, it) }) }
+    override suspend fun merge(into: String, others: List<String>): PersonOutcomeMessage =
+        undoable(io { people().merge(into, others) })
 
     override suspend fun undo(undo: Long) {
         val taken = synchronized(undos) { undos.remove(undo) } ?: return

@@ -50,14 +50,12 @@ abstract final class Routes {
 
   /// Every group nobody named, from 2 photos: People's Show all.
   static const allPeople = '/people/all';
-  static const whosWho = '/people/whos-who';
 
   /// Picking people to merge, from People: they go into the first picked.
   static const mergePeople = '/people/merge';
   static String person(String id) => '/person/${Uri.encodeComponent(id)}';
   static String mergeWith(String id) => '${person(id)}/merge';
   static String reviewPerson(String id) => '${person(id)}/review';
-  static String splitPerson(String id) => '${person(id)}/split';
   static String personCover(String id) => '${person(id)}/cover';
 
   /// The boxes on the faces in item [itemId], to correct who they are.

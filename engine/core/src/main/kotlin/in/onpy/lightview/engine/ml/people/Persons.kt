@@ -30,8 +30,8 @@ internal sealed interface Who {
 
 internal enum class How(val dbValue: String) { Confirmed("confirmed"), Grouped("grouped") }
 
-/** Where a face ended up: [who] it is and [how], and its group and tight group. */
-internal class Placed(val face: Face, val who: Who?, val how: How?, val group: Long?, val tight: Long?)
+/** Where a face ended up: [who] it is and [how], and its group. */
+internal class Placed(val face: Face, val who: Who?, val how: How?, val group: Long?)
 
 /**
  * The [k] nearest faces someone owns vote, [min] of them must be the person's, and [fair] raises [floor]

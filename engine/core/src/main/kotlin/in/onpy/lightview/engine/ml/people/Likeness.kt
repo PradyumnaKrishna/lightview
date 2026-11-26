@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.ml
 
-import `in`.onpy.lightview.engine.ml.People.Part
 import `in`.onpy.lightview.engine.ml.People.State
 import `in`.onpy.lightview.engine.ml.People.Suggestion
 import `in`.onpy.lightview.engine.user.FaceKey
@@ -132,23 +131,4 @@ internal fun State.candidates(face: FaceKey): List<String> {
         .sortedWith(compareByDescending<Pair<String, Float>> { it.second }.thenBy { it.first })
         .take(CANDIDATES)
         .map { it.first }
-}
-
-/**
- * [id]'s faces in the parts grouping holds tightly together, for Split; largest first. A part
- * mostly of faces the user confirmed for a person since merged into [id] is [Part.merged], so a
- * wrong merge shows.
- */
-internal fun State.parts(id: String): List<Part> {
-    val who = Who.of(id) ?: return emptyList()
-    return facesOf(who)
-        .groupBy { it.tight ?: -it.face.id }
-        .values
-        .sortedWith(compareByDescending<List<Placed>> { it.size }.thenBy { it.minOf { p -> p.face.id } })
-        .map { part ->
-            Part(
-                part.sortedByDescending { it.face.clarity }.map { it.face.key },
-                merged = part.count { it.face.id in mergedIn } * 2 > part.size,
-            )
-        }
 }

@@ -40,7 +40,6 @@ internal class Mirror(val persons: List<People_person>, val faces: List<People_f
                         person_id = p.who?.takeIf { it !is Who.Group || it in shown }?.id,
                         how = p.how?.dbValue,
                         group_id = p.group,
-                        tight_id = p.tight,
                     )
                 }
             return Mirror(persons, faces)

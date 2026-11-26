@@ -12,10 +12,9 @@ import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../common_text.dart';
 import 'faces.dart';
-import 'naming.dart';
 import 'people_actions.dart';
 import 'people_text.dart';
-import 'review_history.dart';
+import 'question_card.dart';
 
 /// Review, "Are these Asha?": what may be person [id], one question at
 /// a time.
@@ -32,7 +31,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   /// The person's ID now: a group's changes with the first answer.
   String get _id => ref.read(personMovesProvider)[widget.id] ?? widget.id;
 
-  /// What was suggested when the page opened; an answer taken back is asked again next.
+  /// What was suggested when the page opened.
   List<Suggestion>? _queue;
 
   int _at = 0;
@@ -48,7 +47,6 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     final queue = _queue ??= suggestions.value?.toList();
     final name = person?.name;
     final excluded = _excluded;
-    final history = ref.watch(reviewHistoryProvider)[person?.id] ?? const <ReviewAnswer>[];
     return PopScope(
       // Back leaves Some of them first.
       canPop: excluded == null,
@@ -68,15 +66,8 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           actions: [
             if (excluded != null)
               TextButton(onPressed: _answering ? null : _someOfThem, child: const Text('Done'))
-            else ...[
-              if (queue != null && _at < queue.length)
-                Center(child: Text('${_at + 1} of ${queue.length}', style: context.textStyles.muted)),
-              IconButton(
-                icon: const Icon(Icons.history),
-                tooltip: 'History',
-                onPressed: history.isEmpty ? null : () => showReviewHistory(context, person!.id, _undo),
-              ),
-            ],
+            else if (queue != null && _at < queue.length)
+              Center(child: Text('${_at + 1} of ${queue.length}', style: context.textStyles.muted)),
             const SizedBox(width: Space.s),
           ],
         ),
@@ -145,7 +136,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
               child: AppButton(
                 onPressed: _answering
                     ? null
-                    : () => group.person ? _samePerson(person, other) : _answer(yes: group.faces, no: const []),
+                    : () => group.person ? _merge(group.group) : _answer(yes: group.faces, no: const []),
                 label: 'Yes',
               ),
             ),
@@ -186,7 +177,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         items: faces,
         face: (f) => f,
         columns: 4,
-        mark: (f) => excluded.contains(f.key) ? FaceMark.excluded : FaceMark.none,
+        mark: (f) => excluded.contains(f.key) ? FaceMark.off : FaceMark.none,
         onTap: (f) => setState(() => excluded.contains(f.key) ? excluded.remove(f.key) : excluded.add(f.key)),
       ),
     ],
@@ -209,52 +200,41 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
 
   Future<void> _answer({required List<Face> yes, required List<Face> no}) => _record(
     () => ref.read(peopleClientProvider).answer(_id, yes: yes, no: no),
-    yes: yes.length,
-    no: no.length,
+    done: yes.isEmpty
+        ? 'Not ${called(ref.read(personProvider(_id)))}'
+        : 'Added to ${called(ref.read(personProvider(_id)))}',
   );
 
-  /// Yes to "Same person as Ravi?": merges [other] into [person], with the name the user
-  /// keeps when both have one.
-  Future<void> _samePerson(Person person, Person? other) async {
-    final name = await nameToKeep(context, [person, ?other]);
-    if (name == null || !mounted) return;
-    final suggestion = _queue![_at];
-    return _record(
-      () => ref.read(peopleClientProvider).merge(_id, [suggestion.group], name: name),
-      yes: suggestion.faces.length,
-      no: 0,
-    );
-  }
+  /// Yes to "Same person as Ravi?": merges [other] into the person reviewed, who keeps their name.
+  Future<void> _merge(String other) =>
+      _record(() => ref.read(peopleClientProvider).merge(_id, [other]), done: 'Merged');
 
-  /// Makes [change], the answer to the question asked now, and keeps it in History.
-  Future<void> _record(Future<PersonOutcome> Function() change, {required int yes, required int no}) async {
+  /// Makes [change], the answer to the question asked now, and says [done] with Undo, which
+  /// takes the answer back and asks the question again.
+  Future<void> _record(Future<PersonOutcome> Function() change, {required String done}) async {
     setState(() => _answering = true);
-    final suggestion = _queue![_at];
-    final suggested = suggestion.person ? ref.read(personProvider(suggestion.group))?.name : null;
-    final outcome = await changePerson(context, change(), person: _id);
+    final asked = _at;
+    final people = ref.read(peopleClientProvider);
+    final outcome = await changePerson(
+      context,
+      change(),
+      person: _id,
+      done: done,
+      undo: (outcome) => switch (outcome.undo) {
+        final handle? => () async {
+          await people.undo(handle);
+          if (mounted) setState(() => _at = asked);
+        },
+        null => null,
+      },
+    );
     if (!mounted) return;
     setState(() {
       _answering = false;
-      if (outcome case PersonDone(:final id, :final undo)) {
-        ref.read(reviewHistoryProvider.notifier).add(id, (
-          suggestion: suggestion,
-          yes: yes,
-          no: no,
-          undo: undo,
-          name: suggested,
-          undone: false,
-        ));
+      if (outcome is PersonDone) {
         _excluded = null;
         _at++;
       }
     });
-  }
-
-  /// Takes [answer] back, and asks about it again next.
-  Future<void> _undo(ReviewAnswer answer) async {
-    await ref.read(peopleClientProvider).undo(answer.undo!);
-    if (!mounted) return;
-    ref.read(reviewHistoryProvider.notifier).undone(answer.undo!);
-    setState(() => _queue!.insert(_at, answer.suggestion));
   }
 }

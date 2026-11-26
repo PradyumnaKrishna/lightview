@@ -7,15 +7,10 @@ import '../../ui/format.dart';
 /// What stands for a person nobody named, where a name would show.
 const notNamedYet = 'Not named yet';
 
-/// Where a person's name would be, until they have one.
-const addAName = 'Add a name';
-
 /// What a screen reader says for a face shown without a name, where no person is meant.
 const aFace = 'Face';
 
 const personNotFound = 'Couldn\'t find this person';
-
-const badName = 'Names are 1 to 100 characters';
 
 /// The person's name, or [notNamedYet].
 String personName(Person p) => p.name ?? notNamedYet;

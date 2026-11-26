@@ -24,8 +24,7 @@ CREATE TABLE people_face (
     score REAL NOT NULL,                -- clarity: higher is clearer (People.Face.clarity), for covers and order
     person_id TEXT,
     how TEXT,
-    group_id INTEGER,                   -- its group (FaceGroups), null when it is in none
-    tight_id INTEGER                    -- its tight group within that, for Split
+    group_id INTEGER                    -- its group (FaceGroups), null when it is in none
 );
 
 CREATE INDEX people_face_person ON people_face(person_id, how);

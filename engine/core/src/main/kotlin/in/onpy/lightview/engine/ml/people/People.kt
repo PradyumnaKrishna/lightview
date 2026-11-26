@@ -8,13 +8,7 @@ import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.PersonChoices
 
 /**
- * Who is in which photo. Owns the invariant **a
- * person is what the user said, and grouping only adds to it, never the reverse**:
- * - the user's choices are matched to the faces found now ([Decisions]);
- * - [FaceGroups] groups the faces, never joining faces confirmed for two people, or a face
- *   confirmed for someone with one rejected for them;
- * - each face's person follows from both ([persons]);
- * - suggestions, the picker and Split read the last refresh (`Likeness.kt`).
+ * Owns the invariant **a person is what the user said, and grouping only adds to it, never the reverse**.
  *
  * [refresh] writes the result to the catalog's mirror (`People.sq`, [Mirror]), only the rows
  * that changed; the engine runs it after analysis keeps faces and after any choice about people,
@@ -55,9 +49,6 @@ class People(
 
     /** A group, or another [person], suggested for a person: its ID, faces (least like the person first) and mean likeness. */
     data class Suggestion(val group: String, val faces: List<FaceKey>, val score: Float, val person: Boolean = false)
-
-    /** Part of a person for Split: faces grouping holds tightly together, and whether they came with a merge. */
-    data class Part(val faces: List<FaceKey>, val merged: Boolean = false)
 
     @Volatile private var last: State? = null
 
@@ -158,17 +149,16 @@ class People(
     fun newPerson(faces: Collection<FaceKey>, name: AlbumName?): String = choices.create(faces, name).also { changed() }
 
     /**
-     * Merges [others] into [into] ([PersonChoices.merge]), named [name] when given; groups
-     * among them become persons first.
+     * Merges [others] into [into] ([PersonChoices.merge]); groups among them become persons first.
      */
     @Synchronized
-    fun merge(into: String, others: Collection<String>, name: AlbumName? = null): Undoable {
+    fun merge(into: String, others: Collection<String>): Undoable {
         // Checked before anything is written, so a merge that can't be done makes no person of a group.
         val asked = others.distinct()
         if (asked.isEmpty() || into in asked || (asked + into).any { !exists(it) }) return Undoable.NotFound
         val target = own(into) ?: return Undoable.NotFound
         val owned = asked.map { own(it) ?: return Undoable.NotFound }
-        val undo = choices.merge(target, owned, name) ?: return Undoable.NotFound
+        val undo = choices.merge(target, owned) ?: return Undoable.NotFound
         changed()
         return Undoable.Done(target, undo)
     }
@@ -189,9 +179,6 @@ class People(
     fun suggestions(id: String): List<Suggestion> = last?.suggest(id, profile).orEmpty()
 
     fun candidates(face: FaceKey): List<String> = last?.candidates(face).orEmpty()
-
-    /** [id]'s faces in the parts grouping holds tightly together, for Split ([State.parts]). */
-    fun parts(id: String): List<Part> = last?.parts(id).orEmpty()
 
     /** Groups made persons since the mirror was last made, so a second edit before then finds the same person. */
     private val made = HashMap<String, String>()
@@ -247,9 +234,8 @@ class People(
 
     /**
      * A refresh's result: the [chosen] choices and their [decisions], every face placed, the
-     * mirror made from them, and what suggestions, the picker and Split read: the faces'
-     * [vectors], each person's and group's [references] (indices into [vectors]), the [hidden]
-     * persons, and the faces the user confirmed for a person since merged into another ([mergedIn]).
+     * mirror made from them, and what suggestions and the picker read: the faces' [vectors],
+     * each person's and group's [references] (indices into [vectors]), and the [hidden] persons.
      */
     internal class State(
         val chosen: PersonChoices.Folded,
@@ -263,7 +249,6 @@ class People(
             chosen.persons.values
                 .filter { it.hidden }
                 .mapTo(HashSet()) { it.id }
-        val mergedIn: Set<Long> get() = decisions.mergedIn
         val byKey: Map<FaceKey, Placed> = placed.associateBy { it.face.key }
         val groups: Map<Long, List<Placed>> = placed.filter { it.group != null }.groupBy { it.group!! }
         private val byWho: Map<Who, List<Placed>> = placed.filter { it.who != null }.groupBy { it.who!! }
@@ -320,7 +305,7 @@ class People(
                 decisions.faces.map { f ->
                     val g = grouping.placed[f.id]
                     val w = whose[f.id]
-                    Placed(f, w?.first, w?.second, g?.group, g?.tight)
+                    Placed(f, w?.first, w?.second, g?.group)
                 }
             return State(
                 chosen,

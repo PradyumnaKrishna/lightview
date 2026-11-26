@@ -216,8 +216,6 @@ class _PeopleRow extends ConsumerWidget {
           face: (p) => p.cover,
           size: 56,
           caption: (p) => p.name,
-          label: notNamedYet,
-          spacing: Space.l,
           padding: const EdgeInsets.symmetric(horizontal: Space.l),
           onTap: (p) => onPicked(p.id, byName: words.isNotEmpty),
         ),

@@ -102,7 +102,7 @@ class PeopleGoldenTest {
 
     private fun listing(state: People.State): List<String> =
         state.placed.sortedBy { it.face.id }.map {
-            "face ${it.face.id} ${it.who?.id ?: "-"} ${it.how?.dbValue ?: "-"} g${it.group ?: "-"} t${it.tight ?: "-"}"
+            "face ${it.face.id} ${it.who?.id ?: "-"} ${it.how?.dbValue ?: "-"} g${it.group ?: "-"}"
         } +
             state.mirror.persons
                 .sortedBy { it.id }

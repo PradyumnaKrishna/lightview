@@ -140,7 +140,7 @@ class LibraryTest {
             people.putPerson(People_person("asha", "Asha", 0, null))
             fingerprints.values.forEach { fp ->
                 people.putFace(
-                    People_face("$fp:100,100,300,300", fp, fp, 100, 100, 300, 300, 0.9, "asha", "grouped", null, null),
+                    People_face("$fp:100,100,300,300", fp, fp, 100, 100, 300, 300, 0.9, "asha", "grouped", null),
                 )
             }
             pipeline.catalog

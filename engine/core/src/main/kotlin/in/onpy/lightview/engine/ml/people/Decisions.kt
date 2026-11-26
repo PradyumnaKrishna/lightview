@@ -15,7 +15,6 @@ import `in`.onpy.lightview.engine.user.PersonChoices
  * @property confirmed each confirmed face's person.
  * @property rejected the persons each face was rejected for.
  * @property rejectedFor each person's rejected faces.
- * @property mergedIn faces confirmed for a person since merged into the one they are confirmed as now.
  */
 internal class Decisions private constructor(
     val faces: List<Face>,
@@ -23,7 +22,6 @@ internal class Decisions private constructor(
     val confirmed: Map<Long, String>,
     val rejected: Map<Long, Set<String>>,
     val rejectedFor: Map<String, Set<Long>>,
-    val mergedIn: Set<Long>,
 ) {
     fun find(key: FaceKey): Face? = match(onPhoto[key.fingerprint].orEmpty(), key)
 
@@ -39,15 +37,12 @@ internal class Decisions private constructor(
             val onPhoto = faces.groupBy { it.key.fingerprint }
 
             val newest = HashMap<Long, HashMap<String, PersonChoices.Decision>>()
-            // Faces a person merged since into another was confirmed as, by where they went.
-            val cameWith = HashMap<Long, MutableSet<String>>()
             for ((id, decided) in chosen.faces) {
                 val person = chosen.resolve(id) ?: continue
                 for ((key, decision) in decided) {
                     val face = match(onPhoto[key.fingerprint].orEmpty(), key) ?: continue
                     val byPerson = newest.getOrPut(face.id) { HashMap() }
                     if (byPerson[person]?.let { it < decision } != false) byPerson[person] = decision
-                    if (id != person && decision.confirmed) cameWith.getOrPut(face.id) { HashSet() } += person
                 }
             }
             val confirmed = HashMap<Long, String>()
@@ -63,8 +58,7 @@ internal class Decisions private constructor(
             rejected.forEach { (face, persons) ->
                 persons.forEach { rejectedFor.getOrPut(it) { mutableSetOf() } += face }
             }
-            val mergedIn = cameWith.filter { (face, into) -> confirmed[face] in into }.keys
-            return Decisions(faces, onPhoto, confirmed, rejected, rejectedFor, mergedIn)
+            return Decisions(faces, onPhoto, confirmed, rejected, rejectedFor)
         }
 
         private fun match(faces: List<Face>, key: FaceKey): Face? {

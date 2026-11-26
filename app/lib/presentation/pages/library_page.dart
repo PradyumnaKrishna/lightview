@@ -23,7 +23,6 @@ import '../../ui/typography.dart';
 import '../common_text.dart';
 import '../folders/folders_text.dart';
 import '../people/faces.dart';
-import '../people/people_text.dart';
 import '../settings/backup_text.dart';
 import '../settings/settings_text.dart';
 
@@ -163,8 +162,6 @@ class _PeopleTile extends ConsumerWidget {
                 face: (p) => p.cover,
                 size: 56,
                 caption: (p) => p.name,
-                label: notNamedYet,
-                spacing: Space.l,
                 onTap: (p) => context.push(Routes.person(p.id)),
               ),
           ],

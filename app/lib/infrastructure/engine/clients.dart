@@ -337,9 +337,6 @@ abstract interface class PeopleClient {
 
   Future<List<String>> candidates(Face face);
 
-  /// [personId]'s faces in the parts grouping holds together, largest first: Split's rows.
-  Future<List<Part>> parts(String personId);
-
   /// [personId]'s faces, clearest first, to choose a cover from.
   Future<List<Face>> personFaces(String personId);
 
@@ -365,9 +362,8 @@ abstract interface class PeopleClient {
 
   Future<void> ignoreFace(Face face, {required bool ignored});
 
-  /// Merges [others] into [into]: their faces go to [into], named [name] when it isn't
-  /// empty, else keeping [into]'s name, else taking the first of theirs.
-  Future<PersonOutcome> merge(String into, List<String> others, {String name = ''});
+  /// [into] keeps its name, else takes the first of [others]'.
+  Future<PersonOutcome> merge(String into, List<String> others);
 
   /// Takes back the merge or Review answer whose [PersonDone.undo] is [undo].
   Future<void> undo(int undo);

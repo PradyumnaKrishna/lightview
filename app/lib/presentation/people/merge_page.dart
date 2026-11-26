@@ -9,7 +9,6 @@ import '../../ui/components/state_view.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import 'faces.dart';
-import 'naming.dart';
 import 'people_actions.dart';
 import 'people_gate.dart';
 import 'people_text.dart';
@@ -91,12 +90,8 @@ class _MergePageState extends ConsumerState<MergePage> {
       for (final id in _picked)
         if (id != into) id,
     ];
-    final name = await nameToKeep(context, [
-      for (final id in [into, ...others]) ?ref.read(personProvider(id)),
-    ]);
-    if (name == null || !mounted) return;
     setState(() => _merging = true);
-    final outcome = await mergePeople(context, into: into, others: others, name: name);
+    final outcome = await mergePeople(context, into: into, others: others);
     if (!mounted) return;
     setState(() => _merging = false);
     if (outcome is PersonDone) context.pop();

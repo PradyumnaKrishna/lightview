@@ -43,8 +43,6 @@ class SettingsMessage {
     required this.syncBackup,
     required this.backupEvery,
     required this.analysisWhileChargingOnly,
-    required this.whosWhoClosed,
-    required this.recentPeople,
   });
 
   DailyLimitMessage dailyLimit;
@@ -74,12 +72,6 @@ class SettingsMessage {
 
   /// Smart features analyse photos only while charging.
   bool analysisWhileChargingOnly;
-
-  /// The user closed People's Who's who? card for good.
-  bool whosWhoClosed;
-
-  /// The people last picked in People's picker, latest first: its Recent row.
-  List<String> recentPeople;
 }
 
 /// One setting changed, with its new value.
@@ -104,17 +96,6 @@ class SetPreviewsWhileChargingOnlyMessage extends SettingChangeMessage {
 class SetBackupsWhileChargingOnlyMessage extends SettingChangeMessage {
   SetBackupsWhileChargingOnlyMessage({required this.on});
   bool on;
-}
-
-class SetWhosWhoClosedMessage extends SettingChangeMessage {
-  SetWhosWhoClosedMessage({required this.closed});
-  bool closed;
-}
-
-/// The picker's Recent row is now [people], latest first.
-class SetRecentPeopleMessage extends SettingChangeMessage {
-  SetRecentPeopleMessage({required this.people});
-  List<String> people;
 }
 
 class SetAnalysisWhileChargingOnlyMessage extends SettingChangeMessage {

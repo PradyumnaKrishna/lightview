@@ -274,7 +274,7 @@ class DerivedStore(
 
     fun grouping(): FaceGroups.Grouping =
         FaceGroups.Grouping(
-            q.groups().executeAsList().associate { it.face_id to FaceGroups.Placed(it.group_id, it.tight_id) },
+            q.groups().executeAsList().associate { it.face_id to FaceGroups.Placed(it.group_id) },
             q.nextGroup().executeAsOneOrNull() ?: 1,
         )
 
@@ -285,7 +285,7 @@ class DerivedStore(
         derived.transaction {
             before.placed.keys.forEach { if (it !in grouping.placed) q.dropGroup(it) }
             grouping.placed.forEach { (face, placed) ->
-                if (before.placed[face] != placed) q.putGroup(face, placed.group, placed.tight)
+                if (before.placed[face] != placed) q.putGroup(face, placed.group)
             }
             if (before.nextId != grouping.nextId) q.setNextGroup(grouping.nextId)
         }

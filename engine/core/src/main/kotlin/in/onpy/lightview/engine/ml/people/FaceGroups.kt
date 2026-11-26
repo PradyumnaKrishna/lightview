@@ -44,8 +44,8 @@ object FaceGroups {
                 other.persons.any { it in refused }
     }
 
-    /** Where grouping put a face: its [group] (a stable ID) and its [tight] group within it (the lowest face ID there). */
-    data class Placed(val group: Long, val tight: Long)
+    /** Where grouping put a face: its [group], a stable ID. */
+    data class Placed(val group: Long)
 
     /** What a pass gave: each grouped face's place, and the next unused group ID. */
     data class Grouping(val placed: Map<Long, Placed>, val nextId: Long)
@@ -178,8 +178,7 @@ object FaceGroups {
         val placed = HashMap<Long, Placed>()
         for ((g, inside) in byGroup) {
             for (i in inside) {
-                val t = if (good[i]) sorted[tight.find(i)].id else sorted[i].id
-                placed[sorted[i].id] = Placed(ids.getValue(g), t)
+                placed[sorted[i].id] = Placed(ids.getValue(g))
             }
         }
         return Grouping(placed, next)

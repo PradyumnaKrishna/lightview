@@ -47,12 +47,10 @@ CREATE TABLE face_near (
 );
 
 -- Where grouping (FaceGroups) put each grouped face: its group, an ID kept while the group
--- changes, and its tight group within it (the lowest face ID there). Rebuildable: a pass
--- starts from scratch and only reads these for the IDs.
+-- changes. Rebuildable: a pass starts from scratch and only reads these for the IDs.
 CREATE TABLE face_group (
     face_id INTEGER NOT NULL PRIMARY KEY,
-    group_id INTEGER NOT NULL,
-    tight_id INTEGER NOT NULL
+    group_id INTEGER NOT NULL
 );
 
 CREATE INDEX face_group_group ON face_group(group_id);
@@ -120,7 +118,7 @@ groups:
 SELECT * FROM face_group;
 
 putGroup:
-INSERT OR REPLACE INTO face_group(face_id, group_id, tight_id) VALUES (?, ?, ?);
+INSERT OR REPLACE INTO face_group(face_id, group_id) VALUES (?, ?);
 
 dropGroup:
 DELETE FROM face_group WHERE face_id = ?;

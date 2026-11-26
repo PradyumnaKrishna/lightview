@@ -95,7 +95,7 @@ class FaceGroupsTest {
     @Test
     fun `a group that holds little of an earlier one doesn't take its ID`() {
         val asha = fake.person()
-        val earlier = FaceGroups.Grouping((1L..8L).associateWith { FaceGroups.Placed(5L, 1L) }, 6)
+        val earlier = FaceGroups.Grouping((1L..8L).associateWith { FaceGroups.Placed(5L) }, 6)
         faces(1L..8L, asha)
 
         val after = group(faces(8L..16L, asha), earlier)

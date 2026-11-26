@@ -7,7 +7,9 @@ import 'package:light_view/domain/models/smart_features.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/infrastructure/engine/fake_smart_features.dart';
 import 'package:light_view/main.dart';
+import 'package:light_view/presentation/people/faces.dart';
 import 'package:light_view/presentation/people/people_text.dart';
+import 'package:light_view/ui/components/highlight_ring.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 
 void main() {
@@ -50,11 +52,16 @@ void main() {
     await tap(tester, unnamedFaces().first);
   }
 
-  /// Names the open person [name] in the naming dialog.
+  /// Names the open person [name]: tap the name, type, Enter.
   Future<void> name(WidgetTester tester, String name) async {
-    await tap(tester, find.widgetWithText(ActionChip, 'Add a name'));
+    await tap(tester, find.text('Add a name'));
     await tester.enterText(find.byType(TextField), name);
-    await tap(tester, find.text('Save'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> enter(WidgetTester tester) async {
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
   }
 
   testWidgets('naming someone shows the name on their page', (tester) async {
@@ -62,22 +69,37 @@ void main() {
     await openUnnamed(tester);
 
     await name(tester, 'Zara');
+    await enter(tester);
 
     expect(find.text('Zara'), findsOneWidget);
     expect(engine.people.now.where((p) => p.name == 'Zara'), hasLength(1));
   });
 
-  testWidgets('a name someone has asks whether they are one person, and Merge makes them one', (tester) async {
+  testWidgets('a name someone has offers to merge, and Merge makes them one', (tester) async {
     await openPeople(tester);
     await openUnnamed(tester);
     final before = engine.people.now.length;
 
     await name(tester, 'Ravi');
-    expect(find.text('Is this the same person as Ravi?'), findsOneWidget);
-    await tap(tester, find.widgetWithText(FilledButton, 'Merge'));
+    await tap(
+      tester,
+      find.descendant(of: find.textContaining('has this name', findRichText: true), matching: find.text('Merge')),
+    );
 
     expect(engine.people.now, hasLength(before - 1));
     expect(engine.people.now.where((p) => p.name == 'Ravi'), hasLength(1));
+  });
+
+  testWidgets('saving a name someone has keeps the two apart', (tester) async {
+    await openPeople(tester);
+    await openUnnamed(tester);
+    final before = engine.people.now.length;
+
+    await name(tester, 'Ravi');
+    await enter(tester);
+
+    expect(engine.people.now, hasLength(before));
+    expect(engine.people.now.where((p) => p.name == 'Ravi'), hasLength(2));
   });
 
   testWidgets('merged people leave People, and Undo brings them back', (tester) async {
@@ -87,25 +109,10 @@ void main() {
     await tap(tester, find.text('Asha'));
     await tap(tester, find.text('Ravi'));
     await tap(tester, find.widgetWithText(TextButton, 'Merge'));
-    await tap(tester, find.descendant(of: find.byType(Dialog), matching: find.text('Asha')));
 
     expect(find.text('Ravi'), findsNothing);
     await tap(tester, find.text('Undo'));
     expect(find.text('Ravi'), findsOneWidget);
-  });
-
-  testWidgets('merging people with different names keeps the one chosen', (tester) async {
-    await openPeople(tester);
-    await tap(tester, find.byIcon(Icons.more_vert));
-    await tap(tester, find.text('Merge people'));
-    await tap(tester, find.text('Asha'));
-    await tap(tester, find.text('Ravi'));
-    await tap(tester, find.widgetWithText(TextButton, 'Merge'));
-
-    expect(find.text('Which name to keep?'), findsOneWidget);
-    await tap(tester, find.descendant(of: find.byType(Dialog), matching: find.text('Ravi')));
-
-    expect(engine.people.now.where((p) => p.id == asha).single.name, 'Ravi');
   });
 
   testWidgets('a person tapped in Hide people leaves People once Done', (tester) async {
@@ -139,7 +146,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(personNotFound), findsNothing);
-    expect(find.widgetWithText(ActionChip, 'Add a name'), findsOneWidget);
+    expect(find.text('Add a name'), findsOneWidget);
   });
 
   group('Review', () {
@@ -182,12 +189,11 @@ void main() {
       return other;
     }
 
-    testWidgets('Yes to another person merges them, keeping the name chosen', (tester) async {
+    testWidgets('Yes to another person merges them, and the reviewed person keeps their name', (tester) async {
       await openReview(tester);
       final other = await skipToSamePerson(tester);
 
       await tap(tester, find.text('Yes'));
-      await tap(tester, find.descendant(of: find.byType(Dialog), matching: find.text('Asha')));
 
       expect(shown(other), isFalse);
       expect(engine.people.now.firstWhere((p) => p.id == asha).name, 'Asha');
@@ -203,45 +209,19 @@ void main() {
       expect((await engine.people.suggestions(asha)).map((s) => s.group), isNot(contains(other)));
     });
 
-    testWidgets('History takes an answer back', (tester) async {
+    testWidgets('Undo after an answer takes it back', (tester) async {
       final group = await openReview(tester);
+      final position = find.textContaining(RegExp(r'^\d+ of \d+$'));
+      final place = tester.widget<Text>(position).data;
       await tap(tester, find.text('Yes'));
+      expect(shown(group.group), isFalse);
 
-      await tap(tester, find.byTooltip('History'));
       await tap(tester, find.text('Undo'));
 
-      expect(find.text('Undone'), findsOneWidget);
+      expect(tester.widget<Text>(position).data, place);
       expect(shown(group.group), isTrue);
+      expect((await engine.people.suggestions(asha)).map((s) => s.group), contains(group.group));
     });
-  });
-
-  testWidgets('Split moves the part chosen to the person picked', (tester) async {
-    await openPeople(tester);
-    final part = (await engine.people.parts(asha))[1].faces;
-    await tap(tester, find.text('Asha'));
-    await tap(tester, find.widgetWithText(ActionChip, 'Split'));
-
-    await tap(tester, find.text('${part.length} photos'));
-    await tap(tester, find.textContaining('Who is it?'));
-    await tap(tester, find.descendant(of: find.byType(Dialog), matching: find.text('Ravi')));
-
-    final ravi = engine.people.now.firstWhere((p) => p.name == 'Ravi').id;
-    expect(part.every((f) => engine.people.holds(ravi, f.itemId) && !engine.people.holds(asha, f.itemId)), isTrue);
-  });
-
-  testWidgets("Who's who asks for the biggest groups' names, and a name given shows in People", (tester) async {
-    await openPeople(tester, namedPeople: 0);
-    await tap(tester, find.text('Start'));
-
-    expect(find.text('Which one is you?'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'Asha');
-    await tap(tester, find.text('Next'));
-    expect(find.text('Who is this?'), findsOneWidget);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-
-    expect(find.text('Asha'), findsOneWidget);
-    expect(find.text("Who's who?"), findsNothing);
   });
 
   group('Not Asha', () {
@@ -252,13 +232,13 @@ void main() {
       await tester.longPress(find.byType(MediaTile).first);
       await tester.pumpAndSettle();
       await tap(tester, find.text('Not Asha'));
-      expect(find.text('Who is it?'), findsOneWidget);
+      expect(find.text('Who is this?'), findsOneWidget);
       return before;
     }
 
-    testWidgets('takes the photo off her, and Skip leaves it with no one', (tester) async {
+    testWidgets('takes the photo off her, and Cancel leaves it with no one', (tester) async {
       final before = await notAsha(tester);
-      await tap(tester, find.text('Skip'));
+      await tap(tester, find.text('Cancel'));
 
       expect(find.text('Removed 1 photo'), findsOneWidget);
       expect(find.text(photosText(before - 1)), findsOneWidget);
@@ -271,56 +251,81 @@ void main() {
       await tester.longPress(find.byType(MediaTile).first);
       await tester.pumpAndSettle();
       await tap(tester, find.text('Not Asha'));
-      await tap(tester, find.text('Skip'));
+      await tap(tester, find.text('Cancel'));
 
       expect(find.bySemanticsLabel(photo), findsNothing);
     });
 
-    testWidgets("a new person given someone's name moves the photo to them", (tester) async {
+    testWidgets('typing a new name offers New person; a name someone has offers no new one', (tester) async {
       await notAsha(tester);
-      await tap(tester, find.text('New person'));
-      await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)).last, 'ravi');
-      // The selection's own Save (to Downloads) sits under the dialog.
-      await tap(tester, find.widgetWithText(FilledButton, 'Save'));
+      await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), 'ravi');
+      await tester.pumpAndSettle();
 
-      expect(find.text('Moved to Ravi'), findsOneWidget);
+      expect(find.descendant(of: find.byType(Dialog), matching: find.text('Ravi')), findsOneWidget);
+      expect(find.textContaining('New person'), findsNothing);
+
+      await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), 'Kab');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('New person "Kab"'));
+
+      expect(find.text('Moved to Kab'), findsOneWidget);
     });
   });
 
-  group('Edit faces', () {
-    final face = find.descendant(of: find.byType(Stack), matching: find.text('Asha'));
+  testWidgets('a face of a group nobody named counts among the others, not the named', (tester) async {
+    await openPeople(tester);
+    await openUnnamed(tester);
+    await tap(tester, find.byType(MediaTile).first);
+    await tester.drag(find.byType(PageView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(find.text('More'), findsOneWidget);
 
-    /// Opens Edit faces on Asha's first photo and taps her box.
-    Future<void> tapAshasBox(WidgetTester tester) async {
+    await tap(tester, find.byTooltip('Edit faces'));
+
+    expect(find.textContaining('Not named yet · '), findsOneWidget);
+  });
+
+  group('Faces in a photo', () {
+    final face = find.widgetWithText(FaceTile, 'Asha');
+
+    /// Opens the details sheet on Asha's first photo.
+    Future<void> openDetails(WidgetTester tester) async {
       await openPeople(tester);
       await tap(tester, find.text('Asha'));
       await tap(tester, find.byType(MediaTile).first);
       await tester.drag(find.byType(PageView), const Offset(0, -300));
       await tester.pumpAndSettle();
-      await tap(tester, find.text('Edit faces'));
       expect(face, findsOneWidget);
-      // The name sits just under the box, which takes the tap: one node for both.
-      await tap(tester, find.bySemanticsLabel('Asha'));
     }
 
-    testWidgets('Not a face takes the face away, and Undo brings it back', (tester) async {
-      await tapAshasBox(tester);
+    testWidgets('holding a face rings it on the photo until it lets go', (tester) async {
+      await openDetails(tester);
+
+      final touch = await tester.startGesture(tester.getCenter(face));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.descendant(of: find.byType(HighlightRing), matching: find.text('Asha')), findsOneWidget);
+      await touch.up();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(HighlightRing), findsNothing);
+    });
+
+    testWidgets('Not a face, the last line of the picker, takes the face away, and Undo brings it back', (
+      tester,
+    ) async {
+      await openDetails(tester);
+      await tap(tester, find.byTooltip('Edit faces'));
+      await tap(tester, face);
+      await tester.scrollUntilVisible(
+        find.text('Not a face'),
+        100,
+        scrollable: find.descendant(of: find.byType(Dialog), matching: find.byType(Scrollable)).last,
+      );
       await tap(tester, find.text('Not a face'));
       expect(face, findsNothing);
       await tap(tester, find.text('Undo'));
 
       expect(face, findsOneWidget);
-    });
-
-    testWidgets('Name… moves the face to someone new, a Recent pick', (tester) async {
-      await tapAshasBox(tester);
-      await tap(tester, find.text('Name…'));
-      await tester.enterText(find.byType(TextField), 'Zara');
-      await tap(tester, find.text('Save'));
-
-      expect(find.text('Moved to Zara'), findsOneWidget);
-      expect(find.descendant(of: find.byType(Stack), matching: find.text('Zara')), findsOneWidget);
-      expect((await engine.settings().first).recentPeople, hasLength(1));
     });
   });
 }

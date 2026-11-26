@@ -12,10 +12,6 @@ typedef Person = ({String id, String? name, bool hidden, Face cover, int photos}
 /// person's; [score] how alike they are on average, 0 to 1.
 typedef Suggestion = ({String group, List<Face> faces, double score, bool person});
 
-/// Part of a person for Split: [faces] grouping holds tightly together, and whether they
-/// mostly came with an earlier merge ([merged]), so a wrong merge shows.
-typedef Part = ({List<Face> faces, bool merged});
-
 /// A face in an item, and who it is: [personId] null for no one yet; [personHidden] when
 /// that person is hidden, whose faces don't show.
 typedef FaceInItem = ({Face face, String? personId, String? name, bool personHidden});
@@ -27,7 +23,7 @@ sealed class PersonOutcome {
 
 /// Done, to person [id]: a group the user changed becomes a person with a new ID, which
 /// pages showing the group move to. [undo], for a merge or a Review answer: what
-/// the engine's undo takes to take it back, while its toast or Review's History shows.
+/// the engine's undo takes to take it back, while its toast shows.
 final class PersonDone extends PersonOutcome {
   const PersonDone(this.id, {this.undo});
   final String id;

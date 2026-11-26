@@ -29,8 +29,6 @@ import '../presentation/people/merge_page.dart';
 import '../presentation/people/people_page.dart';
 import '../presentation/people/person_page.dart';
 import '../presentation/people/review_page.dart';
-import '../presentation/people/split_page.dart';
-import '../presentation/people/whos_who_page.dart';
 import '../presentation/search/search_page.dart';
 import '../presentation/settings/about_page.dart';
 import '../presentation/settings/backup_page.dart';
@@ -155,7 +153,6 @@ GoRouter appRouter() => GoRouter(
       routes: [
         GoRoute(path: 'hide', builder: (_, _) => const HidePeoplePage()),
         GoRoute(path: 'all', builder: (_, _) => const PeoplePage(all: true)),
-        GoRoute(path: 'whos-who', builder: (_, _) => const WhosWhoPage()),
         GoRoute(path: 'merge', builder: (_, _) => const MergePage()),
       ],
     ),
@@ -173,10 +170,6 @@ GoRouter appRouter() => GoRouter(
         GoRoute(
           path: 'review',
           builder: (_, state) => ReviewPage(id: state.pathParameters['id']!),
-        ),
-        GoRoute(
-          path: 'split',
-          builder: (_, state) => SplitPage(id: state.pathParameters['id']!),
         ),
         GoRoute(
           path: 'cover',

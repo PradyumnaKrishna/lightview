@@ -7,7 +7,7 @@ import 'clients.dart';
 
 /// People for tests and `ENGINE=fake`, over the fake library's [itemIds]: [named] people,
 /// then groups of 10 photos or more and smaller ones. The first named person is also
-/// suggested the last one ("Same person?"); a part of each Split came with a merge. No face
+/// suggested the last one ("Same person?"); no face
 /// has a picture, so faces show as the placeholder grey. [onChanged] follows every change.
 class FakePeople implements PeopleClient {
   FakePeople(List<String> itemIds, {int named = 6, this.onChanged}) {
@@ -109,12 +109,17 @@ class FakePeople implements PeopleClient {
     final refused = _refused.putIfAbsent(person.id, () => {});
     final added = {for (final f in no) f.key}.difference(refused);
     refused.addAll(added);
+    final left = [
+      for (final f in no)
+        if (_owner(f) == person && person.items.remove(f.itemId)) f.itemId,
+    ];
     final undo = _nextId++;
     _undos[undo] = () {
       for (final (from, item, added) in moved) {
         if (added) person.items.remove(item);
         from?.items.add(item);
       }
+      person.items.addAll(left);
       refused.removeAll(added);
     };
     _changed();
@@ -131,24 +136,6 @@ class FakePeople implements PeopleClient {
     final slot = owner?.slot ?? 0;
     named.sort((a, b) => (a.slot - slot).abs().compareTo((b.slot - slot).abs()));
     return [if (owner != null && owner.name != null && !owner.hidden) owner.id, for (final p in named.take(4)) p.id];
-  }
-
-  @override
-  Future<List<Part>> parts(String personId) async {
-    final p = _people[personId];
-    if (p == null) return [];
-    final faces = [for (final item in p.items) _faceOf(item, p.slot)];
-    // Most of them together, then a few smaller parts, as a wrong merge leaves.
-    final parts = <List<Face>>[];
-    var from = 0;
-    for (final share in [0.7, 0.15, 0.1]) {
-      final until = min<int>(faces.length, from + max<int>(1, (faces.length * share).round()));
-      if (from < until) parts.add(faces.sublist(from, until));
-      from = until;
-    }
-    if (from < faces.length) parts.add(faces.sublist(from));
-    parts.sort((a, b) => b.length.compareTo(a.length));
-    return [for (var i = 0; i < parts.length; i++) (faces: parts[i], merged: i > 0 && i == parts.length - 1)];
   }
 
   @override
@@ -228,7 +215,7 @@ class FakePeople implements PeopleClient {
   }
 
   @override
-  Future<PersonOutcome> merge(String into, List<String> others, {String name = ''}) async {
+  Future<PersonOutcome> merge(String into, List<String> others) async {
     final target = _people[into];
     final gone = [for (final id in others) ?_people[id]];
     if (target == null || gone.length != others.length || others.contains(into)) return const PersonNotFound();
@@ -240,7 +227,6 @@ class FakePeople implements PeopleClient {
       target.name ??= p.name;
       _people.remove(p.id);
     }
-    if (name.trim().isNotEmpty) target.name = name.trim();
     final undo = _nextId++;
     _undos[undo] = () {
       target.items

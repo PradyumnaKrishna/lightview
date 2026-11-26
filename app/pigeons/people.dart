@@ -53,15 +53,6 @@ class SuggestionMessage {
   bool person;
 }
 
-/// Part of a person for Split: faces grouping holds tightly together, and whether they
-/// came with a merge ([merged]), so a wrong merge shows.
-class PartMessage {
-  PartMessage({required this.faces, required this.merged});
-
-  List<FaceMessage> faces;
-  bool merged;
-}
-
 class PeopleMessage {
   PeopleMessage({required this.people});
 
@@ -88,7 +79,7 @@ class PersonOutcomeMessage {
   PersonResult result;
   String? id;
 
-  /// For a merge or an answer: what [PeopleApi.undo] takes, while its toast or History shows.
+  /// For a merge or an answer: what [PeopleApi.undo] takes, while its toast shows.
   int? undo;
 }
 
@@ -111,10 +102,6 @@ abstract class PeopleApi {
   /// Most alike first, at most 5.
   @async
   List<String> candidates(String faceKey);
-
-  /// [personId]'s faces in the parts grouping holds together, largest first, for Split.
-  @async
-  List<PartMessage> parts(String personId);
 
   /// [personId]'s faces, clearest first, to choose a cover from.
   @async
@@ -151,10 +138,9 @@ abstract class PeopleApi {
   @async
   void ignoreFace(String faceKey, bool ignored);
 
-  /// Merges [others] into [into]: their faces go to [into], named [name] when not empty, else
-  /// keeping its name, else taking the first of theirs.
+  /// [into] keeps its name, else takes the first of theirs.
   @async
-  PersonOutcomeMessage merge(String into, List<String> others, String name);
+  PersonOutcomeMessage merge(String into, List<String> others);
 
   /// Takes back the merge or answer [undo] names.
   @async

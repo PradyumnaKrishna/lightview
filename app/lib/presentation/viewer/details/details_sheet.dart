@@ -16,7 +16,6 @@ import '../../../ui/tokens.dart';
 import '../../../ui/typography.dart';
 import '../../common_text.dart';
 import '../../people/faces.dart';
-import '../../people/people_text.dart';
 import '../../timeline/timeline_text.dart';
 
 /// Shows everything known about item [id] in a sheet the user drags from 60% to 95% of
@@ -129,9 +128,10 @@ class _DetailsBody extends ConsumerWidget {
   }
 }
 
-/// The faces in the item, once People is on and found any: each round, with the name or
-/// no caption; a person's face opens them, and Edit faces the boxes over the photo.
-/// Hidden people's faces don't show. Opening either closes the sheet first.
+/// The named faces in the item, once People is on and found any, then one circle for the
+/// rest ("+12"). A named face opens that person, and holding one rings it on the photo; the
+/// pencil and the circle open Edit faces. Hidden people's faces don't show. Opening either
+/// closes the sheet first.
 class _People extends ConsumerWidget {
   const _People({required this.itemId});
 
@@ -140,11 +140,13 @@ class _People extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (ref.watch(peopleOnProvider) != true) return const SizedBox.shrink();
-    final faces = [
-      for (final f in ref.watch(facesInProvider(itemId)).value ?? const <FaceInItem>[])
-        if (!f.personHidden) f,
-    ];
+    final faces = ref.watch(facesInProvider(itemId)).value ?? const <FaceInItem>[];
     if (faces.isEmpty) return const SizedBox.shrink();
+    final named = [
+      for (final f in faces)
+        if (f.name != null) f,
+    ];
+    final others = faces.length - named.length;
     final router = GoRouter.of(context);
     void open(String location) {
       Navigator.pop(context);
@@ -161,23 +163,59 @@ class _People extends ConsumerWidget {
               Expanded(
                 child: Text('PEOPLE', style: Theme.of(context).textTheme.labelMedium?.merge(context.textStyles.muted)),
               ),
-              TextButton(onPressed: () => open(Routes.editFaces(itemId)), child: const Text('Edit faces')),
+              IconButton(
+                icon: Icon(Icons.edit_outlined, color: context.palette.muted),
+                tooltip: 'Edit faces',
+                onPressed: () => open(Routes.editFaces(itemId)),
+              ),
             ],
           ),
           FaceStrip(
-            items: faces,
+            items: named,
             face: (f) => f.face,
             size: 56,
             caption: (f) => f.name,
-            label: notNamedYet,
-            spacing: Space.l,
-            // No one yet: who it is is set in Edit faces.
-            onTap: (f) => open(f.personId == null ? Routes.editFaces(itemId) : Routes.person(f.personId!)),
+            onTap: (f) => open(Routes.person(f.personId!)),
+            onHold: (f, held) => ref.read(heldFaceProvider.notifier).hold(held ? f : null),
+            end: others == 0 ? null : _MoreFaces(count: others, onTap: () => open(Routes.editFaces(itemId))),
           ),
         ],
       ),
     );
   }
+}
+
+/// The circle that stands for the faces nobody is named for: "+12", captioned "More".
+class _MoreFaces extends StatelessWidget {
+  const _MoreFaces({required this.count, required this.onTap});
+
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: count == 1 ? '1 more face' : '$count more faces',
+    excludeSemantics: true,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(Radii.m),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: Space.xs,
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: context.palette.raised, shape: BoxShape.circle),
+            child: Text('+$count', style: Theme.of(context).textTheme.labelLarge),
+          ),
+          Text('More', style: Theme.of(context).textTheme.bodyMedium?.merge(context.textStyles.muted)),
+        ],
+      ),
+    ),
+  );
 }
 
 /// One fact: an icon, what it is, and its value, which can be selected and copied.

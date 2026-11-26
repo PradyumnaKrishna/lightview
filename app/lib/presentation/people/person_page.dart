@@ -5,15 +5,16 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
 import '../../domain/models/scope.dart';
+import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/editable_title.dart';
 import '../../ui/components/state_view.dart';
-import '../../ui/components/toast.dart';
+import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../library/item_grid_page.dart';
 import 'faces.dart';
-import 'naming.dart';
 import 'people_actions.dart';
 import 'people_gate.dart';
 import 'people_text.dart';
@@ -49,11 +50,9 @@ class _PersonPageState extends ConsumerState<PersonPage> {
         emptyTitle: 'No photos',
         header: _Header(person: person),
         actions: [
-          PopupMenuButton<_Action>(
-            onSelected: (action) => action.run(context, person),
-            itemBuilder: (_) => [
-              for (final action in _Action.menu) PopupMenuItem(value: action, child: Text(action.menuLabel!)),
-            ],
+          PopupMenuButton<void>(
+            onSelected: (_) => context.push(Routes.personCover(person.id)),
+            itemBuilder: (_) => const [PopupMenuItem(value: null, child: Text('Choose cover'))],
           ),
         ],
       ),
@@ -67,66 +66,23 @@ class _PersonPageState extends ConsumerState<PersonPage> {
   }
 }
 
-/// What can be done to a person, from the header's chips and the ⋮ menu.
-enum _Action {
-  name(Icons.edit_outlined, null),
-  merge(Icons.call_merge, 'Merge with…'),
-  hide(Icons.visibility_off_outlined, 'Hide'),
-  review(Icons.fact_check_outlined, null),
-  split(Icons.call_split, 'Split…'),
-  cover(null, 'Choose cover'),
-  remove(null, 'Remove photos');
-
-  const _Action(this.icon, this.menuLabel);
-
-  /// The chip's icon; null for an action only the menu offers.
-  final IconData? icon;
-
-  /// The menu's wording; null for an action only a chip offers.
-  final String? menuLabel;
-
-  static const chips = [name, merge, hide, review, split];
-  static const menu = [cover, merge, hide, split, remove];
-
-  String chipLabel(Person person) => switch (this) {
-    name => person.name == null ? addAName : 'Rename',
-    merge => 'Merge',
-    hide => 'Hide',
-    review => 'Review',
-    split => 'Split',
-    cover || remove => menuLabel!,
-  };
-
-  Future<void> run(BuildContext context, Person person) async {
-    switch (this) {
-      case name:
-        await namePerson(context, person);
-      case merge:
-        await context.push(Routes.mergeWith(person.id));
-      case hide:
-        await hidePerson(context, person);
-      case review:
-        await context.push(Routes.reviewPerson(person.id));
-      case split:
-        await context.push(Routes.splitPerson(person.id));
-      case cover:
-        await context.push(Routes.personCover(person.id));
-      case remove:
-        // The grid's own selection does it: a long press starts it, and it offers "Not …".
-        showToast(context, 'Select the photos that aren\'t ${called(person)}');
-    }
-  }
-}
-
-class _Header extends StatelessWidget {
+class _Header extends ConsumerWidget {
   const _Header({required this.person});
 
   final Person person;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
-    final name = person.name;
+    final named = ref.watch(namedPeopleProvider);
+    Widget? sameName(String typed) {
+      final words = typed.toLowerCase();
+      final same = typed.isEmpty
+          ? null
+          : named.where((p) => p.id != person.id && p.name!.toLowerCase() == words).firstOrNull;
+      return same == null ? null : _SameLine(same: same, onMerge: () => _merge(context, same));
+    }
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
       child: Column(
@@ -138,21 +94,22 @@ class _Header extends StatelessWidget {
             children: [
               PersonFace(face: person.cover, size: 72),
               Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(Radii.s),
-                  onTap: () => namePerson(context, person),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name ?? addAName,
-                        style: name == null ? text.headlineSmall?.merge(context.textStyles.muted) : text.headlineSmall,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    EditableTitle(
+                      value: person.name,
+                      placeholder: 'Add a name',
+                      style: text.headlineSmall,
+                      onSave: (name) => changePerson(
+                        context,
+                        ref.read(peopleClientProvider).rename(person.id, name),
+                        person: person.id,
                       ),
-                      Text(photosText(person.photos), style: text.bodyMedium?.merge(context.textStyles.muted)),
-                    ],
-                  ),
+                      below: sameName,
+                    ),
+                    Text(photosText(person.photos), style: text.bodyMedium?.merge(context.textStyles.muted)),
+                  ],
                 ),
               ),
             ],
@@ -161,16 +118,66 @@ class _Header extends StatelessWidget {
             spacing: Space.s,
             runSpacing: Space.s,
             children: [
-              for (final action in _Action.chips)
-                ActionChip(
-                  avatar: Icon(action.icon, size: IconSizes.small),
-                  label: Text(action.chipLabel(person)),
-                  onPressed: () => action.run(context, person),
-                ),
+              ActionChip(
+                avatar: const Icon(Icons.call_merge, size: IconSizes.small),
+                label: const Text('Merge'),
+                onPressed: () => context.push(Routes.mergeWith(person.id)),
+              ),
+              ActionChip(
+                avatar: const Icon(Icons.visibility_off_outlined, size: IconSizes.small),
+                label: const Text('Hide'),
+                onPressed: () => hidePerson(context, person),
+              ),
+              ActionChip(
+                avatar: const Icon(Icons.fact_check_outlined, size: IconSizes.small),
+                label: const Text('Review'),
+                onPressed: () => context.push(Routes.reviewPerson(person.id)),
+              ),
             ],
           ),
         ],
       ),
     );
   }
+
+  /// Merges this person into [same], who keeps the name; the page follows the move.
+  void _merge(BuildContext context, Person same) =>
+      mergePeople(context, into: same.id, others: [person.id], person: person.id);
+}
+
+/// "Kabir has this name. Same person? Merge", under a name being typed.
+class _SameLine extends StatelessWidget {
+  const _SameLine({required this.same, required this.onMerge});
+
+  final Person same;
+  final VoidCallback onMerge;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: Space.s),
+    child: Row(
+      spacing: Space.s,
+      children: [
+        PersonFace(face: same.cover, size: IconSizes.small),
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: '${same.name} has this name. Same person? '),
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.baseline,
+                  baseline: TextBaseline.alphabetic,
+                  child: GestureDetector(
+                    onTap: onMerge,
+                    child: Text('Merge', style: TextStyle(color: context.palette.accent)),
+                  ),
+                ),
+              ],
+            ),
+            style: Theme.of(context).textTheme.bodySmall?.merge(context.textStyles.muted),
+          ),
+        ),
+      ],
+    ),
+  );
 }

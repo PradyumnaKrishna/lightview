@@ -9,53 +9,60 @@ import '../../ui/components/section_header.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import 'faces.dart';
-import 'naming.dart';
 
-/// Who the user picked in the picker: someone named, or a new person.
+/// What the user chose in the picker.
 sealed class PersonPick {
   const PersonPick();
 }
 
-final class PickedPerson extends PersonPick {
+/// A choice that puts the face with a person: [PickedPerson] or [NewPersonPick].
+sealed class PersonTarget extends PersonPick {
+  const PersonTarget();
+}
+
+final class PickedPerson extends PersonTarget {
   const PickedPerson(this.person);
   final Person person;
 }
 
-/// Someone new, to be made with [name] (1 to 100 characters, trimmed, no one else's).
-final class NewPersonPick extends PersonPick {
+/// [name] is 1 to 100 characters, trimmed, and no one else's.
+final class NewPersonPick extends PersonTarget {
   const NewPersonPick(this.name);
   final String name;
 }
 
+/// A last line the caller gave the picker, "Not a face": the caller tells it from its others
+/// by identity.
+final class OtherPick extends PersonPick {
+  OtherPick(this.label, {this.danger = false});
+
+  final String label;
+
+  /// Whether it removes something, which shows it in the danger colour.
+  final bool danger;
+}
+
 /// The picker for [face], leaving out [exclude];
-/// [message] says what is asked about, and with [skip] the way out reads Skip. The pick, or
-/// null when the user left.
+/// [message] says what is asked about, and [lastLines] close the list while the field is
+/// empty. The pick, or null when the user cancelled.
 Future<PersonPick?> pickPerson(
   BuildContext context, {
   required Face face,
-  String title = 'Who is this?',
   String? message,
   Set<String> exclude = const {},
-  bool skip = false,
+  List<OtherPick> lastLines = const [],
 }) => showDialog<PersonPick>(
   context: context,
-  builder: (_) => _Picker(face: face, title: title, message: message, exclude: exclude, skip: skip),
+  builder: (_) => _Picker(face: face, message: message, exclude: exclude, lastLines: lastLines),
 );
 
 class _Picker extends ConsumerStatefulWidget {
-  const _Picker({
-    required this.face,
-    required this.title,
-    required this.message,
-    required this.exclude,
-    required this.skip,
-  });
+  const _Picker({required this.face, required this.message, required this.exclude, required this.lastLines});
 
   final Face face;
-  final String title;
   final String? message;
   final Set<String> exclude;
-  final bool skip;
+  final List<OtherPick> lastLines;
 
   @override
   ConsumerState<_Picker> createState() => _PickerState();
@@ -73,11 +80,11 @@ class _PickerState extends ConsumerState<_Picker> {
 
   @override
   Widget build(BuildContext context) {
+    final everyone = ref.watch(namedPeopleProvider);
     final named = {
-      for (final p in ref.watch(namedPeopleProvider))
+      for (final p in everyone)
         if (!widget.exclude.contains(p.id)) p.id: p,
     };
-    final text = Theme.of(context).textTheme;
     return Dialog(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 640),
@@ -90,13 +97,18 @@ class _PickerState extends ConsumerState<_Picker> {
               child: Column(
                 spacing: Space.m,
                 children: [
-                  Text(widget.title, style: text.headlineSmall),
+                  Text('Who is this?', style: Theme.of(context).textTheme.headlineSmall),
                   PersonFace(face: widget.face, size: 72),
                   if (widget.message case final message?) Text(message, style: context.textStyles.muted),
                   TextField(
                     controller: _search,
+                    maxLength: 100,
                     textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search names'),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Search or type a name',
+                      counterText: '',
+                    ),
                   ),
                 ],
               ),
@@ -107,7 +119,7 @@ class _PickerState extends ConsumerState<_Picker> {
                 builder: (context, _) => FutureBuilder(
                   future: _looksLike,
                   builder: (context, looksLike) =>
-                      ListView(shrinkWrap: true, children: _rows(context, named, looksLike.data ?? const [])),
+                      ListView(shrinkWrap: true, children: _rows(context, named, everyone, looksLike.data ?? const [])),
                 ),
               ),
             ),
@@ -117,7 +129,7 @@ class _PickerState extends ConsumerState<_Picker> {
                 alignment: Alignment.centerRight,
                 child: TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: Text(widget.skip ? 'Skip' : MaterialLocalizations.of(context).cancelButtonLabel),
+                  child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
                 ),
               ),
             ),
@@ -127,39 +139,32 @@ class _PickerState extends ConsumerState<_Picker> {
     );
   }
 
-  List<Widget> _rows(BuildContext context, Map<String, Person> named, List<String> looksLike) {
-    final typed = _search.text.trim().toLowerCase();
-    final newPerson = ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl),
-      leading: const SizedBox.square(dimension: 40, child: Icon(Icons.person_add_alt)),
-      title: const Text('New person'),
-      onTap: _newPerson,
-    );
+  List<Widget> _rows(BuildContext context, Map<String, Person> named, List<Person> everyone, List<String> looksLike) {
+    final typed = _search.text.trim();
     if (typed.isNotEmpty) {
-      final found = [
-        for (final p in named.values)
-          if (p.name!.toLowerCase().contains(typed)) p,
-      ];
+      final words = typed.toLowerCase();
       return [
-        for (final p in found) _row(p),
-        if (found.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.xl, vertical: Space.s),
-            child: Text('No one by that name', style: context.textStyles.muted),
+        for (final p in named.values)
+          if (p.name!.toLowerCase().contains(words)) _row(p),
+        // Not when someone has this name already, the person the face is leaving included.
+        if (!everyone.any((p) => p.name!.toLowerCase() == words))
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl),
+            leading: const SizedBox.square(dimension: 40, child: Icon(Icons.person_add_alt)),
+            title: Text('New person "$typed"'),
+            onTap: () => Navigator.pop(context, NewPersonPick(typed)),
           ),
-        newPerson,
       ];
     }
     final closest = [for (final id in looksLike) ?named[id]];
-    final shown = {for (final p in closest) p.id};
-    final recent = [
-      for (final id in ref.watch(recentPicksProvider))
-        if (named[id] case final p? when !shown.contains(id)) p,
-    ];
     return [
       if (closest.isNotEmpty) ...[const SectionHeader('Looks like'), for (final p in closest) _row(p)],
-      if (recent.isNotEmpty) ...[const SectionHeader('Recent'), for (final p in recent) _row(p)],
-      newPerson,
+      for (final line in widget.lastLines)
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl),
+          title: Text(line.label, style: line.danger ? context.textStyles.danger : null),
+          onTap: () => Navigator.pop(context, line),
+        ),
     ];
   }
 
@@ -169,9 +174,4 @@ class _PickerState extends ConsumerState<_Picker> {
     title: Text(p.name!),
     onTap: () => Navigator.pop(context, PickedPerson(p)),
   );
-
-  Future<void> _newPerson() async {
-    final pick = await askNewPerson(context, ref.read(namedPeopleProvider), initial: _search.text.trim());
-    if (pick != null && mounted) Navigator.pop(context, pick);
-  }
 }

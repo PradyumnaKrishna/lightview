@@ -9,11 +9,14 @@ import '../../../domain/models/export.dart';
 import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
 import '../../../providers/engine_providers.dart';
+import '../../../providers/people_providers.dart';
+import '../../../ui/components/highlight_ring.dart';
 import '../../../ui/components/toast.dart';
 import '../../../ui/format.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 import '../../choices/choice_actions.dart';
+import '../../people/faces.dart';
 import '../../timeline/timeline_text.dart';
 import '../viewer_page.dart';
 import '../viewer_state.dart';
@@ -139,6 +142,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
       _ => null,
     };
     final motionUri = preview?.motionUri;
+    final held = ref.watch(heldFaceProvider.select((f) => f?.face.itemId == item.id ? f : null));
     final playing = widget.settled && motionUri != null && ref.watch(motionPlayingProvider) == item.id;
     // The decoded image knows its real shape; the catalog's is unknown (0) until details are read.
     final (width, height) = preview == null ? (item.width, item.height) : (preview.width, preview.height);
@@ -157,6 +161,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
             if (preview != null) _file(preview.path),
             // The original over the preview once it arrives, in the same zoom.
             if (shown != null) _file(shown.path),
+            if (held != null) HighlightRing(box: held.face.box, label: held.name),
             if (playing)
               MotionClip(
                 key: ValueKey(motionUri),

@@ -277,50 +277,6 @@ class SuggestionMessage {
   }
 }
 
-/// Part of a person for Split: faces grouping holds tightly together, and whether they
-/// came with a merge ([merged]), so a wrong merge shows.
-class PartMessage {
-  PartMessage({required this.faces, required this.merged});
-
-  List<FaceMessage> faces;
-
-  bool merged;
-
-  List<Object?> _toList() {
-    return <Object?>[faces, merged];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static PartMessage decode(Object result) {
-    result as List<Object?>;
-    return PartMessage(faces: (result[0]! as List<Object?>).cast<FaceMessage>(), merged: result[1]! as bool);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! PartMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(faces, other.faces) && _deepEquals(merged, other.merged);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'PartMessage(faces: $faces, merged: $merged)';
-  }
-}
-
 class PeopleMessage {
   PeopleMessage({required this.people});
 
@@ -424,7 +380,7 @@ class PersonOutcomeMessage {
 
   String? id;
 
-  /// For a merge or an answer: what [PeopleApi.undo] takes, while its toast or History shows.
+  /// For a merge or an answer: what [PeopleApi.undo] takes, while its toast shows.
   int? undo;
 
   List<Object?> _toList() {
@@ -481,17 +437,14 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is SuggestionMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is PartMessage) {
+    } else if (value is PeopleMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is PeopleMessage) {
+    } else if (value is FaceInItemMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is FaceInItemMessage) {
-      buffer.putUint8(135);
-      writeValue(buffer, value.encode());
     } else if (value is PersonOutcomeMessage) {
-      buffer.putUint8(136);
+      buffer.putUint8(135);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -511,12 +464,10 @@ class _PigeonCodec extends StandardMessageCodec {
       case 132:
         return SuggestionMessage.decode(readValue(buffer)!);
       case 133:
-        return PartMessage.decode(readValue(buffer)!);
-      case 134:
         return PeopleMessage.decode(readValue(buffer)!);
-      case 135:
+      case 134:
         return FaceInItemMessage.decode(readValue(buffer)!);
-      case 136:
+      case 135:
         return PersonOutcomeMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -615,25 +566,6 @@ class PeopleApi {
       isNullValid: false,
     );
     return (pigeonVar_replyValue! as List<Object?>).cast<String>();
-  }
-
-  /// [personId]'s faces in the parts grouping holds together, largest first, for Split.
-  Future<List<PartMessage>> parts(String personId) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.PeopleApi.parts$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[personId]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return (pigeonVar_replyValue! as List<Object?>).cast<PartMessage>();
   }
 
   /// [personId]'s faces, clearest first, to choose a cover from.
@@ -816,16 +748,15 @@ class PeopleApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  /// Merges [others] into [into]: their faces go to [into], named [name] when not empty, else
-  /// keeping its name, else taking the first of theirs.
-  Future<PersonOutcomeMessage> merge(String into, List<String> others, String name) async {
+  /// [into] keeps its name, else takes the first of theirs.
+  Future<PersonOutcomeMessage> merge(String into, List<String> others) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.PeopleApi.merge$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[into, others, name]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[into, others]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(

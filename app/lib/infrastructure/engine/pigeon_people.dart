@@ -27,11 +27,6 @@ class PigeonPeople implements PeopleClient {
   Future<List<String>> candidates(Face face) => _api.candidates(face.key);
 
   @override
-  Future<List<Part>> parts(String personId) async => [
-    for (final p in await _api.parts(personId)) (faces: [for (final f in p.faces) _face(f)], merged: p.merged),
-  ];
-
-  @override
   Future<List<Face>> personFaces(String personId) async => [for (final f in await _api.personFaces(personId)) _face(f)];
 
   @override
@@ -68,8 +63,7 @@ class PigeonPeople implements PeopleClient {
   Future<void> ignoreFace(Face face, {required bool ignored}) => _api.ignoreFace(face.key, ignored);
 
   @override
-  Future<PersonOutcome> merge(String into, List<String> others, {String name = ''}) async =>
-      _outcome(await _api.merge(into, others, name));
+  Future<PersonOutcome> merge(String into, List<String> others) async => _outcome(await _api.merge(into, others));
 
   @override
   Future<void> undo(int undo) => _api.undo(undo);
