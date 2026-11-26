@@ -387,6 +387,47 @@ data class SuggestionMessage (
 }
 
 /** Generated class from Pigeon that represents data sent in messages. */
+data class QuestionMessage (
+  val personId: String,
+  val suggestion: SuggestionMessage
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): QuestionMessage {
+      val personId = pigeonVar_list[0] as String
+      val suggestion = pigeonVar_list[1] as SuggestionMessage
+      return QuestionMessage(personId, suggestion)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      personId,
+      suggestion,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as QuestionMessage
+    return PeoplePigeonUtils.deepEquals(this.personId, other.personId) && PeoplePigeonUtils.deepEquals(this.suggestion, other.suggestion)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + PeoplePigeonUtils.deepHash(this.personId)
+    result = 31 * result + PeoplePigeonUtils.deepHash(this.suggestion)
+    return result
+  }
+  override fun toString(): String {
+    return "QuestionMessage(personId=$personId, suggestion=$suggestion)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
 data class PeopleMessage (
   /** Named people first, then the rest, each by most photos; hidden ones included and marked. */
   val people: List<PersonMessage>
@@ -547,15 +588,20 @@ private open class PeoplePigeonCodec : StandardMessageCodec() {
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PeopleMessage.fromList(it)
+          QuestionMessage.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FaceInItemMessage.fromList(it)
+          PeopleMessage.fromList(it)
         }
       }
       135.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          FaceInItemMessage.fromList(it)
+        }
+      }
+      136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           PersonOutcomeMessage.fromList(it)
         }
@@ -581,16 +627,20 @@ private open class PeoplePigeonCodec : StandardMessageCodec() {
         stream.write(132)
         writeValue(stream, value.toList())
       }
-      is PeopleMessage -> {
+      is QuestionMessage -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is FaceInItemMessage -> {
+      is PeopleMessage -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is PersonOutcomeMessage -> {
+      is FaceInItemMessage -> {
         stream.write(135)
+        writeValue(stream, value.toList())
+      }
+      is PersonOutcomeMessage -> {
+        stream.write(136)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -687,10 +737,10 @@ abstract class PeopleStreamHandler : PeoplePigeonEventChannelWrapper<PeopleMessa
 interface PeopleApi {
   /** Most alike first, at most 20. */
   suspend fun suggestions(personId: String): List<SuggestionMessage>
-  /**
-   * The user's answer about [id] in Review: [yes] faces are theirs, [no] are not (a group
-   * accepted, refused, or accepted but for some). [id] may be a group, which becomes a person.
-   */
+  /** The one that would place most faces first. */
+  suspend fun questions(): List<QuestionMessage>
+  suspend fun questionCount(): Long
+  /** [id] may be a group, which becomes a person. */
   suspend fun answer(id: String, yes: List<String>, no: List<String>): PersonOutcomeMessage
   /** Most alike first, at most 5. */
   suspend fun candidates(faceKey: String): List<String>
@@ -732,6 +782,40 @@ interface PeopleApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.suggestions(personIdArg))
+              } catch (exception: Throwable) {
+                PeoplePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.PeopleApi.questions$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.questions())
+              } catch (exception: Throwable) {
+                PeoplePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.PeopleApi.questionCount$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.questionCount())
               } catch (exception: Throwable) {
                 PeoplePigeonUtils.wrapError(exception)
               }

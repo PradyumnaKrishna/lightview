@@ -277,6 +277,48 @@ class SuggestionMessage {
   }
 }
 
+class QuestionMessage {
+  QuestionMessage({required this.personId, required this.suggestion});
+
+  String personId;
+
+  SuggestionMessage suggestion;
+
+  List<Object?> _toList() {
+    return <Object?>[personId, suggestion];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static QuestionMessage decode(Object result) {
+    result as List<Object?>;
+    return QuestionMessage(personId: result[0]! as String, suggestion: result[1]! as SuggestionMessage);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! QuestionMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(personId, other.personId) && _deepEquals(suggestion, other.suggestion);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'QuestionMessage(personId: $personId, suggestion: $suggestion)';
+  }
+}
+
 class PeopleMessage {
   PeopleMessage({required this.people});
 
@@ -437,14 +479,17 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is SuggestionMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is PeopleMessage) {
+    } else if (value is QuestionMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is FaceInItemMessage) {
+    } else if (value is PeopleMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is PersonOutcomeMessage) {
+    } else if (value is FaceInItemMessage) {
       buffer.putUint8(135);
+      writeValue(buffer, value.encode());
+    } else if (value is PersonOutcomeMessage) {
+      buffer.putUint8(136);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -464,10 +509,12 @@ class _PigeonCodec extends StandardMessageCodec {
       case 132:
         return SuggestionMessage.decode(readValue(buffer)!);
       case 133:
-        return PeopleMessage.decode(readValue(buffer)!);
+        return QuestionMessage.decode(readValue(buffer)!);
       case 134:
-        return FaceInItemMessage.decode(readValue(buffer)!);
+        return PeopleMessage.decode(readValue(buffer)!);
       case 135:
+        return FaceInItemMessage.decode(readValue(buffer)!);
+      case 136:
         return PersonOutcomeMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -528,6 +575,44 @@ class PeopleApi {
       isNullValid: false,
     );
     return (pigeonVar_replyValue! as List<Object?>).cast<SuggestionMessage>();
+  }
+
+  /// The one that would place most faces first.
+  Future<List<QuestionMessage>> questions() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.PeopleApi.questions$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<QuestionMessage>();
+  }
+
+  Future<int> questionCount() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.PeopleApi.questionCount$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
   }
 
   /// [id] may be a group, which becomes a person.

@@ -116,11 +116,36 @@ internal fun State.suggest(id: String, profile: FaceProfile): List<Suggestion> {
                 } else {
                     c.faces.filter { it.face.id !in rejected }.map { it to likeness(vectors.indexOf(it.face.id), who) }
                 }
-            Suggestion(c.who.id, shown.sortedBy { it.second }.map { it.first.face.key }, score, c.person)
+            Suggestion(
+                c.who.id,
+                shown.sortedBy { it.second }.map { it.first.face.key },
+                score,
+                c.person,
+                places = if (c.person) c.faces.size else shown.size,
+            )
         }.sortedWith(compareByDescending<Suggestion> { it.score }.thenBy { it.group })
         .take(SUGGESTIONS)
         .toList()
 }
+
+/** How often the user answers yes to a suggestion: 97% when its score is under 0.40, 99.8% from there. */
+private fun yesRate(score: Float) = if (score < 0.40f) 0.97 else 0.998
+
+/**
+ * [suggest] for every named, shown person in one list, by faces a yes is expected to place
+ * ([Suggestion.places] × the rate of yes at its score) first, then score, then IDs. Each group and
+ * each pair of persons is kept once, as its best question, so one yes leaves no other card stale.
+ */
+internal fun State.questions(profile: FaceProfile): List<People.Question> =
+    chosen.persons.values
+        .filter { it.name != null && !it.hidden }
+        .flatMap { p -> suggest(p.id, profile).map { People.Question(p.id, it) } }
+        .sortedWith(
+            compareByDescending<People.Question> { it.suggestion.places * yesRate(it.suggestion.score) }
+                .thenByDescending { it.suggestion.score }
+                .thenBy { it.suggestion.group }
+                .thenBy { it.person },
+        ).distinctBy { q -> if (q.suggestion.person) setOf(q.person, q.suggestion.group) else q.suggestion.group }
 
 internal fun State.candidates(face: FaceKey): List<String> {
     val asked = byKey[face]?.takeIf { vectors.has(it.face.id) } ?: return emptyList()

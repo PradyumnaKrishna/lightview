@@ -15,9 +15,16 @@ class PigeonPeople implements PeopleClient {
 
   @override
   Future<List<Suggestion>> suggestions(String personId) async => [
-    for (final s in await _api.suggestions(personId))
-      (group: s.group, faces: [for (final f in s.faces) _face(f)], score: s.score, person: s.person),
+    for (final s in await _api.suggestions(personId)) _suggestion(s),
   ];
+
+  @override
+  Future<List<Question>> questions() async => [
+    for (final q in await _api.questions()) (personId: q.personId, suggestion: _suggestion(q.suggestion)),
+  ];
+
+  @override
+  Future<int> questionCount() => _api.questionCount();
 
   @override
   Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no}) async =>
@@ -70,6 +77,9 @@ class PigeonPeople implements PeopleClient {
 }
 
 Face _face(pigeon.FaceMessage m) => (itemId: m.itemId, key: m.key, x0: m.x0, y0: m.y0, x1: m.x1, y1: m.y1);
+
+Suggestion _suggestion(pigeon.SuggestionMessage m) =>
+    (group: m.group, faces: [for (final f in m.faces) _face(f)], score: m.score, person: m.person);
 
 Person _person(pigeon.PersonMessage m) =>
     (id: m.id, name: m.name, hidden: m.hidden, cover: _face(m.cover), photos: m.photos);

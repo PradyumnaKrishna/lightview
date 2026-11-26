@@ -47,10 +47,20 @@ class People(
         data object NotFound : Undoable
     }
 
-    /** A group, or another [person], suggested for a person: its ID, faces (least like the person first) and mean likeness. */
-    data class Suggestion(val group: String, val faces: List<FaceKey>, val score: Float, val person: Boolean = false)
+    data class Suggestion(
+        val group: String,
+        val faces: List<FaceKey>,
+        val score: Float,
+        val person: Boolean = false,
+        val places: Int = faces.size,
+    )
+
+    data class Question(val person: String, val suggestion: Suggestion)
 
     @Volatile private var last: State? = null
+
+    /** [questions] of a state, made once: [profile] never changes, so the state alone keys them. */
+    @Volatile private var lastQuestions: Pair<State, List<Question>>? = null
 
     private var lastFaces = -1L
 
@@ -177,6 +187,15 @@ class People(
 
     /** What may be [id] (a person or a group), most alike first ([suggest]); empty before the first [refresh]. */
     fun suggestions(id: String): List<Suggestion> = last?.suggest(id, profile).orEmpty()
+
+    fun questions(): List<Question> {
+        val state = last ?: return emptyList()
+        lastQuestions?.takeIf { it.first === state }?.let { return it.second }
+        return state.questions(profile).also { lastQuestions = state to it }
+    }
+
+    /** How many [questions] there are, for the Review all button. */
+    fun questionCount(): Int = questions().size
 
     fun candidates(face: FaceKey): List<String> = last?.candidates(face).orEmpty()
 

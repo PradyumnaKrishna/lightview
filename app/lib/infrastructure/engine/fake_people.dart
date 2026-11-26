@@ -95,6 +95,36 @@ class FakePeople implements PeopleClient {
   }
 
   @override
+  Future<List<Question>> questions() async {
+    final asked = <Question>[];
+    for (final p in now) {
+      if (p.name == null || p.hidden) continue;
+      for (final s in await suggestions(p.id)) {
+        asked.add((personId: p.id, suggestion: s));
+      }
+    }
+    // As the engine orders them: faces a yes places times how often it is a yes, then score, then IDs.
+    double gain(Question q) => q.suggestion.faces.length * (q.suggestion.score < 0.4 ? 0.97 : 0.998);
+    asked.sort((a, b) {
+      final byGain = gain(b).compareTo(gain(a));
+      if (byGain != 0) return byGain;
+      final byScore = b.suggestion.score.compareTo(a.suggestion.score);
+      if (byScore != 0) return byScore;
+      final byGroup = a.suggestion.group.compareTo(b.suggestion.group);
+      return byGroup != 0 ? byGroup : a.personId.compareTo(b.personId);
+    });
+    final seen = <String>{};
+    return [
+      for (final q in asked)
+        if (seen.add(q.suggestion.person ? ([q.personId, q.suggestion.group]..sort()).join('|') : q.suggestion.group))
+          q,
+    ];
+  }
+
+  @override
+  Future<int> questionCount() async => (await questions()).length;
+
+  @override
   Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no}) async {
     final person = _people[id];
     if (person == null) return const PersonNotFound();

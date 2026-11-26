@@ -2,9 +2,8 @@
 package `in`.onpy.lightview.engine.backup
 
 import `in`.onpy.lightview.engine.PipelineHarness
-import `in`.onpy.lightview.engine.user.AlbumName
-import `in`.onpy.lightview.engine.user.FaceBox
-import `in`.onpy.lightview.engine.user.FaceKey
+import `in`.onpy.lightview.engine.ml.choiceFaces
+import `in`.onpy.lightview.engine.ml.makeEveryChoice
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import kotlinx.coroutines.test.runTest
@@ -119,14 +118,12 @@ class LibraryBackupTest {
     }
 
     @Test
-    fun `a person's name and faces come back from an unencrypted backup`() {
+    fun `every choice about people comes back from an unencrypted backup`() {
         val old = PipelineHarness()
-        val face = FaceKey(Fingerprint("a".repeat(64)), FaceBox(100, 120, 300, 380))
-        val asha =
-            old.catalog
-                .userData(old.user)
-                .people
-                .create(listOf(face), AlbumName.parse("Asha"))
+        old.catalog
+            .userData(old.user)
+            .people
+            .makeEveryChoice(choiceFaces())
         val file =
             ByteArrayOutputStream().also {
                 old.backup().write(it, BackupLevel.Data, "test", "test", encrypted = false) { _, _ -> }
@@ -135,12 +132,15 @@ class LibraryBackupTest {
         val new = PipelineHarness()
         assertIs<LibraryBackup.Restored.Merged>(new.backup().restore(file.toByteArray().inputStream()))
 
-        val people =
+        assertEquals(
+            old.catalog
+                .userData(old.user)
+                .people
+                .folded(),
             new.catalog
                 .userData(new.user)
                 .people
-                .folded()
-        assertEquals("Asha", people.persons.getValue(asha).name)
-        assertEquals(mapOf(face to true), people.faces.getValue(asha).mapValues { it.value.confirmed })
+                .folded(),
+        )
     }
 }

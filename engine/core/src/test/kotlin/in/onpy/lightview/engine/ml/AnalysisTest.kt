@@ -8,6 +8,8 @@ import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.RepairKind
 import `in`.onpy.lightview.engine.pipeline.RepairTarget
 import `in`.onpy.lightview.engine.pipeline.Wait
+import `in`.onpy.lightview.engine.user.AlbumName
+import `in`.onpy.lightview.engine.user.FaceKey
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -63,10 +65,17 @@ class AnalysisTest {
         }
 
     @Test
-    fun `a face found again by a new analysis keeps its ID, and so its group`() =
+    fun `a face found again by a new analysis keeps its ID, its group and the user's choices`() =
         runTest {
             val h = library()
             h.analysis().slice { true }
+            h.people.refresh()
+            val keys =
+                h.catalog.db.peopleQueries
+                    .allFaces()
+                    .executeAsList()
+                    .map { FaceKey.parse(it.face_key)!! }
+            val asha = h.choices.people.create(keys, AlbumName.parse("Asha"))
             val before =
                 h.store
                     .faceRows()
@@ -75,6 +84,7 @@ class AnalysisTest {
             val bumped = fakeCatalog(facesVersion = Analysis.FACES_VERSION + 1)
 
             h.analysis(FakeRuntime(), plans = bumped).slice { true }
+            h.people.refresh()
 
             assertEquals(
                 before,
@@ -82,6 +92,13 @@ class AnalysisTest {
                     .faceRows()
                     .map { it.id }
                     .toSet(),
+            )
+            assertEquals(
+                setOf<String?>(asha),
+                h.catalog.db.peopleQueries
+                    .allFaces()
+                    .executeAsList()
+                    .mapTo(mutableSetOf()) { it.person_id },
             )
         }
 

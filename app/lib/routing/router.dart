@@ -154,6 +154,7 @@ GoRouter appRouter() => GoRouter(
         GoRoute(path: 'hide', builder: (_, _) => const HidePeoplePage()),
         GoRoute(path: 'all', builder: (_, _) => const PeoplePage(all: true)),
         GoRoute(path: 'merge', builder: (_, _) => const MergePage()),
+        GoRoute(path: 'review', builder: (_, _) => const ReviewPage()),
       ],
     ),
     // Not under People: a person opens from Library, Search and the viewer too, and back

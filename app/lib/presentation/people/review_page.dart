@@ -16,23 +16,21 @@ import 'people_actions.dart';
 import 'people_text.dart';
 import 'question_card.dart';
 
-/// Review, "Are these Asha?": what may be person [id], one question at
-/// a time.
 class ReviewPage extends ConsumerStatefulWidget {
-  const ReviewPage({super.key, required this.id});
+  const ReviewPage({super.key, this.id});
 
-  final String id;
+  final String? id;
 
   @override
   ConsumerState<ReviewPage> createState() => _ReviewPageState();
 }
 
 class _ReviewPageState extends ConsumerState<ReviewPage> {
-  /// The person's ID now: a group's changes with the first answer.
-  String get _id => ref.read(personMovesProvider)[widget.id] ?? widget.id;
+  /// The ID of the person [question] is about now: a group's changes with the first answer.
+  String _idOf(Question question) => ref.read(personMovesProvider)[question.personId] ?? question.personId;
 
-  /// What was suggested when the page opened.
-  List<Suggestion>? _queue;
+  /// What was asked when the page opened.
+  List<Question>? _queue;
 
   int _at = 0;
 
@@ -42,10 +40,14 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
 
   @override
   Widget build(BuildContext context) {
-    final person = ref.watch(personProvider(widget.id));
-    final suggestions = ref.watch(suggestionsProvider(widget.id));
-    final queue = _queue ??= suggestions.value?.toList();
-    final name = person?.name;
+    final id = widget.id;
+    final asked = id == null
+        ? ref.watch(questionsProvider)
+        : ref.watch(suggestionsProvider(id)).whenData((all) => [for (final s in all) (personId: id, suggestion: s)]);
+    final queue = _queue ??= asked.value?.toList();
+    final question = queue != null && _at < queue.length ? queue[_at] : null;
+    final person = question == null ? null : ref.watch(personProvider(question.personId));
+    final name = id == null ? null : ref.watch(personProvider(id))?.name;
     final excluded = _excluded;
     return PopScope(
       // Back leaves Some of them first.
@@ -58,9 +60,10 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           leading: excluded == null
               ? const CloseButton()
               : BackButton(onPressed: () => setState(() => _excluded = null)),
-          title: Text(switch ((excluded, name)) {
-            (null, final name?) => 'Review $name',
-            (null, null) => 'Review',
+          title: Text(switch ((excluded, id, name)) {
+            (null, null, _) => 'Review all',
+            (null, _, final name?) => 'Review $name',
+            (null, _, null) => 'Review',
             _ => 'Not ${called(person)}?',
           }),
           actions: [
@@ -72,20 +75,17 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           ],
         ),
         body: AsyncBody(
-          values: [suggestions],
+          values: [asked],
           errorTitle: loadFailed,
           retryLabel: tryAgain,
-          onRetry: () => ref.invalidate(suggestionsProvider(widget.id)),
-          builder: (context) => switch ((queue!, person)) {
-            (final queue, _) when _at >= queue.length => const StateView.empty(
-              icon: Icons.check_circle_outline,
-              title: 'Nothing more to review',
-            ),
+          onRetry: () => id == null ? ref.invalidate(questionsProvider) : ref.invalidate(suggestionsProvider(id)),
+          builder: (context) => switch ((question, person)) {
+            (null, _) => const StateView.empty(icon: Icons.check_circle_outline, title: 'Nothing more to review'),
             (_, null) => const StateView.loading(),
-            (final queue, final person?) =>
+            (final question?, final person?) =>
               excluded == null
-                  ? _group(context, person, queue[_at])
-                  : _notThem(context, called(person), queue[_at].faces, excluded),
+                  ? _group(context, person, question.suggestion)
+                  : _notThem(context, called(person), question.suggestion.faces, excluded),
           },
         ),
       ),
@@ -185,7 +185,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
 
   Future<void> _someOfThem() {
     final excluded = _excluded!;
-    final faces = _queue![_at].faces;
+    final faces = _queue![_at].suggestion.faces;
     return _answer(
       yes: [
         for (final f in faces)
@@ -198,32 +198,44 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     );
   }
 
-  Future<void> _answer({required List<Face> yes, required List<Face> no}) => _record(
-    () => ref.read(peopleClientProvider).answer(_id, yes: yes, no: no),
-    done: yes.isEmpty
-        ? 'Not ${called(ref.read(personProvider(_id)))}'
-        : 'Added to ${called(ref.read(personProvider(_id)))}',
-  );
+  Future<void> _answer({required List<Face> yes, required List<Face> no}) {
+    final id = _idOf(_queue![_at]);
+    return _record(
+      () => ref.read(peopleClientProvider).answer(id, yes: yes, no: no),
+      done: yes.isEmpty
+          ? 'Not ${called(ref.read(personProvider(id)))}'
+          : 'Added to ${called(ref.read(personProvider(id)))}',
+    );
+  }
 
-  /// Yes to "Same person as Ravi?": merges [other] into the person reviewed, who keeps their name.
-  Future<void> _merge(String other) =>
-      _record(() => ref.read(peopleClientProvider).merge(_id, [other]), done: 'Merged');
+  Future<void> _merge(String other) {
+    final id = _idOf(_queue![_at]);
+    return _record(() => ref.read(peopleClientProvider).merge(id, [other]), done: 'Merged', merged: other);
+  }
 
   /// Makes [change], the answer to the question asked now, and says [done] with Undo, which
   /// takes the answer back and asks the question again.
-  Future<void> _record(Future<PersonOutcome> Function() change, {required String done}) async {
+  Future<void> _record(Future<PersonOutcome> Function() change, {required String done, String? merged}) async {
     setState(() => _answering = true);
     final asked = _at;
+    final before = _queue!;
+    final id = _idOf(before[asked]);
     final people = ref.read(peopleClientProvider);
     final outcome = await changePerson(
       context,
       change(),
-      person: _id,
+      person: id,
       done: done,
       undo: (outcome) => switch (outcome.undo) {
         final handle? => () async {
           await people.undo(handle);
-          if (mounted) setState(() => _at = asked);
+          if (mounted) {
+            ref.invalidate(questionCountProvider);
+            setState(() {
+              _queue = before;
+              _at = asked;
+            });
+          }
         },
         null => null,
       },
@@ -232,6 +244,14 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     setState(() {
       _answering = false;
       if (outcome is PersonDone) {
+        if (merged != null) {
+          _queue = [
+            ...before.take(asked + 1),
+            for (final q in before.skip(asked + 1))
+              if (q.personId != merged && !(q.suggestion.person && q.suggestion.group == merged)) q,
+          ];
+        }
+        ref.invalidate(questionCountProvider);
         _excluded = null;
         _at++;
       }

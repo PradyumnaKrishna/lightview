@@ -16,6 +16,7 @@ import `in`.onpy.lightview.host.people.PersonMessage
 import `in`.onpy.lightview.host.people.PersonOutcomeMessage
 import `in`.onpy.lightview.host.people.PersonResult
 import `in`.onpy.lightview.host.people.PigeonEventSink
+import `in`.onpy.lightview.host.people.QuestionMessage
 import `in`.onpy.lightview.host.people.SuggestionMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.map
@@ -46,10 +47,17 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
         io {
             val suggestions = people().suggestions(personId)
             val shown = shownFaces(suggestions.flatMap { it.faces })
-            suggestions.mapNotNull { s ->
-                shown(s.faces)?.let { SuggestionMessage(s.group, it, s.score.toDouble(), s.person) }
-            }
+            suggestions.mapNotNull { it.toMessage(shown) }
         }
+
+    override suspend fun questions(): List<QuestionMessage> =
+        io {
+            val questions = people().questions()
+            val shown = shownFaces(questions.flatMap { it.suggestion.faces })
+            questions.mapNotNull { q -> q.suggestion.toMessage(shown)?.let { QuestionMessage(q.person, it) } }
+        }
+
+    override suspend fun questionCount(): Long = io { people().questionCount().toLong() }
 
     override suspend fun answer(id: String, yes: List<String>, no: List<String>): PersonOutcomeMessage =
         undoable(io { people().answer(id, yes.mapNotNull(FaceKey::parse), no.mapNotNull(FaceKey::parse)) })
@@ -151,6 +159,9 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
 }
 
 // Translations only: Pigeon files can't share the engine's types.
+private fun People.Suggestion.toMessage(shown: (List<FaceKey>) -> List<FaceMessage>?) =
+    shown(faces)?.let { SuggestionMessage(group, it, score.toDouble(), person) }
+
 private fun ItemFace.toMessage() = FaceMessage(itemId, key, x0, y0, x1, y1)
 
 private fun `in`.onpy.lightview.engine.library.PersonSummary.toMessage() =

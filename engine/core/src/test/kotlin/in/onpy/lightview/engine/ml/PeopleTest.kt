@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.ml
 
+import `in`.onpy.lightview.engine.MutableClock
+import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.testUser
 import `in`.onpy.lightview.engine.user.FaceBox
 import `in`.onpy.lightview.engine.user.FaceKey
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.PersonChoices
+import `in`.onpy.lightview.engine.user.UserData
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -26,12 +30,13 @@ class PeopleTest {
         of: (Int) -> FloatArray,
         firstId: Long = 1,
         shift: Int = 0,
+        spread: Float = 0.05f,
         fake: FakeFaces = FakeFaces(),
         quality: (Int) -> FaceQuality = { FakeFaces.GOOD },
     ): Found {
         val faces =
             (0 until count).map { i ->
-                fake.face(firstId + i, of(i))
+                fake.face(firstId + i, of(i), spread)
                 rated(firstId + i, FaceKey(photo(i), box(shift)), "c$i", quality(i))
             }
         return Found(fake, faces)
@@ -80,6 +85,34 @@ class PeopleTest {
                     it.who?.id == asha
                 }.map { it.face.key.fingerprint }
                 .toSet(),
+        )
+    }
+
+    @Test
+    fun `every choice about people follows the faces found again with new IDs and moved boxes`() {
+        val fake = FakeFaces()
+        val c = fake.person()
+        val user = UserData(testUser(), TestCatalog().db, MutableClock()).also { it.syncMirror() }
+        user.people.makeEveryChoice(choiceFaces())
+        val chosen = user.people.folded()
+
+        val before = assign(found(12, { c }, fake = fake), chosen)
+        val after = assign(found(12, { c }, firstId = 100, shift = 15, fake = fake), chosen)
+
+        assertEquals(ChoiceCheck(found = 9), before.checkChoices())
+        assertEquals(ChoiceCheck(found = 9), after.checkChoices())
+        assertEquals(
+            setOf("Asha" to 0L, "Ravi" to 1L),
+            after.mirror.persons
+                .filter { it.name != null }
+                .map { checkNotNull(it.name) to it.hidden }
+                .toSet(),
+        )
+        assertEquals(
+            FaceKey(photo(0), box(15)).toString(),
+            after.mirror.persons
+                .single { it.name == "Asha" }
+                .cover,
         )
     }
 
@@ -272,6 +305,80 @@ class PeopleTest {
         val suggestion = state.suggest(asha, mbfProfile).first()
         assertEquals(ravi, suggestion.group)
         assertTrue(suggestion.person)
+    }
+
+    private val cleo = "6f1c0b2e-0000-4000-8000-000000000003"
+
+    private fun named(
+        fake: FakeFaces,
+        count: Int,
+        vararg lives: Pair<String, FloatArray>,
+    ): Pair<Found, PersonChoices.Folded> {
+        val faces = found(count, { lives[it % lives.size].second }, fake = fake, spread = 0f)
+        val chosen =
+            PersonChoices.Folded(
+                lives.associate { (id, _) -> id to PersonChoices.Person(id, "Name", false, null) },
+                lives.indices.associate { p ->
+                    lives[p].first to
+                        faces.faces
+                            .filterIndexed { i, _ -> i % lives.size == p }
+                            .associate { it.key to decided(true) }
+                },
+                emptyMap(),
+                emptySet(),
+            )
+        return faces to chosen
+    }
+
+    private fun axis(i: Int, size: Float = 1f) = FloatArray(FakeFaces.DIMENSION).also { it[i] = size }
+
+    private fun plus(a: FloatArray, b: FloatArray) = FloatArray(a.size) { a[it] + b[it] }
+
+    private fun grown(base: Found, firstPhoto: Int, count: Int, at: FloatArray): Found =
+        Found(
+            base.fake,
+            base.faces +
+                (0 until count).map { i ->
+                    val id = 1000L + firstPhoto + i
+                    base.fake.face(id, at, spread = 0f)
+                    rated(id, FaceKey(photo(firstPhoto + i), box()), "g${firstPhoto + i}", FakeFaces.GOOD)
+                },
+        )
+
+    @Test
+    fun `questions put the group that would place most faces first, whoever it is for`() {
+        val fake = FakeFaces()
+        val (base, chosen) = named(fake, 12, asha to axis(0), cleo to axis(1))
+        val small = grown(base, 50, 6, plus(axis(0), axis(2, 2f)))
+        val both = grown(small, 70, 9, plus(axis(1), axis(3, 2f)))
+
+        val questions = assign(both, chosen).questions(mbfProfile)
+
+        assertEquals(listOf(cleo, asha), questions.map { it.person })
+        assertEquals(listOf(9, 6), questions.map { it.suggestion.places })
+    }
+
+    @Test
+    fun `a group suggested to two people is asked once, of the one it is likelier to be`() {
+        val fake = FakeFaces()
+        val (base, chosen) = named(fake, 12, asha to axis(0), ravi to axis(1))
+        val state = assign(grown(base, 50, 6, plus(plus(axis(0, 0.85f), axis(1, 0.8f)), axis(2, 1.6f))), chosen)
+
+        val questions = state.questions(mbfProfile)
+
+        val likelier = listOf(asha, ravi).maxBy { state.suggest(it, mbfProfile).single().score }
+        assertEquals(listOf(likelier), questions.map { it.person })
+    }
+
+    @Test
+    fun `questions tied on faces and score are the same whoever is listed first`() {
+        val fake = FakeFaces()
+        val (base, chosen) = named(fake, 12, ravi to axis(0), asha to axis(1))
+        val tied = grown(base, 50, 6, plus(plus(axis(0), axis(1)), axis(2, 1.8f)))
+
+        val questions = assign(tied, chosen).questions(mbfProfile)
+
+        assertEquals(listOf(asha), questions.map { it.person })
     }
 
     private companion object {

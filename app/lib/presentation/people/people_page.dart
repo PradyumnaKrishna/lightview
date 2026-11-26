@@ -71,6 +71,7 @@ class PeoplePage extends ConsumerWidget {
               else ...[
                 const SliverToBoxAdapter(child: _Finding()),
                 if (named.isNotEmpty) FaceGrid(items: named, face: (p) => p.cover, caption: (p) => p.name, onTap: open),
+                const SliverToBoxAdapter(child: _ReviewAll()),
                 if (big.isNotEmpty) ...[
                   const SliverToBoxAdapter(child: SectionHeader(notNamedYet)),
                   FaceGrid(items: big, face: (p) => p.cover, label: notNamedYet, onTap: open),
@@ -90,6 +91,27 @@ class PeoplePage extends ConsumerWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _ReviewAll extends ConsumerWidget {
+  const _ReviewAll();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final count = ref.watch(questionCountProvider).value ?? 0;
+    if (count == 0) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
+      child: SizedBox(
+        width: double.infinity,
+        child: AppButton(
+          emphasis: ButtonEmphasis.tonal,
+          onPressed: () => context.push(Routes.reviewAll),
+          label: 'Review all · ${count == 1 ? '1 question' : '${formatCount(count)} questions'}',
+        ),
       ),
     );
   }

@@ -332,6 +332,11 @@ abstract interface class PeopleClient {
 
   Future<List<Suggestion>> suggestions(String personId);
 
+  Future<List<Question>> questions();
+
+  /// How many [questions] there are.
+  Future<int> questionCount();
+
   Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no});
 
   Future<List<String>> candidates(Face face);

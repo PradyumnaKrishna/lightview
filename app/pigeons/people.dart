@@ -53,6 +53,13 @@ class SuggestionMessage {
   bool person;
 }
 
+class QuestionMessage {
+  QuestionMessage({required this.personId, required this.suggestion});
+
+  String personId;
+  SuggestionMessage suggestion;
+}
+
 class PeopleMessage {
   PeopleMessage({required this.people});
 
@@ -94,6 +101,13 @@ abstract class PeopleApi {
   /// Most alike first, at most 20.
   @async
   List<SuggestionMessage> suggestions(String personId);
+
+  /// The one that would place most faces first.
+  @async
+  List<QuestionMessage> questions();
+
+  @async
+  int questionCount();
 
   /// [id] may be a group, which becomes a person.
   @async

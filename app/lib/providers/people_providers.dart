@@ -50,6 +50,18 @@ final suggestionsProvider = FutureProvider.autoDispose.family<List<Suggestion>, 
   (ref, id) => ref.watch(peopleClientProvider).suggestions(id),
 );
 
+/// Read once per visit: Review keeps its own queue.
+final questionsProvider = FutureProvider.autoDispose<List<Question>>(
+  (ref) => ref.watch(peopleClientProvider).questions(),
+);
+
+/// How many questions Review all would ask now, asked again whenever people change and
+/// after each answer in Review (a No changes no one).
+final questionCountProvider = FutureProvider.autoDispose<int>((ref) async {
+  ref.watch(peopleProvider.select((p) => p.value));
+  return ref.watch(peopleClientProvider).questionCount();
+});
+
 /// Person [id]'s faces, clearest first.
 final personFacesProvider = FutureProvider.autoDispose.family<List<Face>, String>(
   (ref, id) => ref.watch(peopleClientProvider).personFaces(id),

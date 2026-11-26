@@ -3,6 +3,14 @@ package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.ml.ChoiceCheck
+import `in`.onpy.lightview.engine.ml.FaceGroups
+import `in`.onpy.lightview.engine.ml.FakeFaces
+import `in`.onpy.lightview.engine.ml.People
+import `in`.onpy.lightview.engine.ml.checkChoices
+import `in`.onpy.lightview.engine.ml.choiceFaces
+import `in`.onpy.lightview.engine.ml.makeEveryChoice
+import `in`.onpy.lightview.engine.ml.mbfProfile
 import `in`.onpy.lightview.engine.testUser
 import `in`.onpy.lightview.engine.user.AlbumName
 import `in`.onpy.lightview.engine.user.FaceBox
@@ -67,6 +75,40 @@ class ChoiceSyncTest {
         assertEquals(setOf(asha), folded.persons.keys)
         assertEquals("Asha", folded.persons.getValue(asha).name)
         assertEquals(asha, folded.resolve(other))
+    }
+
+    @Test
+    fun `every choice about people reaches the other device, which places the faces found as chosen`() {
+        val phone = Device("phone")
+        val tablet = Device("tablet")
+        val keys = choiceFaces()
+        phone.choices.people.makeEveryChoice(keys)
+        phone.sync.run()
+        tablet.sync.run()
+
+        val chosen = tablet.choices.people.folded()
+        val fake = FakeFaces()
+        val centre = fake.person()
+
+        fun standard(found: Int): People.State {
+            val faces =
+                keys.take(found).mapIndexed { i, key ->
+                    fake.face(i + 1L, centre)
+                    People.Face(i + 1L, key, "c$i", FakeFaces.GOOD, FakeFaces.GOOD.tier(mbfProfile))
+                }
+            return People.assign(
+                faces,
+                fake.lists(),
+                fake.vectors(),
+                chosen,
+                FaceGroups.Grouping(emptyMap(), 1),
+                mbfProfile,
+            )
+        }
+
+        assertEquals(phone.choices.people.folded(), chosen)
+        assertEquals(ChoiceCheck(found = 8), standard(found = 8).checkChoices())
+        assertEquals(ChoiceCheck(found = 9), standard(found = 12).checkChoices())
     }
 
     @Test

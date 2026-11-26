@@ -55,6 +55,8 @@ abstract final class Routes {
   static const mergePeople = '/people/merge';
   static String person(String id) => '/person/${Uri.encodeComponent(id)}';
   static String mergeWith(String id) => '${person(id)}/merge';
+
+  static const reviewAll = '/people/review';
   static String reviewPerson(String id) => '${person(id)}/review';
   static String personCover(String id) => '${person(id)}/cover';
 

@@ -12,6 +12,9 @@ typedef Person = ({String id, String? name, bool hidden, Face cover, int photos}
 /// person's; [score] how alike they are on average, 0 to 1.
 typedef Suggestion = ({String group, List<Face> faces, double score, bool person});
 
+/// A [Suggestion] put to person [personId], in Review all.
+typedef Question = ({String personId, Suggestion suggestion});
+
 /// A face in an item, and who it is: [personId] null for no one yet; [personHidden] when
 /// that person is hidden, whose faces don't show.
 typedef FaceInItem = ({Face face, String? personId, String? name, bool personHidden});
