@@ -85,6 +85,9 @@ data class BackupManifest(
         /** The lowest format version a reader needs for what this app writes. */
         const val READ_VERSION = 3
 
+        /** The oldest backup file version restored; Drive app data takes only [VERSION]. */
+        const val OLDEST_FILE = 2
+
         /** A new backup's manifest, with a fresh ID. */
         fun new(
             createdAt: Instant,
@@ -98,13 +101,14 @@ data class BackupManifest(
 
         /**
          * Reads a manifest and checks, by its versions, that this
-         * app can restore the backup. Fields this app doesn't know are ignored.
+         * app can restore the backup, reading versions [oldest] to [VERSION]. Fields this app
+         * doesn't know are ignored.
          */
-        fun decode(text: String): Decoded {
+        fun decode(text: String, oldest: Int = VERSION): Decoded {
             try {
                 val root = JSONObject(text)
                 if (root.optString("format") != FORMAT) return Decoded.Invalid(BackupRefusal.NotABackup)
-                when (DocumentVersion.of(root, VERSION, VERSION)) {
+                when (DocumentVersion.of(root, VERSION, oldest)) {
                     DocumentVersion.Readable -> Unit
                     DocumentVersion.Newer -> return Decoded.Invalid(BackupRefusal.MadeByNewer)
                     DocumentVersion.Older -> return Decoded.Invalid(BackupRefusal.MadeEarlier)

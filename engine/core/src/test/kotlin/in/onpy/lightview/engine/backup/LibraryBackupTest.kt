@@ -4,11 +4,15 @@ package `in`.onpy.lightview.engine.backup
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.ml.choiceFaces
 import `in`.onpy.lightview.engine.ml.makeEveryChoice
+import `in`.onpy.lightview.engine.user.AlbumName
+import `in`.onpy.lightview.engine.user.ChoiceLogFile
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import kotlinx.coroutines.test.runTest
 import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -61,6 +65,71 @@ class LibraryBackupTest {
 
             assertEquals(opens, old.source.opens)
             assertEquals(setOf(a), new.catalog.userData(new.user).marked(setOf(a), Mark.Favorite))
+        }
+
+    private fun asMadeBy051(file: ByteArray): ByteArray =
+        ByteArrayOutputStream()
+            .also { out ->
+                ZipOutputStream(out).use { zip ->
+                    ZipInputStream(file.inputStream()).use { input ->
+                        generateSequence { input.nextEntry }.forEach { entry ->
+                            val bytes = input.readBytes()
+                            zip.putNextEntry(ZipEntry(entry.name))
+                            zip.write(
+                                when (entry.name) {
+                                    "manifest.json" -> {
+                                        bytes
+                                            .decodeToString()
+                                            .replace(Regex("\"version\":\\s*3"), "\"version\":2")
+                                            .replace(Regex("\"readVersion\":\\s*3"), "\"readVersion\":2")
+                                            .toByteArray()
+                                    }
+
+                                    "choices.json" -> {
+                                        bytes
+                                            .decodeToString()
+                                            .replace(Regex("\"version\":\\s*${ChoiceLogFile.VERSION}"), "\"version\":5")
+                                            .replace(
+                                                Regex("\"readVersion\":\\s*${ChoiceLogFile.READ_VERSION}"),
+                                                "\"readVersion\":2",
+                                            ).toByteArray()
+                                    }
+
+                                    else -> {
+                                        bytes
+                                    }
+                                },
+                            )
+                            zip.closeEntry()
+                        }
+                    }
+                }
+            }.toByteArray()
+
+    @Test
+    fun `a backup file made by 0_5_1 restores, and a choices file made by a newer version is refused`() =
+        runTest {
+            val old = PipelineHarness()
+            old.indexed("a.jpg", "b.jpg")
+            val (a, b) = listOf("a.jpg", "b.jpg").map { old.fingerprint(it) }
+            val data = old.catalog.userData(old.user)
+            data.mark(setOf(a), Mark.Favorite, on = true)
+            data.mark(setOf(b), Mark.Hidden, on = true)
+            data.addToAlbum(data.createAlbum(AlbumName.parse("Goa")!!), setOf(a))
+            val file = asMadeBy051(old.write(BackupLevel.Details))
+
+            val new = PipelineHarness(source = old.source)
+            new.restore(file)
+
+            assertEquals(data.snapshot(), new.catalog.userData(new.user).snapshot())
+            assertEquals(2, new.kept.contents().size)
+            assertEquals(
+                ChoiceLogFile.Decoded.Invalid(BackupRefusal.MadeByNewer),
+                ChoiceLogFile.decode(
+                    """{"format": "lightview-choices", "version": 9, "readVersion": 9, "ops": []}""",
+                    ChoiceLogFile.OLDEST_FILE,
+                ),
+            )
         }
 
     @Test

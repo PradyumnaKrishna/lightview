@@ -22,6 +22,9 @@ object ChoiceLogFile {
     const val VERSION = 6
     const val READ_VERSION = 6
 
+    /** Backups made by the app's earlier versions are still restored. */
+    const val OLDEST_FILE = 4
+
     fun encode(ops: List<UserData.LoggedOp>): String =
         JSONObject()
             .put("format", FORMAT)
@@ -78,7 +81,8 @@ object ChoiceLogFile {
         data class Invalid(val refusal: BackupRefusal) : Decoded
     }
 
-    fun decode(text: String): Decoded {
+    /** Checks only the envelope: merging validates each operation, whatever its file's version. */
+    fun decode(text: String, oldest: Int = VERSION): Decoded {
         val root =
             try {
                 JSONObject(text)
@@ -86,7 +90,7 @@ object ChoiceLogFile {
                 return Decoded.Invalid(BackupRefusal.Damaged)
             }
         if (root.optString("format") != FORMAT) return Decoded.Invalid(BackupRefusal.Damaged)
-        when (DocumentVersion.of(root, VERSION, oldest = VERSION)) {
+        when (DocumentVersion.of(root, VERSION, oldest)) {
             DocumentVersion.Readable -> Unit
             DocumentVersion.Newer -> return Decoded.Invalid(BackupRefusal.MadeByNewer)
             DocumentVersion.Older -> return Decoded.Invalid(BackupRefusal.MadeEarlier)

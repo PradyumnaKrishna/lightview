@@ -227,7 +227,7 @@ class LibraryBackup(
                 }
             if (zip.nextEntry?.name != CHOICES) return Restored.Invalid(BackupRefusal.Incomplete)
             val choices =
-                when (val decoded = ChoiceLogFile.decode(zip.readBytes().decodeToString())) {
+                when (val decoded = ChoiceLogFile.decode(zip.readBytes().decodeToString(), ChoiceLogFile.OLDEST_FILE)) {
                     is ChoiceLogFile.Decoded.Invalid -> {
                         return Restored.Invalid(decoded.refusal)
                     }
@@ -589,7 +589,7 @@ class LibraryBackup(
             if (zip.nextEntry?.name != MANIFEST) return BackupManifest.Decoded.Invalid(BackupRefusal.NotABackup)
             val bytes = zip.readBytesUpTo(MAX_MANIFEST_BYTES + 1)
             if (bytes.size > MAX_MANIFEST_BYTES) return BackupManifest.Decoded.Invalid(BackupRefusal.NotABackup)
-            return BackupManifest.decode(bytes.decodeToString())
+            return BackupManifest.decode(bytes.decodeToString(), BackupManifest.OLDEST_FILE)
         }
 
         fun ZipOutputStream.deflated(name: String, bytes: ByteArray) {
