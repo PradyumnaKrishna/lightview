@@ -22,9 +22,10 @@ enum DownloadFailureMessage { noSpace, mismatch, unreachable, hostRefused }
 /// downloading, [cantLoadReason] while it can't load), what it takes (every file it needs, one
 /// download), its licence, and whether the user accepted that licence here. [missingBytes]:
 /// what an add-on file still to fetch takes while the feature is on and works without it, else
-/// 0; downloading again fetches it alone. [left]: photos left over every pass of its analysis,
-/// and [firstPassDone]: its first pass has nothing left, only deeper ones. [lastFailure]: the
-/// last download's, until the next one starts.
+/// 0; downloading again fetches it alone. [left]: photos left of the pass its analysis is on
+/// (the first alone while it runs, then the deeper ones), [total]: what that pass covers, done and
+/// left, and [firstPassDone]: its first pass has nothing left, only deeper ones. [lastFailure]:
+/// the last download's, until the next one starts.
 class FeatureMessage {
   FeatureMessage({
     required this.component,
@@ -34,6 +35,7 @@ class FeatureMessage {
     required this.installedBytes,
     required this.missingBytes,
     required this.left,
+    required this.total,
     required this.firstPassDone,
     required this.licenceName,
     required this.licenceText,
@@ -47,6 +49,7 @@ class FeatureMessage {
   int installedBytes;
   int missingBytes;
   int left;
+  int total;
   bool firstPassDone;
   String? cantLoadReason;
   String licenceName;
@@ -81,9 +84,4 @@ abstract class AnalysisApi {
   /// Removes [component]'s models and what they found; false while it downloads.
   @async
   bool remove(ComponentMessage component);
-
-  /// Forgets what [component] found and finds it again from the previews on the phone, with
-  /// no downloads; the user's choices stay. False while it downloads or isn't on.
-  @async
-  bool analyseAgain(ComponentMessage component);
 }

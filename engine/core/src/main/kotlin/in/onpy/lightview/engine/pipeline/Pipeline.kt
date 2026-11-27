@@ -204,12 +204,14 @@ class Pipeline(
      * Anything asked for while the loop was ending is looked at before returning, or, past
      * [deadline], ends the run as [RunOutcome.More]. Cancelling the caller ends the run
      * within one file, releasing the pipeline. [systemJob]: the caller is the system-started
-     * job that stages needing one ([Needs.systemJob]) run in.
+     * job that stages needing one ([Needs.systemJob]) run in. [inFront]: whether the app is on
+     * screen, asked at every look: the app's own run does those stages while it is.
      */
     suspend fun run(
         deadline: Instant,
         turn: Turn = Turn.Skip,
         systemJob: Boolean = false,
+        inFront: () -> Boolean = { false },
         onSlice: (StageId, Slice) -> Unit = { _, _ -> },
     ): RunOutcome {
         when (turn) {
@@ -234,7 +236,7 @@ class Pipeline(
         var outcome: RunOutcome
         while (true) {
             try {
-                outcome = loop(deadline, systemJob, onSlice)
+                outcome = loop(deadline, systemJob, inFront, onSlice)
             } finally {
                 state.update { it.copy(running = null) }
                 lock.unlock()
@@ -252,10 +254,14 @@ class Pipeline(
         return outcome
     }
 
-    private suspend fun loop(deadline: Instant, systemJob: Boolean, onSlice: (StageId, Slice) -> Unit): RunOutcome {
-        // The phone's state as this run's gate sees it: whether a system job runs it is the run's.
-        val phone = { conditions().copy(systemJob = systemJob) }
-        // Stages set aside (see the class), with the waits and problems their slices found.
+    private suspend fun loop(
+        deadline: Instant,
+        systemJob: Boolean,
+        inFront: () -> Boolean,
+        onSlice: (StageId, Slice) -> Unit,
+    ): RunOutcome {
+        // The phone's state as this run's gate sees it: whether a system job runs it, and the app is in front.
+        val phone = { conditions().copy(systemJob = systemJob, inFront = inFront()) }
         val settled = mutableMapOf<StageId, SetAside>()
         // Stages held back until a time: a run ending with them must come back then.
         val later = mutableMapOf<StageId, Instant>()

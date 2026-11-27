@@ -243,9 +243,10 @@ enum class DownloadFailureMessage(val raw: Int) {
  * downloading, [cantLoadReason] while it can't load), what it takes (every file it needs, one
  * download), its licence, and whether the user accepted that licence here. [missingBytes]:
  * what an add-on file still to fetch takes while the feature is on and works without it, else
- * 0; downloading again fetches it alone. [left]: photos left over every pass of its analysis,
- * and [firstPassDone]: its first pass has nothing left, only deeper ones. [lastFailure]: the
- * last download's, until the next one starts.
+ * 0; downloading again fetches it alone. [left]: photos left of the pass its analysis is on
+ * (the first alone while it runs, then the deeper ones), [total]: what that pass covers, done and
+ * left, and [firstPassDone]: its first pass has nothing left, only deeper ones. [lastFailure]:
+ * the last download's, until the next one starts.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -257,6 +258,7 @@ data class FeatureMessage (
   val installedBytes: Long,
   val missingBytes: Long,
   val left: Long,
+  val total: Long,
   val firstPassDone: Boolean,
   val cantLoadReason: String? = null,
   val licenceName: String,
@@ -275,14 +277,15 @@ data class FeatureMessage (
       val installedBytes = pigeonVar_list[4] as Long
       val missingBytes = pigeonVar_list[5] as Long
       val left = pigeonVar_list[6] as Long
-      val firstPassDone = pigeonVar_list[7] as Boolean
-      val cantLoadReason = pigeonVar_list[8] as String?
-      val licenceName = pigeonVar_list[9] as String
-      val licenceText = pigeonVar_list[10] as String
-      val needsConsent = pigeonVar_list[11] as Boolean
-      val consented = pigeonVar_list[12] as Boolean
-      val lastFailure = pigeonVar_list[13] as DownloadFailureMessage?
-      return FeatureMessage(component, state, downloadedBytes, downloadBytes, installedBytes, missingBytes, left, firstPassDone, cantLoadReason, licenceName, licenceText, needsConsent, consented, lastFailure)
+      val total = pigeonVar_list[7] as Long
+      val firstPassDone = pigeonVar_list[8] as Boolean
+      val cantLoadReason = pigeonVar_list[9] as String?
+      val licenceName = pigeonVar_list[10] as String
+      val licenceText = pigeonVar_list[11] as String
+      val needsConsent = pigeonVar_list[12] as Boolean
+      val consented = pigeonVar_list[13] as Boolean
+      val lastFailure = pigeonVar_list[14] as DownloadFailureMessage?
+      return FeatureMessage(component, state, downloadedBytes, downloadBytes, installedBytes, missingBytes, left, total, firstPassDone, cantLoadReason, licenceName, licenceText, needsConsent, consented, lastFailure)
     }
   }
   fun toList(): List<Any?> {
@@ -294,6 +297,7 @@ data class FeatureMessage (
       installedBytes,
       missingBytes,
       left,
+      total,
       firstPassDone,
       cantLoadReason,
       licenceName,
@@ -311,7 +315,7 @@ data class FeatureMessage (
       return true
     }
     val other = other as FeatureMessage
-    return AnalysisPigeonUtils.deepEquals(this.component, other.component) && AnalysisPigeonUtils.deepEquals(this.state, other.state) && AnalysisPigeonUtils.deepEquals(this.downloadedBytes, other.downloadedBytes) && AnalysisPigeonUtils.deepEquals(this.downloadBytes, other.downloadBytes) && AnalysisPigeonUtils.deepEquals(this.installedBytes, other.installedBytes) && AnalysisPigeonUtils.deepEquals(this.missingBytes, other.missingBytes) && AnalysisPigeonUtils.deepEquals(this.left, other.left) && AnalysisPigeonUtils.deepEquals(this.firstPassDone, other.firstPassDone) && AnalysisPigeonUtils.deepEquals(this.cantLoadReason, other.cantLoadReason) && AnalysisPigeonUtils.deepEquals(this.licenceName, other.licenceName) && AnalysisPigeonUtils.deepEquals(this.licenceText, other.licenceText) && AnalysisPigeonUtils.deepEquals(this.needsConsent, other.needsConsent) && AnalysisPigeonUtils.deepEquals(this.consented, other.consented) && AnalysisPigeonUtils.deepEquals(this.lastFailure, other.lastFailure)
+    return AnalysisPigeonUtils.deepEquals(this.component, other.component) && AnalysisPigeonUtils.deepEquals(this.state, other.state) && AnalysisPigeonUtils.deepEquals(this.downloadedBytes, other.downloadedBytes) && AnalysisPigeonUtils.deepEquals(this.downloadBytes, other.downloadBytes) && AnalysisPigeonUtils.deepEquals(this.installedBytes, other.installedBytes) && AnalysisPigeonUtils.deepEquals(this.missingBytes, other.missingBytes) && AnalysisPigeonUtils.deepEquals(this.left, other.left) && AnalysisPigeonUtils.deepEquals(this.total, other.total) && AnalysisPigeonUtils.deepEquals(this.firstPassDone, other.firstPassDone) && AnalysisPigeonUtils.deepEquals(this.cantLoadReason, other.cantLoadReason) && AnalysisPigeonUtils.deepEquals(this.licenceName, other.licenceName) && AnalysisPigeonUtils.deepEquals(this.licenceText, other.licenceText) && AnalysisPigeonUtils.deepEquals(this.needsConsent, other.needsConsent) && AnalysisPigeonUtils.deepEquals(this.consented, other.consented) && AnalysisPigeonUtils.deepEquals(this.lastFailure, other.lastFailure)
   }
 
   override fun hashCode(): Int {
@@ -323,6 +327,7 @@ data class FeatureMessage (
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.installedBytes)
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.missingBytes)
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.left)
+    result = 31 * result + AnalysisPigeonUtils.deepHash(this.total)
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.firstPassDone)
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.cantLoadReason)
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.licenceName)
@@ -333,7 +338,7 @@ data class FeatureMessage (
     return result
   }
   override fun toString(): String {
-    return "FeatureMessage(component=$component, state=$state, downloadedBytes=$downloadedBytes, downloadBytes=$downloadBytes, installedBytes=$installedBytes, missingBytes=$missingBytes, left=$left, firstPassDone=$firstPassDone, cantLoadReason=$cantLoadReason, licenceName=$licenceName, licenceText=$licenceText, needsConsent=$needsConsent, consented=$consented, lastFailure=$lastFailure)"
+    return "FeatureMessage(component=$component, state=$state, downloadedBytes=$downloadedBytes, downloadBytes=$downloadBytes, installedBytes=$installedBytes, missingBytes=$missingBytes, left=$left, total=$total, firstPassDone=$firstPassDone, cantLoadReason=$cantLoadReason, licenceName=$licenceName, licenceText=$licenceText, needsConsent=$needsConsent, consented=$consented, lastFailure=$lastFailure)"
   }
 }
 
@@ -525,11 +530,6 @@ interface AnalysisApi {
   fun cancelDownload(component: ComponentMessage)
   /** Removes [component]'s models and what they found; false while it downloads. */
   suspend fun remove(component: ComponentMessage): Boolean
-  /**
-   * Forgets what [component] found and finds it again from the previews on the phone, with
-   * no downloads; the user's choices stay. False while it downloads or isn't on.
-   */
-  suspend fun analyseAgain(component: ComponentMessage): Boolean
 
   companion object {
     /** The codec used by AnalysisApi. */
@@ -607,25 +607,6 @@ interface AnalysisApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.remove(componentArg))
-              } catch (exception: Throwable) {
-                AnalysisPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.AnalysisApi.analyseAgain$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val componentArg = args[0] as ComponentMessage
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.analyseAgain(componentArg))
               } catch (exception: Throwable) {
                 AnalysisPigeonUtils.wrapError(exception)
               }

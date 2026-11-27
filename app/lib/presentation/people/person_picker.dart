@@ -6,17 +6,12 @@ import '../../domain/models/people.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../ui/components/section_header.dart';
+import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import 'faces.dart';
 
-/// What the user chose in the picker.
-sealed class PersonPick {
-  const PersonPick();
-}
-
-/// A choice that puts the face with a person: [PickedPerson] or [NewPersonPick].
-sealed class PersonTarget extends PersonPick {
+sealed class PersonTarget {
   const PersonTarget();
 }
 
@@ -31,38 +26,29 @@ final class NewPersonPick extends PersonTarget {
   final String name;
 }
 
-/// A last line the caller gave the picker, "Not a face": the caller tells it from its others
-/// by identity.
-final class OtherPick extends PersonPick {
-  OtherPick(this.label, {this.danger = false});
-
-  final String label;
-
-  /// Whether it removes something, which shows it in the danger colour.
-  final bool danger;
-}
-
 /// The picker for [face], leaving out [exclude];
-/// [message] says what is asked about, and [lastLines] close the list while the field is
-/// empty. The pick, or null when the user cancelled.
-Future<PersonPick?> pickPerson(
+/// [now] is who the face is now, when named; [message] says what is asked about. It sits low
+/// and dims the page only a little, so the face ringed above stays in view. The pick, or null
+/// when the user cancelled.
+Future<PersonTarget?> pickPerson(
   BuildContext context, {
   required Face face,
+  String? now,
   String? message,
   Set<String> exclude = const {},
-  List<OtherPick> lastLines = const [],
-}) => showDialog<PersonPick>(
+}) => showDialog<PersonTarget>(
   context: context,
-  builder: (_) => _Picker(face: face, message: message, exclude: exclude, lastLines: lastLines),
+  barrierColor: context.palette.shade,
+  builder: (_) => _Picker(face: face, now: now, message: message, exclude: exclude),
 );
 
 class _Picker extends ConsumerStatefulWidget {
-  const _Picker({required this.face, required this.message, required this.exclude, required this.lastLines});
+  const _Picker({required this.face, required this.now, required this.message, required this.exclude});
 
   final Face face;
+  final String? now;
   final String? message;
   final Set<String> exclude;
-  final List<OtherPick> lastLines;
 
   @override
   ConsumerState<_Picker> createState() => _PickerState();
@@ -86,8 +72,9 @@ class _PickerState extends ConsumerState<_Picker> {
         if (!widget.exclude.contains(p.id)) p.id: p,
     };
     return Dialog(
+      alignment: Alignment.bottomCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 640),
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.55),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -97,8 +84,24 @@ class _PickerState extends ConsumerState<_Picker> {
               child: Column(
                 spacing: Space.m,
                 children: [
-                  Text('Who is this?', style: Theme.of(context).textTheme.headlineSmall),
-                  PersonFace(face: widget.face, size: 72),
+                  Row(
+                    spacing: Space.m,
+                    children: [
+                      PersonFace(face: widget.face, size: 56),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.now == null ? 'Who is this?' : 'Who is this instead?',
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                            if (widget.now case final now?) Text('Now: $now', style: context.textStyles.muted),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                   if (widget.message case final message?) Text(message, style: context.textStyles.muted),
                   TextField(
                     controller: _search,
@@ -159,12 +162,6 @@ class _PickerState extends ConsumerState<_Picker> {
     final closest = [for (final id in looksLike) ?named[id]];
     return [
       if (closest.isNotEmpty) ...[const SectionHeader('Looks like'), for (final p in closest) _row(p)],
-      for (final line in widget.lastLines)
-        ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl),
-          title: Text(line.label, style: line.danger ? context.textStyles.danger : null),
-          onTap: () => Navigator.pop(context, line),
-        ),
     ];
   }
 

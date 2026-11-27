@@ -786,7 +786,8 @@ class LightViewEngine internal constructor(
      * never as a failure, and queues the follow-up the outcome calls for ([queueFollowUp]),
      * except a retry: both callers, a worker and the job, retry themselves with backoff.
      * Ending, it wakes the app's loop, which found the pipeline busy. [systemJob]: the
-     * analysis job's run ([AnalysisJobs]), the only one where analysis may run.
+     * analysis job's run ([AnalysisJobs]); analysis also runs here while the app is in front,
+     * as the gate sees it for the status and the app's loop alike.
      */
     internal suspend fun runInBackground(
         deadline: Instant,
@@ -802,7 +803,7 @@ class LightViewEngine internal constructor(
             try {
                 outcome =
                     withContext(Dispatchers.IO) {
-                        pipeline.run(deadline, turn, systemJob) { stage, slice ->
+                        pipeline.run(deadline, turn, systemJob, inFront = { inFront }) { stage, slice ->
                             val note = note(stage, slice)
                             slices += note
                             EngineLog.info("background: $note")
@@ -838,7 +839,7 @@ class LightViewEngine internal constructor(
      */
     private fun queueFollowUp(outcome: RunOutcome, queueAnalysis: Boolean = true) {
         val rules = rules(live.value)
-        // Analysis's own job even with the app in front: its loop never runs analysis.
+        // Analysis's own job even with the app in front: the app's loop may leave it unfinished.
         if (queueAnalysis) AnalysisJobs.after(context, outcome, rules.analysisWhileCharging, clock.instant())
         if (inFront) return
         Scheduler.after(
@@ -908,7 +909,7 @@ class LightViewEngine internal constructor(
                     coroutineScope {
                         val showing = launch { pipeline.status.collect(shown::show) }
                         try {
-                            pipeline.run(Instant.MAX) { stage, slice ->
+                            pipeline.run(Instant.MAX, inFront = { inFront }) { stage, slice ->
                                 sliced = true
                                 EngineLog.info("app: ${note(stage, slice)}")
                             }
@@ -925,7 +926,7 @@ class LightViewEngine internal constructor(
                     }
                 // Only a run that did something: the loop looks again every minute while idle.
                 if (sliced) EngineLog.info("app run ended: $outcome")
-                // The open app never runs analysis: what it left goes to analysis's own job.
+                // Analysis runs here only while the app is in front: what is left goes to its own job.
                 try {
                     queueAnalysisAfter(outcome)
                 } catch (e: CancellationException) {
@@ -936,7 +937,9 @@ class LightViewEngine internal constructor(
                 if (outcome !is RunOutcome.More) {
                     shown.dismiss()
                     notification = null
-                    withTimeoutOrNull(OPEN_IDLE.toMillis()) { wake.receive() }
+                    // A worker holding the pipeline wakes the loop as it ends; looking soon covers one that doesn't.
+                    val rest = if (outcome == RunOutcome.Busy) BUSY_RETRY else OPEN_IDLE
+                    withTimeoutOrNull(rest.toMillis()) { wake.receive() }
                 }
             }
         } finally {
@@ -1134,6 +1137,9 @@ class LightViewEngine internal constructor(
     companion object {
         /** How long the open app waits for something to be asked before looking for work again. */
         private val OPEN_IDLE = Duration.ofMinutes(1)
+
+        /** How long the open app waits to look again after finding the pipeline busy with another run. */
+        private val BUSY_RETRY = Duration.ofSeconds(5)
 
         /** Download estimate per file's metadata: measured about 130 KB on the fixtures. */
         private const val TYPICAL_HEADER_BYTES = 150_000L

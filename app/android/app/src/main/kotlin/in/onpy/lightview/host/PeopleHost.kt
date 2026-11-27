@@ -31,7 +31,7 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
     PeopleApi {
     private val streaming = Streaming(scope)
 
-    /** Merges and answers the app may still take back; the newest few. */
+    /** Merges, answers and renames the app may still take back; the newest few. */
     private val undos = LinkedHashMap<Long, PersonChoices.Undo>()
     private var nextUndo = 0L
 
@@ -85,7 +85,7 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
         FaceKey.parse(faceKey)?.let { io { engine().smartFeatures.faceImage(it)?.path } }
 
     override suspend fun rename(id: String, name: String): PersonOutcomeMessage =
-        named(name) { io { people().rename(id, it).toMessage() } }
+        named(name) { undoable(io { people().rename(id, it) }) }
 
     override suspend fun setHidden(id: String, hidden: Boolean): PersonOutcomeMessage =
         io { people().setHidden(id, hidden).toMessage() }

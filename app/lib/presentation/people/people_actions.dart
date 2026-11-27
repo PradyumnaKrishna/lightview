@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/people.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
+import '../../routing/routes.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import 'people_text.dart';
@@ -32,7 +33,21 @@ Future<PersonOutcome> changePerson(
     case PersonDone():
       if (done != null) {
         final action = undo?.call(outcome);
-        showToast(context, done, kind: ToastKind.success, action: action == null ? null : ('Undo', action));
+        showToast(
+          context,
+          done,
+          kind: ToastKind.success,
+          // Undone, a group is a group again: pages stop following it to the person it became.
+          action: action == null
+              ? null
+              : (
+                  'Undo',
+                  () {
+                    if (person != null) moves.forget(person);
+                    action();
+                  },
+                ),
+        );
       }
     case PersonNotFound():
       showToast(context, personNotFound, kind: ToastKind.error);
@@ -106,11 +121,84 @@ Future<void> notThisPerson(BuildContext context, String id, Set<String> itemIds)
           exclude: {person.id},
         );
   if (!context.mounted) return;
-  if (pick is PersonTarget) {
+  if (pick != null) {
     await moveFaces(context, faces, pick);
   } else {
     showToast(context, n == 1 ? 'Removed 1 photo' : 'Removed ${formatCount(n)} photos');
   }
+}
+
+void openFace(BuildContext context, FaceInItem f) {
+  final id = f.personId;
+  final person = id == null ? null : ProviderScope.containerOf(context, listen: false).read(personProvider(id));
+  if (person != null) unawaited(context.push(Routes.person(person.id)));
+}
+
+/// Asks who face [f] is, leaving out the people who hold another of [faces] (the faces of its
+/// photo: two faces in one photo are two people), and puts it there ([nameFace]).
+Future<void> pickWhoIs(BuildContext context, FaceInItem f, List<FaceInItem> faces) async {
+  final pick = await pickPerson(
+    context,
+    face: f.face,
+    now: f.name,
+    exclude: {for (final other in faces) ?other.personId},
+  );
+  if (pick != null && context.mounted) await nameFace(context, f, pick);
+}
+
+Future<void> removeFace(BuildContext context, FaceInItem f) async {
+  final people = ProviderScope.containerOf(context, listen: false).read(peopleClientProvider);
+  final (name, person) = (f.name, f.personId);
+  if (name == null || person == null) {
+    await people.ignoreFace(f.face, ignored: true);
+    if (context.mounted) {
+      showToast(context, 'Removed', action: ('Undo', () => people.ignoreFace(f.face, ignored: false)));
+    }
+    return;
+  }
+  await changePerson(
+    context,
+    people.answer(person, yes: const [], no: [f.face]),
+    person: person,
+    done: 'Removed from $name',
+    undo: (outcome) => switch (outcome.undo) {
+      final handle? => () => people.undo(handle),
+      null => null,
+    },
+    close: false,
+  );
+}
+
+/// Puts face [f] with the person the user [pick]ed. A face of a group or a person nobody named
+/// takes all of them with it: a new name names them, an existing person has them merged in, and
+/// "Named Asha · 39 photos" says so, with Undo. A face in no one moves alone ([moveFaces]).
+Future<PersonOutcome> nameFace(BuildContext context, FaceInItem f, PersonTarget pick) {
+  final group = f.personId;
+  if (group == null || f.name != null) return moveFaces(context, [f.face], pick);
+  final container = ProviderScope.containerOf(context, listen: false);
+  final people = container.read(peopleClientProvider);
+  final photos = container.read(personProvider(group))?.photos;
+  final String name;
+  final Future<PersonOutcome> change;
+  switch (pick) {
+    case PickedPerson(:final person):
+      name = called(person);
+      change = people.merge(person.id, [group]);
+    case NewPersonPick(name: final typed):
+      name = typed;
+      change = people.rename(group, typed);
+  }
+  return changePerson(
+    context,
+    change,
+    person: group,
+    done: photos == null ? 'Named $name' : 'Named $name · ${formatCount(photos)} ${photos == 1 ? 'photo' : 'photos'}',
+    undo: (outcome) => switch (outcome.undo) {
+      final undo? => () => people.undo(undo),
+      null => null,
+    },
+    close: false,
+  );
 }
 
 /// Makes [faces] the person the user [pick]ed, for good: a person, or a new one with the

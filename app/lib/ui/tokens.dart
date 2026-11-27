@@ -20,6 +20,8 @@ abstract final class Radii {
 
   static const double xl = 24;
 
+  static const double faceMark = 0.22;
+
   static const double pill = 999;
 }
 

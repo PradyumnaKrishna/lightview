@@ -8,6 +8,7 @@ import 'package:light_view/domain/models/item_details.dart';
 import 'package:light_view/domain/models/opened.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
+import 'package:light_view/presentation/viewer/details/details_panel.dart';
 import 'package:light_view/presentation/viewer/viewer_page.dart';
 import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
 import 'package:light_view/presentation/viewer/widgets/download_pill.dart';
@@ -125,7 +126,26 @@ void main() {
     await tester.drag(find.byType(PageView), const Offset(0, -300));
     await tester.pumpAndSettle();
 
-    expect(find.descendant(of: find.byType(BottomSheet), matching: find.text(details.name)), findsOneWidget);
+    expect(find.descendant(of: find.byType(DetailsPanel), matching: find.text(details.name)), findsOneWidget);
+  });
+
+  testWidgets('back closes the details panel first, and then the viewer', (tester) async {
+    final engine = FakeEngine(itemCount: 2000);
+    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MediaTile).first);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(PageView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(DetailsPanel), findsNothing);
+    expect(find.byType(PageView), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(PageView), findsNothing);
   });
 
   testWidgets('an item whose details couldn\'t be read says so in its details', (tester) async {
@@ -138,12 +158,12 @@ void main() {
 
     await tester.drag(find.byType(PageView), const Offset(0, -300));
     await tester.pumpAndSettle();
-    final warning = find.descendant(of: find.byType(BottomSheet), matching: find.byIcon(Icons.warning_amber));
+    final warning = find.descendant(of: find.byType(DetailsPanel), matching: find.byIcon(Icons.warning_amber));
     // The sheet's list builds rows as they scroll in; the warning is its last.
     await tester.scrollUntilVisible(
       warning,
       200,
-      scrollable: find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first,
+      scrollable: find.descendant(of: find.byType(DetailsPanel), matching: find.byType(Scrollable)).first,
     );
 
     expect(warning, findsOneWidget);

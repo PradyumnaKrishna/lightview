@@ -43,6 +43,8 @@ class ViewerTopBar extends ConsumerWidget {
   final SetMark onMark;
   final VoidCallback onInfo;
 
+  static const height = ControlSizes.compact + 3 * Space.s + ProgressLine.thinHeight;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final item = this.item;

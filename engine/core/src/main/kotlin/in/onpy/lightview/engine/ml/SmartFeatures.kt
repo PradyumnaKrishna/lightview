@@ -165,23 +165,6 @@ class SmartFeatures(
         return true
     }
 
-    /**
-     * Forgets everything [component] found and finds it again from the kept previews, with
-     * the models already here and no downloads: for when the user wants a fresh start. The
-     * user's choices stay and are matched to what is found again. False while it downloads
-     * or isn't on.
-     */
-    fun analyseAgain(component: Component): Boolean {
-        if (models.state(component) !is Models.State.On || !busy.add(component)) return false
-        try {
-            store.locked { store.forget(catalog.kindOf(component)) }
-        } finally {
-            busy -= component
-        }
-        changed()
-        return true
-    }
-
     private fun read(): List<Feature> =
         Component.entries.map { component ->
             val packs = catalog.packsFor(component)

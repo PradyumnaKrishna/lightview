@@ -73,19 +73,25 @@ class Palette extends ThemeExtension<Palette> {
     Color(0xFFF0E442),
   ];
 
-  /// Material 3's tonal palette seeded with indigo, its
-  /// surfaces tinted with it.
-  static const seed = Colors.indigo;
-
-  /// The app's colour scheme for [brightness]: [seed]'s accents on a plain page, black in
-  /// dark mode (OLED friendly) and white in light, with white or black text (the user's
-  /// choice). What sits on the page (cards, library tiles, the nav pill, sheets, bubbles)
-  /// is one step of grey, #1C1C1E or #F2F2F7, as iOS and Signal do, so it keeps an edge
-  /// where shadows don't show.
+  /// The app's colour scheme for [brightness]: graphite, Material's monochrome scheme, on a
+  /// plain page, black in dark mode (OLED friendly) and white in light. What sits on the page
+  /// (cards, library tiles, the nav pill, sheets, bubbles) is one step of grey, #1C1C1E or
+  /// #F2F2F7, as iOS and Signal do. Colour appears only where it means something: action
+  /// blue, danger red (Material tones 40 on white, 80 on black).
   static ColorScheme scheme(Brightness brightness) {
     final dark = brightness == Brightness.dark;
     final step = dark ? const Color(0xFF1C1C1E) : const Color(0xFFF2F2F7);
-    return ColorScheme.fromSeed(seedColor: seed, brightness: brightness).copyWith(
+    return ColorScheme.fromSeed(
+      seedColor: Colors.grey,
+      brightness: brightness,
+      dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
+    ).copyWith(
+      primary: dark ? const Color(0xFFADC6FF) : const Color(0xFF005BC1),
+      onPrimary: dark ? const Color(0xFF002E69) : Colors.white,
+      primaryContainer: dark ? const Color(0xFF004493) : const Color(0xFFD8E2FF),
+      onPrimaryContainer: dark ? const Color(0xFFD8E2FF) : const Color(0xFF001A41),
+      error: dark ? const Color(0xFFFFB4AA) : const Color(0xFFA7382D),
+      onError: dark ? const Color(0xFF660605) : Colors.white,
       surface: dark ? Colors.black : Colors.white,
       surfaceContainerLowest: step,
       surfaceContainerLow: step,
@@ -93,6 +99,9 @@ class Palette extends ThemeExtension<Palette> {
       surfaceContainerHigh: step,
       surfaceContainerHighest: step,
       onSurface: dark ? Colors.white : Colors.black,
+      onSurfaceVariant: dark ? const Color(0xFFC6C6C6) : const Color(0xFF474747),
+      outline: dark ? const Color(0xFF919191) : const Color(0xFF777777),
+      outlineVariant: dark ? const Color(0xFF474747) : const Color(0xFFC6C6C6),
     );
   }
 
@@ -109,8 +118,7 @@ class Palette extends ThemeExtension<Palette> {
       accent: scheme.primary,
       onAccent: scheme.onPrimary,
       danger: scheme.error,
-      // A teal check, readable on either page.
-      success: const Color(0xFF4E8C7C),
+      success: dark ? const Color(0xFF72DD7F) : const Color(0xFF006E28),
       divider: scheme.outlineVariant,
       // Tiles still loading show a flat grey, so the grid keeps its
       // shape on the page.

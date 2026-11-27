@@ -14,6 +14,7 @@ import `in`.onpy.lightview.engine.ml.ModelCatalog
 import `in`.onpy.lightview.engine.ml.ModelFetcher
 import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.Models
+import `in`.onpy.lightview.engine.ml.PassCount
 import `in`.onpy.lightview.engine.ml.PassId
 import `in`.onpy.lightview.engine.ml.People
 import `in`.onpy.lightview.engine.ml.PhoneLoad
@@ -103,8 +104,8 @@ class SmartFeaturesOnPhone internal constructor(
             timing = { Log.i(AndroidPreviewCodec.PERF_TAG, it) },
         )
 
-    /** What is left of each pass of analysis, again after every change that could alter it. */
-    val left: Flow<Map<PassId, Int>> get() = stage.leftChanges()
+    /** What each pass of analysis has left and has done, again after every change that could alter it. */
+    val counts: Flow<Map<PassId, PassCount>> get() = stage.countChanges()
 
     /**
      * Gives memory back when Android asks the app to (it is in the background). The stage opens

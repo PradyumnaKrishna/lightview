@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/models/export.dart';
 import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
+import '../../../domain/models/people.dart';
 import '../../../providers/engine_providers.dart';
 import '../../../providers/people_providers.dart';
 import '../../../ui/components/highlight_ring.dart';
@@ -21,6 +22,8 @@ import '../../timeline/timeline_text.dart';
 import '../viewer_page.dart';
 import '../viewer_state.dart';
 import 'download_pill.dart';
+import 'face_menu.dart';
+import 'face_targets.dart';
 import 'motion_clip.dart';
 import 'video_view.dart';
 import 'viewer_notice.dart';
@@ -38,6 +41,8 @@ class AssetPage extends ConsumerStatefulWidget {
     required this.item,
     required this.settled,
     required this.barsVisible,
+    required this.facesOpen,
+    required this.onFace,
     required this.onZoomChanged,
     required this.onInfo,
   });
@@ -46,9 +51,13 @@ class AssetPage extends ConsumerStatefulWidget {
   final bool settled;
 
   final bool barsVisible;
+
+  final bool facesOpen;
+
+  final ValueChanged<FaceInItem>? onFace;
   final ValueChanged<bool> onZoomChanged;
 
-  /// Opens the details sheet, offered when the item can't be displayed.
+  /// Opens the details panel, offered when the item can't be displayed.
   final VoidCallback onInfo;
 
   @override
@@ -57,6 +66,9 @@ class AssetPage extends ConsumerStatefulWidget {
 
 class _AssetPageState extends ConsumerState<AssetPage> {
   bool _atLimit = false;
+
+  /// Zoomed in at all: the face's menu steps aside, as it is placed on the fitted photo.
+  bool _zoomed = false;
 
   @override
   Widget build(BuildContext context) {
@@ -142,7 +154,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
       _ => null,
     };
     final motionUri = preview?.motionUri;
-    final held = ref.watch(heldFaceProvider.select((f) => f?.face.itemId == item.id ? f : null));
+    final selected = ref.watch(selectedFaceInItemProvider(item.id));
     final playing = widget.settled && motionUri != null && ref.watch(motionPlayingProvider) == item.id;
     // The decoded image knows its real shape; the catalog's is unknown (0) until details are read.
     final (width, height) = preview == null ? (item.width, item.height) : (preview.width, preview.height);
@@ -153,7 +165,10 @@ class _AssetPageState extends ConsumerState<AssetPage> {
           imageSize: shown != null
               ? Size(shown.width.toDouble(), shown.height.toDouble())
               : Size(math.max(width, 1).toDouble(), math.max(height, 1).toDouble()),
-          onZoomChanged: widget.onZoomChanged,
+          onZoomChanged: (zoomed) {
+            if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
+            widget.onZoomChanged(zoomed);
+          },
           onAtLimit: (atLimit) {
             if (atLimit != _atLimit) setState(() => _atLimit = atLimit);
           },
@@ -161,7 +176,8 @@ class _AssetPageState extends ConsumerState<AssetPage> {
             if (preview != null) _file(preview.path),
             // The original over the preview once it arrives, in the same zoom.
             if (shown != null) _file(shown.path),
-            if (held != null) HighlightRing(box: held.face.box, label: held.name),
+            if ((widget.settled, widget.onFace) case (true, final onFace?)) FaceTargets(itemId: item.id, onTap: onFace),
+            if (selected != null) HighlightRing(box: selected.face.box),
             if (playing)
               MotionClip(
                 key: ValueKey(motionUri),
@@ -170,6 +186,14 @@ class _AssetPageState extends ConsumerState<AssetPage> {
               ),
           ]),
         ),
+        if (selected != null && widget.facesOpen && !_zoomed)
+          LayoutBuilder(
+            builder: (context, page) => FaceMenu(
+              face: selected,
+              faces: ref.watch(facesInProvider(item.id)).value ?? const [],
+              faceRect: _onPage(selected.face.box, page.biggest, width, height),
+            ),
+          ),
         ...switch (opened) {
           AsyncData(value: NotOpened(:final reason)) => [
             ViewerNotice(
@@ -207,6 +231,19 @@ class _AssetPageState extends ConsumerState<AssetPage> {
 
   static String _of(({int bytes, int? total}) p) =>
       p.total == null ? formatBytes(p.bytes) : '${formatBytes(p.bytes)} of ${formatBytes(p.total!)}';
+
+  static Rect _onPage(Rect box, Size page, int width, int height) {
+    final aspect = width > 0 && height > 0 ? width / height : 1.0;
+    final w = math.min(page.width, page.height * aspect);
+    final h = w / aspect;
+    final origin = Offset((page.width - w) / 2, (page.height - h) / 2);
+    return Rect.fromLTRB(
+      origin.dx + box.left / 1000 * w,
+      origin.dy + box.top / 1000 * h,
+      origin.dx + box.right / 1000 * w,
+      origin.dy + box.bottom / 1000 * h,
+    );
+  }
 
   Widget _framed(MediaItem item, int width, int height, List<Widget> layers) {
     final palette = context.palette;

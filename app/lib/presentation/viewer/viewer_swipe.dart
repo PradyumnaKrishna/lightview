@@ -13,8 +13,8 @@ import '../../ui/tokens.dart';
 typedef SwipeState = ({bool holdPages, bool dragging});
 
 /// The viewer's vertical swipes over its pages: down closes it, the page following the
-/// finger and shrinking as the grid shows through behind; up opens the details. A tap
-/// calls [onTap].
+/// finger and shrinking as the grid shows through behind; up opens the details. Neither
+/// happens while [vertical] is off (a details sheet is up). A tap calls [onTap].
 ///
 /// Swipes are followed from raw pointer events, not a drag recognizer: a recognizer
 /// claimed the first finger as soon as it moved, and a pinch whose second finger landed a
@@ -26,6 +26,7 @@ class ViewerSwipe extends StatefulWidget {
   const ViewerSwipe({
     super.key,
     required this.zoomed,
+    required this.vertical,
     required this.onTap,
     required this.onClose,
     required this.onDetails,
@@ -35,6 +36,7 @@ class ViewerSwipe extends StatefulWidget {
   });
 
   final bool zoomed;
+  final bool vertical;
   final VoidCallback onTap;
 
   /// A swipe down went past [distance]: the page is left where the finger let go, so the
@@ -85,7 +87,7 @@ class _ViewerSwipeState extends State<ViewerSwipe> {
 
   void _onPointerMove(PointerMoveEvent event) {
     final start = _start;
-    if (start == null || widget.zoomed || _pointers.length != 1) return;
+    if (start == null || widget.zoomed || !widget.vertical || _pointers.length != 1) return;
     final moved = event.position - start;
     if (_swipe == _Swipe.undecided) {
       if (moved.distance < kTouchSlop) return;

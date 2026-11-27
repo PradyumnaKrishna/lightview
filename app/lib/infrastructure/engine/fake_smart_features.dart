@@ -23,6 +23,7 @@ class FakeSmartFeatures implements SmartFeaturesClient {
   final _lacking = <Feature>{};
 
   final _left = <Feature, int>{};
+  final _total = <Feature, int>{};
   final _firstPassDone = <Feature>{};
 
   final _states = <Feature, FeatureState>{for (final f in Feature.values) f: const FeatureOff()};
@@ -40,9 +41,11 @@ class FakeSmartFeatures implements SmartFeaturesClient {
     _changed();
   }
 
-  /// Sets what is left of [feature]'s analysis: [left] photos, with its first pass [firstPassDone] or not.
-  void analysing(Feature feature, {required int left, bool firstPassDone = false}) {
+  /// Sets what is left of [feature]'s analysis: [left] photos of [total] (by default [left]), with
+  /// its first pass [firstPassDone] or not.
+  void analysing(Feature feature, {required int left, int? total, bool firstPassDone = false}) {
     _left[feature] = left;
+    _total[feature] = total ?? left;
     firstPassDone ? _firstPassDone.add(feature) : _firstPassDone.remove(feature);
     _changed();
   }
@@ -113,9 +116,6 @@ class FakeSmartFeatures implements SmartFeaturesClient {
     return true;
   }
 
-  @override
-  Future<bool> analyseAgain(Feature feature) async => _states[feature] is FeatureOn;
-
   void _changed() => _changes.add(now);
 
   SmartFeature _feature(Feature f) => (
@@ -125,6 +125,7 @@ class FakeSmartFeatures implements SmartFeaturesClient {
     installedBytes: _sizes[f]!.installed,
     missingBytes: _lacking.contains(f) ? _addOnBytes[f]! : 0,
     left: _left[f] ?? 0,
+    total: _total[f] ?? 0,
     firstPassDone: _left[f] == null || _firstPassDone.contains(f),
     licenceName: _licences[f]!.name,
     licenceText: _licences[f]!.text,

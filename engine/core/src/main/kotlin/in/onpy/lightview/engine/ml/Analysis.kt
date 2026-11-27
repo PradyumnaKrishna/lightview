@@ -99,19 +99,19 @@ class Analysis(
     private enum class Batch { Kept, Held, Stopped, Strained, Empty }
 
     /**
-     * What is left, counting photos waiting out a backoff, but only while one is due now:
-     * with every photo waiting, there is nothing a run could do, and [later] brings the stage
-     * back when the first backoff ends (no job is queued to find nothing).
+     * Counts photos waiting out a backoff only while one is due now: with every photo waiting a run could
+     * do nothing, and [later] brings the stage back.
      */
     override suspend fun pending(): Pipeline.Pending? {
         if (recordTargets().isEmpty()) return null
         if (!catalog.analysisQueries.anyDueForAnalysis(clock.millis()).executeAsOne()) return null
-        val left =
-            catalog.analysisQueries
-                .analysisLeft()
-                .executeAsOne()
-                .toInt()
-        return if (left > 0) Pipeline.Pending(left) else null
+        val left = left()
+        val photos =
+            AnalysisKind.entries.sumOf { kind ->
+                val passes = PassId.entries.filter { it.kind == kind }
+                left[passes.first()]?.takeIf { it > 0 } ?: passes.drop(1).sumOf { left[it] ?: 0 }
+            }
+        return if (photos > 0) Pipeline.Pending(photos) else null
     }
 
     /** What is left of each pass that has any, waiting out a backoff included. */
@@ -121,14 +121,22 @@ class Analysis(
             .executeAsList()
             .associate { row -> passOf(row.pass) to row.count.toInt() }
 
-    /** [left] again after every change that could alter it. */
-    fun leftChanges(): Flow<Map<PassId, Int>> =
+    /** What each target pass has left and has done, from one query. */
+    fun counts(): Map<PassId, PassCount> =
         catalog.analysisQueries
-            .analysisLeftByPass()
+            .analysisCountsByPass()
+            .executeAsList()
+            .associate { passOf(it.pass) to PassCount(it.left_count.toInt(), it.done_count.toInt()) }
+
+    /** [counts] again after every change that could alter it. */
+    fun countChanges(): Flow<Map<PassId, PassCount>> =
+        catalog.analysisQueries
+            .analysisCountsByPass()
             .asFlow()
             .mapToList(Dispatchers.IO)
-            .map { rows -> rows.associate { row -> passOf(row.pass) to row.count.toInt() } }
-            .distinctUntilChanged()
+            .map { rows ->
+                rows.associate { passOf(it.pass) to PassCount(it.left_count.toInt(), it.done_count.toInt()) }
+            }.distinctUntilChanged()
 
     override suspend fun later(): Instant? {
         val backoff =
@@ -375,16 +383,14 @@ class Analysis(
         const val MEMORY_MARGIN = 64L shl 20
 
         /**
-         * [left] as People shows it for [kind]: the photos the first pass has left while it runs
-         * (so ones moving on to a deeper pass don't lower it), then the deeper passes'.
+         * The first pass alone while it has photos left, so photos moving on to a deeper pass don't lower
+         * it; then the deeper passes together.
          */
-        fun progress(left: Map<PassId, Int>, kind: AnalysisKind): Progress {
-            val first = left[PassId.entries.first { it.kind == kind }] ?: 0
-            return if (first > 0) {
-                Progress(first, firstPassDone = false)
-            } else {
-                Progress(left.filterKeys { it.kind == kind }.values.sum(), firstPassDone = true)
-            }
+        fun progress(counts: Map<PassId, PassCount>, kind: AnalysisKind): Progress {
+            val first = PassId.entries.first { it.kind == kind }
+            counts[first]?.takeIf { it.left > 0 }?.let { return Progress(it.left, it.total, firstPassDone = false) }
+            val deeper = counts.filterKeys { it.kind == kind && it != first }.values
+            return Progress(deeper.sumOf { it.left }, deeper.sumOf { it.total }, firstPassDone = true)
         }
 
         /** How long the stage rests after a stop for memory or heat. */
@@ -396,5 +402,8 @@ class Analysis(
     }
 }
 
-/** What is left of one kind's analysis: [left] photos, and whether its first pass has none left, only deeper ones. */
-data class Progress(val left: Int, val firstPassDone: Boolean)
+data class PassCount(val left: Int, val done: Int) {
+    val total get() = left + done
+}
+
+data class Progress(val left: Int, val total: Int, val firstPassDone: Boolean)

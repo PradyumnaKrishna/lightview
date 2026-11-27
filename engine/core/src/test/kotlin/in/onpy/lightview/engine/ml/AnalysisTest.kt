@@ -309,18 +309,24 @@ class AnalysisTest {
         }
 
     @Test
-    fun `People counts the first pass alone while it runs, then the deeper pass`() =
+    fun `People and the stage count the first pass alone while it runs, then the deeper pass`() =
         runTest {
             val h = refining()
             val analysis = h.analysis(batch = 1)
-            analysis.pending()
-            assertEquals(Progress(photos.size, false), Analysis.progress(analysis.left(), AnalysisKind.Faces))
+            assertEquals(photos.size, analysis.pending()?.left)
+            assertEquals(Progress(photos.size, photos.size, false), progress(analysis))
 
             var asked = 0
-            analysis.slice { asked++ < photos.size }
+            analysis.slice { asked++ < 1 }
+            assertEquals(Progress(photos.size - 1, photos.size, false), progress(analysis))
+            assertEquals(photos.size - 1, analysis.pending()?.left)
 
-            assertEquals(Progress(photos.size, true), Analysis.progress(analysis.left(), AnalysisKind.Faces))
+            asked = 0
+            analysis.slice { asked++ < photos.size - 1 }
+            assertEquals(Progress(photos.size, photos.size, true), progress(analysis))
         }
+
+    private fun progress(analysis: Analysis) = Analysis.progress(analysis.counts(), AnalysisKind.Faces)
 
     @Test
     fun `the medium finder runs only where the first pass found a face`() =

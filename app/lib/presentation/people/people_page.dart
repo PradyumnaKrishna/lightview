@@ -4,17 +4,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
-import '../../domain/models/smart_features.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
+import '../../ui/components/progress_line.dart';
 import '../../ui/components/section_header.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../../ui/typography.dart';
 import '../settings/backup_text.dart';
+import '../smart_features/smart_features_text.dart';
 import 'faces.dart';
 import 'people_gate.dart';
 import 'people_text.dart';
@@ -46,10 +48,17 @@ class PeoplePage extends ConsumerWidget {
         builder: (context, _) {
           final shown = ref.watch(visiblePeopleProvider) ?? const <Person>[];
           if (shown.isEmpty) {
-            return const StateView.empty(
-              icon: Icons.people_outline,
-              title: 'No people yet',
-              message: 'Faces show here as photos are analysed.',
+            return const Column(
+              children: [
+                _Finding(),
+                Expanded(
+                  child: StateView.empty(
+                    icon: Icons.people_outline,
+                    title: 'No people yet',
+                    message: 'Faces show here as they\'re found. You can keep using Light View.',
+                  ),
+                ),
+              ],
             );
           }
           final named = [
@@ -108,7 +117,7 @@ class _ReviewAll extends ConsumerWidget {
       child: SizedBox(
         width: double.infinity,
         child: AppButton(
-          emphasis: ButtonEmphasis.tonal,
+          emphasis: ButtonEmphasis.secondary,
           onPressed: () => context.push(Routes.reviewAll),
           label: 'Review all · ${count == 1 ? '1 question' : '${formatCount(count)} questions'}',
         ),
@@ -117,36 +126,43 @@ class _ReviewAll extends ConsumerWidget {
   }
 }
 
-/// "Finding faces · 3,120 photos left" while the first pass runs, then a quieter "Looking
-/// closer · 3,120 photos left" while the deeper pass does; and what analysis waits for.
+/// While analysis has photos left, a card: "Finding faces" for the first pass, then "Looking
+/// closer" for the deeper ones, with done of total, a bar, and what it waits for in plain words.
 class _Finding extends ConsumerWidget {
   const _Finding();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final people = ref.watch(
-      smartFeaturesProvider.select((all) => all.value?.where((f) => f.feature == Feature.people).firstOrNull),
-    );
+    final people = ref.watch(peopleFeatureProvider);
     if (people == null || people.left == 0) return const SizedBox.shrink();
-    final analysis = ref.watch(analysisStageProvider);
+    final wait = ref.watch(analysisStageProvider)?.waiting;
     final text = Theme.of(context).textTheme;
-    final muted = context.palette.muted;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.s),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (people.firstPassDone)
-            Text('Looking closer · ${_photosLeft(people.left)}', style: text.bodySmall?.copyWith(color: muted))
-          else
-            Text('Finding faces · ${_photosLeft(people.left)}', style: text.bodyMedium),
-          if (analysis?.waiting case final wait?)
-            Text(stageWaitText(wait), style: text.bodySmall?.copyWith(color: muted)),
-        ],
+    // Flat and as rounded as Library's tiles, the page's grey step alone setting it apart.
+    return Card(
+      color: context.palette.surface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.l)),
+      margin: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.s),
+      child: Padding(
+        padding: const EdgeInsets.all(Space.l),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: Space.s,
+          children: [
+            Row(
+              spacing: Space.l,
+              children: [
+                Expanded(
+                  child: Text(people.firstPassDone ? 'Looking closer' : 'Finding faces', style: text.titleMedium),
+                ),
+                Text(doneOfText(people), style: text.bodyMedium),
+              ],
+            ),
+            ProgressLine(value: people.total > 0 ? (people.total - people.left) / people.total : null),
+            if (wait != null) Text(stageWaitText(wait), style: context.textStyles.muted),
+          ],
+        ),
       ),
     );
   }
 }
-
-/// "3,120 photos left".
-String _photosLeft(int n) => n == 1 ? '1 photo left' : '${formatCount(n)} photos left';

@@ -119,17 +119,17 @@ class _Header extends ConsumerWidget {
             runSpacing: Space.s,
             children: [
               ActionChip(
-                avatar: const Icon(Icons.call_merge, size: IconSizes.small),
+                avatar: Icon(Icons.call_merge, size: IconSizes.small, color: context.palette.muted),
                 label: const Text('Merge'),
                 onPressed: () => context.push(Routes.mergeWith(person.id)),
               ),
               ActionChip(
-                avatar: const Icon(Icons.visibility_off_outlined, size: IconSizes.small),
+                avatar: Icon(Icons.visibility_off_outlined, size: IconSizes.small, color: context.palette.muted),
                 label: const Text('Hide'),
                 onPressed: () => hidePerson(context, person),
               ),
               ActionChip(
-                avatar: const Icon(Icons.fact_check_outlined, size: IconSizes.small),
+                avatar: Icon(Icons.fact_check_outlined, size: IconSizes.small, color: context.palette.muted),
                 label: const Text('Review'),
                 onPressed: () => context.push(Routes.reviewPerson(person.id)),
               ),

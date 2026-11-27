@@ -10,6 +10,13 @@ final peopleOnProvider = Provider.autoDispose<bool?>(
   (ref) => ref.watch(smartFeaturesProvider).value?.any((f) => f.feature == Feature.people && f.state is FeatureOn),
 );
 
+/// People as a smart feature, for its analysis progress; null until the features are known.
+final peopleFeatureProvider = Provider.autoDispose<SmartFeature?>(
+  (ref) => ref.watch(
+    smartFeaturesProvider.select((all) => all.value?.where((f) => f.feature == Feature.people).firstOrNull),
+  ),
+);
+
 /// Everyone People shows: hidden people left out. Null until people first arrive.
 final visiblePeopleProvider = Provider.autoDispose<List<Person>?>(
   (ref) => ref.watch(peopleProvider.select((v) => v.value?.where((p) => !p.hidden).toList())),
@@ -36,6 +43,16 @@ class PersonMoves extends Notifier<Map<String, String>> {
     if (outcome case PersonDone(:final id) when id != asked) {
       state = {for (final MapEntry(:key, :value) in state.entries) key: value == asked ? id : value, asked: id};
     }
+  }
+
+  /// Forgets where [asked] went, as its change was undone: pages on it, and on what moved to it, stay on it.
+  void forget(String asked) {
+    final id = state[asked];
+    if (id == null) return;
+    state = {
+      for (final MapEntry(:key, :value) in state.entries)
+        if (key != asked) key: value == id ? asked : value,
+    };
   }
 }
 
@@ -83,16 +100,26 @@ final facesInProvider = FutureProvider.autoDispose.family<List<FaceInItem>, Stri
   ];
 });
 
-/// The face held down in the details sheet, which the viewer rings on its photo. The sheet is
-/// a route over the viewer, so it can't be widget state.
-final heldFaceProvider = NotifierProvider.autoDispose<HeldFace, FaceInItem?>(HeldFace.new);
+/// The face selected on the viewer's Faces sheet, which the photo rings with its action pill.
+/// The sheet and the photo are different subtrees of the viewer, so it can't be widget state.
+final selectedFaceProvider = NotifierProvider.autoDispose<SelectedFace, Face?>(SelectedFace.new);
 
-class HeldFace extends Notifier<FaceInItem?> {
+class SelectedFace extends Notifier<Face?> {
   @override
-  FaceInItem? build() => null;
+  Face? build() => null;
 
-  void hold(FaceInItem? face) => state = face;
+  void select(Face face) => state = face;
+
+  void clear() => state = null;
 }
+
+/// The selected face as item [itemId]'s faces list it now, so a name or a person given to it
+/// shows; null when none is selected there, or it is gone (not a face).
+final selectedFaceInItemProvider = Provider.autoDispose.family<FaceInItem?, String>((ref, itemId) {
+  final key = ref.watch(selectedFaceProvider.select((f) => f?.itemId == itemId ? f?.key : null));
+  if (key == null) return null;
+  return ref.watch(facesInProvider(itemId)).value?.where((f) => f.face.key == key).firstOrNull;
+});
 
 /// The fewest photos a group not named yet is in to show on People itself.
 const bigGroup = 10;

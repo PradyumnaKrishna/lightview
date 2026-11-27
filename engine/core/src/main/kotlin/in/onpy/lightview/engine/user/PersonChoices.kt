@@ -51,7 +51,16 @@ class PersonChoices internal constructor(private val data: UserData, private val
     }
 
     /** What a change ([merge], [answer]) wrote, for [undo]: each key it wrote, with its value before and the operation written there. */
-    class Undo internal constructor(internal val keys: List<Pair<Op, String>>)
+    class Undo internal constructor(internal val keys: List<Pair<Op, String>>) {
+        /** A key both wrote goes back to its value before the creation, guarded by this undo's later operation. */
+        internal fun then(creations: List<Undo>): Undo {
+            fun key(op: Op) = Triple(op.subject, op.field, op.item)
+            val before = creations.flatMap { it.keys }.associateBy { key(it.first) }
+            val mine = keys.map { (op, written) -> (before[key(op)]?.first ?: op) to written }
+            val written = keys.mapTo(mutableSetOf()) { (op) -> key(op) }
+            return Undo(mine + before.filterKeys { it !in written }.values)
+        }
+    }
 
     fun folded(): Folded =
         data.locked {
@@ -87,18 +96,24 @@ class PersonChoices internal constructor(private val data: UserData, private val
     /** Kept by its confirmed faces, so the person survives regrouping. Returns its ID. */
     fun create(faces: Collection<FaceKey>, name: AlbumName? = null): String {
         val id = UUID.randomUUID().toString()
-        data.writeChoices(
-            listOfNotNull(
-                Op(id, PERSON, value = ON),
-                name?.let { Op(id, PERSON_NAME, value = it.value) },
-            ) + faces.map { Op(id, PERSON_FACE, it.toString(), ON) },
-        )
+        data.writeChoices(creation(id, faces, name))
         return id
     }
 
-    /** False when there is no such person, as for every change to one. */
-    fun rename(id: String, name: AlbumName?): Boolean =
-        personWrite(id) { listOf(Op(id, PERSON_NAME, value = name?.value)) }
+    fun createUndoable(faces: Collection<FaceKey>, name: AlbumName?): Pair<String, Undo> {
+        val id = UUID.randomUUID().toString()
+        return id to undoable(creation(id, faces, name))
+    }
+
+    private fun creation(id: String, faces: Collection<FaceKey>, name: AlbumName?): List<Op> =
+        listOfNotNull(
+            Op(id, PERSON, value = ON),
+            name?.let { Op(id, PERSON_NAME, value = it.value) },
+        ) + faces.map { Op(id, PERSON_FACE, it.toString(), ON) }
+
+    /** Null, writing nothing, when there is no such person. */
+    fun rename(id: String, name: AlbumName?): Undo? =
+        data.locked { if (has(id)) undoable(listOf(Op(id, PERSON_NAME, value = name?.value))) else null }
 
     fun setHidden(id: String, hidden: Boolean): Boolean =
         personWrite(id) { listOf(Op(id, PERSON_HIDDEN, value = if (hidden) ON else OFF)) }
@@ -167,7 +182,7 @@ class PersonChoices internal constructor(private val data: UserData, private val
     }
 
     /**
-     * Takes back a [merge] or an [answer]: each key it wrote goes back to what it was, as a
+     * Takes back a [merge], [answer], [rename] or [createUndoable]: each key it wrote goes back to what it was, as a
      * new choice; a key changed since (here or on another device) keeps that newer change.
      */
     fun undo(undo: Undo) =

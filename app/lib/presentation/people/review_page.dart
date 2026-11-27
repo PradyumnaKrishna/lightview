@@ -34,7 +34,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
 
   int _at = 0;
 
-  /// While Some of them is open: the keys of the faces tapped as not the person.
+  /// While Some is open: the keys of the faces tapped as not the person.
   Set<String>? _excluded;
   bool _answering = false;
 
@@ -50,7 +50,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     final name = id == null ? null : ref.watch(personProvider(id))?.name;
     final excluded = _excluded;
     return PopScope(
-      // Back leaves Some of them first.
+      // Back leaves Some first.
       canPop: excluded == null,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) setState(() => _excluded = null);
@@ -92,74 +92,52 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     );
   }
 
-  /// The question: the person, the group's faces, and the answers.
   Widget _group(BuildContext context, Person person, Suggestion group) {
     final name = person.name;
     final photos = {for (final f in group.faces) f.itemId}.length;
     final other = group.person ? ref.watch(personProvider(group.group)) : null;
     return QuestionCard(
-      header: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        spacing: Space.m,
-        children: [
-          PersonFace(face: person.cover, size: 56),
-          Text(personName(person), style: Theme.of(context).textTheme.titleMedium),
-        ],
-      ),
-      caption: group.person
-          ? 'Another person, in ${photosText(other?.photos ?? photos)}'
-          : 'A group of ${photosText(photos)}',
-      strip: FaceStrip(
-        items: group.faces,
-        face: (f) => f,
-        size: 64,
-        padding: const EdgeInsets.symmetric(horizontal: Space.xl),
-      ),
+      faces: [
+        PersonFace(face: person.cover, size: 56),
+        if (other case final other?) PersonFace(face: other.cover, size: 56),
+      ],
       question: switch ((group.person, name, other?.name)) {
         (true, _, final other?) => 'Same person as $other?',
         (true, _, null) => 'Same person?',
         (false, final name?, _) => 'Are these $name?',
         (false, null, _) => 'Are these the same person?',
       },
+      caption: group.person ? 'Another person · ${photosText(other?.photos ?? photos)}' : photosText(photos),
+      strip: FaceStrip(
+        items: group.faces,
+        face: (f) => f,
+        size: 64,
+        padding: const EdgeInsets.symmetric(horizontal: Space.l),
+      ),
       answers: [
-        Row(
-          spacing: Space.m,
-          children: [
-            Expanded(
-              child: AppButton(
-                emphasis: ButtonEmphasis.secondary,
-                onPressed: _answering ? null : () => _answer(yes: const [], no: group.faces),
-                label: 'No',
-              ),
-            ),
-            Expanded(
-              child: AppButton(
-                onPressed: _answering
-                    ? null
-                    : () => group.person ? _merge(group.group) : _answer(yes: group.faces, no: const []),
-                label: 'Yes',
-              ),
-            ),
-          ],
+        AppButton(
+          emphasis: ButtonEmphasis.secondary,
+          onPressed: _answering ? null : () => _answer(yes: const [], no: group.faces),
+          label: 'No',
         ),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: Space.s,
-          children: [
-            if (!group.person)
-              AppButton(
-                emphasis: ButtonEmphasis.plain,
-                onPressed: _answering ? null : () => setState(() => _excluded = {}),
-                label: 'Some of them',
-              ),
-            AppButton(emphasis: ButtonEmphasis.plain, onPressed: () => setState(() => _at++), label: 'Skip'),
-          ],
+        if (!group.person)
+          AppButton(
+            emphasis: ButtonEmphasis.secondary,
+            onPressed: _answering ? null : () => setState(() => _excluded = {}),
+            label: 'Some',
+          ),
+        AppButton(
+          onPressed: _answering
+              ? null
+              : () => group.person ? _merge(group.group) : _answer(yes: group.faces, no: const []),
+          label: 'Yes',
         ),
       ],
+      onSkip: () => setState(() => _at++),
     );
   }
 
-  /// Some of them: the group's faces, the [excluded] ones tapped as not [name].
+  /// Some: the group's faces, the [excluded] ones tapped as not [name].
   Widget _notThem(BuildContext context, String name, List<Face> faces, Set<String> excluded) => CustomScrollView(
     slivers: [
       SliverPadding(

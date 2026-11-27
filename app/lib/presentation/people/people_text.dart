@@ -2,7 +2,7 @@
 import '../../domain/models/people.dart';
 import '../../ui/format.dart';
 
-// Wording shared by the People pages, the details sheet and Search.
+// Wording shared by the People pages, the details panel and Search.
 
 /// What stands for a person nobody named, where a name would show.
 const notNamedYet = 'Not named yet';

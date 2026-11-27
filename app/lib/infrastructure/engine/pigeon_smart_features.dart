@@ -24,9 +24,6 @@ class PigeonSmartFeatures implements SmartFeaturesClient {
 
   @override
   Future<bool> remove(Feature feature) => _api.remove(_component(feature));
-
-  @override
-  Future<bool> analyseAgain(Feature feature) => _api.analyseAgain(_component(feature));
 }
 
 pigeon.ComponentMessage _component(Feature f) => switch (f) {
@@ -50,6 +47,7 @@ SmartFeature _feature(pigeon.FeatureMessage m) => (
   installedBytes: m.installedBytes,
   missingBytes: m.missingBytes,
   left: m.left,
+  total: m.total,
   firstPassDone: m.firstPassDone,
   licenceName: m.licenceName,
   licenceText: m.licenceText,

@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import 'palette.dart';
+import 'tokens.dart';
+
+/// The corner radius of a face [size] across: faces are circles.
+double faceRadius(double size) => size / 2;
+
+double faceMarkRadius(double size) => math.max(size * Radii.faceMark, Radii.s);
 
 /// A person's face as a circle [size] across: the square crop at [path], or the photo
 /// placeholder's grey while there is none (still loading, or no kept preview yet), so a
@@ -20,7 +27,8 @@ class FaceAvatar extends StatelessWidget {
     final palette = context.palette;
     final placeholder = ColoredBox(color: palette.placeholder);
     final path = this.path;
-    final face = ClipOval(
+    final face = ClipRRect(
+      borderRadius: BorderRadius.circular(faceRadius(size)),
       child: SizedBox.square(
         dimension: size,
         child: path == null
@@ -41,12 +49,13 @@ class FaceAvatar extends StatelessWidget {
     return DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
-        shape: BoxShape.circle,
+        borderRadius: BorderRadius.circular(faceRadius(size)),
         border: Border.all(color: palette.accent, width: ring),
       ),
       child: Padding(
         padding: EdgeInsets.all(ring),
-        child: ClipOval(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(faceRadius(size - 2 * ring)),
           child: SizedBox.square(dimension: size - 2 * ring, child: face),
         ),
       ),

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,7 +10,11 @@ import 'package:light_view/infrastructure/engine/fake_smart_features.dart';
 import 'package:light_view/main.dart';
 import 'package:light_view/presentation/people/faces.dart';
 import 'package:light_view/presentation/people/people_text.dart';
-import 'package:light_view/ui/components/highlight_ring.dart';
+import 'package:light_view/presentation/people/person_page.dart';
+import 'package:light_view/presentation/viewer/details/details_people.dart';
+import 'package:light_view/presentation/viewer/details/faces_sheet.dart';
+import 'package:light_view/presentation/viewer/widgets/face_menu.dart';
+import 'package:light_view/presentation/viewer/widgets/face_targets.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 
 void main() {
@@ -63,22 +68,6 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
   }
-
-  testWidgets('the analysis line turns from finding faces to looking closer when the first pass is done', (
-    tester,
-  ) async {
-    await openPeople(tester);
-    final features = engine.smartFeatures;
-
-    features.analysing(Feature.people, left: 3120);
-    await tester.pumpAndSettle();
-    expect(find.text('Finding faces · 3,120 photos left'), findsOneWidget);
-
-    features.analysing(Feature.people, left: 3120, firstPassDone: true);
-    await tester.pumpAndSettle();
-    expect(find.text('Looking closer · 3,120 photos left'), findsOneWidget);
-    expect(find.textContaining('Finding faces'), findsNothing);
-  });
 
   testWidgets('naming someone shows the name on their page', (tester) async {
     await openPeople(tester);
@@ -185,10 +174,10 @@ void main() {
       expect(group.faces.every((f) => engine.people.holds(asha, f.itemId)), isTrue);
     });
 
-    testWidgets('Some of them keeps the faces tapped out of the person', (tester) async {
+    testWidgets('Some keeps the faces tapped out of the person', (tester) async {
       final group = await openReview(tester);
 
-      await tap(tester, find.text('Some of them'));
+      await tap(tester, find.text('Some'));
       await tap(tester, find.bySemanticsLabel(aFace).at(0));
       await tap(tester, find.bySemanticsLabel(aFace).at(1));
       await tap(tester, find.text('Done'));
@@ -288,60 +277,126 @@ void main() {
     });
   });
 
-  testWidgets('a face of a group nobody named counts among the others, not the named', (tester) async {
-    await openPeople(tester);
-    await openUnnamed(tester);
-    await tap(tester, find.byType(MediaTile).first);
-    await tester.drag(find.byType(PageView), const Offset(0, -300));
-    await tester.pumpAndSettle();
-    expect(find.text('More'), findsOneWidget);
-
-    await tap(tester, find.byTooltip('Edit faces'));
-
-    expect(find.textContaining('Not named yet · '), findsOneWidget);
-  });
-
   group('Faces in a photo', () {
-    final face = find.widgetWithText(FaceTile, 'Asha');
+    final menu = find.byType(FaceMenu);
+    Finder onMenu(String action) => find.descendant(of: menu, matching: find.text(action));
+    final unnamed = find.descendant(
+      of: find.byType(FacesSheet),
+      matching: find.byWidgetPredicate((w) => w is FaceTile && w.mark == FaceMark.unknown),
+    );
 
-    /// Opens the details sheet on Asha's first photo.
+    /// Opens the details sheet on the newest photo, which has everyone in it.
     Future<void> openDetails(WidgetTester tester) async {
+      // Tall, so the photo above the sheet is clear of the top bar.
+      tester.view
+        ..physicalSize = const Size(800, 2000)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await openPeople(tester);
-      await tap(tester, find.text('Asha'));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, find.bySemanticsLabel('Photos'));
       await tap(tester, find.byType(MediaTile).first);
       await tester.drag(find.byType(PageView), const Offset(0, -300));
       await tester.pumpAndSettle();
-      expect(face, findsOneWidget);
     }
 
-    testWidgets('holding a face rings it on the photo until it lets go', (tester) async {
-      await openDetails(tester);
+    Finder onPhoto(String label) => find
+        .descendant(
+          of: find.byType(FaceTargets),
+          matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.label == label),
+        )
+        .hitTestable()
+        .first;
 
-      final touch = await tester.startGesture(tester.getCenter(face));
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.descendant(of: find.byType(HighlightRing), matching: find.text('Asha')), findsOneWidget);
-      await touch.up();
+    Future<void> tapPhoto(WidgetTester tester, Finder face) async {
+      await tester.tap(face);
+      // A tap on the photo waits out the double-tap that zooms it.
+      await tester.pump(kDoubleTapTimeout);
       await tester.pumpAndSettle();
+    }
 
-      expect(find.byType(HighlightRing), findsNothing);
+    testWidgets('+N counts everyone in the photo the row leaves out: named past the row and not named', (tester) async {
+      await openDetails(tester);
+      // Narrow, so the row can't hold every named person.
+      tester.view.physicalSize = const Size(400, 2000);
+      await tester.pumpAndSettle();
+      final row = find.descendant(of: find.byType(DetailsPeople), matching: find.byType(FaceTile));
+      final faces = await engine.people.facesIn(tester.widget<FaceTile>(row.first).face.itemId);
+      final named = faces.where((f) => f.name != null).length;
+
+      expect(row.evaluate().length, lessThan(named));
+      expect(find.text('+${faces.length - row.evaluate().length}'), findsOneWidget);
     });
 
-    testWidgets('Not a face, the last line of the picker, takes the face away, and Undo brings it back', (
+    testWidgets('a person in the row, or a face on the photo, is selected with the actions for who it is', (
       tester,
     ) async {
       await openDetails(tester);
-      await tap(tester, find.byTooltip('Edit faces'));
-      await tap(tester, face);
-      await tester.scrollUntilVisible(
-        find.text('Not a face'),
-        100,
-        scrollable: find.descendant(of: find.byType(Dialog), matching: find.byType(Scrollable)).last,
-      );
-      await tap(tester, find.text('Not a face'));
-      expect(face, findsNothing);
-      await tap(tester, find.text('Undo'));
+      await tap(tester, find.widgetWithText(FaceTile, 'Asha'));
+      expect(find.byType(FacesSheet), findsOneWidget);
+      expect(onMenu('Someone else'), findsOneWidget);
 
-      expect(face, findsOneWidget);
+      await tapPhoto(tester, onPhoto(notNamedYet));
+      expect(onMenu('Assign'), findsOneWidget);
+      expect(onMenu('Someone else'), findsNothing);
+    });
+
+    testWidgets('Remove takes a named face off the person, and Undo gives it back', (tester) async {
+      await openDetails(tester);
+      final face = tester.widget<FaceTile>(find.widgetWithText(FaceTile, 'Asha')).face;
+
+      await tap(tester, find.widgetWithText(FaceTile, 'Asha'));
+      await tap(tester, onMenu('Remove'));
+      expect(engine.people.holds(asha, face.itemId), isFalse);
+      expect(onMenu('Assign'), findsOneWidget, reason: 'the face stays selected, not named');
+
+      await tap(tester, find.text('Undo'));
+      expect(engine.people.holds(asha, face.itemId), isTrue);
+    });
+
+    testWidgets('Remove says a face nobody named is not a face, and Undo brings it back', (tester) async {
+      await openDetails(tester);
+      await tap(tester, find.textContaining(RegExp(r'^\+\d+$')));
+      await tap(tester, find.textContaining('small faces at the back'));
+      final before = unnamed.evaluate().length;
+
+      await tap(tester, unnamed.first);
+      await tap(tester, onMenu('Remove'));
+      expect(unnamed.evaluate().length, before - 1);
+
+      await tap(tester, find.text('Undo'));
+      expect(unnamed.evaluate().length, before);
+    });
+
+    testWidgets('Open opens the person, and so does tapping the selected face again', (tester) async {
+      await openDetails(tester);
+      await tap(tester, find.widgetWithText(FaceTile, 'Asha'));
+
+      await tap(tester, onMenu('Open'));
+      expect(find.byType(PersonPage), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tapPhoto(tester, onPhoto('Asha'));
+      expect(find.byType(PersonPage), findsOneWidget);
+    });
+
+    testWidgets('Assign on a face of a group names the whole group, and Undo puts it back', (tester) async {
+      await openDetails(tester);
+      final groups = engine.people.now.where((p) => p.name == null).length;
+
+      await tapPhoto(tester, onPhoto(notNamedYet));
+      await tap(tester, onMenu('Assign'));
+      await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), 'Zara');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('New person "Zara"'));
+      expect(engine.people.now.where((p) => p.name == 'Zara'), hasLength(1));
+      expect(engine.people.now.where((p) => p.name == null), hasLength(groups - 1));
+
+      await tap(tester, find.text('Undo'));
+      expect(engine.people.now.where((p) => p.name == 'Zara'), isEmpty);
+      expect(engine.people.now.where((p) => p.name == null), hasLength(groups));
     });
   });
 }

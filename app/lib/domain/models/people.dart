@@ -15,7 +15,11 @@ typedef Suggestion = ({String group, List<Face> faces, double score, bool person
 /// A [Suggestion] put to person [personId], in Review all.
 typedef Question = ({String personId, Suggestion suggestion});
 
-/// A face in an item, and who it is: [personId] null for no one yet; [personHidden] when
+/// Whether [id] is a group nobody named yet, rather than a person.
+bool isGroupId(String id) => id.startsWith('group:');
+
+/// A face in an item, and who it is: [personId] null for no one yet; a group's ID when it is in
+/// one nobody named; [personHidden] when
 /// that person is hidden, whose faces don't show.
 typedef FaceInItem = ({Face face, String? personId, String? name, bool personHidden});
 

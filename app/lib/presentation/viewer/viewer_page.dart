@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,14 +9,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/library_index.dart';
 import '../../domain/models/mark.dart';
 import '../../domain/models/media_item.dart';
+import '../../domain/models/people.dart';
 import '../../domain/models/scope.dart';
 import '../../infrastructure/engine/clients.dart';
 import '../../providers/engine_providers.dart';
+import '../../providers/people_providers.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../choices/choice_text.dart';
-import 'details/details_sheet.dart';
+import '../people/people_actions.dart';
+import 'details/details_panel.dart';
 import 'viewer_state.dart';
 import 'viewer_swipe.dart';
 import 'widgets/asset_page.dart';
@@ -63,6 +68,18 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
 
   bool _bars = true;
   bool _zoomed = false;
+
+  bool _details = false;
+  bool _faces = false;
+  final _panel = DraggableScrollableController();
+
+  final _panelExtent = ValueNotifier<double>(0);
+
+  bool _panelUp = false;
+
+  /// How far up the photo follows the sheet: the Faces sheet's rest until the sheet has gone
+  /// back down from it, so the photo doesn't jump as the details come back.
+  double _photoStop = DetailsPanel.rest;
 
   /// Marks set here, applied when the viewer closes (features 3.12): applied at once, an
   /// item hidden, archived or unfavorited in Favorites would leave the list and the
@@ -118,6 +135,8 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
           );
     }
     _pages.dispose();
+    _panel.dispose();
+    _panelExtent.dispose();
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     super.dispose();
   }
@@ -129,6 +148,15 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     if (status == AnimationStatus.reverse && _pages.hasClients && _pages.page != _current) {
       _pages.jumpToPage(_current);
     }
+  }
+
+  /// The list paged through. A person's photos follow the person to the new ID a change gave
+  /// them (naming a group, merging it), or the list would empty under the viewer.
+  Scope? get _scope {
+    final scope = widget.scope;
+    if (scope == null || scope.kind != ScopeKind.person) return scope;
+    final moved = ref.watch(personMovesProvider.select((m) => m[scope.key]));
+    return moved == null ? scope : personScope(moved);
   }
 
   bool _marked(MediaItem item, Mark mark) =>
@@ -168,13 +196,89 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   }
 
   void _showDetails() {
-    final item = _itemAt(_current);
-    if (item != null) unawaited(showItemDetails(context, item.id));
+    if (_details || _itemAt(_current) == null) return;
+    setState(() => _details = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_panel.isAttached) {
+        unawaited(_panel.animateTo(DetailsPanel.rest, duration: Motion.normal, curve: Motion.enter));
+      }
+    });
+  }
+
+  void _closeDetails() {
+    if (_panel.isAttached) {
+      unawaited(_panel.animateTo(0, duration: Motion.normal, curve: Motion.exit));
+    } else {
+      _onPanelClosed();
+    }
+  }
+
+  double get _rest => _faces ? DetailsPanel.facesRest : DetailsPanel.rest;
+
+  void _onPanelExtent(double extent) {
+    if (!_faces && extent <= DetailsPanel.rest + 0.01) _photoStop = DetailsPanel.rest;
+    _panelExtent.value = math.min(extent, _photoStop);
+    if (extent >= DetailsPanel.rest - 0.01) _panelUp = true;
+    if (_panelUp && extent < 0.01) _onPanelClosed();
+  }
+
+  void _onPanelClosed() {
+    ref.read(selectedFaceProvider.notifier).clear();
+    _panelUp = false;
+    _photoStop = DetailsPanel.rest;
+    _panelExtent.value = 0;
+    if (mounted) {
+      setState(() {
+        _details = false;
+        _faces = false;
+      });
+    }
+  }
+
+  void _showFaces(FaceInItem? face) {
+    final select = ref.read(selectedFaceProvider.notifier);
+    face == null ? select.clear() : select.select(face.face);
+    _photoStop = DetailsPanel.facesRest;
+    setState(() => _faces = true);
+    if (_panel.isAttached) {
+      unawaited(_panel.animateTo(DetailsPanel.facesRest, duration: Motion.normal, curve: Motion.enter));
+    }
+  }
+
+  /// Back from the Faces sheet to the details.
+  void _closeFaces() {
+    ref.read(selectedFaceProvider.notifier).clear();
+    setState(() => _faces = false);
+    if (_panel.isAttached) {
+      unawaited(_panel.animateTo(DetailsPanel.rest, duration: Motion.normal, curve: Motion.standard));
+    }
+  }
+
+  void _onFace(FaceInItem? face) {
+    if (!_faces || face == null) return _showFaces(face);
+    if (ref.read(selectedFaceProvider)?.key == face.face.key) return openFace(context, face);
+    ref.read(selectedFaceProvider.notifier).select(face.face);
+  }
+
+  void _onPhotoTap() {
+    if (_details) {
+      ref.read(selectedFaceProvider.notifier).clear();
+    } else {
+      _toggleBars();
+    }
+  }
+
+  void _back() {
+    final shown = _shownId;
+    if (shown != null && ref.read(selectedFaceInItemProvider(shown)) != null) {
+      return ref.read(selectedFaceProvider.notifier).clear();
+    }
+    _faces ? _closeFaces() : _closeDetails();
   }
 
   /// Item [number] of what the viewer pages through, once loaded; null until then.
   MediaItem? _itemAt(int number) {
-    final scope = widget.scope;
+    final scope = _scope;
     if (scope == null) return ref.watch(singleItemProvider(widget.id)).value;
     final index = ref.watch(libraryIndexProvider(scope)).value;
     return index == null || !index.contains(number) ? null : viewerItemAt(ref, scope, index, number);
@@ -194,7 +298,9 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   /// the month on screen and the month it was taken in, whichever have loaded.
   void _follow(Scope scope, LibraryIndex index) {
     final shownId = _shownId;
-    if (shownId == null || viewerItemAt(ref, scope, index, _current)?.id == shownId) return;
+    if (shownId == null) return;
+    // A list that emptied under the viewer (its person became another) has nothing at [_current].
+    if (index.contains(_current) && viewerItemAt(ref, scope, index, _current)?.id == shownId) return;
     final at = _shownAt;
     final chunks = {
       if (index.contains(_current)) index.chunkOf(_current),
@@ -221,7 +327,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final scope = widget.scope;
+    final scope = _scope;
     final int count;
     if (scope == null) {
       final single = ref.watch(singleItemProvider(widget.id));
@@ -241,78 +347,118 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     }
     // The bars read hidden and archived from it once read.
     if (item != null) ref.watch(itemDetailsProvider(item.id));
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: ViewerSwipe(
-          zoomed: _zoomed,
-          onTap: _toggleBars,
-          onClose: () => Navigator.of(context).pop(),
-          onDetails: _showDetails,
-          onPinch: _onPinch,
-          pages: (context, swipe) => NotificationListener<ScrollEndNotification>(
-            onNotification: (notification) {
-              final page = _pages.page?.round();
-              if (notification.depth == 0 && page != null && page != _current) {
-                setState(() {
-                  _current = page;
-                  _zoomed = false;
-                  _shownId = null;
-                });
-                ref.read(motionPlayingProvider.notifier).stop();
-              }
-              return false;
-            },
-            child: PageView.builder(
-              controller: _pages,
-              itemCount: count,
-              // Still while zoomed (drags pan the photo), pinching, and swiping down or up.
-              physics: _zoomed || swipe.holdPages ? const NeverScrollableScrollPhysics() : null,
-              itemBuilder: (context, n) {
-                final item = _itemAt(n);
-                if (item == null) return Semantics(label: 'Loading', child: const SizedBox.expand());
-                return AssetPage(
-                  key: ValueKey(item.id),
-                  item: item,
-                  settled: n == _current,
-                  barsVisible: _bars && !swipe.dragging,
-                  onZoomChanged: (zoomed) {
-                    if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
-                  },
-                  onInfo: _showDetails,
-                );
+    final swipe = ViewerSwipe(
+      zoomed: _zoomed,
+      vertical: !_details,
+      onTap: _onPhotoTap,
+      onClose: () => Navigator.of(context).pop(),
+      onDetails: _showDetails,
+      onPinch: _onPinch,
+      pages: (context, swipe) => NotificationListener<ScrollEndNotification>(
+        onNotification: (notification) {
+          final page = _pages.page?.round();
+          if (notification.depth == 0 && page != null && page != _current) {
+            setState(() {
+              _current = page;
+              _zoomed = false;
+              _shownId = null;
+            });
+            ref.read(motionPlayingProvider.notifier).stop();
+            ref.read(selectedFaceProvider.notifier).clear();
+          }
+          return false;
+        },
+        child: PageView.builder(
+          controller: _pages,
+          itemCount: count,
+          // Still while zoomed (drags pan the photo), pinching, and swiping down or up.
+          physics: _zoomed || swipe.holdPages ? const NeverScrollableScrollPhysics() : null,
+          itemBuilder: (context, n) {
+            final item = _itemAt(n);
+            if (item == null) return Semantics(label: 'Loading', child: const SizedBox.expand());
+            return AssetPage(
+              key: ValueKey(item.id),
+              item: item,
+              settled: n == _current,
+              barsVisible: _bars && !swipe.dragging,
+              facesOpen: _faces,
+              onFace: _details ? _onFace : null,
+              onZoomChanged: (zoomed) {
+                if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
               },
+              onInfo: _showDetails,
+            );
+          },
+        ),
+      ),
+      overlay: (context, swipe) => Stack(
+        children: [
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: _Fade(
+              visible: _bars && !swipe.dragging,
+              child: ViewerTopBar(
+                item: item,
+                hidden: scope == null ? item != null && _marked(item, Mark.hidden) : scope.kind == ScopeKind.hidden,
+                marked: _marked,
+                onMark: _mark,
+                onInfo: _showDetails,
+              ),
             ),
           ),
-          overlay: (context, swipe) => Stack(
-            children: [
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: _Fade(
-                  visible: _bars && !swipe.dragging,
-                  child: ViewerTopBar(
-                    item: item,
-                    // Opened from Hidden, or alone and hidden: nothing to share or add to albums.
-                    hidden: scope == null ? item != null && _marked(item, Mark.hidden) : scope.kind == ScopeKind.hidden,
-                    marked: _marked,
-                    onMark: _mark,
-                    onInfo: _showDetails,
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: _Fade(
+              visible: _bars && !swipe.dragging && !_details,
+              child: ViewerBottomBar(item: item, marked: _marked, onMark: _mark),
+            ),
+          ),
+        ],
+      ),
+    );
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: PopScope(
+        canPop: !_details,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _back();
+        },
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          body: LayoutBuilder(
+            builder: (context, space) => Stack(
+              children: [
+                if (_details) Positioned.fill(child: ColoredBox(color: context.palette.mediaBackground)),
+                // The photo fits above the sheet as it comes up, as far as its resting place.
+                Positioned.fill(
+                  child: ValueListenableBuilder(
+                    valueListenable: _panelExtent,
+                    builder: (context, extent, child) => Padding(
+                      padding: EdgeInsets.only(bottom: extent * space.maxHeight),
+                      child: child,
+                    ),
+                    child: swipe,
                   ),
                 ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: _Fade(
-                  visible: _bars && !swipe.dragging,
-                  child: ViewerBottomBar(item: item, marked: _marked, onMark: _mark),
-                ),
-              ),
-            ],
+                if (_details && item != null)
+                  Positioned.fill(
+                    child: DetailsPanel(
+                      id: item.id,
+                      controller: _panel,
+                      onExtent: _onPanelExtent,
+                      faces: _faces,
+                      onFace: _onFace,
+                      onDone: _closeFaces,
+                      // Built again after the list was loading, it stays where it was.
+                      initialExtent: _panelUp ? _rest : 0,
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

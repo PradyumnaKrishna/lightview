@@ -49,7 +49,8 @@ enum class StageId(val needs: Needs) {
     /**
      * Smart features: faces and image vectors from kept previews, on the phone alone, after
      * everything else so it never delays it. Hours of work on a first pass, so it runs only
-     * in runs the system's job scheduler started ([Needs.systemJob]).
+     * in runs the system's job scheduler started, or the app's own while it is in front
+     * ([Needs.systemJob]).
      */
     Analysis(Needs(charger = Charger.Analysis, network = false, systemJob = true)),
 }
@@ -58,11 +59,11 @@ enum class StageId(val needs: Needs) {
  * What a stage's work needs to run: a network when [network], mobile data allowed for every
  * kind in [mobile] when the network is metered (none: a few KB, any network), the charger
  * when the user's [charger] switch says so, room under the daily limit when [budgeted], and
- * a run of its own job, which only the system's job scheduler starts, when [systemJob]:
- * Samsung's process freezer stops long work started inside an already running process
- * (the open app's loop, or a WorkManager worker run in-process), but leaves a job the
- * scheduler started alone. Such a stage is never a follow-up's ([nextRequest]); the
- * platform queues its job.
+ * a run of its own job, which only the system's job scheduler starts, or the app in front,
+ * when [systemJob]: Samsung's process freezer stops long work started inside a process that
+ * runs in the background (a WorkManager worker run in-process), but leaves a job the
+ * scheduler started alone, and the app on screen. Such a stage is never a follow-up's
+ * ([nextRequest]); the platform queues its job.
  */
 data class Needs(
     val mobile: Set<DataKind> = emptySet(),
@@ -138,6 +139,8 @@ data class Rules(
  * @property budgetLeft bytes left today under the daily limit; [budgetResetsAt] when the next day starts.
  * @property systemJob the run asking is the system-started job that [Needs.systemJob]
  *   stages run in; [Pipeline.run] sets it per run.
+ * @property inFront the app is on screen now, which also lets [Needs.systemJob] stages run
+ *   in the app's own run; [Pipeline.run] asks it at every look, so leaving ends them.
  */
 data class Conditions(
     val signedIn: Boolean,
@@ -149,6 +152,7 @@ data class Conditions(
     val budgetLeft: Long,
     val budgetResetsAt: Instant,
     val systemJob: Boolean = false,
+    val inFront: Boolean = false,
 )
 
 /** Why a stage with work waits instead of running; shown with the stage. */
@@ -181,8 +185,8 @@ sealed interface Wait {
     data object NeedsPassphrase : Wait
 
     /**
-     * The work runs only in a run the system's job scheduler starts ([Needs.systemJob]),
-     * which Android may hold a while (Samsung tablets, 30 minutes or more).
+     * The work runs only in a run the system's job scheduler starts, or with the app in front
+     * ([Needs.systemJob]); Android may hold that job a while (Samsung tablets, 30 minutes or more).
      */
     data object SystemJob : Wait
 }
@@ -215,7 +219,7 @@ object Gate {
             needs.network && !conditions.online -> Wait.Offline
             needs.network && conditions.metered && !onMobile -> Wait.Wifi
             charger && !conditions.onCharger -> Wait.Charger
-            needs.systemJob && !conditions.systemJob -> Wait.SystemJob
+            needs.systemJob && !conditions.systemJob && !conditions.inFront -> Wait.SystemJob
             needs.budgeted && conditions.budgetLeft <= 0 -> Wait.DailyLimit(conditions.budgetResetsAt)
             else -> null
         }

@@ -6,6 +6,7 @@ import `in`.onpy.lightview.engine.android.ModelDownloads
 import `in`.onpy.lightview.engine.ml.Analysis
 import `in`.onpy.lightview.engine.ml.Component
 import `in`.onpy.lightview.engine.ml.ModelFetcher
+import `in`.onpy.lightview.engine.ml.PassCount
 import `in`.onpy.lightview.engine.ml.PassId
 import `in`.onpy.lightview.engine.ml.SmartFeatures
 import `in`.onpy.lightview.host.analysis.AnalysisApi
@@ -39,9 +40,9 @@ internal class AnalysisHost(private val scope: CoroutineScope, private val engin
             combine(
                 engine.smartFeatures.features.features,
                 engine.settingsChanges().map { it.licencesAccepted },
-                engine.smartFeatures.left,
-            ) { features, accepted, left ->
-                FeaturesMessage(features.map { it.toMessage(it.component.id in accepted, left) })
+                engine.smartFeatures.counts,
+            ) { features, accepted, counts ->
+                FeaturesMessage(features.map { it.toMessage(it.component.id in accepted, counts) })
             }
         }, sink::success) { sink.error("engine", it.message, null) }
 
@@ -73,9 +74,6 @@ internal class AnalysisHost(private val scope: CoroutineScope, private val engin
 
     override suspend fun remove(component: ComponentMessage): Boolean =
         io { engine().smartFeatures.remove(component.toEngine()) }
-
-    override suspend fun analyseAgain(component: ComponentMessage): Boolean =
-        io { engine().smartFeatures.features.analyseAgain(component.toEngine()) }
 }
 
 // Translations only: Pigeon files can't share the engine's types.
@@ -91,8 +89,8 @@ private fun Component.toMessage() =
         Component.PhotoSearch -> ComponentMessage.PHOTO_SEARCH
     }
 
-private fun SmartFeatures.Feature.toMessage(consented: Boolean, left: Map<PassId, Int>): FeatureMessage {
-    val progress = Analysis.progress(left, kind)
+private fun SmartFeatures.Feature.toMessage(consented: Boolean, counts: Map<PassId, PassCount>): FeatureMessage {
+    val progress = Analysis.progress(counts, kind)
     val (shown, done, reason) =
         when (val s = state) {
             SmartFeatures.State.Off -> Triple(FeatureStateMessage.OFF, 0L, null)
@@ -107,13 +105,9 @@ private fun SmartFeatures.Feature.toMessage(consented: Boolean, left: Map<PassId
         downloadBytes = (state as? SmartFeatures.State.Downloading)?.progress?.total ?: downloadBytes,
         installedBytes = installedBytes,
         missingBytes = if (state == SmartFeatures.State.On) missing.sumOf { it.downloadBytes } else 0L,
-        left =
-            left
-                .filterKeys { it.kind == kind }
-                .values
-                .sum()
-                .toLong(),
-        firstPassDone = PassId.entries.first { it.kind == kind } !in left,
+        left = progress.left.toLong(),
+        total = progress.total.toLong(),
+        firstPassDone = progress.firstPassDone,
         cantLoadReason = reason,
         licenceName = pack.licence.name,
         licenceText = pack.licence.text,

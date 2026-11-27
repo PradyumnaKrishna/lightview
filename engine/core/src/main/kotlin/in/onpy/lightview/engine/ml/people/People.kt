@@ -124,7 +124,21 @@ class People(
         }
     }
 
-    fun rename(id: String, name: AlbumName?): Outcome = edit(id) { choices.rename(it, name) }
+    /** Naming one face of a group names the whole group. */
+    @Synchronized
+    fun rename(id: String, name: AlbumName?): Undoable {
+        if (Who.of(id) is Who.Group && id !in made) {
+            val faces = groupFaces(id) ?: return Undoable.NotFound
+            val (person, undo) = choices.createUndoable(faces, name)
+            made[id] = person
+            changed()
+            return Undoable.Done(person, undo)
+        }
+        val person = own(id) ?: return Undoable.NotFound
+        val undo = choices.rename(person, name) ?: return Undoable.NotFound
+        changed()
+        return Undoable.Done(person, undo)
+    }
 
     /** Hides [id] from People and Search, or shows them again. */
     fun setHidden(id: String, hidden: Boolean): Outcome = edit(id) { choices.setHidden(it, hidden) }
@@ -166,16 +180,19 @@ class People(
         // Checked before anything is written, so a merge that can't be done makes no person of a group.
         val asked = others.distinct()
         if (asked.isEmpty() || into in asked || (asked + into).any { !exists(it) }) return Undoable.NotFound
-        val target = own(into) ?: return Undoable.NotFound
-        val owned = asked.map { own(it) ?: return Undoable.NotFound }
+        val creations = mutableListOf<PersonChoices.Undo>()
+        val target = own(into, creations) ?: return Undoable.NotFound
+        val owned = asked.map { own(it, creations) ?: return Undoable.NotFound }
         val undo = choices.merge(target, owned) ?: return Undoable.NotFound
         changed()
-        return Undoable.Done(target, undo)
+        // The people made of groups go last: undone after the merge, they are gone and the groups are back.
+        return Undoable.Done(target, undo.then(creations))
     }
 
-    /** Takes back a [merge] or an [answer]. */
+    @Synchronized
     fun undo(undo: PersonChoices.Undo) {
         choices.undo(undo)
+        made.values.removeAll { !choices.has(it) }
         changed()
     }
 
@@ -209,19 +226,32 @@ class People(
             is Who.Person -> choices.has(id)
         }
 
-    /** The person [id] is in the user's choices, made now from its group if it is one; null when neither. */
+    /**
+     * The person [id] is in the user's choices, made now from its group if it is one; null when
+     * neither. A person made now adds how to take it back to [creations], when given.
+     */
     @Synchronized
-    private fun own(id: String): String? {
+    private fun own(id: String, creations: MutableList<PersonChoices.Undo>? = null): String? {
         when (Who.of(id)) {
             null -> return null
             is Who.Person -> return id.takeIf(choices::has)
             is Who.Group -> Unit
         }
         made[id]?.let { return it }
-        val faces = q.facesOf(id).executeAsList().mapNotNull { FaceKey.parse(it.face_key) }
-        if (faces.isEmpty()) return null
-        return choices.create(faces).also { made[id] = it }
+        val faces = groupFaces(id) ?: return null
+        if (creations == null) return choices.create(faces).also { made[id] = it }
+        val (person, undo) = choices.createUndoable(faces, null)
+        creations += undo
+        made[id] = person
+        return person
     }
+
+    private fun groupFaces(id: String): List<FaceKey>? =
+        q
+            .facesOf(id)
+            .executeAsList()
+            .mapNotNull { FaceKey.parse(it.face_key) }
+            .ifEmpty { null }
 
     @Synchronized
     private fun edit(id: String, change: (String) -> Boolean): Outcome {

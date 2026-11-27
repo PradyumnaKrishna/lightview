@@ -99,9 +99,10 @@ enum DownloadFailureMessage { noSpace, mismatch, unreachable, hostRefused }
 /// downloading, [cantLoadReason] while it can't load), what it takes (every file it needs, one
 /// download), its licence, and whether the user accepted that licence here. [missingBytes]:
 /// what an add-on file still to fetch takes while the feature is on and works without it, else
-/// 0; downloading again fetches it alone. [left]: photos left over every pass of its analysis,
-/// and [firstPassDone]: its first pass has nothing left, only deeper ones. [lastFailure]: the
-/// last download's, until the next one starts.
+/// 0; downloading again fetches it alone. [left]: photos left of the pass its analysis is on
+/// (the first alone while it runs, then the deeper ones), [total]: what that pass covers, done and
+/// left, and [firstPassDone]: its first pass has nothing left, only deeper ones. [lastFailure]:
+/// the last download's, until the next one starts.
 class FeatureMessage {
   FeatureMessage({
     required this.component,
@@ -111,6 +112,7 @@ class FeatureMessage {
     required this.installedBytes,
     required this.missingBytes,
     required this.left,
+    required this.total,
     required this.firstPassDone,
     this.cantLoadReason,
     required this.licenceName,
@@ -133,6 +135,8 @@ class FeatureMessage {
   int missingBytes;
 
   int left;
+
+  int total;
 
   bool firstPassDone;
 
@@ -157,6 +161,7 @@ class FeatureMessage {
       installedBytes,
       missingBytes,
       left,
+      total,
       firstPassDone,
       cantLoadReason,
       licenceName,
@@ -181,13 +186,14 @@ class FeatureMessage {
       installedBytes: result[4]! as int,
       missingBytes: result[5]! as int,
       left: result[6]! as int,
-      firstPassDone: result[7]! as bool,
-      cantLoadReason: result[8] as String?,
-      licenceName: result[9]! as String,
-      licenceText: result[10]! as String,
-      needsConsent: result[11]! as bool,
-      consented: result[12]! as bool,
-      lastFailure: result[13] as DownloadFailureMessage?,
+      total: result[7]! as int,
+      firstPassDone: result[8]! as bool,
+      cantLoadReason: result[9] as String?,
+      licenceName: result[10]! as String,
+      licenceText: result[11]! as String,
+      needsConsent: result[12]! as bool,
+      consented: result[13]! as bool,
+      lastFailure: result[14] as DownloadFailureMessage?,
     );
   }
 
@@ -207,6 +213,7 @@ class FeatureMessage {
         _deepEquals(installedBytes, other.installedBytes) &&
         _deepEquals(missingBytes, other.missingBytes) &&
         _deepEquals(left, other.left) &&
+        _deepEquals(total, other.total) &&
         _deepEquals(firstPassDone, other.firstPassDone) &&
         _deepEquals(cantLoadReason, other.cantLoadReason) &&
         _deepEquals(licenceName, other.licenceName) &&
@@ -222,7 +229,7 @@ class FeatureMessage {
 
   @override
   String toString() {
-    return 'FeatureMessage(component: $component, state: $state, downloadedBytes: $downloadedBytes, downloadBytes: $downloadBytes, installedBytes: $installedBytes, missingBytes: $missingBytes, left: $left, firstPassDone: $firstPassDone, cantLoadReason: $cantLoadReason, licenceName: $licenceName, licenceText: $licenceText, needsConsent: $needsConsent, consented: $consented, lastFailure: $lastFailure)';
+    return 'FeatureMessage(component: $component, state: $state, downloadedBytes: $downloadedBytes, downloadBytes: $downloadBytes, installedBytes: $installedBytes, missingBytes: $missingBytes, left: $left, total: $total, firstPassDone: $firstPassDone, cantLoadReason: $cantLoadReason, licenceName: $licenceName, licenceText: $licenceText, needsConsent: $needsConsent, consented: $consented, lastFailure: $lastFailure)';
   }
 }
 
@@ -395,27 +402,6 @@ class AnalysisApi {
   /// Removes [component]'s models and what they found; false while it downloads.
   Future<bool> remove(ComponentMessage component) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.AnalysisApi.remove$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[component]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as bool;
-  }
-
-  /// Forgets what [component] found and finds it again from the previews on the phone, with
-  /// no downloads; the user's choices stay. False while it downloads or isn't on.
-  Future<bool> analyseAgain(ComponentMessage component) async {
-    final pigeonVar_channelName =
-        'dev.flutter.pigeon.light_view.AnalysisApi.analyseAgain$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,

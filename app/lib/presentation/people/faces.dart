@@ -32,7 +32,7 @@ enum FaceMark { none, picked, off, unknown }
 
 /// A face with its [caption] under it, or none; without a caption a screen reader says
 /// [label]. One semantics node, so a screen reader announces the face and can tap it.
-/// [onHold] is told when a touch holds the face (true) and when it lets go (false).
+/// A [selected] face is ringed, as one picked for the photo's actions.
 class FaceTile extends StatelessWidget {
   const FaceTile({
     super.key,
@@ -41,8 +41,8 @@ class FaceTile extends StatelessWidget {
     this.caption,
     this.label = aFace,
     this.mark = FaceMark.none,
+    this.selected = false,
     this.onTap,
-    this.onHold,
   });
 
   final Face face;
@@ -50,14 +50,14 @@ class FaceTile extends StatelessWidget {
   final String? caption;
   final String label;
   final FaceMark mark;
+  final bool selected;
   final VoidCallback? onTap;
-  final ValueChanged<bool>? onHold;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final caption = this.caption;
-    final avatar = PersonFace(face: face, size: size, ringed: mark == FaceMark.picked);
+    final avatar = PersonFace(face: face, size: size, ringed: selected || mark == FaceMark.picked);
     final marked = switch (mark) {
       FaceMark.none => avatar,
       FaceMark.picked => Stack(
@@ -78,7 +78,13 @@ class FaceTile extends StatelessWidget {
           Positioned(
             right: 0,
             top: 0,
-            child: _Badge(Icons.question_mark, size: size * 0.28, color: palette.muted, onColor: palette.background),
+            child: _Badge(
+              Icons.question_mark,
+              size: size * 0.28,
+              color: palette.background,
+              onColor: palette.text,
+              edge: palette.divider,
+            ),
           ),
         ],
       ),
@@ -90,11 +96,31 @@ class FaceTile extends StatelessWidget {
         ],
       ),
     };
+    final pressable = onTap == null
+        ? marked
+        : Stack(
+            clipBehavior: Clip.none,
+            children: [
+              marked,
+              Positioned(
+                left: 0,
+                top: 0,
+                width: size,
+                height: size,
+                child: Material(
+                  type: MaterialType.transparency,
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(onTap: onTap, customBorder: const CircleBorder()),
+                ),
+              ),
+            ],
+          );
     final tile = Column(
       mainAxisSize: MainAxisSize.min,
       spacing: Space.xs,
       children: [
-        marked,
+        pressable,
         if (caption != null)
           SizedBox(
             width: size,
@@ -108,36 +134,29 @@ class FaceTile extends StatelessWidget {
           ),
       ],
     );
-    final onHold = this.onHold;
     final touchable = onTap == null
         ? tile
-        : InkWell(onTap: onTap, borderRadius: BorderRadius.circular(Radii.m), child: tile);
+        : GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: tile);
     return MergeSemantics(
       child: Semantics(
         button: onTap != null,
-        selected: mark == FaceMark.picked || mark == FaceMark.off,
+        selected: selected || mark == FaceMark.picked || mark == FaceMark.off,
         label: caption == null ? label : null,
-        child: onHold == null
-            ? touchable
-            : GestureDetector(
-                onLongPressStart: (_) => onHold(true),
-                onLongPressEnd: (_) => onHold(false),
-                onLongPressCancel: () => onHold(false),
-                child: touchable,
-              ),
+        child: touchable,
       ),
     );
   }
 }
 
-/// The round mark on a face: [icon] in [onColor] on [color], edged in the page's colour.
 class _Badge extends StatelessWidget {
-  const _Badge(this.icon, {required this.size, required this.color, required this.onColor});
+  const _Badge(this.icon, {required this.size, required this.color, required this.onColor, this.edge});
 
   final IconData icon;
   final double size;
   final Color color;
   final Color onColor;
+
+  final Color? edge;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -146,7 +165,7 @@ class _Badge extends StatelessWidget {
     decoration: BoxDecoration(
       color: color,
       shape: BoxShape.circle,
-      border: Border.all(color: context.palette.background, width: 2),
+      border: edge == null ? Border.all(color: context.palette.background, width: 2) : Border.all(color: edge!),
     ),
     child: Icon(icon, size: size * 0.64, color: onColor),
   );
@@ -155,7 +174,7 @@ class _Badge extends StatelessWidget {
 double _captionHeight(BuildContext context) => Space.xs + MediaQuery.textScalerOf(context).scale(20);
 
 /// [items]' faces [columns] across, as a sliver: People, Hide people, Merge, Choose cover,
-/// Review's Some of them. With [caption], every cell keeps a caption's room.
+/// Review's Some. With [caption], every cell keeps a caption's room.
 class FaceGrid<T> extends StatelessWidget {
   const FaceGrid({
     super.key,
@@ -165,7 +184,6 @@ class FaceGrid<T> extends StatelessWidget {
     this.caption,
     this.label = aFace,
     this.mark,
-    this.onHold,
     this.columns = 3,
   });
 
@@ -175,12 +193,10 @@ class FaceGrid<T> extends StatelessWidget {
   final String? Function(T item)? caption;
   final String label;
   final FaceMark Function(T item)? mark;
-  final void Function(T item, bool held)? onHold;
   final int columns;
 
   @override
   Widget build(BuildContext context) {
-    final onHold = this.onHold;
     final captionHeight = caption == null ? 0.0 : _captionHeight(context);
     return SliverPadding(
       padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
@@ -207,7 +223,6 @@ class FaceGrid<T> extends StatelessWidget {
                   label: label,
                   mark: mark?.call(item) ?? FaceMark.none,
                   onTap: () => onTap(item),
-                  onHold: onHold == null ? null : (held) => onHold(item, held),
                 ),
               );
             },
@@ -218,10 +233,9 @@ class FaceGrid<T> extends StatelessWidget {
   }
 }
 
-/// [items]' faces in a row that scrolls sideways, built as they show: Review, the details
-/// sheet, Search and the Library tile. With [caption], each face is named under it ("Not named
-/// yet" for a screen reader when it has none) and the row keeps a caption's room. [end] closes
-/// the row.
+/// [items]' faces in a row that scrolls sideways, built as they show: Review, Search and the
+/// Library tile. With [caption], each face is named under it ("Not named yet" for a screen
+/// reader when it has none) and the row keeps a caption's room.
 class FaceStrip<T> extends StatelessWidget {
   const FaceStrip({
     super.key,
@@ -230,9 +244,7 @@ class FaceStrip<T> extends StatelessWidget {
     required this.size,
     this.caption,
     this.onTap,
-    this.onHold,
     this.padding = EdgeInsets.zero,
-    this.end,
   });
 
   final List<T> items;
@@ -240,24 +252,20 @@ class FaceStrip<T> extends StatelessWidget {
   final double size;
   final String? Function(T item)? caption;
   final ValueChanged<T>? onTap;
-  final void Function(T item, bool held)? onHold;
   final EdgeInsets padding;
-  final Widget? end;
 
   @override
   Widget build(BuildContext context) {
     final onTap = this.onTap;
-    final onHold = this.onHold;
     final captioned = caption != null;
     return SizedBox(
       height: size + (captioned ? _captionHeight(context) : 0),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: padding,
-        itemCount: items.length + (end == null ? 0 : 1),
+        itemCount: items.length,
         separatorBuilder: (_, _) => SizedBox(width: captioned ? Space.l : Space.s),
         itemBuilder: (context, i) {
-          if (i == items.length) return Align(alignment: Alignment.topCenter, child: end);
           final item = items[i];
           return Align(
             alignment: Alignment.topCenter,
@@ -267,7 +275,6 @@ class FaceStrip<T> extends StatelessWidget {
               caption: caption?.call(item),
               label: captioned ? notNamedYet : aFace,
               onTap: onTap == null ? null : () => onTap(item),
-              onHold: onHold == null ? null : (held) => onHold(item, held),
             ),
           );
         },

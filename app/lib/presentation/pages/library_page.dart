@@ -7,12 +7,14 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/library_status.dart';
 import '../../domain/models/people.dart';
 import '../../domain/models/settings.dart';
+import '../../domain/models/smart_features.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
+import '../../ui/components/progress_line.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/status_card.dart';
 import '../../ui/components/tile_grid.dart';
@@ -141,31 +143,41 @@ class _PeopleTile extends ConsumerWidget {
     // Named people come first, each by most photos; the tile wants most photos of all.
     final top = ([...people]..sort((a, b) => b.photos.compareTo(a.photos))).take(4).toList();
     final palette = context.palette;
+    final finding = ref.watch(peopleFeatureProvider)?.firstPassFraction;
     return InkWell(
       onTap: () => context.push(Routes.people),
-      child: Padding(
-        padding: const EdgeInsets.all(Space.l),
-        child: Column(
-          spacing: Space.m,
-          children: [
-            Row(
-              spacing: Space.l,
+      child: Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(Space.l),
+            child: Column(
+              spacing: Space.m,
               children: [
-                Icon(Icons.people_outline, color: palette.muted),
-                Expanded(child: Text('People', style: Theme.of(context).textTheme.bodyLarge)),
-                if (people.isNotEmpty) Text(formatCount(people.length), style: context.textStyles.muted),
+                Row(
+                  spacing: Space.l,
+                  children: [
+                    Icon(Icons.people_outline, color: palette.muted),
+                    Expanded(child: Text('People', style: Theme.of(context).textTheme.bodyLarge)),
+                    if (finding != null)
+                      Text('Finding faces', style: context.textStyles.muted)
+                    else if (people.isNotEmpty)
+                      Text(formatCount(people.length), style: context.textStyles.muted),
+                  ],
+                ),
+                if (top.isNotEmpty)
+                  FaceStrip(
+                    items: top,
+                    face: (p) => p.cover,
+                    size: 56,
+                    caption: (p) => p.name,
+                    onTap: (p) => context.push(Routes.person(p.id)),
+                  ),
               ],
             ),
-            if (top.isNotEmpty)
-              FaceStrip(
-                items: top,
-                face: (p) => p.cover,
-                size: 56,
-                caption: (p) => p.name,
-                onTap: (p) => context.push(Routes.person(p.id)),
-              ),
-          ],
-        ),
+          ),
+          if (finding != null)
+            Positioned(left: 0, right: 0, bottom: 0, child: ProgressLine(thin: true, value: finding)),
+        ],
       ),
     );
   }

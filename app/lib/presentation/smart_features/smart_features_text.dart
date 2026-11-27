@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import '../../domain/models/smart_features.dart';
+import '../../ui/format.dart';
 
 // Wording shared by Settings › Smart features, its component page and its dialogs.
 
@@ -44,6 +45,28 @@ String featureValue(FeatureState s) => switch (s) {
   FeatureDownloading(:final fraction) => 'Downloading ${percentText(fraction)}',
   FeatureOn() => 'On',
   FeatureCantLoad() => 'Can\'t load',
+};
+
+/// "1,240 of 15,700": the photos [f]'s first pass has done, of what it covers.
+String doneOfText(SmartFeature f) => '${formatCount(f.total - f.left)} of ${formatCount(f.total)}';
+
+/// What an On feature's analysis is doing, "Finding faces · 1,240 of 15,700"; null when nothing is left.
+String? analysisLine(SmartFeature f) {
+  if (f.state is! FeatureOn || f.left == 0) return null;
+  return switch (f.feature) {
+    Feature.people when f.firstPassDone => 'Looking closer · ${formatCount(f.left)} left',
+    Feature.people => 'Finding faces · ${doneOfText(f)}',
+    Feature.photoSearch => 'Indexing photos · ${doneOfText(f)}',
+  };
+}
+
+/// The feature's state and what it is doing, as its row's subtitle. The size shows only
+/// where it helps: before a download.
+String featureStatus(SmartFeature f) => switch (f.state) {
+  FeatureOff() => 'Off · ${formatBytes(f.downloadBytes)} download',
+  FeatureDownloading(:final fraction) => 'Downloading ${percentText(fraction)}',
+  FeatureOn() => ['On', if (analysisLine(f) case final line?) line.toLowerCase()].join(' · '),
+  FeatureCantLoad() => 'Can\'t load · download again',
 };
 
 /// A download's progress, 0–1, as a whole percent: "40%".

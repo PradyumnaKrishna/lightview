@@ -23,7 +23,6 @@ import '../presentation/pages/kit/kit_page.dart';
 import '../presentation/pages/library_page.dart';
 import '../presentation/pages/photos_page.dart';
 import '../presentation/people/cover_page.dart';
-import '../presentation/people/edit_faces_page.dart';
 import '../presentation/people/hide_people_page.dart';
 import '../presentation/people/merge_page.dart';
 import '../presentation/people/people_page.dart';
@@ -177,10 +176,6 @@ GoRouter appRouter() => GoRouter(
           builder: (_, state) => CoverPage(id: state.pathParameters['id']!),
         ),
       ],
-    ),
-    GoRoute(
-      path: '/faces/:id',
-      builder: (_, state) => EditFacesPage(itemId: state.pathParameters['id']!),
     ),
     GoRoute(path: Routes.albums, builder: (_, _) => const AlbumsPage()),
     GoRoute(

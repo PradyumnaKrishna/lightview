@@ -6,9 +6,10 @@ import '../../domain/models/people.dart';
 import 'clients.dart';
 
 /// People for tests and `ENGINE=fake`, over the fake library's [itemIds]: [named] people,
-/// then groups of 10 photos or more and smaller ones. The first named person is also
-/// suggested the last one ("Same person?"); no face
-/// has a picture, so faces show as the placeholder grey. [onChanged] follows every change.
+/// then groups of 10 photos or more and smaller ones. The newest photo holds everyone, the
+/// smallest groups as small faces at the back, and the next one only people nobody named. The
+/// first named person is also suggested the last one ("Same person?"); no face has a picture,
+/// so faces show as the placeholder grey. [onChanged] follows every change.
 class FakePeople implements PeopleClient {
   FakePeople(List<String> itemIds, {int named = 6, this.onChanged}) {
     const names = ['Asha', 'Ravi', 'Maa', 'Papa', 'Kabir', 'Meera', 'Dev', 'Nani'];
@@ -23,7 +24,12 @@ class FakePeople implements PeopleClient {
       if (count < 2) continue;
       final every = itemIds.length / count;
       final id = p < named ? 'person-$p' : 'group:fake-$p';
-      final items = {for (var i = 0; i < count; i++) itemIds[(p * 3 + (i * every).floor()) % itemIds.length]};
+      final items = {
+        itemIds.first,
+        for (var i = 1; i < count; i++) itemIds[(p * 3 + (i * every).floor()) % itemIds.length],
+      };
+      if (itemIds.length > 2 && p < named && items.remove(itemIds[1])) items.add(itemIds[2]);
+      if (p >= named && p < named + 3) items.add(itemIds[1]);
       _people[id] = _FakePerson(
         id: id,
         name: p < named ? names[p % names.length] : null,
@@ -44,6 +50,8 @@ class FakePeople implements PeopleClient {
 
   final _refused = <String, Set<String>>{};
   final _ignored = <String>{};
+
+  final _loose = <String, Face>{};
   var _nextId = 0;
   var _nextSlot = 0;
 
@@ -141,15 +149,21 @@ class FakePeople implements PeopleClient {
     refused.addAll(added);
     final left = [
       for (final f in no)
-        if (_owner(f) == person && person.items.remove(f.itemId)) f.itemId,
+        if (_owner(f) == person && person.items.remove(f.itemId)) f,
     ];
+    for (final f in left) {
+      _loose[f.key] = f;
+    }
     final undo = _nextId++;
     _undos[undo] = () {
       for (final (from, item, added) in moved) {
         if (added) person.items.remove(item);
         from?.items.add(item);
       }
-      person.items.addAll(left);
+      for (final f in left) {
+        person.items.add(f.itemId);
+        _loose.remove(f.key);
+      }
       refused.removeAll(added);
     };
     _changed();
@@ -180,6 +194,9 @@ class FakePeople implements PeopleClient {
     for (final p in _people.values)
       if (p.items.contains(itemId) && !_ignored.contains(_faceOf(itemId, p.slot).key))
         (face: _faceOf(itemId, p.slot), personId: p.id, name: p.name, personHidden: p.hidden),
+    for (final f in _loose.values)
+      if (f.itemId == itemId && _owner(f) == null && !_ignored.contains(f.key))
+        (face: f, personId: null, name: null, personHidden: false),
   ];
 
   @override
@@ -189,7 +206,25 @@ class FakePeople implements PeopleClient {
   Future<PersonOutcome> rename(String id, String name) async {
     final trimmed = name.trim();
     if (trimmed.length > 100) return const PersonBadName();
-    return _edit(id, (p) => p.name = trimmed.isEmpty ? null : trimmed);
+    final person = _people[id];
+    if (person == null) return const PersonNotFound();
+    final wasGroup = isGroupId(id);
+    final before = person.name;
+    final owner = _own(person);
+    owner.name = trimmed.isEmpty ? null : trimmed;
+    final undo = _nextId++;
+    _undos[undo] = () {
+      owner.name = before;
+      if (wasGroup) {
+        final entries = [for (final e in _people.entries) e.value == owner ? MapEntry(id, owner) : e];
+        _people
+          ..clear()
+          ..addEntries(entries);
+        owner.id = id;
+      }
+    };
+    _changed();
+    return PersonDone(owner.id, undo: undo);
   }
 
   @override
@@ -204,6 +239,7 @@ class FakePeople implements PeopleClient {
       if (confirmed) {
         // A face is one person's: confirmed here, it leaves whoever had it.
         if (_owner(f) case final from? when from != p) from.items.remove(f.itemId);
+        _loose.remove(f.key);
         p.items.add(f.itemId);
       } else {
         p.items.remove(f.itemId);
@@ -222,6 +258,7 @@ class FakePeople implements PeopleClient {
     final id = 'person-new-${_nextId++}';
     for (final f in faces) {
       _owner(f)?.items.remove(f.itemId);
+      _loose.remove(f.key);
     }
     _people[id] = _FakePerson(
       id: id,
@@ -287,7 +324,7 @@ class FakePeople implements PeopleClient {
 
   /// A group the user changes becomes a person with a new ID, as the engine's do.
   _FakePerson _own(_FakePerson p) {
-    if (!p.id.startsWith('group:')) return p;
+    if (!isGroupId(p.id)) return p;
     final id = 'person-new-${_nextId++}';
     final entries = [for (final e in _people.entries) e.key == p.id ? MapEntry(id, p) : e];
     _people
@@ -311,11 +348,10 @@ class FakePeople implements PeopleClient {
     return null;
   }
 
-  /// Person [slot]'s face in [itemId]: each person at their own place across the photo.
   static Face _faceOf(String itemId, int slot) {
-    final x0 = 80 + (slot % 5) * 160;
-    final y0 = 200 + (slot % 3) * 120;
-    return (itemId: itemId, key: 'fake:$itemId:$slot', x0: x0, y0: y0, x1: x0 + 140, y1: y0 + 180);
+    final (y0, side) = [(760, 130), (520, 110), (330, 60), (190, 50)][(slot ~/ 6) % 4];
+    final x0 = 40 + (slot % 6) * 155 + (130 - side) ~/ 2;
+    return (itemId: itemId, key: 'fake:$itemId:$slot', x0: x0, y0: y0, x1: x0 + side, y1: y0 + side * 4 ~/ 3);
   }
 }
 

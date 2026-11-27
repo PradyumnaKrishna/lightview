@@ -317,10 +317,6 @@ abstract interface class SmartFeaturesClient {
   /// Removes [feature]'s models and what they found; the user's choices stay. False while
   /// it downloads.
   Future<bool> remove(Feature feature);
-
-  /// Forgets what [feature] found and finds it again from the previews on the phone, with
-  /// no downloads; the user's choices stay. False while it downloads or isn't on.
-  Future<bool> analyseAgain(Feature feature);
 }
 
 /// People: who is in the user's photos, found on the phone, and the
@@ -347,10 +343,10 @@ abstract interface class PeopleClient {
   /// None for a hidden item.
   Future<List<FaceInItem>> facesIn(String itemId);
 
-  /// The path of [face]'s round picture; null while its photo has no kept preview.
+  /// Null while its photo has no kept preview.
   Future<String?> faceImage(Face face);
 
-  /// Names [id]; an empty [name] takes the name away.
+  /// An empty [name] takes the name away; a group becomes a person of all its faces.
   Future<PersonOutcome> rename(String id, String name);
 
   Future<PersonOutcome> setHidden(String id, bool hidden);

@@ -60,8 +60,6 @@ abstract final class Routes {
   static String reviewPerson(String id) => '${person(id)}/review';
   static String personCover(String id) => '${person(id)}/cover';
 
-  /// The boxes on the faces in item [itemId], to correct who they are.
-  static String editFaces(String itemId) => '/faces/${Uri.encodeComponent(itemId)}';
   static const favorites = '/favorites';
   static const archive = '/archive';
   static const hidden = '/hidden';

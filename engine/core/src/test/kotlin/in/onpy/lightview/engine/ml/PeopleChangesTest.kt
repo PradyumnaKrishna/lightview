@@ -49,10 +49,59 @@ class PeopleChangesTest {
             val named = h.people.rename(group, AlbumName.parse("Asha"))
             h.people.refresh()
 
-            val asha = assertIs<People.Outcome.Done>(named).id
+            val asha = assertIs<People.Undoable.Done>(named).id
             val person = library.people().single()
             assertEquals(asha to "Asha", person.id to person.name)
             assertEquals(8, person.photos)
+        }
+
+    @Test
+    fun `undoing the naming of a group puts the group back as it was`() =
+        runTest {
+            val (h, library) = library(mapOf("a" to 8))
+            val group = library.people().single().id
+
+            val named = assertIs<People.Undoable.Done>(h.people.rename(group, AlbumName.parse("Asha")))
+            h.people.refresh()
+            h.people.undo(named.undo)
+            h.people.refresh()
+
+            assertTrue(
+                h.choices.people
+                    .folded()
+                    .persons
+                    .isEmpty(),
+            )
+            assertEquals(null to 8, library.people().single().let { it.name to it.photos })
+        }
+
+    @Test
+    fun `undoing the merge of a group into a person puts the group back`() =
+        runTest {
+            val (h, library) = library(mapOf("a" to 8))
+            val keys =
+                h.catalog.db.peopleQueries
+                    .allFaces()
+                    .executeAsList()
+                    .map { FaceKey.parse(it.face_key)!! }
+            val asha = h.people.newPerson(keys.take(3), AlbumName.parse("Asha"))
+            h.people.decide(asha, keys.drop(3), confirmed = false)
+            h.people.refresh()
+            val group = library.people().single { it.name == null }.id
+
+            val merged = assertIs<People.Undoable.Done>(h.people.merge(asha, listOf(group)))
+            h.people.refresh()
+            assertEquals(listOf(8), library.people().map { it.photos })
+            h.people.undo(merged.undo)
+            h.people.refresh()
+
+            assertEquals(
+                setOf(asha),
+                h.choices.people
+                    .folded()
+                    .persons.keys,
+            )
+            assertEquals(setOf(3 to "Asha", 5 to null), library.people().map { it.photos to it.name }.toSet())
         }
 
     @Test
@@ -60,7 +109,7 @@ class PeopleChangesTest {
         runTest {
             val (h, library) = library(mapOf("a" to 8))
             val asha =
-                assertIs<People.Outcome.Done>(
+                assertIs<People.Undoable.Done>(
                     h.people.rename(library.people().single().id, AlbumName.parse("Asha")),
                 ).id
             h.people.refresh()
@@ -81,7 +130,7 @@ class PeopleChangesTest {
             val (h, library) = library(mapOf("a" to 8))
             val group = library.people().single().id
 
-            val first = assertIs<People.Outcome.Done>(h.people.rename(group, AlbumName.parse("Asha"))).id
+            val first = assertIs<People.Undoable.Done>(h.people.rename(group, AlbumName.parse("Asha"))).id
             val second = assertIs<People.Outcome.Done>(h.people.setHidden(group, true)).id
 
             assertEquals(first, second)
