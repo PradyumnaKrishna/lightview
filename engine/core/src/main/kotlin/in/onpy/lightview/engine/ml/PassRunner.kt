@@ -149,8 +149,16 @@ internal object PassRunner {
         val vectors = ArrayList<FloatArray>(chips.size)
         for (batch in chips.chunked(EMBED_BATCH)) {
             when (val done = embed(batch)) {
-                is Inferred.Done -> vectors += done.value
-                is Inferred.Failure -> return done
+                is Inferred.Done -> {
+                    if (done.value.size != batch.size) {
+                        return Inferred.InputRejected("${done.value.size} vectors for ${batch.size} faces")
+                    }
+                    vectors += done.value
+                }
+
+                is Inferred.Failure -> {
+                    return done
+                }
             }
         }
         return Inferred.Done(vectors)

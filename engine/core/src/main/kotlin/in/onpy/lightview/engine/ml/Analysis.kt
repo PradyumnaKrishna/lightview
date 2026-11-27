@@ -200,6 +200,7 @@ class Analysis(
         if (due.isEmpty()) return Batch.Empty
         val records = mutableListOf<DerivedStore.Record>()
         var kept = 0
+        var gone = 0
         var work: Activity.Work? = null
         try {
             for (item in due) {
@@ -213,7 +214,10 @@ class Analysis(
                 }
                 // One row per content, grouped from files that all have both.
                 val assetId = checkNotNull(item.asset_id)
-                attempts.begin(WorkAttempts.Stage.Analysis, item.content_key, assetId)
+                if (!attempts.begin(WorkAttempts.Stage.Analysis, item.content_key, assetId)) {
+                    gone++
+                    continue
+                }
                 work = activity.start(Activity.Stage.Analysis, assetId, item.name.orEmpty())
                 val result =
                     when (val outcome = analyse(target.pass, item.content_key, ports, report)) {
@@ -249,7 +253,8 @@ class Analysis(
             kept = store.record(records)
             report.kept += kept
         }
-        if (kept > 0) return Batch.Kept
+        // Removed assets are no longer due, so the next batch holds the rest.
+        if (kept > 0 || gone == due.size) return Batch.Kept
         report.stop = PassReport.Stop.NothingKept
         return Batch.Empty
     }

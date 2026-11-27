@@ -227,11 +227,21 @@ class DriveSource(
             }
             if (position != streamAt || position >= streamEnd) {
                 stream?.close()
+                stream = null
+                streamAt = -1
                 streamEnd = minOf(size, position + CHUNK)
                 stream = get(media, position until streamEnd, timedOut = SourceError.ReadFailed)
                 streamAt = position
             }
-            return fill(stream!!, dst, minOf(want.toLong(), streamEnd - position).toInt()).also { streamAt += it }
+            return try {
+                fill(stream!!, dst, minOf(want.toLong(), streamEnd - position).toInt()).also { streamAt += it }
+            } catch (e: SourceException) {
+                // Part of the answer may be read, so the response no longer starts at streamAt.
+                stream?.close()
+                stream = null
+                streamAt = -1
+                throw e
+            }
         }
 
         private fun fill(body: InputStream, dst: ByteBuffer, want: Int): Int {

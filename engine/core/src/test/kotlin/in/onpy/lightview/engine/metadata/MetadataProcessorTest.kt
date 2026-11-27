@@ -230,6 +230,37 @@ class MetadataProcessorTest {
             assertEquals(LocalDateTime.parse("2020-01-01T10:00:00"), localDateTime("old.jpg"))
         }
 
+    private suspend fun removeDuringRun(removedAt: String, whileReading: String) {
+        source.put("new.jpg", testJpeg("2025:07:14 10:00:00"), modifiedAt = Instant.parse("2025-07-14T10:00:00Z"))
+        source.put("old.jpg", testJpeg("2020:01:01 10:00:00"), modifiedAt = Instant.parse("2020-01-01T10:00:00Z"))
+        source.put("older.jpg", testJpeg("2019:01:01 10:00:00"), modifiedAt = Instant.parse("2019-01-01T10:00:00Z"))
+        pipeline.list()
+        val removed = catalog.assetAt(removedAt)!!.id
+        val removing =
+            object : MediaSource by source {
+                override fun open(locator: String, pattern: ReadPattern): SourceFile {
+                    if (locator.endsWith(whileReading)) {
+                        catalog.driver.execute(null, "DELETE FROM asset WHERE id = ?", 1) { bindString(0, removed) }
+                    }
+                    return source.open(locator, pattern)
+                }
+            }
+
+        // One read at a time, so a file found due is removed before its own start when it is read after another.
+        val report = pipeline.readDetails(removing, tuning = Tuning(parallel = 1))
+
+        assertEquals(StopReason.Done, report.stop)
+        assertEquals(0, report.failed)
+    }
+
+    @Test
+    fun `a file whose asset is removed before its start is dropped and the rest are processed`() =
+        runTest { removeDuringRun(removedAt = "old.jpg", whileReading = "new.jpg") }
+
+    @Test
+    fun `a file whose asset is removed during its own read is dropped and the rest are processed`() =
+        runTest { removeDuringRun(removedAt = "old.jpg", whileReading = "old.jpg") }
+
     @Test
     fun `an unreadable file falls back to its modified time and is not read again`() =
         runTest {

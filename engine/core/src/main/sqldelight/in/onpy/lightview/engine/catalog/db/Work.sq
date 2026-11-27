@@ -138,6 +138,9 @@ UPDATE work_target SET thumb_version = :thumbVersion;
 attemptOf:
 SELECT attempts FROM work_attempt WHERE stage = ? AND content_key = ?;
 
+assetExists:
+SELECT EXISTS (SELECT 1 FROM asset WHERE id = ?);
+
 beginAttempt:
 INSERT INTO work_attempt(stage, content_key, asset_id, attempts, last_attempt_at, next_attempt_at, running)
 VALUES (:stage, :contentKey, :assetId, :attempts, :now, :nextAttemptAt, 1)

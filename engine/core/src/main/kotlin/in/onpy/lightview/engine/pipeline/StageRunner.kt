@@ -223,6 +223,10 @@ class StageRunner(
                             stop = stop ?: StopReason.BudgetSpent
                             break
                         }
+                        if (flight.gone) {
+                            stage.release(item)
+                            continue
+                        }
                         inFlight += flight
                         if (stop != null) break
                     }
@@ -258,10 +262,7 @@ class StageRunner(
         }
     }
 
-    /**
-     * Plans [item] and starts its read, if it needs one; null when its read does not fit
-     * in today's budget.
-     */
+    /** Null when the read doesn't fit in today's budget. */
     private fun <I, R> kotlinx.coroutines.CoroutineScope.start(
         stage: Stage<I, R>,
         item: I,
@@ -276,7 +277,10 @@ class StageRunner(
         val reservation = budget?.let { it.reserve(read.bytes.coerceAtLeast(0)) ?: return null }
         val about = stage.about(item)
         try {
-            attempts.begin(stage.attempts, about.contentKey, about.assetId)
+            if (!attempts.begin(stage.attempts, about.contentKey, about.assetId)) {
+                reservation?.settle()
+                return Flight(item, gone = true)
+            }
         } catch (e: Exception) {
             // A full catalog, say: nothing was read, so nothing is counted.
             reservation?.settle()
@@ -334,13 +338,13 @@ class StageRunner(
         return null
     }
 
-    /** An item in the queue: [ready] from kept data, or a [read] in flight. */
     private class Flight<I, R>(
         val item: I,
         val ready: R? = null,
         val work: Activity.Work? = null,
         val reservation: Reservation? = null,
         val read: Deferred<Stage.Fetched<R>>? = null,
+        val gone: Boolean = false,
     ) {
         private var released = false
 

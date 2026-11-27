@@ -26,21 +26,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * One representative frame of a video, for its master preview, through Media3's
- * `FrameExtractor`: ExoPlayer chooses the decoder the way playback does, hardware
- * first and then every other decoder on the phone that declares the format and
- * profile, and renders the frame through OpenGL, tone-mapping HDR (HLG, PQ, Dolby
- * Vision's base layer) to SDR. So a phone that can play a video can make its poster.
- * The platform's `MediaMetadataRetriever` cannot promise that: it decodes with its
- * own choice of decoder, and on a Pixel gets no frame from an iPhone's Dolby Vision
- * HEVC that the hardware decoder plays.
- *
- * The video is read through its [SourceFile] directly, so reads are metered and
- * counted like every other, and only as far as the frame needs. A source failure
- * during the read is reported as such, never as the video being undecodable.
- *
- * @param timeout how long a frame may take, reading included; past it the video
- *   counts as giving no frame.
+ * Media3's `FrameExtractor` picks decoders as playback does and tone-maps HDR, so a phone that can
+ * play a video can make its poster. `MediaMetadataRetriever` picks its own decoder and on some
+ * phones gets no frame from Dolby Vision HEVC the hardware decoder plays.
  */
 @OptIn(UnstableApi::class)
 internal class VideoFrames(private val context: Context, private val timeout: Duration = Duration.ofMinutes(2)) {
@@ -120,7 +108,9 @@ internal class VideoFrames(private val context: Context, private val timeout: Du
                 try {
                     file.read(position, ByteBuffer.wrap(buffer, offset, min(length.toLong(), remaining).toInt()))
                 } catch (e: SourceException) {
-                    onSourceFailure(e)
+                    // The player cancels a load by interrupting its thread, as it does to seek to
+                    // an index at the end of the file; that read's failure says nothing about the source.
+                    if (!Thread.currentThread().isInterrupted) onSourceFailure(e)
                     throw IOException(e.message, e)
                 }
             if (n < 0) return C.RESULT_END_OF_INPUT

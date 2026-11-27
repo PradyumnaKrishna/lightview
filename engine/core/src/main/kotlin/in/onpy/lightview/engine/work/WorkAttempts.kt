@@ -11,16 +11,11 @@ import java.time.Duration
  * Content that keeps failing waits out a growing backoff and is finally parked, instead of
  * being tried first on every pass and ending it.
  *
- * Contract:
- * - [begin] counts the attempt before any read and makes the content not due until
- *   its backoff passes, so content that kills the process (a decoder crash, the
- *   low-memory killer) still uses up its attempts.
- * - Exactly one of [finish], [fail] or [refund] follows a [begin] that returns:
- *   [finish] on any recorded outcome (derived, kept, unreadable, undecodable);
- *   [fail] when the content itself failed while the source works; [refund] when the
- *   attempt says nothing about the content (the source went down, the pass stopped).
- * - [closeInterrupted] runs when the engine opens: attempts still open then died
- *   with their process.
+ * - [begin] counts the attempt before any read, so content that kills the process (a decoder
+ *   crash, the low-memory killer) still uses up its attempts.
+ * - Exactly one of [finish], [fail] or [refund] follows a [begin] that returns true: [fail]
+ *   when the content failed while the source works, [refund] when the attempt says nothing
+ *   about the content (the source went down, the pass stopped).
  *
  * Rows live in the catalog (`work_attempt`), which is rebuildable; losing them only
  * means set-aside content is tried again.
@@ -48,12 +43,18 @@ class WorkAttempts(
         }
     }
 
-    /** Counts an attempt at [contentKey] of [assetId] and defers it until its backoff passes. */
-    fun begin(stage: Stage, contentKey: String, assetId: String) {
+    /**
+     * Counts an attempt at [contentKey] of [assetId] and defers it until its backoff passes.
+     * Returns false, counting nothing, when [assetId] is gone (its folder was removed since
+     * the item was found due).
+     */
+    fun begin(stage: Stage, contentKey: String, assetId: String): Boolean {
         val now = clock.millis()
-        db.writing {
+        return db.writing {
+            if (!db.workQueries.assetExists(assetId).executeAsOne()) return@writing false
             val attempts = (db.workQueries.attemptOf(stage.dbValue, contentKey).executeAsOneOrNull() ?: 0) + 1
             db.workQueries.beginAttempt(stage.dbValue, contentKey, assetId, attempts, now, now + backoff(attempts))
+            true
         }
     }
 

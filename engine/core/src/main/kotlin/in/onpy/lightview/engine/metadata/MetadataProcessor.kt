@@ -266,6 +266,8 @@ class MetadataProcessor(
             }
         catalog.writing {
             for (r in results) {
+                // Removed while its read was in flight: nothing left to record it on.
+                if (!catalog.workQueries.assetExists(r.item.id).executeAsOne()) continue
                 val m = r.metadata
                 catalog.assetMetadataQueries.upsertMetadata(
                     Asset_metadata(
