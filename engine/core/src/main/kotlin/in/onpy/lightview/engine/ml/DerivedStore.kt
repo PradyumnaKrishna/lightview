@@ -317,29 +317,36 @@ class DerivedStore(
         val kept =
             graph?.get()?.takeIf { it.comparer == comparer }
                 ?: Graph(comparer, storedVectors(comparer), HashMap(neighbourLists(comparer)))
-        restated.forEach {
-            kept.vectors.remove(it)
-            kept.lists.remove(it)
-        }
-        val ids = q.vectorIds(comparer).executeAsList()
-        val present = ids.toHashSet()
-        kept.vectors.keys.retainAll(present)
-        val missing = ids.filter { it !in kept.vectors }
-        missing.chunked(CHUNK).forEach { chunk ->
-            q.vectorsOf(comparer, chunk).executeAsList().forEach {
-                kept.vectors[it.face_id] =
-                    it.vector to it.scale.toFloat()
+        // The cached lists change before they are stored, so after any failure they no longer
+        // match the database: the next update starts from what is stored.
+        try {
+            restated.forEach {
+                kept.vectors.remove(it)
+                kept.lists.remove(it)
             }
+            val ids = q.vectorIds(comparer).executeAsList()
+            val present = ids.toHashSet()
+            kept.vectors.keys.retainAll(present)
+            val missing = ids.filter { it !in kept.vectors }
+            missing.chunked(CHUNK).forEach { chunk ->
+                q.vectorsOf(comparer, chunk).executeAsList().forEach {
+                    kept.vectors[it.face_id] =
+                        it.vector to it.scale.toFloat()
+                }
+            }
+            val (changed, gone) = FaceGraph.update(kept.lists, kept.vectors.toVectors())
+            graph = SoftReference(kept)
+            if (changed.isEmpty() && gone.isEmpty()) return
+            derived.transaction {
+                gone.chunked(CHUNK).forEach { q.dropNear(comparer, it) }
+                changed.forEach { q.putNear(it, comparer, kept.lists.getValue(it).encode()) }
+            }
+            timing("neighbours ${missing.size} new of ${ids.size} faces ${(System.nanoTime() - started) / 1_000_000}ms")
+            facesChanged.value++
+        } catch (e: Throwable) {
+            graph = null
+            throw e
         }
-        val (changed, gone) = FaceGraph.update(kept.lists, kept.vectors.toVectors())
-        graph = SoftReference(kept)
-        if (changed.isEmpty() && gone.isEmpty()) return
-        derived.transaction {
-            gone.chunked(CHUNK).forEach { q.dropNear(comparer, it) }
-            changed.forEach { q.putNear(it, comparer, kept.lists.getValue(it).encode()) }
-        }
-        timing("neighbours ${missing.size} new of ${ids.size} faces ${(System.nanoTime() - started) / 1_000_000}ms")
-        facesChanged.value++
     }
 
     /** The faces kept at one moment: their rows, neighbour lists and vectors, all for the same faces. */

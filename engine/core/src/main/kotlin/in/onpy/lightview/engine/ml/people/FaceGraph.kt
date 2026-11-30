@@ -2,19 +2,14 @@
 package `in`.onpy.lightview.engine.ml
 
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicReferenceArray
+import kotlin.concurrent.thread
 
 /**
- * Each face's [K] nearest other faces by cosine, kept as faces come and go, so grouping
- * ([FaceGroups]) never compares every face with every other: adding a batch's faces costs
- * one pass over the library per new face, and removing faces only drops them from lists.
- *
- * Lists are exact for the faces present: a face added later enters every list it beats, each
- * pair is compared once, and a list that lost a face deleted from the library is made again over
- * every face. A face whose vector changed (analysed again, keeping its ID) has its list dropped
- * by the store, and is taken out of every list and added again, entering the lists it beats.
- *
- * Ties break by the lower face ID, so the same faces give the same lists whatever batches they
- * came in, on any phone.
+ * Kept as faces come and go, so grouping never compares every face with every other. Ties break by the
+ * lower face ID, so the same faces give the same lists whatever batches they came in.
  */
 object FaceGraph {
     /** Neighbours kept per face. Changing it needs every face analysed again (`Analysis.FACES_VERSION`). */
@@ -88,83 +83,177 @@ object FaceGraph {
     /** Returns the IDs whose list changed (to store) and the IDs whose list went. */
     fun update(lists: MutableMap<Long, Near>, vectors: Vectors): Pair<Set<Long>, Set<Long>> {
         val n = vectors.size
-        val index = HashMap<Long, Int>(n * 2)
-        vectors.ids.forEachIndexed { i, id -> index[id] = i }
-        val gone = lists.keys.filterTo(mutableSetOf()) { it !in index }
+        val gone = lists.keys.filterTo(mutableSetOf()) { !vectors.has(it) }
         gone.forEach(lists::remove)
         val fresh = BooleanArray(n) { vectors.ids[it] !in lists }
         val changed = mutableSetOf<Long>()
         // Lists that lost a deleted face are made again whole; faces analysed again (fresh, yet
-        // still in others' lists at their old vector) only leave, and enter again below.
-        val remake = HashSet<Long>()
-        if (gone.isNotEmpty() || fresh.any { it }) {
-            for ((id, near) in lists.entries) {
-                val keep = near.ids.indices.filter { e -> near.ids[e] !in gone && !fresh[index.getValue(near.ids[e])] }
-                if (keep.size == near.size) continue
-                if (near.ids.any { it in gone }) remake += id
-                lists[id] =
-                    Near(LongArray(keep.size) { near.ids[keep[it]] }, FloatArray(keep.size) { near.scores[keep[it]] })
-                changed += id
-            }
+        // still in others' lists at their old vector) only leave, and enter again below. A deleted
+        // face may have no list of its own left (its row went with the face), so absence from
+        // [vectors] is what marks it, not [gone].
+        val remake = BooleanArray(n)
+        for ((id, near) in lists.entries) {
+            val at = IntArray(near.size) { vectors.ids.binarySearch(near.ids[it]) }
+            val keep = near.ids.indices.filter { at[it] >= 0 && !fresh[at[it]] }
+            if (keep.size == near.size) continue
+            if (at.any { it < 0 }) remake[vectors.indexOf(id)] = true
+            lists[id] =
+                Near(LongArray(keep.size) { near.ids[keep[it]] }, FloatArray(keep.size) { near.scores[keep[it]] })
+            changed += id
         }
         val k = minOf(K, n - 1)
         if (k <= 0) {
             for (i in 0 until n) if (fresh[i]) lists[vectors.ids[i]] = Near(LongArray(0), FloatArray(0))
             return (changed + vectors.ids.filterIndexed { i, _ -> fresh[i] }) to gone
         }
-        val ids = arrayOfNulls<LongArray>(n)
-        val scores = arrayOfNulls<FloatArray>(n)
-        val kept = IntArray(n)
-        for (i in 0 until n) {
-            if (!fresh[i]) continue
-            ids[i] = LongArray(k)
-            scores[i] = FloatArray(k)
+        val rows = (0 until n).filter { fresh[it] || remake[it] }.toIntArray()
+        val pass = Pass(vectors, fresh, remake, lists, rows, k)
+        pass.run()
+        for (r in rows.indices) {
+            val id = vectors.ids[rows[r]]
+            lists[id] = Near(pass.ids[r].copyOf(pass.kept[r]), pass.scores[r].copyOf(pass.kept[r]))
+            changed += id
         }
-        for (i in 0 until n) {
-            if (!fresh[i]) continue
-            val id = vectors.ids[i]
-            for (j in 0 until n) {
-                // A pair of new faces is compared once, when the first of them is.
-                if (j == i || (fresh[j] && j < i)) continue
-                val s = vectors.cosine(i, j)
-                val other = vectors.ids[j]
-                kept[i] = insert(ids[i]!!, scores[i]!!, kept[i], k, other, s)
-                if (fresh[j]) {
-                    kept[j] = insert(ids[j]!!, scores[j]!!, kept[j], k, id, s)
-                } else if (other !in remake) {
-                    with(lists.getValue(other), other, id, s)?.let {
-                        lists[other] = it
-                        changed += other
-                    }
-                }
-            }
-        }
-        for (i in 0 until n) {
-            if (!fresh[i]) continue
-            lists[vectors.ids[i]] = Near(ids[i]!!.copyOf(kept[i]), scores[i]!!.copyOf(kept[i]))
-            changed += vectors.ids[i]
-        }
-        for (id in remake) {
-            val i = index.getValue(id)
-            val near = LongArray(k)
-            val s = FloatArray(k)
-            var count = 0
-            for (j in 0 until n) if (j != i) count = insert(near, s, count, k, vectors.ids[j], vectors.cosine(i, j))
-            lists[id] = Near(near.copyOf(count), s.copyOf(count))
+        for (j in 0 until n) {
+            val near = pass.entered(j) ?: continue
+            lists[vectors.ids[j]] = near
+            changed += vectors.ids[j]
         }
         return changed to gone
     }
 
-    /** [near] with face [id] at cosine [s], when it is among the [K] nearest; null when it isn't. */
-    private fun with(near: Near, owner: Long, id: Long, s: Float): Near? {
-        if (id == owner) return null
-        if (near.size == K && !beats(s, id, near.scores[K - 1], near.ids[K - 1])) return null
-        val size = minOf(near.size + 1, K)
-        val ids = near.ids.copyOf(size)
-        val scores = near.scores.copyOf(size)
-        insert(ids, scores, minOf(near.size, size), size, id, s)
-        return Near(ids, scores)
+    /**
+     * The one pass over every face: each row's [k] nearest, and the fresh rows' entries into the
+     * kept lists they beat. Rows go a block at a time to one thread per core, and every face is
+     * compared with a block while the block's vectors stay in cache.
+     *
+     * Scales multiply in a fixed order, as float products depend on it: both lists of a fresh pair hold
+     * the same cosine.
+     */
+    private class Pass(
+        private val vectors: Vectors,
+        private val fresh: BooleanArray,
+        remake: BooleanArray,
+        private val lists: Map<Long, Near>,
+        private val rows: IntArray,
+        private val k: Int,
+    ) {
+        val ids = Array(rows.size) { LongArray(k) }
+        val scores = Array(rows.size) { FloatArray(k) }
+        val kept = IntArray(rows.size)
+
+        private val n = vectors.size
+
+        // The kept lists fresh faces may enter, and each one's last entry when full, so most pairs
+        // are dropped where they are found. The rest enter a shared copy of the list, from any
+        // thread in any order: a top-K list doesn't depend on the order its entries came in.
+        private val open = BooleanArray(n) { !fresh[it] && !remake[it] }
+        private val full = BooleanArray(n)
+        private val lastId = LongArray(n)
+        private val lastScore = FloatArray(n)
+
+        init {
+            for (j in 0 until n) {
+                if (!open[j]) continue
+                val near = lists.getValue(vectors.ids[j])
+                if (near.size < K) continue
+                full[j] = true
+                lastId[j] = near.ids[K - 1]
+                lastScore[j] = near.scores[K - 1]
+            }
+        }
+
+        private val blocks = (rows.size + BLOCK - 1) / BLOCK
+        private val threads = minOf(Runtime.getRuntime().availableProcessors(), blocks)
+        private val entering = AtomicReferenceArray<Entering>(n)
+
+        fun run() {
+            val next = AtomicInteger()
+            val failure = AtomicReference<Throwable>()
+
+            fun work() {
+                try {
+                    while (failure.get() == null) {
+                        val b = next.getAndIncrement()
+                        if (b >= blocks) break
+                        block(b)
+                    }
+                } catch (e: Throwable) {
+                    failure.compareAndSet(null, e)
+                }
+            }
+            // Helpers inherit the caller's cpuset, but on ART they run at Java's default priority
+            // (nice 0), not the caller's.
+            val helpers = ArrayList<Thread>()
+            try {
+                for (t in 1 until threads) helpers += thread(name = "face-graph-$t") { work() }
+                work()
+            } catch (e: Throwable) {
+                failure.compareAndSet(null, e)
+            } finally {
+                helpers.forEach(Thread::join)
+            }
+            failure.get()?.let { throw it }
+        }
+
+        private fun block(b: Int) {
+            val from = b * BLOCK
+            val to = minOf(from + BLOCK, rows.size)
+            val own = Array(to - from) { vectors.bytes[rows[from + it]] }
+            val faceIds = vectors.ids
+            val scales = vectors.scales
+            val foundIds = LongArray(BLOCK)
+            val foundScores = FloatArray(BLOCK)
+            for (j in 0 until n) {
+                var found = 0
+                val col = vectors.bytes[j]
+                val other = faceIds[j]
+                for (r in from until to) {
+                    val i = rows[r]
+                    if (i == j) continue
+                    val dot = dot(own[r - from], col)
+                    val swap = fresh[i] && fresh[j] && j < i
+                    val s = dot * scales[if (swap) j else i] * scales[if (swap) i else j]
+                    kept[r] = insert(ids[r], scores[r], kept[r], k, other, s)
+                    if (fresh[i] && open[j] &&
+                        (!full[j] || beats(s, faceIds[i], lastScore[j], lastId[j]))
+                    ) {
+                        foundIds[found] = faceIds[i]
+                        foundScores[found++] = s
+                    }
+                }
+                if (found > 0) enter(j, foundIds, foundScores, found)
+            }
+        }
+
+        private fun enter(j: Int, ids: LongArray, scores: FloatArray, count: Int) {
+            val list =
+                entering.get(j) ?: run {
+                    entering.compareAndSet(j, null, Entering(lists.getValue(vectors.ids[j])))
+                    entering.get(j)
+                }
+            synchronized(list) {
+                for (e in 0 until count) list.size = insert(list.ids, list.scores, list.size, K, ids[e], scores[e])
+            }
+        }
+
+        fun entered(j: Int): Near? = entering.get(j)?.let { Near(it.ids.copyOf(it.size), it.scores.copyOf(it.size)) }
     }
+
+    private class Entering(near: Near) {
+        val ids = near.ids.copyOf(K)
+        val scores = near.scores.copyOf(K)
+        var size = near.size
+    }
+
+    private fun dot(a: ByteArray, b: ByteArray): Int {
+        var sum = 0
+        for (d in a.indices) sum += a[d] * b[d]
+        return sum
+    }
+
+    /** Rows per block: their vectors (512 bytes each) stay in cache while every face passes them. */
+    private const val BLOCK = 8
 
     private fun insert(ids: LongArray, scores: FloatArray, kept: Int, k: Int, id: Long, s: Float): Int {
         if (kept == k && !beats(s, id, scores[k - 1], ids[k - 1])) return kept

@@ -28,13 +28,18 @@ import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.sample
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Clock
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.minutes
 
 class SmartFeaturesOnPhone internal constructor(
@@ -133,23 +138,54 @@ class SmartFeaturesOnPhone internal constructor(
         // The catalog's copy of what analysis did, which a rebuild leaves empty.
         derivedStore.mirror()
         // People's mirror: now, at once after a choice about people (here or synced), and while
-        // analysis keeps adding faces at most every REGROUP_EVERY, so regrouping doesn't take the
-        // CPU from analysis batch after batch. A failed pass (a bug) is logged, and the next
-        // change tries again rather than ending them all.
+        // analysis adds faces, no sooner after the last began than REGROUP_EVERY or REGROUP_SHARE
+        // times its duration, whichever is longer, so regrouping stays a tenth of the time at
+        // most. A failed pass (a bug) is logged, and the next change tries again.
         val regroup = Channel<Unit>(Channel.CONFLATED)
+        val sampledNotBefore = AtomicLong(0)
+        var lastTook = 0L
         scope.launch { peopleChanges.collect { regroup.send(Unit) } }
         scope.launch {
             derivedStore.facesChanges
                 .drop(1)
-                .sample(REGROUP_EVERY)
+                .conflate()
+                .collect {
+                    // Re-read the deadline: a regroup under way moves it.
+                    while (true) {
+                        val wait = sampledNotBefore.get() - SystemClock.elapsedRealtime()
+                        if (wait <= 0) break
+                        delay(wait)
+                    }
+                    regroup.send(Unit)
+                }
+        }
+        // The last faces a run adds wait for no sample: the moment nothing is left, group them.
+        scope.launch {
+            counts
+                .map { passes -> passes.values.all { it.left == 0 } }
+                .distinctUntilChanged()
+                .drop(1)
+                .filter { it }
                 .collect { regroup.send(Unit) }
         }
         scope.launch {
             for (ask in regroup) {
                 try {
                     val started = SystemClock.elapsedRealtime()
+                    // Known until it ends: the last one's duration, so one under way holds the sampler.
+                    sampledNotBefore.set(started + maxOf(REGROUP_EVERY.inWholeMilliseconds, REGROUP_SHARE * lastTook))
                     people.refresh()
-                    Log.i(AndroidPreviewCodec.PERF_TAG, "people regrouped ${SystemClock.elapsedRealtime() - started}ms")
+                    val took = SystemClock.elapsedRealtime() - started
+                    lastTook = took
+                    sampledNotBefore.set(started + maxOf(REGROUP_EVERY.inWholeMilliseconds, REGROUP_SHARE * took))
+                    val faces = database.peopleQueries.allFaces().executeAsList()
+                    Log.i(
+                        AndroidPreviewCodec.PERF_TAG,
+                        "people regrouped ${took}ms: ${faces.size} faces, " +
+                            "${faces.mapNotNullTo(HashSet()) { it.group_id }.size} groups, " +
+                            "${database.peopleQueries.persons().executeAsList().size} shown, " +
+                            "${faces.count { it.person_id != null }} faces placed",
+                    )
                     crops.prune {
                         database.peopleQueries
                             .allFaces()
@@ -165,5 +201,6 @@ class SmartFeaturesOnPhone internal constructor(
 
     private companion object {
         val REGROUP_EVERY = 1.minutes
+        const val REGROUP_SHARE = 10L
     }
 }
