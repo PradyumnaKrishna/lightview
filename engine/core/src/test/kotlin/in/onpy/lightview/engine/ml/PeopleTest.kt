@@ -145,6 +145,20 @@ class PeopleTest {
     }
 
     @Test
+    fun `a confirmed face without the active comparer's vector stays its person's`() {
+        val fake = FakeFaces()
+        val c = fake.person()
+        val faces = found(8, { c }, fake = fake)
+        // Found since People switched comparer, which hasn't embedded it yet.
+        val waiting = rated(30, FaceKey(photo(30), box()), "c30", FakeFaces.GOOD)
+        val chosen = choices(mapOf(asha to mapOf(faces.faces[0].key to true, waiting.key to true)))
+
+        val state = assign(Found(fake, faces.faces + waiting), chosen)
+
+        assertEquals(asha, state.personOf(photo(30)))
+    }
+
+    @Test
     fun `a merged person's older "not them" doesn't undo the newer "this is them" of the person it went to`() {
         val fake = FakeFaces()
         val c = fake.person()

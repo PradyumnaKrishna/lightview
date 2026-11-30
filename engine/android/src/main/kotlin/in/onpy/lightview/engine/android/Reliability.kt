@@ -100,8 +100,11 @@ class Reliability internal constructor(
         return "cpuset $cpuset, thermal ${thermalName(power.currentThermalStatus)}"
     }
 
-    /** Logs how the app's process ended since the last time; call when the engine opens. */
-    fun recordExits() {
+    /**
+     * Logs how the app's process ended since the last time; call when the engine opens. Gives the
+     * newest exit's reason, the previous process's when the system recorded it.
+     */
+    fun recordExits(): String? {
         val since =
             db.runLogQueries
                 .lastExitAt()
@@ -118,6 +121,7 @@ class Reliability internal constructor(
             }
             db.runLogQueries.prune(EXIT, KEEP_RUNS)
         }
+        return exits.maxByOrNull { it.timestamp }?.let(::exitReason)
     }
 
     /** The newest runs and exits first. */
@@ -159,7 +163,7 @@ class Reliability internal constructor(
         when (reason) {
             ApplicationExitInfo.REASON_LOW_MEMORY -> LOW_MEMORY
             ApplicationExitInfo.REASON_CRASH -> "crash"
-            ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
+            ApplicationExitInfo.REASON_CRASH_NATIVE -> NATIVE_CRASH
             ApplicationExitInfo.REASON_ANR -> "not responding"
             ApplicationExitInfo.REASON_SIGNALED -> "killed by the system"
             ApplicationExitInfo.REASON_OTHER -> "killed by the system (other)"
@@ -176,8 +180,9 @@ class Reliability internal constructor(
     companion object {
         private const val KEEP_RUNS = 300L
         private const val EXIT = "exit"
-        private const val LOW_MEMORY = "low memory"
-        private const val MEMORY_LIMIT = "memory limit"
+        internal const val NATIVE_CRASH = "native crash"
+        internal const val LOW_MEMORY = "low memory"
+        internal const val MEMORY_LIMIT = "memory limit"
         private const val MAX_EXITS = 20
 
         private fun thermalName(status: Int) =

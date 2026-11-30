@@ -5,12 +5,14 @@ import '../../domain/models/smart_features.dart';
 import 'clients.dart';
 
 /// Smart features for tests and `ENGINE=fake`: both features Off, People needing its
-/// licence accepted, downloads moving in [steps] of [stepTime] each.
+/// licence accepted, downloads moving in [steps] of [stepTime] each. Most accurate is offered
+/// unless [offered] is false; once its download ends, People stays switching with faces left.
 class FakeSmartFeatures implements SmartFeaturesClient {
-  FakeSmartFeatures({this.steps = 5, this.stepTime = const Duration(milliseconds: 300)});
+  FakeSmartFeatures({this.steps = 5, this.stepTime = const Duration(milliseconds: 300), this.offered = true});
 
   final int steps;
   final Duration stepTime;
+  final bool offered;
 
   /// Fails once, then clears.
   DownloadFailure? failNext;
@@ -32,6 +34,10 @@ class FakeSmartFeatures implements SmartFeaturesClient {
   final _cancelled = <Feature>{};
   final _changes = StreamController<List<SmartFeature>>.broadcast();
 
+  var _mode = PeopleMode.standard;
+  ModeChange? _modeChange;
+  var _modeCancelled = false;
+
   /// The features now, as [features] gives them.
   List<SmartFeature> get now => [for (final f in Feature.values) _feature(f)];
 
@@ -50,8 +56,12 @@ class FakeSmartFeatures implements SmartFeaturesClient {
     _changed();
   }
 
-  /// Bytes [feature]'s models take on the phone now, for Storage: none while it is off.
-  int bytesOnPhone(Feature feature) => _states[feature] is FeatureOn ? _sizes[feature]!.installed : 0;
+  int bytesOnPhone(Feature feature) => _states[feature] is FeatureOn ? _installed(feature) : 0;
+
+  int _installed(Feature f) =>
+      _sizes[f]!.installed -
+      (_lacking.contains(f) ? _addOnBytes[f]! : 0) +
+      (f == Feature.people && _mode == PeopleMode.mostAccurate ? _accurateInstalledBytes : 0);
 
   @override
   Stream<List<SmartFeature>> features() async* {
@@ -105,11 +115,53 @@ class FakeSmartFeatures implements SmartFeaturesClient {
   @override
   Future<void> cancelDownload(Feature feature) async {
     if (_states[feature] is FeatureDownloading) _cancelled.add(feature);
+    if (feature == Feature.people && _modeChange is ModeDownloading) _modeCancelled = true;
+  }
+
+  @override
+  Future<ModeOutcome> setMode(PeopleMode mode) async {
+    if (_states[Feature.people] is FeatureDownloading || _modeChange is ModeDownloading) return ModeOutcome.busy;
+    if (mode == PeopleMode.standard) {
+      _mode = mode;
+      _modeChange = null;
+      _changed();
+      return ModeOutcome.done;
+    }
+    if (!offered) return ModeOutcome.notOffered;
+    if (_states[Feature.people] is! FeatureOn) return ModeOutcome.notOn;
+    if (_mode == mode) return ModeOutcome.done;
+    _modeCancelled = false;
+    for (var i = 0; i <= steps; i++) {
+      if (_modeCancelled) {
+        _modeCancelled = false;
+        _modeChange = null;
+        _changed();
+        return ModeOutcome.cancelled;
+      }
+      _modeChange = ModeDownloading(mode, _accurateBytes * i ~/ steps, _accurateBytes);
+      _changed();
+      if (i < steps) await Future<void>.delayed(stepTime);
+    }
+    if (failNext case final failure?) {
+      failNext = null;
+      _modeChange = ModeFailed(mode, failure);
+      _changed();
+      return ModeOutcome.failed;
+    }
+    _mode = mode;
+    _modeChange = ModeSwitching(mode, 3120, 4800);
+    _changed();
+    return ModeOutcome.done;
   }
 
   @override
   Future<bool> remove(Feature feature) async {
     if (_states[feature] is FeatureDownloading) return false;
+    if (feature == Feature.people) {
+      if (_modeChange is ModeDownloading) return false;
+      _mode = PeopleMode.standard;
+      _modeChange = null;
+    }
     _lacking.remove(feature);
     _states[feature] = const FeatureOff();
     _changed();
@@ -122,8 +174,9 @@ class FakeSmartFeatures implements SmartFeaturesClient {
     feature: f,
     state: _states[f]!,
     downloadBytes: _sizes[f]!.download,
-    installedBytes: _sizes[f]!.installed,
+    installedBytes: _installed(f),
     missingBytes: _lacking.contains(f) ? _addOnBytes[f]! : 0,
+    missingFiles: _lacking.contains(f) ? 1 : 0,
     left: _left[f] ?? 0,
     total: _total[f] ?? 0,
     firstPassDone: _left[f] == null || _firstPassDone.contains(f),
@@ -132,6 +185,12 @@ class FakeSmartFeatures implements SmartFeaturesClient {
     needsConsent: _licences[f]!.needsConsent,
     consented: _consented.contains(f),
     lastFailure: _failures[f],
+    mode: f == Feature.people ? _mode : null,
+    offered: f == Feature.people && offered,
+    accurateBytes: f == Feature.people ? _accurateBytes : 0,
+    accurateInstalledBytes: f == Feature.people && _mode == PeopleMode.mostAccurate ? _accurateInstalledBytes : 0,
+    accurateSeconds: f == Feature.people && offered ? _accurateSeconds : 0,
+    modeChange: f == Feature.people ? _modeChange : null,
   );
 }
 
@@ -143,6 +202,12 @@ const _sizes = {
 };
 
 const _addOnBytes = {Feature.people: 3051684};
+
+const _accurateBytes = 176100000;
+const _accurateInstalledBytes = 181400000;
+
+/// The engine's estimate for a library of about 15,700 photos.
+const _accurateSeconds = 40000;
 
 const _licences = {
   Feature.people: (

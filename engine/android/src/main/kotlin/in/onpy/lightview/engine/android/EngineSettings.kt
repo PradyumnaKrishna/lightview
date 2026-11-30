@@ -14,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.budget.DailyLimit
 import `in`.onpy.lightview.engine.library.CheckKind
+import `in`.onpy.lightview.engine.ml.PeopleMode
 import `in`.onpy.lightview.engine.pipeline.DataKind
 import `in`.onpy.lightview.engine.sync.BackupEvery
 import kotlinx.coroutines.flow.Flow
@@ -57,6 +58,8 @@ import java.time.ZoneOffset
  * @property analysisWhileChargingOnly smart features analyse photos only while charging.
  * @property licencesAccepted the smart features whose model licence the user accepted on
  *   this phone (`Component.id`); per device, never synced or backed up.
+ * @property peopleMode People's committed mode on this phone; per device, never synced or
+ *   backed up. Only `SmartFeatures` changes it.
  */
 data class EngineSettings(
     val dailyLimit: DailyLimit = DailyLimit.OneGb,
@@ -75,6 +78,7 @@ data class EngineSettings(
     val backupEvery: BackupEvery = BackupEvery.Daily,
     val analysisWhileChargingOnly: Boolean = true,
     val licencesAccepted: Set<String> = emptySet(),
+    val peopleMode: PeopleMode = PeopleMode.Standard,
 ) {
     init {
         require(pausedUntil == null || downloadsPaused) { "Only a pause can end" }
@@ -130,6 +134,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             prefs[BACKUP_EVERY] = updated.backupEvery.name
             prefs[ANALYSIS_WHILE_CHARGING_ONLY] = updated.analysisWhileChargingOnly
             prefs[LICENCES_ACCEPTED] = updated.licencesAccepted
+            prefs[PEOPLE_MODE] = updated.peopleMode.name
         }
         return updated
     }
@@ -169,6 +174,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             backupEvery = BackupEvery.entries.firstOrNull { it.name == prefs[BACKUP_EVERY] } ?: defaults.backupEvery,
             analysisWhileChargingOnly = prefs[ANALYSIS_WHILE_CHARGING_ONLY] ?: defaults.analysisWhileChargingOnly,
             licencesAccepted = prefs[LICENCES_ACCEPTED] ?: defaults.licencesAccepted,
+            peopleMode = PeopleMode.entries.firstOrNull { it.name == prefs[PEOPLE_MODE] } ?: defaults.peopleMode,
         )
     }
 
@@ -201,5 +207,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         val ANALYSIS_WHILE_CHARGING_ONLY = booleanPreferencesKey("analysis_while_charging_only")
 
         val LICENCES_ACCEPTED = stringSetPreferencesKey("licences_accepted")
+        val PEOPLE_MODE = stringPreferencesKey("people_mode")
     }
 }

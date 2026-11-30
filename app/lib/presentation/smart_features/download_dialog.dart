@@ -19,7 +19,7 @@ import 'smart_features_text.dart';
 /// way, with its progress.
 Future<void> turnOn(BuildContext context, WidgetRef ref, SmartFeature feature) async {
   if (feature.needsConsent && !feature.consented) {
-    if (!await showLicence(context, feature, forConsent: true)) return;
+    if (!await showLicence(context, feature)) return;
     await ref.read(smartFeaturesClientProvider).acceptLicence(feature.feature);
     if (!context.mounted) return;
   }
@@ -109,9 +109,10 @@ class _DownloadDialog extends ConsumerWidget {
   }
 }
 
-/// Why [f]'s download of [bytes] failed, for the user.
-String failureText(Feature f, DownloadFailure failure, int bytes) => switch (failure) {
-  DownloadFailure.noSpace => 'Not enough space: ${featureText(f).title} needs ${formatBytes(bytes)}.',
+/// Why [f]'s download of [bytes] failed, for the user; [title] names what was downloaded,
+/// when it isn't the feature itself.
+String failureText(Feature f, DownloadFailure failure, int bytes, {String? title}) => switch (failure) {
+  DownloadFailure.noSpace => 'Not enough space: ${title ?? featureText(f).title} needs ${formatBytes(bytes)}.',
   DownloadFailure.mismatch => 'The download didn\'t match the expected file. Nothing was installed.',
   DownloadFailure.unreachable => 'Couldn\'t reach ${featureText(f).source}. Check the connection and try again.',
   DownloadFailure.hostRefused =>

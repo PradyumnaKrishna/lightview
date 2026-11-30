@@ -36,13 +36,13 @@ fun fakePack(real: ModelPack, baseUrl: String): ModelPack {
 
 private const val FINDER_ADD_ON = "insightface-scrfd-2.5g"
 
+private const val SECOND_COMPARER = "insightface-arcface-r50"
+
 val ModelCatalog.finderAddOn: ModelPack get() = packs.single { it.id == FINDER_ADD_ON }
 
-/**
- * A catalog of [fakePack]s: People's base pack and the medium finder's add-on, which add the
- * refining pass once installed, and Photo search's. [facesVersion] and [refineVersion] are the
- * find passes' own pre-processing versions.
- */
+val ModelCatalog.comparerAddOn: ModelPack get() = packs.single { it.id == SECOND_COMPARER }
+
+/** People's plans differ by mode only in Most accurate's compare pass and comparer. */
 fun fakeCatalog(
     baseUrl: String = "https://huggingface.co/fake/",
     facesVersion: Long = Analysis.FACES_VERSION,
@@ -53,30 +53,35 @@ fun fakeCatalog(
         listOf(
             fakePack(real.packFor(Component.People), baseUrl),
             fakePack(real.packs.single { it.id == FINDER_ADD_ON }, baseUrl),
+            fakePack(real.packs.single { it.id == SECOND_COMPARER }, baseUrl),
             fakePack(real.packFor(Component.PhotoSearch), baseUrl),
         )
     val people = packs.first()
     val finder = people.model(Role.FaceDetector)
     val comparer = people.model(Role.FaceEmbedder)
+    val second = packs[2].models.single()
     val encoder = packs.last().model(Role.ImageEncoder)
+    val finds =
+        listOf(
+            Pass.Find(PassId.Faces, 10, facesVersion, finder, comparer, Select.Every),
+            Pass.Find(
+                PassId.Refine,
+                20,
+                refineVersion,
+                packs[1].models.single(),
+                comparer,
+                Select.Gated(PassId.Faces, ModelCatalog.REFINE_GATE),
+            ),
+        )
     return ModelCatalog(
         packs,
         listOf(
+            Plan(Component.People, PeopleMode.Standard, finds, comparer),
             Plan(
                 Component.People,
-                null,
-                listOf(
-                    Pass.Find(PassId.Faces, 10, facesVersion, finder, comparer, Select.Every),
-                    Pass.Find(
-                        PassId.Refine,
-                        20,
-                        refineVersion,
-                        packs[1].models.single(),
-                        comparer,
-                        Select.Gated(PassId.Faces, ModelCatalog.REFINE_GATE),
-                    ),
-                ),
-                comparer,
+                PeopleMode.MostAccurate,
+                finds + Pass.Compare(PassId.Compare, 30, Analysis.FACES_VERSION, second),
+                second,
             ),
             Plan(
                 Component.PhotoSearch,
@@ -102,19 +107,14 @@ fun sha256(bytes: ByteArray): String =
 /**
  * Vectors come from the pixels the models see, so the same photo always gives the same result.
  *
- * @property broken the models that won't load.
- * @property crashOn the photos on which a model throws, standing in for a native crash
- *   that kills the process.
- * @property faceIn when set, who is in each photo: the vector its one face embeds to, or
- *   null for a photo with no face. Unset, every photo has one face of its own.
- * @property sees when set, what each finder sees in a photo, or null for the face in the
- *   middle every finder sees by default.
+ * @property faceIn who is in each photo, null there for no face; unset, every photo has its own face.
  */
 class FakeRuntime(override val roles: Set<Role> = Role.entries.toSet()) : ModelRuntime {
     var broken: (Model) -> Boolean = { false }
     var crashOn: (Pixels) -> Boolean = { false }
     var faceIn: ((Pixels) -> FloatArray?)? = null
     var sees: ((Model, Pixels) -> Detection?)? = null
+    var embeds: ((Model, Pixels) -> FloatArray?)? = null
 
     // The embedder sees only chips; it embeds the face the detector last found.
     private var scripted: FloatArray? = null
@@ -161,7 +161,8 @@ class FakeRuntime(override val roles: Set<Role> = Role.entries.toSet()) : ModelR
                     embedCalls += chips
                     return Inferred.Done(
                         chips.map { chip ->
-                            scripted?.let { v -> FloatArray(v.size) { v[it] * NORM } }
+                            embeds?.invoke(model, chip)
+                                ?: scripted?.let { v -> FloatArray(v.size) { v[it] * NORM } }
                                 ?: vectorOf(chip, 512)
                         },
                     )

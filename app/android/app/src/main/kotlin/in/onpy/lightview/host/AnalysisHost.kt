@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.ml.Component
 import `in`.onpy.lightview.engine.ml.ModelFetcher
 import `in`.onpy.lightview.engine.ml.PassCount
 import `in`.onpy.lightview.engine.ml.PassId
+import `in`.onpy.lightview.engine.ml.PeopleMode
 import `in`.onpy.lightview.engine.ml.SmartFeatures
 import `in`.onpy.lightview.host.analysis.AnalysisApi
 import `in`.onpy.lightview.host.analysis.ComponentMessage
@@ -16,6 +17,9 @@ import `in`.onpy.lightview.host.analysis.FeatureMessage
 import `in`.onpy.lightview.host.analysis.FeatureStateMessage
 import `in`.onpy.lightview.host.analysis.FeaturesMessage
 import `in`.onpy.lightview.host.analysis.FlutterError
+import `in`.onpy.lightview.host.analysis.ModeChangeMessage
+import `in`.onpy.lightview.host.analysis.ModeOutcomeMessage
+import `in`.onpy.lightview.host.analysis.PeopleModeMessage
 import `in`.onpy.lightview.host.analysis.PigeonEventSink
 import `in`.onpy.lightview.host.analysis.SmartFeaturesStreamHandler
 import kotlinx.coroutines.CoroutineScope
@@ -27,7 +31,7 @@ import kotlinx.coroutines.launch
 /**
  * Smart features over contract v2: each feature's state with
  * the licence consent given on this phone, pushed as they change, and the user's
- * download, cancel and remove.
+ * download, cancel, remove and People's mode.
  */
 internal class AnalysisHost(private val scope: CoroutineScope, private val engine: () -> LightViewEngine) :
     SmartFeaturesStreamHandler(),
@@ -42,7 +46,15 @@ internal class AnalysisHost(private val scope: CoroutineScope, private val engin
                 engine.settingsChanges().map { it.licencesAccepted },
                 engine.smartFeatures.counts,
             ) { features, accepted, counts ->
-                FeaturesMessage(features.map { it.toMessage(it.component.id in accepted, counts) })
+                val accurateSeconds =
+                    if (features.any { it.offered }) {
+                        engine.smartFeatures.accurateSeconds(
+                            counts,
+                        )
+                    } else {
+                        0
+                    }
+                FeaturesMessage(features.map { it.toMessage(it.component.id in accepted, counts, accurateSeconds) })
             }
         }, sink::success) { sink.error("engine", it.message, null) }
 
@@ -55,7 +67,7 @@ internal class AnalysisHost(private val scope: CoroutineScope, private val engin
     // that never started has no place there, so the call fails with why.
     override suspend fun download(component: ComponentMessage) {
         val outcome = io { engine().smartFeatures.downloads.download(component.toEngine()) }
-        when ((outcome as? ModelDownloads.Outcome.Ended)?.download) {
+        when ((outcome as? ModelDownloads.Outcome.Ended)?.value) {
             SmartFeatures.Download.NeedsConsent -> throw FlutterError(
                 "needsConsent",
                 "The licence isn't accepted on this phone",
@@ -74,6 +86,24 @@ internal class AnalysisHost(private val scope: CoroutineScope, private val engin
 
     override suspend fun remove(component: ComponentMessage): Boolean =
         io { engine().smartFeatures.remove(component.toEngine()) }
+
+    override suspend fun setMode(mode: PeopleModeMessage): ModeOutcomeMessage =
+        when (val outcome = io { engine().smartFeatures.downloads.setMode(mode.toEngine()) }) {
+            ModelDownloads.Outcome.Cancelled -> {
+                ModeOutcomeMessage.CANCELLED
+            }
+
+            is ModelDownloads.Outcome.Ended -> {
+                when (outcome.value) {
+                    SmartFeatures.ModeChange.Done -> ModeOutcomeMessage.DONE
+                    SmartFeatures.ModeChange.NeedsConsent -> ModeOutcomeMessage.NEEDS_CONSENT
+                    SmartFeatures.ModeChange.Busy -> ModeOutcomeMessage.BUSY
+                    SmartFeatures.ModeChange.NotOffered -> ModeOutcomeMessage.NOT_OFFERED
+                    SmartFeatures.ModeChange.NotOn -> ModeOutcomeMessage.NOT_ON
+                    is SmartFeatures.ModeChange.Failed -> ModeOutcomeMessage.FAILED
+                }
+            }
+        }
 }
 
 // Translations only: Pigeon files can't share the engine's types.
@@ -89,7 +119,43 @@ private fun Component.toMessage() =
         Component.PhotoSearch -> ComponentMessage.PHOTO_SEARCH
     }
 
-private fun SmartFeatures.Feature.toMessage(consented: Boolean, counts: Map<PassId, PassCount>): FeatureMessage {
+private fun PeopleModeMessage.toEngine() =
+    when (this) {
+        PeopleModeMessage.STANDARD -> PeopleMode.Standard
+        PeopleModeMessage.MOST_ACCURATE -> PeopleMode.MostAccurate
+    }
+
+private fun PeopleMode.toMessage() =
+    when (this) {
+        PeopleMode.Standard -> PeopleModeMessage.STANDARD
+        PeopleMode.MostAccurate -> PeopleModeMessage.MOST_ACCURATE
+    }
+
+private fun SmartFeatures.Changing.toMessage() =
+    when (this) {
+        is SmartFeatures.Changing.Downloading -> {
+            ModeChangeMessage(to.toMessage(), downloadedBytes = progress.done, downloadBytes = progress.total)
+        }
+
+        is SmartFeatures.Changing.Switching -> {
+            ModeChangeMessage(
+                to.toMessage(),
+                facesLeft = facesLeft.toLong(),
+                faces = faces.toLong(),
+                updating = updating,
+            )
+        }
+
+        is SmartFeatures.Changing.Failed -> {
+            ModeChangeMessage(to.toMessage(), failure = failure.toMessage())
+        }
+    }
+
+private fun SmartFeatures.Feature.toMessage(
+    consented: Boolean,
+    counts: Map<PassId, PassCount>,
+    accurateSeconds: Long,
+): FeatureMessage {
     val progress = Analysis.progress(counts, kind)
     val (shown, done, reason) =
         when (val s = state) {
@@ -105,6 +171,7 @@ private fun SmartFeatures.Feature.toMessage(consented: Boolean, counts: Map<Pass
         downloadBytes = (state as? SmartFeatures.State.Downloading)?.progress?.total ?: downloadBytes,
         installedBytes = installedBytes,
         missingBytes = if (state == SmartFeatures.State.On) missing.sumOf { it.downloadBytes } else 0L,
+        missingFiles = if (state == SmartFeatures.State.On) missing.sumOf { it.models.size }.toLong() else 0L,
         left = progress.left.toLong(),
         total = progress.total.toLong(),
         firstPassDone = progress.firstPassDone,
@@ -114,6 +181,12 @@ private fun SmartFeatures.Feature.toMessage(consented: Boolean, counts: Map<Pass
         needsConsent = pack.licence.needsConsent,
         consented = consented,
         lastFailure = lastFailure?.failure?.toMessage(),
+        mode = mode?.toMessage(),
+        offered = offered,
+        accurateBytes = accurateBytes,
+        accurateInstalledBytes = accurateInstalledBytes,
+        accurateSeconds = if (offered) accurateSeconds else 0,
+        modeChange = modeChange?.toMessage(),
     )
 }
 

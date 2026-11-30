@@ -13,6 +13,8 @@ interface PhoneLoad {
     /** Whether the phone is hot enough that heavy work should stop (thermal status severe or worse). */
     fun hot(): Boolean
 
+    fun holds(model: Model): Boolean = false
+
     companion object {
         val Idle =
             object : PhoneLoad {

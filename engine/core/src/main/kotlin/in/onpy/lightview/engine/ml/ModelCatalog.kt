@@ -24,12 +24,8 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
         return packs.single { pack -> pack.models.containsAll(first.models) }
     }
 
-    /**
-     * Every pack turning [component] on installs: [packFor] first, then the add-ons the rest of its
-     * Standard plan needs (the refining finder).
-     */
-    fun packsFor(component: Component): List<ModelPack> =
-        plan(component, PeopleMode.Standard)
+    fun packsFor(component: Component, mode: PeopleMode = PeopleMode.Standard): List<ModelPack> =
+        plan(component, mode)
             .passes
             .flatMap { it.models }
             .map(::packOf)
@@ -37,6 +33,12 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
 
     /** The pack that gives [model]. */
     fun packOf(model: Model): ModelPack = packs.first { model in it.models }
+
+    /** By model name: a profile belongs to the network, so a file re-hosted or superseded since keeps it. */
+    fun profileOf(comparer: ModelKey): FaceProfile? =
+        packs.firstNotNullOfOrNull { pack ->
+            pack.models.firstOrNull { it.name == comparer.model }?.profile
+        }
 
     fun plan(component: Component, mode: PeopleMode): Plan =
         plans.single { it.component == component && (it.mode == null || it.mode == mode) }

@@ -3,6 +3,10 @@ package `in`.onpy.lightview.engine.ml
 
 import com.sun.net.httpserver.HttpServer
 import `in`.onpy.lightview.engine.PipelineHarness
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -18,11 +22,16 @@ class SmartFeaturesTest {
     private val requested = mutableListOf<String>()
     private val refused = mutableSetOf<String>()
 
+    @Volatile private var asked: (String) -> Unit = {}
+
+    @Volatile private var mode = PeopleMode.Standard
+
     private val server =
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { ex ->
                 val file = ex.requestURI.path.removePrefix("/")
                 requested += file
+                asked(file)
                 if (file in refused) {
                     ex.sendResponseHeaders(500, -1)
                 } else {
@@ -53,6 +62,9 @@ class SmartFeaturesTest {
             store,
             { true },
             {},
+            { mode },
+            { mode = it },
+            { true },
         )
 
     private fun PipelineHarness.features(consented: Boolean = false) =
@@ -63,7 +75,86 @@ class SmartFeaturesTest {
             store,
             { consented },
             {},
+            { mode },
+            { mode = it },
+            { true },
         )
+
+    private fun SmartFeatures.people() = features.value.first { it.component == Component.People }
+
+    private fun PipelineHarness.peopleOn() {
+        val plans = fakeCatalog()
+        models.installFake(plans.packFor(Component.People))
+        models.installFake(plans.finderAddOn)
+    }
+
+    private val secondComparer =
+        fakeCatalog()
+            .comparerAddOn.models
+            .single()
+            .file
+
+    @Test
+    fun `a failed download for Most accurate keeps Standard and says why`() =
+        runBlocking<Unit> {
+            val h = PipelineHarness().apply { peopleOn() }
+            val features = h.downloading()
+            refused += secondComparer
+
+            assertIs<SmartFeatures.ModeChange.Failed>(features.setMode(PeopleMode.MostAccurate))
+            assertEquals(PeopleMode.Standard, mode)
+            assertIs<SmartFeatures.Changing.Failed>(features.people().modeChange)
+        }
+
+    @Test
+    fun `cancelling Most accurate's download keeps nothing of it`() =
+        runBlocking<Unit> {
+            val h = PipelineHarness().apply { peopleOn() }
+            val features = h.downloading()
+            lateinit var change: Deferred<SmartFeatures.ModeChange>
+            asked = { if (it == secondComparer) change.cancel() }
+            change = async(Dispatchers.IO, CoroutineStart.LAZY) { features.setMode(PeopleMode.MostAccurate) }
+
+            change.join()
+
+            assertEquals(PeopleMode.Standard, mode)
+            assertEquals(Models.State.Off, h.models.state(fakeCatalog().comparerAddOn))
+            assertNull(features.people().modeChange)
+        }
+
+    @Test
+    fun `a pack only a mode not committed uses is removed`() =
+        runTest {
+            val h = PipelineHarness().apply { peopleOn() }
+            h.models.installFake(fakeCatalog().comparerAddOn)
+
+            h.features().tidy()
+
+            assertEquals(Models.State.Off, h.models.state(fakeCatalog().comparerAddOn))
+        }
+
+    @Test
+    fun `in Most accurate People's size counts Standard's packs as well as the mode's`() =
+        runTest {
+            val h = PipelineHarness().apply { peopleOn() }
+            val plans = fakeCatalog()
+            h.models.installFake(plans.comparerAddOn)
+            mode = PeopleMode.MostAccurate
+
+            val packs = listOf(plans.packFor(Component.People), plans.finderAddOn, plans.comparerAddOn)
+            assertEquals(packs.sumOf { it.installedBytes }, h.features().people().installedBytes)
+        }
+
+    @Test
+    fun `removing People resets its mode to Standard`() =
+        runTest {
+            val h = PipelineHarness().apply { peopleOn() }
+            mode = PeopleMode.MostAccurate
+
+            h.features().remove(Component.People)
+
+            assertEquals(PeopleMode.Standard, mode)
+        }
 
     @Test
     fun `People isn't downloaded before its licence is accepted on this phone`() =
@@ -122,7 +213,7 @@ class SmartFeaturesTest {
             val runtime =
                 FakeRuntime().apply {
                     sees = { model, _ ->
-                        if (model.name == "scrfd-2.5g") features.remove(Component.People)
+                        if (model.name == "scrfd-2.5g") runBlocking { features.remove(Component.People) }
                         null
                     }
                 }

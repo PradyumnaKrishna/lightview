@@ -6,13 +6,13 @@ import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import 'smart_features_text.dart';
 
-/// Shows [feature]'s model licence. With [forConsent], as the consent dialog before its
-/// download: Cancel or Accept, true when accepted. Without, the licence alone, with Close.
-Future<bool> showLicence(BuildContext context, SmartFeature feature, {required bool forConsent}) => showDialog<bool>(
+/// Shows [feature]'s model licence as the consent dialog before its download: Cancel or
+/// Accept, true when accepted.
+Future<bool> showLicence(BuildContext context, SmartFeature feature) => showDialog<bool>(
   context: context,
   builder: (context) {
     final text = Theme.of(context).textTheme;
-    final consent = forConsent ? featureText(feature.feature).consent : null;
+    final consent = featureText(feature.feature).consent;
     return AlertDialog(
       title: Text(consent?.title ?? feature.licenceName),
       content: Column(
@@ -34,20 +34,13 @@ Future<bool> showLicence(BuildContext context, SmartFeature feature, {required b
           if (consent != null) Text(consent.outro),
         ],
       ),
-      actions: forConsent
-          ? [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
-              ),
-              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Accept')),
-            ]
-          : [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(MaterialLocalizations.of(context).closeButtonLabel),
-              ),
-            ],
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+        ),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Accept')),
+      ],
     );
   },
 ).then((accepted) => accepted ?? false);

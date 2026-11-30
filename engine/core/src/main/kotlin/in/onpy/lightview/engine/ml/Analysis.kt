@@ -30,7 +30,8 @@ import java.util.concurrent.ConcurrentHashMap
  *   from anything but the current [Pass.derivation]: other model files or another
  *   pre-processing version. A bump therefore re-derives from kept masters with no Drive reads.
  *   What is due follows `analysis_due` (a deeper find pass runs only where the pass before it
- *   gated the photo in, and covers that pass).
+ *   gated the photo in, and covers that pass; a compare pass runs where the deepest find found
+ *   faces, after every find, and embeds the faces it kept again).
  * - **Targets** are the passes whose models are all installed and which the [runtime] runs,
  *   less any held back in this process; they are written to the catalog before work, as
  *   other stages record theirs, and only when they changed.
@@ -47,10 +48,18 @@ import java.util.concurrent.ConcurrentHashMap
  * - **A model that won't load or run** holds back that pass for this process, and [unloadable]
  *   hears its pack (which marks it broken when its files are damaged); the other passes go
  *   on, so a deeper finder's trouble leaves the first pass and People as they were.
+ * - **The comparer switch:** while People groups with another comparer than the mode's, the
+ *   stage asks the store to switch ([DerivedStore.switchComparer]) whenever it finds no work, at
+ *   the start of each slice and after each pass a slice ran; the store allows it once no pass of
+ *   faces has a photo open. A comparer neither active nor run by the mode's plans is dropped
+ *   after a switch, when the targets change (a mode left before its switch) and once per process.
+ *   A slice runs the mode it started under: a mode changed meanwhile ends it before its next
+ *   photo, and what its batch found is not kept.
  *
  * **Memory and heat:** before each photo the stage reads the [phone] once. When memory is low, or
- * its headroom is under what the pass's sessions not open yet need ([Pass.sessionBytes]) plus
- * [MEMORY_MARGIN] (open ones are already out of it), or the phone is hot, it closes its ports and
+ * its headroom is under what the pass's sessions not open yet need ([Model.sessionBytes]) plus
+ * [MEMORY_MARGIN] (open ones are already out of it), or the phone [PhoneLoad.holds] one of those
+ * models, or the phone is hot, it closes its ports and
  * ends the slice as [Pipeline.Slice.Waiting] for [Wait.Memory] or [Wait.Hot]; it then rests for
  * [REST] (a slice started meanwhile ends the same way, and [later] says when to come back), so a
  * stage that keeps failing the check doesn't spin.
@@ -58,8 +67,8 @@ import java.util.concurrent.ConcurrentHashMap
  * Hidden photos are analysed like any other: hiding them from people and search is the
  * queries' job.
  *
- * @param plans what each component runs; the committed mode is [PeopleMode.Standard] until
- *   Most accurate is offered.
+ * @param plans what each component runs.
+ * @param mode People's committed mode, read whenever the targets are.
  * @param unloadable hears a pack whose model won't load or run, with why
  *   ([SmartFeatures.unloadable]).
  * @param phone its memory and heat, read before each photo.
@@ -80,6 +89,7 @@ class Analysis(
     private val phone: PhoneLoad = PhoneLoad.Idle,
     private val timing: (String) -> Unit = {},
     private val batch: Int = BATCH,
+    private val mode: () -> PeopleMode,
 ) : Pipeline.Stage {
     override val id = StageId.Analysis
 
@@ -104,14 +114,19 @@ class Analysis(
      */
     override suspend fun pending(): Pipeline.Pending? {
         if (recordTargets().isEmpty()) return null
-        if (!catalog.analysisQueries.anyDueForAnalysis(clock.millis()).executeAsOne()) return null
+        if (!catalog.analysisQueries.anyDueForAnalysis(clock.millis()).executeAsOne()) {
+            switchComparer()
+            return null
+        }
         val left = left()
         val photos =
             AnalysisKind.entries.sumOf { kind ->
                 val passes = PassId.entries.filter { it.kind == kind }
                 left[passes.first()]?.takeIf { it > 0 } ?: passes.drop(1).sumOf { left[it] ?: 0 }
             }
-        return if (photos > 0) Pipeline.Pending(photos) else null
+        if (photos > 0) return Pipeline.Pending(photos)
+        switchComparer()
+        return null
     }
 
     /** What is left of each pass that has any, waiting out a backoff included. */
@@ -153,10 +168,12 @@ class Analysis(
 
     override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
         resting()?.let { return Pipeline.Slice.Waiting(it.why) }
+        val started = mode()
         val targets = recordTargets().toMutableMap()
+        switchComparer()
         while (true) {
-            val pass = lowestDue() ?: return Pipeline.Slice.Done
-            val target = targets[pass] ?: return Pipeline.Slice.Done
+            val pass = lowestDue() ?: return settled()
+            val target = targets[pass] ?: return settled()
             val ports = PassPorts(runtime, target.files)
             val report = PassReport(target.pass)
             try {
@@ -168,14 +185,14 @@ class Analysis(
                                 .dueForPass(pass.value, clock.millis(), batch.toLong())
                                 .executeAsList()
                         again =
-                            when (batch(target, ports, due, keepGoing, report)) {
+                            when (batch(target, ports, due, started, keepGoing, report)) {
                                 Batch.Stopped -> return Pipeline.Slice.More
 
                                 Batch.Strained -> return Pipeline.Slice.Waiting(checkNotNull(rest).why)
 
                                 // The store kept nothing of the batch (a component removed, a preview replaced):
                                 // the same photos would be due again, so the slice ends.
-                                Batch.Empty -> return Pipeline.Slice.Done
+                                Batch.Empty -> return settled()
 
                                 Batch.Held -> false.also { targets -= pass }
 
@@ -183,10 +200,42 @@ class Analysis(
                             }
                     }
                 }
+                switchComparer()
             } finally {
                 timing(report.line(ports))
             }
         }
+    }
+
+    private fun settled(): Pipeline.Slice {
+        switchComparer()
+        return Pipeline.Slice.Done
+    }
+
+    private fun switchComparer() {
+        val comparer = plans.plan(Component.People, mode()).comparer?.key ?: return
+        val active = store.activeComparer()
+        if (active == null || active == comparer) return
+        if (store.switchComparer(comparer) == DerivedStore.Switch.Done) {
+            timing("people comparer ${comparer.value}")
+            dropUnusedComparers()
+        }
+    }
+
+    /** A process that died between a switch and its drop left the old comparer behind. */
+    @Volatile
+    private var comparersDropped = false
+
+    /** Drops every comparer but the active one and those the mode's plans run. */
+    private fun dropUnusedComparers() {
+        val kept =
+            Component.entries
+                .flatMap { plans.plan(it, mode()).passes }
+                .flatMap { it.models }
+                .filter { it.role == Role.FaceEmbedder }
+                .mapTo(HashSet()) { it.key }
+        store.dropComparersBut(kept)
+        comparersDropped = true
     }
 
     private fun lowestDue(): PassId? =
@@ -197,11 +246,11 @@ class Analysis(
 
     private fun passOf(value: String) = PassId.entries.first { it.value == value }
 
-    /** Runs [target]'s pass on [due] in turn, and keeps what it found. */
     private fun batch(
         target: Target,
         ports: PassPorts,
         due: List<DueForPass>,
+        started: PeopleMode,
         keepGoing: () -> Boolean,
         report: PassReport,
     ): Batch {
@@ -212,7 +261,7 @@ class Analysis(
         var work: Activity.Work? = null
         try {
             for (item in due) {
-                if (!keepGoing()) {
+                if (!keepGoing() || mode() != started) {
                     report.stop = PassReport.Stop.KeepGoing
                     return Batch.Stopped
                 }
@@ -258,7 +307,9 @@ class Analysis(
         } finally {
             // Stopped part-way by a failure of the code's own: the photo stays counted.
             work?.finish(Activity.Outcome.Stopped)
-            kept = store.record(records)
+            // Under the lock a mode change drops comparers under: one committed before it keeps none
+            // of what the old mode's comparer gave, one after it drops what was kept.
+            kept = store.locked { if (mode() == started) store.record(records) else 0 }
             report.kept += kept
         }
         // Removed assets are no longer due, so the next batch holds the rest.
@@ -269,10 +320,15 @@ class Analysis(
 
     private fun strain(pass: Pass, ports: PassPorts): Wait? {
         val memory = phone.memory()
+        val unopened = ports.unopened(pass)
         val why =
             when {
-                memory.low || memory.headroomBytes < ports.unopenedBytes(pass) + MEMORY_MARGIN -> Wait.Memory
+                memory.low ||
+                    memory.headroomBytes < unopened.sumOf { it.sessionBytes } + MEMORY_MARGIN ||
+                    unopened.any(phone::holds) -> Wait.Memory
+
                 phone.hot() -> Wait.Hot
+
                 else -> return null
             }
         rest = Rest(why, clock.instant().plus(REST))
@@ -284,7 +340,7 @@ class Analysis(
         val pixels =
             report.time(Step.Decode) { decoder.decode(files.master(contentKey), PassRunner.decodeSide(pass)) }
                 ?: return PassResult.PhotoFailed(UNDECODABLE)
-        return PassRunner.run(pass, ports, pixels, report)
+        return PassRunner.run(pass, ports, pixels, report) { store.points(contentKey) }
     }
 
     /** A pass whose derivation changed starts afresh: attempts a crash left under the old one say nothing. */
@@ -295,9 +351,7 @@ class Analysis(
     private fun recordTargetsNow(): Map<PassId, Target> {
         val targets =
             Component.entries
-                .flatMap { plans.plan(it, PeopleMode.Standard).passes }
-                // faces.compare has no runner before Most accurate.
-                .filter { it !is Pass.Compare }
+                .flatMap { plans.plan(it, mode()).passes }
                 .mapNotNull(::target)
                 .associateBy { it.pass.id }
         val wanted = targets.mapValues { it.value.row() }
@@ -306,7 +360,8 @@ class Analysis(
                 .analysisTargets()
                 .executeAsList()
                 .associate { it.pass to TargetRow(it.kind, it.derivation, it.rank, it.after, it.gate) }
-        if (wanted.mapKeys { it.key.value } != held) {
+        val changed = wanted.mapKeys { it.key.value } != held
+        if (changed) {
             catalog.transaction {
                 PassId.entries.forEach { id ->
                     val row = wanted[id]
@@ -328,6 +383,7 @@ class Analysis(
                 }
             }
         }
+        if (changed || !comparersDropped) dropUnusedComparers()
         return targets
     }
 
@@ -357,13 +413,19 @@ class Analysis(
     )
 
     private fun Target.row(): TargetRow {
-        val gated = pass.select as? Select.Gated
+        val select = pass.select
+        val after =
+            when (select) {
+                Select.Every -> null
+                is Select.Gated -> select.after
+                Select.WithFaces -> PassId.entries.first { it.kind == pass.kind }
+            }
         return TargetRow(
             pass.kind.dbValue,
             pass.derivation,
             pass.rank.toLong(),
-            gated?.after?.value,
-            gated?.gate?.toDouble(),
+            after?.value,
+            (select as? Select.Gated)?.gate?.toDouble(),
         )
     }
 

@@ -1,11 +1,8 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- Rebuildable from kept previews with no downloads, so never backed up or synced.
 
--- One row per content and pass of analysis: what it was derived from (the
--- models and our pre-processing version), and whether it gave a result ('done') or the
--- photo could not be analysed under that derivation ('failed'; not tried again until it
--- changes). A find pass also keeps the detector's best raw score on the photo, floor
--- included, and how many faces it found: what says whether a deeper pass is worth running.
+-- 'failed' is not tried again until the derivation changes. A find pass keeps the best raw score,
+-- floor included, and the face count: what says whether a deeper pass is worth running.
 CREATE TABLE analysis (
     content_key TEXT NOT NULL,
     pass TEXT NOT NULL,              -- 'faces' | 'faces.refine' | 'faces.compare' | 'image'
@@ -45,6 +42,8 @@ CREATE TABLE face_vector (
     norm REAL NOT NULL,
     PRIMARY KEY (face_id, comparer)
 );
+
+CREATE INDEX face_vector_comparer ON face_vector(comparer);
 
 -- Kept as faces come and go so grouping never compares every face with every other. Up to
 -- FaceGraph.K entries, nearest first, each a face ID (8 bytes) and cosine (4 bytes), big-endian.
@@ -91,6 +90,9 @@ SELECT last_insert_rowid();
 hasDoneAnalysis:
 SELECT count(*) > 0 FROM analysis WHERE content_key = ? AND pass = ? AND outcome = 'done';
 
+foundOf:
+SELECT found FROM analysis WHERE content_key = ? AND pass = ?;
+
 dropAnalysis:
 DELETE FROM analysis WHERE content_key = ? AND pass = ?;
 
@@ -103,12 +105,12 @@ DELETE FROM face_vector WHERE face_id = ?;
 dropFaceNear:
 DELETE FROM face_near WHERE face_id = ?;
 
--- A face found again has the vectors and lists of its comparer made again, and no other's.
-dropOtherVectors:
-DELETE FROM face_vector WHERE face_id = ? AND comparer <> ?;
+dropFaceVector:
+DELETE FROM face_vector WHERE face_id = ? AND comparer = ?;
 
-dropOtherNear:
-DELETE FROM face_near WHERE face_id = ? AND comparer <> ?;
+-- The comparers with a vector or list of a face.
+comparersOf:
+SELECT comparer FROM face_vector WHERE face_id = :id UNION SELECT comparer FROM face_near WHERE face_id = :id;
 
 putFaceVector:
 INSERT OR REPLACE INTO face_vector(face_id, comparer, vector, scale, norm) VALUES (?, ?, ?, ?, ?);
@@ -123,14 +125,18 @@ SELECT face_id, vector, scale FROM face_vector WHERE comparer = ? ORDER BY face_
 vectorsOf:
 SELECT face_id, vector, scale FROM face_vector WHERE comparer = :comparer AND face_id IN :ids;
 
--- Every face that has a vector of the comparer, but its vector, for grouping.
+-- Every face, with its length before by the comparer when it has that comparer's vector, for grouping.
 faceRows:
 SELECT f.id, f.content_key, f.x0, f.y0, f.x1, f.y1, f.score, f.size, f.sharpness, f.yaw, f.pitch, v.norm
-FROM face f JOIN face_vector v ON v.face_id = f.id AND v.comparer = ?
+FROM face f LEFT JOIN face_vector v ON v.face_id = f.id AND v.comparer = ?
 ORDER BY f.id;
 
 nearLists:
 SELECT face_id, near FROM face_near WHERE comparer = ?;
+
+-- Every comparer with vectors or lists kept, each kept up to date on its own.
+comparers:
+SELECT comparer FROM face_vector UNION SELECT comparer FROM face_near;
 
 -- False after a process died between writing faces and their lists.
 nearInStep:
@@ -168,6 +174,29 @@ SELECT comparer FROM grouping_state WHERE id = 1;
 startGrouping:
 INSERT OR IGNORE INTO grouping_state(id, next_group, comparer) VALUES (1, 1, ?);
 
+switchComparer:
+UPDATE grouping_state SET comparer = ? WHERE id = 1;
+
+-- Faces without a vector of the comparer.
+facesLacking:
+SELECT count(*) FROM face f
+WHERE NOT EXISTS (SELECT 1 FROM face_vector v WHERE v.face_id = f.id AND v.comparer = ?);
+
+faceCount:
+SELECT count(*) FROM face;
+
+facesIn:
+SELECT count(*) FROM face WHERE content_key IN ?;
+
+dropComparerVectors:
+DELETE FROM face_vector WHERE comparer = ?;
+
+dropComparerNear:
+DELETE FROM face_near WHERE comparer = ?;
+
+forgetPassWith:
+DELETE FROM analysis WHERE pass = :pass AND instr(derivation, :model) > 0;
+
 putImageVector:
 INSERT OR REPLACE INTO image_vector(content_key, vector, scale) VALUES (?, ?, ?);
 
@@ -182,6 +211,10 @@ WHERE f.content_key = :contentKey ORDER BY f.y0, f.x0;
 
 boxesOf:
 SELECT id, x0, y0, x1, y1 FROM face WHERE content_key = ?;
+
+-- A content's faces by ID with their keypoints, for another comparer to embed.
+pointsOf:
+SELECT id, keypoints FROM face WHERE content_key = ? ORDER BY id;
 
 imageVectorOf:
 SELECT vector, scale FROM image_vector WHERE content_key = ?;

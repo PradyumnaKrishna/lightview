@@ -55,6 +55,7 @@ class SmartFeaturesOnPhone internal constructor(
     runtime: ModelRuntime,
     pixels: PixelDecoder,
     phone: PhoneLoad,
+    capable: () -> Boolean,
     attempts: WorkAttempts,
     activity: Activity,
     clock: Clock,
@@ -79,6 +80,9 @@ class SmartFeaturesOnPhone internal constructor(
             derivedStore,
             consented = { it.id in settings().licencesAccepted },
             changed = askAnalysis,
+            mode = { settings().peopleMode },
+            commit = { mode -> updateSettings { it.copy(peopleMode = mode) } },
+            capable = capable,
         )
 
     /** Model downloads as the user's own work, in the foreground with their notification. */
@@ -107,10 +111,21 @@ class SmartFeaturesOnPhone internal constructor(
             unloadable = features::unloadable,
             phone = phone,
             timing = { Log.i(AndroidPreviewCodec.PERF_TAG, it) },
+            mode = { settings().peopleMode },
         )
 
     /** What each pass of analysis has left and has done, again after every change that could alter it. */
     val counts: Flow<Map<PassId, PassCount>> get() = stage.countChanges()
+
+    fun accurateSeconds(counts: Map<PassId, PassCount>): Long {
+        val first = counts[PassId.Faces] ?: return 0
+        return SmartFeatures.accurateSeconds(
+            first.total,
+            first.done,
+            counts[PassId.Refine]?.total,
+            derivedStore.faceCount(),
+        )
+    }
 
     /**
      * Gives memory back when Android asks the app to (it is in the background). The stage opens
@@ -119,7 +134,6 @@ class SmartFeaturesOnPhone internal constructor(
      */
     fun trimMemory() = derivedStore.dropCaches()
 
-    /** Removes [component]'s models and everything analysis found with them; false while it downloads. */
     suspend fun remove(component: Component): Boolean = withContext(Dispatchers.IO) { features.remove(component) }
 
     /** Records that the user accepted [component]'s model licence on this phone. */
@@ -135,7 +149,9 @@ class SmartFeaturesOnPhone internal constructor(
     internal fun recover() {
         // What models no longer offered found stays; a new pack version re-derives once downloaded.
         models.cleanUp()
-        // The catalog's copy of what analysis did, which a rebuild leaves empty.
+        features.tidy()
+        scope.launch { features.leaveUnofferedMode() }
+        // A catalog rebuild leaves its copy of what analysis did empty.
         derivedStore.mirror()
         // People's mirror: now, at once after a choice about people (here or synced), and while
         // analysis adds faces, no sooner after the last began than REGROUP_EVERY or REGROUP_SHARE
@@ -145,6 +161,8 @@ class SmartFeaturesOnPhone internal constructor(
         val sampledNotBefore = AtomicLong(0)
         var lastTook = 0L
         scope.launch { peopleChanges.collect { regroup.send(Unit) } }
+        // A switch's faces left move with each batch the Analysis stage keeps.
+        scope.launch { counts.collect { features.refresh() } }
         scope.launch {
             derivedStore.facesChanges
                 .drop(1)

@@ -18,6 +18,10 @@ import `in`.onpy.lightview.engine.user.PersonChoices
  * Changing a group nobody named first makes it a person: every face of the group is confirmed
  * as theirs ([own]), so it outlives regrouping and new models.
  *
+ * People groups with one comparer, the store's active one, under its [FaceProfile]. A face
+ * without that comparer's vector yet (found since it switched) is **unplaced**: in the mirror
+ * and confirmable, its person's when confirmed, but never grouped, voted for or a reference.
+ *
  * @param changed told after each change the user made here, so it syncs.
  * @param timing told how long each refresh took, for the log.
  * @param models where the active comparer, and so the [FaceProfile] People groups with, comes from.
@@ -28,10 +32,9 @@ class People(
     private val choices: PersonChoices,
     private val changed: () -> Unit = {},
     private val timing: (String) -> Unit = {},
-    models: ModelCatalog = ModelCatalog.RELEASE,
+    private val models: ModelCatalog = ModelCatalog.RELEASE,
 ) {
     private val q = catalog.peopleQueries
-    private val profile = checkNotNull(models.plan(Component.People, PeopleMode.Standard).comparer?.profile)
 
     /** What a change to a person did. */
     sealed interface Outcome {
@@ -59,7 +62,6 @@ class People(
 
     @Volatile private var last: State? = null
 
-    /** [questions] of a state, made once: [profile] never changes, so the state alone keys them. */
     @Volatile private var lastQuestions: Pair<State, List<Question>>? = null
 
     private var lastFaces = -1L
@@ -84,6 +86,7 @@ class People(
         }
         val content = q.faceContent().executeAsList().associateBy { it.content_key }
         val snapshot = derived.faces()
+        val profile = profileOf(snapshot.comparer)
         val faces =
             snapshot.rows.mapNotNull { row ->
                 val photo = content[row.contentKey] ?: return@mapNotNull null
@@ -108,6 +111,14 @@ class People(
         made.clear()
         timing("people ${faces.size} faces ${(System.nanoTime() - started) / 1_000_000}ms")
     }
+
+    /** A comparer no pack knows is a bug. */
+    private fun profileOf(comparer: ModelKey?): FaceProfile =
+        if (comparer == null) {
+            checkNotNull(models.plan(Component.People, PeopleMode.Standard).comparer?.profile)
+        } else {
+            models.profileOf(comparer) ?: error("No pack knows comparer ${comparer.value}")
+        }
 
     /** Writes [mirror] over the catalog's, only the rows that changed: every page watching people loads again on a write. */
     private fun write(mirror: Mirror) {
@@ -203,12 +214,12 @@ class People(
     }
 
     /** What may be [id] (a person or a group), most alike first ([suggest]); empty before the first [refresh]. */
-    fun suggestions(id: String): List<Suggestion> = last?.suggest(id, profile).orEmpty()
+    fun suggestions(id: String): List<Suggestion> = last?.let { it.suggest(id, it.profile) }.orEmpty()
 
     fun questions(): List<Question> {
         val state = last ?: return emptyList()
         lastQuestions?.takeIf { it.first === state }?.let { return it.second }
-        return state.questions(profile).also { lastQuestions = state to it }
+        return state.questions(state.profile).also { lastQuestions = state to it }
     }
 
     /** How many [questions] there are, for the Review all button. */
@@ -284,7 +295,8 @@ class People(
     /**
      * A refresh's result: the [chosen] choices and their [decisions], every face placed, the
      * mirror made from them, and what suggestions and the picker read: the faces' [vectors],
-     * each person's and group's [references] (indices into [vectors]), and the [hidden] persons.
+     * each person's and group's [references] (indices into [vectors]), the [hidden] persons and
+     * the comparer's [profile].
      */
     internal class State(
         val chosen: PersonChoices.Folded,
@@ -293,6 +305,7 @@ class People(
         val mirror: Mirror,
         val vectors: FaceGraph.Vectors,
         val references: Map<Who, IntArray>,
+        val profile: FaceProfile,
     ) {
         val hidden: Set<String> =
             chosen.persons.values
@@ -308,7 +321,7 @@ class People(
 
         /** This placement under [now], whose choices place every face as [chosen] did: only names, hidden people and covers differ. */
         fun withPersons(now: PersonChoices.Folded) =
-            State(now, decisions, placed, Mirror.of(placed, now, decisions), vectors, references)
+            State(now, decisions, placed, Mirror.of(placed, now, decisions), vectors, references, profile)
     }
 
     private fun PersonChoices.Folded.places() = listOf(persons.keys, faces, merged, ignored)
@@ -320,7 +333,8 @@ class People(
         /**
          * The class's steps, as a pure function of the faces, their neighbour [lists] and [vectors],
          * the user's choices, and the [previous] grouping (for group IDs); [keep] is handed the new
-         * grouping. [profile] is the comparer's, as the faces' tiers are.
+         * grouping. [profile] is the comparer's, as the faces' tiers are. Faces [vectors] lacks are
+         * unplaced (see the class).
          */
         fun assign(
             all: List<Face>,
@@ -331,10 +345,10 @@ class People(
             profile: FaceProfile,
             keep: (FaceGroups.Grouping) -> Unit = {},
         ): State {
-            val decisions = Decisions.of(all, chosen, vectors)
+            val decisions = Decisions.of(all, chosen)
             val grouping =
                 FaceGroups.group(
-                    decisions.faces.map {
+                    decisions.faces.filter { vectors.has(it.id) }.map {
                         FaceGroups.Face(
                             it.id,
                             it.content,
@@ -362,6 +376,7 @@ class People(
                 Mirror.of(placed, chosen, decisions),
                 vectors,
                 references(placed, vectors),
+                profile,
             )
         }
     }

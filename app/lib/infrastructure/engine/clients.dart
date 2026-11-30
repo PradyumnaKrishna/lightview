@@ -314,8 +314,10 @@ abstract interface class SmartFeaturesClient {
 
   Future<void> cancelDownload(Feature feature);
 
-  /// Removes [feature]'s models and what they found; the user's choices stay. False while
-  /// it downloads.
+  /// Most accurate is committed only once its files are in; Standard at once.
+  Future<ModeOutcome> setMode(PeopleMode mode);
+
+  /// False while it downloads or changes mode.
   Future<bool> remove(Feature feature);
 }
 

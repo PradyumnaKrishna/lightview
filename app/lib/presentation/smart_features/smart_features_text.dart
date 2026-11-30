@@ -4,47 +4,21 @@ import '../../ui/format.dart';
 
 // Wording shared by Settings › Smart features, its component page and its dialogs.
 
-/// A feature's wording: what it is called and does, where its models come from and what
-/// they are, its licence in short (null to show the engine's name for it), and, for a
-/// licence the user accepts first, the consent dialog's.
-typedef FeatureText = ({
-  String title,
-  String summary,
-  String source,
-  String models,
-  String? licence,
-  ({String title, String intro, String outro})? consent,
-});
+/// A feature's wording: what it is called, where its models come from, and, for a licence
+/// the user accepts first, the consent dialog's.
+typedef FeatureText = ({String title, String source, ({String title, String intro, String outro})? consent});
 
 FeatureText featureText(Feature f) => switch (f) {
   Feature.people => (
     title: 'People',
-    summary: 'Find and name the people in your photos',
     source: 'InsightFace\'s release on GitHub',
-    models: 'InsightFace buffalo_sc (SCRFD and MobileFaceNet) and det_2.5g (SCRFD)',
-    licence: 'Non-commercial research only',
     consent: (
       title: 'InsightFace\'s licence',
       intro: 'People uses face models from InsightFace. Their licence allows non-commercial research use only:',
       outro: 'You accept it for this phone. The models come from InsightFace\'s own release.',
     ),
   ),
-  Feature.photoSearch => (
-    title: 'Photo search',
-    summary: 'Find photos by what\'s in them',
-    source: 'Hugging Face',
-    models: 'SigLIP, image half (Xenova\'s int8 files)',
-    licence: null,
-    consent: null,
-  ),
-};
-
-/// The feature's state as its row's value.
-String featureValue(FeatureState s) => switch (s) {
-  FeatureOff() => 'Off',
-  FeatureDownloading(:final fraction) => 'Downloading ${percentText(fraction)}',
-  FeatureOn() => 'On',
-  FeatureCantLoad() => 'Can\'t load',
+  Feature.photoSearch => (title: 'Photo search', source: 'Hugging Face', consent: null),
 };
 
 /// "1,240 of 15,700": the photos [f]'s first pass has done, of what it covers.
@@ -67,6 +41,12 @@ String featureStatus(SmartFeature f) => switch (f.state) {
   FeatureDownloading(:final fraction) => 'Downloading ${percentText(fraction)}',
   FeatureOn() => ['On', if (analysisLine(f) case final line?) line.toLowerCase()].join(' · '),
   FeatureCantLoad() => 'Can\'t load · download again',
+};
+
+/// People's [mode] by name.
+String modeName(PeopleMode mode) => switch (mode) {
+  PeopleMode.standard => 'Standard',
+  PeopleMode.mostAccurate => 'Most accurate',
 };
 
 /// A download's progress, 0–1, as a whole percent: "40%".

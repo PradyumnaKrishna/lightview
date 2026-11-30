@@ -1,9 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 
--- The Analysis stage's targets: one row per pass whose models are installed and load, with the
--- derivation its results must have, its rank (lowest first), and for a pass that deepens
--- another the pass it follows (after) and the raw score (gate) that sends a photo on. The
--- stage records them before it works, as work_target does for the other stages.
+-- One row per pass whose models load. A pass that follows another (after) runs on a photo when
+-- that one's raw score reaches its gate; one with no gate works on faces already found.
 CREATE TABLE analysis_target (
     pass TEXT NOT NULL PRIMARY KEY,  -- 'faces' | 'faces.refine' | 'faces.compare' | 'image'
     kind TEXT NOT NULL,              -- 'faces' | 'image'
@@ -24,14 +22,9 @@ CREATE TABLE analysis_state (
     PRIMARY KEY (content_key, pass)
 );
 
--- One row per content and pass due, with the pass's rank and the content's newest capture
--- time. Content with a kept master (upright, so analysis needs no orientation) is due for a
--- pass when its result for it is missing or outdated and:
---   - the pass follows none: no deeper pass that follows it is current (a current deeper find
---     covers it); or
---   - the pass follows another: that one is current with a face found, or a best score of
---     at least the gate.
--- Analysis reads only kept masters: it never downloads.
+-- Due when the result is missing or outdated and: a pass that follows none has no current deeper
+-- gated pass; a gated pass's predecessor found a face or reached the gate; an ungated pass's
+-- deepest current predecessor of its kind found a face. Reads only kept masters: never downloads.
 CREATE VIEW analysis_due AS
 SELECT d.content_key, t.pass, t.rank,
        min(d.asset_id) AS asset_id, min(d.name) AS name, max(d.local_date_time) AS local_date_time
@@ -48,13 +41,20 @@ WHERE d.content_key NOT IN (SELECT content_key FROM master_again)
       THEN NOT EXISTS (
           SELECT 1 FROM analysis_target deeper
           JOIN analysis_state s ON s.pass = deeper.pass AND s.derivation = deeper.derivation
-          WHERE deeper.after = t.pass AND s.content_key = d.content_key
+          WHERE deeper.after = t.pass AND deeper.gate IS NOT NULL AND s.content_key = d.content_key
       )
-      ELSE EXISTS (
+      WHEN t.gate IS NOT NULL
+      THEN EXISTS (
           SELECT 1 FROM analysis_target prior
           JOIN analysis_state s ON s.pass = prior.pass AND s.derivation = prior.derivation
           WHERE prior.pass = t.after AND s.content_key = d.content_key AND (s.found > 0 OR s.best >= t.gate)
       )
+      ELSE coalesce((
+          SELECT s.found FROM analysis_target f
+          JOIN analysis_state s ON s.pass = f.pass AND s.derivation = f.derivation
+          WHERE f.kind = t.kind AND f.rank < t.rank AND s.content_key = d.content_key AND s.found IS NOT NULL
+          ORDER BY f.rank DESC LIMIT 1
+      ), 0) > 0
   END
 GROUP BY d.content_key, t.pass;
 
@@ -123,6 +123,23 @@ DELETE FROM analysis_state WHERE pass IN ?;
 
 forgetAnalysisContent:
 DELETE FROM analysis_state WHERE content_key IN ?;
+
+anyTargetWith:
+SELECT count(*) > 0 FROM analysis_target WHERE instr(derivation, ?) > 0;
+
+-- A find still to run may give that model faces to embed.
+openOfKindWith:
+SELECT DISTINCT o.content_key FROM analysis_open o JOIN analysis_target t ON t.pass = o.pass
+WHERE t.kind IN (SELECT kind FROM analysis_target WHERE instr(derivation, ?) > 0);
+
+-- The faces such a pass finds lack that model's vector until a compare pass reaches them.
+anyFindTargetWithout:
+SELECT count(*) > 0 FROM analysis_target
+WHERE kind IN (SELECT kind FROM analysis_target WHERE instr(derivation, :model) > 0)
+AND pass != :compare AND instr(derivation, :model) = 0;
+
+forgetAnalysisPassWith:
+DELETE FROM analysis_state WHERE pass = :pass AND instr(derivation, :model) > 0;
 
 -- What a content's analysis was derived from, pass by pass.
 analysisStateOf:

@@ -10,11 +10,7 @@ import `in`.onpy.lightview.engine.user.PersonChoices
  * A choice names a face by key and is matched again on the same photo by box overlap, so it outlives new
  * models. Per person and face the newest decision stands.
  *
- * @property faces the faces to place, by ID: one per key (copies of a photo share theirs, the
- *   lowest ID standing), with a vector, without the boxes the user said are not a face.
- * @property confirmed each confirmed face's person.
- * @property rejected the persons each face was rejected for.
- * @property rejectedFor each person's rejected faces.
+ * @property faces one per key: copies of a photo share theirs, the lowest ID standing.
  */
 internal class Decisions private constructor(
     val faces: List<Face>,
@@ -26,14 +22,14 @@ internal class Decisions private constructor(
     fun find(key: FaceKey): Face? = match(onPhoto[key.fingerprint].orEmpty(), key)
 
     companion object {
-        fun of(all: List<Face>, chosen: PersonChoices.Folded, vectors: FaceGraph.Vectors): Decisions {
+        fun of(all: List<Face>, chosen: PersonChoices.Folded): Decisions {
             val unique = all.groupBy { it.key }.map { (_, same) -> same.minBy { it.id } }
             val uniqueOnPhoto = unique.groupBy { it.key.fingerprint }
             val notFaces =
                 chosen.ignored.mapNotNullTo(mutableSetOf()) { key ->
                     match(uniqueOnPhoto[key.fingerprint].orEmpty(), key)?.id
                 }
-            val faces = unique.filter { it.id !in notFaces && vectors.has(it.id) }.sortedBy { it.id }
+            val faces = unique.filter { it.id !in notFaces }.sortedBy { it.id }
             val onPhoto = faces.groupBy { it.key.fingerprint }
 
             val newest = HashMap<Long, HashMap<String, PersonChoices.Decision>>()

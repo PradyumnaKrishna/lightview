@@ -124,7 +124,9 @@ private val SHA256 = Regex("[0-9a-f]{64}")
 
 /** Changes whenever the file's bytes do. */
 @JvmInline
-value class ModelKey(val value: String)
+value class ModelKey(val value: String) {
+    val model: String get() = value.substringBefore(':')
+}
 
 /** [name] is the logical model, which no pack or version changes; [sessionBytes] is what an open session needs. */
 data class Model(

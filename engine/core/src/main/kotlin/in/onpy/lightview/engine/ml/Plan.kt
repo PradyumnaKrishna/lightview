@@ -23,7 +23,7 @@ sealed interface Select {
     /** Photos [after] left with a face, or with its best raw score at [gate] or more. */
     data class Gated(val after: PassId, val gate: Float) : Select
 
-    /** Photos that have faces. */
+    /** Photos whose deepest current pass of the kind found faces: it works on those faces. */
     data object WithFaces : Select
 }
 

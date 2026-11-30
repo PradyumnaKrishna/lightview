@@ -12,7 +12,8 @@ import kotlin.math.abs
  * - [yaw]: how far it is turned aside, signed, 0 facing the camera and about ±1 in profile;
  * - [pitch]: how far it looks up or down, 0 as ArcFace's template;
  * - [norm]: the matcher's vector length before it is made unit length, low for faces the
- *   model sees poorly (ArcFace-trained models learn this; a floor, not a ranking).
+ *   model sees poorly (ArcFace-trained models learn this; a floor, not a ranking); null for a
+ *   face the comparer hasn't embedded yet, which the norm bars then leave alone.
  *
  * Kept with each face, so [tier]'s bars can change without analysing again.
  */
@@ -22,7 +23,7 @@ data class FaceQuality(
     val sharpness: Float,
     val yaw: Float,
     val pitch: Float,
-    val norm: Float,
+    val norm: Float?,
 ) {
     enum class Tier {
         Good,
@@ -36,14 +37,16 @@ data class FaceQuality(
         val bars = profile.bars
         return when {
             size < bars.poor.size || score < bars.poor.score || sharpness < bars.poor.sharpness ||
-                abs(yaw) > bars.poor.yaw || abs(pitch) > bars.poor.pitch || norm < bars.poor.norm -> Tier.Poor
+                abs(yaw) > bars.poor.yaw || abs(pitch) > bars.poor.pitch || below(bars.poor.norm) -> Tier.Poor
 
             size < bars.good.size || score < bars.good.score || sharpness < bars.good.sharpness ||
-                abs(yaw) > bars.good.yaw || abs(pitch) > bars.good.pitch || norm < bars.good.norm -> Tier.Fair
+                abs(yaw) > bars.good.yaw || abs(pitch) > bars.good.pitch || below(bars.good.norm) -> Tier.Fair
 
             else -> Tier.Good
         }
     }
+
+    private fun below(bar: Float) = norm != null && norm < bar
 
     data class Bar(
         val size: Int,

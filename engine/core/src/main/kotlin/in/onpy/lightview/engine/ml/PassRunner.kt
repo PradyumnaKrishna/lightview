@@ -25,8 +25,8 @@ internal class PassPorts(private val runtime: ModelRuntime, private val files: M
     private val opened = mutableMapOf<Model, Inferred<ModelPort>>()
     private val openNanos = mutableMapOf<Model, Long>()
 
-    /** Memory the sessions of [pass]'s models not open yet will need. */
-    fun unopenedBytes(pass: Pass): Long = pass.models.filter { it !in opened }.sumOf { it.sessionBytes }
+    /** [pass]'s models whose sessions aren't open yet. */
+    fun unopened(pass: Pass): List<Model> = pass.models.filter { it !in opened }
 
     /** How long each model's session took to open, in ms by model name. */
     val openMillis: Map<String, Long> get() = openNanos.entries.associate { it.key.name to it.value / 1_000_000 }
@@ -65,11 +65,18 @@ internal object PassRunner {
             else -> WHOLE
         }
 
-    fun run(pass: Pass, ports: PassPorts, pixels: Pixels, report: PassReport): PassResult =
+    /** @param points keypoints in thousandths by face ID, read only by a compare pass. */
+    fun run(
+        pass: Pass,
+        ports: PassPorts,
+        pixels: Pixels,
+        report: PassReport,
+        points: () -> Map<Long, List<Int>> = ::emptyMap,
+    ): PassResult =
         when (pass) {
             is Pass.Find -> faces(pass, ports, pixels, report)
+            is Pass.Compare -> compare(pass, ports, pixels, points(), report)
             is Pass.Encode -> image(pass, ports, pixels, report)
-            is Pass.Compare -> error("${pass.id.value} runs with Most accurate")
         }
 
     /**
@@ -94,15 +101,52 @@ internal object PassRunner {
         if (raw.size != found.size) return PassResult.PhotoFailed("${raw.size} vectors for ${found.size} faces")
         val faces =
             found.indices.map { i ->
-                val norm = sqrt(raw[i].fold(0.0) { s, x -> s + x * x }).toFloat()
-                if (!(norm > 0f) || !norm.isFinite()) return PassResult.PhotoFailed(NOT_FINITE)
+                val (vector, norm) = unit(raw[i]) ?: return PassResult.PhotoFailed(NOT_FINITE)
                 val f = found[i]
                 val size = maxOf((f.right - f.left) * whole.width, (f.bottom - f.top) * whole.height).roundToInt()
                 val quality = FaceQuality.of(points[i], template, size, f.score, chips[i], norm)
-                stored(f, FloatArray(raw[i].size) { raw[i][it] / norm }, quality)
-                    ?: return PassResult.PhotoFailed(NOT_FINITE)
+                stored(f, vector, quality) ?: return PassResult.PhotoFailed(NOT_FINITE)
             }
         return kept(faces)
+    }
+
+    /** A face whose keypoints round to one point can't be aligned and is skipped. */
+    private fun compare(
+        pass: Pass.Compare,
+        ports: PassPorts,
+        whole: Pixels,
+        points: Map<Long, List<Int>>,
+        report: PassReport,
+    ): PassResult {
+        val embedder = ports.embedder(pass.comparer).orElse { return failure(pass.comparer, it) }
+        val side = pass.comparer.contract.width
+        val template = Faces.arcface(side)
+        val aligned =
+            points
+                .mapValues { (_, p) ->
+                    List(DetectedFace.KEYPOINTS) {
+                        DetectedFace.Point(
+                            p[2 * it].toFloat() * whole.width / DerivedStore.Face.THOUSANDTHS,
+                            p[2 * it + 1].toFloat() * whole.height / DerivedStore.Face.THOUSANDTHS,
+                        )
+                    }
+                }.filterValues { it.distinct().size > 1 }
+        val chips = report.time(Step.Chips) { aligned.values.map { Align.chip(whole, it, template, side) } }
+        val raw = report.time(Step.Embed) { embedder.embedAll(chips) }.orElse { return failure(pass.comparer, it) }
+        val vectors =
+            aligned.keys.zip(raw).associate { (id, v) ->
+                val (vector, norm) = unit(v) ?: return PassResult.PhotoFailed(NOT_FINITE)
+                id to DerivedStore.Embedded(vector, norm)
+            }
+        return PassResult.Kept(DerivedStore.Result.Vectors(pass.comparer.key, points, vectors))
+    }
+
+    /** Null when the length isn't a positive number. */
+    private fun unit(raw: FloatArray): Pair<FloatArray, Float>? {
+        val norm = sqrt(raw.fold(0.0) { s, x -> s + x * x }).toFloat()
+        if (!(norm > 0f) || !norm.isFinite()) return null
+        val vector = FloatArray(raw.size) { raw[it] / norm }
+        return if (vector.all(Float::isFinite)) vector to norm else null
     }
 
     /** One vector for the whole photo. */

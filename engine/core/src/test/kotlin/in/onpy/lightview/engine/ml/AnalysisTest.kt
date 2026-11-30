@@ -486,6 +486,105 @@ class AnalysisTest {
             assertEquals(2, h.store.faces(h.contentKey("a.jpg")).size)
         }
 
+    @Test
+    fun `a face-set write makes the photo due for compare`() =
+        runTest {
+            val h = refining(addOn = false).apply { models.installFake(fakeCatalog().comparerAddOn) }
+            h.analysis(mode = PeopleMode.MostAccurate).slice { true }
+            assertEquals(emptyMap(), h.analysis(mode = PeopleMode.MostAccurate).left())
+
+            h.models.installFake(fakeCatalog().finderAddOn)
+            val runtime = FakeRuntime()
+            // Stopped once the medium finder has restated every photo's faces.
+            h.analysis(runtime, mode = PeopleMode.MostAccurate).slice { runtime.ran.size < photos.size }
+
+            assertEquals(mapOf(PassId.Compare to photos.size), h.analysis(mode = PeopleMode.MostAccurate).left())
+        }
+
+    @Test
+    fun `a photo the medium finder failed on is due for compare on the first pass's faces`() =
+        runTest {
+            val h = refining().apply { models.installFake(fakeCatalog().comparerAddOn) }
+            val broken = fakeFace(0.25f, 0.25f, 0.75f, 0.75f, score = Float.NaN)
+            h
+                .analysis(
+                    seeing(
+                        ("scrfd-500m" to "a.jpg") to Detection(listOf(middle), 0.9f),
+                        ("scrfd-2.5g" to "a.jpg") to Detection(listOf(broken), 0.9f),
+                    ),
+                    h.named(),
+                ).slice { true }
+            val accurate = h.analysis(mode = PeopleMode.MostAccurate)
+            accurate.pending()
+
+            assertEquals(mapOf(PassId.Compare to 1), accurate.left())
+        }
+
+    @Test
+    fun `a photo whose refining finder failed after it found faces is due for compare on them`() =
+        runTest {
+            val h = refining()
+            val unsure = ("scrfd-500m" to "a.jpg") to Detection(emptyList(), 0.9f)
+            h.analysis(seeing(unsure, ("scrfd-2.5g" to "a.jpg") to Detection(listOf(middle), 0.9f)), h.named()).slice {
+                true
+            }
+            h.models.installFake(fakeCatalog().comparerAddOn)
+            val broken = fakeFace(0.25f, 0.25f, 0.75f, 0.75f, score = Float.NaN)
+            val bumped = fakeCatalog(refineVersion = Analysis.FACES_VERSION + 1)
+            val runtime = seeing(unsure, ("scrfd-2.5g" to "a.jpg") to Detection(listOf(broken), 0.9f))
+
+            // Stopped once the refining finder has failed, before anything else runs.
+            h
+                .analysis(
+                    runtime,
+                    h.named(),
+                    plans = bumped,
+                    mode = PeopleMode.MostAccurate,
+                ).slice { runtime.ran.isEmpty() }
+
+            assertEquals(mapOf(PassId.Compare to 1), h.analysis(plans = bumped, mode = PeopleMode.MostAccurate).left())
+        }
+
+    @Test
+    fun `compare's vectors of faces restated meanwhile are not kept`() =
+        runTest {
+            val h = refining(addOn = false).apply { models.installFake(fakeCatalog().comparerAddOn) }
+            h.analysis(mode = PeopleMode.MostAccurate).slice { true }
+            val key = h.contentKey("a.jpg")
+            val passes = fakeCatalog().plan(Component.People, PeopleMode.MostAccurate).passes
+            val find = passes.filterIsInstance<Pass.Find>().first()
+            val compare = passes.filterIsInstance<Pass.Compare>().single()
+            val face = h.store.faces(key).single()
+
+            fun vectors(points: Map<Long, List<Int>>) =
+                DerivedStore.Record(
+                    key,
+                    PassId.Compare,
+                    compare.derivation,
+                    DerivedStore.Result.Vectors(
+                        compare.comparer.key,
+                        points,
+                        points.mapValues { DerivedStore.Embedded(face.vector, 1f) },
+                    ),
+                )
+            val before = h.store.points(key)
+
+            val moved = face.copy(keypoints = face.keypoints.map { it + 1 })
+            h.store.record(
+                listOf(
+                    DerivedStore.Record(
+                        key,
+                        PassId.Faces,
+                        find.derivation,
+                        DerivedStore.Result.Faces(listOf(moved), 0.9f, find.finder.key, find.comparer.key),
+                    ),
+                ),
+            )
+
+            assertEquals(0, h.store.record(listOf(vectors(before))))
+            assertEquals(1, h.store.record(listOf(vectors(h.store.points(key)))))
+        }
+
     private fun phone(memory: () -> Memory) =
         object : PhoneLoad {
             override fun memory() = memory()

@@ -17,6 +17,7 @@ import `in`.onpy.lightview.engine.ml.ModelPack
 import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.Models
 import `in`.onpy.lightview.engine.ml.People
+import `in`.onpy.lightview.engine.ml.PeopleMode
 import `in`.onpy.lightview.engine.ml.PhoneLoad
 import `in`.onpy.lightview.engine.ml.PixelDecoder
 import `in`.onpy.lightview.engine.ml.Pixels
@@ -91,7 +92,7 @@ class PipelineHarness(
     val choices: UserData by lazy { UserData(user, catalog.db, clock).also { it.syncMirror() } }
 
     /** People over what analysis kept and the user's choices. */
-    val people: People by lazy { People(store, catalog.db, choices.people) }
+    val people: People by lazy { People(store, catalog.db, choices.people, models = fakeCatalog()) }
 
     fun faces(decoder: PixelDecoder, who: Map<String, FloatArray>): (Pixels) -> FloatArray? {
         val byPixels =
@@ -110,6 +111,7 @@ class PipelineHarness(
         batch: Int = Analysis.BATCH,
         unloadable: (ModelPack, String) -> Unit = { pack, reason -> models.markBrokenIfDamaged(pack, reason) },
         phone: PhoneLoad = PhoneLoad.Idle,
+        mode: PeopleMode = PeopleMode.Standard,
     ): Analysis =
         Analysis(
             catalog.db,
@@ -125,6 +127,7 @@ class PipelineHarness(
             unloadable,
             phone = phone,
             batch = batch,
+            mode = { mode },
         )
 
     suspend fun list(from: MediaSource = source): ScanReport = Scanner(catalog.db, clock).scan(catalog.sourceId, from)

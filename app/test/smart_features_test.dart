@@ -6,6 +6,7 @@ import 'package:light_view/domain/models/smart_features.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/infrastructure/engine/fake_smart_features.dart';
 import 'package:light_view/main.dart';
+import 'package:light_view/presentation/smart_features/smart_feature_page.dart';
 
 void main() {
   late FakeSmartFeatures features;
@@ -22,9 +23,8 @@ void main() {
   Finder row(String title) => find.widgetWithText(ListTile, title);
 
   /// Opens Settings › Smart features over a fake engine.
-  Future<void> openSmartFeatures(WidgetTester tester) async {
-    features = FakeSmartFeatures(stepTime: Duration.zero);
-    // A small library: these pages show none of it.
+  Future<void> openSmartFeatures(WidgetTester tester, {Duration stepTime = Duration.zero, bool offered = true}) async {
+    features = FakeSmartFeatures(stepTime: stepTime, offered: offered);
     final engine = FakeEngine(itemCount: 200, smartFeatures: features);
     await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
@@ -35,6 +35,25 @@ void main() {
   }
 
   FeatureState stateOf(Feature f) => features.now.firstWhere((x) => x.feature == f).state;
+
+  SmartFeature people() => features.now.firstWhere((x) => x.feature == Feature.people);
+
+  /// Turns People on and opens its page.
+  Future<void> openPeople(WidgetTester tester) async {
+    await tap(tester, row('People'));
+    await tap(tester, inDialog('Accept'));
+    await tap(tester, inDialog('Download'));
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    await tap(tester, row('People'));
+  }
+
+  /// Picks Most accurate on People's page.
+  Future<void> chooseMostAccurate(WidgetTester tester) async {
+    await tester.ensureVisible(find.text('Most accurate'));
+    await tester.tap(find.text('Most accurate'));
+    await tester.pump();
+  }
 
   testWidgets('People asks for its licence before anything is downloaded', (tester) async {
     await openSmartFeatures(tester);
@@ -58,7 +77,7 @@ void main() {
     await tap(tester, inDialog('Download'));
 
     await tap(tester, row('Photo search'));
-    await tap(tester, row('Remove'));
+    await tap(tester, row('Remove Photo search'));
     expect(stateOf(Feature.photoSearch), isA<FeatureOn>());
     await tap(tester, inDialog('Remove'));
 
@@ -77,19 +96,85 @@ void main() {
     expect(stateOf(Feature.photoSearch), isA<FeatureOn>());
   });
 
-  testWidgets('a det_2.5g that fails to download leaves People on and says why on its page', (tester) async {
+  testWidgets('a det_2.5g that fails to download leaves People on, and its Models row fetches it', (tester) async {
     await openSmartFeatures(tester);
     features.failAddOnNext = DownloadFailure.unreachable;
 
     await tap(tester, row('People'));
     await tap(tester, inDialog('Accept'));
     await tap(tester, inDialog('Download'));
-    expect(find.textContaining('Couldn\'t reach'), findsOneWidget);
     expect(stateOf(Feature.people), isA<FeatureOn>());
+    expect(people().missingBytes, greaterThan(0));
 
     await tap(tester, inDialog('Cancel'));
     await tap(tester, row('People'));
-    expect(find.textContaining('Standard needs one more file'), findsOneWidget);
-    expect(find.textContaining('Couldn\'t reach'), findsOneWidget);
+    await tap(tester, row('Models'));
+
+    expect(people().missingBytes, 0);
+  });
+
+  testWidgets('choosing Most accurate downloads it, then People switches', (tester) async {
+    await openSmartFeatures(tester);
+    await openPeople(tester);
+
+    await chooseMostAccurate(tester);
+    await tester.pumpAndSettle();
+
+    expect(people().mode, PeopleMode.mostAccurate);
+    expect(people().modeChange, isA<ModeSwitching>());
+  });
+
+  testWidgets('Cancel stops Most accurate\'s download and People stays Standard', (tester) async {
+    await openSmartFeatures(tester, stepTime: const Duration(seconds: 1));
+    await openPeople(tester);
+
+    await chooseMostAccurate(tester);
+    expect(people().modeChange, isA<ModeDownloading>());
+    await tester.tap(find.text('Cancel'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    expect(people().mode, PeopleMode.standard);
+    expect(people().modeChange, isNull);
+  });
+
+  testWidgets('a failed Most accurate download shows why and People stays Standard', (tester) async {
+    await openSmartFeatures(tester);
+    await openPeople(tester);
+    features.failNext = DownloadFailure.noSpace;
+
+    await chooseMostAccurate(tester);
+    await tester.pumpAndSettle();
+
+    expect(people().mode, PeopleMode.standard);
+    expect(people().modeChange, isA<ModeFailed>());
+  });
+
+  testWidgets('Accuracy is hidden where Most accurate isn\'t offered', (tester) async {
+    await openSmartFeatures(tester, offered: false);
+    await openPeople(tester);
+
+    expect(find.text('Most accurate'), findsNothing);
+  });
+
+  testWidgets('Standard, picked while switching to Most accurate, switches back', (tester) async {
+    await openSmartFeatures(tester);
+    await openPeople(tester);
+    await chooseMostAccurate(tester);
+    await tester.pumpAndSettle();
+    expect(people().mode, PeopleMode.mostAccurate);
+
+    await tap(tester, find.text('Standard'));
+
+    expect(people().mode, PeopleMode.standard);
+    expect(people().modeChange, isNull);
+  });
+
+  test('analysis time rounds to the hour under 10, to 5 above, and is none under an hour', () {
+    const hour = Duration.secondsPerHour;
+    expect(analysisHours(hour ~/ 2), isNull);
+    expect(analysisHours(hour * 7 + hour ~/ 3), 7);
+    expect(analysisHours(hour * 13), 15);
+    expect(analysisHours(hour * 52), 50);
   });
 }

@@ -144,11 +144,19 @@ class LightViewEngine internal constructor(
     /** Hosts and schemes model files may come from; tests add their local server. */
     modelHosts: Set<String> = ModelCatalog.HOSTS,
     modelSchemes: Set<String> = setOf("https"),
+    capable: () -> Boolean = lazy { capable(context) }::value,
+    /** What the phone allows the models; the runtime and [phone] default to it. */
+    private val device: Device =
+        Device(
+            File(context.noBackupFilesDir, "xnnpack"),
+            AndroidPhoneLoad(context),
+            context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode,
+            capable,
+        ),
     /** Runs smart features' models; tests run fakes. */
-    modelRuntime: ModelRuntime = OnnxRuntime(),
+    modelRuntime: ModelRuntime = OnnxRuntime(device),
     pixels: PixelDecoder = AndroidPixels,
-    /** The memory and heat analysis reads before each photo; tests give a phone with plenty. */
-    phone: PhoneLoad = AndroidPhoneLoad(context),
+    phone: PhoneLoad = device,
 ) {
     /** What smart features found in photos, with its mirror in the catalog. */
     private val derivedStore = DerivedStore(derived, database, clock) { Log.i(AndroidPreviewCodec.PERF_TAG, it) }
@@ -286,6 +294,7 @@ class LightViewEngine internal constructor(
             modelRuntime,
             pixels,
             phone,
+            capable,
             attempts,
             activity,
             clock,
@@ -355,7 +364,7 @@ class LightViewEngine internal constructor(
         // So status counts are right before any run.
         Derivations().record(database)
         smartFeatures.recover()
-        onDemand.launch { reliability.recordExits() }
+        onDemand.launch { device.started(reliability.recordExits()) }
         onDemand.launch { alerts.check() }
         // The schedule follows the settings even if a process died between a change and
         // its effects: periodic runs with the current rules, and a timed pause's resume.

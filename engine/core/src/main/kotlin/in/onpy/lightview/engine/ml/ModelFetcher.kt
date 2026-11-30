@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
@@ -16,46 +17,28 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import java.io.ByteArrayInputStream
+import java.io.EOFException
 import java.io.File
-import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.io.SequenceInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.time.Duration
+import java.util.zip.DataFormatException
 import java.util.zip.Inflater
-import java.util.zip.InflaterInputStream
 import java.util.zip.ZipInputStream
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Downloads a [ModelPack] and installs it through [Models]: the one place Light View fetches
- * model files.
- *
- * Contract:
- * - **Pinned hosts only:** every request, and every redirect it follows, must be [schemes]
- *   to a host in [hosts] (or a subdomain of one); anything else is refused before it is
- *   sent ([Outcome.HostRefused]). It only ever sends GET, and writes nothing anywhere but
- *   the phone.
- * - **Nothing unchecked is used:** each download's bytes are hashed as they arrive and must
- *   match the pin; a zip's model entries are taken by base name only, then every model
- *   file is checked again as [Models.install] moves it into place. Any failure leaves the
- *   component as it was.
- * - **One entry of a large zip by ranged reads** ([ModelPack.Download.ZipEntry]), never the
- *   whole archive: a server that doesn't answer a range with a 206 is a failure, not a reason to
- *   fetch it all. A signed redirect is resolved once, by the first request, and its URL reused.
- * - **Space first:** refused with [Outcome.NoSpace] when the download and the installed
- *   files would leave less than [LocalStorage.floorBytes] free; a disk that fills anyway
- *   ends the same way.
- * - **Cancelling** the calling coroutine stops within one buffer and deletes what was
- *   fetched; the call then throws [CancellationException] as usual.
- *
- * Not counted against the daily limit, and asks nothing about mobile data: the user
- * starts it, seeing its size.
+ * The one place Light View fetches model files.
+ * - Pinned hosts only: every request and redirect must go to a host in [hosts] over [schemes], or it is
+ *   refused before it is sent. Only GET is ever sent.
+ * - Nothing unchecked is used: bytes are hashed as they arrive, and checked again on install.
+ * - A large zip's one entry is read by ranges, never the whole archive: no 206 is a failure. Breaks
+ *   resume from the bytes received; three fruitless in a row, or twenty in all, fail.
+ * - Not counted against the daily limit: the user starts it, seeing its size.
  */
 class ModelFetcher(
     private val models: Models,
@@ -197,30 +180,25 @@ class ModelFetcher(
         return Got.Hashed(digest.digest().toHex())
     }
 
-    /** Copies [input] to [out], hashing it, until [limit] bytes at most; [read] hears the bytes so far. */
-    private suspend fun copy(
-        input: InputStream,
-        out: OutputStream,
-        digest: MessageDigest,
-        read: (Long) -> Unit,
-        limit: Long = Long.MAX_VALUE,
-    ): Long {
+    /** Copies [input] to [out], hashing it; [read] hears the bytes so far. */
+    private suspend fun copy(input: InputStream, out: OutputStream, digest: MessageDigest, read: (Long) -> Unit) {
         val buffer = ByteArray(1 shl 16)
         var total = 0L
-        while (total < limit) {
+        while (true) {
             currentCoroutineContext().ensureActive()
-            val n = input.read(buffer, 0, minOf(buffer.size.toLong(), limit - total).toInt())
+            val n = input.read(buffer)
             if (n < 0) break
             digest.update(buffer, 0, n)
             out.write(buffer, 0, n)
             total += n
             read(total)
         }
-        return total
     }
 
-    /** The ranged read of [length] bytes at [start] was not answered as asked; [detail] is for the log. */
-    private class Unusable(val detail: String) : IOException(detail)
+    private class Unusable(val detail: String, val transient: Boolean = false) : IOException(detail)
+
+    /** Writing what arrived failed: the phone's fault, never retried as a network break. */
+    private class LocalWrite(cause: IOException) : IOException(cause)
 
     /**
      * In four requests when the central directory is in the zip's last 64 KB: a probe resolving the
@@ -231,82 +209,177 @@ class ModelFetcher(
         target: File,
         read: (Long) -> Unit,
     ): Outcome.Failure? {
-        val (url, total) =
-            execute(request(download.url.toHttpUrl(), 0, 1)) { r ->
-                checkRange(r, 0, 1, "probe")
-                r.request.url to
-                    (r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: throw Unusable("probe: no size"))
-            }
-        val tailStart = maxOf(0L, total - TAIL)
-        val tail = bytesAt(url, tailStart, total - tailStart, "tail")
-        val located = locate(url, tail, tailStart, download.entry)
-        val header = bytesAt(url, located.offset, LOCAL_HEADER, "local header").le()
+        val zip = Ranged(download.url.toHttpUrl()).apply { resolve() }
+        val tailStart = maxOf(0L, zip.total - TAIL)
+        val tail = zip.bytes(tailStart, zip.total - tailStart, "tail")
+        val located = locate(zip, tail, tailStart, download.entry)
+        val header = zip.bytes(located.offset, LOCAL_HEADER, "local header").le()
         if (header.getInt(0) != LOCAL_SIGNATURE) throw Unusable("damaged local header")
-        val data = located.offset + LOCAL_HEADER + u16(header, 26) + u16(header, 28)
-        val digest = MessageDigest.getInstance("SHA-256")
-        if (located.compressed !=
-            download.compressed
-        ) {
+        if (located.compressed != download.compressed) {
             throw Unusable("${download.entry}: ${located.compressed} bytes stored")
         }
-        val written =
-            execute(request(url, data, located.compressed)) { r ->
-                checkRange(r, data, located.compressed, "entry")
-                val raw = Counting(r.body.byteStream(), read)
-                val inflater = Inflater(true)
+        if (located.method != STORED && located.method != DEFLATED) {
+            throw Unusable("compression method ${located.method}")
+        }
+        val data = located.offset + LOCAL_HEADER + u16(header, 26) + u16(header, 28)
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(1 shl 16)
+        var received = 0L
+        val sink = Inflating(located.method == DEFLATED, target.outputStream(), digest, download.bytes)
+        sink.use {
+            var fruitless = 0
+            var breaks = 0
+            while (received < located.compressed && sink.intact) {
+                val before = received
                 try {
-                    val input =
-                        when (located.method) {
-                            STORED -> {
-                                raw
-                            }
-
-                            // A raw deflate stream needs one more byte than it has to finish.
-                            DEFLATED -> {
-                                InflaterInputStream(
-                                    SequenceInputStream(raw, ByteArrayInputStream(ByteArray(1))),
-                                    inflater,
+                    zip.read(data + received, located.compressed - received, "entry") { r ->
+                        val input = r.body.byteStream()
+                        while (received < located.compressed && sink.intact) {
+                            currentCoroutineContext().ensureActive()
+                            val n =
+                                input.read(
+                                    buffer,
+                                    0,
+                                    minOf(buffer.size.toLong(), located.compressed - received).toInt(),
                                 )
+                            if (n < 0) throw EOFException("entry ended at $received")
+                            try {
+                                sink.take(buffer, n)
+                            } catch (e: IOException) {
+                                throw LocalWrite(e)
                             }
-
-                            else -> {
-                                throw Unusable("compression method ${located.method}")
-                            }
+                            received += n
+                            read(received)
                         }
-                    target.outputStream().use { copy(input, it, digest, {}, limit = download.bytes + 1) }
-                } finally {
-                    inflater.end()
+                    }
+                } catch (e: IOException) {
+                    currentCoroutineContext().ensureActive()
+                    if (e is Refused || e is LocalWrite || (e is Unusable && !e.transient)) throw e
+                    fruitless = if (received > before) 0 else fruitless + 1
+                    if (fruitless >= MAX_FRUITLESS || ++breaks >= MAX_BREAKS) throw e
+                    delay(RESUME_PAUSE_MS * fruitless)
                 }
             }
-        return if (written == download.bytes &&
-            digest.digest().toHex() == download.sha256
-        ) {
+            sink.finish()
+        }
+        return if (sink.intact && sink.written == download.bytes && digest.digest().toHex() == download.sha256) {
             null
         } else {
             Outcome.HashMismatch
         }
     }
 
-    /** [source] as it is read, telling [read] the bytes so far: the stored bytes of an entry are what progress counts. */
-    private class Counting(source: InputStream, private val read: (Long) -> Unit) : FilterInputStream(source) {
-        private var total = 0L
+    /**
+     * A signed redirect URL is resolved again when it answers 403 after serving a range (it expired),
+     * only if the archive keeps its size and ETag.
+     */
+    private inner class Ranged(private val release: HttpUrl) {
+        private lateinit var url: HttpUrl
+        private var etag: String? = null
+        private var served = false
 
-        override fun read(b: ByteArray, off: Int, len: Int): Int =
-            super.read(b, off, len).also {
-                if (it > 0) {
-                    total += it
-                    read(total)
-                }
+        var total = 0L
+            private set
+
+        suspend fun resolve() {
+            execute(request(release, 0, 1)) { r ->
+                checkRange(r, 0, 1, "probe")
+                val size =
+                    r.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
+                        ?: throw Unusable("probe: no size")
+                // A weak ETag can't guard a range (If-Range needs a strong one).
+                val tag = r.header("ETag")?.takeUnless { it.startsWith("W/") }
+                if (total > 0 && (size != total || (etag != null && tag != etag))) throw Unusable("the archive changed")
+                url = r.request.url
+                total = size
+                etag = tag
             }
+            served = false
+        }
+
+        suspend fun <T : Any> read(start: Long, length: Long, what: String, handle: suspend (Response) -> T): T {
+            while (true) {
+                val got =
+                    execute(request(url, start, length, etag)) { r ->
+                        if (r.code == FORBIDDEN && served) {
+                            null
+                        } else {
+                            checkRange(r, start, length, what)
+                            served = true
+                            handle(r)
+                        }
+                    }
+                if (got != null) return got
+                resolve()
+            }
+        }
+
+        suspend fun bytes(start: Long, length: Long, what: String): ByteArray =
+            read(start, length, what) { r ->
+                val bytes = r.body.bytes()
+                if (bytes.size.toLong() != length) throw Unusable("$what: ${bytes.size} of $length bytes")
+                bytes
+            }
+    }
+
+    /** Stops taking once more than [cap] bytes came out or the stream is damaged. */
+    private class Inflating(
+        deflated: Boolean,
+        private val out: OutputStream,
+        private val digest: MessageDigest,
+        private val cap: Long,
+    ) : AutoCloseable {
+        private val inflater = if (deflated) Inflater(true) else null
+        private val buffer = ByteArray(1 shl 16)
+        private var damaged = false
+
+        var written = 0L
+            private set
+
+        val intact: Boolean get() = !damaged && written <= cap
+
+        fun take(bytes: ByteArray, n: Int) {
+            if (inflater == null) emit(bytes, n) else drain(inflater.apply { setInput(bytes, 0, n) })
+        }
+
+        /** A raw deflate stream can need one byte more than it has to finish. */
+        fun finish() {
+            if (inflater != null && !inflater.finished() && intact) drain(inflater.apply { setInput(ByteArray(1)) })
+        }
+
+        private fun drain(inflater: Inflater) {
+            while (!inflater.finished() && intact) {
+                val n =
+                    try {
+                        inflater.inflate(buffer)
+                    } catch (e: DataFormatException) {
+                        damaged = true
+                        return
+                    }
+                if (n == 0) {
+                    damaged = inflater.needsDictionary()
+                    return
+                }
+                emit(buffer, n)
+            }
+        }
+
+        private fun emit(bytes: ByteArray, n: Int) {
+            written += n
+            if (written > cap) return
+            digest.update(bytes, 0, n)
+            out.write(bytes, 0, n)
+        }
+
+        override fun close() {
+            inflater?.end()
+            out.close()
+        }
     }
 
     private class Located(val method: Int, val compressed: Long, val offset: Long)
 
-    /**
-     * [entry] in the zip's central directory, which is in [tail] (the archive's last bytes, from
-     * [tailStart]) or read from [url] when it starts before it.
-     */
-    private suspend fun locate(url: HttpUrl, tail: ByteArray, tailStart: Long, entry: String): Located {
+    private suspend fun locate(zip: Ranged, tail: ByteArray, tailStart: Long, entry: String): Located {
         try {
             val end = tail.le()
             val record =
@@ -321,7 +394,7 @@ class ModelFetcher(
                 if (start >= tailStart) {
                     tail.copyOfRange((start - tailStart).toInt(), (start - tailStart + size).toInt())
                 } else {
-                    bytesAt(url, start, size, "directory")
+                    zip.bytes(start, size, "directory")
                 }.le()
             var at = 0
             repeat(count) {
@@ -343,27 +416,23 @@ class ModelFetcher(
         }
     }
 
-    /** The one request the fetcher makes: a GET of [url], of the bytes [start] for [length] when given. */
-    private fun request(url: HttpUrl, start: Long = 0, length: Long = 0): Request =
+    /** With [ifRange], a changed file answers 200 instead of the range. */
+    private fun request(url: HttpUrl, start: Long = 0, length: Long = 0, ifRange: String? = null): Request =
         Request
             .Builder()
             .url(url)
             .get()
             .apply { if (length > 0) header("Range", "bytes=$start-${start + length - 1}") }
+            .apply { if (ifRange != null) header("If-Range", ifRange) }
             .build()
 
-    /** Only a 206 for exactly the range asked is a ranged read; a 200 with the whole archive is not. */
+    /** A 200 with the whole archive is not a ranged read. */
     private fun checkRange(r: Response, start: Long, length: Long, what: String) {
+        if (r.code >= 500 || r.code == TOO_MANY) throw Unusable("$what: HTTP ${r.code}", transient = true)
         if (r.code != 206 || r.header("Content-Range")?.startsWith("bytes $start-${start + length - 1}/") != true) {
             throw Unusable("$what: HTTP ${r.code}, not the range asked")
         }
     }
-
-    private suspend fun bytesAt(url: HttpUrl, start: Long, length: Long, what: String): ByteArray =
-        execute(request(url, start, length)) { r ->
-            checkRange(r, start, length, what)
-            r.body.bytes().also { if (it.size.toLong() != length) throw Unusable("$what: ${it.size} of $length bytes") }
-        }
 
     private fun ByteArray.le(): ByteBuffer = ByteBuffer.wrap(this).order(ByteOrder.LITTLE_ENDIAN)
 
@@ -400,5 +469,10 @@ class ModelFetcher(
         const val LOCAL_HEADER = 30L
         const val STORED = 0
         const val DEFLATED = 8
+        const val FORBIDDEN = 403
+        const val TOO_MANY = 429
+        const val MAX_FRUITLESS = 3
+        const val MAX_BREAKS = 20
+        const val RESUME_PAUSE_MS = 1_000L
     }
 }

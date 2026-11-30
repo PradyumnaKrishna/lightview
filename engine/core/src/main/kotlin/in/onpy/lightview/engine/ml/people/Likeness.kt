@@ -21,14 +21,10 @@ private const val REFUSED = 3
 
 private const val YEAR = 31_557_600_000L
 
-/**
- * Each person's and group's reference faces, as indices into [vectors]: the confirmed ones (all
- * of a group's, or a person's when none of theirs is confirmed yet), the [PER_YEAR] clearest of
- * each year their photos span, so they stand for every age the person was photographed at.
- */
+/** The [PER_YEAR] clearest of each year, so they stand for every age the person was photographed at. */
 internal fun references(placed: List<Placed>, vectors: FaceGraph.Vectors): Map<Who, IntArray> =
     placed
-        .filter { it.who != null }
+        .filter { it.who != null && vectors.has(it.face.id) }
         .groupBy { it.who!! }
         .mapValues { (_, theirs) ->
             val sure = theirs.filter { it.how == How.Confirmed }.ifEmpty { theirs }
@@ -80,7 +76,7 @@ internal fun State.suggest(id: String, profile: FaceProfile): List<Suggestion> {
     val rejected = rejected(who)
     val centre = FloatArray(vectors.dimension).also { c -> refs.forEach { vectors.addTo(c, it) } }
 
-    class Candidate(val who: Who, val faces: List<Placed>, val person: Boolean)
+    class Candidate(val who: Who, val faces: List<Placed>, val person: Boolean, val scored: List<Placed> = faces)
     val candidates =
         groups
             .filter { (gid, members) ->
@@ -89,7 +85,10 @@ internal fun State.suggest(id: String, profile: FaceProfile): List<Suggestion> {
             }.map { (gid, members) -> Candidate(Who.Group(gid), members, person = false) } +
             references.keys
                 .filter { it is Who.Person && it != who && it.id !in hidden }
-                .map { Candidate(it, facesOf(it), person = true) }
+                .map { who ->
+                    val faces = facesOf(who)
+                    Candidate(who, faces, person = true, scored = faces.filter { vectors.has(it.face.id) })
+                }
     return candidates
         .asSequence()
         .filter { c ->
@@ -97,12 +96,12 @@ internal fun State.suggest(id: String, profile: FaceProfile): List<Suggestion> {
             refused < REFUSED && refused * 2 < c.faces.size &&
                 c.faces.mapTo(HashSet()) { it.face.content }.count { it in photos } * 10 <= c.faces.size
         }.map { c ->
-            c to c.faces.sumOf { vectors.dot(vectors.indexOf(it.face.id), centre).toDouble() } / c.faces.size
+            c to c.scored.sumOf { vectors.dot(vectors.indexOf(it.face.id), centre).toDouble() } / c.scored.size
         }.sortedWith(compareByDescending<Pair<Candidate, Double>> { it.second }.thenBy { it.first.who.id })
         .take(SHORTLIST)
         .mapNotNull { (c, _) ->
             val sample =
-                c.faces
+                c.scored
                     .filter { it.face.id !in rejected }
                     .sortedWith(compareByDescending<Placed> { it.face.clarity }.thenBy { it.face.id })
                     .take(SAMPLE)

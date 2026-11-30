@@ -27,8 +27,11 @@ class ModelFetcherTest {
     private val server =
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { ex ->
-                routes[ex.requestURI.path]?.invoke(ex) ?: ex.sendResponseHeaders(404, -1)
-                ex.close()
+                try {
+                    routes[ex.requestURI.path]?.invoke(ex) ?: ex.sendResponseHeaders(404, -1)
+                } finally {
+                    ex.close()
+                }
             }
             executor =
                 java.util.concurrent.Executors
@@ -59,32 +62,54 @@ class ModelFetcherTest {
 
     private fun serveAll(pack: ModelPack) = pack.models.forEach { serve(it.file, fakeModelBytes(it.file)) }
 
-    /** [zip] answered by ranges, behind a redirect as a release's is; [served] counts the bytes sent. */
-    private fun serveRanged(path: String, zip: ByteArray, ranged: Boolean = true) {
+    /**
+     * [zip] answered by ranges, behind a redirect to a signed URL as a release's is; [served] counts
+     * the bytes sent and [asked] the ranges. The nth signed URL answers 403 after [expiresAfter] (n)
+     * ranges; the first ranges longer than a local header and short of the archive's end (the entry's
+     * bytes) are cut off after [cutAt]'s bytes, one each.
+     */
+    private fun serveRanged(
+        path: String,
+        zip: ByteArray,
+        ranged: Boolean = true,
+        expiresAfter: (Int) -> Int = { Int.MAX_VALUE },
+        cutAt: List<Int> = emptyList(),
+    ) {
+        var signatures = 0
+        val cuts = ArrayDeque(cutAt)
         routes["/$path"] = { ex ->
-            ex.responseHeaders.add("Location", "${base}signed/$path")
-            ex.sendResponseHeaders(302, -1)
-        }
-        routes["/signed/$path"] = { ex ->
-            val range =
-                ex.requestHeaders
-                    .getFirst("Range")
-                    ?.removePrefix("bytes=")
-                    ?.split('-')
-            if (range == null || !ranged) {
-                ex.sendResponseHeaders(200, zip.size.toLong())
-                ex.responseBody.write(zip)
-                served += zip.size
-            } else {
+            val signature = ++signatures
+            var answered = 0
+            routes["/signed/$signature/$path"] = signed@{ ex ->
+                if (++answered > expiresAfter(signature)) return@signed ex.sendResponseHeaders(403, -1)
+                val range =
+                    ex.requestHeaders
+                        .getFirst("Range")
+                        ?.removePrefix("bytes=")
+                        ?.split('-')
+                if (range == null || !ranged) {
+                    ex.sendResponseHeaders(200, zip.size.toLong())
+                    ex.responseBody.write(zip)
+                    served += zip.size
+                    return@signed
+                }
                 val (from, to) = range.map { it.toInt() }
                 val end = minOf(to, zip.size - 1)
+                asked += from.toLong()..end.toLong()
                 ex.responseHeaders.add("Content-Range", "bytes $from-$end/${zip.size}")
                 ex.sendResponseHeaders(206, (end - from + 1).toLong())
-                ex.responseBody.write(zip, from, end - from + 1)
-                served += end - from + 1
+                val entry = end - from + 1 > 30 && end < zip.size - 1
+                val sent = if (entry) cuts.removeFirstOrNull() ?: (end - from + 1) else end - from + 1
+                ex.responseBody.write(zip, from, sent)
+                ex.responseBody.flush()
+                served += sent
             }
+            ex.responseHeaders.add("Location", "${base}signed/$signature/$path")
+            ex.sendResponseHeaders(302, -1)
         }
     }
+
+    private val asked = mutableListOf<LongRange>()
 
     private var served = 0L
 
@@ -100,10 +125,12 @@ class ModelFetcherTest {
                 }
             }.toByteArray()
 
-    /** The catalog's PhotoSearch pack, its one file taken from [entry] of [zip] by ranges. */
-    private fun entryPack(entry: String, zip: ByteArray): ModelPack {
+    private fun entryPack(entry: String, zip: ByteArray, content: ByteArray? = null): ModelPack {
         val fake = catalog.packFor(Component.PhotoSearch)
-        val model = fake.models.single()
+        val model =
+            fake.models.single().let {
+                if (content == null) it else it.copy(sha256 = sha256(content), bytes = content.size.toLong())
+            }
         val whole = ModelPack.Download.Zip(base + "release.zip", sha256(zip), zip.size.toLong(), listOf(model.file))
         val stored =
             java.util.zip.ZipFile(Files.createTempFile("release", ".zip").toFile().apply { writeBytes(zip) }).use {
@@ -111,6 +138,7 @@ class ModelFetcherTest {
             }
         return fake.copy(
             downloads = listOf(ModelPack.Download.ZipEntry(entry, model.sha256, model.bytes, whole, stored)),
+            models = listOf(model),
         )
     }
 
@@ -142,6 +170,71 @@ class ModelFetcherTest {
 
             assertEquals(Models.State.Off, models.state(Component.PhotoSearch))
             assertEquals(emptyList(), root.list()!!.toList())
+        }
+
+    @Test
+    fun `a read cut off mid-entry resumes from the bytes already received`() =
+        runBlocking<Unit> {
+            val file =
+                catalog
+                    .packFor(Component.PhotoSearch)
+                    .models
+                    .single()
+                    .file
+            val content = java.util.Random(2).let { r -> ByteArray(200_000).also(r::nextBytes) }
+            val zip = releaseZip(file, content)
+            serveRanged("release.zip", zip, cutAt = listOf(50_000))
+
+            assertEquals(ModelFetcher.Outcome.Installed, fetcher().fetch(entryPack(file, zip, content)))
+
+            val (cut, resumed) = asked.filter { it.last == asked.last().last }
+            assertEquals(cut.first + 50_000, resumed.first)
+        }
+
+    @Test
+    fun `a signed URL that expires mid-download is resolved again, each time it expires`() =
+        runBlocking<Unit> {
+            val file =
+                catalog
+                    .packFor(Component.PhotoSearch)
+                    .models
+                    .single()
+                    .file
+            val zip = releaseZip(file, fakeModelBytes(file))
+            // Each URL serves its probe and one range: the header and the entry each meet an expiry.
+            serveRanged("release.zip", zip, expiresAfter = { 2 })
+
+            assertEquals(ModelFetcher.Outcome.Installed, fetcher().fetch(entryPack(file, zip)))
+        }
+
+    @Test
+    fun `a 403 straight after resolving again fails rather than resolving forever`() =
+        runBlocking<Unit> {
+            val file =
+                catalog
+                    .packFor(Component.PhotoSearch)
+                    .models
+                    .single()
+                    .file
+            val zip = releaseZip(file, fakeModelBytes(file))
+            serveRanged("release.zip", zip, expiresAfter = { if (it == 1) 2 else 1 })
+
+            assertIs<ModelFetcher.Outcome.Unreachable>(fetcher().fetch(entryPack(file, zip)))
+        }
+
+    @Test
+    fun `three breaks in a row with nothing received fail`() =
+        runBlocking<Unit> {
+            val file =
+                catalog
+                    .packFor(Component.PhotoSearch)
+                    .models
+                    .single()
+                    .file
+            val zip = releaseZip(file, fakeModelBytes(file))
+            serveRanged("release.zip", zip, cutAt = listOf(0, 0, 0))
+
+            assertIs<ModelFetcher.Outcome.Unreachable>(fetcher().fetch(entryPack(file, zip)))
         }
 
     @Test

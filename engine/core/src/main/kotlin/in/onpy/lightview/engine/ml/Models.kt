@@ -109,6 +109,9 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
         return true
     }
 
+    /** Bytes [pack]'s folder takes on disk: 0 when it isn't installed. */
+    fun bytesOnDisk(pack: ModelPack): Long = folderOf(pack).walk().filter { it.isFile }.sumOf { it.length() }
+
     /** Its analysis is the caller's to forget. */
     fun remove(component: Component) =
         removeFolders(
@@ -117,6 +120,8 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
                 .map { it.id }
                 .toSet(),
         )
+
+    fun remove(pack: ModelPack) = removeFolders(setOf(pack.id))
 
     /** What [component]'s passes write; the same under every mode. */
     fun kindOf(component: Component): AnalysisKind = catalog.kindOf(component)
