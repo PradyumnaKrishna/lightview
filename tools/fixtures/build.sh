@@ -162,6 +162,10 @@ XMP
   photo "$g/misc/Café 東京 🎉 (1).jpg" 1600x1200
   photo "$g/misc/$(printf 'very-long-name-%.0s' {1..8})end.jpg" 1600x1200
 
+  # A TIFF, for the route TIFF-family files take: its tags must match ExifTool's.
+  ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=1600x1200 -frames:v 1 "$g/misc/scan.tif"
+  tag "-DateTimeOriginal=2024:03:03 15:30:00" -Make=Scanner "$g/misc/scan.tif"
+
   # Unreadable: a truncated JPEG
   photo "$g/misc/truncated.jpg"
   head -c 20000 "$g/misc/truncated.jpg" > "$g/misc/truncated.tmp" && mv "$g/misc/truncated.tmp" "$g/misc/truncated.jpg"

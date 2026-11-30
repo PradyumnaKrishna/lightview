@@ -25,6 +25,40 @@ internal object IsoBoxes {
         return found.toTags()
     }
 
+    /**
+     * The first top-level `moof`, else [length]: in a fragmented video, what follows can be
+     * thousands of `moof` and `mdat` pairs, each header a block fetched.
+     */
+    fun headersEnd(stream: InputStream, length: Long): Long {
+        val input = DataInputStream(stream)
+        var position = 0L
+        try {
+            repeat(MAX_TOP_LEVEL) { index ->
+                var size = input.readInt().toLong() and 0xffffffffL
+                val type = String(ByteArray(4).also { input.readFully(it) }, Charsets.ISO_8859_1)
+                var header = 8L
+                if (size == 1L) {
+                    size = input.readLong()
+                    header = 16
+                }
+                if ((index == 0 && type != "ftyp") || size < header) return length
+                if (type == "moof") return position
+                position += size
+                var left = size - header
+                while (left > 0) {
+                    val skipped = input.skip(left)
+                    if (skipped <= 0) return length
+                    left -= skipped
+                }
+            }
+        } catch (_: Exception) {
+            // Not a box walk the parsers could do either; they report it.
+        }
+        return length
+    }
+
+    private const val MAX_TOP_LEVEL = 64
+
     private fun looksLikeIsoBmff(reader: BoxReader): Boolean {
         val size = reader.u32()
         val type = reader.fourCc()

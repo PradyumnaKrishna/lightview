@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.metadata
 
+import com.drew.imaging.FileType
+import com.drew.imaging.FileTypeDetector
 import com.drew.imaging.ImageMetadataReader
+import com.drew.imaging.tiff.TiffMetadataReader
 import com.drew.lang.Rational
+import com.drew.metadata.Metadata
 import com.drew.metadata.StringValue
+import com.drew.metadata.file.FileTypeDirectory
 import com.drew.metadata.xmp.XmpDirectory
 import `in`.onpy.lightview.engine.io.ReadAllowance
 import `in`.onpy.lightview.engine.io.SourceInputStream
@@ -11,6 +16,8 @@ import `in`.onpy.lightview.engine.io.readUpTo
 import `in`.onpy.lightview.engine.preview.EmbeddedPreview
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
+import java.io.BufferedInputStream
+import java.nio.ByteBuffer
 import java.util.Date
 
 /** Outcome of reading one file's tags. */
@@ -29,7 +36,10 @@ sealed interface TagReadResult {
 object TagReader {
     // 4: release builds parsed nothing in most files until metadata-extractor's
     // reflectively created classes were kept from shrinking; re-parse what they recorded.
-    const val EXTRACTOR_VERSION = 4L
+    // 5: TIFF-family files are read by seeking, so those with a directory far into the file
+    // are read at all, not refused as needing too many header bytes, and an ISO file is read
+    // only up to its first `moof`, not through the fragments.
+    const val EXTRACTOR_VERSION = 5L
 
     /** [UnreadableCause] matches reasons by this prefix. */
     internal const val HEADERS_TOO_LARGE = "Needs more than"
@@ -42,13 +52,31 @@ object TagReader {
         val allowance = ReadAllowance(maxReadBytes)
         val streams = mutableListOf<SourceInputStream>()
 
-        fun open() = SourceInputStream(file, allowance).also(streams::add)
+        val headersEnd =
+            SourceInputStream(file, allowance).also(streams::add).use { IsoBoxes.headersEnd(it, file.size) }
+        streams.firstNotNullOfOrNull { it.sourceFailure }?.let { return TagReadResult.SourceFailed(it) }
+        val parsed = if (headersEnd < file.size) Prefix(file, headersEnd) else file
 
-        fun sourceFailure() = streams.firstNotNullOfOrNull { it.sourceFailure }
+        fun open() = SourceInputStream(parsed, allowance).also(streams::add)
+
+        var seeking: SeekingReader? = null
+
+        fun sourceFailure() = streams.firstNotNullOfOrNull { it.sourceFailure } ?: seeking?.sourceFailure
 
         val metadata =
             try {
-                open().use { ImageMetadataReader.readMetadata(it, file.size) }
+                open().use { stream ->
+                    val buffered = BufferedInputStream(stream)
+                    val type = FileTypeDetector.detectFileType(buffered)
+                    if (type in TIFF_FAMILY) {
+                        TiffMetadataReader
+                            .readMetadata(
+                                SeekingReader(parsed, allowance).also { seeking = it },
+                            ).addFileType(type)
+                    } else {
+                        ImageMetadataReader.readMetadata(buffered, parsed.size, type).addFileType(type)
+                    }
+                }
             } catch (e: Exception) {
                 sourceFailure()?.let { return TagReadResult.SourceFailed(it) }
                 return TagReadResult.Unreadable(
@@ -68,7 +96,7 @@ object TagReader {
                 }
             }
         }
-        values.putAll(open().use { IsoBoxes.read(it, file.size) })
+        values.putAll(open().use { IsoBoxes.read(it, parsed.size) })
         // Parsers record read errors and return partial tags; never trust those.
         sourceFailure()?.let { return TagReadResult.SourceFailed(it) }
         try {
@@ -100,6 +128,35 @@ object TagReader {
         }
         return null
     }
+
+    /** The first [size] bytes of [file]. */
+    private class Prefix(private val file: SourceFile, override val size: Long) : SourceFile by file {
+        override fun read(position: Long, dst: ByteBuffer): Int {
+            if (position >= size) return -1
+            val room = minOf(dst.remaining().toLong(), size - position).toInt()
+            return file.read(position, dst.duplicate().limit(dst.position() + room)).also {
+                if (it > 0) dst.position(dst.position() + it)
+            }
+        }
+    }
+
+    private fun Metadata.addFileType(type: FileType) = also { addDirectory(FileTypeDirectory(type)) }
+
+    private val TIFF_FAMILY =
+        setOf(
+            FileType.Tiff,
+            FileType.Arw,
+            FileType.Cr2,
+            FileType.Nef,
+            FileType.Orf,
+            FileType.Rw2,
+            FileType.Dng,
+            FileType.GoPro,
+            FileType.Kdc,
+            FileType.ThreeFR,
+            FileType.Pef,
+            FileType.Srw,
+        )
 
     private const val MAX_JPEG_SEGMENTS = 32
     private val EXIF_ID = "Exif\u0000\u0000".toByteArray(Charsets.ISO_8859_1)

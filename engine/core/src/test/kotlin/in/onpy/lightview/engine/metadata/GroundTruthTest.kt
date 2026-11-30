@@ -39,6 +39,8 @@ class GroundTruthTest {
             "public/heic/Issue 487.heic size" to "same file: its item properties are not read",
             "public/jpg/LG G3.jpg thumbnail" to
                 "metadata-extractor reports no offset for this EXIF thumbnail; the grid waits for the master",
+            "generated/misc/scan.tif size" to
+                "a TIFF's size is IFD0's Image Width and Height, which the rules do not read; the date is compared",
             "generated/videos/with-location.mp4 date" to
                 "ExifTool's geolocation does not read this file's ISO 6709 position, so it keeps the UTC date; " +
                 "ours is 14:00 in Mumbai (MediaRulesTest covers the rule)",
