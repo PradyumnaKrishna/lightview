@@ -39,7 +39,7 @@ void main() {
     final id = (tester.widget<MediaTile>(find.byType(MediaTile).hitTestable().first).heroTag! as String).substring(
       'item:'.length,
     );
-    expect((await engine.details(id))!.isHidden, isTrue);
+    expect((await engine.open(id, fetch: false)).details!.isHidden, isTrue);
   });
 
   testWidgets('back from the background, Hidden locks again', (tester) async {

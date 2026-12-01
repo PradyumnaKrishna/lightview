@@ -10,6 +10,8 @@ import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.OpenResult
 import `in`.onpy.lightview.engine.android.OriginalResult
 import `in`.onpy.lightview.engine.android.OwnerDownloads
+import `in`.onpy.lightview.engine.library.FaceInItem
+import `in`.onpy.lightview.engine.library.ItemDetails
 import `in`.onpy.lightview.engine.metadata.UnreadableCause
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.SourceError
@@ -17,6 +19,7 @@ import `in`.onpy.lightview.host.viewer.ExportMessage
 import `in`.onpy.lightview.host.viewer.ExportProgressMessage
 import `in`.onpy.lightview.host.viewer.ExportProgressStreamHandler
 import `in`.onpy.lightview.host.viewer.ItemDetailsMessage
+import `in`.onpy.lightview.host.viewer.ItemFaceMessage
 import `in`.onpy.lightview.host.viewer.NotExportedMessage
 import `in`.onpy.lightview.host.viewer.NotOpenedMessage
 import `in`.onpy.lightview.host.viewer.NotOpenedReason
@@ -26,6 +29,7 @@ import `in`.onpy.lightview.host.viewer.OpenedVideoMessage
 import `in`.onpy.lightview.host.viewer.PigeonEventSink
 import `in`.onpy.lightview.host.viewer.UnreadableCauseMessage
 import `in`.onpy.lightview.host.viewer.ViewerApi
+import `in`.onpy.lightview.host.viewer.ViewerItemMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -46,36 +50,14 @@ internal class ViewerHost(
     private val context: Context,
     private val show: (Intent) -> Boolean,
 ) : ViewerApi {
-    override suspend fun open(itemId: String): OpenedMessage =
-        when (val opened = engine().reads.open(itemId)) {
-            is OpenResult.Photo -> {
-                OpenedPhotoMessage(
-                    path = opened.masterPath,
-                    width = opened.width.toLong(),
-                    height = opened.height.toLong(),
-                    motionUri = opened.motionClipUri,
-                    originalBytes = opened.originalBytes,
+    override suspend fun open(itemId: String, fetch: Boolean): ViewerItemMessage =
+        io {
+            with(engine()) {
+                ViewerItemMessage(
+                    opened = reads.open(itemId, fetch).toMessage(),
+                    details = library.details(itemId)?.toMessage(),
+                    faces = facesShown(itemId)?.map { it.toMessage() },
                 )
-            }
-
-            is OpenResult.Video -> {
-                OpenedVideoMessage(opened.uri, opened.posterPath)
-            }
-
-            OpenResult.WaitingForWifi -> {
-                NotOpenedMessage(NotOpenedReason.WAITING_FOR_WIFI)
-            }
-
-            is OpenResult.Undecodable -> {
-                NotOpenedMessage(NotOpenedReason.UNDECODABLE)
-            }
-
-            is OpenResult.Unavailable -> {
-                NotOpenedMessage(opened.error.toReason())
-            }
-
-            OpenResult.Gone -> {
-                NotOpenedMessage(NotOpenedReason.GONE)
             }
         }
 
@@ -124,54 +106,6 @@ internal class ViewerHost(
     }
 
     override fun cancelExport() = engine().downloads.stopExport()
-
-    override suspend fun details(itemId: String): ItemDetailsMessage? =
-        engine().library.details(itemId)?.let { d ->
-            ItemDetailsMessage(
-                name = d.item.name,
-                folderPath = d.folderPath,
-                sizeBytes = d.sizeBytes,
-                mimeType = d.mimeType,
-                isVideo = d.item.isVideo,
-                takenAt =
-                    d.item.localDateTime
-                        .toInstant(ZoneOffset.UTC)
-                        .toEpochMilli(),
-                utcOffsetMinutes = d.utcOffsetMinutes,
-                dateFromFile = d.dateFromFile,
-                width = d.item.shownWidth,
-                height = d.item.shownHeight,
-                rotated = d.item.turned,
-                durationMs = d.item.durationMs,
-                camera = d.camera,
-                lens = d.lens,
-                fNumber = d.fNumber,
-                exposureTime = d.exposureTime,
-                iso = d.iso,
-                focalLength = d.focalLength,
-                city = d.city,
-                region = d.region,
-                country = d.country,
-                latitude = d.latitude,
-                longitude = d.longitude,
-                description = d.description,
-                rating = d.rating,
-                isMotionPhoto = d.item.isMotionPhoto,
-                isLivePhoto = d.item.isLivePhoto,
-                burstId = d.burstId,
-                unreadable =
-                    when (d.unreadable) {
-                        UnreadableCause.HeadersTooLarge -> UnreadableCauseMessage.HEADERS_TOO_LARGE
-                        UnreadableCause.UnknownFormat -> UnreadableCauseMessage.UNKNOWN_FORMAT
-                        UnreadableCause.Damaged -> UnreadableCauseMessage.DAMAGED
-                        null -> null
-                    },
-                isFavorite = d.item.isFavorite,
-                isArchived = d.isArchived,
-                isHidden = d.isHidden,
-                markable = d.item.markable,
-            )
-        }
 
     private fun List<ItemExport>.toMessage(cancelled: Boolean) =
         ExportMessage(
@@ -238,14 +172,6 @@ internal class ViewerHost(
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         return Intent.createChooser(send, null)
     }
-
-    // The user acts differently on each: signs in again, or waits for the next check.
-    private fun SourceError.toReason() =
-        when (this) {
-            SourceError.AuthExpired, SourceError.PermissionRevoked -> NotOpenedReason.NO_ACCESS
-            SourceError.NotFound -> NotOpenedReason.GONE
-            else -> NotOpenedReason.UNAVAILABLE
-        }
 }
 
 /** The share or save of originals under way, pushed as it moves, over contract v2. */
@@ -268,3 +194,96 @@ internal class ExportProgressHost(scope: CoroutineScope, private val engine: () 
 
     override fun onCancel(p0: Any?) = streaming.stop()
 }
+
+private fun OpenResult.toMessage(): OpenedMessage =
+    when (this) {
+        is OpenResult.Photo -> {
+            OpenedPhotoMessage(
+                path = masterPath,
+                width = width.toLong(),
+                height = height.toLong(),
+                motionUri = motionClipUri,
+                originalBytes = originalBytes,
+            )
+        }
+
+        is OpenResult.Video -> {
+            OpenedVideoMessage(uri, posterPath)
+        }
+
+        OpenResult.WaitingForWifi -> {
+            NotOpenedMessage(NotOpenedReason.WAITING_FOR_WIFI)
+        }
+
+        is OpenResult.Undecodable -> {
+            NotOpenedMessage(NotOpenedReason.UNDECODABLE)
+        }
+
+        is OpenResult.Unavailable -> {
+            NotOpenedMessage(error.toReason())
+        }
+
+        OpenResult.Gone -> {
+            NotOpenedMessage(NotOpenedReason.GONE)
+        }
+
+        OpenResult.NotKept -> {
+            NotOpenedMessage(NotOpenedReason.NOT_KEPT)
+        }
+    }
+
+private fun ItemDetails.toMessage() =
+    ItemDetailsMessage(
+        name = item.name,
+        folderPath = folderPath,
+        sizeBytes = sizeBytes,
+        mimeType = mimeType,
+        isVideo = item.isVideo,
+        takenAt =
+            item.localDateTime
+                .toInstant(ZoneOffset.UTC)
+                .toEpochMilli(),
+        utcOffsetMinutes = utcOffsetMinutes,
+        dateFromFile = dateFromFile,
+        width = item.shownWidth,
+        height = item.shownHeight,
+        rotated = item.turned,
+        durationMs = item.durationMs,
+        camera = camera,
+        lens = lens,
+        fNumber = fNumber,
+        exposureTime = exposureTime,
+        iso = iso,
+        focalLength = focalLength,
+        city = city,
+        region = region,
+        country = country,
+        latitude = latitude,
+        longitude = longitude,
+        description = description,
+        rating = rating,
+        isMotionPhoto = item.isMotionPhoto,
+        isLivePhoto = item.isLivePhoto,
+        burstId = burstId,
+        unreadable =
+            when (unreadable) {
+                UnreadableCause.HeadersTooLarge -> UnreadableCauseMessage.HEADERS_TOO_LARGE
+                UnreadableCause.UnknownFormat -> UnreadableCauseMessage.UNKNOWN_FORMAT
+                UnreadableCause.Damaged -> UnreadableCauseMessage.DAMAGED
+                null -> null
+            },
+        isFavorite = item.isFavorite,
+        isArchived = isArchived,
+        isHidden = isHidden,
+        markable = item.markable,
+    )
+
+private fun FaceInItem.toMessage() = ItemFaceMessage(face.key, face.x0, face.y0, face.x1, face.y1, personId, name)
+
+// The user acts differently on each: signs in again, or waits for the next check.
+private fun SourceError.toReason() =
+    when (this) {
+        SourceError.AuthExpired, SourceError.PermissionRevoked -> NotOpenedReason.NO_ACCESS
+        SourceError.NotFound -> NotOpenedReason.GONE
+        else -> NotOpenedReason.UNAVAILABLE
+    }

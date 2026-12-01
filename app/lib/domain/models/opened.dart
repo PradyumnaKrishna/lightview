@@ -35,3 +35,8 @@ final class NotOpened extends Opened {
   const NotOpened(this.reason);
   final NotOpenedReason reason;
 }
+
+/// Opening it with a fetch downloads the preview.
+final class NotKept extends Opened {
+  const NotKept();
+}

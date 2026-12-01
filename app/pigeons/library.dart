@@ -122,6 +122,10 @@ abstract class LibraryApi {
   @async
   List<DayMessage> days(ScopeMessage scope);
 
+  /// Whole days, covering at least the [items] newest items.
+  @async
+  List<DayMessage> newestDays(int items);
+
   @async
   List<ItemMessage> between(ScopeMessage scope, int fromDay, int untilDay);
 

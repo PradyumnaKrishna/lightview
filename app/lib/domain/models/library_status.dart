@@ -17,6 +17,7 @@ class LibraryStatus {
     this.waitingFor,
     this.needsOwner = 0,
     this.libraryGeneration = 0,
+    this.peopleGeneration = 0,
     this.running,
     this.stages = const [],
     this.network = NetworkClass.unmetered,
@@ -42,6 +43,9 @@ class LibraryStatus {
 
   /// Moves whenever what the library shows may have changed: grids refetch on it.
   final int libraryGeneration;
+
+  /// Moves whenever People's faces, people or hidden photos may have changed: the viewer's faces follow it.
+  final int peopleGeneration;
 
   /// The background stage running now, null between runs; what is left of it is in [stages].
   final Stage? running;

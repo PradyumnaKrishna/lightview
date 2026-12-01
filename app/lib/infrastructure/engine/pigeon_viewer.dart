@@ -2,6 +2,7 @@
 import '../../domain/models/export.dart';
 import '../../domain/models/item_details.dart';
 import '../../domain/models/opened.dart';
+import '../../domain/models/viewer_item.dart';
 import 'clients.dart';
 import 'pigeon/viewer.g.dart' as pigeon;
 
@@ -31,51 +32,64 @@ class PigeonViewer implements ViewerClient {
   );
 
   @override
-  Future<Opened> open(String itemId) async => _opened(await _viewer.open(itemId));
-
-  @override
-  Future<ItemDetails?> details(String itemId) async {
-    final m = await _viewer.details(itemId);
-    if (m == null) return null;
-    return ItemDetails(
-      name: m.name,
-      folderPath: m.folderPath,
-      sizeBytes: m.sizeBytes,
-      mimeType: m.mimeType,
-      isVideo: m.isVideo,
-      takenAt: DateTime.fromMillisecondsSinceEpoch(m.takenAt, isUtc: true),
-      utcOffset: m.utcOffsetMinutes == null ? null : Duration(minutes: m.utcOffsetMinutes!),
-      dateFromFile: m.dateFromFile,
-      width: m.width,
-      height: m.height,
-      rotated: m.rotated,
-      duration: m.durationMs == null ? null : Duration(milliseconds: m.durationMs!),
-      camera: m.camera,
-      lens: m.lens,
-      fNumber: m.fNumber,
-      exposureTime: m.exposureTime,
-      iso: m.iso,
-      focalLength: m.focalLength,
-      place: m.city == null ? null : (city: m.city!, region: m.region, country: m.country),
-      latitude: m.latitude,
-      longitude: m.longitude,
-      description: m.description,
-      rating: m.rating,
-      isMotionPhoto: m.isMotionPhoto,
-      isLivePhoto: m.isLivePhoto,
-      burstId: m.burstId,
-      unreadable: switch (m.unreadable) {
-        pigeon.UnreadableCauseMessage.headersTooLarge => UnreadableCause.headersTooLarge,
-        pigeon.UnreadableCauseMessage.unknownFormat => UnreadableCause.unknownFormat,
-        pigeon.UnreadableCauseMessage.damaged => UnreadableCause.damaged,
-        null => null,
-      },
-      isFavorite: m.isFavorite,
-      isArchived: m.isArchived,
-      isHidden: m.isHidden,
-      isMarkable: m.markable,
+  Future<ViewerItem> open(String itemId, {bool fetch = true}) async {
+    final m = await _viewer.open(itemId, fetch);
+    final details = m.details;
+    return (
+      opened: _opened(m.opened),
+      details: details == null ? null : _details(details),
+      faces: m.faces == null
+          ? null
+          : [
+              for (final f in m.faces!)
+                (
+                  face: (itemId: itemId, key: f.key, x0: f.x0, y0: f.y0, x1: f.x1, y1: f.y1),
+                  personId: f.personId,
+                  name: f.name,
+                  personHidden: false,
+                ),
+            ],
     );
   }
+
+  static ItemDetails _details(pigeon.ItemDetailsMessage m) => ItemDetails(
+    name: m.name,
+    folderPath: m.folderPath,
+    sizeBytes: m.sizeBytes,
+    mimeType: m.mimeType,
+    isVideo: m.isVideo,
+    takenAt: DateTime.fromMillisecondsSinceEpoch(m.takenAt, isUtc: true),
+    utcOffset: m.utcOffsetMinutes == null ? null : Duration(minutes: m.utcOffsetMinutes!),
+    dateFromFile: m.dateFromFile,
+    width: m.width,
+    height: m.height,
+    rotated: m.rotated,
+    duration: m.durationMs == null ? null : Duration(milliseconds: m.durationMs!),
+    camera: m.camera,
+    lens: m.lens,
+    fNumber: m.fNumber,
+    exposureTime: m.exposureTime,
+    iso: m.iso,
+    focalLength: m.focalLength,
+    place: m.city == null ? null : (city: m.city!, region: m.region, country: m.country),
+    latitude: m.latitude,
+    longitude: m.longitude,
+    description: m.description,
+    rating: m.rating,
+    isMotionPhoto: m.isMotionPhoto,
+    isLivePhoto: m.isLivePhoto,
+    burstId: m.burstId,
+    unreadable: switch (m.unreadable) {
+      pigeon.UnreadableCauseMessage.headersTooLarge => UnreadableCause.headersTooLarge,
+      pigeon.UnreadableCauseMessage.unknownFormat => UnreadableCause.unknownFormat,
+      pigeon.UnreadableCauseMessage.damaged => UnreadableCause.damaged,
+      null => null,
+    },
+    isFavorite: m.isFavorite,
+    isArchived: m.isArchived,
+    isHidden: m.isHidden,
+    isMarkable: m.markable,
+  );
 
   static ExportOutcome _export(pigeon.ExportMessage m) => ExportOutcome(
     done: m.done,
@@ -101,13 +115,14 @@ class PigeonViewer implements ViewerClient {
     pigeon.OpenedPhotoMessage(:final path, :final width, :final height, :final motionUri, :final originalBytes) =>
       OpenedPhoto(path: path, width: width, height: height, motionUri: motionUri, originalBytes: originalBytes),
     pigeon.OpenedVideoMessage(:final uri, :final posterPath) => OpenedVideo(uri: uri, posterPath: posterPath),
-    pigeon.NotOpenedMessage(:final reason) => NotOpened(switch (reason) {
-      pigeon.NotOpenedReason.waitingForWifi => NotOpenedReason.waitingForWifi,
-      pigeon.NotOpenedReason.undecodable => NotOpenedReason.undecodable,
-      pigeon.NotOpenedReason.noAccess => NotOpenedReason.noAccess,
-      pigeon.NotOpenedReason.unavailable => NotOpenedReason.unavailable,
-      pigeon.NotOpenedReason.gone => NotOpenedReason.gone,
-      pigeon.NotOpenedReason.stopped => NotOpenedReason.stopped,
-    }),
+    pigeon.NotOpenedMessage(:final reason) => switch (reason) {
+      pigeon.NotOpenedReason.notKept => const NotKept(),
+      pigeon.NotOpenedReason.waitingForWifi => const NotOpened(NotOpenedReason.waitingForWifi),
+      pigeon.NotOpenedReason.undecodable => const NotOpened(NotOpenedReason.undecodable),
+      pigeon.NotOpenedReason.noAccess => const NotOpened(NotOpenedReason.noAccess),
+      pigeon.NotOpenedReason.unavailable => const NotOpened(NotOpenedReason.unavailable),
+      pigeon.NotOpenedReason.gone => const NotOpened(NotOpenedReason.gone),
+      pigeon.NotOpenedReason.stopped => const NotOpened(NotOpenedReason.stopped),
+    },
   };
 }

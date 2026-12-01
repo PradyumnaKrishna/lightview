@@ -5,6 +5,7 @@ import '../../domain/library_index.dart';
 import '../../domain/models/media_item.dart';
 import '../../domain/models/scope.dart';
 import '../../providers/engine_providers.dart';
+import '../../providers/viewer_providers.dart';
 
 /// The item whose motion clip plays over its still, at most one; cleared when the viewer
 /// moves to another page, so coming back shows the still again.
@@ -31,7 +32,7 @@ class OriginalAsked extends Notifier<Set<String>> {
 }
 
 final singleItemProvider = FutureProvider.autoDispose.family<MediaItem?, String>(
-  (ref, id) async => (await ref.watch(itemDetailsProvider(id).future))?.toMediaItem(id),
+  (ref, id) async => (await ref.watch(viewerItemProvider(id).future)).details?.toMediaItem(id),
 );
 
 /// Item [number] of [index] in [scope], once its month has loaded; null until then.

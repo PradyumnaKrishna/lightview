@@ -46,6 +46,7 @@ class PigeonLibrary implements LibraryClient {
       },
       needsOwner: m.needsOwner,
       libraryGeneration: m.libraryGeneration,
+      peopleGeneration: m.peopleGeneration,
       running: switch (m.running) {
         final stage? => _stage(stage),
         null => null,
@@ -88,6 +89,11 @@ class PigeonLibrary implements LibraryClient {
     pigeon.WaitMessage.hot => StageWait.hot,
     null => null,
   };
+
+  @override
+  Future<List<LibraryDay>> newestDays(int items) async => [
+    for (final d in await _library.newestDays(items)) (day: _day(d.epochDay), count: d.count, signature: d.signature),
+  ];
 
   @override
   Future<List<LibraryDay>> days(Scope scope) async => [

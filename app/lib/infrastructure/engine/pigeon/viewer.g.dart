@@ -88,9 +88,9 @@ int _deepHash(Object? value) {
   return value.hashCode;
 }
 
-/// Why an item can't be shown now.
-/// [stopped]: the user stopped the download from its notification.
-enum NotOpenedReason { waitingForWifi, undecodable, noAccess, unavailable, gone, stopped }
+/// [stopped]: the user stopped the download from its notification. [notKept]: opened without
+/// fetching, and no preview is on the phone yet.
+enum NotOpenedReason { waitingForWifi, undecodable, noAccess, unavailable, gone, stopped, notKept }
 
 enum NotExportedMessage {
   hidden,
@@ -613,6 +613,130 @@ class ItemDetailsMessage {
   }
 }
 
+/// A face in an item, in thousandths of the upright photo, with whose it is.
+class ItemFaceMessage {
+  ItemFaceMessage({
+    required this.key,
+    required this.x0,
+    required this.y0,
+    required this.x1,
+    required this.y1,
+    this.personId,
+    this.name,
+  });
+
+  String key;
+
+  int x0;
+
+  int y0;
+
+  int x1;
+
+  int y1;
+
+  String? personId;
+
+  String? name;
+
+  List<Object?> _toList() {
+    return <Object?>[key, x0, y0, x1, y1, personId, name];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ItemFaceMessage decode(Object result) {
+    result as List<Object?>;
+    return ItemFaceMessage(
+      key: result[0]! as String,
+      x0: result[1]! as int,
+      y0: result[2]! as int,
+      x1: result[3]! as int,
+      y1: result[4]! as int,
+      personId: result[5] as String?,
+      name: result[6] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ItemFaceMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(key, other.key) &&
+        _deepEquals(x0, other.x0) &&
+        _deepEquals(y0, other.y0) &&
+        _deepEquals(x1, other.x1) &&
+        _deepEquals(y1, other.y1) &&
+        _deepEquals(personId, other.personId) &&
+        _deepEquals(name, other.name);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ItemFaceMessage(key: $key, x0: $x0, y0: $y0, x1: $x1, y1: $y1, personId: $personId, name: $name)';
+  }
+}
+
+/// [details] null once it is gone; [faces] null while People is off.
+class ViewerItemMessage {
+  ViewerItemMessage({required this.opened, this.details, this.faces});
+
+  OpenedMessage opened;
+
+  ItemDetailsMessage? details;
+
+  List<ItemFaceMessage>? faces;
+
+  List<Object?> _toList() {
+    return <Object?>[opened, details, faces];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ViewerItemMessage decode(Object result) {
+    result as List<Object?>;
+    return ViewerItemMessage(
+      opened: result[0]! as OpenedMessage,
+      details: result[1] as ItemDetailsMessage?,
+      faces: (result[2] as List<Object?>?)?.cast<ItemFaceMessage>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ViewerItemMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(opened, other.opened) && _deepEquals(details, other.details) && _deepEquals(faces, other.faces);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ViewerItemMessage(opened: $opened, details: $details, faces: $faces)';
+  }
+}
+
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -647,6 +771,12 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ItemDetailsMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
+    } else if (value is ItemFaceMessage) {
+      buffer.putUint8(138);
+      writeValue(buffer, value.encode());
+    } else if (value is ViewerItemMessage) {
+      buffer.putUint8(139);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -676,6 +806,10 @@ class _PigeonCodec extends StandardMessageCodec {
         return ExportProgressMessage.decode(readValue(buffer)!);
       case 137:
         return ItemDetailsMessage.decode(readValue(buffer)!);
+      case 138:
+        return ItemFaceMessage.decode(readValue(buffer)!);
+      case 139:
+        return ViewerItemMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -767,15 +901,16 @@ class ViewerApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  /// Opens [itemId]: downloads its preview when none is kept, as the user's read.
-  Future<OpenedMessage> open(String itemId) async {
+  /// With [fetch], a missing preview is downloaded as the user's read; without, that is
+  /// [NotOpenedReason.notKept].
+  Future<ViewerItemMessage> open(String itemId, bool fetch) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.open$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[itemId]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[itemId, fetch]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -783,26 +918,7 @@ class ViewerApi {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as OpenedMessage;
-  }
-
-  /// What is known about [itemId], from the phone alone; null when it is gone.
-  Future<ItemDetailsMessage?> details(String itemId) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ViewerApi.details$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[itemId]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: true,
-    );
-    return pigeonVar_replyValue as ItemDetailsMessage?;
+    return pigeonVar_replyValue! as ViewerItemMessage;
   }
 }
 

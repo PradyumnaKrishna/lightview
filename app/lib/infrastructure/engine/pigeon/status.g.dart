@@ -167,6 +167,7 @@ class StatusMessage {
     required this.usedTodayBytes,
     required this.needsOwner,
     required this.libraryGeneration,
+    required this.peopleGeneration,
     this.running,
     required this.stages,
     required this.network,
@@ -196,6 +197,9 @@ class StatusMessage {
   /// Bumped whenever what the library shows may have changed; pages refetch on it.
   int libraryGeneration;
 
+  /// Bumped whenever People's faces, people or hidden photos may have changed.
+  int peopleGeneration;
+
   StageMessage? running;
 
   List<StageStatusMessage> stages;
@@ -215,6 +219,7 @@ class StatusMessage {
       usedTodayBytes,
       needsOwner,
       libraryGeneration,
+      peopleGeneration,
       running,
       stages,
       network,
@@ -239,9 +244,10 @@ class StatusMessage {
       usedTodayBytes: result[8]! as int,
       needsOwner: result[9]! as int,
       libraryGeneration: result[10]! as int,
-      running: result[11] as StageMessage?,
-      stages: (result[12]! as List<Object?>).cast<StageStatusMessage>(),
-      network: result[13]! as NetworkMessage,
+      peopleGeneration: result[11]! as int,
+      running: result[12] as StageMessage?,
+      stages: (result[13]! as List<Object?>).cast<StageStatusMessage>(),
+      network: result[14]! as NetworkMessage,
     );
   }
 
@@ -265,6 +271,7 @@ class StatusMessage {
         _deepEquals(usedTodayBytes, other.usedTodayBytes) &&
         _deepEquals(needsOwner, other.needsOwner) &&
         _deepEquals(libraryGeneration, other.libraryGeneration) &&
+        _deepEquals(peopleGeneration, other.peopleGeneration) &&
         _deepEquals(running, other.running) &&
         _deepEquals(stages, other.stages) &&
         _deepEquals(network, other.network);
@@ -276,7 +283,7 @@ class StatusMessage {
 
   @override
   String toString() {
-    return 'StatusMessage(state: $state, waitingFor: $waitingFor, detailsLeft: $detailsLeft, previewsLeft: $previewsLeft, thumbnailsLeft: $thumbnailsLeft, tilesWaiting: $tilesWaiting, lastCheck: $lastCheck, nextCheck: $nextCheck, usedTodayBytes: $usedTodayBytes, needsOwner: $needsOwner, libraryGeneration: $libraryGeneration, running: $running, stages: $stages, network: $network)';
+    return 'StatusMessage(state: $state, waitingFor: $waitingFor, detailsLeft: $detailsLeft, previewsLeft: $previewsLeft, thumbnailsLeft: $thumbnailsLeft, tilesWaiting: $tilesWaiting, lastCheck: $lastCheck, nextCheck: $nextCheck, usedTodayBytes: $usedTodayBytes, needsOwner: $needsOwner, libraryGeneration: $libraryGeneration, peopleGeneration: $peopleGeneration, running: $running, stages: $stages, network: $network)';
   }
 }
 

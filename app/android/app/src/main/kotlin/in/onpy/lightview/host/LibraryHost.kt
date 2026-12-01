@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.library.DayBucket
 import `in`.onpy.lightview.engine.library.ItemQuery
 import `in`.onpy.lightview.engine.library.MediaType
 import `in`.onpy.lightview.engine.library.PlaceFilter
@@ -22,7 +23,12 @@ import java.time.ZoneOffset
 /** Browsing over contract v2: maps scopes to the engine's [ItemQuery] and its items to tiles. */
 internal class LibraryHost(private val engine: () -> LightViewEngine) : LibraryApi {
     override suspend fun days(scope: ScopeMessage): List<DayMessage> =
-        io { engine().library.days(scope.toQuery()).map { DayMessage(it.day.toEpochDay(), it.count, it.signature) } }
+        io { engine().library.days(scope.toQuery()).map { it.toMessage() } }
+
+    override suspend fun newestDays(items: Long): List<DayMessage> =
+        io {
+            engine().library.newestDays(items.toInt()).map { it.toMessage() }
+        }
 
     override suspend fun between(scope: ScopeMessage, fromDay: Long, untilDay: Long): List<ItemMessage> =
         io {
@@ -127,3 +133,5 @@ internal class LibraryHost(private val engine: () -> LightViewEngine) : LibraryA
             thumbnailPath = thumbnailPath,
         )
 }
+
+private fun DayBucket.toMessage() = DayMessage(day.toEpochDay(), count, signature)

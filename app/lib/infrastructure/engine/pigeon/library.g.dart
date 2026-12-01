@@ -695,6 +695,25 @@ class LibraryApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<DayMessage>();
   }
 
+  /// Whole days, covering at least the [items] newest items.
+  Future<List<DayMessage>> newestDays(int items) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.newestDays$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[items]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<DayMessage>();
+  }
+
   Future<List<ItemMessage>> between(ScopeMessage scope, int fromDay, int untilDay) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.between$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(

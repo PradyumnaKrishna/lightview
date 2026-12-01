@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/people.dart';
-import '../../../providers/people_providers.dart';
+import '../../../providers/viewer_providers.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 import '../../../ui/typography.dart';
@@ -13,7 +13,7 @@ import '../../people/faces.dart';
 
 const faceTileSize = 64.0;
 
-/// Who is in item [itemId], once People is on and found any faces, as the details sheet's People
+/// Who is in item [itemId], while People is on and found any faces, as the details sheet's People
 /// row: the named people in one row, then "+N" for everyone
 /// else in the photo, named past the row or not named. [onOpen] opens the Faces sheet with the
 /// face tapped selected, or with none for "+N".
@@ -25,8 +25,7 @@ class DetailsPeople extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (ref.watch(peopleOnProvider) != true) return const SizedBox.shrink();
-    final found = ref.watch(facesInProvider(itemId)).value ?? const <FaceInItem>[];
+    final found = ref.watch(itemFacesProvider(itemId)) ?? const <FaceInItem>[];
     if (found.isEmpty) return const SizedBox.shrink();
     final named = [
       for (final f in found)

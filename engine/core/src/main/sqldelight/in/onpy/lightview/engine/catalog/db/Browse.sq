@@ -60,8 +60,15 @@ WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'timeline' THEN b.hidden =
   AND (:path IS NULL OR b.parent_path = :path)
   AND (:albumId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
   AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId))
+  AND (:since IS NULL OR b.local_date_time >= :since)
 GROUP BY day
 ORDER BY day DESC;
+
+timelineTimeAt:
+SELECT local_date_time FROM timeline_asset
+WHERE hidden = 0 AND archived = 0
+ORDER BY local_date_time DESC
+LIMIT 1 OFFSET :offset;
 
 inRange:
 SELECT b.* FROM browse_item b

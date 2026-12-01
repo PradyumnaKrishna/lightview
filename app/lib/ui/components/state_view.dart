@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../palette.dart';
@@ -7,7 +9,8 @@ import '../tokens.dart';
 enum _Kind { loading, empty, error }
 
 class StateView extends StatelessWidget {
-  /// A spinner, for content on its way, with [title] under it when the wait needs saying.
+  /// Without a title it shows only once the wait has lasted a moment, so quick content never
+  /// flashes one.
   const StateView.loading({super.key, this.title = ''})
     : _kind = _Kind.loading,
       icon = null,
@@ -29,7 +32,7 @@ class StateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (_kind == _Kind.loading && title.isEmpty) return const Center(child: CircularProgressIndicator());
+    if (_kind == _Kind.loading && title.isEmpty) return const _LateSpinner();
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
     final message = this.message;
@@ -60,4 +63,33 @@ class StateView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A spinner that appears only after a short wait.
+class _LateSpinner extends StatefulWidget {
+  const _LateSpinner();
+
+  @override
+  State<_LateSpinner> createState() => _LateSpinnerState();
+}
+
+class _LateSpinnerState extends State<_LateSpinner> {
+  late final Timer _timer;
+  bool _shown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 400), () => setState(() => _shown = true));
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _shown ? const Center(child: CircularProgressIndicator()) : const SizedBox.expand();
 }

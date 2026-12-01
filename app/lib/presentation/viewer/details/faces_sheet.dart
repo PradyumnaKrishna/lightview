@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/people.dart';
-import '../../../providers/people_providers.dart';
+import '../../../providers/viewer_providers.dart';
 import '../../../ui/face_avatar.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
@@ -35,7 +35,7 @@ class _FacesSheetState extends ConsumerState<FacesSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final found = ref.watch(facesInProvider(widget.itemId)).value ?? const <FaceInItem>[];
+    final found = ref.watch(itemFacesProvider(widget.itemId)) ?? const <FaceInItem>[];
     final selected = ref.watch(selectedFaceInItemProvider(widget.itemId))?.face.key;
     final named = [
       for (final f in found)

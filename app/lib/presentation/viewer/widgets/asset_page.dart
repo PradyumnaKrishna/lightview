@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -10,10 +11,11 @@ import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
 import '../../../domain/models/people.dart';
 import '../../../providers/engine_providers.dart';
-import '../../../providers/people_providers.dart';
+import '../../../providers/viewer_providers.dart';
 import '../../../ui/components/highlight_ring.dart';
 import '../../../ui/components/toast.dart';
 import '../../../ui/format.dart';
+import '../../../ui/image_cache.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 import '../../choices/choice_actions.dart';
@@ -33,13 +35,16 @@ import 'zoomable_image.dart';
 /// One page of the viewer: [item] fitted to the screen, the timeline's thumbnail at once
 /// under the preview the engine opens, or under why it can't be shown.
 ///
-/// Only the [settled] page opens its item: a fling builds every page it passes, and each
-/// open may download a preview. It is also the only one that flies back to the grid.
+/// The [settled] page and its neighbours ([prepared]) open their item, without downloading,
+/// so a swipe lands on a page already drawn; a fling builds every page it passes, and those
+/// open nothing. Only the settled page downloads a preview not kept yet, and only it flies
+/// back to the grid.
 class AssetPage extends ConsumerStatefulWidget {
   const AssetPage({
     super.key,
     required this.item,
     required this.settled,
+    required this.prepared,
     required this.barsVisible,
     required this.facesOpen,
     required this.onFace,
@@ -49,6 +54,7 @@ class AssetPage extends ConsumerStatefulWidget {
 
   final MediaItem item;
   final bool settled;
+  final bool prepared;
 
   final bool barsVisible;
 
@@ -70,10 +76,42 @@ class _AssetPageState extends ConsumerState<AssetPage> {
   /// Zoomed in at all: the face's menu steps aside, as it is placed on the fitted photo.
   bool _zoomed = false;
 
+  ProviderSubscription<bool>? _fetching;
+
+  @override
+  void initState() {
+    super.initState();
+    _followSettled();
+  }
+
+  @override
+  void didUpdateWidget(AssetPage old) {
+    super.didUpdateWidget(old);
+    if (old.settled != widget.settled || old.item.id != widget.item.id) _followSettled();
+  }
+
+  @override
+  void dispose() {
+    _fetching?.close();
+    super.dispose();
+  }
+
+  void _followSettled() {
+    _fetching?.close();
+    _fetching = null;
+    if (!widget.settled) return;
+    final item = viewerItemProvider(widget.item.id);
+    _fetching = ref.listenManual(item.select((i) => i.value?.opened is NotKept), (_, notKept) {
+      if (notKept) unawaited(ref.read(item.notifier).fetch());
+    }, fireImmediately: true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    final opened = widget.settled ? ref.watch(openedProvider(item.id)) : null;
+    final opened = widget.prepared || widget.settled
+        ? ref.watch(viewerItemProvider(item.id).select((i) => i.whenData((i) => i.opened)))
+        : null;
     final preview = switch (opened?.value) {
       final OpenedPhoto p => p,
       _ => null,
@@ -90,7 +128,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
             OpenedVideo(:final uri, :final posterPath) => Stack(
               fit: StackFit.expand,
               children: [
-                _framed(item, item.width, item.height, [if (posterPath != null) _file(posterPath)]),
+                _framed(item, item.width, item.height, [if (posterPath != null) _layer(ViewerImage(posterPath))]),
                 VideoView(key: ValueKey(uri), uri: uri, posterPath: posterPath, controlsVisible: widget.barsVisible),
               ],
             ),
@@ -173,9 +211,8 @@ class _AssetPageState extends ConsumerState<AssetPage> {
             if (atLimit != _atLimit) setState(() => _atLimit = atLimit);
           },
           child: _framed(item, width, height, [
-            if (preview != null) _file(preview.path),
-            // The original over the preview once it arrives, in the same zoom.
-            if (shown != null) _file(shown.path),
+            if (preview != null) _layer(ViewerImage(preview.path)),
+            if (shown != null) _layer(ViewerImage(shown.path)),
             if ((widget.settled, widget.onFace) case (true, final onFace?)) FaceTargets(itemId: item.id, onTap: onFace),
             if (selected != null) HighlightRing(box: selected.face.box),
             if (playing)
@@ -190,7 +227,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
           LayoutBuilder(
             builder: (context, page) => FaceMenu(
               face: selected,
-              faces: ref.watch(facesInProvider(item.id)).value ?? const [],
+              faces: ref.watch(itemFacesProvider(item.id)) ?? const [],
               faceRect: _onPage(selected.face.box, page.biggest, width, height),
             ),
           ),
@@ -198,12 +235,15 @@ class _AssetPageState extends ConsumerState<AssetPage> {
           AsyncData(value: NotOpened(:final reason)) => [
             ViewerNotice(
               _notOpened(reason),
-              retry: _canRetry(reason) ? () => ref.invalidate(openedProvider(item.id)) : null,
+              retry: _canRetry(reason) ? () => ref.invalidate(viewerItemProvider(item.id)) : null,
               info: reason == NotOpenedReason.undecodable ? widget.onInfo : null,
             ),
           ],
           AsyncError() => [
-            ViewerNotice(_notOpened(NotOpenedReason.unavailable), retry: () => ref.invalidate(openedProvider(item.id))),
+            ViewerNotice(
+              _notOpened(NotOpenedReason.unavailable),
+              retry: () => ref.invalidate(viewerItemProvider(item.id)),
+            ),
           ],
           _ => [
             if (item.kind == MediaKind.video)
@@ -258,13 +298,21 @@ class _AssetPageState extends ConsumerState<AssetPage> {
           child: Hero(
             tag: ViewerPage.heroTag(item.id),
             flightShuttleBuilder: (_, _, _, _, _) => switch (thumbnail) {
-              final path? => Image.file(File(path), fit: BoxFit.cover, gaplessPlayback: true),
+              final path? => Image(image: FileImage(File(path)), fit: BoxFit.cover, gaplessPlayback: true),
               null => ColoredBox(color: palette.placeholder),
             },
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (thumbnail != null) _file(thumbnail, fade: false) else ColoredBox(color: palette.placeholder),
+                if (thumbnail != null)
+                  Image(
+                    image: FileImage(File(thumbnail)),
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  )
+                else
+                  ColoredBox(color: palette.placeholder),
                 ...layers,
               ],
             ),
@@ -274,22 +322,15 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     );
   }
 
-  // Drawn once decoded, so the layer below shows meanwhile; a file gone leaves it too.
-  // A sharper layer fades in over it, unless it was decoded already (and so is no news).
-  static Widget _file(String path, {bool fade = true}) => Image.file(
-    File(path),
+  // Drawn once decoded, so the layer below shows meanwhile; a file gone leaves it too. A layer
+  // decoded before it shows (a neighbour readied off screen) just appears; a later one fades in.
+  static Widget _layer(ImageProvider image) => Image(
+    image: image,
     fit: BoxFit.contain,
     gaplessPlayback: true,
     frameBuilder: (_, child, frame, sync) => sync
         ? child
-        : !fade
-        ? (frame != null ? child : const SizedBox.shrink())
-        : AnimatedOpacity(
-            opacity: frame == null ? 0 : 1,
-            duration: Motion.normal,
-            curve: Motion.standard,
-            child: child,
-          ),
+        : AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: Motion.fast, curve: Motion.standard, child: child),
     errorBuilder: (_, _, _) => const SizedBox.shrink(),
   );
 }

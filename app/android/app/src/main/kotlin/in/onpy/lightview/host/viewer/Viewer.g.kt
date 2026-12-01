@@ -201,8 +201,8 @@ class FlutterError (
 ) : RuntimeException()
 
 /**
- * Why an item can't be shown now.
- * [stopped]: the user stopped the download from its notification.
+ * [stopped]: the user stopped the download from its notification. [notKept]: opened without
+ * fetching, and no preview is on the phone yet.
  */
 enum class NotOpenedReason(val raw: Int) {
   WAITING_FOR_WIFI(0),
@@ -210,7 +210,8 @@ enum class NotOpenedReason(val raw: Int) {
   NO_ACCESS(2),
   UNAVAILABLE(3),
   GONE(4),
-  STOPPED(5);
+  STOPPED(5),
+  NOT_KEPT(6);
 
   companion object {
     fun ofRaw(raw: Int): NotOpenedReason? {
@@ -667,6 +668,120 @@ data class ItemDetailsMessage (
     return "ItemDetailsMessage(name=$name, folderPath=$folderPath, sizeBytes=$sizeBytes, mimeType=$mimeType, isVideo=$isVideo, takenAt=$takenAt, utcOffsetMinutes=$utcOffsetMinutes, dateFromFile=$dateFromFile, width=$width, height=$height, rotated=$rotated, durationMs=$durationMs, camera=$camera, lens=$lens, fNumber=$fNumber, exposureTime=$exposureTime, iso=$iso, focalLength=$focalLength, city=$city, region=$region, country=$country, latitude=$latitude, longitude=$longitude, description=$description, rating=$rating, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto, burstId=$burstId, unreadable=$unreadable, isFavorite=$isFavorite, isArchived=$isArchived, isHidden=$isHidden, markable=$markable)"
   }
 }
+
+/**
+ * A face in an item, in thousandths of the upright photo, with whose it is.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ItemFaceMessage (
+  val key: String,
+  val x0: Long,
+  val y0: Long,
+  val x1: Long,
+  val y1: Long,
+  val personId: String? = null,
+  val name: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ItemFaceMessage {
+      val key = pigeonVar_list[0] as String
+      val x0 = pigeonVar_list[1] as Long
+      val y0 = pigeonVar_list[2] as Long
+      val x1 = pigeonVar_list[3] as Long
+      val y1 = pigeonVar_list[4] as Long
+      val personId = pigeonVar_list[5] as String?
+      val name = pigeonVar_list[6] as String?
+      return ItemFaceMessage(key, x0, y0, x1, y1, personId, name)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      key,
+      x0,
+      y0,
+      x1,
+      y1,
+      personId,
+      name,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as ItemFaceMessage
+    return ViewerPigeonUtils.deepEquals(this.key, other.key) && ViewerPigeonUtils.deepEquals(this.x0, other.x0) && ViewerPigeonUtils.deepEquals(this.y0, other.y0) && ViewerPigeonUtils.deepEquals(this.x1, other.x1) && ViewerPigeonUtils.deepEquals(this.y1, other.y1) && ViewerPigeonUtils.deepEquals(this.personId, other.personId) && ViewerPigeonUtils.deepEquals(this.name, other.name)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.key)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.x0)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.y0)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.x1)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.y1)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.personId)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.name)
+    return result
+  }
+  override fun toString(): String {
+    return "ItemFaceMessage(key=$key, x0=$x0, y0=$y0, x1=$x1, y1=$y1, personId=$personId, name=$name)"
+  }
+}
+
+/**
+ * [details] null once it is gone; [faces] null while People is off.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ViewerItemMessage (
+  val opened: OpenedMessage,
+  val details: ItemDetailsMessage? = null,
+  val faces: List<ItemFaceMessage>? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ViewerItemMessage {
+      val opened = pigeonVar_list[0] as OpenedMessage
+      val details = pigeonVar_list[1] as ItemDetailsMessage?
+      val faces = pigeonVar_list[2] as List<ItemFaceMessage>?
+      return ViewerItemMessage(opened, details, faces)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      opened,
+      details,
+      faces,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as ViewerItemMessage
+    return ViewerPigeonUtils.deepEquals(this.opened, other.opened) && ViewerPigeonUtils.deepEquals(this.details, other.details) && ViewerPigeonUtils.deepEquals(this.faces, other.faces)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.opened)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.details)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.faces)
+    return result
+  }
+  override fun toString(): String {
+    return "ViewerItemMessage(opened=$opened, details=$details, faces=$faces)"
+  }
+}
 private open class ViewerPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -715,6 +830,16 @@ private open class ViewerPigeonCodec : StandardMessageCodec() {
           ItemDetailsMessage.fromList(it)
         }
       }
+      138.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          ItemFaceMessage.fromList(it)
+        }
+      }
+      139.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          ViewerItemMessage.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -756,6 +881,14 @@ private open class ViewerPigeonCodec : StandardMessageCodec() {
         stream.write(137)
         writeValue(stream, value.toList())
       }
+      is ItemFaceMessage -> {
+        stream.write(138)
+        writeValue(stream, value.toList())
+      }
+      is ViewerItemMessage -> {
+        stream.write(139)
+        writeValue(stream, value.toList())
+      }
       else -> super.writeValue(stream, value)
     }
   }
@@ -773,10 +906,11 @@ interface ViewerApi {
   /** Shares previews already on the phone, or with [originals] the originals, downloaded first. */
   suspend fun share(itemIds: List<String>, originals: Boolean): ExportMessage
   fun cancelExport()
-  /** Opens [itemId]: downloads its preview when none is kept, as the user's read. */
-  suspend fun open(itemId: String): OpenedMessage
-  /** What is known about [itemId], from the phone alone; null when it is gone. */
-  suspend fun details(itemId: String): ItemDetailsMessage?
+  /**
+   * With [fetch], a missing preview is downloaded as the user's read; without, that is
+   * [NotOpenedReason.notKept].
+   */
+  suspend fun open(itemId: String, fetch: Boolean): ViewerItemMessage
 
   companion object {
     /** The codec used by ViewerApi. */
@@ -867,28 +1001,10 @@ interface ViewerApi {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val itemIdArg = args[0] as String
+            val fetchArg = args[1] as Boolean
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.open(itemIdArg))
-              } catch (exception: Throwable) {
-                ViewerPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ViewerApi.details$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val itemIdArg = args[0] as String
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.details(itemIdArg))
+                listOf(api.open(itemIdArg, fetchArg))
               } catch (exception: Throwable) {
                 ViewerPigeonUtils.wrapError(exception)
               }

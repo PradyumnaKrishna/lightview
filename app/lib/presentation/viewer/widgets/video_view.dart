@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../ui/format.dart';
+import '../../../ui/image_cache.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 import '../../../ui/typography.dart';
@@ -69,7 +69,7 @@ class _VideoViewState extends State<VideoView> {
       builder: (context, value, _) => Stack(
         fit: StackFit.expand,
         children: [
-          if (!value.isInitialized && poster != null) Image.file(File(poster), fit: BoxFit.contain),
+          if (!value.isInitialized && poster != null) Image(image: ViewerImage(poster), fit: BoxFit.contain),
           if (value.isInitialized)
             Center(
               child: AspectRatio(aspectRatio: value.aspectRatio, child: VideoPlayer(_controller)),

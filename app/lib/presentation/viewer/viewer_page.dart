@@ -14,8 +14,10 @@ import '../../domain/models/scope.dart';
 import '../../infrastructure/engine/clients.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
+import '../../providers/viewer_providers.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/image_cache.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../choices/choice_text.dart';
@@ -62,6 +64,8 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   late final _pages = PageController(initialPage: widget.at);
 
   late int _current = widget.at;
+
+  late int _heading = widget.at;
 
   late String? _shownId = widget.id;
   DateTime? _shownAt;
@@ -134,6 +138,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
             },
           );
     }
+    if (PaintingBinding.instance.imageCache case final SplitImageCache cache) cache.clearViewer();
     _pages.dispose();
     _panel.dispose();
     _panelExtent.dispose();
@@ -163,9 +168,10 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
       _pending[(item.id, mark)] ??
       switch (mark) {
         Mark.favorite => item.isFavorite,
-        Mark.hidden => ref.read(itemDetailsProvider(item.id)).value?.isHidden ?? widget.scope?.kind == ScopeKind.hidden,
+        Mark.hidden =>
+          ref.read(viewerItemProvider(item.id)).value?.details?.isHidden ?? widget.scope?.kind == ScopeKind.hidden,
         Mark.archived =>
-          ref.read(itemDetailsProvider(item.id)).value?.isArchived ?? widget.scope?.kind == ScopeKind.archived,
+          ref.read(viewerItemProvider(item.id)).value?.details?.isArchived ?? widget.scope?.kind == ScopeKind.archived,
       };
 
   void _mark(MediaItem item, Mark mark, {required bool on}) {
@@ -345,8 +351,9 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
       _shownId = item.id;
       _shownAt = item.capturedAt;
     }
-    // The bars read hidden and archived from it once read.
-    if (item != null) ref.watch(itemDetailsProvider(item.id));
+    if (item != null) {
+      ref.watch(viewerItemProvider(item.id).select((i) => (i.value?.details?.isHidden, i.value?.details?.isArchived)));
+    }
     final swipe = ViewerSwipe(
       zoomed: _zoomed,
       vertical: !_details,
@@ -371,7 +378,9 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
         child: PageView.builder(
           controller: _pages,
           itemCount: count,
-          // Still while zoomed (drags pan the photo), pinching, and swiping down or up.
+          // The pages either side are built while off screen, so their photos are ready.
+          allowImplicitScrolling: true,
+          onPageChanged: (page) => setState(() => _heading = page),
           physics: _zoomed || swipe.holdPages ? const NeverScrollableScrollPhysics() : null,
           itemBuilder: (context, n) {
             final item = _itemAt(n);
@@ -380,6 +389,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
               key: ValueKey(item.id),
               item: item,
               settled: n == _current,
+              prepared: (n - _current).abs() == 1 || (n - _heading).abs() == 1,
               barsVisible: _bars && !swipe.dragging,
               facesOpen: _faces,
               onFace: _details ? _onFace : null,
@@ -433,8 +443,11 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
             builder: (context, space) => Stack(
               children: [
                 if (_details) Positioned.fill(child: ColoredBox(color: context.palette.mediaBackground)),
-                // The photo fits above the sheet as it comes up, as far as its resting place.
+                // The photo fits above the sheet as it comes up, as far as its resting place. Keyed:
+                // the background put in before it as the sheet opens would otherwise rebuild the
+                // pages, which start again at the page the viewer opened on.
                 Positioned.fill(
+                  key: const ValueKey('pages'),
                   child: ValueListenableBuilder(
                     valueListenable: _panelExtent,
                     builder: (context, extent, child) => Padding(

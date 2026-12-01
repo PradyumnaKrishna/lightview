@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/people.dart';
-import '../../../providers/people_providers.dart';
+import '../../../providers/viewer_providers.dart';
 import '../../people/faces.dart';
 import '../../people/people_text.dart';
 
@@ -16,7 +16,7 @@ class FaceTargets extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final faces = [...?ref.watch(facesInProvider(itemId)).value]
+    final faces = [...?ref.watch(itemFacesProvider(itemId))]
       ..sort((a, b) => _area(b.face.box).compareTo(_area(a.face.box)));
     return LayoutBuilder(
       builder: (context, space) => Stack(

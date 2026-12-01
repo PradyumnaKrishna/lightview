@@ -90,36 +90,5 @@ final faceImageProvider = FutureProvider.autoDispose.family<String?, Face>(
   (ref, face) => ref.watch(peopleClientProvider).faceImage(face),
 );
 
-/// The faces in an item but hidden people's, asked again whenever people change (a face
-/// named, moved or ignored).
-final facesInProvider = FutureProvider.autoDispose.family<List<FaceInItem>, String>((ref, itemId) async {
-  ref.watch(peopleProvider.select((p) => p.value));
-  return [
-    for (final f in await ref.watch(peopleClientProvider).facesIn(itemId))
-      if (!f.personHidden) f,
-  ];
-});
-
-/// The face selected on the viewer's Faces sheet, which the photo rings with its action pill.
-/// The sheet and the photo are different subtrees of the viewer, so it can't be widget state.
-final selectedFaceProvider = NotifierProvider.autoDispose<SelectedFace, Face?>(SelectedFace.new);
-
-class SelectedFace extends Notifier<Face?> {
-  @override
-  Face? build() => null;
-
-  void select(Face face) => state = face;
-
-  void clear() => state = null;
-}
-
-/// The selected face as item [itemId]'s faces list it now, so a name or a person given to it
-/// shows; null when none is selected there, or it is gone (not a face).
-final selectedFaceInItemProvider = Provider.autoDispose.family<FaceInItem?, String>((ref, itemId) {
-  final key = ref.watch(selectedFaceProvider.select((f) => f?.itemId == itemId ? f?.key : null));
-  if (key == null) return null;
-  return ref.watch(facesInProvider(itemId)).value?.where((f) => f.face.key == key).firstOrNull;
-});
-
 /// The fewest photos a group not named yet is in to show on People itself.
 const bigGroup = 10;

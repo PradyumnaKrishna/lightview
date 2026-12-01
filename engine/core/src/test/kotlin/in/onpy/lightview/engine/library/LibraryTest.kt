@@ -59,6 +59,21 @@ class LibraryTest {
         }
 
     @Test
+    fun `the newest days are the timeline's first days, whole, back to the item asked for`() =
+        runBlocking {
+            pipeline.source.put("a.jpg", testJpeg("2025:07:13 10:00:00"))
+            pipeline.source.put("b.jpg", testJpeg("2025:07:14 09:00:00"))
+            pipeline.source.put("c.jpg", testJpeg("2025:07:14 10:00:00"))
+            pipeline.source.put("d.jpg", testJpeg("2025:07:15 10:00:00"))
+            pipeline.list()
+            pipeline.readDetails()
+
+            val all = library.days()
+            assertEquals(all.take(2), library.newestDays(2))
+            assertEquals(all, library.newestDays(10))
+        }
+
+    @Test
     fun `people's changes skip thumbnails and wake on the people mirror`() =
         runBlocking {
             pipeline.source.put("a.jpg", testJpeg("2025:07:14 10:00:00"))

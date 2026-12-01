@@ -38,6 +38,19 @@ void main() {
     expect(find.byType(ViewerPage), findsNothing);
   });
 
+  testWidgets('the photos either side are readied without a download; only the one shown fetches', (tester) async {
+    final engine = FakeEngine(itemCount: 2000);
+    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await tester.pumpAndSettle();
+    final (before, shown, after) = (_idAt(tester, 0), _idAt(tester, 1), _idAt(tester, 2));
+
+    await tester.tap(find.byType(MediaTile).at(1));
+    await tester.pumpAndSettle();
+
+    expect(engine.fetched, [shown]);
+    expect(engine.readied, containsAll([before, after]));
+  });
+
   testWidgets('after a double-tap zoom, a drag pans instead of paging', (tester) async {
     await tester.pumpWidget(
       ProviderScope(overrides: FakeEngine(itemCount: 2000).overrides, child: const LightViewApp()),
@@ -89,7 +102,7 @@ void main() {
     await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
     final id = _firstId(tester);
-    Future<bool> favorite() async => (await engine.details(id))!.isFavorite;
+    Future<bool> favorite() async => (await engine.open(id, fetch: false)).details!.isFavorite;
     final was = await favorite();
     Future<void> favoriteThenClose({required bool undo}) async {
       await tester.tap(find.byType(MediaTile).first);
@@ -119,7 +132,7 @@ void main() {
     final engine = FakeEngine(itemCount: 2000);
     await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
     await tester.pumpAndSettle();
-    final details = (await engine.details(_firstId(tester)))!;
+    final details = (await engine.open(_firstId(tester), fetch: false)).details!;
     await tester.tap(find.byType(MediaTile).first);
     await tester.pumpAndSettle();
 
@@ -127,6 +140,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.descendant(of: find.byType(DetailsPanel), matching: find.text(details.name)), findsOneWidget);
+  });
+
+  testWidgets('opening and closing the details keeps the photo swiped to', (tester) async {
+    final engine = FakeEngine(itemCount: 2000);
+    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MediaTile).at(1));
+    await tester.pumpAndSettle();
+    await tester.fling(find.byType(PageView), const Offset(-400, 0), 1500);
+    await tester.pumpAndSettle();
+    final swipedTo = _shown(tester);
+
+    await tester.drag(find.byType(PageView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(_shown(tester), swipedTo);
   });
 
   testWidgets('back closes the details panel first, and then the viewer', (tester) async {
@@ -207,7 +238,7 @@ void main() {
     await tester.pump();
 
     expect(find.byType(ToastBox), findsOneWidget);
-    expect((await engine.details(id))!.isArchived, isFalse);
+    expect((await engine.open(id, fetch: false)).details!.isArchived, isFalse);
   });
 
   testWidgets('sharing an original from the viewer shows its download in one place, the pill', (tester) async {

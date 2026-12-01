@@ -5,7 +5,6 @@ import '../../domain/models/backup.dart';
 import '../../domain/models/drive_folders.dart';
 import '../../domain/models/export.dart';
 import '../../domain/models/health.dart';
-import '../../domain/models/item_details.dart';
 import '../../domain/models/library_day.dart';
 import '../../domain/models/library_status.dart';
 import '../../domain/models/mark.dart';
@@ -21,6 +20,7 @@ import '../../domain/models/settings.dart';
 import '../../domain/models/smart_features.dart';
 import '../../domain/models/storage_use.dart';
 import '../../domain/models/sync.dart';
+import '../../domain/models/viewer_item.dart';
 
 // What the UI asks of the engine, one interface per concern, as the Pigeon files split it:
 // queries, commands with typed outcomes and
@@ -31,6 +31,9 @@ abstract interface class LibraryClient {
   Stream<LibraryStatus> status();
 
   Future<List<LibraryDay>> days(Scope scope);
+
+  /// Whole days covering at least the [items] newest items: a fast start for [days].
+  Future<List<LibraryDay>> newestDays(int items);
 
   /// [from] is included and [until] excluded; days are wall-clock dates in UTC fields.
   Future<List<MediaItem>> itemsBetween(Scope scope, DateTime from, DateTime until);
@@ -62,11 +65,8 @@ abstract interface class ViewerClient {
 
   Stream<ExportProgress> exportProgress();
 
-  /// Opens [itemId] in the viewer, downloading its preview when none is kept: the user's read.
-  Future<Opened> open(String itemId);
-
-  /// What is known about [itemId], from the phone alone; null once it is gone.
-  Future<ItemDetails?> details(String itemId);
+  /// Without [fetch], a preview that isn't kept gives [NotKept] and nothing is downloaded.
+  Future<ViewerItem> open(String itemId, {bool fetch = true});
 }
 
 /// The user's marks and albums.

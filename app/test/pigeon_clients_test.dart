@@ -71,8 +71,9 @@ class _Choices extends ChoicesApi {
 
 class _Viewer extends ViewerApi {
   @override
-  Future<OpenedMessage> open(String itemId) async =>
-      OpenedPhotoMessage(path: '/$itemId.jpg', width: 1080, height: 1440, originalBytes: 6200000);
+  Future<ViewerItemMessage> open(String itemId, bool fetch) async => ViewerItemMessage(
+    opened: OpenedPhotoMessage(path: '/$itemId.jpg', width: 1080, height: 1440, originalBytes: 6200000),
+  );
 
   @override
   Future<ExportMessage> share(List<String> itemIds, bool originals) async =>
@@ -131,7 +132,7 @@ void main() {
   });
 
   test('a photo opens at its preview\'s size, which the catalog may not know yet', () async {
-    final opened = await PigeonViewer(_Viewer()).open('p1');
+    final opened = (await PigeonViewer(_Viewer()).open('p1')).opened;
 
     expect(opened, isA<OpenedPhoto>().having((p) => (p.width, p.height), 'size', (1080, 1440)));
   });

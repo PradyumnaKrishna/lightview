@@ -8,7 +8,6 @@ import '../domain/models/activity.dart';
 import '../domain/models/album.dart';
 import '../domain/models/export.dart';
 import '../domain/models/health.dart';
-import '../domain/models/item_details.dart';
 import '../domain/models/library_day.dart';
 import '../domain/models/library_status.dart';
 import '../domain/models/media_item.dart';
@@ -27,6 +26,8 @@ import '../infrastructure/engine/pigeon_smart_features.dart';
 import '../infrastructure/engine/pigeon_sources.dart';
 import '../infrastructure/engine/pigeon_sync.dart';
 import '../infrastructure/engine/pigeon_viewer.dart';
+import '../ui/first_frame.dart';
+import 'keep_for.dart';
 
 // One provider per concern, each the engine over contract v2; tests and ENGINE=fake
 // override them all with one FakeEngine (FakeEngine.overrides).
@@ -43,13 +44,27 @@ final smartFeaturesClientProvider = Provider<SmartFeaturesClient>((ref) => Pigeo
 final peopleClientProvider = Provider<PeopleClient>((ref) => PigeonPeople());
 
 /// A scope's days with items, newest first: its whole extent, before any item loads.
-final daysProvider = FutureProvider.autoDispose.family<List<LibraryDay>, Scope>((ref, scope) {
+final daysProvider = FutureProvider.autoDispose.family<List<LibraryDay>, Scope>((ref, scope) async {
   ref.cacheFor(scope);
   ref.watch(libraryGenerationProvider);
-  return ref.watch(libraryClientProvider).days(scope);
+  final library = ref.watch(libraryClientProvider);
+  // The first screen is drawn from the newest days ([libraryIndexProvider]); asked beside it,
+  // all of them slowed its first months several times over.
+  if (scope == timelineScope) await firstFrameShown;
+  return library.days(scope);
 });
 
-/// A scope's days indexed: where each item is, for its grid and the viewer alike.
+/// The timeline's newest days, enough for its first screen while all its days load.
+final newestDaysProvider = FutureProvider.autoDispose<List<LibraryDay>>(
+  (ref) => ref.watch(libraryClientProvider).newestDays(newestItems),
+);
+
+/// More than a screen of the smallest tiles.
+const newestItems = 500;
+
+/// A scope's days indexed: where each item is, for its grid and the viewer alike. The
+/// timeline's is first made of its newest days alone, which the whole list then extends
+/// below, so the first screen doesn't wait for every day.
 ///
 /// When the days change, the months already loaded whose days moved load again before
 /// the new index is given, so a grid never shows the new counts over a loaded month's
@@ -57,6 +72,10 @@ final daysProvider = FutureProvider.autoDispose.family<List<LibraryDay>, Scope>(
 /// answers separately, so its new items may show a moment before the new layout.
 final libraryIndexProvider = FutureProvider.autoDispose.family<LibraryIndex, Scope>((ref, scope) async {
   ref.cacheFor(scope);
+  final all = ref.watch(daysProvider(scope));
+  if (scope == timelineScope && !all.hasValue && !all.hasError) {
+    return LibraryIndex(await ref.watch(newestDaysProvider.future));
+  }
   final index = LibraryIndex(await ref.watch(daysProvider(scope).future));
   // Days that changed again meanwhile build a newer index; this one is not shown.
   if (!ref.mounted) return index;
@@ -77,14 +96,21 @@ final chunkProvider = FutureProvider.autoDispose.family<Map<DateTime, List<Media
 ) async {
   final (scope, chunk) = key;
   ref.cacheFor(scope);
-  // Loaded again only when a day of this month changed: its signatures moved.
-  ref.watch(
+  // Loaded again only when a day of this month changed: its signatures moved. Not when the
+  // days first arrive, after the timeline's first screen came from its newest days alone.
+  ref.listen(
     daysProvider(scope).select(
-      (days) => Object.hashAll([
-        for (final d in days.value ?? const <LibraryDay>[])
-          if (!d.day.isBefore(chunk.from) && d.day.isBefore(chunk.until)) d.signature,
-      ]),
+      (days) => switch (days.value) {
+        null => null,
+        final days => Object.hashAll([
+          for (final d in days)
+            if (!d.day.isBefore(chunk.from) && d.day.isBefore(chunk.until)) d.signature,
+        ]),
+      },
     ),
+    (before, now) {
+      if (before != null && now != null && before != now) ref.invalidateSelf();
+    },
   );
   final items = await ref.watch(libraryClientProvider).itemsBetween(scope, chunk.from, chunk.until);
   final byDay = <DateTime, List<MediaItem>>{};
@@ -101,15 +127,11 @@ final chunkProvider = FutureProvider.autoDispose.family<Map<DateTime, List<Media
 const scopeCache = Duration(seconds: 30);
 
 extension on Ref {
-  void cacheFor(Scope scope) {
-    if (scope.kind == ScopeKind.hidden) return;
-    final link = keepAlive();
-    if (scope.kind == ScopeKind.timeline) return;
-    Timer? timer;
-    onCancel(() => timer = Timer(scopeCache, link.close));
-    onResume(() => timer?.cancel());
-    onDispose(() => timer?.cancel());
-  }
+  void cacheFor(Scope scope) => switch (scope.kind) {
+    ScopeKind.hidden => null,
+    ScopeKind.timeline => keepAlive(),
+    _ => keepFor(scopeCache),
+  };
 
   /// Rebuilds on sync turned on or off, not on the status's first value or a run's progress.
   void refreshOnSyncToggle() => listen(syncStatusProvider.select((s) => s.value?.on), (before, now) {
@@ -120,16 +142,6 @@ extension on Ref {
 /// An item's original at screen size (HD), once the user asked for it on its page.
 final originalProvider = FutureProvider.autoDispose.family<Opened, String>(
   (ref, id) => ref.watch(viewerClientProvider).viewOriginal(id),
-);
-
-/// An item opened in the viewer: its preview, while its page is shown.
-final openedProvider = FutureProvider.autoDispose.family<Opened, String>(
-  (ref, id) => ref.watch(viewerClientProvider).open(id),
-);
-
-/// What is known about an item, from the phone alone: the viewer's details, title and marks.
-final itemDetailsProvider = FutureProvider.autoDispose.family<ItemDetails?, String>(
-  (ref, id) => ref.watch(viewerClientProvider).details(id),
 );
 
 /// The download under way for an item as it opens (its preview, original or share), from
@@ -155,8 +167,13 @@ final libraryGenerationProvider = Provider(
   (ref) => ref.watch(statusProvider.select((s) => s.value?.libraryGeneration ?? 0)),
 );
 
-/// The library's state, for cards, Settings and Activity.
-final statusProvider = StreamProvider((ref) => ref.watch(libraryClientProvider).status());
+/// The library's state, for cards, Settings and Activity. Asked for once the first frame
+/// shows: its first value takes the engine over a second, which slowed the first screen.
+final statusProvider = StreamProvider((ref) async* {
+  final library = ref.watch(libraryClientProvider);
+  await firstFrameShown;
+  yield* library.status();
+});
 
 /// The user's settings.
 final settingsProvider = StreamProvider((ref) => ref.watch(settingsClientProvider).settings());
@@ -250,7 +267,7 @@ final accountProvider = FutureProvider((ref) {
   ref.watch(statusProvider.select((s) => s.value?.state == SyncState.signedOut));
   return ref.watch(sourcesClientProvider).account();
 });
-final libraryFoldersProvider = FutureProvider((ref) {
+final libraryFoldersProvider = FutureProvider.autoDispose((ref) {
   // Counts and listing state move as indexing runs.
   ref.watch(statusProvider.select((s) => (s.value?.libraryGeneration, s.value?.state)));
   return ref.watch(sourcesClientProvider).libraryFolders();

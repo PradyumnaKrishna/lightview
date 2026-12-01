@@ -11,9 +11,9 @@ import 'package:pigeon/pigeon.dart';
     copyrightHeader: 'pigeons/copyright.txt',
   ),
 )
-/// Why an item can't be shown now.
-/// [stopped]: the user stopped the download from its notification.
-enum NotOpenedReason { waitingForWifi, undecodable, noAccess, unavailable, gone, stopped }
+/// [stopped]: the user stopped the download from its notification. [notKept]: opened without
+/// fetching, and no preview is on the phone yet.
+enum NotOpenedReason { waitingForWifi, undecodable, noAccess, unavailable, gone, stopped, notKept }
 
 /// What opening an item gave.
 sealed class OpenedMessage {}
@@ -137,6 +137,34 @@ class ItemDetailsMessage {
   bool markable;
 }
 
+/// A face in an item, in thousandths of the upright photo, with whose it is.
+class ItemFaceMessage {
+  ItemFaceMessage({
+    required this.key,
+    required this.x0,
+    required this.y0,
+    required this.x1,
+    required this.y1,
+  });
+
+  String key;
+  int x0;
+  int y0;
+  int x1;
+  int y1;
+  String? personId;
+  String? name;
+}
+
+/// [details] null once it is gone; [faces] null while People is off.
+class ViewerItemMessage {
+  ViewerItemMessage({required this.opened});
+
+  OpenedMessage opened;
+  ItemDetailsMessage? details;
+  List<ItemFaceMessage>? faces;
+}
+
 @HostApi()
 abstract class ViewerApi {
   /// Counts as the user's read.
@@ -153,13 +181,10 @@ abstract class ViewerApi {
 
   void cancelExport();
 
-  /// Opens [itemId]: downloads its preview when none is kept, as the user's read.
+  /// With [fetch], a missing preview is downloaded as the user's read; without, that is
+  /// [NotOpenedReason.notKept].
   @async
-  OpenedMessage open(String itemId);
-
-  /// What is known about [itemId], from the phone alone; null when it is gone.
-  @async
-  ItemDetailsMessage? details(String itemId);
+  ViewerItemMessage open(String itemId, bool fetch);
 }
 
 @EventChannelApi()

@@ -786,6 +786,8 @@ private open class LibraryPigeonCodec : StandardMessageCodec() {
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface LibraryApi {
   suspend fun days(scope: ScopeMessage): List<DayMessage>
+  /** Whole days, covering at least the [items] newest items. */
+  suspend fun newestDays(items: Long): List<DayMessage>
   suspend fun between(scope: ScopeMessage, fromDay: Long, untilDay: Long): List<ItemMessage>
   suspend fun albums(): List<AlbumMessage>
   suspend fun places(): List<FacetMessage>
@@ -811,6 +813,25 @@ interface LibraryApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.days(scopeArg))
+              } catch (exception: Throwable) {
+                LibraryPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.LibraryApi.newestDays$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val itemsArg = args[0] as Long
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.newestDays(itemsArg))
               } catch (exception: Throwable) {
                 LibraryPigeonUtils.wrapError(exception)
               }

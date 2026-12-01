@@ -6,7 +6,7 @@ import '../../../domain/models/mark.dart';
 import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
 import '../../../domain/models/repair.dart';
-import '../../../providers/engine_providers.dart';
+import '../../../providers/viewer_providers.dart';
 import '../../../ui/components/progress_line.dart';
 import '../../../ui/format.dart';
 import '../../../ui/palette.dart';
@@ -117,7 +117,7 @@ class _Downloading extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final id = item.id;
     final exporting = ref.watch(exportingProvider.select((exports) => exports.containsKey(id)));
-    return ref.watch(openedProvider(id)).isLoading && !exporting
+    return ref.watch(viewerItemProvider(id).select((item) => item.value?.opened is NotKept)) && !exporting
         ? DownloadBar(itemId: id)
         : const SizedBox(height: ProgressLine.thinHeight);
   }
@@ -133,7 +133,7 @@ class _Title extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
     final palette = context.palette;
-    final city = ref.watch(itemDetailsProvider(item.id)).value?.place?.city;
+    final city = ref.watch(viewerItemProvider(item.id).select((i) => i.value?.details?.place?.city));
     final date = dayTitle(item.capturedAt, thisYear: DateTime.now().year);
     final time = formatTime(item.capturedAt);
     return Column(
@@ -161,10 +161,14 @@ class _MotionButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final clip = switch (ref.watch(openedProvider(item.id)).value) {
-      OpenedPhoto(:final motionUri) => motionUri,
-      _ => null,
-    };
+    final clip = ref.watch(
+      viewerItemProvider(item.id).select(
+        (i) => switch (i.value?.opened) {
+          OpenedPhoto(:final motionUri) => motionUri,
+          _ => null,
+        },
+      ),
+    );
     final playing = ref.watch(motionPlayingProvider) == item.id;
     final motion = ref.read(motionPlayingProvider.notifier);
     return IconButton(

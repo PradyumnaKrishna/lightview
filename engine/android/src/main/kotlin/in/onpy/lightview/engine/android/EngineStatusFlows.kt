@@ -39,6 +39,7 @@ internal class EngineStatusFlows(
 ) {
     fun libraryStatus(): Flow<LibraryStatus> {
         var changes = 0L
+        var peopleChanges = 0L
         var failingChecks = 0
         var checkedAt = Instant.MIN
         // The checks are read, not watched: a tick reads them again even when nothing else changes.
@@ -51,12 +52,17 @@ internal class EngineStatusFlows(
             }
         return combine(
             status,
-            // The first emission is generation 0, not a change, so a page opening loads once.
-            library.changes(LIBRARY_EVERY).map { changes++ },
+            // The first emission is the library as it is when collected, not a change: it
+            // is generation 0, so a page opening loads once. During a pass, grids follow
+            // at most once per LIBRARY_EVERY, always ending on the latest.
+            combine(
+                library.changes(LIBRARY_EVERY).map { changes++ },
+                library.peopleChanges(LIBRARY_EVERY).map { peopleChanges++ },
+            ) { library, people -> library to people },
             drive.account,
             phone,
             ticks,
-        ) { s, generation, account, phone, _ ->
+        ) { s, (generation, peopleGeneration), account, phone, _ ->
             if (Duration.between(checkedAt, clock.instant()) >= CHECKS_EVERY) {
                 failingChecks = health.checks().count { it.severity == Severity.NeedsYou && !it.ignored }
                 checkedAt = clock.instant()
@@ -79,6 +85,7 @@ internal class EngineStatusFlows(
                         usedTodayBytes = s.downloadedTodayBytes,
                         needsOwner = failingChecks + s.unlistedFolders.toInt() + s.folders.count { it.heldMissing > 0 },
                         libraryGeneration = generation,
+                        peopleGeneration = peopleGeneration,
                         pipeline = s.pipeline,
                     ),
                 )

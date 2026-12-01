@@ -55,22 +55,20 @@ class OwnerReads internal constructor(
         withTimeoutOrNull(OWNER_YIELD) { waiting.first { it == 0 } }
     }
 
-    /**
-     * Opens an item in the viewer. A photo without a master is read now: a user read,
-     * counted but never blocked by the budget, which keeps the master for next time.
-     * Videos and motion clips stream through [MediaContentProvider] when played.
-     */
-    suspend fun open(assetId: String): OpenResult = ownerRead { openNow(assetId) }
+    // Without fetch nothing is read, so background work doesn't wait for photos the viewer readies.
+    suspend fun open(assetId: String, fetch: Boolean = true): OpenResult =
+        if (fetch) ownerRead { openNow(assetId, fetch = true) } else openNow(assetId, fetch = false)
 
-    private suspend fun openNow(assetId: String): OpenResult =
+    private suspend fun openNow(assetId: String, fetch: Boolean): OpenResult =
         withContext(Dispatchers.IO) {
             val content =
                 database.previewQueries.contentOf(assetId).executeAsOneOrNull()
                     ?: return@withContext OpenResult.Gone
             // "Never" on mobile data covers the user's own reads too: playing streams the
             // original, and a photo without a kept master would be downloaded now.
-            val noMobileData = noMobileData()
             val video = MediaKind.fromDb(content.kind) == MediaKind.Video
+            if (!fetch && !video && !files.master(content.content_key).isFile) return@withContext OpenResult.NotKept
+            val noMobileData = noMobileData()
             if (noMobileData && (video || !files.master(content.content_key).isFile)) {
                 return@withContext OpenResult.WaitingForWifi
             }
@@ -82,7 +80,13 @@ class OwnerReads internal constructor(
                         files.master(content.content_key).takeIf { poster?.failure == null && it.isFile }?.path,
                 )
             }
-            when (val master = previews.openMaster(assetId, source)) {
+            val master =
+                if (fetch) {
+                    previews.openMaster(assetId, source)
+                } else {
+                    previews.keptMaster(content.content_key) ?: return@withContext OpenResult.NotKept
+                }
+            when (master) {
                 is OpenedMaster.Ready -> {
                     OpenResult.Photo(
                         masterPath = master.file.path,
@@ -352,4 +356,6 @@ sealed interface OpenResult {
     data object Gone : OpenResult
 
     data object WaitingForWifi : OpenResult
+
+    data object NotKept : OpenResult
 }

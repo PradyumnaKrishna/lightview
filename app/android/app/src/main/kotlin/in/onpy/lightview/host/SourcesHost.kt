@@ -162,7 +162,8 @@ internal class SourcesHost(
     override suspend fun reconnectFolder(sourceId: Long, id: String, encryption: EncryptionMessage): AddFolderMessage =
         engine().reconnectFolder(sourceId, id, encryption.toEngine()).toMessage()
 
-    override suspend fun libraryFolders(): List<LibraryFolderMessage> = engine().libraryFolders().map { it.toMessage() }
+    override suspend fun libraryFolders(): List<LibraryFolderMessage> =
+        io { engine().libraryFolders() }.map { it.toMessage() }
 
     override suspend fun removeFolder(id: Long, fromLibrary: Boolean): Boolean =
         io { engine().folders.remove(id, fromLibrary) } == RemoveFolderResult.Removed

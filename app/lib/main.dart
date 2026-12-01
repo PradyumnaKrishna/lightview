@@ -11,15 +11,13 @@ import 'infrastructure/engine/fake_engine.dart';
 import 'providers/engine_providers.dart';
 import 'routing/router.dart';
 import 'routing/routes.dart';
+import 'ui/first_frame.dart';
+import 'ui/image_cache.dart';
 import 'ui/theme.dart';
 
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
-  // Room for several screens of decoded grid thumbnails, so scrolling back shows them at
-  // once instead of decoding them again; Flutter's 100 MB held two or three screens.
-  PaintingBinding.instance.imageCache
-    ..maximumSizeBytes = 256 << 20
-    ..maximumSize = 3000;
+  ImageBinding();
+  holdFirstFrame();
   // Credited in Settings › About › Licence (the licences page): GeoNames requires attribution;
   // the engine's native parts aren't Dart packages, so Flutter doesn't list them by itself.
   LicenseRegistry.addLicense(

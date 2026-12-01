@@ -6,17 +6,27 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../../domain/models/media_item.dart';
+import '../../ui/image_cache.dart';
 
 /// Hands out decode turns, [parallel] at a time, in the order the eye meets tiles: on screen
 /// from the leading edge, then ahead, then behind. Otherwise every built tile (two screens
 /// either side) decodes at once and those in view wait.
 class ThumbnailQueue {
-  ThumbnailQueue({this.parallel = 4});
+  ThumbnailQueue({this.parallel = 4, this.onScreenReady});
 
   final int parallel;
 
-  /// Item numbers on screen, [first] up to [end].
-  ({int first, int end}) visible = (first: 0, end: 0);
+  final VoidCallback? onScreenReady;
+
+  ({int first, int end}) get visible => _visible;
+  set visible(({int first, int end}) visible) {
+    _visible = visible;
+    _checkScreen();
+  }
+
+  ({int first, int end}) _visible = (first: 0, end: 0);
+
+  Set<int>? _shown = {};
 
   bool forward = true;
 
@@ -43,9 +53,28 @@ class ThumbnailQueue {
     return (ahead ? 1 << 30 : 1 << 40) + distance;
   }
 
+  /// Tile [order] shows its thumbnail.
+  void shown(int order) {
+    if (onScreenReady == null || !(_shown?.add(order) ?? false)) return;
+    _checkScreen();
+  }
+
+  void _checkScreen() {
+    final shown = _shown;
+    final (:first, :end) = _visible;
+    if (onScreenReady == null || shown == null || end <= first) return;
+    for (var order = first; order < end; order++) {
+      if (!shown.contains(order)) return;
+    }
+    _shown = null;
+    onScreenReady!();
+  }
+
   void _next() {
     _choosing = false;
-    while (_running < parallel && _waiting.isNotEmpty) {
+    // Twice as many until the first screen is ready: the app's start waits for them.
+    final limit = onScreenReady != null && _shown != null ? 2 * parallel : parallel;
+    while (_running < limit && _waiting.isNotEmpty) {
       final turn = _waiting.reduce((a, b) => _rank(a.order) <= _rank(b.order) ? a : b);
       _waiting.remove(turn);
       _running++;
@@ -76,9 +105,7 @@ class ThumbnailTurn {
   }
 }
 
-/// Builds a tile with its [image] once decoded, waiting its [queue] turn for that unless
-/// the image cache already holds it (then at once, with no fade). Until then [builder]
-/// gets no image and `waiting` true, so the tile shows its plain placeholder.
+/// Shows at once, with no fade, when the image cache already holds the image.
 class QueuedThumbnail extends StatefulWidget {
   const QueuedThumbnail({
     super.key,
@@ -108,6 +135,7 @@ class _QueuedThumbnailState extends State<QueuedThumbnail> {
   @override
   void initState() {
     super.initState();
+    thumbnailsShown.addListener(_shownChanged);
     _ask();
   }
 
@@ -122,14 +150,28 @@ class _QueuedThumbnailState extends State<QueuedThumbnail> {
 
   @override
   void dispose() {
+    thumbnailsShown.removeListener(_shownChanged);
     _release();
     super.dispose();
   }
 
+  void _shownChanged() => setState(() {
+    _release();
+    _ask();
+  });
+
   void _ask() {
     final image = widget.image;
+    if (!thumbnailsShown.value) {
+      _ready = false;
+      return;
+    }
     _ready = image == null || _isCached(image);
-    if (!_ready) _turn = widget.queue.request(widget.order, () => _decode(image!));
+    if (_ready) {
+      widget.queue.shown(widget.order);
+    } else {
+      _turn = widget.queue.request(widget.order, () => _decode(image!));
+    }
   }
 
   void _decode(ImageProvider image) {
@@ -142,6 +184,7 @@ class _QueuedThumbnailState extends State<QueuedThumbnail> {
   void _done() {
     _turn?.end();
     _turn = null;
+    widget.queue.shown(widget.order);
     if (mounted && !_ready) setState(() => _ready = true);
   }
 

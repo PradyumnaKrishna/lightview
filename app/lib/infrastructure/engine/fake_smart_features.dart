@@ -56,6 +56,8 @@ class FakeSmartFeatures implements SmartFeaturesClient {
     _changed();
   }
 
+  bool get peopleOn => _states[Feature.people] is FeatureOn;
+
   int bytesOnPhone(Feature feature) => _states[feature] is FeatureOn ? _installed(feature) : 0;
 
   int _installed(Feature f) =>

@@ -37,6 +37,12 @@ data class StatusFacts(
     val usedTodayBytes: Long,
     val needsOwner: Int,
     val libraryGeneration: Long,
+    /** Bumped whenever People's faces, people or hidden photos may have changed ([Library.peopleChanges]). */
+    val peopleGeneration: Long,
+    /**
+     * What the pipeline is doing: the stage running, and what each stage with work waits
+     * for, as the gate judged it under the user's rules and any one-off grant.
+     */
     val pipeline: PipelineStatus = PipelineStatus(running = null, stages = emptyList()),
 )
 
@@ -53,6 +59,8 @@ data class LibraryStatus(
     val usedTodayBytes: Long,
     val needsOwner: Int,
     val libraryGeneration: Long,
+    val peopleGeneration: Long,
+    /** The pipeline's stage running now. */
     val running: StageId? = null,
     val stages: List<StageState> = emptyList(),
     val network: NetworkClass = NetworkClass.Unmetered,
@@ -88,6 +96,7 @@ data class LibraryStatus(
                 usedTodayBytes = f.usedTodayBytes,
                 needsOwner = f.needsOwner,
                 libraryGeneration = f.libraryGeneration,
+                peopleGeneration = f.peopleGeneration,
                 running = f.pipeline.running,
                 stages = f.pipeline.stages,
                 network = f.network,

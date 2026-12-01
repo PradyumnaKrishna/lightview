@@ -64,6 +64,7 @@ class StatusMessage {
     required this.usedTodayBytes,
     required this.needsOwner,
     required this.libraryGeneration,
+    required this.peopleGeneration,
     this.running,
     required this.stages,
     required this.network,
@@ -84,6 +85,11 @@ class StatusMessage {
 
   /// Bumped whenever what the library shows may have changed; pages refetch on it.
   int libraryGeneration;
+
+  /// Bumped whenever People's faces, people or hidden photos may have changed.
+  int peopleGeneration;
+
+  /// The pipeline's stage running now, if any; what is left of it is in [stages].
   StageMessage? running;
   List<StageStatusMessage> stages;
 

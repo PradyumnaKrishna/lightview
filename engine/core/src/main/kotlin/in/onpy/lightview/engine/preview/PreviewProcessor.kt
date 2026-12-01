@@ -240,7 +240,7 @@ class PreviewProcessor(
     }
 
     /** The kept master's outcome; null when none is kept (or its file is gone). */
-    private fun keptMaster(contentKey: String): OpenedMaster? {
+    fun keptMaster(contentKey: String): OpenedMaster? {
         val row = kept.master(contentKey) ?: return null
         row.failure?.let { return OpenedMaster.Undecodable(it) }
         val file = files.master(contentKey)

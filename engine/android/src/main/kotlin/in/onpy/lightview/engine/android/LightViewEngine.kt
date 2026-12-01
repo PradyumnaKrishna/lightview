@@ -40,6 +40,7 @@ import `in`.onpy.lightview.engine.io.LocalFiles
 import `in`.onpy.lightview.engine.io.LocalStorage
 import `in`.onpy.lightview.engine.io.StorageFull
 import `in`.onpy.lightview.engine.library.CheckKind
+import `in`.onpy.lightview.engine.library.FaceInItem
 import `in`.onpy.lightview.engine.library.Health
 import `in`.onpy.lightview.engine.library.Issues
 import `in`.onpy.lightview.engine.library.Library
@@ -109,6 +110,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * One instance per process, owned by the app's `Application` ([EngineHost]), as the catalog has a
@@ -389,6 +391,9 @@ class LightViewEngine internal constructor(
         settings.previewScope.since(LocalDateTime.now(clock.withZone(ZoneId.systemDefault())))
 
     val library = Library(database, files)
+
+    suspend fun facesShown(itemId: String): List<FaceInItem>? =
+        if (smartFeatures.peopleOn) library.facesIn(itemId).filterNot { it.personHidden } else null
 
     val issues =
         Issues(database, kept, files, attempts.maxAttempts, previews::retryMasters) {
@@ -967,7 +972,7 @@ class LightViewEngine internal constructor(
      * end ([Pipeline.Turn.Await]), in the foreground with its notification when allowed; its
      * job unfreezes the process, so the file ends.
      * Coming back meanwhile, the loop starts again once the old one has ended, as
-     * [repeatOnLifecycle] runs one block at a time.
+     * [repeatOnLifecycle] runs one block at a time. The first loop waits [START_GRACE].
      */
     private fun followTheApp() {
         onDemand.launch(Dispatchers.Main) {
@@ -978,6 +983,7 @@ class LightViewEngine internal constructor(
                     if (event == Lifecycle.Event.ON_STOP) onDemand.launch { queueFollowUp(pipeline.left()) }
                 },
             )
+            delay(START_GRACE)
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 withContext(Dispatchers.IO) {
                     sync.opened()
@@ -1189,6 +1195,12 @@ class LightViewEngine internal constructor(
         }
     }
 }
+
+/**
+ * How long the process's own work waits after it starts: run at once, it took the CPU and the
+ * catalog from the app's first screen and made its queries several times slower.
+ */
+internal val START_GRACE = 3.seconds
 
 /** This app's version name, as backups name it. */
 private fun appVersion(context: Context): String =

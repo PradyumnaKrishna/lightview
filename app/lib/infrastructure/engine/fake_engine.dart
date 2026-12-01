@@ -26,6 +26,7 @@ import '../../domain/models/settings.dart';
 import '../../domain/models/smart_features.dart';
 import '../../domain/models/storage_use.dart';
 import '../../domain/models/sync.dart';
+import '../../domain/models/viewer_item.dart';
 import '../../providers/engine_providers.dart';
 import 'clients.dart';
 import 'fake_people.dart';
@@ -222,6 +223,7 @@ class FakeEngine
     waitingFor: s.waitingFor,
     needsOwner: (_ignoredChecks.contains(CheckKind.batteryExempt) ? 0 : 1) + heldSweeps.length + unlisted.length,
     libraryGeneration: s.libraryGeneration,
+    peopleGeneration: s.peopleGeneration,
     running: s.running,
     stages: s.stages,
     network: s.network,
@@ -1171,7 +1173,21 @@ class FakeEngine
   }
 
   @override
-  Future<List<LibraryDay>> days(Scope scope) async => _days.putIfAbsent(scope, () {
+  Future<List<LibraryDay>> newestDays(int items) async {
+    final newest = <LibraryDay>[];
+    var count = 0;
+    for (final day in _daysOf(timelineScope)) {
+      if (count >= items) break;
+      newest.add(day);
+      count += day.count;
+    }
+    return newest;
+  }
+
+  @override
+  Future<List<LibraryDay>> days(Scope scope) async => _daysOf(scope);
+
+  List<LibraryDay> _daysOf(Scope scope) => _days.putIfAbsent(scope, () {
     final days = <LibraryDay>[];
     for (final f in _items.where(_filter(scope))) {
       final day = _dayOf(f.item);
@@ -1219,12 +1235,24 @@ class FakeEngine
     _libraryChanged();
   }
 
-  /// What opening an item gives, for tests; any other item stays on its placeholder
-  /// (the generated library has no previews).
   final Map<String, Opened> opened = {};
 
+  final List<String> fetched = [];
+  final List<String> readied = [];
+
   @override
-  Future<Opened> open(String itemId) async => opened[itemId] ?? await Completer<Opened>().future;
+  Future<ViewerItem> open(String itemId, {bool fetch = true}) async {
+    (fetch ? fetched : readied).add(itemId);
+    final details = _details(itemId);
+    final faces = smartFeatures.peopleOn
+        ? [
+            for (final f in await people.facesIn(itemId))
+              if (!f.personHidden) f,
+          ]
+        : null;
+    final opened = this.opened[itemId] ?? (fetch ? await Completer<Opened>().future : const NotKept());
+    return (opened: opened, details: details, faces: faces);
+  }
 
   final _taps = StreamController<Destination>.broadcast();
 
@@ -1280,8 +1308,7 @@ class FakeEngine
 
   final Map<String, UnreadableCause> unreadable = {};
 
-  @override
-  Future<ItemDetails?> details(String itemId) async {
+  ItemDetails? _details(String itemId) {
     final f = _items.where((f) => f.item.id == itemId).firstOrNull;
     if (f == null) return null;
     final item = f.item;
@@ -1373,7 +1400,7 @@ class FakeEngine
     return AlbumChange.done;
   }
 
-  /// A choice changed the library: the generation moves, so pages read it again.
+  /// A choice changed the library or its people: the generations move, so pages read them again.
   void _libraryChanged() {
     _days.clear();
     setStatus(
@@ -1389,6 +1416,7 @@ class FakeEngine
         waitingFor: _status.waitingFor,
         needsOwner: _status.needsOwner,
         libraryGeneration: _status.libraryGeneration + 1,
+        peopleGeneration: _status.peopleGeneration + 1,
         running: _status.running,
         stages: _status.stages,
         network: _status.network,

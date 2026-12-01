@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:light_view/domain/models/drive_folders.dart';
+import 'package:light_view/domain/models/library_day.dart';
+import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/main.dart';
 import 'package:light_view/presentation/pages/kit/kit_page.dart';
 import 'package:light_view/presentation/pages/library_page.dart';
 import 'package:light_view/presentation/pages/photos_page.dart';
+import 'package:light_view/ui/components/media_tile.dart';
 
 void main() {
   Future<void> tapTab(WidgetTester tester, String label) async {
@@ -32,4 +38,26 @@ void main() {
     expect(find.byType(PhotosPage), findsOneWidget);
     expect(find.byType(LibraryPage, skipOffstage: false), findsOneWidget, reason: 'the Library tab keeps its state');
   });
+
+  testWidgets('the timeline shows from the catalog without waiting for the library folders', (tester) async {
+    await tester.pumpWidget(ProviderScope(overrides: _FoldersNeverAnswer().overrides, child: const LightViewApp()));
+    await tester.pumpAndSettle();
+    expect(find.byType(MediaTile), findsWidgets);
+  });
+  testWidgets('the newest items show before all the timeline days are known', (tester) async {
+    await tester.pumpWidget(ProviderScope(overrides: _AllDaysNeverAnswer().overrides, child: const LightViewApp()));
+    await tester.pumpAndSettle();
+    expect(find.byType(MediaTile), findsWidgets);
+  });
+}
+
+class _AllDaysNeverAnswer extends FakeEngine {
+  @override
+  Future<List<LibraryDay>> days(Scope scope) =>
+      scope == timelineScope ? Completer<List<LibraryDay>>().future : super.days(scope);
+}
+
+class _FoldersNeverAnswer extends FakeEngine {
+  @override
+  Future<List<LibraryFolder>> libraryFolders() => Completer<List<LibraryFolder>>().future;
 }

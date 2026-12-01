@@ -141,6 +141,10 @@ class SmartFeaturesOnPhone internal constructor(
         updateSettings { it.copy(licencesAccepted = it.licencesAccepted + component.id) }
     }
 
+    /** Whether People is on: its models are installed and usable. */
+    val peopleOn: Boolean
+        get() = features.features.value.any { it.component == Component.People && it.state == SmartFeatures.State.On }
+
     /** [face]'s round picture, cut from its photo's kept preview; null while there is none. */
     suspend fun faceImage(face: FaceKey): File? =
         withContext(Dispatchers.IO) { people.contentOf(face.toString())?.let { crops.crop(face, it) } }
@@ -187,6 +191,7 @@ class SmartFeaturesOnPhone internal constructor(
                 .collect { regroup.send(Unit) }
         }
         scope.launch {
+            delay(START_GRACE)
             for (ask in regroup) {
                 try {
                     val started = SystemClock.elapsedRealtime()

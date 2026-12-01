@@ -6,6 +6,7 @@ import '../../../domain/models/mark.dart';
 import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
 import '../../../providers/engine_providers.dart';
+import '../../../providers/viewer_providers.dart';
 import '../../../ui/components/icon_action.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
@@ -55,7 +56,7 @@ class ViewerBottomBar extends ConsumerWidget {
                           ref,
                           {item.id},
                           originals: item.kind == MediaKind.video ? true : null,
-                          originalBytes: ref.read(itemDetailsProvider(item.id)).value?.sizeBytes,
+                          originalBytes: ref.read(viewerItemProvider(item.id)).value?.details?.sizeBytes,
                           showsProgress: true,
                         ),
                   color: palette.onMedia,

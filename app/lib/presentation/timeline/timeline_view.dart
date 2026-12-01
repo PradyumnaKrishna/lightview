@@ -17,6 +17,7 @@ import '../../ui/components/action_sheet.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/floating_icon_button.dart';
 import '../../ui/components/state_view.dart';
+import '../../ui/first_frame.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 import '../common_text.dart';
@@ -78,8 +79,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   /// Counts drags, so a range finished late never overwrites a newer drag's.
   int _drags = 0;
 
-  /// Orders thumbnail decodes: on screen first, from the edge the timeline moves towards.
-  final _thumbnails = ThumbnailQueue();
+  late final _thumbnails = ThumbnailQueue(onScreenReady: scope == timelineScope ? showFirstFrame : null);
 
   final _arrivals = TimelineArrivals();
 
@@ -316,6 +316,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   // the first.
   @override
   Widget build(BuildContext context) => switch (ref.watch(libraryIndexProvider(scope))) {
+    // The first layout waits for the user's columns, so the grid is never laid out twice.
+    AsyncValue(hasValue: true) when !_settingsKnown => _loading(),
     AsyncValue(value: final index?) when index.itemCount == 0 => StateView.empty(
       icon: Icons.photo_outlined,
       title: widget.emptyTitle,
@@ -396,8 +398,12 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         label: tryAgain,
       ),
     ),
-    _ => const StateView.loading(),
+    _ => _loading(),
   };
+
+  bool get _settingsKnown => ref.watch(settingsProvider.select((s) => s.hasValue || s.hasError));
+
+  Widget _loading() => const StateView.loading();
 }
 
 /// The timeline's menu, at the end of the date pill's row:

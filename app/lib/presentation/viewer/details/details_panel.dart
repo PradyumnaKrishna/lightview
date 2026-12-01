@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/item_details.dart';
 import '../../../domain/models/people.dart';
-import '../../../providers/engine_providers.dart';
+import '../../../providers/viewer_providers.dart';
 import '../../../ui/components/app_button.dart';
 import '../../../ui/components/state_view.dart';
 import '../../../ui/format.dart';
@@ -85,33 +85,36 @@ class _DetailsBody extends ConsumerWidget {
   final ValueChanged<FaceInItem?> onFace;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: switch (ref.watch(itemDetailsProvider(id))) {
-      // Who is in it comes right under when it was taken.
-      AsyncData(value: final details?) => _rows(context, details)..insert(1, DetailsPeople(itemId: id, onOpen: onFace)),
-      AsyncData() => const [
-        SizedBox(
-          height: 240,
-          child: StateView.empty(icon: Icons.hide_image_outlined, title: 'This file is no longer in the library'),
-        ),
-      ],
-      AsyncError() => [
-        SizedBox(
-          height: 240,
-          child: StateView.error(
-            title: loadFailed,
-            action: AppButton(
-              emphasis: ButtonEmphasis.plain,
-              onPressed: () => ref.invalidate(itemDetailsProvider(id)),
-              label: tryAgain,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final item = ref.watch(viewerItemProvider(id));
+    final details = item.value?.details;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: switch (item) {
+        _ when details != null => _rows(context, details)..insert(1, DetailsPeople(itemId: id, onOpen: onFace)),
+        AsyncValue(hasValue: true) => const [
+          SizedBox(
+            height: 240,
+            child: StateView.empty(icon: Icons.hide_image_outlined, title: 'This file is no longer in the library'),
+          ),
+        ],
+        AsyncError() => [
+          SizedBox(
+            height: 240,
+            child: StateView.error(
+              title: loadFailed,
+              action: AppButton(
+                emphasis: ButtonEmphasis.plain,
+                onPressed: () => ref.invalidate(viewerItemProvider(id)),
+                label: tryAgain,
+              ),
             ),
           ),
-        ),
-      ],
-      _ => const [SizedBox(height: 240, child: StateView.loading())],
-    },
-  );
+        ],
+        _ => const [SizedBox(height: 240, child: StateView.loading())],
+      },
+    );
+  }
 
   /// Each row only when known.
   static List<Widget> _rows(BuildContext context, ItemDetails d) {

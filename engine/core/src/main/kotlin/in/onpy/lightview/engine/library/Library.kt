@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.library
 import app.cash.sqldelight.coroutines.asFlow
 import `in`.onpy.lightview.engine.catalog.db.Browse_item
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.catalog.db.Days
 import `in`.onpy.lightview.engine.catalog.db.Search_item
 import `in`.onpy.lightview.engine.catalog.db.VisibleFaces
 import `in`.onpy.lightview.engine.catalog.db.VisibleFacesOf
@@ -38,6 +39,7 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
 
         /** Keys per `IN` list, well under SQLite's variable limit. */
         const val CHUNK = 500
+        private const val DAY_MILLIS = 86_400_000L
     }
 
     /** Days that contain media, newest first, with how many items each holds. */
@@ -61,11 +63,27 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
                 is ItemQuery.Scope -> {
                     val (mark, folder, album, person) = scope(query)
                     db.browseQueries
-                        .days(mark, folder?.first, folder?.second, album, person)
+                        .days(mark, folder?.first, folder?.second, album, person, null)
                         .executeAsList()
-                        .map { DayBucket(LocalDate.parse(it.day!!), it.count, it.signature) }
+                        .map(Days::toBucket)
                 }
             }
+        }
+
+    /** Enough days for a first screen, at a fraction of [days]' cost on a large library. */
+    suspend fun newestDays(items: Int): List<DayBucket> =
+        withContext(Dispatchers.IO) {
+            require(items > 0) { "items $items" }
+            // From the start of that item's day (wall-clock millis read as UTC), so every day is whole.
+            val since =
+                db.browseQueries
+                    .timelineTimeAt(items - 1L)
+                    .executeAsOneOrNull()
+                    ?.let { Math.floorDiv(it, DAY_MILLIS) * DAY_MILLIS }
+            db.browseQueries
+                .days("timeline", null, null, null, null, since)
+                .executeAsList()
+                .map(Days::toBucket)
         }
 
     /** Fetch on each emission: no change can fall between the fetch and the subscription. */
@@ -75,7 +93,7 @@ class Library(private val db: CatalogDatabase, private val files: PreviewFiles) 
             // query's first emission is the library as it is, not a change, so a caller
             // opening a page loads it once.
             combine(
-                db.browseQueries.days("timeline", null, null, null, null).asFlow(),
+                db.browseQueries.days("timeline", null, null, null, null, null).asFlow(),
                 db.browseQueries.albums().asFlow(),
                 db.peopleQueries.persons().asFlow(),
             ) { _, _, _ -> }
@@ -629,3 +647,5 @@ sealed interface ItemQuery {
 
     data class Search(val query: SearchQuery) : ItemQuery
 }
+
+private fun Days.toBucket() = DayBucket(LocalDate.parse(day!!), count, signature)
