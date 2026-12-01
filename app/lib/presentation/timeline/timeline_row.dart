@@ -19,9 +19,6 @@ import 'timeline_scrubber.dart';
 import 'timeline_text.dart';
 import 'timeline_thumbnails.dart';
 
-/// One row of the timeline: [count] tiles from item [first] of [layout], each showing its
-/// item once that item's month has loaded, with placeholders while the scrubber's thumb
-/// is dragged. Items new to a month that loaded again fade in, as [arrivals] notes them.
 class TimelineRow extends StatelessWidget {
   const TimelineRow({
     super.key,
@@ -43,7 +40,7 @@ class TimelineRow extends StatelessWidget {
   final int thisYear;
 
   @override
-  Widget build(BuildContext context) => _PlaceholdersWhileScrubbing(
+  Widget build(BuildContext context) => _PlaceholdersWhileSkipping(
     tileExtent: layout.tileExtent,
     count: count,
     child: _TileRow(
@@ -58,30 +55,30 @@ class TimelineRow extends StatelessWidget {
   );
 }
 
-/// Shows [child] unless the scrubber's thumb is being dragged: a drag across years loads
-/// and decodes only where it stops. Meanwhile the row draws [count] plain placeholder
-/// tiles, so the grid never empties and the images fade in over
-/// tiles already there. A fling shows real tiles all the way;
-/// their thumbnails are small files on the phone, decoded at tile size.
-class _PlaceholdersWhileScrubbing extends StatefulWidget {
-  const _PlaceholdersWhileScrubbing({required this.tileExtent, required this.count, required this.child});
+/// Shows [child] unless the scrubber's thumb skips: a fast drag across years loads and
+/// decodes only where it slows or stops; a slow one loads as it goes. Meanwhile the row
+/// draws [count] plain placeholder tiles, so the grid never empties
+/// and the images fade in over tiles already there. A fling shows real tiles all the way,
+/// since their thumbnails are small files on the phone, decoded at
+/// tile size.
+class _PlaceholdersWhileSkipping extends StatefulWidget {
+  const _PlaceholdersWhileSkipping({required this.tileExtent, required this.count, required this.child});
 
   final double tileExtent;
   final int count;
   final Widget child;
 
   @override
-  State<_PlaceholdersWhileScrubbing> createState() => _PlaceholdersWhileScrubbingState();
+  State<_PlaceholdersWhileSkipping> createState() => _PlaceholdersWhileSkippingState();
 }
 
-class _PlaceholdersWhileScrubbingState extends State<_PlaceholdersWhileScrubbing> {
+class _PlaceholdersWhileSkippingState extends State<_PlaceholdersWhileSkipping> {
   bool _ready = false;
 
   @override
   Widget build(BuildContext context) {
-    // Depending on the scrubbing flag rebuilds this row when the thumb stops.
-    final scrubbing = TimelineScrubbing.of(context);
-    if (_ready || !scrubbing) {
+    // Depending on the skipping flag rebuilds this row when the thumb slows or stops.
+    if (_ready || !TimelineSkipping.of(context)) {
       _ready = true;
       return widget.child;
     }

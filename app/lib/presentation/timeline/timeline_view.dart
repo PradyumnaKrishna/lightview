@@ -61,6 +61,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 
   final _scroll = ScrollController();
   final _scrubbing = ValueNotifier(false);
+  final _skipping = ValueNotifier(false);
   TimelineLayout? _layout;
 
   int? _columns;
@@ -109,6 +110,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     _hold?.cancel();
     _scroll.dispose();
     _scrubbing.dispose();
+    _skipping.dispose();
     super.dispose();
   }
 
@@ -343,12 +345,13 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                   maxColumns: range.$2,
                   onColumns: _zoom,
                   onPinching: _pinching,
-                  child: TimelineScrubbing(
-                    notifier: _scrubbing,
+                  child: TimelineSkipping(
+                    notifier: _skipping,
                     child: TimelineScrubber(
                       layout: layout,
                       controller: _scroll,
                       scrubbing: _scrubbing,
+                      skipping: _skipping,
                       trailing: scope == timelineScope ? _TimelineMenu(groupByDate: layout.groupByDate) : null,
                       pinned: selecting,
                       child: TimelineDragSelect(

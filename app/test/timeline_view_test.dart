@@ -117,6 +117,27 @@ void main() {
     expect(find.byType(MediaTile), findsWidgets);
   });
 
+  testWidgets('a slow drag of the scrubber loads items as it goes', (tester) async {
+    await show(tester, FakeEngine(itemCount: 2000));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300)); // the thumb shows while scrolling
+    await tester.pump(const Duration(milliseconds: 300));
+    final position = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!.position;
+    final start = position.pixels;
+
+    final finger = await tester.startGesture(tester.getCenter(thumb()));
+    await finger.moveBy(const Offset(0, 20));
+    var at = Duration.zero;
+    while (position.pixels - start < 5 * position.viewportDimension) {
+      at += const Duration(milliseconds: 16);
+      await finger.moveBy(const Offset(0, 0.5), timeStamp: at);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    expect(find.byType(MediaTile), findsWidgets, reason: 'items load while the thumb still moves');
+    await finger.up();
+  });
+
   testWidgets('a long press selects, and a drag extends the range', (tester) async {
     await show(tester, FakeEngine(itemCount: 2000));
     await tester.pumpAndSettle();
