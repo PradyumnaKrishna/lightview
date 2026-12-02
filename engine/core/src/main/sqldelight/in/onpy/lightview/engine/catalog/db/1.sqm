@@ -1,0 +1,4 @@
+-- The Live Photo index becomes a plain one: the partial index left the timeline's
+-- Live Photo lookups scanning every asset.
+DROP INDEX asset_metadata_live_photo;
+CREATE INDEX asset_metadata_live_photo ON asset_metadata(live_photo_id);

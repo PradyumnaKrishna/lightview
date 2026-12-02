@@ -46,7 +46,8 @@ class SquashedSchemaTest {
             openKept(driver).putRead("k1", fingerprint, mapOf(0L to byteArrayOf(1, 2, 3)), 1, ByteArray(0), null)
             driver.close()
         }
-        listOf("catalog.db", "user.db", "derived.db").forEach { write(it, SquashedSchema.SQUASHED) }
+        write("catalog.db", SquashedSchema.CATALOG_SQUASHED)
+        listOf("user.db", "derived.db").forEach { write(it, SquashedSchema.SQUASHED) }
 
         discard(CatalogSchema, "catalog.db")
         discard(UserSchema, "user.db")
@@ -55,8 +56,12 @@ class SquashedSchemaTest {
         openUser(jdbc("user.db"))
         openDerived(jdbc("derived.db"))
 
-        listOf("catalog.db", "user.db", "derived.db").forEach {
-            assertEquals(SquashedSchema.SQUASHED + 1, storedVersion(File(folder, it)), it)
+        mapOf(
+            "catalog.db" to CatalogSchema,
+            "user.db" to UserSchema,
+            "derived.db" to DerivedSchema,
+        ).forEach { (name, schema) ->
+            assertEquals(schema.version, storedVersion(File(folder, name)), name)
         }
         assertEquals("k1", openKept(jdbc("kept.db")).idFor(fingerprint))
     }

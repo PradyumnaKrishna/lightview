@@ -12,13 +12,8 @@ import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.io.File
 
 /**
- * A database's schema as stored in `user_version`: the `.sq` files, numbered from
- * [squashed] + 1 so that a file from before the squash (versions up to [squashed]) is
- * never mistaken for one after it. Open every database with one of these, never with
- * SQLDelight's schema directly.
- *
- * A file from before the squash is never migrated. Where [replacesOlder], it is deleted and
- * created afresh by [discardIfOlder] before it is opened; otherwise it is refused.
+ * Numbers versions from [squashed] + 1, so a file from before the squash is never mistaken for one after it and
+ * never migrated: it is replaced where [replacesOlder], else refused. Never open SQLDelight's schema directly.
  */
 abstract class SquashedSchema(
     private val schema: SqlSchema<QueryResult.Value<Unit>>,
@@ -30,11 +25,6 @@ abstract class SquashedSchema(
 
     override fun create(driver: SqlDriver): QueryResult.Value<Unit> = schema.create(driver)
 
-    /**
-     * Only for what does not go through [discardIfOlder]: `kept.db`, and a JDBC driver.
-     *
-     * @throws IllegalStateException for a file from before the squash.
-     */
     override fun migrate(
         driver: SqlDriver,
         oldVersion: Long,
@@ -58,16 +48,18 @@ abstract class SquashedSchema(
     }
 
     companion object {
-        /** Versions of catalog, user and derived up to this are replaced at open. */
         const val SQUASHED = 2000L
+
+        /** Its `.sq` files changed at 2001 after the squash, so a 2001 or 2002 file may have an older shape. */
+        const val CATALOG_SQUASHED = 2002L
 
         /** `kept.db` is opened as written since its squash. */
         const val KEPT_SQUASHED = 1000L
     }
 }
 
-/** The catalog's schema, from its squash point. */
-object CatalogSchema : SquashedSchema(CatalogDatabase.Schema, "catalog.db", SQUASHED, replacesOlder = true)
+/** The catalog's schema, squashed twice. */
+object CatalogSchema : SquashedSchema(CatalogDatabase.Schema, "catalog.db", CATALOG_SQUASHED, replacesOlder = true)
 
 /** The kept stores' schema, from its squash point. */
 object KeptSchema : SquashedSchema(KeptDatabase.Schema, "kept.db", KEPT_SQUASHED, replacesOlder = false)

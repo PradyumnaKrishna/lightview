@@ -29,14 +29,8 @@ fun openDerived(driver: SqlDriver): DerivedDatabase =
     DerivedDatabase(driver).also { ensureSchema(driver, DerivedSchema) }
 
 /**
- * Creates [schema] when the file has none, or migrates `kept.db`, inside one transaction.
- *
- * The version lives in SQLite's `user_version`, where Android's
- * `SupportSQLiteOpenHelper` keeps it, so a driver that already created or migrated
- * the schema (as `AndroidSqliteDriver` does) leaves nothing to do here. Foreign keys
- * are enabled per connection because SQLite leaves them off by default.
- *
- * @throws IllegalStateException when the file was written by a newer schema version.
+ * The version lives in `user_version`, where Android's `SupportSQLiteOpenHelper` keeps it, so a driver that already
+ * created or migrated the schema leaves nothing to do. SQLite turns foreign keys off per connection by default.
  */
 private fun ensureSchema(driver: SqlDriver, schema: SqlSchema<QueryResult.Value<Unit>>) {
     driver.execute(null, "PRAGMA foreign_keys = ON", 0)

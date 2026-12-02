@@ -25,7 +25,9 @@ CREATE TABLE asset_metadata (
     mime_type TEXT
 );
 
-CREATE INDEX asset_metadata_live_photo ON asset_metadata(live_photo_id) WHERE live_photo_id IS NOT NULL;
+-- Not partial: SQLite won't use a partial index for the timeline's correlated Live Photo
+-- lookups, and scanned every asset for each item with a live_photo_id instead.
+CREATE INDEX asset_metadata_live_photo ON asset_metadata(live_photo_id);
 
 -- content_key names the asset's kept-store entries; fingerprint is what user data is keyed by.
 CREATE TABLE processing_state (
