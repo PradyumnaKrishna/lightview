@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -15,10 +13,10 @@ import '../../people/people_text.dart';
 import 'details_people.dart';
 
 /// The Faces sheet's body: every face in item [itemId],
-/// the named under "In this photo", the rest under "Not named yet" marked "?", and small faces
-/// at the back, when there are 3 or more, folded into one row until it is tapped. The selected
-/// face is ringed; a tap on a face goes to [onFace], and Done to [onDone]. Built afresh for each
-/// item, so paging folds them again.
+/// the named under "In this photo", the rest under "Not named yet" marked "?", and those at the
+/// back ([FaceInItem.atBack]), which the details leave out, folded into one row until it is
+/// tapped. The selected face is ringed; a tap on a face goes to [onFace], and Done to [onDone].
+/// Built afresh for each item, so paging folds them again.
 class FacesSheet extends ConsumerStatefulWidget {
   FacesSheet({required this.itemId, required this.onFace, required this.onDone}) : super(key: ValueKey(itemId));
 
@@ -41,17 +39,15 @@ class _FacesSheetState extends ConsumerState<FacesSheet> {
       for (final f in found)
         if (f.name != null) f,
     ];
-    // A face less than half as wide as the photo's widest is at the back, unless it is named.
-    final widest = found.fold(0, (w, f) => math.max(w, f.face.x1 - f.face.x0));
     final back = [
       for (final f in found)
-        if (f.name == null && (f.face.x1 - f.face.x0) * 2 < widest) f,
+        if (f.atBack) f,
     ];
     if (back.any((f) => f.face.key == selected)) _expanded = true;
-    final folded = !_expanded && back.length >= 3;
+    final folded = !_expanded && back.isNotEmpty;
     final unnamed = [
       for (final f in found)
-        if (f.name == null && !(folded && back.contains(f))) f,
+        if (f.name == null && !(folded && f.atBack)) f,
     ];
     final text = Theme.of(context).textTheme;
     Widget section(String title, List<FaceInItem> faces) => Padding(

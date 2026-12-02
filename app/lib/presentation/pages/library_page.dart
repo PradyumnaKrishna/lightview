@@ -132,16 +132,15 @@ class LibraryPage extends ConsumerWidget {
   }
 }
 
-/// The People tile, once People is on: how many people, and the four with most photos;
-/// a face opens that person, anywhere else People. Hidden people are left out.
+/// The People tile, once People is on: how many people, and the first four, named first and
+/// then by most photos; a face opens that person, anywhere else People. Hidden people are left out.
 class _PeopleTile extends ConsumerWidget {
   const _PeopleTile();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final people = ref.watch(visiblePeopleProvider) ?? const <Person>[];
-    // Named people come first, each by most photos; the tile wants most photos of all.
-    final top = ([...people]..sort((a, b) => b.photos.compareTo(a.photos))).take(4).toList();
+    final top = people.take(4).toList();
     final palette = context.palette;
     final finding = ref.watch(peopleFeatureProvider)?.firstPassFraction;
     return InkWell(

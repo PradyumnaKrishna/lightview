@@ -324,9 +324,8 @@ abstract interface class SmartFeaturesClient {
 /// People: who is in the user's photos, found on the phone, and the
 /// user's changes, which sync and are backed up.
 abstract interface class PeopleClient {
-  /// Everyone now, then after each change: named people first, then the rest, each by most
-  /// photos; hidden people included and marked.
-  Stream<List<Person>> people();
+  /// Carries where people moved, so a page opened under an old ID finds its person.
+  Stream<PeopleShown> people();
 
   Future<List<Suggestion>> suggestions(String personId);
 
@@ -339,7 +338,6 @@ abstract interface class PeopleClient {
 
   Future<List<String>> candidates(Face face);
 
-  /// [personId]'s faces, clearest first, to choose a cover from.
   Future<List<Face>> personFaces(String personId);
 
   /// None for a hidden item.

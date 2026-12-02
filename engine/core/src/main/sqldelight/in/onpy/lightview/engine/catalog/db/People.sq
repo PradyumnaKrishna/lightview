@@ -9,7 +9,7 @@ CREATE TABLE people_person (
     id TEXT NOT NULL PRIMARY KEY,
     name TEXT,
     hidden INTEGER NOT NULL,
-    cover TEXT                          -- the user's cover, a face key of people_face; null: the clearest face
+    cover TEXT                          -- the user's cover, a face key of people_face; null: the face of best score
 );
 
 -- One per face key: copies of a photo share theirs.
@@ -21,7 +21,7 @@ CREATE TABLE people_face (
     y0 INTEGER NOT NULL,
     x1 INTEGER NOT NULL,
     y1 INTEGER NOT NULL,
-    score REAL NOT NULL,                -- clarity: higher is clearer (People.Face.clarity), for covers and order
+    score REAL NOT NULL,                -- how good a cover it makes, 0 to 1 (FaceQuality.cover), for covers and order
     person_id TEXT,
     how TEXT,
     group_id INTEGER                    -- its group (FaceGroups), null when it is in none
@@ -51,6 +51,25 @@ INSERT OR REPLACE INTO people_person VALUES ?;
 putFace:
 INSERT OR REPLACE INTO people_face VALUES ?;
 
+-- Written at once, until the next refresh makes the rows again.
+person:
+SELECT * FROM people_person WHERE id = ?;
+
+facesWithKeys:
+SELECT * FROM people_face WHERE face_key IN :keys;
+
+moveFaces:
+UPDATE people_face SET person_id = :to WHERE person_id = :from;
+
+placeFaces:
+UPDATE people_face SET person_id = :person, how = 'confirmed' WHERE face_key IN :keys;
+
+unplaceFaces:
+UPDATE people_face SET person_id = NULL, how = NULL WHERE person_id = :person AND face_key IN :keys;
+
+setPlacement:
+UPDATE people_face SET person_id = :person, how = :how WHERE face_key = :key;
+
 visibleFaces:
 SELECT f.face_key, f.fingerprint, f.x0, f.y0, f.x1, f.y1, f.score, f.person_id, f.how, min(t.id) AS item_id
 FROM people_face f
@@ -71,9 +90,9 @@ JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.hidden = 0
 WHERE f.person_id = :personId
 GROUP BY f.face_key;
 
--- The faces of one photo the user hasn't hidden, with whose each is; none for a hidden photo.
 facesIn:
-SELECT f.face_key, f.x0, f.y0, f.x1, f.y1, f.person_id, f.how, p.name, p.hidden AS person_hidden
+SELECT f.face_key, f.x0, f.y0, f.x1, f.y1, f.person_id, f.how, p.name, p.hidden AS person_hidden,
+       t.width, t.height, t.orientation
 FROM people_face f
 JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.id = :itemId AND t.hidden = 0
 LEFT JOIN people_person p ON p.id = f.person_id
@@ -100,6 +119,7 @@ WHERE f.person_id = :personId AND ps.asset_id IN :itemIds;
 contentOfFace:
 SELECT content_key FROM people_face WHERE face_key = ?;
 
--- The photos the user hid, for the People stream: hiding one changes who People shows.
-hiddenPhotos:
-SELECT fingerprint FROM user_mark WHERE kind = 'hidden';
+-- Read for its tables only (Library.peopleChanges): People's mirror, and the photos' marks, as
+-- hiding a photo changes who People shows. One query, so a write to several is one change.
+changes:
+SELECT 1 FROM people_person, people_face, user_mark WHERE 0;

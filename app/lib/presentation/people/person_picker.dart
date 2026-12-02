@@ -27,28 +27,34 @@ final class NewPersonPick extends PersonTarget {
   final String name;
 }
 
-/// The picker for [face], leaving out [exclude];
-/// [now] is who the face is now, when named; [message] says what is asked about. It dims the
-/// page only a little. The pick, or null when the user cancelled.
+/// Null when the user cancelled or didn't know.
 Future<PersonTarget?> pickPerson(
   BuildContext context, {
   required Face face,
   String? now,
   String? message,
   Set<String> exclude = const {},
+  VoidCallback? onDontKnow,
 }) => showDialog<PersonTarget>(
   context: context,
   barrierColor: context.palette.shade,
-  builder: (_) => _Picker(face: face, now: now, message: message, exclude: exclude),
+  builder: (_) => _Picker(face: face, now: now, message: message, exclude: exclude, onDontKnow: onDontKnow),
 );
 
 class _Picker extends ConsumerStatefulWidget {
-  const _Picker({required this.face, required this.now, required this.message, required this.exclude});
+  const _Picker({
+    required this.face,
+    required this.now,
+    required this.message,
+    required this.exclude,
+    required this.onDontKnow,
+  });
 
   final Face face;
   final String? now;
   final String? message;
   final Set<String> exclude;
+  final VoidCallback? onDontKnow;
 
   @override
   ConsumerState<_Picker> createState() => _PickerState();
@@ -136,12 +142,23 @@ class _PickerState extends ConsumerState<_Picker> {
             const Divider(height: 1),
             Padding(
               padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.s),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
-                ),
+              child: Row(
+                children: [
+                  if (widget.onDontKnow case final dontKnow?)
+                    TextButton.icon(
+                      icon: const Icon(Icons.visibility_off_outlined),
+                      label: const Text('Don\'t know'),
+                      onPressed: () {
+                        Navigator.pop(context);
+                        dontKnow();
+                      },
+                    ),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+                  ),
+                ],
               ),
             ),
           ],

@@ -391,7 +391,7 @@ class LightViewEngine internal constructor(
     private fun previewsSince(settings: EngineSettings) =
         settings.previewScope.since(LocalDateTime.now(clock.withZone(ZoneId.systemDefault())))
 
-    val library = Library(database, files)
+    val library = Library(database, files, smartFeatures.people.moves)
 
     suspend fun facesShown(itemId: String): List<FaceInItem>? =
         if (smartFeatures.peopleOn) library.facesIn(itemId).filterNot { it.personHidden } else null

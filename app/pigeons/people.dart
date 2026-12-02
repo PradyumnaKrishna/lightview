@@ -61,30 +61,38 @@ class QuestionMessage {
 }
 
 class PeopleMessage {
-  PeopleMessage({required this.people});
+  PeopleMessage({required this.people, required this.moves, required this.changes});
 
   /// Named people first, then the rest, each by most photos; hidden ones included and marked.
   List<PersonMessage> people;
+
+  /// Read with [people], so the two agree.
+  Map<String, String> moves;
+
+  /// A change answered with [PersonOutcomeMessage.change] shows once this reaches it.
+  int changes;
 }
 
-/// A face in an item, and who it is ([personId] null: no one yet).
+/// [personId] null: no one yet; [atBack] for a small face nobody named.
 class FaceInItemMessage {
-  FaceInItemMessage({required this.face, required this.personHidden});
+  FaceInItemMessage({required this.face, required this.personHidden, required this.atBack});
 
   FaceMessage face;
   String? personId;
   String? name;
   bool personHidden;
+  bool atBack;
 }
 
 /// done: a group the user changed becomes a person with a new ID; badName: blank or over 100 characters.
 enum PersonResult { done, notFound, badName }
 
 class PersonOutcomeMessage {
-  PersonOutcomeMessage({required this.result});
+  PersonOutcomeMessage({required this.result, required this.change});
 
   PersonResult result;
   String? id;
+  int change;
 
   /// For a merge or an answer: what [PeopleApi.undo] takes, while its toast shows.
   int? undo;
@@ -120,7 +128,7 @@ abstract class PeopleApi {
   @async
   List<String> candidates(String faceKey);
 
-  /// [personId]'s faces, clearest first, to choose a cover from.
+  /// Clear faces first, one per shot, spread over days; then the others, best first; then repeats of a shot.
   @async
   List<FaceMessage> personFaces(String personId);
 

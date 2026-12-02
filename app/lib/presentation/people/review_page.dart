@@ -1,20 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
+import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/state_view.dart';
+import '../../ui/components/toast.dart';
+import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../common_text.dart';
 import 'faces.dart';
 import 'people_actions.dart';
 import 'people_text.dart';
-import 'question_card.dart';
 
 class ReviewPage extends ConsumerStatefulWidget {
   const ReviewPage({super.key, this.id});
@@ -26,16 +29,11 @@ class ReviewPage extends ConsumerStatefulWidget {
 }
 
 class _ReviewPageState extends ConsumerState<ReviewPage> {
-  /// The ID of the person [question] is about now: a group's changes with the first answer.
-  String _idOf(Question question) => ref.read(personMovesProvider)[question.personId] ?? question.personId;
-
-  /// What was asked when the page opened.
   List<Question>? _queue;
 
   int _at = 0;
 
-  /// While Some is open: the keys of the faces tapped as not the person.
-  Set<String>? _excluded;
+  final _marked = <String>{};
   bool _answering = false;
 
   @override
@@ -48,28 +46,21 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     final question = queue != null && _at < queue.length ? queue[_at] : null;
     final person = question == null ? null : ref.watch(personProvider(question.personId));
     final name = id == null ? null : ref.watch(personProvider(id))?.name;
-    final excluded = _excluded;
     return PopScope(
-      // Back leaves Some first.
-      canPop: excluded == null,
+      canPop: _marked.isEmpty,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) setState(() => _excluded = null);
+        if (!popped) setState(_marked.clear);
       },
       child: Scaffold(
         appBar: AppBar(
-          leading: excluded == null
-              ? const CloseButton()
-              : BackButton(onPressed: () => setState(() => _excluded = null)),
-          title: Text(switch ((excluded, id, name)) {
-            (null, null, _) => 'Review all',
-            (null, _, final name?) => 'Review $name',
-            (null, _, null) => 'Review',
-            _ => 'Not ${called(person)}?',
+          leading: const CloseButton(),
+          title: Text(switch ((id, name)) {
+            (null, _) => 'Review all',
+            (_, final name?) => 'Review $name',
+            (_, null) => 'Review',
           }),
           actions: [
-            if (excluded != null)
-              TextButton(onPressed: _answering ? null : _someOfThem, child: const Text('Done'))
-            else if (queue != null && _at < queue.length)
+            if (queue != null && _at < queue.length)
               Center(child: Text('${_at + 1} of ${queue.length}', style: context.textStyles.muted)),
             const SizedBox(width: Space.s),
           ],
@@ -82,10 +73,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           builder: (context) => switch ((question, person)) {
             (null, _) => const StateView.empty(icon: Icons.check_circle_outline, title: 'Nothing more to review'),
             (_, null) => const StateView.loading(),
-            (final question?, final person?) =>
-              excluded == null
-                  ? _group(context, person, question.suggestion)
-                  : _notThem(context, called(person), question.suggestion.faces, excluded),
+            (final question?, final person?) => _group(context, person, question.suggestion),
           },
         ),
       ),
@@ -96,7 +84,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     final name = person.name;
     final photos = {for (final f in group.faces) f.itemId}.length;
     final other = group.person ? ref.watch(personProvider(group.group)) : null;
-    return QuestionCard(
+    return _QuestionCard(
       faces: [
         PersonFace(face: person.cover, size: 56),
         if (other case final other?) PersonFace(face: other.cover, size: 56),
@@ -108,76 +96,57 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         (false, null, _) => 'Are these the same person?',
       },
       caption: group.person ? 'Another person · ${photosText(other?.photos ?? photos)}' : photosText(photos),
-      strip: FaceStrip(
+      // A merge takes the whole person, so no face of theirs can be marked.
+      hint: switch ((group.person, _marked.length)) {
+        (true, _) => null,
+        (false, 0) => 'Hold to select the ones that aren\'t ${called(person)}',
+        (false, final n) => '$n not ${called(person)}',
+      },
+      grid: FaceGrid<Face>(
         items: group.faces,
         face: (f) => f,
-        size: 64,
-        padding: const EdgeInsets.symmetric(horizontal: Space.l),
+        maxSize: switch (group.faces.length) {
+          <= 4 => 200,
+          <= 9 => 140,
+          _ => 100,
+        },
+        mark: (f) => _marked.contains(f.key) ? FaceMark.notThem : FaceMark.none,
+        // The viewer goes over Review, so Back returns to this question as it was.
+        onTap: _marked.isEmpty ? (f) => context.push(Routes.viewerOfItem(f.itemId)) : _toggle,
+        onLongPress: group.person ? null : _toggle,
       ),
       answers: [
         AppButton(
           emphasis: ButtonEmphasis.secondary,
-          onPressed: _answering ? null : () => _answer(yes: const [], no: group.faces),
+          onPressed: _answering ? null : () => _answer(group.faces, (_) => false),
           label: 'No',
         ),
-        if (!group.person)
-          AppButton(
-            emphasis: ButtonEmphasis.secondary,
-            onPressed: _answering ? null : () => setState(() => _excluded = {}),
-            label: 'Some',
-          ),
         AppButton(
           onPressed: _answering
               ? null
-              : () => group.person ? _merge(group.group) : _answer(yes: group.faces, no: const []),
-          label: 'Yes',
+              : () => group.person ? _merge(group.group) : _answer(group.faces, (f) => !_marked.contains(f.key)),
+          label: _marked.isEmpty ? 'Yes' : 'Yes to the rest',
         ),
       ],
-      onSkip: () => setState(() => _at++),
+      onSkip: () => setState(() => _ask(_at + 1)),
     );
   }
 
-  /// Some: the group's faces, the [excluded] ones tapped as not [name].
-  Widget _notThem(BuildContext context, String name, List<Face> faces, Set<String> excluded) => CustomScrollView(
-    slivers: [
-      SliverPadding(
-        padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, 0),
-        sliver: SliverToBoxAdapter(
-          child: Text(
-            excluded.isEmpty
-                ? 'Tap the ones that aren\'t $name'
-                : 'Tap the ones that aren\'t $name · ${excluded.length} tapped',
-            style: context.textStyles.muted,
-          ),
-        ),
-      ),
-      FaceGrid(
-        items: faces,
-        face: (f) => f,
-        columns: 4,
-        mark: (f) => excluded.contains(f.key) ? FaceMark.off : FaceMark.none,
-        onTap: (f) => setState(() => excluded.contains(f.key) ? excluded.remove(f.key) : excluded.add(f.key)),
-      ),
-    ],
-  );
+  void _toggle(Face face) => setState(() {
+    if (!_marked.remove(face.key)) _marked.add(face.key);
+  });
 
-  Future<void> _someOfThem() {
-    final excluded = _excluded!;
-    final faces = _queue![_at].suggestion.faces;
-    return _answer(
-      yes: [
-        for (final f in faces)
-          if (!excluded.contains(f.key)) f,
-      ],
-      no: [
-        for (final f in faces)
-          if (excluded.contains(f.key)) f,
-      ],
-    );
+  void _ask(int at) {
+    _at = at;
+    _marked.clear();
   }
 
-  Future<void> _answer({required List<Face> yes, required List<Face> no}) {
-    final id = _idOf(_queue![_at]);
+  Future<void> _answer(List<Face> faces, bool Function(Face) theirs) {
+    final yes = <Face>[], no = <Face>[];
+    for (final f in faces) {
+      (theirs(f) ? yes : no).add(f);
+    }
+    final id = _queue![_at].personId;
     return _record(
       () => ref.read(peopleClientProvider).answer(id, yes: yes, no: no),
       done: yes.isEmpty
@@ -187,22 +156,19 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   }
 
   Future<void> _merge(String other) {
-    final id = _idOf(_queue![_at]);
+    final id = _queue![_at].personId;
     return _record(() => ref.read(peopleClientProvider).merge(id, [other]), done: 'Merged', merged: other);
   }
 
-  /// Makes [change], the answer to the question asked now, and says [done] with Undo, which
-  /// takes the answer back and asks the question again.
   Future<void> _record(Future<PersonOutcome> Function() change, {required String done, String? merged}) async {
     setState(() => _answering = true);
     final asked = _at;
     final before = _queue!;
-    final id = _idOf(before[asked]);
     final people = ref.read(peopleClientProvider);
     final outcome = await changePerson(
       context,
       change(),
-      person: id,
+      untilShown: false,
       done: done,
       undo: (outcome) => switch (outcome.undo) {
         final handle? => () async {
@@ -211,7 +177,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
             ref.invalidate(questionCountProvider);
             setState(() {
               _queue = before;
-              _at = asked;
+              _ask(asked);
             });
           }
         },
@@ -230,9 +196,97 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           ];
         }
         ref.invalidate(questionCountProvider);
-        _excluded = null;
-        _at++;
+        _ask(_at + 1);
       }
     });
+  }
+}
+
+class _QuestionCard extends StatelessWidget {
+  const _QuestionCard({
+    required this.faces,
+    required this.question,
+    required this.caption,
+    this.hint,
+    required this.grid,
+    required this.answers,
+    required this.onSkip,
+  });
+
+  final List<Widget> faces;
+  final String question;
+  final String caption;
+  final String? hint;
+  final Widget grid;
+  final List<Widget> answers;
+  final VoidCallback onSkip;
+
+  @override
+  Widget build(BuildContext context) {
+    final hint = this.hint;
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final bar = 2 * Space.m + MediaQuery.textScalerOf(context).scale(minTouchTarget);
+    return Column(
+      children: [
+        Expanded(
+          child: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: Space.m,
+                    children: [
+                      Row(
+                        spacing: Space.m,
+                        children: [
+                          ...faces,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(question, style: Theme.of(context).textTheme.titleMedium),
+                                Text(caption, style: context.textStyles.muted),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (hint != null) Text(hint, style: context.textStyles.muted),
+                    ],
+                  ),
+                ),
+              ),
+              grid,
+            ],
+          ),
+        ),
+        ToastClearance(
+          height: bar + bottom,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: context.palette.background,
+              border: Border(top: BorderSide(color: context.palette.divider)),
+            ),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.m + bottom),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 600),
+                  child: Row(
+                    spacing: Space.s,
+                    children: [
+                      AppButton(emphasis: ButtonEmphasis.plain, onPressed: onSkip, label: 'Skip'),
+                      for (final answer in answers) Expanded(child: answer),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }

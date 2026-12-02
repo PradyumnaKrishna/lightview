@@ -48,6 +48,15 @@ class PersonChoices internal constructor(private val data: UserData, private val
             }
             return at
         }
+
+        fun newest(): Map<String, Map<FaceKey, Decision>> {
+            val byPerson = HashMap<String, HashMap<FaceKey, Decision>>()
+            for ((id, decided) in faces) {
+                val newest = byPerson.getOrPut(resolve(id) ?: continue) { HashMap() }
+                decided.forEach { (face, decision) -> newest.merge(face, decision, ::maxOf) }
+            }
+            return byPerson
+        }
     }
 
     /** What a change ([merge], [answer]) wrote, for [undo]: each key it wrote, with its value before and the operation written there. */
@@ -62,24 +71,14 @@ class PersonChoices internal constructor(private val data: UserData, private val
         }
     }
 
+    /** Unchanged while nothing about people was written, so a fold is still current. */
+    val changes: Long get() = data.peopleChanges.value
+
     fun folded(): Folded =
         data.locked {
             Folded(
-                persons =
-                    rows.persons().executeAsList().associate {
-                        it.id to Person(it.id, it.name, it.hidden != 0L, it.cover?.let(FaceKey::parse))
-                    },
-                faces =
-                    rows
-                        .personFaces()
-                        .executeAsList()
-                        .mapNotNull { f ->
-                            FaceKey
-                                .parse(
-                                    f.face,
-                                )?.let { Triple(f.person_id, it, Decision(f.confirmed != 0L, f.at, f.n, f.op)) }
-                        }.groupBy({ it.first }, { it.second to it.third })
-                        .mapValues { it.value.toMap() },
+                persons = rows.persons().executeAsList().associate { it.id to it.toPerson() },
+                faces = decisions(rows.personFaces().executeAsList()),
                 merged = rows.merges().executeAsList().associate { it.id to it.into_id },
                 ignored =
                     rows
@@ -90,6 +89,27 @@ class PersonChoices internal constructor(private val data: UserData, private val
                         },
             )
         }
+
+    fun foldedAbout(id: String): Folded =
+        data.locked {
+            val merged = rows.merges().executeAsList().associate { it.id to it.into_id }
+            val persons = listOfNotNull(person(id)).associateBy { it.id }
+            val within = Folded(persons, emptyMap(), merged, emptySet())
+            val ids = merged.keys.filter { within.resolve(it) == id } + id
+            within.copy(faces = decisions(ids.chunked(CHUNK).flatMap { rows.personFacesOf(it).executeAsList() }))
+        }
+
+    private fun decisions(faces: List<Person_face>): Map<String, Map<FaceKey, Decision>> =
+        faces
+            .mapNotNull { f ->
+                FaceKey.parse(f.face)?.let { Triple(f.person_id, it, Decision(f.confirmed != 0L, f.at, f.n, f.op)) }
+            }.groupBy({ it.first }, { it.second to it.third })
+            .mapValues { it.value.toMap() }
+
+    /** Null when never made, merged or removed. */
+    fun person(id: String): Person? = rows.personRow(id).executeAsOneOrNull()?.toPerson()
+
+    private fun PersonRow.toPerson() = Person(id, name, hidden != 0L, cover?.let(FaceKey::parse))
 
     fun has(id: String): Boolean = rows.personRow(id).executeAsOneOrNull() != null
 
@@ -250,6 +270,9 @@ class PersonChoices internal constructor(private val data: UserData, private val
         const val FACE_IGNORED = "faceIgnored"
 
         val FIELDS = setOf(PERSON, PERSON_NAME, PERSON_HIDDEN, PERSON_COVER, PERSON_FACE, MERGED_INTO, FACE_IGNORED)
+
+        /** Persons per `IN` list, well under SQLite's variable limit. */
+        private const val CHUNK = 500
 
         val SWITCHED = setOf(PERSON, PERSON_HIDDEN, FACE_IGNORED)
 

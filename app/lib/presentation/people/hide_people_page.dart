@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
 import '../../providers/engine_providers.dart';
+import '../../providers/people_providers.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/tokens.dart';
@@ -21,8 +22,8 @@ class HidePeoplePage extends ConsumerStatefulWidget {
 }
 
 class _HidePeoplePageState extends ConsumerState<HidePeoplePage> {
-  /// The people tapped, whose hidden state Done turns over.
-  final _flipped = <String>{};
+  /// Kept while Done saves, so a person doesn't flash back before People sends the change.
+  final _hide = <String, bool>{};
   bool _saving = false;
 
   @override
@@ -51,8 +52,8 @@ class _HidePeoplePageState extends ConsumerState<HidePeoplePage> {
               face: (p) => p.cover,
               caption: (p) => p.name,
               label: notNamedYet,
-              mark: (p) => p.hidden != _flipped.contains(p.id) ? FaceMark.off : FaceMark.none,
-              onTap: (p) => setState(() => _flipped.contains(p.id) ? _flipped.remove(p.id) : _flipped.add(p.id)),
+              mark: (p) => (_hide[p.id] ?? p.hidden) ? FaceMark.off : FaceMark.none,
+              onTap: (p) => setState(() => _hide[p.id] = !(_hide[p.id] ?? p.hidden)),
             ),
             SliverPadding(padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + Space.l)),
           ],
@@ -64,13 +65,21 @@ class _HidePeoplePageState extends ConsumerState<HidePeoplePage> {
   Future<void> _save() async {
     setState(() => _saving = true);
     final people = ref.read(peopleClientProvider);
-    final everyone = {for (final p in ref.read(peopleProvider).value ?? const <Person>[]) p.id: p};
+    final everyone = {for (final p in ref.read(peopleProvider).value?.people ?? const <Person>[]) p.id: p};
     var missed = false;
-    for (final id in _flipped) {
+    PersonDone? last;
+    for (final MapEntry(key: id, value: hide) in _hide.entries) {
       // Someone regrouping took away meanwhile has nothing to hide.
-      final p = everyone[id];
-      if (p == null || await people.setHidden(id, !p.hidden) is! PersonDone) missed = true;
+      final person = everyone[id];
+      if (person?.hidden == hide) continue;
+      switch (person == null ? const PersonNotFound() : await people.setHidden(id, hide)) {
+        case final PersonDone done:
+          last = done;
+        case _:
+          missed = true;
+      }
     }
+    if (last != null && mounted) await peopleShowing(ProviderScope.containerOf(context, listen: false), last);
     if (!mounted) return;
     if (missed) showToast(context, personNotFound, kind: ToastKind.error);
     context.pop();

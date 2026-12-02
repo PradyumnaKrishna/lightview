@@ -6,6 +6,9 @@ typedef Face = ({String itemId, String key, int x0, int y0, int x1, int y1});
 /// A named person or a group nobody named yet (from 2 photos).
 typedef Person = ({String id, String? name, bool hidden, Face cover, int photos});
 
+/// [moves] maps old IDs to new for this session. Both come together, so they always agree.
+typedef PeopleShown = ({List<Person> people, Map<String, String> moves, int changes});
+
 /// Who may be a person, for Review: a group nobody named, or another person who looks
 /// alike ([person], "Same person?", where yes is a merge). [group] is the group's or that
 /// person's ID; [faces] least like the person first (so a mistake shows), up to 20 of a
@@ -19,9 +22,9 @@ typedef Question = ({String personId, Suggestion suggestion});
 bool isGroupId(String id) => id.startsWith('group:');
 
 /// A face in an item, and who it is: [personId] null for no one yet; a group's ID when it is in
-/// one nobody named; [personHidden] when
-/// that person is hidden, whose faces don't show.
-typedef FaceInItem = ({Face face, String? personId, String? name, bool personHidden});
+/// one nobody named; [personHidden] when that person is hidden, whose faces don't show;
+/// [atBack] for a small face nobody named, which the photo's details leave out.
+typedef FaceInItem = ({Face face, String? personId, String? name, bool personHidden, bool atBack});
 
 /// [settings]: Android won't ask again, so asking opens the app's system settings page.
 enum ContactsAccess { allowed, ask, settings }
@@ -33,11 +36,13 @@ sealed class PersonOutcome {
 
 /// Done, to person [id]: a group the user changed becomes a person with a new ID, which
 /// pages showing the group move to. [undo], for a merge or a Review answer: what
-/// the engine's undo takes to take it back, while its toast shows.
+/// the engine's undo takes to take it back, while its toast shows. People shows the change
+/// once its [PeopleShown.changes] reaches [change].
 final class PersonDone extends PersonOutcome {
-  const PersonDone(this.id, {this.undo});
+  const PersonDone(this.id, {this.undo, required this.change});
   final String id;
   final int? undo;
+  final int change;
 }
 
 /// No such person now: regrouping may have renamed a group.

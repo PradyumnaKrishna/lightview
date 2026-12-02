@@ -670,7 +670,7 @@ data class ItemDetailsMessage (
 }
 
 /**
- * A face in an item, in thousandths of the upright photo, with whose it is.
+ * Box in thousandths of the upright photo; [atBack] for a small face nobody named.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -681,7 +681,8 @@ data class ItemFaceMessage (
   val x1: Long,
   val y1: Long,
   val personId: String? = null,
-  val name: String? = null
+  val name: String? = null,
+  val atBack: Boolean
 )
  {
   companion object {
@@ -693,7 +694,8 @@ data class ItemFaceMessage (
       val y1 = pigeonVar_list[4] as Long
       val personId = pigeonVar_list[5] as String?
       val name = pigeonVar_list[6] as String?
-      return ItemFaceMessage(key, x0, y0, x1, y1, personId, name)
+      val atBack = pigeonVar_list[7] as Boolean
+      return ItemFaceMessage(key, x0, y0, x1, y1, personId, name, atBack)
     }
   }
   fun toList(): List<Any?> {
@@ -705,6 +707,7 @@ data class ItemFaceMessage (
       y1,
       personId,
       name,
+      atBack,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -715,7 +718,7 @@ data class ItemFaceMessage (
       return true
     }
     val other = other as ItemFaceMessage
-    return ViewerPigeonUtils.deepEquals(this.key, other.key) && ViewerPigeonUtils.deepEquals(this.x0, other.x0) && ViewerPigeonUtils.deepEquals(this.y0, other.y0) && ViewerPigeonUtils.deepEquals(this.x1, other.x1) && ViewerPigeonUtils.deepEquals(this.y1, other.y1) && ViewerPigeonUtils.deepEquals(this.personId, other.personId) && ViewerPigeonUtils.deepEquals(this.name, other.name)
+    return ViewerPigeonUtils.deepEquals(this.key, other.key) && ViewerPigeonUtils.deepEquals(this.x0, other.x0) && ViewerPigeonUtils.deepEquals(this.y0, other.y0) && ViewerPigeonUtils.deepEquals(this.x1, other.x1) && ViewerPigeonUtils.deepEquals(this.y1, other.y1) && ViewerPigeonUtils.deepEquals(this.personId, other.personId) && ViewerPigeonUtils.deepEquals(this.name, other.name) && ViewerPigeonUtils.deepEquals(this.atBack, other.atBack)
   }
 
   override fun hashCode(): Int {
@@ -727,10 +730,11 @@ data class ItemFaceMessage (
     result = 31 * result + ViewerPigeonUtils.deepHash(this.y1)
     result = 31 * result + ViewerPigeonUtils.deepHash(this.personId)
     result = 31 * result + ViewerPigeonUtils.deepHash(this.name)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.atBack)
     return result
   }
   override fun toString(): String {
-    return "ItemFaceMessage(key=$key, x0=$x0, y0=$y0, x1=$x1, y1=$y1, personId=$personId, name=$name)"
+    return "ItemFaceMessage(key=$key, x0=$x0, y0=$y0, x1=$x1, y1=$y1, personId=$personId, name=$name, atBack=$atBack)"
   }
 }
 

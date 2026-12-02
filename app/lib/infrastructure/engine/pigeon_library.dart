@@ -46,7 +46,6 @@ class PigeonLibrary implements LibraryClient {
       },
       needsOwner: m.needsOwner,
       libraryGeneration: m.libraryGeneration,
-      peopleGeneration: m.peopleGeneration,
       running: switch (m.running) {
         final stage? => _stage(stage),
         null => null,

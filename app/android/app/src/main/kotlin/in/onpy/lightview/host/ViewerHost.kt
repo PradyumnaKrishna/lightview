@@ -278,7 +278,8 @@ private fun ItemDetails.toMessage() =
         markable = item.markable,
     )
 
-private fun FaceInItem.toMessage() = ItemFaceMessage(face.key, face.x0, face.y0, face.x1, face.y1, personId, name)
+private fun FaceInItem.toMessage() =
+    ItemFaceMessage(face.key, face.x0, face.y0, face.x1, face.y1, personId, name, atBack)
 
 // The user acts differently on each: signs in again, or waits for the next check.
 private fun SourceError.toReason() =

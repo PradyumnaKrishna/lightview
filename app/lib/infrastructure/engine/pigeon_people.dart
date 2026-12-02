@@ -14,7 +14,8 @@ class PigeonPeople implements PeopleClient {
   final pigeon.ContactsApi _contacts;
 
   @override
-  Stream<List<Person>> people() => pigeon.people().map((m) => [for (final p in m.people) _person(p)]);
+  Stream<PeopleShown> people() =>
+      pigeon.people().map((m) => (people: [for (final p in m.people) _person(p)], moves: m.moves, changes: m.changes));
 
   @override
   Future<List<Suggestion>> suggestions(String personId) async => [
@@ -42,7 +43,7 @@ class PigeonPeople implements PeopleClient {
   @override
   Future<List<FaceInItem>> facesIn(String itemId) async => [
     for (final f in await _api.facesIn(itemId))
-      (face: _face(f.face), personId: f.personId, name: f.name, personHidden: f.personHidden),
+      (face: _face(f.face), personId: f.personId, name: f.name, personHidden: f.personHidden, atBack: f.atBack),
   ];
 
   @override
@@ -104,7 +105,7 @@ Person _person(pigeon.PersonMessage m) =>
 
 PersonOutcome _outcome(pigeon.PersonOutcomeMessage m) => switch (m.result) {
   // The host sends an ID with every person done.
-  pigeon.PersonResult.done => PersonDone(m.id!, undo: m.undo),
+  pigeon.PersonResult.done => PersonDone(m.id!, undo: m.undo, change: m.change),
   pigeon.PersonResult.notFound => const PersonNotFound(),
   pigeon.PersonResult.badName => const PersonBadName(),
 };

@@ -94,7 +94,7 @@ class ChoiceSyncTest {
             val faces =
                 keys.take(found).mapIndexed { i, key ->
                     fake.face(i + 1L, centre)
-                    People.Face(i + 1L, key, "c$i", FakeFaces.GOOD, FakeFaces.GOOD.tier(mbfProfile))
+                    People.Face(i + 1L, key, "c$i", FakeFaces.GOOD, mbfProfile)
                 }
             return People.assign(
                 faces,

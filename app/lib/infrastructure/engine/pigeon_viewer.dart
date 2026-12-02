@@ -47,6 +47,7 @@ class PigeonViewer implements ViewerClient {
                   personId: f.personId,
                   name: f.name,
                   personHidden: false,
+                  atBack: f.atBack,
                 ),
             ],
     );

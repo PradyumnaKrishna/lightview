@@ -94,17 +94,20 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
                 lead = 0.05f,
                 suggestFloor = 0.35f,
                 sameFloor = 0.45f,
+                coverNorm = 17f..25f,
             )
 
         /**
          * `w600k_r50`'s middle setting: its cosines run
-         * higher than MobileFaceNet's, so the norm Good bar, link, join and the vote floor move up.
+         * higher than MobileFaceNet's, so the norm Good bar, link, join and the vote floor move up;
+         * its norms are lower, and telling faces apart levels off from 21.
          */
         private val ARCFACE_R50 =
             MOBILEFACENET.copy(
                 bars = MOBILEFACENET.bars.copy(good = MOBILEFACENET.bars.good.copy(norm = 19f)),
                 rules = MOBILEFACENET.rules.copy(link = 0.60f, join = 0.54f),
                 vote = MOBILEFACENET.vote.copy(floor = 0.55f),
+                coverNorm = 17f..21f,
             )
 
         private const val MB = 1L shl 20

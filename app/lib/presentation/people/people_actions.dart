@@ -8,99 +8,74 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/people.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
+import '../../providers/viewer_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/toast.dart';
-import '../../ui/format.dart';
 import 'people_text.dart';
 import 'person_picker.dart';
 
-/// Makes [change], asked of [person]: a group's new ID is recorded for pages on it to
-/// follow, and [done] is said, with Undo when [undo] gives an action. A person gone meanwhile
-/// is said instead, and [context]'s page closes when [close]; a name refused is said too.
+/// Says [done] with Undo even if [context]'s page went meanwhile. Returns once People shows the
+/// change, so a page closed then uncovers it; Review keeps its own questions and doesn't wait.
 Future<PersonOutcome> changePerson(
   BuildContext context,
   FutureOr<PersonOutcome> change, {
-  String? person,
   String? done,
-  VoidCallback? Function(PersonDone outcome)? undo,
+  FutureOr<void> Function()? Function(PersonDone outcome)? undo,
   bool close = true,
+  bool untilShown = true,
+  void Function()? written,
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
-  final moves = container.read(personMovesProvider.notifier);
-  final changing = container.read(personChangingProvider.notifier);
-  if (person != null) changing.begin(person);
-  final PersonOutcome outcome;
-  try {
-    outcome = await change;
-    if (person != null) moves.record(person, outcome);
-  } finally {
-    if (person != null) changing.end(person);
-  }
-  if (!context.mounted) return outcome;
+  final overlay = Overlay.of(context, rootOverlay: true);
+  final people = container.read(peopleClientProvider);
+  final outcome = await change;
   switch (outcome) {
     case PersonDone():
+      written?.call();
+      if (untilShown) await peopleShowing(container, outcome);
       if (done != null) {
-        final action = undo?.call(outcome);
-        showToast(
-          context,
+        final action = undo != null
+            ? undo(outcome)
+            : switch (outcome.undo) {
+                final handle? => () => people.undo(handle),
+                null => null,
+              };
+        showToastOver(
+          overlay,
           done,
           kind: ToastKind.success,
-          // Undone, a group is a group again: pages stop following it to the person it became.
-          action: action == null
-              ? null
-              : (
-                  'Undo',
-                  () {
-                    if (person != null) moves.forget(person);
-                    action();
-                  },
-                ),
+          action: action == null ? null : ('Undo', () => unawaited(Future.sync(action).then((_) => written?.call()))),
         );
       }
     case PersonNotFound():
-      showToast(context, personNotFound, kind: ToastKind.error);
-      if (close) context.pop();
+      showToastOver(overlay, personNotFound, kind: ToastKind.error);
+      if (close && context.mounted) context.pop();
     case PersonBadName():
-      showToast(context, 'Names are 1 to 100 characters', kind: ToastKind.error);
+      showToastOver(overlay, 'Names are 1 to 100 characters', kind: ToastKind.error);
   }
   return outcome;
 }
 
-/// Merges [others] into [into] ([PeopleClient.merge]), with "Merged" and Undo; the page on
-/// [person] (by default [into]) follows.
 Future<PersonOutcome> mergePeople(
   BuildContext context, {
   required String into,
   required List<String> others,
-  String? person,
   bool close = true,
 }) {
   final people = ProviderScope.containerOf(context, listen: false).read(peopleClientProvider);
-  return changePerson(
-    context,
-    people.merge(into, others),
-    person: person ?? into,
-    done: 'Merged',
-    undo: (outcome) => switch (outcome.undo) {
-      final undo? => () => people.undo(undo),
-      null => null,
-    },
-    close: close,
-  );
+  return changePerson(context, people.merge(into, others), done: 'Merged', close: close);
 }
 
-/// Hides [person]: back to People, with "Hidden" and Undo.
-Future<void> hidePerson(BuildContext context, Person person) async {
+Future<PersonOutcome> hidePerson(BuildContext context, Person person, {bool close = true}) {
   final people = ProviderScope.containerOf(context, listen: false).read(peopleClientProvider);
-  final outcome = await changePerson(
+  return changePerson(
     context,
     people.setHidden(person.id, true),
-    person: person.id,
     done: 'Hidden',
     undo: (outcome) =>
         () => people.setHidden(outcome.id, false),
+    close: close,
   );
-  if (outcome is PersonDone && context.mounted) context.pop();
 }
 
 Future<void> notThisPerson(BuildContext context, String id, Set<String> itemIds) async {
@@ -117,7 +92,7 @@ Future<void> notThisPerson(BuildContext context, String id, Set<String> itemIds)
         if (f.personId == person.id) f.face,
   ];
   if (!context.mounted) return;
-  final outcome = await changePerson(context, people.removeItems(person.id, itemIds), person: person.id);
+  final outcome = await changePerson(context, people.removeItems(person.id, itemIds));
   if (outcome is! PersonDone || !context.mounted) return;
   final n = itemIds.length;
   final pick = faces.isEmpty
@@ -125,14 +100,14 @@ Future<void> notThisPerson(BuildContext context, String id, Set<String> itemIds)
       : await pickPerson(
           context,
           face: faces.first,
-          message: n == 1 ? '1 photo isn\'t ${called(person)}.' : '${formatCount(n)} photos aren\'t ${called(person)}.',
+          message: '${photosText(n)} ${n == 1 ? 'isn\'t' : 'aren\'t'} ${called(person)}.',
           exclude: {person.id},
         );
   if (!context.mounted) return;
   if (pick != null) {
-    await moveFaces(context, faces, pick);
+    await _moveFaces(context, faces, pick);
   } else {
-    showToast(context, n == 1 ? 'Removed 1 photo' : 'Removed ${formatCount(n)} photos');
+    showToast(context, 'Removed ${photosText(n)}');
   }
 }
 
@@ -142,8 +117,7 @@ void openFace(BuildContext context, FaceInItem f) {
   if (person != null) unawaited(context.push(Routes.person(person.id)));
 }
 
-/// Asks who face [f] is, leaving out the people who hold another of [faces] (the faces of its
-/// photo: two faces in one photo are two people), and puts it there ([nameFace]).
+/// Leaves out the people who hold another of [faces]: two faces in one photo are two people.
 Future<void> pickWhoIs(BuildContext context, FaceInItem f, List<FaceInItem> faces) async {
   final pick = await pickPerson(
     context,
@@ -151,67 +125,69 @@ Future<void> pickWhoIs(BuildContext context, FaceInItem f, List<FaceInItem> face
     now: f.name,
     exclude: {for (final other in faces) ?other.personId},
   );
-  if (pick != null && context.mounted) await nameFace(context, f, pick);
+  if (pick != null && context.mounted) await _nameFace(context, f, pick);
+}
+
+void Function() _photoOf(BuildContext context, FaceInItem f) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  return () => readFacesAgain(container, f.face.itemId);
 }
 
 Future<void> removeFace(BuildContext context, FaceInItem f) async {
-  final people = ProviderScope.containerOf(context, listen: false).read(peopleClientProvider);
+  final container = ProviderScope.containerOf(context, listen: false);
+  final people = container.read(peopleClientProvider);
   final (name, person) = (f.name, f.personId);
   if (name == null || person == null) {
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final written = _photoOf(context, f);
     await people.ignoreFace(f.face, ignored: true);
-    if (context.mounted) {
-      showToast(context, 'Removed', action: ('Undo', () => people.ignoreFace(f.face, ignored: false)));
-    }
+    written();
+    showToastOver(
+      overlay,
+      'Removed',
+      action: ('Undo', () => unawaited(people.ignoreFace(f.face, ignored: false).then((_) => written()))),
+    );
     return;
   }
   await changePerson(
     context,
     people.answer(person, yes: const [], no: [f.face]),
-    person: person,
     done: 'Removed from $name',
-    undo: (outcome) => switch (outcome.undo) {
-      final handle? => () => people.undo(handle),
-      null => null,
-    },
     close: false,
+    written: _photoOf(context, f),
   );
 }
 
-/// Puts face [f] with the person the user [pick]ed. A face of a group or a person nobody named
-/// takes all of them with it: a new name names them, an existing person has them merged in, and
-/// "Named Asha · 39 photos" says so, with Undo. A face in no one moves alone ([moveFaces]).
-Future<PersonOutcome> nameFace(BuildContext context, FaceInItem f, PersonTarget pick) {
+Future<PersonOutcome> _nameFace(BuildContext context, FaceInItem f, PersonTarget pick) {
   final group = f.personId;
-  if (group == null || f.name != null) return moveFaces(context, [f.face], pick);
+  final written = _photoOf(context, f);
+  if (group == null || f.name != null) return _moveFaces(context, [f.face], pick, written: written);
+  return nameGroup(context, group, pick, written: written);
+}
+
+Future<PersonOutcome> nameGroup(BuildContext context, String group, PersonTarget pick, {void Function()? written}) {
   final container = ProviderScope.containerOf(context, listen: false);
   final people = container.read(peopleClientProvider);
   final photos = container.read(personProvider(group))?.photos;
-  final String name;
-  final Future<PersonOutcome> change;
-  switch (pick) {
-    case PickedPerson(:final person):
-      name = called(person);
-      change = people.merge(person.id, [group]);
-    case NewPersonPick(name: final typed):
-      name = typed;
-      change = people.rename(group, typed);
-  }
+  final (name, change) = switch (pick) {
+    PickedPerson(:final person) => (called(person), people.merge(person.id, [group])),
+    NewPersonPick(name: final typed) => (typed, people.rename(group, typed)),
+  };
   return changePerson(
     context,
     change,
-    person: group,
-    done: photos == null ? 'Named $name' : 'Named $name · ${formatCount(photos)} ${photos == 1 ? 'photo' : 'photos'}',
-    undo: (outcome) => switch (outcome.undo) {
-      final undo? => () => people.undo(undo),
-      null => null,
-    },
+    done: photos == null ? 'Named $name' : 'Named $name · ${photosText(photos)}',
+    written: written,
     close: false,
   );
 }
 
-/// Makes [faces] the person the user [pick]ed, for good: a person, or a new one with the
-/// name typed. Says where they went.
-Future<PersonOutcome> moveFaces(BuildContext context, List<Face> faces, PersonTarget pick) {
+Future<PersonOutcome> _moveFaces(
+  BuildContext context,
+  List<Face> faces,
+  PersonTarget pick, {
+  void Function()? written,
+}) {
   final people = ProviderScope.containerOf(context, listen: false).read(peopleClientProvider);
   return changePerson(
     context,
@@ -219,14 +195,11 @@ Future<PersonOutcome> moveFaces(BuildContext context, List<Face> faces, PersonTa
       PickedPerson(:final person) => people.decide(person.id, faces, confirmed: true),
       NewPersonPick(:final name) => people.newPerson(faces, name),
     },
-    person: switch (pick) {
-      PickedPerson(:final person) => person.id,
-      NewPersonPick() => null,
-    },
     done: switch (pick) {
       PickedPerson(:final person) => 'Moved to ${called(person)}',
       NewPersonPick(:final name) => 'Moved to $name',
     },
     close: false,
+    written: written,
   );
 }

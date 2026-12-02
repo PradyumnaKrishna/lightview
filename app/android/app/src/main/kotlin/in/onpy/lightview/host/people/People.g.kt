@@ -443,18 +443,26 @@ data class QuestionMessage (
 /** Generated class from Pigeon that represents data sent in messages. */
 data class PeopleMessage (
   /** Named people first, then the rest, each by most photos; hidden ones included and marked. */
-  val people: List<PersonMessage>
+  val people: List<PersonMessage>,
+  /** Read with [people], so the two agree. */
+  val moves: Map<String, String>,
+  /** A change answered with [PersonOutcomeMessage.change] shows once this reaches it. */
+  val changes: Long
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): PeopleMessage {
       val people = pigeonVar_list[0] as List<PersonMessage>
-      return PeopleMessage(people)
+      val moves = pigeonVar_list[1] as Map<String, String>
+      val changes = pigeonVar_list[2] as Long
+      return PeopleMessage(people, moves, changes)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       people,
+      moves,
+      changes,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -465,21 +473,23 @@ data class PeopleMessage (
       return true
     }
     val other = other as PeopleMessage
-    return PeoplePigeonUtils.deepEquals(this.people, other.people)
+    return PeoplePigeonUtils.deepEquals(this.people, other.people) && PeoplePigeonUtils.deepEquals(this.moves, other.moves) && PeoplePigeonUtils.deepEquals(this.changes, other.changes)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + PeoplePigeonUtils.deepHash(this.people)
+    result = 31 * result + PeoplePigeonUtils.deepHash(this.moves)
+    result = 31 * result + PeoplePigeonUtils.deepHash(this.changes)
     return result
   }
   override fun toString(): String {
-    return "PeopleMessage(people=$people)"
+    return "PeopleMessage(people=$people, moves=$moves, changes=$changes)"
   }
 }
 
 /**
- * A face in an item, and who it is ([personId] null: no one yet).
+ * [personId] null: no one yet; [atBack] for a small face nobody named.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -487,7 +497,8 @@ data class FaceInItemMessage (
   val face: FaceMessage,
   val personId: String? = null,
   val name: String? = null,
-  val personHidden: Boolean
+  val personHidden: Boolean,
+  val atBack: Boolean
 )
  {
   companion object {
@@ -496,7 +507,8 @@ data class FaceInItemMessage (
       val personId = pigeonVar_list[1] as String?
       val name = pigeonVar_list[2] as String?
       val personHidden = pigeonVar_list[3] as Boolean
-      return FaceInItemMessage(face, personId, name, personHidden)
+      val atBack = pigeonVar_list[4] as Boolean
+      return FaceInItemMessage(face, personId, name, personHidden, atBack)
     }
   }
   fun toList(): List<Any?> {
@@ -505,6 +517,7 @@ data class FaceInItemMessage (
       personId,
       name,
       personHidden,
+      atBack,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -515,7 +528,7 @@ data class FaceInItemMessage (
       return true
     }
     val other = other as FaceInItemMessage
-    return PeoplePigeonUtils.deepEquals(this.face, other.face) && PeoplePigeonUtils.deepEquals(this.personId, other.personId) && PeoplePigeonUtils.deepEquals(this.name, other.name) && PeoplePigeonUtils.deepEquals(this.personHidden, other.personHidden)
+    return PeoplePigeonUtils.deepEquals(this.face, other.face) && PeoplePigeonUtils.deepEquals(this.personId, other.personId) && PeoplePigeonUtils.deepEquals(this.name, other.name) && PeoplePigeonUtils.deepEquals(this.personHidden, other.personHidden) && PeoplePigeonUtils.deepEquals(this.atBack, other.atBack)
   }
 
   override fun hashCode(): Int {
@@ -524,10 +537,11 @@ data class FaceInItemMessage (
     result = 31 * result + PeoplePigeonUtils.deepHash(this.personId)
     result = 31 * result + PeoplePigeonUtils.deepHash(this.name)
     result = 31 * result + PeoplePigeonUtils.deepHash(this.personHidden)
+    result = 31 * result + PeoplePigeonUtils.deepHash(this.atBack)
     return result
   }
   override fun toString(): String {
-    return "FaceInItemMessage(face=$face, personId=$personId, name=$name, personHidden=$personHidden)"
+    return "FaceInItemMessage(face=$face, personId=$personId, name=$name, personHidden=$personHidden, atBack=$atBack)"
   }
 }
 
@@ -535,6 +549,7 @@ data class FaceInItemMessage (
 data class PersonOutcomeMessage (
   val result: PersonResult,
   val id: String? = null,
+  val change: Long,
   /** For a merge or an answer: what [PeopleApi.undo] takes, while its toast shows. */
   val undo: Long? = null
 )
@@ -543,14 +558,16 @@ data class PersonOutcomeMessage (
     fun fromList(pigeonVar_list: List<Any?>): PersonOutcomeMessage {
       val result = pigeonVar_list[0] as PersonResult
       val id = pigeonVar_list[1] as String?
-      val undo = pigeonVar_list[2] as Long?
-      return PersonOutcomeMessage(result, id, undo)
+      val change = pigeonVar_list[2] as Long
+      val undo = pigeonVar_list[3] as Long?
+      return PersonOutcomeMessage(result, id, change, undo)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       result,
       id,
+      change,
       undo,
     )
   }
@@ -562,18 +579,19 @@ data class PersonOutcomeMessage (
       return true
     }
     val other = other as PersonOutcomeMessage
-    return PeoplePigeonUtils.deepEquals(this.result, other.result) && PeoplePigeonUtils.deepEquals(this.id, other.id) && PeoplePigeonUtils.deepEquals(this.undo, other.undo)
+    return PeoplePigeonUtils.deepEquals(this.result, other.result) && PeoplePigeonUtils.deepEquals(this.id, other.id) && PeoplePigeonUtils.deepEquals(this.change, other.change) && PeoplePigeonUtils.deepEquals(this.undo, other.undo)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + PeoplePigeonUtils.deepHash(this.result)
     result = 31 * result + PeoplePigeonUtils.deepHash(this.id)
+    result = 31 * result + PeoplePigeonUtils.deepHash(this.change)
     result = 31 * result + PeoplePigeonUtils.deepHash(this.undo)
     return result
   }
   override fun toString(): String {
-    return "PersonOutcomeMessage(result=$result, id=$id, undo=$undo)"
+    return "PersonOutcomeMessage(result=$result, id=$id, change=$change, undo=$undo)"
   }
 }
 private open class PeoplePigeonCodec : StandardMessageCodec() {
@@ -766,7 +784,7 @@ interface PeopleApi {
   suspend fun answer(id: String, yes: List<String>, no: List<String>): PersonOutcomeMessage
   /** Most alike first, at most 5. */
   suspend fun candidates(faceKey: String): List<String>
-  /** [personId]'s faces, clearest first, to choose a cover from. */
+  /** Clear faces first, one per shot, spread over days; then the others, best first; then repeats of a shot. */
   suspend fun personFaces(personId: String): List<FaceMessage>
   /** Left to right; none for a hidden item. */
   suspend fun facesIn(itemId: String): List<FaceInItemMessage>

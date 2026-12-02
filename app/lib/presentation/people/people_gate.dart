@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
 import '../../domain/models/smart_features.dart';
-import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
@@ -33,7 +32,7 @@ class PeopleGate extends ConsumerWidget {
         );
       case true:
         return switch (ref.watch(peopleProvider)) {
-          AsyncValue(value: final people?) => builder(context, people),
+          AsyncValue(value: final shown?) => builder(context, shown.people),
           AsyncError(:final error) => StateView.error(
             title: loadFailed,
             message: formatReason(error),

@@ -18,10 +18,11 @@ import '../../ui/typography.dart';
 import '../settings/backup_text.dart';
 import '../smart_features/smart_features_text.dart';
 import 'faces.dart';
+import 'people_actions.dart';
 import 'people_gate.dart';
 import 'people_text.dart';
+import 'person_picker.dart';
 
-/// People; with [all], its Show all: every group nobody named.
 class PeoplePage extends ConsumerWidget {
   const PeoplePage({super.key, this.all = false});
 
@@ -32,7 +33,7 @@ class PeoplePage extends ConsumerWidget {
     void open(Person p) => context.push(Routes.person(p.id));
     return Scaffold(
       appBar: AppBar(
-        title: Text(all ? notNamedYet : 'People'),
+        title: Text(all ? 'All people' : 'People'),
         actions: [
           if (!all)
             PopupMenuButton<String>(
@@ -65,33 +66,34 @@ class PeoplePage extends ConsumerWidget {
             for (final p in shown)
               if (p.name != null) p,
           ];
-          final groups = [
+          final strangers = [
             for (final p in shown)
-              if (p.name == null) p,
-          ];
-          final big = [
-            for (final p in groups)
-              if (p.photos >= bigGroup) p,
-          ];
+              if (p.name == null && p.photos >= _bigGroup) p,
+          ].take(_strangers).toList();
           return CustomScrollView(
             slivers: [
               if (all)
-                FaceGrid(items: groups, face: (p) => p.cover, label: notNamedYet, onTap: open)
+                FaceGrid(items: shown, face: (p) => p.cover, caption: (p) => p.name, label: notNamedYet, onTap: open)
               else ...[
                 const SliverToBoxAdapter(child: _Finding()),
                 if (named.isNotEmpty) FaceGrid(items: named, face: (p) => p.cover, caption: (p) => p.name, onTap: open),
                 const SliverToBoxAdapter(child: _ReviewAll()),
-                if (big.isNotEmpty) ...[
-                  const SliverToBoxAdapter(child: SectionHeader(notNamedYet)),
-                  FaceGrid(items: big, face: (p) => p.cover, label: notNamedYet, onTap: open),
+                if (strangers.isNotEmpty) ...[
+                  const SliverToBoxAdapter(child: SectionHeader('Do you know them?')),
+                  FaceGrid(
+                    items: strangers,
+                    face: (p) => p.cover,
+                    label: notNamedYet,
+                    onTap: (p) => _whoIs(context, p),
+                  ),
                 ],
-                if (groups.length > big.length)
+                if (shown.length > named.length + strangers.length)
                   SliverToBoxAdapter(
                     child: Center(
                       child: AppButton(
                         emphasis: ButtonEmphasis.plain,
                         onPressed: () => context.push(Routes.allPeople),
-                        label: 'Show all (${formatCount(groups.length)})',
+                        label: 'View all (${formatCount(shown.length)})',
                       ),
                     ),
                   ),
@@ -103,7 +105,18 @@ class PeoplePage extends ConsumerWidget {
       ),
     );
   }
+
+  Future<void> _whoIs(BuildContext context, Person group) async {
+    final pick = await pickPerson(
+      context,
+      face: group.cover,
+      onDontKnow: () => hidePerson(context, group, close: false),
+    );
+    if (pick != null && context.mounted) await nameGroup(context, group.id, pick);
+  }
 }
+
+const _strangers = 6;
 
 class _ReviewAll extends ConsumerWidget {
   const _ReviewAll();
@@ -162,3 +175,5 @@ class _Finding extends ConsumerWidget {
     );
   }
 }
+
+const _bigGroup = 10;

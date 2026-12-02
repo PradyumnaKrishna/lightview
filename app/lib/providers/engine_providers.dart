@@ -28,6 +28,7 @@ import '../infrastructure/engine/pigeon_sync.dart';
 import '../infrastructure/engine/pigeon_viewer.dart';
 import '../ui/first_frame.dart';
 import 'keep_for.dart';
+import 'people_providers.dart';
 
 // One provider per concern, each the engine over contract v2; tests and ENGINE=fake
 // override them all with one FakeEngine (FakeEngine.overrides).
@@ -47,6 +48,8 @@ final peopleClientProvider = Provider<PeopleClient>((ref) => PigeonPeople());
 final daysProvider = FutureProvider.autoDispose.family<List<LibraryDay>, Scope>((ref, scope) async {
   ref.cacheFor(scope);
   ref.watch(libraryGenerationProvider);
+  // A person's photos change with People, as soon as the engine sends it.
+  if (scope.kind == ScopeKind.person) ref.watch(peopleProvider);
   final library = ref.watch(libraryClientProvider);
   // The first screen is drawn from the newest days ([libraryIndexProvider]); asked beside it,
   // all of them slowed its first months several times over.
@@ -199,9 +202,6 @@ final smartFeaturesProvider = StreamProvider.autoDispose((ref) => ref.watch(smar
 final analysisStageProvider = Provider.autoDispose<StageStatus?>(
   (ref) => ref.watch(statusProvider.select((s) => s.value?.stages.where((s) => s.stage == Stage.analysis).firstOrNull)),
 );
-
-/// Everyone People shows, hidden people included, as it changes.
-final peopleProvider = StreamProvider.autoDispose((ref) => ref.watch(peopleClientProvider).people());
 
 /// Moves only as the problem changes, not with a run's progress.
 final syncProblemProvider = Provider.autoDispose<SyncTrouble?>(

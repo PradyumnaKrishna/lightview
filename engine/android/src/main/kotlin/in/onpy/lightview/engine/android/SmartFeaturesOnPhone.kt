@@ -28,11 +28,13 @@ import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
@@ -43,6 +45,7 @@ import java.time.Clock
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 class SmartFeaturesOnPhone internal constructor(
     private val context: Context,
@@ -159,7 +162,7 @@ class SmartFeaturesOnPhone internal constructor(
     suspend fun faceImage(face: FaceKey): File? =
         withContext(Dispatchers.IO) { people.contentOf(face.toString())?.let { crops.crop(face, it) } }
 
-    /** Run once per process, before any work. */
+    @OptIn(FlowPreview::class)
     internal fun recover() {
         // What models no longer offered found stays; a new pack version re-derives once downloaded.
         models.cleanUp()
@@ -167,11 +170,7 @@ class SmartFeaturesOnPhone internal constructor(
         scope.launch { features.leaveUnofferedMode() }
         // A catalog rebuild leaves its copy of what analysis did empty.
         derivedStore.mirror()
-        // People's mirror: now, at once after a choice about people (here or synced), and while
-        // analysis adds faces, no sooner after the last began than REGROUP_EVERY (REGROUP_AWAY
-        // with the app away, as no screen shows People then) or REGROUP_SHARE times its
-        // duration, whichever is longer, so regrouping stays a tenth of the time at most. A
-        // failed pass (a bug) is logged, and the next change tries again.
+        // Regrouping is paced so it takes a tenth of the time at most while analysis adds faces.
         val regroup = Channel<Unit>(Channel.CONFLATED)
         val lastStarted = AtomicLong(0)
         val lastTook = AtomicLong(0)
@@ -182,8 +181,7 @@ class SmartFeaturesOnPhone internal constructor(
                     (if (inFront()) REGROUP_EVERY else REGROUP_AWAY).inWholeMilliseconds,
                     REGROUP_SHARE * lastTook.get(),
                 )
-        scope.launch { peopleChanges.collect { regroup.send(Unit) } }
-        // A switch's faces left move with each batch the Analysis stage keeps.
+        scope.launch { peopleChanges.debounce(CHOICES_SETTLE).collect { regroup.send(Unit) } }
         scope.launch { stage.saved.collect { features.refresh() } }
 
         fun regroupAfter(changes: Flow<*>) =
@@ -217,9 +215,9 @@ class SmartFeaturesOnPhone internal constructor(
                     val started = SystemClock.elapsedRealtime()
                     // Until it ends, the last one's duration counts, so one under way holds the sampler.
                     lastStarted.set(started)
-                    people.refresh()
+                    val regrouped = people.refresh()
                     lastTook.set(SystemClock.elapsedRealtime() - started)
-                    crops.prune(people::faceKeys)
+                    if (regrouped) crops.prune(people::faceKeys)
                 } catch (e: Exception) {
                     EngineLog.error("people refresh failed", e)
                 }
@@ -228,6 +226,7 @@ class SmartFeaturesOnPhone internal constructor(
     }
 
     private companion object {
+        val CHOICES_SETTLE = 2.seconds
         val REGROUP_EVERY = 1.minutes
         val REGROUP_AWAY = 5.minutes
         const val REGROUP_SHARE = 10L

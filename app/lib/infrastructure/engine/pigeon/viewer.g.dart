@@ -613,7 +613,7 @@ class ItemDetailsMessage {
   }
 }
 
-/// A face in an item, in thousandths of the upright photo, with whose it is.
+/// Box in thousandths of the upright photo; [atBack] for a small face nobody named.
 class ItemFaceMessage {
   ItemFaceMessage({
     required this.key,
@@ -623,6 +623,7 @@ class ItemFaceMessage {
     required this.y1,
     this.personId,
     this.name,
+    required this.atBack,
   });
 
   String key;
@@ -639,8 +640,10 @@ class ItemFaceMessage {
 
   String? name;
 
+  bool atBack;
+
   List<Object?> _toList() {
-    return <Object?>[key, x0, y0, x1, y1, personId, name];
+    return <Object?>[key, x0, y0, x1, y1, personId, name, atBack];
   }
 
   Object encode() {
@@ -657,6 +660,7 @@ class ItemFaceMessage {
       y1: result[4]! as int,
       personId: result[5] as String?,
       name: result[6] as String?,
+      atBack: result[7]! as bool,
     );
   }
 
@@ -675,7 +679,8 @@ class ItemFaceMessage {
         _deepEquals(x1, other.x1) &&
         _deepEquals(y1, other.y1) &&
         _deepEquals(personId, other.personId) &&
-        _deepEquals(name, other.name);
+        _deepEquals(name, other.name) &&
+        _deepEquals(atBack, other.atBack);
   }
 
   @override
@@ -684,7 +689,7 @@ class ItemFaceMessage {
 
   @override
   String toString() {
-    return 'ItemFaceMessage(key: $key, x0: $x0, y0: $y0, x1: $x1, y1: $y1, personId: $personId, name: $name)';
+    return 'ItemFaceMessage(key: $key, x0: $x0, y0: $y0, x1: $x1, y1: $y1, personId: $personId, name: $name, atBack: $atBack)';
   }
 }
 

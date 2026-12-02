@@ -13,7 +13,6 @@ import '../../domain/models/people.dart';
 import '../../domain/models/scope.dart';
 import '../../infrastructure/engine/clients.dart';
 import '../../providers/engine_providers.dart';
-import '../../providers/people_providers.dart';
 import '../../providers/viewer_providers.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
@@ -69,6 +68,14 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
 
   late String? _shownId = widget.id;
   DateTime? _shownAt;
+
+  /// The list paged through and its items read so far, by number. It stays ([_holding]) while
+  /// the viewer moves to where a new list has the item shown, and a person's while a change to
+  /// them is asked and while it loads again: the engine may drop a group's photos before the
+  /// change says where they went (merged into someone).
+  LibraryIndex? _list;
+  final _listed = <int, MediaItem>{};
+  bool _holding = false;
 
   bool _bars = true;
   bool _zoomed = false;
@@ -153,15 +160,6 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     if (status == AnimationStatus.reverse && _pages.hasClients && _pages.page != _current) {
       _pages.jumpToPage(_current);
     }
-  }
-
-  /// The list paged through. A person's photos follow the person to the new ID a change gave
-  /// them (naming a group, merging it), or the list would empty under the viewer.
-  Scope? get _scope {
-    final scope = widget.scope;
-    if (scope == null || scope.kind != ScopeKind.person) return scope;
-    final moved = ref.watch(personMovesProvider.select((m) => m[scope.key]));
-    return moved == null ? scope : personScope(moved);
   }
 
   bool _marked(MediaItem item, Mark mark) =>
@@ -284,10 +282,14 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
 
   /// Item [number] of what the viewer pages through, once loaded; null until then.
   MediaItem? _itemAt(int number) {
-    final scope = _scope;
+    final scope = widget.scope;
     if (scope == null) return ref.watch(singleItemProvider(widget.id)).value;
-    final index = ref.watch(libraryIndexProvider(scope)).value;
-    return index == null || !index.contains(number) ? null : viewerItemAt(ref, scope, index, number);
+    if (_holding) return _listed[number];
+    final index = _list;
+    if (index == null || !index.contains(number)) return null;
+    final item = viewerItemAt(ref, scope, index, number);
+    if (item != null) _listed[number] = item;
+    return item;
   }
 
   /// A second finger landed: the pages may have taken the first as a swipe before it,
@@ -298,52 +300,63 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     }
   }
 
-  // --- Following the item ---
-
-  /// Moves to where the item on screen now is, if the list changed under it: looks in
-  /// the month on screen and the month it was taken in, whichever have loaded.
-  void _follow(Scope scope, LibraryIndex index) {
+  /// True until the viewer is on the item's new place: while those months load, and while it moves.
+  bool _follow(Scope scope, LibraryIndex index) {
     final shownId = _shownId;
-    if (shownId == null) return;
-    // A list that emptied under the viewer (its person became another) has nothing at [_current].
-    if (index.contains(_current) && viewerItemAt(ref, scope, index, _current)?.id == shownId) return;
+    if (shownId == null) return false;
+    if (index.contains(_current) && viewerItemAt(ref, scope, index, _current)?.id == shownId) return false;
     final at = _shownAt;
     final chunks = {
       if (index.contains(_current)) index.chunkOf(_current),
       if (at != null) ...index.chunks.where((c) => !at.isBefore(c.from) && at.isBefore(c.until)),
     };
+    var loading = false;
     for (final chunk in chunks) {
-      final byDay = ref.read(chunkProvider((scope, chunk))).value;
-      if (byDay == null) continue;
+      final byDay = ref.watch(chunkProvider((scope, chunk))).value;
+      if (byDay == null) {
+        loading = true;
+        continue;
+      }
       for (final MapEntry(key: day, value: items) in byDay.entries) {
         final within = items.indexWhere((i) => i.id == shownId);
         final dayIndex = index.days.indexWhere((d) => d.day == day);
         if (within < 0 || dayIndex < 0) continue;
         final moved = index.startOf(dayIndex) + within;
-        if (moved == _current) return;
+        if (moved == _current) return false;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           setState(() => _current = moved);
-          if (_pages.hasClients) _pages.jumpToPage(moved);
+          // Not jumpToPage: measured against the list still laid out, a place past its end
+          // springs back to its last page.
+          if (_pages.hasClients) _pages.position.correctPixels(moved * _pages.position.viewportDimension);
         });
-        return;
+        return true;
       }
     }
+    return loading;
   }
 
   @override
   Widget build(BuildContext context) {
-    final scope = _scope;
+    final scope = widget.scope;
     final int count;
     if (scope == null) {
       final single = ref.watch(singleItemProvider(widget.id));
       if (single.isLoading && !single.hasValue) return const Scaffold(body: StateView.loading());
       count = single.value == null ? 0 : 1;
     } else {
-      final index = ref.watch(libraryIndexProvider(scope)).value;
-      if (index == null) return const Scaffold(body: StateView.loading());
-      _follow(scope, index);
-      count = index.itemCount;
+      final listed = ref.watch(libraryIndexProvider(scope));
+      final waiting = _list != null && scope.kind == ScopeKind.person && listed.isLoading;
+      final index = listed.value;
+      if (!waiting && index == null) return const Scaffold(body: StateView.loading());
+      // Until the viewer has moved to the item's new place, the list stays as it was: the new
+      // one may have nothing, or another item, where the viewer is.
+      _holding = waiting || (_follow(scope, index!) && _list != null);
+      if (!_holding && index != _list) {
+        _list = index;
+        _listed.clear();
+      }
+      count = _list!.itemCount;
     }
     if (_current < 0 || _current >= count) return const Scaffold(body: SizedBox.shrink());
     final item = _itemAt(_current);

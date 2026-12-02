@@ -323,13 +323,19 @@ class QuestionMessage {
 }
 
 class PeopleMessage {
-  PeopleMessage({required this.people});
+  PeopleMessage({required this.people, required this.moves, required this.changes});
 
   /// Named people first, then the rest, each by most photos; hidden ones included and marked.
   List<PersonMessage> people;
 
+  /// Read with [people], so the two agree.
+  Map<String, String> moves;
+
+  /// A change answered with [PersonOutcomeMessage.change] shows once this reaches it.
+  int changes;
+
   List<Object?> _toList() {
-    return <Object?>[people];
+    return <Object?>[people, moves, changes];
   }
 
   Object encode() {
@@ -338,7 +344,11 @@ class PeopleMessage {
 
   static PeopleMessage decode(Object result) {
     result as List<Object?>;
-    return PeopleMessage(people: (result[0]! as List<Object?>).cast<PersonMessage>());
+    return PeopleMessage(
+      people: (result[0]! as List<Object?>).cast<PersonMessage>(),
+      moves: (result[1]! as Map<Object?, Object?>).cast<String, String>(),
+      changes: result[2]! as int,
+    );
   }
 
   @override
@@ -350,7 +360,7 @@ class PeopleMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(people, other.people);
+    return _deepEquals(people, other.people) && _deepEquals(moves, other.moves) && _deepEquals(changes, other.changes);
   }
 
   @override
@@ -359,13 +369,13 @@ class PeopleMessage {
 
   @override
   String toString() {
-    return 'PeopleMessage(people: $people)';
+    return 'PeopleMessage(people: $people, moves: $moves, changes: $changes)';
   }
 }
 
-/// A face in an item, and who it is ([personId] null: no one yet).
+/// [personId] null: no one yet; [atBack] for a small face nobody named.
 class FaceInItemMessage {
-  FaceInItemMessage({required this.face, this.personId, this.name, required this.personHidden});
+  FaceInItemMessage({required this.face, this.personId, this.name, required this.personHidden, required this.atBack});
 
   FaceMessage face;
 
@@ -375,8 +385,10 @@ class FaceInItemMessage {
 
   bool personHidden;
 
+  bool atBack;
+
   List<Object?> _toList() {
-    return <Object?>[face, personId, name, personHidden];
+    return <Object?>[face, personId, name, personHidden, atBack];
   }
 
   Object encode() {
@@ -390,6 +402,7 @@ class FaceInItemMessage {
       personId: result[1] as String?,
       name: result[2] as String?,
       personHidden: result[3]! as bool,
+      atBack: result[4]! as bool,
     );
   }
 
@@ -405,7 +418,8 @@ class FaceInItemMessage {
     return _deepEquals(face, other.face) &&
         _deepEquals(personId, other.personId) &&
         _deepEquals(name, other.name) &&
-        _deepEquals(personHidden, other.personHidden);
+        _deepEquals(personHidden, other.personHidden) &&
+        _deepEquals(atBack, other.atBack);
   }
 
   @override
@@ -414,22 +428,24 @@ class FaceInItemMessage {
 
   @override
   String toString() {
-    return 'FaceInItemMessage(face: $face, personId: $personId, name: $name, personHidden: $personHidden)';
+    return 'FaceInItemMessage(face: $face, personId: $personId, name: $name, personHidden: $personHidden, atBack: $atBack)';
   }
 }
 
 class PersonOutcomeMessage {
-  PersonOutcomeMessage({required this.result, this.id, this.undo});
+  PersonOutcomeMessage({required this.result, this.id, required this.change, this.undo});
 
   PersonResult result;
 
   String? id;
 
+  int change;
+
   /// For a merge or an answer: what [PeopleApi.undo] takes, while its toast shows.
   int? undo;
 
   List<Object?> _toList() {
-    return <Object?>[result, id, undo];
+    return <Object?>[result, id, change, undo];
   }
 
   Object encode() {
@@ -438,7 +454,12 @@ class PersonOutcomeMessage {
 
   static PersonOutcomeMessage decode(Object result) {
     result as List<Object?>;
-    return PersonOutcomeMessage(result: result[0]! as PersonResult, id: result[1] as String?, undo: result[2] as int?);
+    return PersonOutcomeMessage(
+      result: result[0]! as PersonResult,
+      id: result[1] as String?,
+      change: result[2]! as int,
+      undo: result[3] as int?,
+    );
   }
 
   @override
@@ -450,7 +471,10 @@ class PersonOutcomeMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(result, other.result) && _deepEquals(id, other.id) && _deepEquals(undo, other.undo);
+    return _deepEquals(result, other.result) &&
+        _deepEquals(id, other.id) &&
+        _deepEquals(change, other.change) &&
+        _deepEquals(undo, other.undo);
   }
 
   @override
@@ -459,7 +483,7 @@ class PersonOutcomeMessage {
 
   @override
   String toString() {
-    return 'PersonOutcomeMessage(result: $result, id: $id, undo: $undo)';
+    return 'PersonOutcomeMessage(result: $result, id: $id, change: $change, undo: $undo)';
   }
 }
 
@@ -662,7 +686,7 @@ class PeopleApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<String>();
   }
 
-  /// [personId]'s faces, clearest first, to choose a cover from.
+  /// Clear faces first, one per shot, spread over days; then the others, best first; then repeats of a shot.
   Future<List<FaceMessage>> personFaces(String personId) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.PeopleApi.personFaces$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(

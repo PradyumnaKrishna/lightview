@@ -6,7 +6,6 @@ import `in`.onpy.lightview.engine.library.ItemFace
 import `in`.onpy.lightview.engine.ml.People
 import `in`.onpy.lightview.engine.user.AlbumName
 import `in`.onpy.lightview.engine.user.FaceKey
-import `in`.onpy.lightview.engine.user.PersonChoices
 import `in`.onpy.lightview.host.people.FaceInItemMessage
 import `in`.onpy.lightview.host.people.FaceMessage
 import `in`.onpy.lightview.host.people.PeopleApi
@@ -31,14 +30,15 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
     PeopleApi {
     private val streaming = Streaming(scope)
 
-    /** Merges, answers and renames the app may still take back; the newest few. */
-    private val undos = LinkedHashMap<Long, PersonChoices.Undo>()
+    private val undos = LinkedHashMap<Long, People.Undo>()
     private var nextUndo = 0L
 
     override fun onListen(p0: Any?, sink: PigeonEventSink<PeopleMessage>) =
         streaming.start({
             val library = engine().library
-            library.peopleChanges().map { PeopleMessage(library.people().map { it.toMessage() }) }
+            library.peopleShown().map { shown ->
+                PeopleMessage(shown.people.map { it.toMessage() }, shown.moves, shown.changes)
+            }
         }, sink::success) { sink.error("engine", it.message, null) }
 
     override fun onCancel(p0: Any?) = streaming.stop()
@@ -72,12 +72,15 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
     }
 
     override suspend fun personFaces(personId: String): List<FaceMessage> =
-        io { engine().library.personFaces(personId).map { it.toMessage() } }
+        io {
+            val shown = engine().library.personFaces(personId).associateBy { it.key }
+            people().coverFaces(personId, shown.keys.toList()).map { shown.getValue(it).toMessage() }
+        }
 
     override suspend fun facesIn(itemId: String): List<FaceInItemMessage> =
         io {
             engine().library.facesIn(itemId).map {
-                FaceInItemMessage(it.face.toMessage(), it.personId, it.name, it.personHidden)
+                FaceInItemMessage(it.face.toMessage(), it.personId, it.name, it.personHidden, it.atBack)
             }
         }
 
@@ -107,7 +110,7 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
             if (faces.isEmpty()) {
                 outcome(PersonResult.NOT_FOUND)
             } else {
-                io { PersonOutcomeMessage(PersonResult.DONE, people().newPerson(faces, parsed)) }
+                io { outcome(PersonResult.DONE, people().newPerson(faces, parsed)) }
             }
         }
 
@@ -135,15 +138,23 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
                     synchronized(undos) {
                         val handle = nextUndo++
                         undos[handle] = done.undo
-                        // Only the newest are offered back: a toast, or Review's History.
+                        // Only the newest are offered back: an Undo toast lasts 3 s.
                         while (undos.size > KEPT_UNDOS) undos.remove(undos.keys.first())
                         handle
                     }
-                PersonOutcomeMessage(PersonResult.DONE, done.id, handle)
+                outcome(PersonResult.DONE, done.id, handle)
             }
         }
 
-    private fun outcome(result: PersonResult) = PersonOutcomeMessage(result)
+    /** [result], with the people stream's count that shows it: People's changes are written by now. */
+    private fun outcome(result: PersonResult, id: String? = null, undo: Long? = null) =
+        PersonOutcomeMessage(result, id, people().moves.changes.value, undo)
+
+    private fun People.Outcome.toMessage() =
+        when (this) {
+            is People.Outcome.Done -> outcome(PersonResult.DONE, id)
+            People.Outcome.NotFound -> outcome(PersonResult.NOT_FOUND)
+        }
 
     /** [then] with [name] as a person's name, null when blank; a name that can't be one is refused. */
     private inline fun named(name: String, then: (AlbumName?) -> PersonOutcomeMessage): PersonOutcomeMessage {
@@ -154,7 +165,7 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
     private fun people() = engine().smartFeatures.people
 
     private companion object {
-        const val KEPT_UNDOS = 64
+        const val KEPT_UNDOS = 16
     }
 }
 
@@ -166,9 +177,3 @@ private fun ItemFace.toMessage() = FaceMessage(itemId, key, x0, y0, x1, y1)
 
 private fun `in`.onpy.lightview.engine.library.PersonSummary.toMessage() =
     PersonMessage(id, name, hidden, cover.toMessage(), photos.toLong())
-
-private fun People.Outcome.toMessage() =
-    when (this) {
-        is People.Outcome.Done -> PersonOutcomeMessage(PersonResult.DONE, id)
-        People.Outcome.NotFound -> PersonOutcomeMessage(PersonResult.NOT_FOUND)
-    }

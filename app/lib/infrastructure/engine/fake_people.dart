@@ -45,7 +45,9 @@ class FakePeople implements PeopleClient {
   final void Function()? onChanged;
   ContactsAccess contacts;
   final _people = <String, _FakePerson>{};
-  final _changes = StreamController<List<Person>>.broadcast();
+  final _changes = StreamController<PeopleShown>.broadcast();
+
+  final _moves = <String, String>{};
 
   /// What each undo handle takes back.
   final _undos = <int, void Function()>{};
@@ -57,8 +59,14 @@ class FakePeople implements PeopleClient {
   var _nextId = 0;
   var _nextSlot = 0;
 
-  /// Whether person [id] is in item [itemId], as decided or grouped: the Person scope.
-  bool holds(String id, String itemId) => _people[id]?.items.contains(itemId) ?? false;
+  bool holds(String id, String itemId) => _find(id)?.items.contains(itemId) ?? false;
+
+  String _resolve(String id) => switch (_moves[id]) {
+    final next? => _resolve(next),
+    null => id,
+  };
+
+  _FakePerson? _find(String id) => _people[_resolve(id)];
 
   List<Person> get now {
     final shown = [
@@ -72,15 +80,19 @@ class FakePeople implements PeopleClient {
     return shown;
   }
 
+  PeopleShown get _shown => (people: now, moves: {for (final id in _moves.keys) id: _resolve(id)}, changes: _version);
+
+  var _version = 0;
+
   @override
-  Stream<List<Person>> people() async* {
-    yield now;
+  Stream<PeopleShown> people() async* {
+    yield _shown;
     yield* _changes.stream;
   }
 
   @override
   Future<List<Suggestion>> suggestions(String personId) async {
-    final person = _people[personId];
+    final person = _find(personId);
     if (person == null) return [];
     final refused = _refused[personId] ?? const <String>{};
     final named = [
@@ -136,7 +148,7 @@ class FakePeople implements PeopleClient {
 
   @override
   Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no}) async {
-    final person = _people[id];
+    final person = _find(id);
     if (person == null) return const PersonNotFound();
     _own(person);
     final moved = <(_FakePerson?, String, bool)>[];
@@ -169,7 +181,7 @@ class FakePeople implements PeopleClient {
       refused.removeAll(added);
     };
     _changed();
-    return PersonDone(person.id, undo: undo);
+    return PersonDone(person.id, undo: undo, change: _version);
   }
 
   @override
@@ -186,20 +198,35 @@ class FakePeople implements PeopleClient {
 
   @override
   Future<List<Face>> personFaces(String personId) async {
-    final p = _people[personId];
+    final p = _find(personId);
     if (p == null) return [];
-    return [for (final item in p.items.take(24)) _faceOf(item, p.slot)];
+    return [for (final item in p.items) _faceOf(item, p.slot)];
   }
 
+  /// As the engine's, with no pixels to measure: a face nobody named is at the back when less
+  /// than half as wide as the widest.
   @override
-  Future<List<FaceInItem>> facesIn(String itemId) async => [
-    for (final p in _people.values)
-      if (p.items.contains(itemId) && !_ignored.contains(_faceOf(itemId, p.slot).key))
-        (face: _faceOf(itemId, p.slot), personId: p.id, name: p.name, personHidden: p.hidden),
-    for (final f in _loose.values)
-      if (f.itemId == itemId && _owner(f) == null && !_ignored.contains(f.key))
-        (face: f, personId: null, name: null, personHidden: false),
-  ];
+  Future<List<FaceInItem>> facesIn(String itemId) async {
+    final found = [
+      for (final p in _people.values)
+        if (p.items.contains(itemId) && !_ignored.contains(_faceOf(itemId, p.slot).key))
+          (face: _faceOf(itemId, p.slot), id: p.id, name: p.name, hidden: p.hidden),
+      for (final f in _loose.values)
+        if (f.itemId == itemId && _owner(f) == null && !_ignored.contains(f.key))
+          (face: f, id: null, name: null, hidden: false),
+    ];
+    final widest = found.fold(0, (w, f) => max(w, f.face.x1 - f.face.x0));
+    return [
+      for (final f in found)
+        (
+          face: f.face,
+          personId: f.id,
+          name: f.name,
+          personHidden: f.hidden,
+          atBack: f.name == null && (f.face.x1 - f.face.x0) * 2 < widest,
+        ),
+    ];
+  }
 
   @override
   Future<String?> faceImage(Face face) async => null;
@@ -208,25 +235,26 @@ class FakePeople implements PeopleClient {
   Future<PersonOutcome> rename(String id, String name) async {
     final trimmed = name.trim();
     if (trimmed.length > 100) return const PersonBadName();
-    final person = _people[id];
+    final person = _find(id);
     if (person == null) return const PersonNotFound();
-    final wasGroup = isGroupId(id);
+    final group = isGroupId(person.id) ? person.id : null;
     final before = person.name;
     final owner = _own(person);
     owner.name = trimmed.isEmpty ? null : trimmed;
     final undo = _nextId++;
     _undos[undo] = () {
       owner.name = before;
-      if (wasGroup) {
-        final entries = [for (final e in _people.entries) e.value == owner ? MapEntry(id, owner) : e];
+      if (group != null) {
+        final entries = [for (final e in _people.entries) e.value == owner ? MapEntry(group, owner) : e];
         _people
           ..clear()
           ..addEntries(entries);
-        owner.id = id;
+        owner.id = group;
+        _moves.remove(group);
       }
     };
     _changed();
-    return PersonDone(owner.id, undo: undo);
+    return PersonDone(owner.id, undo: undo, change: _version);
   }
 
   @override
@@ -270,7 +298,7 @@ class FakePeople implements PeopleClient {
       slot: _nextSlot++,
     );
     _changed();
-    return PersonDone(id);
+    return PersonDone(id, change: _version);
   }
 
   @override
@@ -283,11 +311,14 @@ class FakePeople implements PeopleClient {
     _changed();
   }
 
+  /// Holds a merge's answer once it is made, as the engine answers after writing it, for tests.
+  Completer<void>? holdMerge;
+
   @override
   Future<PersonOutcome> merge(String into, List<String> others) async {
-    final target = _people[into];
-    final gone = [for (final id in others) ?_people[id]];
-    if (target == null || gone.length != others.length || others.contains(into)) return const PersonNotFound();
+    final target = _find(into);
+    final gone = [for (final id in others) ?_find(id)];
+    if (target == null || gone.length != others.length || gone.contains(target)) return const PersonNotFound();
     _own(target);
     final before = {...target.items};
     final beforeName = target.name;
@@ -295,6 +326,7 @@ class FakePeople implements PeopleClient {
       target.items.addAll(p.items);
       target.name ??= p.name;
       _people.remove(p.id);
+      _moves[p.id] = target.id;
     }
     final undo = _nextId++;
     _undos[undo] = () {
@@ -304,10 +336,12 @@ class FakePeople implements PeopleClient {
       target.name = beforeName;
       for (final p in gone) {
         _people[p.id] = p;
+        _moves.remove(p.id);
       }
     };
     _changed();
-    return PersonDone(target.id, undo: undo);
+    await holdMerge?.future;
+    return PersonDone(target.id, undo: undo, change: _version);
   }
 
   @override
@@ -317,11 +351,11 @@ class FakePeople implements PeopleClient {
   }
 
   PersonOutcome _edit(String id, void Function(_FakePerson) change) {
-    final p = _people[id];
+    final p = _find(id);
     if (p == null) return const PersonNotFound();
     change(_own(p));
     _changed();
-    return PersonDone(p.id);
+    return PersonDone(p.id, change: _version);
   }
 
   /// A group the user changes becomes a person with a new ID, as the engine's do.
@@ -333,12 +367,14 @@ class FakePeople implements PeopleClient {
       ..clear()
       ..addEntries(entries);
     if (_refused.remove(p.id) case final refused?) _refused[id] = refused;
+    _moves[p.id] = id;
     return p..id = id;
   }
 
   /// Every change is a choice, which moves the library generation as the engine's do.
   void _changed() {
-    _changes.add(now);
+    _version++;
+    _changes.add(_shown);
     onChanged?.call();
   }
 

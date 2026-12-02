@@ -2,10 +2,18 @@
 package `in`.onpy.lightview.engine.ml
 
 import `in`.onpy.lightview.engine.PipelineHarness
+import `in`.onpy.lightview.engine.library.ItemQuery
 import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.user.AlbumName
 import `in`.onpy.lightview.engine.user.FaceKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -26,7 +34,7 @@ class PeopleChangesTest {
         val runtime = FakeRuntime().apply { faceIn = h.faces(decoder, who) }
         h.analysis(runtime, decoder).slice { true }
         h.people.refresh()
-        return h to Library(h.catalog.db, h.files)
+        return h to Library(h.catalog.db, h.files, h.people.moves)
     }
 
     @Test
@@ -53,6 +61,86 @@ class PeopleChangesTest {
             val person = library.people().single()
             assertEquals(asha to "Asha", person.id to person.name)
             assertEquals(8, person.photos)
+        }
+
+    @Test
+    fun `naming a group and undoing it show before any regroup`() =
+        runTest {
+            val (h, library) = library(mapOf("a" to 8))
+            val group = library.people().single().id
+
+            val named = assertIs<People.Undoable.Done>(h.people.rename(group, AlbumName.parse("Asha")))
+            val shown = library.people().single()
+            h.people.undo(named.undo)
+
+            assertEquals(Triple(named.id, "Asha", 8), Triple(shown.id, shown.name, shown.photos))
+            assertEquals(Triple(group, null, 8), library.people().single().let { Triple(it.id, it.name, it.photos) })
+        }
+
+    @Test
+    fun `people come with where a named group went, and its undo takes that back`() =
+        runTest {
+            val (h, library) = library(mapOf("a" to 8))
+            val group = library.people().single().id
+
+            val named = assertIs<People.Undoable.Done>(h.people.rename(group, AlbumName.parse("Asha")))
+            val shown = library.peopleShown().first()
+            h.people.undo(named.undo)
+            val undone = library.peopleShown().first()
+
+            assertEquals(listOf(named.id) to mapOf(group to named.id), shown.people.map { it.id } to shown.moves)
+            assertEquals(listOf(group) to emptyMap(), undone.people.map { it.id } to undone.moves)
+        }
+
+    @Test
+    fun `a change the user makes reaches the people stream at once, whatever its pace`() =
+        runBlocking {
+            val (h, library) = library(mapOf("a" to 8))
+            val shown = library.peopleShown(Duration.ofHours(1)).flowOn(Dispatchers.Default).produceIn(this)
+            val group = withTimeout(5_000) { shown.receive() }.people.single().id
+
+            h.people.rename(group, AlbumName.parse("Asha"))
+
+            assertEquals("Asha", withTimeout(5_000) { shown.receive() }.people.single().name)
+            shown.cancel()
+        }
+
+    @Test
+    fun `a group's photos are its person's once named, and theirs they merged into`() =
+        runTest {
+            val (h, library) = library(mapOf("a" to 8))
+            val keys =
+                h.catalog.db.peopleQueries
+                    .allFaces()
+                    .executeAsList()
+                    .map { FaceKey.parse(it.face_key)!! }
+            val asha = h.people.newPerson(keys.take(3), AlbumName.parse("Asha"))
+            h.people.decide(asha, keys.drop(3), confirmed = false)
+            h.people.refresh()
+            val group = library.people().single { it.name == null }.id
+
+            val ravi = assertIs<People.Undoable.Done>(h.people.rename(group, AlbumName.parse("Ravi"))).id
+            h.people.refresh()
+            assertIs<People.Undoable.Done>(h.people.merge(asha, listOf(ravi)))
+            h.people.refresh()
+
+            assertEquals(listOf(8L, 8L), listOf(group, ravi).map { library.count(ItemQuery.Person(it)) })
+        }
+
+    @Test
+    fun `a regroup that started before a change doesn't overwrite it`() =
+        runTest {
+            val (h, library) = library(mapOf("a" to 8))
+            val asha =
+                assertIs<People.Undoable.Done>(
+                    h.people.rename(library.people().single().id, AlbumName.parse("Asha")),
+                ).id
+            val started = h.people.regroup()
+
+            h.people.decide(asha, listOf(FaceKey.parse(library.personFaces(asha).first().key)!!), confirmed = false)
+            h.people.commit(started)
+
+            assertEquals(7, library.people().single().photos)
         }
 
     @Test
@@ -157,5 +245,29 @@ class PeopleChangesTest {
                     .persons
                     .isEmpty(),
             )
+        }
+
+    @Test
+    fun `merging a group into a person changes what People shows once, wholly`() =
+        runTest {
+            val (h, library) = library(mapOf("a" to 8))
+            val keys =
+                h.catalog.db.peopleQueries
+                    .allFaces()
+                    .executeAsList()
+                    .map { FaceKey.parse(it.face_key)!! }
+            val asha = h.people.newPerson(keys.take(3), AlbumName.parse("Asha"))
+            h.people.decide(asha, keys.drop(3), confirmed = false)
+            h.people.refresh()
+            val group = library.people().single { it.name == null }.id
+            var writes = 0
+            h.catalog.db.peopleQueries
+                .persons()
+                .addListener { writes++ }
+
+            assertIs<People.Undoable.Done>(h.people.merge(asha, listOf(group)))
+
+            assertEquals(1, writes)
+            assertEquals(listOf(8), library.people().map { it.photos })
         }
 }

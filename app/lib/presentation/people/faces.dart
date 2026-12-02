@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,14 +23,15 @@ class PersonFace extends ConsumerWidget {
       FaceAvatar(path: ref.watch(faceImageProvider(face)).value, size: size, ringed: ringed);
 }
 
+/// What a screen reader says for a face shown without a name, where no person is meant.
+const aFace = 'Face';
+
 extension FaceBox on Face {
   /// Where the face is on its photo, in thousandths of the upright photo.
   Rect get box => Rect.fromLTRB(x0.toDouble(), y0.toDouble(), x1.toDouble(), y1.toDouble());
 }
 
-/// How a face among others is marked: [picked] ringed and ticked, [off] faded under a crossed-out
-/// eye (hidden, or not the person), [unknown] with a "?" (no one yet; not a tap target).
-enum FaceMark { none, picked, off, unknown }
+enum FaceMark { none, picked, notThem, off, unknown }
 
 /// A face with its [caption] under it, or none; without a caption a screen reader says
 /// [label]. One semantics node, so a screen reader announces the face and can tap it.
@@ -43,6 +46,7 @@ class FaceTile extends StatelessWidget {
     this.mark = FaceMark.none,
     this.selected = false,
     this.onTap,
+    this.onLongPress,
   });
 
   final Face face;
@@ -52,22 +56,29 @@ class FaceTile extends StatelessWidget {
   final FaceMark mark;
   final bool selected;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final caption = this.caption;
-    final avatar = PersonFace(face: face, size: size, ringed: selected || mark == FaceMark.picked);
+    final ringed = selected || mark == FaceMark.picked || mark == FaceMark.notThem;
+    final avatar = PersonFace(face: face, size: size, ringed: ringed);
     final marked = switch (mark) {
       FaceMark.none => avatar,
-      FaceMark.picked => Stack(
+      FaceMark.picked || FaceMark.notThem => Stack(
         clipBehavior: Clip.none,
         children: [
           avatar,
           Positioned(
             right: 0,
             top: 0,
-            child: _Badge(Icons.check, size: size * 0.28, color: palette.accent, onColor: palette.onAccent),
+            child: _Badge(
+              mark == FaceMark.picked ? Icons.check : Icons.close,
+              size: size * 0.28,
+              color: palette.accent,
+              onColor: palette.onAccent,
+            ),
           ),
         ],
       ),
@@ -111,7 +122,7 @@ class FaceTile extends StatelessWidget {
                   type: MaterialType.transparency,
                   shape: const CircleBorder(),
                   clipBehavior: Clip.antiAlias,
-                  child: InkWell(onTap: onTap, customBorder: const CircleBorder()),
+                  child: InkWell(onTap: onTap, onLongPress: onLongPress, customBorder: const CircleBorder()),
                 ),
               ),
             ],
@@ -136,11 +147,11 @@ class FaceTile extends StatelessWidget {
     );
     final touchable = onTap == null
         ? tile
-        : GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: tile);
+        : GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, onLongPress: onLongPress, child: tile);
     return MergeSemantics(
       child: Semantics(
         button: onTap != null,
-        selected: selected || mark == FaceMark.picked || mark == FaceMark.off,
+        selected: ringed || mark == FaceMark.off,
         label: caption == null ? label : null,
         child: touchable,
       ),
@@ -173,8 +184,6 @@ class _Badge extends StatelessWidget {
 
 double _captionHeight(BuildContext context) => Space.xs + MediaQuery.textScalerOf(context).scale(20);
 
-/// [items]' faces [columns] across, as a sliver: People, Hide people, Merge, Choose cover,
-/// Review's Some. With [caption], every cell keeps a caption's room.
 class FaceGrid<T> extends StatelessWidget {
   const FaceGrid({
     super.key,
@@ -184,16 +193,18 @@ class FaceGrid<T> extends StatelessWidget {
     this.caption,
     this.label = aFace,
     this.mark,
-    this.columns = 3,
+    this.maxSize,
+    this.onLongPress,
   });
 
   final List<T> items;
   final Face Function(T item) face;
   final ValueChanged<T> onTap;
+  final ValueChanged<T>? onLongPress;
+  final double? maxSize;
   final String? Function(T item)? caption;
   final String label;
   final FaceMark Function(T item)? mark;
-  final int columns;
 
   @override
   Widget build(BuildContext context) {
@@ -202,6 +213,8 @@ class FaceGrid<T> extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
       sliver: SliverLayoutBuilder(
         builder: (context, constraints) {
+          final maxSize = this.maxSize;
+          final columns = maxSize == null ? 3 : max(2, (constraints.crossAxisExtent / maxSize).ceil());
           final cell = (constraints.crossAxisExtent - (columns - 1) * Space.s) / columns;
           final size = cell * 0.86;
           return SliverGrid.builder(
@@ -223,6 +236,10 @@ class FaceGrid<T> extends StatelessWidget {
                   label: label,
                   mark: mark?.call(item) ?? FaceMark.none,
                   onTap: () => onTap(item),
+                  onLongPress: switch (onLongPress) {
+                    final hold? => () => hold(item),
+                    null => null,
+                  },
                 ),
               );
             },
@@ -233,9 +250,6 @@ class FaceGrid<T> extends StatelessWidget {
   }
 }
 
-/// [items]' faces in a row that scrolls sideways, built as they show: Review, Search and the
-/// Library tile. With [caption], each face is named under it ("Not named yet" for a screen
-/// reader when it has none) and the row keeps a caption's room.
 class FaceStrip<T> extends StatelessWidget {
   const FaceStrip({
     super.key,

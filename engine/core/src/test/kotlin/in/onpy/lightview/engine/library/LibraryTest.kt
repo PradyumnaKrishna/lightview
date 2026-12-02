@@ -79,7 +79,7 @@ class LibraryTest {
             pipeline.source.put("a.jpg", testJpeg("2025:07:14 10:00:00"))
             pipeline.list()
             pipeline.readDetails()
-            val changes = library.peopleChanges(Duration.ofMillis(10)).flowOn(Dispatchers.Default).produceIn(this)
+            val changes = library.peopleShown(Duration.ofMillis(10)).flowOn(Dispatchers.Default).produceIn(this)
             withTimeout(5_000) { changes.receive() }
 
             pipeline.deriveThumbnails()
@@ -165,5 +165,32 @@ class LibraryTest {
 
             assertEquals(2, library.people().single().photos)
             assertEquals(2, library.count(ItemQuery.Person("asha")))
+        }
+
+    @Test
+    fun `a small face is at the back unless it is named`() =
+        runBlocking {
+            pipeline.source.put("a.jpg", testJpeg("2025:07:14 10:00:00"))
+            pipeline.list()
+            pipeline.readDetails()
+            val id = pipeline.catalog.assetAt("a.jpg")!!.id
+            val fp =
+                pipeline.catalog.db.assetMetadataQueries
+                    .fingerprintsOf(listOf(id))
+                    .executeAsOne()
+                    .fingerprint!!
+            val people = pipeline.catalog.db.peopleQueries
+            people.putPerson(People_person("asha", "Asha", 0, null))
+
+            // Its size is unknown, so its master counts as 1440 px square: 30 thousandths are 43 px, 20 are 29.
+            fun face(x0: Long, side: Long, person: String?) {
+                val (x1, y1) = x0 + side to 100 + side
+                people.putFace(People_face("$fp:$x0,100,$x1,$y1", fp, fp, x0, 100, x1, y1, 0.9, person, null, null))
+            }
+            face(100, 30, null)
+            face(400, 20, null)
+            face(700, 20, "asha")
+
+            assertEquals(listOf(false, true, false), library.facesIn(id).map { it.atBack })
         }
 }

@@ -49,6 +49,9 @@ DELETE FROM person WHERE id = ?;
 personFaces:
 SELECT * FROM person_face;
 
+personFacesOf:
+SELECT * FROM person_face WHERE person_id IN ?;
+
 clearFacesOf:
 DELETE FROM person_face WHERE person_id = ?;
 

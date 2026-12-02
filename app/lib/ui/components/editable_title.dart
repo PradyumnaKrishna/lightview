@@ -6,8 +6,9 @@ import '../tokens.dart';
 import '../typography.dart';
 
 /// A title edited where it is shown: tapping it turns it into a text field. Enter or tapping
-/// away calls [onSave] with the trimmed text (an empty one takes the value away); back
-/// cancels. Text left unchanged saves nothing.
+/// away calls [onSave] with the trimmed text (an empty one takes the value away), which shows
+/// until [onSave] ends: by then [value] has it, or it was refused. Back cancels. Text left
+/// unchanged saves nothing.
 ///
 /// [below], given what is typed, may show a widget under the field while it is edited, floating
 /// over the page as suggestions do, so nothing on it moves as the text changes; taps in it don't
@@ -25,7 +26,7 @@ class EditableTitle extends StatefulWidget {
   final String? value;
   final String placeholder;
   final TextStyle? style;
-  final ValueChanged<String> onSave;
+  final Future<void> Function(String) onSave;
   final Widget? Function(String typed, ValueChanged<String> use)? below;
 
   @override
@@ -38,6 +39,9 @@ class _EditableTitleState extends State<EditableTitle> {
   final _link = LayerLink();
   final _below = OverlayPortalController();
   bool _editing = false;
+
+  /// What [EditableTitle.onSave] is saving.
+  String? _saving;
 
   @override
   void initState() {
@@ -65,14 +69,27 @@ class _EditableTitleState extends State<EditableTitle> {
     final typed = _text.text.trim();
     if (_below.isShowing) _below.hide();
     setState(() => _editing = false);
-    if (save && typed != (widget.value ?? '')) widget.onSave(typed);
+    if (save && typed != (widget.value ?? '')) _save(typed);
+  }
+
+  Future<void> _save(String typed) async {
+    setState(() => _saving = typed);
+    try {
+      await widget.onSave(typed);
+    } finally {
+      if (mounted) setState(() => _saving = null);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final style = widget.style;
     if (!_editing) {
-      final value = widget.value;
+      final value = switch (_saving) {
+        null => widget.value,
+        '' => null,
+        final saving => saving,
+      };
       return InkWell(
         onTap: _edit,
         child: Text(

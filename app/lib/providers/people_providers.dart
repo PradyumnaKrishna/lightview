@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/models/people.dart';
@@ -17,10 +20,32 @@ final peopleFeatureProvider = Provider.autoDispose<SmartFeature?>(
   ),
 );
 
-/// Everyone People shows: hidden people left out. Null until people first arrive.
-final visiblePeopleProvider = Provider.autoDispose<List<Person>?>(
-  (ref) => ref.watch(peopleProvider.select((v) => v.value?.where((p) => !p.hidden).toList())),
-);
+final peopleProvider = StreamProvider.autoDispose<PeopleShown>((ref) => ref.watch(peopleClientProvider).people());
+
+/// Waits until People shows the change [done] made, so a page closing after it uncovers the
+/// change, not the people as they were. Gives up after a second: the stream may have failed.
+Future<void> peopleShowing(ProviderContainer container, PersonDone done) async {
+  final shown = Completer<void>();
+  final watching = container.listen(peopleProvider, (_, now) {
+    if ((now.value?.changes ?? -1) >= done.change && !shown.isCompleted) shown.complete();
+  }, fireImmediately: true);
+  try {
+    await shown.future.timeout(const Duration(seconds: 1), onTimeout: () {});
+  } finally {
+    watching.close();
+  }
+}
+
+/// Hidden people left out; null until people first arrive.
+final visiblePeopleProvider = NotifierProvider.autoDispose<_VisiblePeople, List<Person>?>(_VisiblePeople.new);
+
+class _VisiblePeople extends Notifier<List<Person>?> {
+  @override
+  List<Person>? build() => ref.watch(peopleProvider).value?.people.where((p) => !p.hidden).toList();
+
+  @override
+  bool updateShouldNotify(List<Person>? previous, List<Person>? next) => !listEquals(previous, next);
+}
 
 /// The named people People shows: the picker lists them, and a typed name is checked against them.
 final namedPeopleProvider = Provider.autoDispose<List<Person>>(
@@ -30,50 +55,15 @@ final namedPeopleProvider = Provider.autoDispose<List<Person>>(
   ],
 );
 
-/// Where people moved this session, old ID to new: a group the user changes becomes a
-/// person with a new ID, and pages opened on the group follow it.
-final personMovesProvider = NotifierProvider<PersonMoves, Map<String, String>>(PersonMoves.new);
-
-class PersonMoves extends Notifier<Map<String, String>> {
-  @override
-  Map<String, String> build() => const {};
-
-  /// Records where a change asked of person [asked] left them.
-  void record(String asked, PersonOutcome outcome) {
-    if (outcome case PersonDone(:final id) when id != asked) {
-      state = {for (final MapEntry(:key, :value) in state.entries) key: value == asked ? id : value, asked: id};
-    }
-  }
-
-  /// Forgets where [asked] went, as its change was undone: pages on it, and on what moved to it, stay on it.
-  void forget(String asked) {
-    final id = state[asked];
-    if (id == null) return;
-    state = {
-      for (final MapEntry(:key, :value) in state.entries)
-        if (key != asked) key: value == id ? asked : value,
-    };
-  }
-}
-
-/// The people a change is being asked of now ([changePerson]): until it answers, the people
-/// list may have dropped them before saying where they went.
-final personChangingProvider = NotifierProvider<PersonChanging, Set<String>>(PersonChanging.new);
-
-class PersonChanging extends Notifier<Set<String>> {
-  @override
-  Set<String> build() => const {};
-
-  void begin(String id) => state = {...state, id};
-
-  void end(String id) => state = {...state}..remove(id);
-}
-
-/// Person [id] as People shows them now, following a move; null while unknown or gone.
-final personProvider = Provider.autoDispose.family<Person?, String>((ref, id) {
-  final now = ref.watch(personMovesProvider.select((m) => m[id])) ?? id;
-  return ref.watch(peopleProvider.select((v) => v.value?.where((p) => p.id == now).firstOrNull));
-});
+/// Follows a move; null while unknown or gone.
+final personProvider = Provider.autoDispose.family<Person?, String>(
+  (ref, id) => ref.watch(
+    peopleProvider.select((v) {
+      final now = v.value?.moves[id] ?? id;
+      return v.value?.people.where((p) => p.id == now).firstOrNull;
+    }),
+  ),
+);
 
 /// Read once per visit: Review keeps its own queue.
 final suggestionsProvider = FutureProvider.autoDispose.family<List<Suggestion>, String>(
@@ -92,7 +82,7 @@ final questionCountProvider = FutureProvider.autoDispose<int>((ref) async {
   return ref.watch(peopleClientProvider).questionCount();
 });
 
-/// Person [id]'s faces, clearest first.
+/// Person [id]'s faces in Choose cover's order.
 final personFacesProvider = FutureProvider.autoDispose.family<List<Face>, String>(
   (ref, id) => ref.watch(peopleClientProvider).personFaces(id),
 );
@@ -102,6 +92,3 @@ final personFacesProvider = FutureProvider.autoDispose.family<List<Face>, String
 final faceImageProvider = FutureProvider.autoDispose.family<String?, Face>(
   (ref, face) => ref.watch(peopleClientProvider).faceImage(face),
 );
-
-/// The fewest photos a group not named yet is in to show on People itself.
-const bigGroup = 10;

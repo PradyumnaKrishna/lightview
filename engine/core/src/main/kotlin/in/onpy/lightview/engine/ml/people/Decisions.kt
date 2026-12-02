@@ -33,12 +33,10 @@ internal class Decisions private constructor(
             val onPhoto = faces.groupBy { it.key.fingerprint }
 
             val newest = HashMap<Long, HashMap<String, PersonChoices.Decision>>()
-            for ((id, decided) in chosen.faces) {
-                val person = chosen.resolve(id) ?: continue
+            for ((person, decided) in chosen.newest()) {
                 for ((key, decision) in decided) {
                     val face = match(onPhoto[key.fingerprint].orEmpty(), key) ?: continue
-                    val byPerson = newest.getOrPut(face.id) { HashMap() }
-                    if (byPerson[person]?.let { it < decision } != false) byPerson[person] = decision
+                    newest.getOrPut(face.id) { HashMap() }.merge(person, decision, ::maxOf)
                 }
             }
             val confirmed = HashMap<Long, String>()

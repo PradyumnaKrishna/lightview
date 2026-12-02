@@ -73,7 +73,7 @@ class PeopleGoldenTest {
             ),
             "c$photo",
             quality,
-            quality.tier(mbfProfile),
+            mbfProfile,
             taken = photo * 86_400_000L,
         )
 

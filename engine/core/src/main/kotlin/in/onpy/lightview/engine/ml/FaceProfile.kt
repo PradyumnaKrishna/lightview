@@ -6,9 +6,8 @@ package `in`.onpy.lightview.engine.ml
  * faces, with no analysis.
  *
  * @property lead by how much a person must beat the next to take a face by vote.
- * @property suggestFloor the likeness under which a group is not suggested for a person.
- * @property sameFloor the likeness under which another person is not suggested as the same one:
- *   a yes merges two people.
+ * @property coverNorm from where this comparer tells about half of faces apart to where telling them
+ *   apart levels off.
  */
 data class FaceProfile(
     val bars: FaceQuality.Bars,
@@ -17,4 +16,5 @@ data class FaceProfile(
     val lead: Float,
     val suggestFloor: Float,
     val sameFloor: Float,
+    val coverNorm: ClosedFloatingPointRange<Float>,
 )

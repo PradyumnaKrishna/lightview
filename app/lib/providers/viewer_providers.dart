@@ -17,7 +17,7 @@ const viewerItemKeep = Duration(seconds: 30);
 /// one engine call, so they show together. It opens without downloading, as the viewer does for
 /// the photos either side of the one shown; [ViewerItemOpener.fetch] downloads a preview not
 /// kept yet once its page is shown. As People changes, its details and faces are read again
-/// and the photo stays.
+/// and the photo stays: People sends a change made here at once, after it is written.
 final viewerItemProvider = AsyncNotifierProvider.autoDispose.family<ViewerItemOpener, ViewerItem, String>(
   ViewerItemOpener.new,
 );
@@ -33,7 +33,7 @@ class ViewerItemOpener extends AsyncNotifier<ViewerItem> {
   final String id;
   bool _fetching = false;
 
-  /// Counts reads again, so an answer older than the latest is dropped.
+  /// Counts reads again: an answer is shown only while no newer read was asked.
   int _reads = 0;
 
   /// The named faces' pictures, asked for with the item.
@@ -44,8 +44,8 @@ class ViewerItemOpener extends AsyncNotifier<ViewerItem> {
     ref
       ..keepFor(viewerItemKeep)
       ..onDispose(_forgetFaces)
-      ..listen(statusProvider.select((s) => s.value?.peopleGeneration), (before, now) {
-        if (before != null && before != now) unawaited(_readAgain());
+      ..listen(peopleProvider, (before, now) {
+        if (before?.value != null && now.hasValue) unawaited(readAgain());
       });
     final item = await ref.watch(viewerClientProvider).open(id, fetch: false);
     _readyFaces(item);
@@ -66,9 +66,8 @@ class ViewerItemOpener extends AsyncNotifier<ViewerItem> {
     }
   }
 
-  /// Reads the details and faces again after a change to People; the photo shown stays. A read
-  /// that fails keeps what is shown: the next change reads again.
-  Future<void> _readAgain() async {
+  /// The photo shown stays. A read that fails keeps what is shown: the next change reads again.
+  Future<void> readAgain() async {
     final read = ++_reads;
     final ViewerItem again;
     try {
@@ -99,6 +98,15 @@ class ViewerItemOpener extends AsyncNotifier<ViewerItem> {
       s.close();
     }
     _faceImages.clear();
+  }
+}
+
+/// Reads item [itemId]'s details and faces again now, while its viewer page is open: a change
+/// asked from its Faces sheet shows without waiting for the people stream, which reads all of
+/// People (about 100 ms on the emulator's 529 people).
+void readFacesAgain(ProviderContainer container, String itemId) {
+  if (container.exists(viewerItemProvider(itemId))) {
+    unawaited(container.read(viewerItemProvider(itemId).notifier).readAgain());
   }
 }
 

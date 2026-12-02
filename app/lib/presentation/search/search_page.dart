@@ -86,7 +86,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 for (final person in _chosen(current.people))
                   FilterPill(
                     leading: PersonFace(face: person.cover, size: IconSizes.small),
-                    label: personName(person),
+                    label: person.name ?? notNamedYet,
                     selected: true,
                     onSelected: (_) {},
                     onDeleted: () => _set(_current.copyWith(people: {...current.people}..remove(person.id))),

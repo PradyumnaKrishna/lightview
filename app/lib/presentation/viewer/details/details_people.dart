@@ -15,8 +15,9 @@ const faceTileSize = 64.0;
 
 /// Who is in item [itemId], while People is on and found any faces, as the details sheet's People
 /// row: the named people in one row, then "+N" for everyone
-/// else in the photo, named past the row or not named. [onOpen] opens the Faces sheet with the
-/// face tapped selected, or with none for "+N".
+/// else in the photo, named past the row or not named, but not the faces at the back
+/// ([FaceInItem.atBack]). [onOpen] opens the Faces sheet with the face tapped selected, or with
+/// none for "+N".
 class DetailsPeople extends ConsumerWidget {
   const DetailsPeople({super.key, required this.itemId, required this.onOpen});
 
@@ -25,7 +26,7 @@ class DetailsPeople extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final found = ref.watch(itemFacesProvider(itemId)) ?? const <FaceInItem>[];
+    final found = [...?ref.watch(itemFacesProvider(itemId))?.where((f) => !f.atBack)];
     if (found.isEmpty) return const SizedBox.shrink();
     final named = [
       for (final f in found)

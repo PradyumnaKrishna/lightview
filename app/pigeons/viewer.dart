@@ -137,7 +137,7 @@ class ItemDetailsMessage {
   bool markable;
 }
 
-/// A face in an item, in thousandths of the upright photo, with whose it is.
+/// Box in thousandths of the upright photo; [atBack] for a small face nobody named.
 class ItemFaceMessage {
   ItemFaceMessage({
     required this.key,
@@ -145,6 +145,7 @@ class ItemFaceMessage {
     required this.y0,
     required this.x1,
     required this.y1,
+    required this.atBack,
   });
 
   String key;
@@ -154,6 +155,7 @@ class ItemFaceMessage {
   int y1;
   String? personId;
   String? name;
+  bool atBack;
 }
 
 /// [details] null once it is gone; [faces] null while People is off.

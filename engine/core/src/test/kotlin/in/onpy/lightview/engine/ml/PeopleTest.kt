@@ -49,7 +49,7 @@ class PeopleTest {
     ) = People.assign(found.faces, found.fake.lists(), found.fake.vectors(), chosen, previous, mbfProfile)
 
     private fun rated(id: Long, key: FaceKey, content: String, quality: FaceQuality, taken: Long = 0) =
-        People.Face(id, key, content, quality, quality.tier(mbfProfile), taken)
+        People.Face(id, key, content, quality, mbfProfile, taken)
 
     private val nobody = PersonChoices.Folded(emptyMap(), emptyMap(), emptyMap(), emptySet())
 

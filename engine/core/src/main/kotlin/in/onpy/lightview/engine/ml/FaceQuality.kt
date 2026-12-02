@@ -2,6 +2,8 @@
 package `in`.onpy.lightview.engine.ml
 
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
 
 /**
  * How well a face can be told apart from others, from what analysis saw:
@@ -48,6 +50,33 @@ data class FaceQuality(
 
     private fun below(bar: Float) = norm != null && norm < bar
 
+    /**
+     * A weighted geometric mean of ramped signals, so one poor signal pulls a face well down without
+     * having the last word; the norm weighs most.
+     */
+    fun cover(profile: FaceProfile): Double {
+        val norm = profile.coverNorm.let { ramp(norm ?: it.start, it.start, it.endInclusive) }
+        val sharp = ramp(ln(maxOf(sharpness, 1f)), ln(15f), ln(120f))
+        val size =
+            ramp(
+                ln(maxOf(size, 1).toFloat()),
+                ln(
+                    profile.bars.good.size
+                        .toFloat(),
+                ),
+                ln(160f),
+            )
+        val frontal = (1 - 0.9 * ramp(abs(yaw), 0.25f, 0.9f) - 0.5 * ramp(abs(pitch), 0.2f, 0.45f)).coerceIn(0.0, 1.0)
+        val detector = ramp(score, 0.6f, 0.85f)
+        return exp(
+            0.40 * ln(norm + E) + 0.25 * ln(sharp + E) + 0.15 * ln(size + E) + 0.15 * ln(frontal + E) +
+                0.05 * ln(detector + E),
+        )
+    }
+
+    private fun ramp(x: Float, from: Float, to: Float): Double =
+        ((x - from) / (to - from)).toDouble().coerceIn(0.0, 1.0)
+
     data class Bar(
         val size: Int,
         val score: Float,
@@ -62,6 +91,9 @@ data class FaceQuality(
     companion object {
         /** How far the nose may sit from the eyes' midline, over half the eyes' distance, and still face the camera. */
         private const val FRONTAL = 0.4f
+
+        /** Keeps a signal at 0 from zeroing [cover]'s product, so the others still order such faces. */
+        private const val E = 1e-3
 
         /**
          * The quality of a face whose five [points] (in pixels of the master its chip came from)
