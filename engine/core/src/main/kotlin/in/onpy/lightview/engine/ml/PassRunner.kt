@@ -28,8 +28,9 @@ internal class PassPorts(private val runtime: ModelRuntime, private val files: M
     /** [pass]'s models whose sessions aren't open yet. */
     fun unopened(pass: Pass): List<Model> = pass.models.filter { it !in opened }
 
-    /** How long each model's session took to open, in ms by model name. */
-    val openMillis: Map<String, Long> get() = openNanos.entries.associate { it.key.name to it.value / 1_000_000 }
+    /** Since this was last asked: ports outlive a slice. */
+    fun takeOpenMillis(): Map<String, Long> =
+        openNanos.entries.associate { it.key.name to it.value / 1_000_000 }.also { openNanos.clear() }
 
     fun detector(model: Model) = open(model) { runtime.faceDetector(model, files.getValue(model)) }
 

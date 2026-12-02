@@ -90,6 +90,12 @@ class Pipeline(
 
         /** When work waiting out a backoff may be tried again. Asked with [pending], so it must be cheap. */
         suspend fun later(): Instant? = null
+
+        /**
+         * The pipeline moved on from the stage: another stage's slice is next, or the run ended.
+         * What a slice kept open for the stage's next (models) goes.
+         */
+        fun movedOn() {}
     }
 
     enum class Turn {
@@ -239,6 +245,7 @@ class Pipeline(
                 outcome = loop(deadline, systemJob, inFront, onSlice)
             } finally {
                 state.update { it.copy(running = null) }
+                stages.forEach(::moveOn)
                 lock.unlock()
             }
             if (!asked.get() || outcome is RunOutcome.More || outcome is RunOutcome.Paused) break
@@ -265,6 +272,7 @@ class Pipeline(
         val settled = mutableMapOf<StageId, SetAside>()
         // Stages held back until a time: a run ending with them must come back then.
         val later = mutableMapOf<StageId, Instant>()
+        var last: Stage? = null
         while (true) {
             // A cancelled run's slices end at once as More without suspending: without this
             // check the loop would take the same stage again forever, holding the pipeline.
@@ -334,6 +342,8 @@ class Pipeline(
                     waiters.get() == 0 &&
                     Gate.waitFor(stage.id.needs, phone(), rules()) == null
             }
+            if (last != null && last !== stage) moveOn(last)
+            last = stage
             state.update { it.copy(running = stage.id) }
             val slice =
                 try {
@@ -354,6 +364,14 @@ class Pipeline(
                         retry = (slice as? Slice.Problem)?.passes == true,
                     )
             }
+        }
+    }
+
+    private fun moveOn(stage: Stage) {
+        try {
+            stage.movedOn()
+        } catch (e: Exception) {
+            failed(stage.id, e)
         }
     }
 

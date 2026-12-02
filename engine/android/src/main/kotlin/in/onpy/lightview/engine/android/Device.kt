@@ -5,17 +5,16 @@ import `in`.onpy.lightview.engine.ml.Analysis
 import `in`.onpy.lightview.engine.ml.Model
 import `in`.onpy.lightview.engine.ml.PhoneLoad
 import `in`.onpy.lightview.engine.ml.onnx.Acceleration
+import `in`.onpy.lightview.engine.ml.onnx.Threading
+import `in`.onpy.lightview.engine.work.Placement
 import java.io.File
 import java.io.IOException
 
 /**
- * What this phone allows the models: XNNPACK for r50 only, and r50 at all only while memory
- * hasn't been ending the processes it ran in. Memory and heat are [phone]'s.
- *
- * Each r50 session leaves a marker in [markers] from its open to its close, saying whether it
- * runs under XNNPACK. XNNPACK goes to r50 when the phone is [capable], its headroom covers r50's
- * session, [XNNPACK_EXTRA] and the analysis margin, and r50 was never sent to the CPU for good.
- * Memory exits are counted for this app [version] only, so an update releases a hold.
+ * XNNPACK goes to r50 only, and r50 is held while memory keeps ending the processes it ran in. Each r50
+ * session leaves a marker from open to close saying whether it runs under XNNPACK, so the next process
+ * can tell what the last one died with. Memory exits count for this app [version] only, so an update
+ * releases a hold.
  */
 internal class Device(
     private val markers: File,
@@ -45,6 +44,16 @@ internal class Device(
             open.delete()
         }
         started = true
+    }
+
+    override fun threading(model: Model): Threading {
+        val placement = Placement.current()
+        return Threading.at(placement).also {
+            EngineLog.info(
+                "${model.name} opens with ${it.threads} threads, spin ${it.spin.name.lowercase()}: " +
+                    "cpuset ${placement.cpuset ?: "unknown"}, cores ${placement.cores ?: "unknown"}",
+            )
+        }
     }
 
     override fun holds(model: Model) = model.name == R50 && (!started || memoryExits(model.key.value) >= HOLD)

@@ -21,17 +21,19 @@ FeatureText featureText(Feature f) => switch (f) {
   Feature.photoSearch => (title: 'Photo search', source: 'Hugging Face', consent: null),
 };
 
-/// "1,240 of 15,700": the photos [f]'s first pass has done, of what it covers.
-String doneOfText(SmartFeature f) => '${formatCount(f.total - f.left)} of ${formatCount(f.total)}';
+double fractionDone(int left, int of) => of > 0 ? ((of - left) / of).clamp(0.0, 1.0) : 0;
 
-/// What an On feature's analysis is doing, "Finding faces · 1,240 of 15,700"; null when nothing is left.
+/// What [f]'s analysis is working on: "Finding faces", then "Looking closer".
+String analysisTitle(SmartFeature f) => switch (f.feature) {
+  Feature.people when f.firstPassDone => 'Looking closer',
+  Feature.people => 'Finding faces',
+  Feature.photoSearch => 'Indexing photos',
+};
+
+/// What an On feature's analysis is doing, "Finding faces · 63%"; null when nothing is left.
 String? analysisLine(SmartFeature f) {
   if (f.state is! FeatureOn || f.left == 0) return null;
-  return switch (f.feature) {
-    Feature.people when f.firstPassDone => 'Looking closer · ${formatCount(f.left)} left',
-    Feature.people => 'Finding faces · ${doneOfText(f)}',
-    Feature.photoSearch => 'Indexing photos · ${doneOfText(f)}',
-  };
+  return '${analysisTitle(f)} · ${percentText(fractionDone(f.left, f.total))}';
 }
 
 /// The feature's state and what it is doing, as its row's subtitle. The size shows only
@@ -49,5 +51,5 @@ String modeName(PeopleMode mode) => switch (mode) {
   PeopleMode.mostAccurate => 'Most accurate',
 };
 
-/// A download's progress, 0–1, as a whole percent: "40%".
+/// A share done, 0–1, as a whole percent: "40%".
 String percentText(double fraction) => '${(fraction * 100).floor()}%';

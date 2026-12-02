@@ -10,10 +10,15 @@ import `in`.onpy.lightview.engine.pipeline.RepairTarget
 import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.user.AlbumName
 import `in`.onpy.lightview.engine.user.FaceKey
+import `in`.onpy.lightview.engine.work.Placement
 import `in`.onpy.lightview.engine.work.WorkAttempts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -187,6 +192,29 @@ class AnalysisTest {
         }
 
     @Test
+    fun `the faces People reads from the neighbour updates' copy are those stored`() =
+        runTest {
+            val h = library()
+            h.analysis().slice { true }
+            h.source.remove("a.jpg")
+            h.list()
+            h.maintenance().deleteGone(
+                h
+                    .issues()
+                    .gone()
+                    .files
+                    .map { it.id }
+                    .toSet(),
+            )
+
+            fun DerivedStore.Snapshot.lists() = lists.mapValues { it.value.encode().toList() }
+            val cached = h.store.faces().lists()
+            h.store.dropCaches()
+
+            assertEquals(h.store.faces().lists(), cached)
+        }
+
+    @Test
     fun `a preview fetched again is analysed again once it is replaced`() =
         runTest {
             val h = library()
@@ -327,6 +355,40 @@ class AnalysisTest {
         }
 
     private fun progress(analysis: Analysis) = Analysis.progress(analysis.counts(), AnalysisKind.Faces)
+
+    @Test
+    fun `a slice that keeps photos and then finds nothing left says it settled`() =
+        runTest {
+            val analysis = library().analysis(batch = 1)
+
+            analysis.slice { true }
+
+            val saved = analysis.saved.value
+            assertTrue(saved.settled && saved.batches > 0, "$saved")
+        }
+
+    @Test
+    fun `a run of saves costs the pass counts one query, which ends on the latest`() =
+        // Real time: the pacing is a delay, which a test dispatcher would skip.
+        runBlocking {
+            val h = library()
+            val analysis = h.analysis()
+            val seen = CopyOnWriteArrayList<Map<PassId, PassCount>>()
+            val watching =
+                launch(Dispatchers.Default) {
+                    analysis.countChanges(Duration.ofSeconds(2)).collect {
+                        seen +=
+                            it
+                    }
+                }
+            while (seen.isEmpty()) delay(10)
+
+            analysis.slice { true }
+            delay(3_000)
+            watching.cancel()
+
+            assertEquals(listOf(seen.first(), analysis.counts()), seen)
+        }
 
     @Test
     fun `the medium finder runs only where the first pass found a face`() =
@@ -604,6 +666,54 @@ class AnalysisTest {
             assertEquals(Pipeline.Slice.Waiting(Wait.Memory), analysis.slice { true })
 
             assertEquals(1, runtime.detected)
+            assertEquals(setOf("scrfd-500m", "arcface-mbf"), runtime.closed.map { it.name }.toSet())
+        }
+
+    @Test
+    fun `a slice stopped with work left keeps its models open until the pipeline moves on`() =
+        runTest {
+            val h = PipelineHarness().apply { indexed(*photos) }
+            h.models.installFake(fakeCatalog().packFor(Component.People))
+            val runtime = FakeRuntime()
+            val analysis = h.analysis(runtime)
+            var photosLeft = 1
+
+            assertEquals(Pipeline.Slice.More, analysis.slice { photosLeft-- > 0 })
+            assertEquals(emptyList(), runtime.closed)
+
+            analysis.movedOn()
+            assertEquals(setOf("scrfd-500m", "arcface-mbf"), runtime.closed.map { it.name }.toSet())
+        }
+
+    @Test
+    fun `models kept open in front are opened again once the process runs in the background`() =
+        runTest {
+            val h = PipelineHarness().apply { indexed(*photos) }
+            h.models.installFake(fakeCatalog().packFor(Component.People))
+            val runtime = FakeRuntime()
+            var placement = Placement("/top-app", 8)
+            val analysis = h.analysis(runtime, placement = { placement })
+            var photosLeft = 1
+            analysis.slice { photosLeft-- > 0 }
+
+            placement = Placement("/background", 4)
+            photosLeft = 1
+            analysis.slice { photosLeft-- > 0 }
+
+            assertEquals(setOf("scrfd-500m", "arcface-mbf"), runtime.closed.map { it.name }.toSet())
+        }
+
+    @Test
+    fun `memory asked back during a slice closes its models as it ends`() =
+        runTest {
+            val h = PipelineHarness().apply { indexed(*photos) }
+            h.models.installFake(fakeCatalog().packFor(Component.People))
+            val runtime = FakeRuntime()
+            val analysis = h.analysis(runtime)
+            var photosLeft = 1
+
+            analysis.slice { (photosLeft-- > 0).also { if (!it) analysis.release() } }
+
             assertEquals(setOf("scrfd-500m", "arcface-mbf"), runtime.closed.map { it.name }.toSet())
         }
 

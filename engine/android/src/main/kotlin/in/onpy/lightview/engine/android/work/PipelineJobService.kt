@@ -22,16 +22,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * A JobScheduler job that runs the pipeline in the background for up to [pass], taking its
- * [turn]; with [foreground], it shows its notification as the job's (Android 14+). A failure
- * that may pass asks the system to reschedule it.
- *
- * Android keeps one service instance for every start of the job, and scheduling the job
- * again while it runs stops the old start and begins a new one. Each start keeps its own
- * state ([Execution]), so the old one ending never touches the new one's.
+ * Android keeps one service instance for every start of the job, and scheduling the job again
+ * while it runs stops the old start. Each start keeps its own [Execution], so the old one ending
+ * never touches the new one's.
  */
 abstract class PipelineJobService(
     private val trigger: RunTrigger,
@@ -42,28 +39,26 @@ abstract class PipelineJobService(
 ) : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** The start the system has not stopped: only it calls [jobFinished]. */
-    private val current = AtomicReference<Execution?>()
+    // Only starts the system has not stopped call jobFinished. After a process death, two IDs'
+    // starts (one rescheduled, one pending) may both run.
+    private val current = ConcurrentHashMap<Int, Execution>()
 
-    private class Execution(val notification: WorkNotification) {
+    private class Execution(val id: Int, val notification: WorkNotification) {
         lateinit var job: Job
         val run = AtomicReference<Reliability.Run?>()
     }
 
-    /** Whether a start the system has not stopped runs: set as it begins, cleared as it ends or is stopped. */
-    protected open fun executing(running: Boolean) {}
+    /** Whether a start of [job] (its ID) the system has not stopped runs: set as it begins, cleared as it ends or is stopped. */
+    protected open fun executing(job: Int, running: Boolean) {}
 
-    /**
-     * A start whose run ended in [outcome], neither failed nor stopped, is about to finish.
-     * The system still holds the start, and the service may be unbound right after.
-     */
-    protected open suspend fun ranTo(outcome: RunOutcome) {}
+    // The system still holds the start here, and the service may be unbound right after.
+    protected open suspend fun ranTo(outcome: RunOutcome, job: Int) {}
 
     override fun onStartJob(params: JobParameters): Boolean {
-        val execution = Execution(WorkNotification(this))
+        val execution = Execution(params.jobId, WorkNotification(this))
         val shown = execution.notification
         if (foreground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            // Detached at the end: the notification goes when the run's handle is dismissed.
+            shown.required = true
             setNotification(params, shown.id, shown.build(), JOB_END_NOTIFICATION_POLICY_DETACH)
         }
         // Started once recorded, so its own finally always finds itself in [current].
@@ -88,13 +83,13 @@ abstract class PipelineJobService(
                 } finally {
                     shown.dismiss()
                     execution.run.set(null)
-                    if (current.compareAndSet(execution, null)) {
-                        executing(false)
+                    if (current.remove(execution.id, execution)) {
+                        executing(execution.id, running = false)
                         if (!reschedule && outcome != null) {
                             withContext(NonCancellable) {
                                 // Nothing may escape this scope: it has no handler, and the process would end.
                                 try {
-                                    ranTo(outcome)
+                                    ranTo(outcome, execution.id)
                                 } catch (e: Exception) {
                                     EngineLog.error("job's next start not queued", e)
                                 }
@@ -104,8 +99,8 @@ abstract class PipelineJobService(
                     }
                 }
             }
-        current.set(execution)
-        executing(true)
+        current[execution.id] = execution
+        executing(execution.id, running = true)
         execution.job.start()
         return true
     }
@@ -113,8 +108,9 @@ abstract class PipelineJobService(
     // The run log is written off the main thread, where a catalog transaction holding the database
     // could otherwise stall it.
     override fun onStopJob(params: JobParameters): Boolean {
-        val execution = current.getAndSet(null) ?: return true
-        executing(false)
+        // A stop of a start that already finished finds none: it leaves the other ID's start be.
+        val execution = current.remove(params.jobId) ?: return true
+        executing(execution.id, running = false)
         execution.job.cancel()
         execution.notification.dismiss()
         execution.run.getAndSet(null)?.let { log ->

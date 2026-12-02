@@ -13,10 +13,9 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Run_log
 import `in`.onpy.lightview.engine.library.DeviceFacts
 import `in`.onpy.lightview.engine.library.StandbyBucket
+import `in`.onpy.lightview.engine.work.Placement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.IOException
 import java.time.Clock
 
 /**
@@ -89,15 +88,11 @@ class Reliability internal constructor(
         }
     }
 
-    /** Which cores the process may use (`/proc/self/cpuset`: a background run is held to the little ones) and how hot the phone is. */
+    /** Which cores the process may use ([Placement]: a background run is held to the little ones) and how hot the phone is. */
     private fun placement(): String {
-        val cpuset =
-            try {
-                File("/proc/self/cpuset").readText().trim()
-            } catch (e: IOException) {
-                "unknown"
-            }
-        return "cpuset $cpuset, thermal ${thermalName(power.currentThermalStatus)}"
+        val placement = Placement.current()
+        return "cpuset ${placement.cpuset ?: "unknown"}, cores ${placement.cores ?: "unknown"}, " +
+            "thermal ${thermalName(power.currentThermalStatus)}"
     }
 
     /**

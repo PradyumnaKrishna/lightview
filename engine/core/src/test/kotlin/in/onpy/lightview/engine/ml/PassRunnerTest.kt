@@ -30,7 +30,7 @@ class PassRunnerTest {
 
         val result =
             PassPorts(runtime, mapOf(finder to File("f"), comparer to File("c"))).use {
-                PassRunner.run(pass, it, photo, PassReport(pass))
+                PassRunner.run(pass, it, photo, PassReport(pass, reused = false))
             }
 
         val kept = assertIs<DerivedStore.Result.Faces>(assertIs<PassResult.Kept>(result).result)

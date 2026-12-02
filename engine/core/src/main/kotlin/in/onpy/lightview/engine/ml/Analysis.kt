@@ -10,16 +10,28 @@ import `in`.onpy.lightview.engine.pipeline.StageId
 import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.engine.work.Placement
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * Runs each component's [Plan] over kept masters only, never downloading: a photo is due for a pass when
@@ -38,6 +50,11 @@ import java.util.concurrent.ConcurrentHashMap
  * - **Pass by pass:** a slice runs the lowest-ranked pass with photos due, newest first, and
  *   looks again after each batch, so a new photo's first pass comes before any old photo's
  *   deeper one. It opens only that pass's models and closes them before another pass.
+ *   A slice stopped with work left ([Pipeline.Slice.More]) keeps them open for the next, as
+ *   opening costs about half a second in a background job, until another pass needs others,
+ *   the pipeline moves on to another stage or ends the run ([movedOn]), or memory is short
+ *   ([release]). A session's threads are set at its open from where the process runs, so ports
+ *   opened in front are reopened once it runs in the background, and the other way round.
  * - **Batches** of [batch] photos kept in one transaction each: a stop loses at most the
  *   batch in hand, which is due again for that pass only.
  * - **Outcomes, not retries, for photos:** a master that won't decode, or that a model
@@ -73,6 +90,7 @@ import java.util.concurrent.ConcurrentHashMap
  *   ([SmartFeatures.unloadable]).
  * @param phone its memory and heat, read before each photo.
  * @param timing told one [PassReport] line for each pass a slice ran, for the log.
+ * @param placement where the process runs now, read as a slice takes up the ports kept open.
  */
 class Analysis(
     private val catalog: CatalogDatabase,
@@ -89,7 +107,9 @@ class Analysis(
     private val phone: PhoneLoad = PhoneLoad.Idle,
     private val timing: (String) -> Unit = {},
     private val batch: Int = BATCH,
+    private val placement: () -> Placement = Placement::current,
     private val mode: () -> PeopleMode,
+    private val work: CoroutineContext = EmptyCoroutineContext,
 ) : Pipeline.Stage {
     override val id = StageId.Analysis
 
@@ -105,8 +125,35 @@ class Analysis(
     @Volatile
     private var rest: Rest? = null
 
+    private class Kept(
+        val files: Map<Model, File>,
+        val installs: List<Long>,
+        val placement: Placement,
+        val ports: PassPorts,
+    ) {
+        fun fits(target: Target, now: Placement) =
+            files == target.files &&
+                installs == target.installs &&
+                placement.inFront == now.inFront &&
+                placement.cores == now.cores
+    }
+
+    /** Taken by a slice while it runs, so [release] closes only ports no slice uses. */
+    private val idle = AtomicReference<Kept?>()
+
+    @Volatile
+    private var released = false
+
     /** How a batch of one pass ended. */
     private enum class Batch { Kept, Held, Stopped, Strained, Empty }
+
+    /** What this process's slices have kept: [batches] so far, and whether the last slice found nothing left. */
+    data class Saved(val batches: Long, val settled: Boolean)
+
+    private val savedNow = MutableStateFlow(Saved(0, settled = false))
+
+    /** Cheap to follow batch by batch, where [countChanges] runs a query over every photo. */
+    val saved: StateFlow<Saved> = savedNow.asStateFlow()
 
     /**
      * Counts photos waiting out a backoff only while one is due now: with every photo waiting a run could
@@ -143,12 +190,22 @@ class Analysis(
             .executeAsList()
             .associate { passOf(it.pass) to PassCount(it.left_count.toInt(), it.done_count.toInt()) }
 
-    /** [counts] again after every change that could alter it. */
-    fun countChanges(): Flow<Map<PassId, PassCount>> =
+    /**
+     * [counts] now, then again after changes that could alter it, at most once per [every],
+     * ending on the latest: for screens. The query reads every photo's due passes; run after each
+     * write, as analysis saves photo by photo, it kept a core busy. Work that only follows
+     * analysis follows [saved].
+     */
+    fun countChanges(every: Duration = COUNTS_EVERY): Flow<Map<PassId, PassCount>> =
         catalog.analysisQueries
             .analysisCountsByPass()
             .asFlow()
-            .mapToList(Dispatchers.IO)
+            // Paced before the query runs, so changes meanwhile cost one run, not one each.
+            .conflate()
+            .transform {
+                emit(it)
+                delay(every.toMillis())
+            }.mapToList(Dispatchers.IO)
             .map { rows ->
                 rows.associate { passOf(it.pass) to PassCount(it.left_count.toInt(), it.done_count.toInt()) }
             }.distinctUntilChanged()
@@ -166,18 +223,29 @@ class Analysis(
 
     private fun resting() = rest?.takeIf { it.until.isAfter(clock.instant()) }
 
-    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
+    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice = withContext(work) { sliceNow(keepGoing) }
+
+    private fun sliceNow(keepGoing: () -> Boolean): Pipeline.Slice {
         resting()?.let { return Pipeline.Slice.Waiting(it.why) }
         val started = mode()
         val targets = recordTargets().toMutableMap()
         switchComparer()
-        while (true) {
-            val pass = lowestDue() ?: return settled()
-            val target = targets[pass] ?: return settled()
-            val ports = PassPorts(runtime, target.files)
-            val report = PassReport(target.pass)
-            try {
-                ports.use {
+        released = false
+        var kept = idle.getAndSet(null)
+        var stopped = false
+        try {
+            while (true) {
+                val pass = lowestDue() ?: return settled()
+                val target = targets[pass] ?: return settled()
+                val now = placement()
+                val reused = kept?.takeIf { it.fits(target, now) }
+                val open =
+                    reused ?: Kept(target.files, target.installs, now, PassPorts(runtime, target.files)).also {
+                        kept?.ports?.close()
+                        kept = it
+                    }
+                val report = PassReport(target.pass, reused = reused != null)
+                try {
                     var again = true
                     while (again) {
                         val due =
@@ -185,41 +253,67 @@ class Analysis(
                                 .dueForPass(pass.value, clock.millis(), batch.toLong())
                                 .executeAsList()
                         again =
-                            when (batch(target, ports, due, started, keepGoing, report)) {
-                                Batch.Stopped -> return Pipeline.Slice.More
+                            when (batch(target, open.ports, due, started, keepGoing, report)) {
+                                Batch.Stopped -> {
+                                    stopped = true
+                                    return Pipeline.Slice.More
+                                }
 
-                                Batch.Strained -> return Pipeline.Slice.Waiting(checkNotNull(rest).why)
+                                Batch.Strained -> {
+                                    return Pipeline.Slice.Waiting(checkNotNull(rest).why)
+                                }
 
                                 // The store kept nothing of the batch (a component removed, a preview replaced):
                                 // the same photos would be due again, so the slice ends.
-                                Batch.Empty -> return settled()
+                                Batch.Empty -> {
+                                    return settled()
+                                }
 
-                                Batch.Held -> false.also { targets -= pass }
+                                Batch.Held -> {
+                                    false.also { targets -= pass }
+                                }
 
-                                Batch.Kept -> lowestDue() == pass
+                                Batch.Kept -> {
+                                    lowestDue() == pass
+                                }
                             }
                     }
+                    switchComparer()
+                } finally {
+                    timing(report.line(open.ports))
                 }
-                switchComparer()
-            } finally {
-                timing(report.line(ports))
             }
+        } finally {
+            if (stopped) idle.set(kept) else kept?.ports?.close()
+            // After the set: a release that missed the ports set the flag before taking them.
+            if (released) idle.getAndSet(null)?.ports?.close()
         }
+    }
+
+    override fun movedOn() {
+        idle.getAndSet(null)?.ports?.close()
+    }
+
+    /** Closing may delete marker files, so call it off the main thread. */
+    fun release() {
+        released = true
+        movedOn()
     }
 
     private fun settled(): Pipeline.Slice {
         switchComparer()
+        savedNow.update { it.copy(settled = true) }
         return Pipeline.Slice.Done
     }
 
     private fun switchComparer() {
         val comparer = plans.plan(Component.People, mode()).comparer?.key ?: return
-        val active = store.activeComparer()
-        if (active == null || active == comparer) return
-        if (store.switchComparer(comparer) == DerivedStore.Switch.Done) {
-            timing("people comparer ${comparer.value}")
-            dropUnusedComparers()
-        }
+        val active = store.activeComparer() ?: return
+        val first = plans.plan(Component.People, PeopleMode.Standard).comparer?.key
+        val switched = store.switchComparer(comparer, fallback = first) == DerivedStore.Switch.Done
+        val now = store.activeComparer()
+        if (now != active) timing("people comparer ${now?.value}")
+        if (switched && now == comparer && active != comparer) dropUnusedComparers()
     }
 
     /** A process that died between a switch and its drop left the old comparer behind. */
@@ -311,6 +405,7 @@ class Analysis(
             // of what the old mode's comparer gave, one after it drops what was kept.
             kept = store.locked { if (mode() == started) store.record(records) else 0 }
             report.kept += kept
+            if (kept > 0) savedNow.update { Saved(it.batches + 1, settled = false) }
         }
         // Removed assets are no longer due, so the next batch holds the rest.
         if (kept > 0 || gone == due.size) return Batch.Kept
@@ -443,6 +538,9 @@ class Analysis(
         const val IMAGE_VERSION = 1L
 
         const val MEMORY_MARGIN = 64L shl 20
+
+        /** A batch moves a large library's bar only a fraction of a percent. */
+        val COUNTS_EVERY: Duration = Duration.ofSeconds(5)
 
         /**
          * The first pass alone while it has photos left, so photos moving on to a deeper pass don't lower

@@ -29,13 +29,21 @@ import java.text.NumberFormat
  *
  * Each run (a worker, a job) holds its own handle; the notification shows while any handle
  * is open and goes when the last is [dismiss]ed. Foreground services and user-initiated
- * jobs show it under the same ID ([build]).
+ * jobs show it under the same ID ([build]), and mark their handle [required].
+ *
+ * Analysis shows none unless a handle is [required]: it is routine work the user didn't start,
+ * which photo apps keep out of the shade, showing its progress in the app. A required one says
+ * "Analysing photos" with no count.
  *
  * Shown only if notifications are allowed, and updated at most once a second (Android
  * drops faster updates) unless the stage changed.
  */
 internal class WorkNotification(private val context: Context) {
     val id = ID
+
+    /** Whether Android requires this run's notification: it backs a foreground service or a user-initiated job. */
+    @Volatile
+    var required = false
 
     init {
         synchronized(open) { open += this }
@@ -44,11 +52,16 @@ internal class WorkNotification(private val context: Context) {
     /** Shows [status]: the running stage and what is left of it; nothing once this handle is dismissed. */
     fun show(status: PipelineStatus) {
         val running = status.running ?: return
-        val changed =
+        val (changed, hidden) =
             synchronized(open) {
                 if (this !in open) return
-                (shown?.running != running).also { shown = status }
+                (shown?.running != running).also { shown = status } to
+                    (running == StageId.Analysis && open.none { it.required })
             }
+        if (hidden) {
+            if (changed) manager().cancel(ID)
+            return
+        }
         post(force = changed)
     }
 
@@ -145,7 +158,15 @@ internal class WorkNotification(private val context: Context) {
                             ?: "Updating your library"
                     },
                 ).setProgress(0, 0, true)
-        (if (deleting != null) deleting.left else status?.runningLeft)?.let {
+        (
+            if (deleting !=
+                null
+            ) {
+                deleting.left
+            } else {
+                status?.runningLeft?.takeIf { status.running != StageId.Analysis }
+            }
+        )?.let {
             builder.setContentText("${NumberFormat.getIntegerInstance().format(it)} left")
         }
         return builder.build()

@@ -126,8 +126,6 @@ class _ReviewAll extends ConsumerWidget {
   }
 }
 
-/// While analysis has photos left, a card: "Finding faces" for the first pass, then "Looking
-/// closer" for the deeper ones, with done of total, a bar, and what it waits for in plain words.
 class _Finding extends ConsumerWidget {
   const _Finding();
 
@@ -152,13 +150,11 @@ class _Finding extends ConsumerWidget {
             Row(
               spacing: Space.l,
               children: [
-                Expanded(
-                  child: Text(people.firstPassDone ? 'Looking closer' : 'Finding faces', style: text.titleMedium),
-                ),
-                Text(doneOfText(people), style: text.bodyMedium),
+                Expanded(child: Text(analysisTitle(people), style: text.titleMedium)),
+                Text(percentText(fractionDone(people.left, people.total)), style: text.bodyMedium),
               ],
             ),
-            ProgressLine(value: people.total > 0 ? (people.total - people.left) / people.total : null),
+            ProgressLine(value: people.total > 0 ? fractionDone(people.left, people.total) : null),
             if (wait != null) Text(stageWaitText(wait), style: context.textStyles.muted),
           ],
         ),

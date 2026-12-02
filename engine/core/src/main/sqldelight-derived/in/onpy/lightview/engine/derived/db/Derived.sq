@@ -185,6 +185,11 @@ WHERE NOT EXISTS (SELECT 1 FROM face_vector v WHERE v.face_id = f.id AND v.compa
 faceCount:
 SELECT count(*) FROM face;
 
+-- The content of faces without a vector of the comparer.
+contentLacking:
+SELECT DISTINCT content_key FROM face f
+WHERE NOT EXISTS (SELECT 1 FROM face_vector v WHERE v.face_id = f.id AND v.comparer = ?);
+
 facesIn:
 SELECT count(*) FROM face WHERE content_key IN ?;
 

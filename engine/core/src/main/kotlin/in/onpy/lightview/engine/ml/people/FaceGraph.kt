@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.ml
 
+import `in`.onpy.lightview.engine.work.Placement
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -123,9 +124,8 @@ object FaceGraph {
     }
 
     /**
-     * The one pass over every face: each row's [k] nearest, and the fresh rows' entries into the
-     * kept lists they beat. Rows go a block at a time to one thread per core, and every face is
-     * compared with a block while the block's vectors stay in cache.
+     * Rows go a block at a time to one thread per core, compared with every face while the block stays in
+     * cache; a background job's cpuset allows fewer cores, so they are counted at each update.
      *
      * Scales multiply in a fixed order, as float products depend on it: both lists of a fresh pair hold
      * the same cosine.
@@ -164,7 +164,7 @@ object FaceGraph {
         }
 
         private val blocks = (rows.size + BLOCK - 1) / BLOCK
-        private val threads = minOf(Runtime.getRuntime().availableProcessors(), blocks)
+        private val threads = minOf(Placement.threads(Runtime.getRuntime().availableProcessors()), blocks)
         private val entering = AtomicReferenceArray<Entering>(n)
 
         fun run() {

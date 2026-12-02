@@ -162,7 +162,8 @@ class PeopleRunnersTest {
                 .contract
         val profiles = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
         val env = OrtEnvironment.getEnvironment()
-        val options = OnnxModel.options(xnnpack = true).apply { enableProfiling(File(profiles, "r50").path) }
+        val options = OnnxModel.options(xnnpack = true, Threading.Default)
+        options.enableProfiling(File(profiles, "r50").path)
         val profile =
             env.createSession(file.path, options).use { session ->
                 val shape = longArrayOf(1, 3, contract.height.toLong(), contract.width.toLong())

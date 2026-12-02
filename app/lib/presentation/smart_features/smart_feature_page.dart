@@ -103,20 +103,18 @@ class _Analysis extends StatelessWidget {
       _ when paused => ('Paused until the file is back', null),
       ModeSwitching(:final to, :final facesLeft, :final faces, :final updating) => (
         '${updating ? '${modeName(to)} · updating' : 'Switching to ${modeName(to)}'} · '
-            '${formatCount(facesLeft)} ${facesLeft == 1 ? 'face' : 'faces'} left',
-        _fractionDone(facesLeft, faces),
+            '${percentText(fractionDone(facesLeft, faces))}',
+        fractionDone(facesLeft, faces),
       ),
       _ when f.left > 0 => (
-        '${formatCount(f.left)} ${f.left == 1 ? 'photo' : 'photos'} left',
-        _fractionDone(f.left, f.total),
+        '${analysisTitle(f)} · ${percentText(fractionDone(f.left, f.total))}',
+        fractionDone(f.left, f.total),
       ),
       _ => ('All photos analysed', null),
     };
     return ListRow(title: 'Analysis', subtitle: subtitle, progress: progress, failed: paused);
   }
 }
-
-double _fractionDone(int left, int of) => of > 0 ? ((of - left) / of).clamp(0.0, 1.0) : 0;
 
 class _Accuracy extends ConsumerStatefulWidget {
   const _Accuracy(this.f);

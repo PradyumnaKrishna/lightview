@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.StatFs
 import android.os.SystemClock
 import android.util.Log
+import app.cash.sqldelight.coroutines.asFlow
 import `in`.onpy.lightview.engine.android.preview.AndroidPreviewCodec
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.ml.Analysis
@@ -27,6 +28,7 @@ import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -34,11 +36,11 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Clock
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.minutes
 
@@ -63,6 +65,7 @@ class SmartFeaturesOnPhone internal constructor(
     private val updateSettings: suspend ((EngineSettings) -> EngineSettings) -> EngineSettings,
     askAnalysis: () -> Unit,
     peopleChanged: () -> Unit,
+    private val inFront: () -> Boolean,
     private val scope: CoroutineScope,
 ) {
     private val models = Models(File(context.noBackupFilesDir, MODELS), catalog)
@@ -92,7 +95,15 @@ class SmartFeaturesOnPhone internal constructor(
      * Who is in which photo, and the user's changes to people: its mirror is made again
      * whenever faces or choices about people change ([recover]); each change is synced soon.
      */
-    val people = People(derivedStore, database, personChoices, changed = peopleChanged, models = catalog)
+    val people =
+        People(
+            derivedStore,
+            database,
+            personChoices,
+            changed = peopleChanged,
+            timing = { Log.i(AndroidPreviewCodec.PERF_TAG, it) },
+            models = catalog,
+        )
 
     private val crops = FaceCrops(File(context.cacheDir, "faces"), files)
 
@@ -112,9 +123,10 @@ class SmartFeaturesOnPhone internal constructor(
             phone = phone,
             timing = { Log.i(AndroidPreviewCodec.PERF_TAG, it) },
             mode = { settings().peopleMode },
+            work = backgroundThread("lightview-analysis"),
         )
 
-    /** What each pass of analysis has left and has done, again after every change that could alter it. */
+    /** What each pass of analysis has left and has done, for screens: at most every [Analysis.COUNTS_EVERY]. */
     val counts: Flow<Map<PassId, PassCount>> get() = stage.countChanges()
 
     fun accurateSeconds(counts: Map<PassId, PassCount>): Long {
@@ -127,12 +139,10 @@ class SmartFeaturesOnPhone internal constructor(
         )
     }
 
-    /**
-     * Gives memory back when Android asks the app to (it is in the background). The stage opens
-     * its sessions for a slice and closes them with it, so none sits idle: only the graph
-     * caches are dropped, and the next update reads them again.
-     */
-    fun trimMemory() = derivedStore.dropCaches()
+    fun trimMemory() {
+        scope.launch(Dispatchers.IO) { stage.release() }
+        derivedStore.dropCaches()
+    }
 
     suspend fun remove(component: Component): Boolean = withContext(Dispatchers.IO) { features.remove(component) }
 
@@ -158,63 +168,58 @@ class SmartFeaturesOnPhone internal constructor(
         // A catalog rebuild leaves its copy of what analysis did empty.
         derivedStore.mirror()
         // People's mirror: now, at once after a choice about people (here or synced), and while
-        // analysis adds faces, no sooner after the last began than REGROUP_EVERY or REGROUP_SHARE
-        // times its duration, whichever is longer, so regrouping stays a tenth of the time at
-        // most. A failed pass (a bug) is logged, and the next change tries again.
+        // analysis adds faces, no sooner after the last began than REGROUP_EVERY (REGROUP_AWAY
+        // with the app away, as no screen shows People then) or REGROUP_SHARE times its
+        // duration, whichever is longer, so regrouping stays a tenth of the time at most. A
+        // failed pass (a bug) is logged, and the next change tries again.
         val regroup = Channel<Unit>(Channel.CONFLATED)
-        val sampledNotBefore = AtomicLong(0)
-        var lastTook = 0L
+        val lastStarted = AtomicLong(0)
+        val lastTook = AtomicLong(0)
+
+        fun notBefore() =
+            lastStarted.get() +
+                maxOf(
+                    (if (inFront()) REGROUP_EVERY else REGROUP_AWAY).inWholeMilliseconds,
+                    REGROUP_SHARE * lastTook.get(),
+                )
         scope.launch { peopleChanges.collect { regroup.send(Unit) } }
         // A switch's faces left move with each batch the Analysis stage keeps.
-        scope.launch { counts.collect { features.refresh() } }
-        scope.launch {
-            derivedStore.facesChanges
-                .drop(1)
-                .conflate()
-                .collect {
-                    // Re-read the deadline: a regroup under way moves it.
+        scope.launch { stage.saved.collect { features.refresh() } }
+
+        fun regroupAfter(changes: Flow<*>) =
+            scope.launch {
+                changes.drop(1).conflate().collect {
+                    // Re-read the deadline: a regroup under way moves it, and so does the app coming back.
                     while (true) {
-                        val wait = sampledNotBefore.get() - SystemClock.elapsedRealtime()
+                        val wait = notBefore() - SystemClock.elapsedRealtime()
                         if (wait <= 0) break
-                        delay(wait)
+                        delay(minOf(wait, REGROUP_EVERY.inWholeMilliseconds))
                     }
+                    // Counted from the ask: changes landing before the regroup starts would find the old start.
+                    lastStarted.set(SystemClock.elapsedRealtime())
                     regroup.send(Unit)
                 }
-        }
+            }
+        regroupAfter(derivedStore.facesChanges)
+        // A rebuilt or restored catalog comes back item by item after start, and its people with it.
+        regroupAfter(database.assetQueries.contentCount().asFlow())
         // The last faces a run adds wait for no sample: the moment nothing is left, group them.
         scope.launch {
-            counts
-                .map { passes -> passes.values.all { it.left == 0 } }
+            stage.saved
+                .filter { it.settled && it.batches > 0 }
                 .distinctUntilChanged()
-                .drop(1)
-                .filter { it }
                 .collect { regroup.send(Unit) }
         }
-        scope.launch {
+        scope.launch(backgroundThread("lightview-regroup")) {
             delay(START_GRACE)
             for (ask in regroup) {
                 try {
                     val started = SystemClock.elapsedRealtime()
-                    // Known until it ends: the last one's duration, so one under way holds the sampler.
-                    sampledNotBefore.set(started + maxOf(REGROUP_EVERY.inWholeMilliseconds, REGROUP_SHARE * lastTook))
+                    // Until it ends, the last one's duration counts, so one under way holds the sampler.
+                    lastStarted.set(started)
                     people.refresh()
-                    val took = SystemClock.elapsedRealtime() - started
-                    lastTook = took
-                    sampledNotBefore.set(started + maxOf(REGROUP_EVERY.inWholeMilliseconds, REGROUP_SHARE * took))
-                    val faces = database.peopleQueries.allFaces().executeAsList()
-                    Log.i(
-                        AndroidPreviewCodec.PERF_TAG,
-                        "people regrouped ${took}ms: ${faces.size} faces, " +
-                            "${faces.mapNotNullTo(HashSet()) { it.group_id }.size} groups, " +
-                            "${database.peopleQueries.persons().executeAsList().size} shown, " +
-                            "${faces.count { it.person_id != null }} faces placed",
-                    )
-                    crops.prune {
-                        database.peopleQueries
-                            .allFaces()
-                            .executeAsList()
-                            .map { it.face_key }
-                    }
+                    lastTook.set(SystemClock.elapsedRealtime() - started)
+                    crops.prune(people::faceKeys)
                 } catch (e: Exception) {
                     EngineLog.error("people refresh failed", e)
                 }
@@ -224,6 +229,18 @@ class SmartFeaturesOnPhone internal constructor(
 
     private companion object {
         val REGROUP_EVERY = 1.minutes
+        val REGROUP_AWAY = 5.minutes
         const val REGROUP_SHARE = 10L
     }
 }
+
+// Java priority 4 is ART's background level (nice 10), so analysis takes only the CPU the UI leaves.
+// FaceGraph's helpers copy it, and ONNX Runtime's pool threads take the opening thread's nice value.
+private fun backgroundThread(name: String) =
+    Executors
+        .newSingleThreadExecutor { task ->
+            Thread(task, name).apply {
+                priority = Thread.NORM_PRIORITY - 1
+                isDaemon = true
+            }
+        }.asCoroutineDispatcher()

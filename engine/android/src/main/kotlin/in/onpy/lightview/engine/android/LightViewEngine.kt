@@ -304,6 +304,7 @@ class LightViewEngine internal constructor(
             updateSettings = ::updateSettings,
             askAnalysis = { ask(StageId.Analysis) },
             peopleChanged = sync::requestSoon,
+            inFront = { inFront },
             scope = onDemand,
         )
 
@@ -865,12 +866,12 @@ class LightViewEngine internal constructor(
     }
 
     /**
-     * Queues the analysis job's next start, if [outcome] leaves analysis to do; [replace]
-     * schedules it afresh, as the job itself does once it has finished ([AnalysisJobs.after]).
+     * Queues the analysis job's next start, if [outcome] leaves analysis to do; a start
+     * [finishing] (its job ID) queues its own next ([AnalysisJobs.after]).
      */
-    internal suspend fun queueAnalysisAfter(outcome: RunOutcome, replace: Boolean = false) =
+    internal suspend fun queueAnalysisAfter(outcome: RunOutcome, finishing: Int? = null) =
         withContext(Dispatchers.IO) {
-            AnalysisJobs.after(context, outcome, rules(live.value).analysisWhileCharging, clock.instant(), replace)
+            AnalysisJobs.after(context, outcome, rules(live.value).analysisWhileCharging, clock.instant(), finishing)
         }
 
     /** A slice in the run log and logcat: the stage and how it ended, never a file's name. */

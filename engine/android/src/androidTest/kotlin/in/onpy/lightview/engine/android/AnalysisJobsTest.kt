@@ -15,6 +15,7 @@ import java.time.Duration
 import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(AndroidJUnit4::class)
@@ -27,16 +28,16 @@ class AnalysisJobsTest {
     @Before
     fun quiet() {
         shell("dumpsys battery unplug")
-        scheduler.cancel(AnalysisJobs.JOB_ID)
+        AnalysisJobs.JOB_IDS.forEach(scheduler::cancel)
         val until = System.nanoTime() + Duration.ofSeconds(30).toNanos()
-        while (AnalysisJobs.running.get() && System.nanoTime() < until) Thread.sleep(50)
-        check(!AnalysisJobs.running.get()) { "An analysis job kept running" }
+        while (AnalysisJobs.running.get() != AnalysisJobs.NONE && System.nanoTime() < until) Thread.sleep(50)
+        check(AnalysisJobs.running.get() == AnalysisJobs.NONE) { "An analysis job kept running" }
     }
 
     @After
     fun cancel() {
-        scheduler.cancel(AnalysisJobs.JOB_ID)
-        AnalysisJobs.running.set(false)
+        AnalysisJobs.JOB_IDS.forEach(scheduler::cancel)
+        AnalysisJobs.running.set(AnalysisJobs.NONE)
         shell("dumpsys battery reset")
     }
 
@@ -51,23 +52,25 @@ class AnalysisJobsTest {
     fun analysisLeftQueuesAPersistedJobOnTheCharger() {
         AnalysisJobs.after(context, RunOutcome.More(StageId.Analysis), charging = true, Instant.now())
 
-        val job = assertNotNull(scheduler.getPendingJob(AnalysisJobs.JOB_ID))
+        val job = assertNotNull(scheduler.getPendingJob(AnalysisJobs.JOB_IDS.first()))
         assertTrue(job.isPersisted)
         assertTrue(job.isRequireCharging)
         assertEquals(0L, job.minLatencyMillis)
     }
 
     @Test
-    fun onlyTheJobItselfReplacesARunningStart() {
+    fun aStartUnderWayIsNeverReplaced() {
         val now = Instant.now()
+        val (first, second) = AnalysisJobs.JOB_IDS
         AnalysisJobs.after(context, heldBack(now.plus(Duration.ofMinutes(10))), charging = true, now)
-        AnalysisJobs.running.set(true)
+        AnalysisJobs.running.set(first)
 
         AnalysisJobs.after(context, RunOutcome.More(StageId.Analysis), charging = true, now)
-        assertEquals(Duration.ofMinutes(10).toMillis(), pendingLatency())
+        assertNull(scheduler.getPendingJob(second))
 
-        AnalysisJobs.after(context, RunOutcome.More(StageId.Analysis), charging = true, now, replace = true)
-        assertEquals(0L, pendingLatency())
+        AnalysisJobs.after(context, RunOutcome.More(StageId.Analysis), charging = true, now, finishing = first)
+        assertEquals(Duration.ofMinutes(10).toMillis(), pendingLatency(first))
+        assertEquals(0L, pendingLatency(second))
     }
 
     @Test
@@ -78,10 +81,10 @@ class AnalysisJobsTest {
 
         AnalysisJobs.after(context, heldBack(due.plus(Duration.ofMinutes(5))), charging = true, now)
 
-        assertEquals(Duration.ofMinutes(30).toMillis(), pendingLatency())
+        assertEquals(Duration.ofMinutes(30).toMillis(), pendingLatency(AnalysisJobs.JOB_IDS.first()))
     }
 
     private fun heldBack(until: Instant) = RunOutcome.WaitFor(emptyMap(), mapOf(StageId.Analysis to until))
 
-    private fun pendingLatency() = assertNotNull(scheduler.getPendingJob(AnalysisJobs.JOB_ID)).minLatencyMillis
+    private fun pendingLatency(id: Int) = assertNotNull(scheduler.getPendingJob(id)).minLatencyMillis
 }

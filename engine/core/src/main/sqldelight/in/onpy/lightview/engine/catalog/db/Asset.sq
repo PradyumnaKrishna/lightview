@@ -27,6 +27,10 @@ WHERE source_object_id = :staleId AND NOT EXISTS (SELECT 1 FROM asset WHERE sour
 deleteOfObjects:
 DELETE FROM asset WHERE source_object_id IN ?;
 
+-- Notified as the walk and details change them, which People follows.
+contentCount:
+SELECT count(*) FROM asset_content;
+
 countVisible:
 SELECT count(*) FROM asset a JOIN source_object so ON so.id = a.source_object_id
 WHERE so.source_id = ? AND so.missing_since IS NULL AND so.id NOT IN (SELECT id FROM skipped_object);

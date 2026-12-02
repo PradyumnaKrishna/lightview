@@ -323,32 +323,57 @@ class DerivedStore(
     }
 
     /**
-     * Makes [comparer] the active one, all or nothing: only once a target pass runs it and no
+     * Makes [comparer] the active one, all or nothing: only once a target pass runs it, no
      * target pass of its kind has a photo open (`analysis_open`), so a find still to run can't
-     * leave it faces to embed. A comparer every face has, which every target find pass embeds
-     * with (the first pass's), is complete whatever is open, so going back to it is at once.
-     * Faces it will never reach (on photos set aside, failed or not analysed now) stay without
-     * its vector, unplaced. Its lists are kept up to date already, so nothing is rebuilt;
-     * [facesChanges] counts up so People groups again. The comparer left behind stays until
-     * [dropComparersBut]. With no face kept yet, or [comparer] active already, it is
-     * [Switch.Done] with no change.
+     * leave it faces to embed, and every face lacking its vector is on a photo the catalog has
+     * finished for it or set aside, so an empty catalog being rebuilt isn't taken for a finished
+     * one. A comparer every face has, which every target find pass embeds with (the first
+     * pass's), is complete whatever is open, so going back to it is at once. Its lists are kept
+     * up to date already, so nothing is rebuilt; [facesChanges] counts up so People groups
+     * again. The comparer left behind stays until [dropComparersBut]. With no face kept yet, or
+     * [comparer] active already, it is [Switch.Done] with no change.
+     *
+     * With [fallback], an active [comparer] missing most faces' vectors gives way to [fallback]
+     * when that has more, until [comparer] is complete: earlier builds switched during a
+     * catalog rebuild to a comparer that had embedded nothing, and People showed no groups.
      */
     @Synchronized
-    fun switchComparer(comparer: ModelKey): Switch {
+    fun switchComparer(comparer: ModelKey, fallback: ModelKey? = null): Switch {
         val active = activeComparer() ?: return Switch.Done
-        if (active == comparer) return Switch.Done
-        val analysis = catalog.analysisQueries
-        if (!analysis.anyTargetWith(comparer.value).executeAsOne()) {
-            return Switch.NotComplete(facesLacking(comparer))
+        if (active == comparer) {
+            if (fallback == null || fallback == comparer) return Switch.Done
+            val lacking = facesLacking(comparer)
+            if (lacking * 2 <= faceCount() || facesLacking(fallback) >= lacking) return Switch.Done
+            make(fallback)
+            return Switch.NotComplete(left(comparer) ?: 0)
         }
-        val open = analysis.openOfKindWith(comparer.value).executeAsList()
-        val everyFind = !analysis.anyFindTargetWithout(comparer.value, PassId.Compare.value).executeAsOne()
-        if (open.isNotEmpty() && !(everyFind && facesLacking(comparer) == 0)) {
-            return Switch.NotComplete(open.chunked(CHUNK).sumOf { q.facesIn(it).executeAsOne() }.toInt())
-        }
+        left(comparer)?.let { return Switch.NotComplete(it) }
+        make(comparer)
+        return Switch.Done
+    }
+
+    private fun make(comparer: ModelKey) {
         q.switchComparer(comparer.value)
         facesChanged.value++
-        return Switch.Done
+    }
+
+    /**
+     * The faces [comparer] has still to reach before it may be active ([switchComparer]), which may
+     * be 0 while photos are open; null once it is complete.
+     */
+    private fun left(comparer: ModelKey): Int? {
+        val analysis = catalog.analysisQueries
+        if (!analysis.anyTargetWith(comparer.value).executeAsOne()) return facesLacking(comparer)
+        val everyFind = !analysis.anyFindTargetWithout(comparer.value, PassId.Compare.value).executeAsOne()
+        if (everyFind && facesLacking(comparer) == 0) return null
+        val open = analysis.openOfKindWith(comparer.value).executeAsList()
+        if (open.isNotEmpty()) return open.chunked(CHUNK).sumOf { q.facesIn(it).executeAsOne() }.toInt()
+        val lacking = q.contentLacking(comparer.value).executeAsList()
+        val finished =
+            lacking.chunked(CHUNK).flatMapTo(HashSet()) { analysis.finishedWith(comparer.value, it).executeAsList() }
+        val unfinished = lacking.filterNot(finished::contains)
+        if (unfinished.isEmpty()) return null
+        return unfinished.chunked(CHUNK).sumOf { q.facesIn(it).executeAsOne() }.toInt()
     }
 
     /**
@@ -462,15 +487,30 @@ class DerivedStore(
         val vectors: FaceGraph.Vectors,
     )
 
-    /** Every face kept, with the active comparer's lists and vectors, as one consistent [Snapshot]. */
+    /**
+     * Every face kept, with the active comparer's lists and vectors, as one consistent [Snapshot];
+     * [laps] times reading each. The lists and vectors are the neighbour updates' copy, which
+     * matches what is stored once each write returns, or the stored ones when memory dropped it.
+     */
     @Synchronized
-    fun faces(): Snapshot =
-        activeComparer()?.let { Snapshot(it, faceRows(), neighbourLists(it.value), vectors(it.value)) }
-            ?: Snapshot(null, emptyList(), emptyMap(), FaceGraph.Vectors(LongArray(0), emptyList(), FloatArray(0)))
-
-    /** The neighbour updates' copy of the vectors, or the stored ones when memory dropped it; never a write. */
-    private fun vectors(comparer: String): FaceGraph.Vectors =
-        (graphs[comparer]?.get()?.vectors ?: storedVectors(comparer)).toVectors()
+    fun faces(laps: Laps = Laps()): Snapshot {
+        val comparer =
+            activeComparer()
+                ?: return Snapshot(
+                    null,
+                    emptyList(),
+                    emptyMap(),
+                    FaceGraph.Vectors(LongArray(0), emptyList(), FloatArray(0)),
+                )
+        val graph = graphs[comparer.value]?.get()
+        return Snapshot(
+            comparer,
+            laps.lap("rows") { faceRows() },
+            // A copy: the next update changes the cached map in place.
+            laps.lap("lists") { graph?.lists?.let(::HashMap) ?: neighbourLists(comparer.value) },
+            laps.lap("vectors") { (graph?.vectors ?: storedVectors(comparer.value)).toVectors() },
+        )
+    }
 
     private fun storedVectors(comparer: String): HashMap<Long, Pair<ByteArray, Float>> =
         q
@@ -491,9 +531,8 @@ class DerivedStore(
             q.nextGroup().executeAsOneOrNull() ?: 1,
         )
 
-    /** Keeps [grouping] in place of the last, writing only what changed. */
-    fun keep(grouping: FaceGroups.Grouping) {
-        val before = grouping()
+    /** Keeps [grouping] in place of [before], the last [grouping] read, writing only what changed. */
+    fun keep(before: FaceGroups.Grouping, grouping: FaceGroups.Grouping) {
         if (before == grouping) return
         derived.transaction {
             before.placed.keys.forEach { if (it !in grouping.placed) q.dropGroup(it) }

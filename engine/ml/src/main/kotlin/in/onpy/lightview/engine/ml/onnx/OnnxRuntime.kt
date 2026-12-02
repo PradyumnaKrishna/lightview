@@ -16,6 +16,7 @@ import `in`.onpy.lightview.engine.ml.Pixels
 import `in`.onpy.lightview.engine.ml.Role
 import `in`.onpy.lightview.engine.ml.Scrfd
 import `in`.onpy.lightview.engine.ml.map
+import `in`.onpy.lightview.engine.work.Placement
 import java.io.File
 import java.nio.FloatBuffer
 
@@ -28,7 +29,7 @@ class OnnxRuntime(private val acceleration: Acceleration = Acceleration.Never) :
     override val roles: Set<Role> = setOf(Role.FaceDetector, Role.FaceEmbedder)
 
     override fun faceDetector(model: Model, file: File): Inferred<FaceDetector> =
-        OnnxModel.open(file).map { ScrfdDetector(model, it) }
+        OnnxModel.open(file, acceleration.threading(model)).map { ScrfdDetector(model, it) }
 
     override fun faceEmbedder(model: Model, file: File): Inferred<FaceEmbedder> =
         OnnxModel.open(file, model, acceleration).map { ArcFaceEmbedder(model, it) }
@@ -79,10 +80,14 @@ internal class ArcFaceEmbedder(override val model: Model, private val session: O
 }
 
 /**
- * Whether a model's sessions run under XNNPACK, and how that went. XNNPACK is never asked for a
- * detector: it was slower and aborted loading SCRFD on a Pixel.
+ * How a model's sessions use the phone: their [threading], and whether they run under XNNPACK
+ * and how that went. XNNPACK is never asked for a detector: it was slower and aborted loading
+ * SCRFD on a Pixel.
  */
 interface Acceleration {
+    /** The threads a session of [model] opening now runs with; asked once per session. */
+    fun threading(model: Model): Threading = Threading.Default
+
     /** A session of [model] is opening: whether it adds XNNPACK. [closed] follows once it closes. */
     fun opening(model: Model): Boolean
 
@@ -105,14 +110,45 @@ interface Acceleration {
 }
 
 /**
- * One model file loaded into an ONNX Runtime session, on the CPU with [THREADS] threads, or under
- * XNNPACK with [THREADS] of its own and one ORT thread. An accelerated session that fails a run is
- * reopened on the CPU and runs again there. Use from one thread at a time; [close] frees the session.
+ * How a session's threads use the cores: [threads] of them, and how they wait for work ([spin]).
+ * Results are the same either way.
+ */
+data class Threading(val threads: Int, val spin: Spin) {
+    /**
+     * How long an idle pool thread spins before it sleeps. On a mid-range phone, on battery and on the
+     * charger: in a background job held to four little cores, [Off] was fastest and cheapest (any
+     * spinning thread takes the time the others need: 35–50 % slower spinning without limit); in
+     * front, [Short] kept spinning's speed with det_500m and beat it with det_10g, for 10–25 % less
+     * CPU, while [Off] was 40 % slower with det_500m.
+     */
+    enum class Spin {
+        /** Spin at most 1 ms, backing off: ONNX Runtime's best in its own benchmark. */
+        Short,
+        Off,
+    }
+
+    companion object {
+        /** The phones' big and middle cores, measured best on both, as on screen. */
+        val Default = Threading(4, Spin.Short)
+
+        /** For a session opening where [placement] says the process runs: no more threads than its cores. */
+        fun at(placement: Placement) =
+            Threading(
+                minOf(Default.threads, placement.cores ?: Default.threads),
+                if (placement.inFront) Spin.Short else Spin.Off,
+            )
+    }
+}
+
+/**
+ * An accelerated session that fails a run is reopened on the CPU and runs again there. Use from one
+ * thread at a time.
  */
 class OnnxModel private constructor(
     private val file: File,
     private var session: OrtSession?,
     private var heard: Heard?,
+    private val threading: Threading,
 ) : AutoCloseable {
     private class Heard(val model: Model, val acceleration: Acceleration, var xnnpack: Boolean)
 
@@ -134,7 +170,7 @@ class OnnxModel private constructor(
             session?.close()
             // A reopen that fails must not leave a closed session for close() to close again.
             session = null
-            session = ENV.createSession(file.path, options(xnnpack = false))
+            session = ENV.createSession(file.path, options(xnnpack = false, threading))
             infer(input, data, shape, outputs)
         }
     }
@@ -159,38 +195,51 @@ class OnnxModel private constructor(
     }
 
     companion object {
-        /** Threads per session: the phones' big and middle cores, measured best on both. */
-        const val THREADS = 4
-
         // ONNX Runtime's telemetry is off: inference stays on the phone, and so does what it learns.
         private val ENV: OrtEnvironment by lazy { OrtEnvironment.getEnvironment().apply { setTelemetry(false) } }
 
-        fun open(file: File): Inferred<OnnxModel> =
-            broken { OnnxModel(file, ENV.createSession(file.path, options(xnnpack = false)), null) }
+        fun open(file: File, threading: Threading): Inferred<OnnxModel> =
+            broken {
+                OnnxModel(
+                    file,
+                    ENV.createSession(file.path, options(xnnpack = false, threading)),
+                    null,
+                    threading,
+                )
+            }
 
         internal fun open(file: File, model: Model, acceleration: Acceleration): Inferred<OnnxModel> {
+            val threading = acceleration.threading(model)
             val heard = Heard(model, acceleration, acceleration.opening(model))
             if (heard.xnnpack) {
                 try {
-                    return Inferred.Done(OnnxModel(file, ENV.createSession(file.path, options(xnnpack = true)), heard))
+                    val session = ENV.createSession(file.path, options(xnnpack = true, threading))
+                    return Inferred.Done(OnnxModel(file, session, heard, threading))
                 } catch (e: OrtException) {
                     heard.xnnpack = false
                     acceleration.refused(model, "${e.code}: ${e.message}")
                 }
             }
-            return broken { OnnxModel(file, ENV.createSession(file.path, options(xnnpack = false)), heard) }
-                .also { if (it !is Inferred.Done) acceleration.closed(model) }
+            return broken {
+                OnnxModel(file, ENV.createSession(file.path, options(xnnpack = false, threading)), heard, threading)
+            }.also { if (it !is Inferred.Done) acceleration.closed(model) }
         }
 
-        // XNNPACK runs its own thread pool; ORT's would only spin beside it.
-        internal fun options(xnnpack: Boolean) =
+        // XNNPACK runs its own thread pool; ORT's single thread has nothing to spin for, as its XNNPACK guide says.
+        internal fun options(xnnpack: Boolean, threading: Threading) =
             OrtSession.SessionOptions().apply {
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                if (xnnpack || threading.spin == Threading.Spin.Off) {
+                    addConfigEntry("session.intra_op.allow_spinning", "0")
+                } else {
+                    addConfigEntry("session.intra_op.spin_duration_us", "1000")
+                    addConfigEntry("session.intra_op.spin_backoff_max", "8")
+                }
                 if (xnnpack) {
                     setIntraOpNumThreads(1)
-                    addXnnpack(mapOf("intra_op_num_threads" to THREADS.toString()))
+                    addXnnpack(mapOf("intra_op_num_threads" to threading.threads.toString()))
                 } else {
-                    setIntraOpNumThreads(THREADS)
+                    setIntraOpNumThreads(threading.threads)
                 }
             }
     }

@@ -294,6 +294,7 @@ internal suspend fun CoroutineWorker.promoteIfAllowed(notification: WorkNotifica
         setForeground(
             ForegroundInfo(notification.id, notification.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC),
         )
+        notification.required = true
         true
     } catch (_: IllegalStateException) {
         // ForegroundServiceStartNotAllowedException, or the type's daily time used up.

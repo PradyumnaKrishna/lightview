@@ -44,9 +44,11 @@ class PipelineTest {
 
     private val events = mutableListOf<String>()
 
-    /** A stage with [items] to do one at a time; [onItem] runs as each is done. */
-    private inner class Items(override val id: StageId, var items: Int, val onItem: suspend (left: Int) -> Unit = {}) :
-        Pipeline.Stage {
+    private open inner class Items(
+        override val id: StageId,
+        var items: Int,
+        val onItem: suspend (left: Int) -> Unit = {},
+    ) : Pipeline.Stage {
         override suspend fun pending() = Pipeline.Pending(items).takeIf { items > 0 }
 
         override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
@@ -57,6 +59,13 @@ class PipelineTest {
                 onItem(items)
             }
             return Pipeline.Slice.Done
+        }
+    }
+
+    private inner class Heard(id: StageId, items: Int, onItem: suspend (left: Int) -> Unit = {}) :
+        Items(id, items, onItem) {
+        override fun movedOn() {
+            events += "$id moved on"
         }
     }
 
@@ -139,6 +148,28 @@ class PipelineTest {
             assertEquals(
                 listOf<Pair<StageId?, Int?>>(StageId.Details to 3, StageId.Details to 2, StageId.Details to 2),
                 seen,
+            )
+        }
+
+    @Test
+    fun `a stage hears the pipeline move on when another stage's slice comes between its own`() =
+        runBlocking<Unit> {
+            lateinit var pipeline: Pipeline
+            val choices = Heard(StageId.Choices, 0)
+            val details =
+                Heard(StageId.Details, 3) {
+                    if (it == 2) {
+                        choices.items = 1
+                        pipeline.request(StageId.Choices)
+                    }
+                }
+            pipeline = pipeline(choices, details)
+
+            pipeline.run(forever)
+
+            assertEquals(
+                listOf("Details", "Details moved on", "Choices", "Choices moved on", "Details"),
+                events.take(5),
             )
         }
 

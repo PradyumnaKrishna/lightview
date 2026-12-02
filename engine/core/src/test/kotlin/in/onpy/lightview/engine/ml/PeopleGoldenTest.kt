@@ -120,16 +120,15 @@ class PeopleGoldenTest {
     fun `a library and its regroup after more photos land as kept`() {
         val lib = library()
         val chosen = choices(lib)
-        var grouping = FaceGroups.Grouping(emptyMap(), 1)
         val first =
             People.assign(
                 lib.faces,
                 lib.fake.lists(),
                 lib.fake.vectors(),
                 chosen,
-                grouping,
+                FaceGroups.Grouping(emptyMap(), 1),
                 mbfProfile,
-            ) { grouping = it }
+            )
 
         // More photos arrive, each like one already there; groups keep their IDs.
         val random = Random(9)
@@ -141,7 +140,7 @@ class PeopleGoldenTest {
             lib.fake.face(10_000L + it, centre, 0.03f)
             lib.faces += face(10_000L + it, 5_000 + it, 0, FakeFaces.GOOD)
         }
-        val second = People.assign(lib.faces, lib.fake.lists(), lib.fake.vectors(), chosen, grouping, mbfProfile)
+        val second = People.assign(lib.faces, lib.fake.lists(), lib.fake.vectors(), chosen, first.grouping, mbfProfile)
 
         val actual = listOf("# first") + listing(first) + listOf("# after 30 more") + listing(second)
         val golden = File("src/test/resources/people/golden.txt")

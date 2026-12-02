@@ -26,7 +26,7 @@ class OnnxModelTest {
 
     @Test
     fun runsAModelOnTheCpu() {
-        val model = assertIs<Inferred.Done<OnnxModel>>(OnnxModel.open(asset("double.onnx"))).value
+        val model = assertIs<Inferred.Done<OnnxModel>>(OnnxModel.open(asset("double.onnx"), Threading.Default)).value
 
         val out = model.use { it.run("x", floatArrayOf(1f, 2f, 3f), longArrayOf(1, 3), listOf("y")) }
 
@@ -37,12 +37,12 @@ class OnnxModelTest {
     fun aFileThatIsNoModelIsBroken() {
         val junk = File(dir, "junk.onnx").apply { writeText("not a model") }
 
-        assertIs<Inferred.ModelBroken>(OnnxModel.open(junk))
+        assertIs<Inferred.ModelBroken>(OnnxModel.open(junk, Threading.Default))
     }
 
     @Test
     fun aRunnerFailingItsContractReportsTheModelBrokenInsteadOfThrowing() {
-        val model = assertIs<Inferred.Done<OnnxModel>>(OnnxModel.open(asset("double.onnx"))).value
+        val model = assertIs<Inferred.Done<OnnxModel>>(OnnxModel.open(asset("double.onnx"), Threading.Default)).value
         val embedder = ArcFaceEmbedder(ModelCatalog.RELEASE.packFor(Component.People).model(Role.FaceEmbedder), model)
 
         val out = embedder.use { it.embed(listOf(Pixels(8, 8, ByteArray(8 * 8 * 3)))) }
