@@ -213,6 +213,19 @@ enum class PersonResult(val raw: Int) {
   }
 }
 
+/** [settings]: Android won't ask again, so asking opens the app's system settings page. */
+enum class ContactsAccessMessage(val raw: Int) {
+  ALLOWED(0),
+  ASK(1),
+  SETTINGS(2);
+
+  companion object {
+    fun ofRaw(raw: Int): ContactsAccessMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 /**
  * The box is in thousandths of the upright photo's width and height.
  *
@@ -572,36 +585,41 @@ private open class PeoplePigeonCodec : StandardMessageCodec() {
         }
       }
       130.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          FaceMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          ContactsAccessMessage.ofRaw(it.toInt())
         }
       }
       131.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PersonMessage.fromList(it)
+          FaceMessage.fromList(it)
         }
       }
       132.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SuggestionMessage.fromList(it)
+          PersonMessage.fromList(it)
         }
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          QuestionMessage.fromList(it)
+          SuggestionMessage.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PeopleMessage.fromList(it)
+          QuestionMessage.fromList(it)
         }
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FaceInItemMessage.fromList(it)
+          PeopleMessage.fromList(it)
         }
       }
       136.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          FaceInItemMessage.fromList(it)
+        }
+      }
+      137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           PersonOutcomeMessage.fromList(it)
         }
@@ -615,32 +633,36 @@ private open class PeoplePigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is FaceMessage -> {
+      is ContactsAccessMessage -> {
         stream.write(130)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PersonMessage -> {
+      is FaceMessage -> {
         stream.write(131)
         writeValue(stream, value.toList())
       }
-      is SuggestionMessage -> {
+      is PersonMessage -> {
         stream.write(132)
         writeValue(stream, value.toList())
       }
-      is QuestionMessage -> {
+      is SuggestionMessage -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is PeopleMessage -> {
+      is QuestionMessage -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is FaceInItemMessage -> {
+      is PeopleMessage -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is PersonOutcomeMessage -> {
+      is FaceInItemMessage -> {
         stream.write(136)
+        writeValue(stream, value.toList())
+      }
+      is PersonOutcomeMessage -> {
+        stream.write(137)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1095,6 +1117,82 @@ interface PeopleApi {
               val wrapped: List<Any?> = try {
                 api.undo(undoArg)
                 listOf(null)
+              } catch (exception: Throwable) {
+                PeoplePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
+/**
+ * Names only, read per search and never kept, logged or synced.
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface ContactsApi {
+  fun contactsAccess(): ContactsAccessMessage
+  /** Returns once Android's dialog answers or the settings page opens. */
+  suspend fun askForContacts(): ContactsAccessMessage
+  /** Any case, alphabetical, at most [limit]; none without access. */
+  suspend fun contactNames(query: String, limit: Long): List<String>
+
+  companion object {
+    /** The codec used by ContactsApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      PeoplePigeonCodec()
+    }
+    /** Sets up an instance of `ContactsApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: ContactsApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ContactsApi.contactsAccess$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.contactsAccess())
+            } catch (exception: Throwable) {
+              PeoplePigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ContactsApi.askForContacts$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.askForContacts())
+              } catch (exception: Throwable) {
+                PeoplePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ContactsApi.contactNames$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val queryArg = args[0] as String
+            val limitArg = args[1] as Long
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.contactNames(queryArg, limitArg))
               } catch (exception: Throwable) {
                 PeoplePigeonUtils.wrapError(exception)
               }

@@ -56,6 +56,19 @@ class PersonMoves extends Notifier<Map<String, String>> {
   }
 }
 
+/// The people a change is being asked of now ([changePerson]): until it answers, the people
+/// list may have dropped them before saying where they went.
+final personChangingProvider = NotifierProvider<PersonChanging, Set<String>>(PersonChanging.new);
+
+class PersonChanging extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const {};
+
+  void begin(String id) => state = {...state, id};
+
+  void end(String id) => state = {...state}..remove(id);
+}
+
 /// Person [id] as People shows them now, following a move; null while unknown or gone.
 final personProvider = Provider.autoDispose.family<Person?, String>((ref, id) {
   final now = ref.watch(personMovesProvider.select((m) => m[id])) ?? id;

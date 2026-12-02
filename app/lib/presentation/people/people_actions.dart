@@ -25,9 +25,17 @@ Future<PersonOutcome> changePerson(
   VoidCallback? Function(PersonDone outcome)? undo,
   bool close = true,
 }) async {
-  final moves = ProviderScope.containerOf(context, listen: false).read(personMovesProvider.notifier);
-  final outcome = await change;
-  if (person != null) moves.record(person, outcome);
+  final container = ProviderScope.containerOf(context, listen: false);
+  final moves = container.read(personMovesProvider.notifier);
+  final changing = container.read(personChangingProvider.notifier);
+  if (person != null) changing.begin(person);
+  final PersonOutcome outcome;
+  try {
+    outcome = await change;
+    if (person != null) moves.record(person, outcome);
+  } finally {
+    if (person != null) changing.end(person);
+  }
   if (!context.mounted) return outcome;
   switch (outcome) {
     case PersonDone():

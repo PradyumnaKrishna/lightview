@@ -86,13 +86,20 @@ void main() {
     final before = engine.people.now.length;
 
     await name(tester, 'Ravi');
-    await tap(
-      tester,
-      find.descendant(of: find.textContaining('has this name', findRichText: true), matching: find.text('Merge')),
-    );
+    await tap(tester, find.text('Same person? Merge'));
 
     expect(engine.people.now, hasLength(before - 1));
     expect(engine.people.now.where((p) => p.name == 'Ravi'), hasLength(1));
+  });
+
+  testWidgets('the menu on a person opens Choose cover', (tester) async {
+    await openPeople(tester);
+    await openUnnamed(tester);
+
+    await tap(tester, find.byIcon(Icons.more_vert));
+    await tap(tester, find.text('Choose cover'));
+
+    expect(find.byType(CloseButton), findsOneWidget);
   });
 
   testWidgets('saving a name someone has keeps the two apart', (tester) async {
@@ -231,6 +238,11 @@ void main() {
 
   group('Not Asha', () {
     Future<int> notAsha(WidgetTester tester) async {
+      // Tall, so the picker's rows all fit.
+      tester.view
+        ..physicalSize = const Size(800, 2000)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await openPeople(tester);
       final before = engine.people.now.firstWhere((p) => p.id == asha).photos;
       await tap(tester, find.text('Asha'));
@@ -274,6 +286,31 @@ void main() {
       await tap(tester, find.text('New person "Kab"'));
 
       expect(find.text('Moved to Kab'), findsOneWidget);
+    });
+
+    group('names from contacts', () {
+      final field = find.descendant(of: find.byType(Dialog), matching: find.byType(TextField));
+      Finder row(String name) => find.descendant(of: find.byType(ListTile), matching: find.text(name));
+
+      testWidgets('without contacts allowed, the picker offers to ask and lists no contact', (tester) async {
+        await notAsha(tester);
+        await tester.enterText(field, 'Ra');
+        await tester.pumpAndSettle();
+
+        expect(find.byIcon(Icons.contacts_outlined), findsOneWidget);
+        expect(row('Rahul Sharma'), findsNothing);
+      });
+
+      testWidgets('once allowed, contacts that match follow the people who do', (tester) async {
+        await notAsha(tester);
+        await tap(tester, find.byIcon(Icons.contacts_outlined));
+        await tester.enterText(field, 'Ra');
+        await tester.pumpAndSettle();
+
+        final ravi = tester.getTopLeft(row('Ravi')).dy;
+        expect(tester.getTopLeft(row('Rahul Sharma')).dy, greaterThan(ravi));
+        expect(row('Ravi'), findsOneWidget, reason: 'a contact with a person\'s name is that person');
+      });
     });
   });
 
@@ -397,6 +434,18 @@ void main() {
       await tap(tester, find.text('Undo'));
       expect(engine.people.now.where((p) => p.name == 'Zara'), isEmpty);
       expect(engine.people.now.where((p) => p.name == null), hasLength(groups));
+    });
+
+    testWidgets('picking a name from contacts names the face', (tester) async {
+      await openDetails(tester);
+      await tapPhoto(tester, onPhoto(notNamedYet));
+      await tap(tester, onMenu('Assign'));
+      await tap(tester, find.byIcon(Icons.contacts_outlined));
+      await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), 'rahul');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Rahul Sharma'));
+
+      expect(engine.people.now.where((p) => p.name == 'Rahul Sharma'), hasLength(1));
     });
   });
 }

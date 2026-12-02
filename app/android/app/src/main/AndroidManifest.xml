@@ -3,6 +3,8 @@
     <!-- Library health's Allow asks Android directly to let background work run. Light
          View is not distributed through Play, whose policy limits this prompt. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Only the People picker's name suggestions, asked for when the user taps them. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <!--
       No backups: the app holds decrypted file names and, later, thumbnails of an

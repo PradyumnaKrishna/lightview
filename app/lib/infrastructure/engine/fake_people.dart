@@ -9,9 +9,10 @@ import 'clients.dart';
 /// then groups of 10 photos or more and smaller ones. The newest photo holds everyone, the
 /// smallest groups as small faces at the back, and the next one only people nobody named. The
 /// first named person is also suggested the last one ("Same person?"); no face has a picture,
-/// so faces show as the placeholder grey. [onChanged] follows every change.
+/// so faces show as the placeholder grey. [onChanged] follows every change. Contacts start
+/// not allowed ([contacts]), and asking allows them.
 class FakePeople implements PeopleClient {
-  FakePeople(List<String> itemIds, {int named = 6, this.onChanged}) {
+  FakePeople(List<String> itemIds, {int named = 6, this.onChanged, this.contacts = ContactsAccess.ask}) {
     const names = ['Asha', 'Ravi', 'Maa', 'Papa', 'Kabir', 'Meera', 'Dev', 'Nani'];
     final scale = max(1, itemIds.length ~/ 400);
     final sizes = [
@@ -42,6 +43,7 @@ class FakePeople implements PeopleClient {
   }
 
   final void Function()? onChanged;
+  ContactsAccess contacts;
   final _people = <String, _FakePerson>{};
   final _changes = StreamController<List<Person>>.broadcast();
 
@@ -346,6 +348,23 @@ class FakePeople implements PeopleClient {
       if (p.slot == slot && p.items.contains(face.itemId)) return p;
     }
     return null;
+  }
+
+  @override
+  Future<ContactsAccess> contactsAccess() async => contacts;
+
+  @override
+  Future<ContactsAccess> askForContacts() async => contacts = ContactsAccess.allowed;
+
+  @override
+  Future<List<String>> contactNames(String query, int limit) async {
+    if (contacts != ContactsAccess.allowed) return [];
+    const names = ['Kabir Singh', 'Meera Iyer', 'Rahul Sharma', 'Rani Masi', 'Ravi', 'Zoya Ali'];
+    final words = query.trim().toLowerCase();
+    return [
+      for (final n in names)
+        if (words.isNotEmpty && n.toLowerCase().contains(words)) n,
+    ].take(limit).toList();
   }
 
   static Face _faceOf(String itemId, int slot) {

@@ -90,6 +90,9 @@ class PersonOutcomeMessage {
   int? undo;
 }
 
+/// [settings]: Android won't ask again, so asking opens the app's system settings page.
+enum ContactsAccessMessage { allowed, ask, settings }
+
 @EventChannelApi()
 abstract class PeopleEvents {
   /// Everyone now, then after each change.
@@ -159,4 +162,18 @@ abstract class PeopleApi {
   /// Takes back the merge or answer [undo] names.
   @async
   void undo(int undo);
+}
+
+/// Names only, read per search and never kept, logged or synced.
+@HostApi()
+abstract class ContactsApi {
+  ContactsAccessMessage contactsAccess();
+
+  /// Returns once Android's dialog answers or the settings page opens.
+  @async
+  ContactsAccessMessage askForContacts();
+
+  /// Any case, alphabetical, at most [limit]; none without access.
+  @async
+  List<String> contactNames(String query, int limit);
 }

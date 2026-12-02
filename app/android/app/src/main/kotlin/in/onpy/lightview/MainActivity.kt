@@ -5,8 +5,9 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
-import androidx.activity.result.contract.ActivityResultContracts
+import android.provider.Settings
 import androidx.lifecycle.lifecycleScope
 import `in`.onpy.lightview.engine.android.EngineHost
 import `in`.onpy.lightview.host.ActivityHost
@@ -15,6 +16,7 @@ import `in`.onpy.lightview.host.AnalysisHost
 import `in`.onpy.lightview.host.BackupHost
 import `in`.onpy.lightview.host.BackupProgressHost
 import `in`.onpy.lightview.host.ChoicesHost
+import `in`.onpy.lightview.host.ContactsHost
 import `in`.onpy.lightview.host.DeviceHost
 import `in`.onpy.lightview.host.ExportProgressHost
 import `in`.onpy.lightview.host.HealthHost
@@ -39,6 +41,7 @@ import `in`.onpy.lightview.host.device.DeviceApi
 import `in`.onpy.lightview.host.device.NavigationStreamHandler
 import `in`.onpy.lightview.host.health.HealthApi
 import `in`.onpy.lightview.host.library.LibraryApi
+import `in`.onpy.lightview.host.people.ContactsApi
 import `in`.onpy.lightview.host.people.PeopleApi
 import `in`.onpy.lightview.host.people.PeopleStreamHandler
 import `in`.onpy.lightview.host.settings.SettingsApi
@@ -65,8 +68,6 @@ class MainActivity : FlutterFragmentActivity() {
     private val requests = ActivityRequests(this)
     private val navigation = NavigationHost(lifecycleScope)
 
-    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         navigation.take(intent)
@@ -85,7 +86,7 @@ class MainActivity : FlutterFragmentActivity() {
         val engine = withContext(Dispatchers.IO) { (application as EngineHost).engine }
         engine.status().first { it.folders.isNotEmpty() }
         prefs.edit().putBoolean(ASKED_NOTIFICATIONS, true).apply()
-        askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        requests.permission(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -105,7 +106,7 @@ class MainActivity : FlutterFragmentActivity() {
         ChoicesApi.setUp(messenger, ChoicesHost(engine))
         ViewerApi.setUp(messenger, ViewerHost(engine, this, ::show))
         SourcesApi.setUp(messenger, SourcesHost(engine, requests, contentResolver))
-        HealthApi.setUp(messenger, HealthHost(engine, packageName, ::show))
+        HealthApi.setUp(messenger, HealthHost(engine, ::show, ::showAppSettings))
         DeviceApi.setUp(messenger, DeviceHost(this, engine))
         NavigationStreamHandler.register(messenger, navigation)
         ActivityStreamHandler.register(messenger, ActivityHost(lifecycleScope, engine))
@@ -117,6 +118,7 @@ class MainActivity : FlutterFragmentActivity() {
         val people = PeopleHost(lifecycleScope, engine)
         PeopleApi.setUp(messenger, people)
         PeopleStreamHandler.register(messenger, people)
+        ContactsApi.setUp(messenger, ContactsHost(this, requests, ::showAppSettings))
         SyncStatusStreamHandler.register(messenger, SyncStatusHost(lifecycleScope, engine))
         ExportProgressStreamHandler.register(messenger, ExportProgressHost(lifecycleScope, engine))
         BackupProgressStreamHandler.register(messenger, BackupProgressHost(lifecycleScope, engine))
@@ -130,6 +132,9 @@ class MainActivity : FlutterFragmentActivity() {
         } catch (_: ActivityNotFoundException) {
             false
         }
+
+    private fun showAppSettings(): Boolean =
+        show(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 
     override fun onDestroy() {
         requests.close()

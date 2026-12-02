@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.host
 
 import android.content.Intent
-import android.net.Uri
 import android.provider.Settings
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.Start
@@ -56,12 +55,13 @@ import `in`.onpy.lightview.host.health.UnlistedMessage
 /**
  * Library health and repairs over contract v2.
  *
- * @param show opens a system settings screen; false when the phone has none for it.
+ * @param show opens a system settings screen, and [showAppSettings] the app's own page; each
+ *   false when the phone has none for it.
  */
 internal class HealthHost(
     private val engine: () -> LightViewEngine,
-    private val packageName: String,
     private val show: (Intent) -> Boolean,
+    private val showAppSettings: () -> Boolean,
 ) : HealthApi {
     override suspend fun report(): HealthReportMessage {
         val report = engine().health.report()
@@ -117,9 +117,7 @@ internal class HealthHost(
             }
 
             CheckAction.OpenSettings -> {
-                val details =
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
-                if (!show(details)) return CauseMessage.UNKNOWN
+                if (!showAppSettings()) return CauseMessage.UNKNOWN
             }
 
             CheckAction.IndexNow -> {

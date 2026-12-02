@@ -369,4 +369,11 @@ abstract interface class PeopleClient {
 
   /// Takes back the merge or Review answer whose [PersonDone.undo] is [undo].
   Future<void> undo(int undo);
+
+  Future<ContactsAccess> contactsAccess();
+
+  Future<ContactsAccess> askForContacts();
+
+  /// Names are never kept.
+  Future<List<String>> contactNames(String query, int limit);
 }

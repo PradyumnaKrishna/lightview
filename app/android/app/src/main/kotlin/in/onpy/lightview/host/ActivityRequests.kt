@@ -11,7 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.CompletableDeferred
 
 /**
- * Screens the hosts show for an answer: Google's consent and the system file picker.
+ * Screens the app shows for an answer: Google's consent, the system file picker and
+ * Android's permission dialog, the one way it asks for a permission.
  * Registered while the activity is created, as the Activity Result API requires. A
  * screen asked for while one is open answers the earlier request with null, as
  * [close] does when the activity goes: its waiting call returns instead of hanging.
@@ -19,6 +20,7 @@ import kotlinx.coroutines.CompletableDeferred
 internal class ActivityRequests(activity: ComponentActivity) {
     private var consentAnswer: CompletableDeferred<Intent?>? = null
     private var documentAnswer: CompletableDeferred<Uri?>? = null
+    private var permissionAnswer: CompletableDeferred<Boolean>? = null
 
     private val consents =
         activity.registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
@@ -26,6 +28,10 @@ internal class ActivityRequests(activity: ComponentActivity) {
         }
     private val documents =
         activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { documentAnswer?.complete(it) }
+    private val permissions =
+        activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            permissionAnswer?.complete(it)
+        }
 
     /** Shows [sender]'s screen; its result, or null when the user closed it. */
     suspend fun consent(sender: IntentSender): Intent? {
@@ -43,9 +49,17 @@ internal class ActivityRequests(activity: ComponentActivity) {
         return answer.await()
     }
 
-    /** Answers what is still waiting with null: the activity is going. */
+    /** Asks Android for [permission]; whether it was granted. */
+    suspend fun permission(permission: String): Boolean {
+        permissionAnswer?.complete(false)
+        val answer = CompletableDeferred<Boolean>().also { permissionAnswer = it }
+        permissions.launch(permission)
+        return answer.await()
+    }
+
     fun close() {
         consentAnswer?.complete(null)
         documentAnswer?.complete(null)
+        permissionAnswer?.complete(false)
     }
 }

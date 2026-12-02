@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -15,6 +17,7 @@ import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../library/item_grid_page.dart';
 import 'faces.dart';
+import 'name_suggestions.dart';
 import 'people_actions.dart';
 import 'people_gate.dart';
 import 'people_text.dart';
@@ -34,25 +37,63 @@ class PersonPage extends ConsumerStatefulWidget {
 class _PersonPageState extends ConsumerState<PersonPage> {
   bool _following = false;
 
+  /// The person last shown. A name or merge gives a new ID, and People may drop the old one
+  /// before the change says where it went, or list the new one a moment after: until then the
+  /// page keeps showing them rather than "not found".
+  Person? _last;
+
+  /// Ends the wait for a moved person People never lists, a bug, after [_listWait].
+  Timer? _waited;
+  static const _listWait = Duration(seconds: 3);
+
+  @override
+  void dispose() {
+    _waited?.cancel();
+    super.dispose();
+  }
+
+  Person? _shown(Person? now, {required bool changing, required bool moved}) {
+    if (now != null) {
+      _waited?.cancel();
+      _waited = null;
+      return _last = now;
+    }
+    if (changing) return _last;
+    if (!moved) return null;
+    _waited ??= Timer(_listWait, () {
+      if (mounted) setState(() => _last = null);
+    });
+    return _last;
+  }
+
   @override
   Widget build(BuildContext context) {
     final moved = ref.watch(personMovesProvider.select((m) => m[widget.id]));
-    if (moved != null && !_following && (ModalRoute.isCurrentOf(context) ?? true)) {
+    final now = ref.watch(personProvider(widget.id));
+    // Onto the new ID once People lists it: replacing sooner shows a page that knows no one yet.
+    if (moved != null && now != null && !_following && (ModalRoute.isCurrentOf(context) ?? true)) {
       _following = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) context.replace(Routes.person(moved));
       });
     }
-    return switch (ref.watch(personProvider(widget.id))) {
+    // A change names the person by the ID they have now, which differs from the page's after a move.
+    final changing = ref.watch(personChangingProvider.select((s) => s.contains(widget.id) || s.contains(_last?.id)));
+    return switch (_shown(now, changing: changing, moved: moved != null)) {
       final person? => ItemGridPage(
         scope: personScope(person.id),
         title: '',
         emptyTitle: 'No photos',
         header: _Header(person: person),
         actions: [
+          // Not a null value: a menu picking null counts as dismissed, and onSelected never ran.
           PopupMenuButton<void>(
-            onSelected: (_) => context.push(Routes.personCover(person.id)),
-            itemBuilder: (_) => const [PopupMenuItem(value: null, child: Text('Choose cover'))],
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                onTap: () => context.push(Routes.personCover(person.id)),
+                child: const Text('Choose cover'),
+              ),
+            ],
           ),
         ],
       ),
@@ -74,15 +115,6 @@ class _Header extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
-    final named = ref.watch(namedPeopleProvider);
-    Widget? sameName(String typed) {
-      final words = typed.toLowerCase();
-      final same = typed.isEmpty
-          ? null
-          : named.where((p) => p.id != person.id && p.name!.toLowerCase() == words).firstOrNull;
-      return same == null ? null : _SameLine(same: same, onMerge: () => _merge(context, same));
-    }
-
     return Padding(
       padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
       child: Column(
@@ -106,7 +138,15 @@ class _Header extends ConsumerWidget {
                         ref.read(peopleClientProvider).rename(person.id, name),
                         person: person.id,
                       ),
-                      below: sameName,
+                      // A matching person is the same one, merged; a contact's name is saved as typed.
+                      below: (typed, use) => NameSuggestions(
+                        typed: typed,
+                        exclude: {person.id},
+                        personSubtitle: 'Same person? Merge',
+                        padding: Space.l,
+                        onPerson: (same) => _merge(context, same),
+                        onContact: use,
+                      ),
                     ),
                     Text(photosText(person.photos), style: text.bodyMedium?.merge(context.textStyles.muted)),
                   ],
@@ -143,41 +183,4 @@ class _Header extends ConsumerWidget {
   /// Merges this person into [same], who keeps the name; the page follows the move.
   void _merge(BuildContext context, Person same) =>
       mergePeople(context, into: same.id, others: [person.id], person: person.id);
-}
-
-/// "Kabir has this name. Same person? Merge", under a name being typed.
-class _SameLine extends StatelessWidget {
-  const _SameLine({required this.same, required this.onMerge});
-
-  final Person same;
-  final VoidCallback onMerge;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: Space.s),
-    child: Row(
-      spacing: Space.s,
-      children: [
-        PersonFace(face: same.cover, size: IconSizes.small),
-        Expanded(
-          child: Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(text: '${same.name} has this name. Same person? '),
-                WidgetSpan(
-                  alignment: PlaceholderAlignment.baseline,
-                  baseline: TextBaseline.alphabetic,
-                  child: GestureDetector(
-                    onTap: onMerge,
-                    child: Text('Merge', style: TextStyle(color: context.palette.accent)),
-                  ),
-                ),
-              ],
-            ),
-            style: Theme.of(context).textTheme.bodySmall?.merge(context.textStyles.muted),
-          ),
-        ),
-      ],
-    ),
-  );
 }

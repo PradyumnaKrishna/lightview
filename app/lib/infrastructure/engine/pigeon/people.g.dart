@@ -91,6 +91,9 @@ int _deepHash(Object? value) {
 /// done: a group the user changed becomes a person with a new ID; badName: blank or over 100 characters.
 enum PersonResult { done, notFound, badName }
 
+/// [settings]: Android won't ask again, so asking opens the app's system settings page.
+enum ContactsAccessMessage { allowed, ask, settings }
+
 /// The box is in thousandths of the upright photo's width and height.
 class FaceMessage {
   FaceMessage({
@@ -470,26 +473,29 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PersonResult) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    } else if (value is FaceMessage) {
+    } else if (value is ContactsAccessMessage) {
       buffer.putUint8(130);
-      writeValue(buffer, value.encode());
-    } else if (value is PersonMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is FaceMessage) {
       buffer.putUint8(131);
       writeValue(buffer, value.encode());
-    } else if (value is SuggestionMessage) {
+    } else if (value is PersonMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is QuestionMessage) {
+    } else if (value is SuggestionMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is PeopleMessage) {
+    } else if (value is QuestionMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is FaceInItemMessage) {
+    } else if (value is PeopleMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is PersonOutcomeMessage) {
+    } else if (value is FaceInItemMessage) {
       buffer.putUint8(136);
+      writeValue(buffer, value.encode());
+    } else if (value is PersonOutcomeMessage) {
+      buffer.putUint8(137);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -503,18 +509,21 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : PersonResult.values[value];
       case 130:
-        return FaceMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ContactsAccessMessage.values[value];
       case 131:
-        return PersonMessage.decode(readValue(buffer)!);
+        return FaceMessage.decode(readValue(buffer)!);
       case 132:
-        return SuggestionMessage.decode(readValue(buffer)!);
+        return PersonMessage.decode(readValue(buffer)!);
       case 133:
-        return QuestionMessage.decode(readValue(buffer)!);
+        return SuggestionMessage.decode(readValue(buffer)!);
       case 134:
-        return PeopleMessage.decode(readValue(buffer)!);
+        return QuestionMessage.decode(readValue(buffer)!);
       case 135:
-        return FaceInItemMessage.decode(readValue(buffer)!);
+        return PeopleMessage.decode(readValue(buffer)!);
       case 136:
+        return FaceInItemMessage.decode(readValue(buffer)!);
+      case 137:
         return PersonOutcomeMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -864,5 +873,79 @@ class PeopleApi {
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+}
+
+/// Names only, read per search and never kept, logged or synced.
+class ContactsApi {
+  /// Constructor for [ContactsApi]. The [binaryMessenger] named argument is
+  /// available for dependency injection. If it is left null, the default
+  /// BinaryMessenger will be used which routes to the host platform.
+  ContactsApi({BinaryMessenger? binaryMessenger, String messageChannelSuffix = ''})
+    : pigeonVar_binaryMessenger = binaryMessenger,
+      pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+
+  final BinaryMessenger? pigeonVar_binaryMessenger;
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  final String pigeonVar_messageChannelSuffix;
+
+  Future<ContactsAccessMessage> contactsAccess() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.ContactsApi.contactsAccess$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as ContactsAccessMessage;
+  }
+
+  /// Returns once Android's dialog answers or the settings page opens.
+  Future<ContactsAccessMessage> askForContacts() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.ContactsApi.askForContacts$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as ContactsAccessMessage;
+  }
+
+  /// Any case, alphabetical, at most [limit]; none without access.
+  Future<List<String>> contactNames(String query, int limit) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.ContactsApi.contactNames$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[query, limit]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<String>();
   }
 }

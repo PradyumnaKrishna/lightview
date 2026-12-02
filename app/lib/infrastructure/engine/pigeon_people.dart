@@ -5,10 +5,13 @@ import 'pigeon/people.g.dart' as pigeon;
 
 /// People over contract v4: the only code that imports the people Pigeon file.
 class PigeonPeople implements PeopleClient {
-  /// [api] is the generated one.
-  PigeonPeople([pigeon.PeopleApi? api]) : _api = api ?? pigeon.PeopleApi();
+  /// [api] and [contacts] are the generated ones.
+  PigeonPeople([pigeon.PeopleApi? api, pigeon.ContactsApi? contacts])
+    : _api = api ?? pigeon.PeopleApi(),
+      _contacts = contacts ?? pigeon.ContactsApi();
 
   final pigeon.PeopleApi _api;
+  final pigeon.ContactsApi _contacts;
 
   @override
   Stream<List<Person>> people() => pigeon.people().map((m) => [for (final p in m.people) _person(p)]);
@@ -74,7 +77,22 @@ class PigeonPeople implements PeopleClient {
 
   @override
   Future<void> undo(int undo) => _api.undo(undo);
+
+  @override
+  Future<ContactsAccess> contactsAccess() async => _access(await _contacts.contactsAccess());
+
+  @override
+  Future<ContactsAccess> askForContacts() async => _access(await _contacts.askForContacts());
+
+  @override
+  Future<List<String>> contactNames(String query, int limit) => _contacts.contactNames(query, limit);
 }
+
+ContactsAccess _access(pigeon.ContactsAccessMessage m) => switch (m) {
+  pigeon.ContactsAccessMessage.allowed => ContactsAccess.allowed,
+  pigeon.ContactsAccessMessage.ask => ContactsAccess.ask,
+  pigeon.ContactsAccessMessage.settings => ContactsAccess.settings,
+};
 
 Face _face(pigeon.FaceMessage m) => (itemId: m.itemId, key: m.key, x0: m.x0, y0: m.y0, x1: m.x1, y1: m.y1);
 

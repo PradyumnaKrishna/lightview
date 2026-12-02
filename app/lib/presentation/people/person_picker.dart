@@ -10,6 +10,7 @@ import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import 'faces.dart';
+import 'name_suggestions.dart';
 
 sealed class PersonTarget {
   const PersonTarget();
@@ -27,9 +28,8 @@ final class NewPersonPick extends PersonTarget {
 }
 
 /// The picker for [face], leaving out [exclude];
-/// [now] is who the face is now, when named; [message] says what is asked about. It sits low
-/// and dims the page only a little, so the face ringed above stays in view. The pick, or null
-/// when the user cancelled.
+/// [now] is who the face is now, when named; [message] says what is asked about. It dims the
+/// page only a little. The pick, or null when the user cancelled.
 Future<PersonTarget?> pickPerson(
   BuildContext context, {
   required Face face,
@@ -56,11 +56,13 @@ class _Picker extends ConsumerStatefulWidget {
 
 class _PickerState extends ConsumerState<_Picker> {
   final _search = TextEditingController();
+  final _scroll = ScrollController();
   late final Future<List<String>> _looksLike = ref.read(peopleClientProvider).candidates(widget.face);
 
   @override
   void dispose() {
     _search.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -72,9 +74,8 @@ class _PickerState extends ConsumerState<_Picker> {
         if (!widget.exclude.contains(p.id)) p.id: p,
     };
     return Dialog(
-      alignment: Alignment.bottomCenter,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.55),
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -107,6 +108,9 @@ class _PickerState extends ConsumerState<_Picker> {
                     controller: _search,
                     maxLength: 100,
                     textCapitalization: TextCapitalization.words,
+                    onChanged: (_) {
+                      if (_scroll.hasClients) _scroll.jumpTo(0);
+                    },
                     decoration: const InputDecoration(
                       prefixIcon: Icon(Icons.search),
                       hintText: 'Search or type a name',
@@ -121,13 +125,17 @@ class _PickerState extends ConsumerState<_Picker> {
                 listenable: _search,
                 builder: (context, _) => FutureBuilder(
                   future: _looksLike,
-                  builder: (context, looksLike) =>
-                      ListView(shrinkWrap: true, children: _rows(context, named, everyone, looksLike.data ?? const [])),
+                  builder: (context, looksLike) => ListView(
+                    controller: _scroll,
+                    shrinkWrap: true,
+                    children: _rows(named, everyone, looksLike.data ?? const []),
+                  ),
                 ),
               ),
             ),
+            const Divider(height: 1),
             Padding(
-              padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.l),
+              padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.s),
               child: Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
@@ -142,33 +150,38 @@ class _PickerState extends ConsumerState<_Picker> {
     );
   }
 
-  List<Widget> _rows(BuildContext context, Map<String, Person> named, List<Person> everyone, List<String> looksLike) {
+  List<Widget> _rows(Map<String, Person> named, List<Person> everyone, List<String> looksLike) {
     final typed = _search.text.trim();
+    final suggestions = NameSuggestions(
+      typed: typed,
+      exclude: widget.exclude,
+      onPerson: (p) => Navigator.pop(context, PickedPerson(p)),
+      onContact: (n) => Navigator.pop(context, NewPersonPick(n)),
+    );
     if (typed.isNotEmpty) {
-      final words = typed.toLowerCase();
+      final taken = {for (final p in everyone) p.name!.toLowerCase()};
       return [
-        for (final p in named.values)
-          if (p.name!.toLowerCase().contains(words)) _row(p),
-        // Not when someone has this name already, the person the face is leaving included.
-        if (!everyone.any((p) => p.name!.toLowerCase() == words))
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl),
-            leading: const SizedBox.square(dimension: 40, child: Icon(Icons.person_add_alt)),
-            title: Text('New person "$typed"'),
+        suggestions,
+        if (!taken.contains(typed.toLowerCase()))
+          nameRow(
+            leading: nameRowIcon(Icons.person_add_alt),
+            title: 'New person "$typed"',
             onTap: () => Navigator.pop(context, NewPersonPick(typed)),
           ),
       ];
     }
     final closest = [for (final id in looksLike) ?named[id]];
     return [
-      if (closest.isNotEmpty) ...[const SectionHeader('Looks like'), for (final p in closest) _row(p)],
+      if (closest.isNotEmpty) ...[
+        const SectionHeader('Looks like', padding: EdgeInsets.fromLTRB(Space.xl, Space.s, Space.xl, Space.xs)),
+        for (final p in closest)
+          nameRow(
+            leading: PersonFace(face: p.cover, size: nameRowLeading),
+            title: p.name!,
+            onTap: () => Navigator.pop(context, PickedPerson(p)),
+          ),
+      ],
+      suggestions,
     ];
   }
-
-  Widget _row(Person p) => ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl),
-    leading: PersonFace(face: p.cover, size: 40),
-    title: Text(p.name!),
-    onTap: () => Navigator.pop(context, PickedPerson(p)),
-  );
 }

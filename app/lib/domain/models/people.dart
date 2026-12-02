@@ -23,6 +23,9 @@ bool isGroupId(String id) => id.startsWith('group:');
 /// that person is hidden, whose faces don't show.
 typedef FaceInItem = ({Face face, String? personId, String? name, bool personHidden});
 
+/// [settings]: Android won't ask again, so asking opens the app's system settings page.
+enum ContactsAccess { allowed, ask, settings }
+
 /// What a change to a person did.
 sealed class PersonOutcome {
   const PersonOutcome();
