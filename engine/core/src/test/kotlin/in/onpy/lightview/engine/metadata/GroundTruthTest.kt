@@ -61,7 +61,9 @@ class GroundTruthTest {
 
         for (i in 0 until truth.length()) {
             val entry = truth.getJSONObject(i)
-            val path = File(entry.getString("SourceFile")).relativeTo(fixtures).path
+            // ExifTool names each file as build.sh walked it, absolute in the checkout that built them.
+            val sourceFile = entry.getString("SourceFile")
+            val path = FIXTURE_PATH.find(sourceFile)?.value ?: error("not a fixture: $sourceFile")
             val kind = MediaKind.fromName(path) ?: continue
             val file = File(fixtures, path)
             val tags =
@@ -310,6 +312,8 @@ class GroundTruthTest {
 
         /** Tags that give a file's offset itself, so no zone is inferred. */
         val OFFSET_TAGS = listOf("ExifIFD:OffsetTimeOriginal", "ExifIFD:OffsetTimeDigitized", "ExifIFD:OffsetTime")
+
+        val FIXTURE_PATH = Regex("(?<![^/])(?:public|generated)/.+")
 
         val OFFSET_SUFFIX = Regex("(?:[+-]\\d{2}:?\\d{2}|Z)$")
     }
