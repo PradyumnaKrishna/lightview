@@ -14,12 +14,10 @@ import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Duration
 
-/** The repairs the engine offers; the app names each and shows any offer. */
 enum class RepairKind(
-    /** Names the repair to the app, unchanged across versions: an offer is run by it. */
+    /** Unchanged across versions: an offer is run by it. */
     val id: String,
 ) {
-    /** Details and thumbnail made again from kept data. */
     Rederive("rederive"),
 
     /** The preview downloaded again; the kept one stays until the new one is written. */
@@ -29,23 +27,17 @@ enum class RepairKind(
     ;
 
     companion object {
-        /** The kinds [ids] name; ids this version doesn't know are left out. */
         fun named(ids: Set<String>): Set<RepairKind> = entries.filterTo(mutableSetOf()) { it.id in ids }
     }
 }
 
-/** Where a repair applies. */
 sealed interface RepairTarget {
     data class Items(val assetIds: Set<String>) : RepairTarget
 
     data object Library : RepairTarget
 }
 
-/**
- * A repair the engine can run for a target, with its cost: files touched, bytes it would
- * download (within the daily budget), bytes it frees, and bytes that would download again
- * should the freed data be needed. [recommended] ones start ticked.
- */
+/** [comesBackBytes]: what would download again should the freed data be needed. */
 data class RepairOffer(
     val kind: RepairKind,
     val files: Int,
@@ -60,25 +52,8 @@ data class RepairOffer(
  * kept data it has not replaced. Deleting gone files never drops the user's choices: they are kept
  * by content, so they attach again if the content comes back.
  *
- * Each repair estimates what it costs and runs once confirmed; the stages that own the
- * data do the work, so a repair downloads only within the budget and never drops kept
- * data it has not replaced. Freeing space drops kept previews, only on the
- * user's word, with what it would cost to get back shown first.
- *
- * Files a complete walk found gone leave the phone only when the user deletes
- * them ([deleteGone]) or once gone for [GONE_FOR] ([deleteLongGone]): their catalog rows
- * and the kept data no present file uses. Never anything in the source, and never the
- * user's choices, kept by content fingerprint in user.db: they attach again if the
- * content comes back.
- *
- * Freed rows leave their database files as large until SQLite reuses the pages.
- *
- * @param again fetches previews again ([PreviewProcessor.again]).
- * @param previewWindow the capture time before which previews are outside the preview
- *   setting; null when none are (all kept, or only opened ones, which aren't recorded).
- * @param hidesFolders whether a folder of the library isn't shown here (`UserData.hidesFolders`):
- *   its files aren't in the catalog, so a gone file's kept data may be theirs too, and none
- *   is freed meanwhile.
+ * @param previewWindow null when no previews are outside the preview setting.
+ * @param hidesFolders a hidden folder's files aren't in the catalog, so no kept data is freed meanwhile.
  */
 class Maintenance(
     private val db: CatalogDatabase,
@@ -89,7 +64,6 @@ class Maintenance(
     private val previewWindow: suspend () -> Long?,
     private val clock: Clock,
     private val hidesFolders: () -> Boolean,
-    /** Forgets what smart features found in content that leaves the phone (`DerivedStore.forget`). */
     private val forgetAnalysis: (contentKeys: List<String>) -> Unit,
 ) {
     suspend fun offers(target: RepairTarget): List<RepairOffer> =
@@ -105,11 +79,7 @@ class Maintenance(
             }
         }
 
-    /**
-     * Runs [kinds] for [target]; the caller then starts work, which does the rest.
-     *
-     * @return files the repair touched.
-     */
+    /** The caller then starts work, which does the rest. */
     suspend fun run(target: RepairTarget, kinds: Set<RepairKind>): Int =
         when (target) {
             is RepairTarget.Items -> {
@@ -197,38 +167,17 @@ class Maintenance(
         return extra.size
     }
 
-    /**
-     * Deletes the gone files [objectIds] (as `Issues.gone` lists them) from this phone, on
-     * the user's word: their catalog rows, details and previews, and the kept data no
-     * present file holds. Kept data a present file holds, or may hold (one of the same
-     * size not read yet), stays. Files not gone (found again meanwhile) are left alone.
-     * If a file comes back to the source, it is read again, and the user's choices attach.
-     *
-     * @return [GoneDeletion.Deleted] with the files deleted, or why nothing was: while a
-     *   walk runs or a sweep is held, what is gone isn't settled.
-     */
+    /** Kept data a present file holds, or may hold (one of the same size not read yet), stays. */
     suspend fun deleteGone(objectIds: Set<Long>): GoneDeletion =
         withContext(Dispatchers.IO) { forgetGone(objectIds.toList(), waitForMaybe = false) }
 
-    /**
-     * Deletes from this phone, as [deleteGone] does, the files gone for [GONE_FOR] or
-     * longer: Drive's trash keeps files that long, and most that return do so within it.
-     * A file whose content a present file of the same size, not read yet, may hold waits
-     * until that is read. Nothing while a walk runs or a sweep is held.
-     *
-     * @return files deleted.
-     */
+    /** A file whose content an unread present file of the same size may hold waits until it is read. */
     suspend fun deleteLongGone(): Int =
         withContext(Dispatchers.IO) {
             val ids = db.sourceObjectQueries.goneBefore(clock.instant().minus(GONE_FOR).toEpochMilli()).executeAsList()
             if (ids.isEmpty()) 0 else (forgetGone(ids, waitForMaybe = true) as? GoneDeletion.Deleted)?.files ?: 0
         }
 
-    /**
-     * Deletes the gone files among [ids] and the kept data no present file holds. With
-     * [waitForMaybe], a file whose content a present file not read yet may hold is left
-     * for later; without, it is deleted and its kept data stays.
-     */
     private fun forgetGone(ids: List<Long>, waitForMaybe: Boolean): GoneDeletion {
         // The catalog first, in one transaction with the check that no walk runs: a crash
         // after it leaves only kept data no row names, never a row naming data that is gone.
@@ -293,14 +242,12 @@ class Maintenance(
     }
 }
 
-/** What [Maintenance.deleteGone] did. */
 sealed interface GoneDeletion {
-    /** [files] deleted from this phone. */
     data class Deleted(val files: Int) : GoneDeletion
 
-    /** Nothing: a walk is running, and may find the files again. */
+    /** A walk is running, and may find the files again. */
     data object WalkRunning : GoneDeletion
 
-    /** Nothing: a sweep waits for the user (Library health), so what is gone isn't settled. */
+    /** A sweep waits for the user (Library health), so what is gone isn't settled. */
     data object SweepHeld : GoneDeletion
 }

@@ -34,8 +34,8 @@ import kotlin.coroutines.resume
 internal class DeviceHost(private val activity: FragmentActivity, private val engine: () -> LightViewEngine) :
     DeviceApi {
     override suspend fun authenticate(reason: String): AuthMessage {
-        // A phone without a screen lock has nothing to ask (decision on Hidden); any other
-        // reason the prompt can't run (hardware busy) refuses rather than lets the action through.
+        // A phone without a screen lock has nothing to ask; any other reason the prompt can't
+        // run (hardware busy) refuses rather than lets the action through.
         if (!activity.getSystemService(KeyguardManager::class.java).isDeviceSecure) return AuthMessage.UNAVAILABLE
         if (BiometricManager.from(activity).canAuthenticate(LOCKS) != BiometricManager.BIOMETRIC_SUCCESS) {
             return AuthMessage.FAILED

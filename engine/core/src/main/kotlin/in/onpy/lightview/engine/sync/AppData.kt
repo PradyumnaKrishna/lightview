@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.sync
 
+import `in`.onpy.lightview.engine.diagnostics.Logger
 import `in`.onpy.lightview.engine.io.readBytesUpTo
 import `in`.onpy.lightview.engine.source.DRIVE_API
 import `in`.onpy.lightview.engine.source.DrivePacer
@@ -111,21 +112,15 @@ interface AppData {
         /** The chunk of a resumable upload: Drive asks for multiples of 256 KiB. */
         const val CHUNK = 8 shl 20
 
-        /** The most changes [changes] gives at once. */
         const val CHANGES_PAGE = 100
     }
 }
 
-/**
- * [AppData] over Drive's REST API (v3).
- *
- * @param tokens access tokens with the `drive.appdata` scope only, never the media token.
- * @param log hears one line per request ([RequestLog]), for diagnosing slow sync on a device.
- */
+/** [tokens] have the `drive.appdata` scope only, never the media token. */
 class DriveAppData(
     private val tokens: TokenProvider,
     private val api: String = DRIVE_API,
-    log: ((String) -> Unit)? = null,
+    log: Logger = Logger.None,
     client: OkHttpClient = DriveSource.SHARED,
     pacer: DrivePacer = DrivePacer.DRIVE,
 ) : AppData {
@@ -133,7 +128,7 @@ class DriveAppData(
         client
             .newBuilder()
             .authenticator(DriveSource.TokenRefresh(tokens))
-            .apply { if (log != null) addInterceptor(RequestLog(log)) }
+            .addInterceptor(RequestLog(log))
             .addInterceptor(pacer)
             .build()
 
@@ -141,7 +136,7 @@ class DriveAppData(
      * No names or IDs, so the user's data never reaches the log. It runs outside the pacer, so its
      * waits are included.
      */
-    private class RequestLog(private val log: (String) -> Unit) : Interceptor {
+    private class RequestLog(private val log: Logger) : Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
             val segments = request.url.pathSegments
@@ -172,10 +167,10 @@ class DriveAppData(
                 try {
                     chain.proceed(request)
                 } catch (e: IOException) {
-                    log("drive ${request.method} $endpoint failed ${e.javaClass.simpleName} ${took()} ms")
+                    log.debug("drive ${request.method} $endpoint failed ${e.javaClass.simpleName} ${took()} ms")
                     throw e
                 }
-            log("drive ${request.method} $endpoint ${response.code} ${took()} ms")
+            log.debug("drive ${request.method} $endpoint ${response.code} ${took()} ms")
             return response
         }
     }
@@ -493,7 +488,6 @@ class DriveAppData(
     private companion object {
         const val SPACE = "appDataFolder"
 
-        /** What is asked of each file listed. */
         const val FIELDS = "id,name,size,appProperties,md5Checksum"
 
         const val STORAGE_FULL = "storageQuotaExceeded"

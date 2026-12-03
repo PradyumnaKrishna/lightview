@@ -5,22 +5,12 @@ enum class Component(val id: String) {
     People("people"),
 
     PhotoSearch("photoSearch"),
-    ;
-
-    companion object {
-        fun of(id: String): Component? = entries.firstOrNull { it.id == id }
-    }
 }
 
 enum class AnalysisKind(val dbValue: String) {
     Faces("faces"),
 
     Image("image"),
-    ;
-
-    companion object {
-        fun of(value: String): AnalysisKind? = entries.firstOrNull { it.dbValue == value }
-    }
 }
 
 enum class Role { FaceDetector, FaceEmbedder, ImageEncoder }
@@ -56,10 +46,8 @@ data class ModelPack(
         }
     }
 
-    /** Bytes to download. */
-    val downloadBytes: Long get() = downloads.sumOf { (it as? Download.ZipEntry)?.compressed ?: it.bytes }
+    val downloadBytes: Long get() = downloads.sumOf { it.fetchedBytes }
 
-    /** Bytes the installed files take. */
     val installedBytes: Long get() = models.sumOf { it.bytes }
 
     fun model(role: Role): Model = models.single { it.role == role }
@@ -69,7 +57,8 @@ data class ModelPack(
         val sha256: String
         val bytes: Long
 
-        /** The model file [file] itself. */
+        val fetchedBytes: Long get() = bytes
+
         data class File(
             override val url: String,
             override val sha256: String,
@@ -96,6 +85,7 @@ data class ModelPack(
             val compressed: Long,
         ) : Download {
             override val url: String get() = zip.url
+            override val fetchedBytes: Long get() = compressed
 
             val file: String get() = entry.substringAfterLast('/')
         }

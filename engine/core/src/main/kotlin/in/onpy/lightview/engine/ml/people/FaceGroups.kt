@@ -16,10 +16,6 @@ import java.util.PriorityQueue
  * ID, and every pass starts from scratch (linear in faces × [FaceGraph.K]).
  */
 object FaceGroups {
-    /**
-     * A face to group: its ID in `derived.db`, its photo, its tier, the person the user
-     * confirmed it as, if any, and the people the user said it is not.
-     */
     class Face(
         val id: Long,
         val photo: String,
@@ -269,7 +265,6 @@ object FaceGroups {
     /** Stale once either root changed since [va] / [vb]. */
     private class Candidate(val a: Int, val b: Int, val score: Float, val va: Int, val vb: Int)
 
-    /** Joins [sets] (tight groups) by average linkage, the closest pair first, among groups whose faces are neighbours. */
     private fun join(
         sets: Sets,
         faces: List<Face>,

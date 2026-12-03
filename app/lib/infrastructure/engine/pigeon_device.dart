@@ -9,10 +9,7 @@ import 'cause.dart';
 import 'clients.dart';
 import 'pigeon/device.g.dart' as pigeon;
 
-/// The phone and the app's own state over contract v2: the only code that imports the
-/// device Pigeon file.
 class PigeonDevice implements DeviceClient {
-  /// [api] is the generated one; tests pass a fake.
   PigeonDevice([pigeon.DeviceApi? api]) : _api = api ?? pigeon.DeviceApi();
 
   final pigeon.DeviceApi _api;

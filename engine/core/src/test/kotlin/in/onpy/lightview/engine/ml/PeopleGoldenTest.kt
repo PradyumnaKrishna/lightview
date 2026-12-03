@@ -111,7 +111,7 @@ class PeopleGoldenTest {
                 "mirror $p $n"
             } +
             listOf(asha, ravi).flatMap { p ->
-                state.suggest(p, mbfProfile).map { s ->
+                state.suggest(p).map { s ->
                     "suggest $p ${s.group} ${s.faces.size} ${"%.3f".format(s.score)}"
                 }
             }

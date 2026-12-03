@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Android side of the engine: document-tree source, Android catalog driver,
-// settings, and WorkManager scheduling. No Flutter dependency; the app module
-// adapts it to the UI.
 plugins {
     alias(libs.plugins.android.library)
 }
@@ -11,8 +8,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        // Android 12: expedited work without foreground notifications, and the
-        // document-tree APIs the source relies on.
+        // Android 12: expedited work without foreground notifications.
         minSdk = 31
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")

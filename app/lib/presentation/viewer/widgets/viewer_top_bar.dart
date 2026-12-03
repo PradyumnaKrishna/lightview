@@ -20,12 +20,8 @@ import 'download_bar.dart';
 
 typedef MarkedOf = bool Function(MediaItem item, Mark mark);
 
-/// Sets or clears [mark] on [item] in the viewer.
 typedef SetMark = void Function(MediaItem item, Mark mark, {required bool on});
 
-/// A round back button, the place
-/// and date centred, and the actions together in a pill, over a gradient;
-/// under it, a thin bar while something the user opened downloads.
 class ViewerTopBar extends ConsumerWidget {
   const ViewerTopBar({
     super.key,
@@ -123,7 +119,6 @@ class _Downloading extends ConsumerWidget {
   }
 }
 
-/// Where it was taken over the date and time, or without a place, the date over the time.
 class _Title extends ConsumerWidget {
   const _Title({required this.item});
 
@@ -179,7 +174,6 @@ class _MotionButton extends ConsumerWidget {
   }
 }
 
-/// ⋮: Info, Add to album and Save (not on Hidden), and Repair.
 class _More extends ConsumerWidget {
   const _More({required this.item, required this.hidden, required this.onInfo});
 
@@ -217,8 +211,6 @@ class _More extends ConsumerWidget {
   }
 }
 
-/// A soft charcoal pill over the photo for the top bar's buttons; one button in it
-/// makes a circle.
 class _Pill extends StatelessWidget {
   const _Pill({required this.child});
 

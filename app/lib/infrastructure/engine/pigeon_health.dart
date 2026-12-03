@@ -6,10 +6,7 @@ import 'cause.dart';
 import 'clients.dart';
 import 'pigeon/health.g.dart' as pigeon;
 
-/// Library health and repairs over contract v2: the only code that imports the health
-/// Pigeon file.
 class PigeonHealth implements HealthClient {
-  /// [api] is the generated one; tests pass a fake.
   PigeonHealth([pigeon.HealthApi? api]) : _api = api ?? pigeon.HealthApi();
 
   final pigeon.HealthApi _api;

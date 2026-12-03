@@ -20,7 +20,6 @@ import java.io.BufferedInputStream
 import java.nio.ByteBuffer
 import java.util.Date
 
-/** Outcome of reading one file's tags. */
 sealed interface TagReadResult {
     data class Read(val tags: RawTags) : TagReadResult
 
@@ -34,11 +33,6 @@ sealed interface TagReadResult {
  * thumbnails need no download. Bump [EXTRACTOR_VERSION] whenever this output can change.
  */
 object TagReader {
-    // 4: release builds parsed nothing in most files until metadata-extractor's
-    // reflectively created classes were kept from shrinking; re-parse what they recorded.
-    // 5: TIFF-family files are read by seeking, so those with a directory far into the file
-    // are read at all, not refused as needing too many header bytes, and an ISO file is read
-    // only up to its first `moof`, not through the fragments.
     const val EXTRACTOR_VERSION = 5L
 
     /** [UnreadableCause] matches reasons by this prefix. */
@@ -129,7 +123,6 @@ object TagReader {
         return null
     }
 
-    /** The first [size] bytes of [file]. */
     private class Prefix(private val file: SourceFile, override val size: Long) : SourceFile by file {
         override fun read(position: Long, dst: ByteBuffer): Int {
             if (position >= size) return -1

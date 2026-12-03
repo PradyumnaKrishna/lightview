@@ -4,9 +4,7 @@ import '../../domain/models/settings.dart';
 import 'clients.dart';
 import 'pigeon/settings.g.dart' as pigeon;
 
-/// The engine's settings over contract v2.
 class PigeonSettings implements SettingsClient {
-  /// [api] is the generated one; tests pass a fake.
   PigeonSettings([pigeon.SettingsApi? api]) : _settings = api ?? pigeon.SettingsApi();
 
   final pigeon.SettingsApi _settings;

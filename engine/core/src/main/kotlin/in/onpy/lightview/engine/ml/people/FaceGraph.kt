@@ -46,10 +46,8 @@ object FaceGraph {
     class Vectors(val ids: LongArray, val bytes: List<ByteArray>, val scales: FloatArray) {
         val size: Int get() = ids.size
 
-        /** The vectors' length (0 with none). */
         val dimension: Int get() = bytes.firstOrNull()?.size ?: 0
 
-        /** Whether face [id] has a vector here. */
         fun has(id: Long): Boolean = ids.binarySearch(id) >= 0
 
         fun indexOf(id: Long): Int {
@@ -58,7 +56,6 @@ object FaceGraph {
             return i
         }
 
-        /** Adds vector [i] to [sum]. */
         fun addTo(sum: FloatArray, i: Int) {
             val b = bytes[i]
             val s = scales[i]
@@ -164,7 +161,7 @@ object FaceGraph {
         }
 
         private val blocks = (rows.size + BLOCK - 1) / BLOCK
-        private val threads = minOf(Placement.threads(Runtime.getRuntime().availableProcessors()), blocks)
+        private val threads = minOf(Placement.current().threads(Runtime.getRuntime().availableProcessors()), blocks)
         private val entering = AtomicReferenceArray<Entering>(n)
 
         fun run() {
@@ -182,8 +179,6 @@ object FaceGraph {
                     failure.compareAndSet(null, e)
                 }
             }
-            // Helpers inherit the caller's cpuset, but on ART they run at Java's default priority
-            // (nice 0), not the caller's.
             val helpers = ArrayList<Thread>()
             try {
                 for (t in 1 until threads) helpers += thread(name = "face-graph-$t") { work() }

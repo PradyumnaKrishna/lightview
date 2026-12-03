@@ -35,7 +35,6 @@ class LibraryStatus {
 
   final int usedTodayBytes;
 
-  /// Why work waits, when [state] is [SyncState.waiting].
   final WaitReason? waitingFor;
 
   final int needsOwner;
@@ -43,7 +42,6 @@ class LibraryStatus {
   /// Moves whenever what the library shows may have changed: grids refetch on it.
   final int libraryGeneration;
 
-  /// The background stage running now, null between runs; what is left of it is in [stages].
   final Stage? running;
 
   /// As counted when its slice began; null when nothing runs or its work isn't counted.
@@ -52,7 +50,6 @@ class LibraryStatus {
   /// In the order they run.
   final List<StageStatus> stages;
 
-  /// The network the phone is on now.
   final NetworkClass network;
 }
 
@@ -60,7 +57,7 @@ enum WaitReason { charging, wifi, dailyLimit }
 
 enum NetworkClass { unmetered, metered, offline }
 
-/// The stages of background work, in the order they run.
+/// In the order they run.
 enum Stage {
   keys,
   choices,
@@ -73,7 +70,6 @@ enum Stage {
   upload,
   copy,
 
-  /// Smart features analysing kept previews, after every other stage.
   analysis;
 
   bool get isSync =>

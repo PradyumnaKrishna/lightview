@@ -8,7 +8,6 @@ sealed class BackupEvent {
   const BackupEvent();
 }
 
-/// [done] of [total] files' data written.
 final class BackupWriting extends BackupEvent {
   const BackupWriting(this.done, this.total);
   final int done;
@@ -37,9 +36,7 @@ sealed class RestoreFile {
   const RestoreFile();
 }
 
-/// A backup this app can restore: [made] by [device] running Light View [appVersion],
-/// [bytes] uncompressed, of the library [folders] (by name); it holds [choices] choice
-/// operations and the kept data of [contents] files.
+/// [bytes] is uncompressed.
 final class BackupFile extends RestoreFile {
   const BackupFile({
     required this.made,
@@ -66,24 +63,20 @@ final class LockedFile extends RestoreFile {
   final bool wrong;
 }
 
-/// Why a file can't be restored: not a Light View backup, made by a newer or an earlier
-/// Light View, damaged, or with a part missing (its choices).
+/// [incomplete]: a part is missing (its choices).
 enum BackupRefusal { notABackup, madeByNewer, madeEarlier, damaged, incomplete }
 
-/// Not a backup this app restores, for [refusal]. Nothing changes.
 final class RefusedFile extends RestoreFile {
   const RefusedFile(this.refusal);
   final BackupRefusal refusal;
 }
 
-/// The file couldn't be read, for [cause]. Nothing changes.
 final class UnreadableFile extends RestoreFile {
   const UnreadableFile(this.cause);
   final Cause cause;
 }
 
-/// What restoring a file did: merged it ([Restored]), or refused it, changing nothing, as
-/// [RestoreRefused.file] says (it changed since it was inspected, or a part is missing).
+/// A refused restore changed nothing.
 sealed class Restore {
   const Restore();
 }
@@ -101,7 +94,6 @@ final class RestoreRefused extends Restore {
 /// [waiting] fingerprints attach as indexing finds them; [skipped] damaged entries were left out.
 typedef RestoreReport = ({int marks, int albums, int inLibrary, int waiting, int contents, int skipped});
 
-/// What reading the recovery key found.
 sealed class PassphraseRead {
   const PassphraseRead();
 }

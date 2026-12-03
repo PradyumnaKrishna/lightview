@@ -25,26 +25,13 @@ import java.io.IOException
 import java.io.InputStream
 import java.time.Clock
 
-/**
- * Backups of the library to a file ([LibraryBackup]) and restoring
- * them, by merging.
- *
- * A backup is written only to `Downloads/Light View/`, through MediaStore, encrypted with
- * the user's passphrase unless they choose otherwise; a restore reads the file the user
- * picked, once. Neither touches the cloud source, and neither carries the crypt config or
- * the Drive sign-in.
- *
- * @param appVersion this app's version, named in each backup.
- */
 class Backups internal constructor(
     private val backup: LibraryBackup,
     private val keys: BackupKeys,
     private val resolver: ContentResolver,
     private val clock: Clock,
     private val appVersion: String,
-    /** Holds the app in the foreground while a backup or restore runs. */
     private val tasks: OwnerTasks,
-    /** Told when a backup is saved or restored, to tell the user. */
     private val finished: Milestones,
     private val passphraseChanged: (NewPassphrase) -> Unit = {},
     private val passphraseShown: () -> Unit = {},

@@ -176,19 +176,8 @@ class ModeChangeMessage {
   }
 }
 
-/// One smart feature on this phone: its state ([downloadedBytes] of [downloadBytes] while
-/// downloading, [cantLoadReason] while it can't load), what it takes (every file it needs, one
-/// download), its licence, and whether the user accepted that licence here. [missingBytes]: what
-/// the add-on files still to fetch take while the feature is on and works without them, else 0, and
-/// [missingFiles] how many they are; downloading again fetches them alone. [left]: photos left of
-/// the pass its analysis is on (the first alone while it runs, then the deeper ones), [total]: what
-/// that pass covers, done and left, and [firstPassDone]: its first pass has nothing left, only
-/// deeper ones. [lastFailure]: the last download's, until the next one starts. People only: [mode],
-/// the committed one; [offered], whether Most accurate is offered on this phone; [accurateBytes],
-/// what Most accurate's own files download, and [accurateInstalledBytes], what those installed take
-/// on disk (going back to Standard removes them); [accurateSeconds], its first full run on this
-/// library as busy seconds, an estimate (0 where it isn't offered); [modeChange], a change under
-/// way or the last one that failed.
+/// [missingBytes]/[missingFiles]: optional add-on files not fetched yet (0 otherwise). [left] of [total]
+/// count the current pass. [accurateSeconds]: Most accurate's estimated first run in busy seconds, 0 where not offered.
 class FeatureMessage {
   FeatureMessage({
     required this.component,
@@ -201,7 +190,6 @@ class FeatureMessage {
     required this.left,
     required this.total,
     required this.firstPassDone,
-    this.cantLoadReason,
     required this.licenceName,
     required this.licenceText,
     required this.needsConsent,
@@ -210,7 +198,6 @@ class FeatureMessage {
     this.mode,
     required this.offered,
     required this.accurateBytes,
-    required this.accurateInstalledBytes,
     required this.accurateSeconds,
     this.modeChange,
   });
@@ -235,8 +222,6 @@ class FeatureMessage {
 
   bool firstPassDone;
 
-  String? cantLoadReason;
-
   String licenceName;
 
   String licenceText;
@@ -252,8 +237,6 @@ class FeatureMessage {
   bool offered;
 
   int accurateBytes;
-
-  int accurateInstalledBytes;
 
   int accurateSeconds;
 
@@ -271,7 +254,6 @@ class FeatureMessage {
       left,
       total,
       firstPassDone,
-      cantLoadReason,
       licenceName,
       licenceText,
       needsConsent,
@@ -280,7 +262,6 @@ class FeatureMessage {
       mode,
       offered,
       accurateBytes,
-      accurateInstalledBytes,
       accurateSeconds,
       modeChange,
     ];
@@ -303,18 +284,16 @@ class FeatureMessage {
       left: result[7]! as int,
       total: result[8]! as int,
       firstPassDone: result[9]! as bool,
-      cantLoadReason: result[10] as String?,
-      licenceName: result[11]! as String,
-      licenceText: result[12]! as String,
-      needsConsent: result[13]! as bool,
-      consented: result[14]! as bool,
-      lastFailure: result[15] as DownloadFailureMessage?,
-      mode: result[16] as PeopleModeMessage?,
-      offered: result[17]! as bool,
-      accurateBytes: result[18]! as int,
-      accurateInstalledBytes: result[19]! as int,
-      accurateSeconds: result[20]! as int,
-      modeChange: result[21] as ModeChangeMessage?,
+      licenceName: result[10]! as String,
+      licenceText: result[11]! as String,
+      needsConsent: result[12]! as bool,
+      consented: result[13]! as bool,
+      lastFailure: result[14] as DownloadFailureMessage?,
+      mode: result[15] as PeopleModeMessage?,
+      offered: result[16]! as bool,
+      accurateBytes: result[17]! as int,
+      accurateSeconds: result[18]! as int,
+      modeChange: result[19] as ModeChangeMessage?,
     );
   }
 
@@ -337,7 +316,6 @@ class FeatureMessage {
         _deepEquals(left, other.left) &&
         _deepEquals(total, other.total) &&
         _deepEquals(firstPassDone, other.firstPassDone) &&
-        _deepEquals(cantLoadReason, other.cantLoadReason) &&
         _deepEquals(licenceName, other.licenceName) &&
         _deepEquals(licenceText, other.licenceText) &&
         _deepEquals(needsConsent, other.needsConsent) &&
@@ -346,7 +324,6 @@ class FeatureMessage {
         _deepEquals(mode, other.mode) &&
         _deepEquals(offered, other.offered) &&
         _deepEquals(accurateBytes, other.accurateBytes) &&
-        _deepEquals(accurateInstalledBytes, other.accurateInstalledBytes) &&
         _deepEquals(accurateSeconds, other.accurateSeconds) &&
         _deepEquals(modeChange, other.modeChange);
   }
@@ -357,7 +334,7 @@ class FeatureMessage {
 
   @override
   String toString() {
-    return 'FeatureMessage(component: $component, state: $state, downloadedBytes: $downloadedBytes, downloadBytes: $downloadBytes, installedBytes: $installedBytes, missingBytes: $missingBytes, missingFiles: $missingFiles, left: $left, total: $total, firstPassDone: $firstPassDone, cantLoadReason: $cantLoadReason, licenceName: $licenceName, licenceText: $licenceText, needsConsent: $needsConsent, consented: $consented, lastFailure: $lastFailure, mode: $mode, offered: $offered, accurateBytes: $accurateBytes, accurateInstalledBytes: $accurateInstalledBytes, accurateSeconds: $accurateSeconds, modeChange: $modeChange)';
+    return 'FeatureMessage(component: $component, state: $state, downloadedBytes: $downloadedBytes, downloadBytes: $downloadBytes, installedBytes: $installedBytes, missingBytes: $missingBytes, missingFiles: $missingFiles, left: $left, total: $total, firstPassDone: $firstPassDone, licenceName: $licenceName, licenceText: $licenceText, needsConsent: $needsConsent, consented: $consented, lastFailure: $lastFailure, mode: $mode, offered: $offered, accurateBytes: $accurateBytes, accurateSeconds: $accurateSeconds, modeChange: $modeChange)';
   }
 }
 

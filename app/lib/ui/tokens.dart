@@ -12,7 +12,6 @@ abstract final class Space {
   static const double xxl = 32;
 }
 
-/// Corner radii.
 abstract final class Radii {
   static const double s = 8;
   static const double m = 12;
@@ -42,7 +41,6 @@ abstract final class Elevations {
   static const double floating = 3;
 }
 
-/// Opacities with a meaning.
 abstract final class Opacities {
   static const double disabled = 0.38;
 }

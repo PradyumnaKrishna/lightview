@@ -10,49 +10,18 @@ enum DailyLimit {
 
   const DailyLimit(this.bytes);
 
-  /// Null for [notSet].
   final int? bytes;
 }
 
 /// Hotspots and metered Wi-Fi count as mobile data. Syncing collections has no switch: it is a
 /// few KB and runs on any network.
-enum DataKind {
-  /// Photos the user opens, views in full or shares.
-  opened,
+enum DataKind { opened, check, details, previews, backup }
 
-  /// Checking for new photos: listing folders.
-  check,
+enum NowAction { check, readDetails, downloadPreviews, sync }
 
-  /// Reading photo details.
-  details,
-
-  /// Downloading previews.
-  previews,
-
-  /// Backing up details and previews to Drive.
-  backup,
-}
-
-/// Work the user starts now that may ask "Use mobile data?" first
-/// ([SettingsClient.mobileConsentNeeded]).
-enum NowAction {
-  /// Check now, a folder or all: folders listed, then details read.
-  check,
-
-  /// Read details now, without listing folders again.
-  readDetails,
-
-  /// Download previews now.
-  downloadPreviews,
-
-  /// Sync now: collections, then what this device backs up and fetches.
-  sync,
-}
-
-/// Which photos get a preview downloaded ahead of being opened.
 enum PreviewScope { all, lastYear, openedOnly }
 
-/// Whether background downloads run. The engine ends a [PausedUntil] by itself.
+/// The engine ends a [PausedUntil] by itself.
 sealed class Pause {
   const Pause();
 }
@@ -111,10 +80,8 @@ class AppSettings {
 
   final BackupLevel syncBackup;
 
-  /// How often a dated copy of the library is saved to Drive while sync is on.
   final BackupEvery backupEvery;
 
-  /// Smart features analyse photos only while charging; on by default.
   final bool analysisWhileChargingOnly;
 }
 
@@ -131,7 +98,6 @@ final class SetDailyLimit extends SettingChange {
   final DailyLimit limit;
 }
 
-/// One mobile-data switch: [kind] may use mobile data when [on].
 final class SetOnMobile extends SettingChange {
   const SetOnMobile(this.kind, {required this.on});
   final DataKind kind;
@@ -148,7 +114,6 @@ final class SetBackupsWhileChargingOnly extends SettingChange {
   final bool on;
 }
 
-/// Smart features analyse photos only while charging when [on].
 final class SetAnalysisWhileChargingOnly extends SettingChange {
   const SetAnalysisWhileChargingOnly(this.on);
   final bool on;
@@ -179,7 +144,6 @@ final class SetSyncBackup extends SettingChange {
   final BackupLevel level;
 }
 
-/// [columns] is positive.
 final class SetTimelineColumns extends SettingChange {
   const SetTimelineColumns(this.columns);
   final int columns;

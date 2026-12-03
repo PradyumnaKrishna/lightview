@@ -18,15 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Clock
 
-/**
- * Evidence that background work runs: a log of runs (what started each, how it ended,
- * the system's stop reason, the device's state) and of how the app's process ended, and
- * the device's facts that [Health] judges.
- *
- * Logcat does not survive, and OEM battery managers stop apps silently, so this is
- * how the user, and a diagnostics report, can tell "Android never ran it" from "it
- * ran and was stopped" or "the app was killed".
- */
+// OEM battery managers stop apps silently; this log tells "never ran" from "stopped" or "killed".
 class Reliability internal constructor(
     private val context: Context,
     private val db: CatalogDatabase,
@@ -54,7 +46,6 @@ class Reliability internal constructor(
         private val work: Work,
         private val trigger: RunTrigger,
     ) {
-        /** Logs how the run ended, here and to logcat. */
         fun finish(outcome: Outcome, detail: String? = null) {
             EngineLog.info(
                 "${work.dbValue} run (${trigger.dbValue}) ended: ${outcome.dbValue}${detail?.let {
@@ -65,10 +56,6 @@ class Reliability internal constructor(
         }
     }
 
-    /**
-     * Logs a run starting now, with the device's state and where it runs ([placement]); keeps the
-     * newest [KEEP_RUNS] of its [work].
-     */
     fun begin(work: Work, trigger: RunTrigger, foreground: Boolean): Run {
         EngineLog.info("${work.dbValue} run (${trigger.dbValue}) started; ${placement()}")
         return db.transactionWithResult {
@@ -88,16 +75,12 @@ class Reliability internal constructor(
         }
     }
 
-    /** Which cores the process may use ([Placement]: a background run is held to the little ones) and how hot the phone is. */
-    private fun placement(): String {
-        val placement = Placement.current()
-        return "cpuset ${placement.cpuset ?: "unknown"}, cores ${placement.cores ?: "unknown"}, " +
-            "thermal ${thermalName(power.currentThermalStatus)}"
-    }
+    private fun placement(): String = "${Placement.current()}, thermal ${thermalName(power.currentThermalStatus)}"
 
     /**
-     * Logs how the app's process ended since the last time; call when the engine opens. Gives the
-     * newest exit's reason, the previous process's when the system recorded it.
+     * Logs how the app's process ended since the last time; call when the engine opens.
+     *
+     * @return the newest exit's reason: the previous process's, when the system recorded it.
      */
     fun recordExits(): String? {
         val since =
@@ -119,11 +102,9 @@ class Reliability internal constructor(
         return exits.maxByOrNull { it.timestamp }?.let(::exitReason)
     }
 
-    /** The newest runs and exits first. */
     suspend fun recentRuns(limit: Long = 60): List<Run_log> =
         withContext(Dispatchers.IO) { db.runLogQueries.recent(limit).executeAsList() }
 
-    /** What the phone says about background work now, for [Health]. */
     fun deviceFacts(): DeviceFacts {
         val bucket = usageStats.appStandbyBucket
         return DeviceFacts(
@@ -192,10 +173,6 @@ class Reliability internal constructor(
                 else -> "status $status"
             }
 
-        /**
-         * What ended the newest analysis run, when it was memory: the reason of a process exit
-         * after it started (the first, not the newest) and left it unfinished. [runs] are newest first, as [recentRuns] gives them.
-         */
         fun analysisEndedByMemory(runs: List<Run_log>): String? {
             val run =
                 runs.firstOrNull { it.work == Work.Pipeline.dbValue && it.trigger == RunTrigger.Analysis.dbValue }
@@ -208,10 +185,7 @@ class Reliability internal constructor(
                 ?.takeIf { it == LOW_MEMORY || it == MEMORY_LIMIT }
         }
 
-        /**
-         * A stop reason (WorkManager's `WorkInfo.STOP_REASON_*`, the same values as
-         * JobScheduler's) in words.
-         */
+        // WorkManager's STOP_REASON_* values are JobScheduler's.
         fun stopReason(reason: Int): String =
             when (reason) {
                 1 -> "cancelled by the app"
@@ -235,11 +209,6 @@ class Reliability internal constructor(
     }
 }
 
-/**
- * What started a run, as the run log keeps it: a periodic request, the one that waits for
- * the charger, the user's run now, work asked for, a follow-up, a data transfer job; or
- * [Other], for a run logged by another build.
- */
 enum class RunTrigger(val dbValue: String) {
     Periodic("periodic"),
     Charger("charger"),

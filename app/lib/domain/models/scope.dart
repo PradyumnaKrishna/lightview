@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'search_query.dart';
 
-/// What a list of items comes from.
 enum ScopeKind { timeline, favorites, archived, hidden, album, folder, search, person }
 
 /// A record, so two equal scopes are one key for providers. Hidden items appear only in
@@ -17,7 +16,6 @@ Scope folderScope(String path) => (kind: ScopeKind.folder, key: path);
 Scope searchScope(SearchQuery query) => (kind: ScopeKind.search, key: query.encode());
 Scope personScope(String id) => (kind: ScopeKind.person, key: id);
 
-/// A scope as text for a route: `timeline`, `album:ID`, `folder:PATH`.
 String encodeScope(Scope scope) => scope.key == null ? scope.kind.name : '${scope.kind.name}:${scope.key}';
 
 Scope decodeScope(String? text) {

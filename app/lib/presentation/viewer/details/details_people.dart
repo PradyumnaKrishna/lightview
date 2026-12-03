@@ -13,11 +13,7 @@ import '../../people/faces.dart';
 
 const faceTileSize = 64.0;
 
-/// Who is in item [itemId], while People is on and found any faces, as the details sheet's People
-/// row: the named people in one row, then "+N" for everyone
-/// else in the photo, named past the row or not named, but not the faces at the back
-/// ([FaceInItem.atBack]). [onOpen] opens the Faces sheet with the face tapped selected, or with
-/// none for "+N".
+/// [onOpen] gets null for "+N".
 class DetailsPeople extends ConsumerWidget {
   const DetailsPeople({super.key, required this.itemId, required this.onOpen});
 
@@ -61,9 +57,6 @@ class DetailsPeople extends ConsumerWidget {
   }
 }
 
-/// The tile that stands for everyone else in the photo: "+12", captioned "More". The same size
-/// as the faces beside it, in the page's colour with a graphite edge, so it reads as a control
-/// on the sheet's grey.
 class _MoreFaces extends StatelessWidget {
   const _MoreFaces({required this.count, required this.onTap});
 

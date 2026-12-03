@@ -3,11 +3,11 @@ package `in`.onpy.lightview.engine.ml
 
 enum class PeopleMode { Standard, MostAccurate }
 
-/**
- * What the Analysis stage runs for one [component] under [mode] (null: the same under every
- * mode), lowest rank first. [comparer] is the model People must end up grouping with.
- */
-data class Plan(val component: Component, val mode: PeopleMode?, val passes: List<Pass>, val comparer: Model?)
+/** [mode] null: the same under every mode. [comparer] is the model People must end up grouping with. */
+data class Plan(val component: Component, val mode: PeopleMode?, val passes: List<Pass>, val comparer: Model?) {
+    val comparers: Set<ModelKey>
+        get() = passes.flatMap { it.models }.filter { it.role == Role.FaceEmbedder }.mapTo(HashSet()) { it.key }
+}
 
 /** Values are kept in the database. */
 enum class PassId(val value: String, val kind: AnalysisKind) {

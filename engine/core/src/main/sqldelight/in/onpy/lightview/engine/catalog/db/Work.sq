@@ -3,9 +3,8 @@
 -- Rebuildable: dropping it only forgets failed attempts, so set-aside files are
 -- tried again.
 
--- The derivation versions the running code produces. Each stage records its own
--- before it works (WorkTargets), so the *_due views below need no parameters and
--- work queries and status counts share one definition of "needs work".
+-- Each stage records the versions it produces before it works, so the *_due views need no
+-- parameters and work queries and status counts share one definition of "needs work".
 CREATE TABLE work_target (
     id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
     extractor_version INTEGER NOT NULL,
@@ -174,7 +173,6 @@ DELETE FROM work_attempt WHERE NOT EXISTS (
     SELECT 1 FROM asset_content ac WHERE ac.asset_id = work_attempt.asset_id AND ac.content_key = work_attempt.content_key
 );
 
--- The user asked to try these again: due now, with a full set of attempts.
 retryAssets:
 UPDATE work_attempt SET attempts = 0, parked = 0, next_attempt_at = 0 WHERE asset_id IN ?;
 
@@ -192,7 +190,6 @@ ignoreAttempts:
 INSERT OR IGNORE INTO problem_ignored(stage, content_key)
 SELECT stage, content_key FROM work_attempt WHERE asset_id IN ?;
 
--- The user wants to see these problems again.
 unignore:
 DELETE FROM problem_ignored
 WHERE content_key IN (SELECT content_key FROM work_attempt WHERE asset_id IN :assetIds

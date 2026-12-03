@@ -157,12 +157,12 @@ private fun SmartFeatures.Feature.toMessage(
     accurateSeconds: Long,
 ): FeatureMessage {
     val progress = Analysis.progress(counts, kind)
-    val (shown, done, reason) =
+    val (shown, done) =
         when (val s = state) {
-            SmartFeatures.State.Off -> Triple(FeatureStateMessage.OFF, 0L, null)
-            is SmartFeatures.State.Downloading -> Triple(FeatureStateMessage.DOWNLOADING, s.progress.done, null)
-            SmartFeatures.State.On -> Triple(FeatureStateMessage.ON, 0L, null)
-            is SmartFeatures.State.Broken -> Triple(FeatureStateMessage.CANT_LOAD, 0L, s.reason)
+            SmartFeatures.State.Off -> FeatureStateMessage.OFF to 0L
+            is SmartFeatures.State.Downloading -> FeatureStateMessage.DOWNLOADING to s.progress.done
+            SmartFeatures.State.On -> FeatureStateMessage.ON to 0L
+            is SmartFeatures.State.Broken -> FeatureStateMessage.CANT_LOAD to 0L
         }
     return FeatureMessage(
         component = component.toMessage(),
@@ -175,7 +175,6 @@ private fun SmartFeatures.Feature.toMessage(
         left = progress.left.toLong(),
         total = progress.total.toLong(),
         firstPassDone = progress.firstPassDone,
-        cantLoadReason = reason,
         licenceName = pack.licence.name,
         licenceText = pack.licence.text,
         needsConsent = pack.licence.needsConsent,
@@ -184,7 +183,6 @@ private fun SmartFeatures.Feature.toMessage(
         mode = mode?.toMessage(),
         offered = offered,
         accurateBytes = accurateBytes,
-        accurateInstalledBytes = accurateInstalledBytes,
         accurateSeconds = if (offered) accurateSeconds else 0,
         modeChange = modeChange?.toMessage(),
     )

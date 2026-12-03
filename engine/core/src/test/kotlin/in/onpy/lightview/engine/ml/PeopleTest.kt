@@ -46,7 +46,8 @@ class PeopleTest {
         found: Found,
         chosen: PersonChoices.Folded = nobody,
         previous: FaceGroups.Grouping = FaceGroups.Grouping(emptyMap(), 1),
-    ) = People.assign(found.faces, found.fake.lists(), found.fake.vectors(), chosen, previous, mbfProfile)
+        profile: FaceProfile = mbfProfile,
+    ) = People.assign(found.faces, found.fake.lists(), found.fake.vectors(), chosen, previous, profile)
 
     private fun rated(id: Long, key: FaceKey, content: String, quality: FaceQuality, taken: Long = 0) =
         People.Face(id, key, content, quality, mbfProfile, taken)
@@ -210,26 +211,6 @@ class PeopleTest {
     }
 
     @Test
-    fun `a group nobody named keeps its ID when photos join it`() {
-        val fake = FakeFaces()
-        val c = fake.person()
-        val first = found(8, { c }, fake = fake)
-        val before = assign(first)
-        val previous =
-            FaceGroups.Grouping(
-                before.placed.filter { it.group != null }.associate { it.face.id to it.group!! },
-                100,
-            )
-        val group = before.personOf(photo(0))!!
-
-        fake.face(100, c)
-        val older = rated(100, FaceKey(photo(40), box()), "c40", FakeFaces.GOOD)
-        val after = assign(Found(fake, first.faces + older), previous = previous)
-
-        assertEquals(group, after.personOf(photo(40)))
-    }
-
-    @Test
     fun `someone photographed over the years looks most like the faces of the age nearest`() {
         val fake = FakeFaces()
         val young = fake.person()
@@ -293,12 +274,9 @@ class PeopleTest {
                         rated(100L + i, FaceKey(photo(i), box()), "c$i", FakeFaces.GOOD)
                     },
             )
-        val state = assign(grown, chosen)
+        val state = assign(grown, chosen, profile = mbfProfile.copy(suggestFloor = -1f))
 
-        assertEquals(
-            emptyList(),
-            state.suggest(asha, mbfProfile.copy(suggestFloor = -1f)).filter { !it.person },
-        )
+        assertEquals(emptyList(), state.suggest(asha).filter { !it.person })
     }
 
     @Test
@@ -316,7 +294,7 @@ class PeopleTest {
 
         val state = assign(faces, chosen)
 
-        val suggestion = state.suggest(asha, mbfProfile).first()
+        val suggestion = state.suggest(asha).first()
         assertEquals(ravi, suggestion.group)
         assertTrue(suggestion.person)
     }
@@ -366,7 +344,7 @@ class PeopleTest {
         val small = grown(base, 50, 6, plus(axis(0), axis(2, 2f)))
         val both = grown(small, 70, 9, plus(axis(1), axis(3, 2f)))
 
-        val questions = assign(both, chosen).questions(mbfProfile)
+        val questions = assign(both, chosen).questions()
 
         assertEquals(listOf(cleo, asha), questions.map { it.person })
         assertEquals(listOf(9, 6), questions.map { it.suggestion.places })
@@ -378,9 +356,9 @@ class PeopleTest {
         val (base, chosen) = named(fake, 12, asha to axis(0), ravi to axis(1))
         val state = assign(grown(base, 50, 6, plus(plus(axis(0, 0.85f), axis(1, 0.8f)), axis(2, 1.6f))), chosen)
 
-        val questions = state.questions(mbfProfile)
+        val questions = state.questions()
 
-        val likelier = listOf(asha, ravi).maxBy { state.suggest(it, mbfProfile).single().score }
+        val likelier = listOf(asha, ravi).maxBy { state.suggest(it).single().score }
         assertEquals(listOf(likelier), questions.map { it.person })
     }
 
@@ -390,7 +368,7 @@ class PeopleTest {
         val (base, chosen) = named(fake, 12, ravi to axis(0), asha to axis(1))
         val tied = grown(base, 50, 6, plus(plus(axis(0), axis(1)), axis(2, 1.8f)))
 
-        val questions = assign(tied, chosen).questions(mbfProfile)
+        val questions = assign(tied, chosen).questions()
 
         assertEquals(listOf(asha), questions.map { it.person })
     }

@@ -55,12 +55,8 @@ class TimelineRow extends StatelessWidget {
   );
 }
 
-/// Shows [child] unless the scrubber's thumb skips: a fast drag across years loads and
-/// decodes only where it slows or stops; a slow one loads as it goes. Meanwhile the row
-/// draws [count] plain placeholder tiles, so the grid never empties
-/// and the images fade in over tiles already there. A fling shows real tiles all the way,
-/// since their thumbnails are small files on the phone, decoded at
-/// tile size.
+/// While the scrubber's thumb skips, shows plain placeholders, so a fast drag across years
+/// decodes only where it slows or stops. A fling shows real tiles: thumbnails are small.
 class _PlaceholdersWhileSkipping extends StatefulWidget {
   const _PlaceholdersWhileSkipping({required this.tileExtent, required this.count, required this.child});
 
@@ -94,8 +90,6 @@ class _PlaceholdersWhileSkippingState extends State<_PlaceholdersWhileSkipping> 
   }
 }
 
-/// One row of tiles; each shows its item once that item's month has loaded.
-///
 /// Tiles are keyed by item, so when a month loads again an item that stayed in its place
 /// keeps its tile as it was, and one that moved shows its cached thumbnail at once; only
 /// items new to the month fade in ([TimelineArrivals]).
@@ -174,7 +168,7 @@ class _TileRow extends ConsumerWidget {
                           final d? when d > Duration.zero => tileDuration(d),
                           _ => null,
                         },
-                        // A Live Photo's video is its own item.
+                        // A Live Photo's video is its own item, so only the still is badged.
                         badge: item.isMotionPhoto
                             ? Icons.motion_photos_on_outlined
                             : item.isLivePhoto && item.kind != MediaKind.video
@@ -184,7 +178,6 @@ class _TileRow extends ConsumerWidget {
                         selecting: selecting,
                         selected: selection.contains(item.id),
                         heroTag: ViewerPage.heroTag(item.id),
-                        // While selecting, a tap toggles; otherwise it opens the viewer there.
                         onTap: selecting
                             ? () => ref.read(selectionProvider(scope).notifier).toggle(item.id)
                             : () => context.push(Routes.viewerOf(item.id, number, scope)),
@@ -204,7 +197,6 @@ class _TileRow extends ConsumerWidget {
 
 /// When a month loads again, only its items new since it last showed fade in.
 class TimelineArrivals {
-  /// Each month's items as the grid last showed them.
   final _shown = <DayChunk, Map<DateTime, List<MediaItem>>>{};
 
   /// Each month's items new in its latest load that have not faded in yet. Replaced on

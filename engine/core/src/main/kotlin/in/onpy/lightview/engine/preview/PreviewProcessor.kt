@@ -44,35 +44,10 @@ import java.util.concurrent.Semaphore
  * One instance per engine: each original is claimed while it is fetched, so the worker and the
  * viewer never download the same one twice at once.
  *
- * Masters are kept (file, then `kept.db` row) before the catalog's `preview_state`
- * records them, so a crash in between costs no download: the next pass finds the kept
- * master and only mirrors it. A source failure records nothing for its item.
- *
- * Background work pauses while local storage is below its floor, or when a write
- * finds it full ([LocalStorage]): the pass stops with [StopReason.LocalResource] and
- * refunds the attempts in progress, so no item is charged for it.
- *
- * One instance per engine: each original is claimed while it is fetched, so the
- * worker and the viewer never download the same one twice at
- * once; the viewer waits for a fetch of its item already under way.
- *
- * A photo with a full-size embedded preview ([LargePreview]: most RAW files, camera
- * JPEGs with an MPF preview) has its master made from that preview, reading only its
- * byte range. Either way the master is kept, so a rebuild never downloads it again.
- *
- * @param activity reports each download, with its bytes as they arrive, for the
- *   app's Activity page.
- * @param attempts counts each background download before it starts, as in metadata
- *   processing: a file that keeps failing, or kills the process while it decodes,
- *   waits out a growing backoff and is finally set aside. User reads ignore it.
- * @param parallelFetches originals one pass downloads at once. Photos up to
- *   [maxPrefetchBytes] are read whole into memory side by side, and only their decode,
- *   which needs the most memory, waits for the codec (Android's decodes one at a
- *   time). Videos stream through the codec: their frame needs only part of the file.
- * @param prefetchMemoryBytes the most whole photos held in memory at once, across
- *   every fetch this processor runs (background passes and the viewer
- *   alike); a download waits for room rather than running the app out of memory.
- * @param readDispatcher where downloads run; they block on the network.
+ * @param parallelFetches photos are read whole side by side, and only their decode waits for the
+ *   codec, since Android's decodes one at a time.
+ * @param prefetchMemoryBytes shared by every fetch, so a download waits for room rather than
+ *   running the app out of memory.
  */
 class PreviewProcessor(
     private val catalog: CatalogDatabase,
@@ -91,19 +66,16 @@ class PreviewProcessor(
     private val readDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val storage: LocalStorage = LocalStorage.Unchecked,
 ) {
-    /** Room for whole photos in memory, in KiB; see `prefetchMemoryBytes`. */
+    /** In KiB. */
     private val prefetchMemory =
         Semaphore(prefetchMemoryBytes shr 10).also {
             require(maxPrefetchBytes <= prefetchMemoryBytes) { "A photo read whole must fit in the prefetch memory" }
         }
 
-    /** Content keys being fetched now; each latch opens once its fetch is recorded or abandoned. */
+    /** Each latch opens once its fetch is recorded or abandoned. */
     private val inProgress = ConcurrentHashMap<String, CountDownLatch>()
 
-    /**
-     * Derives every pending thumbnail of library folder [sourceId] from kept data; stops
-     * early, with [ThumbnailReport.storageFull], while local storage is low.
-     */
+    /** Stops early, with [ThumbnailReport.storageFull], while local storage is low. */
     fun deriveThumbnails(sourceId: Long, shouldContinue: () -> Boolean = { true }): ThumbnailReport {
         derivations.record(catalog)
         var report = ThumbnailReport()
@@ -131,11 +103,7 @@ class PreviewProcessor(
         }
     }
 
-    /**
-     * Fetches the previews of [contentKeys] again, the user's Repair: kept ones are
-     * replaced once a new one is written (until then they stay), failed ones are tried
-     * again; both within the daily budget.
-     */
+    /** Kept previews stay until a new one is written. */
     fun again(contentKeys: Collection<String>) {
         contentKeys.chunked(CHUNK).forEach { catalog.previewQueries.masterAgain(it) }
         retryMasters(contentKeys)
@@ -150,13 +118,7 @@ class PreviewProcessor(
         }
     }
 
-    /**
-     * Fetches masters for library folder [sourceId], newest first, until done, out of
-     * budget or time.
-     *
-     * @param since only items captured from then (wall clock read as UTC, as
-     *   `local_date_time`): the user's preview scope.
-     */
+    /** @param since wall clock read as UTC, as `local_date_time`. */
     suspend fun fetchMasters(
         sourceId: Long,
         source: MediaSource,
@@ -172,8 +134,7 @@ class PreviewProcessor(
         }
 
     /**
-     * The master for [assetId], fetching it from [sources] if it was never made. A user
-     * read: no budget applies. A kept master is returned at once, without waiting for
+     * A user read: no budget applies. A kept master is returned at once, without waiting for
      * a background fetch in progress.
      */
     fun openMaster(assetId: String, sources: (sourceId: Long) -> MediaSource): OpenedMaster {
@@ -194,9 +155,8 @@ class PreviewProcessor(
     }
 
     /**
-     * Fetches [item] on this thread for the viewer, or waits for a fetch of it already
-     * under way. Null once its master is kept (or found undecodable), otherwise why the
-     * read failed.
+     * Fetches [item] on this thread, or waits for a fetch of it already under way. Null once
+     * its master is kept (or found undecodable), otherwise why the read failed.
      */
     private fun fetchNow(item: MasterItem, source: MediaSource): SourceError? {
         while (true) {
@@ -228,7 +188,7 @@ class PreviewProcessor(
         }
     }
 
-    /** Claims [contentKey] for one fetch; null when another fetch holds it. */
+    /** Null when another fetch holds [contentKey]. */
     private fun claim(contentKey: String): CountDownLatch? {
         val latch = CountDownLatch(1)
         return if (inProgress.putIfAbsent(contentKey, latch) == null) latch else null
@@ -239,7 +199,6 @@ class PreviewProcessor(
         claim.countDown()
     }
 
-    /** The kept master's outcome; null when none is kept (or its file is gone). */
     fun keptMaster(contentKey: String): OpenedMaster? {
         val row = kept.master(contentKey) ?: return null
         row.failure?.let { return OpenedMaster.Undecodable(it) }
@@ -259,7 +218,6 @@ class PreviewProcessor(
         val size: Long,
     )
 
-    /** How one item's master ended, when it did not fail. */
     private sealed interface Fetched {
         class Kept(val bytesRead: Long) : Fetched
 
@@ -268,7 +226,6 @@ class PreviewProcessor(
         data object Undecodable : Fetched
     }
 
-    /** A download to make: [item]'s original, of [kind], with the header blocks already kept. */
     private class MasterRead(val item: MasterItem, val kind: MediaKind, val keptBlocks: TreeMap<Long, ByteArray>)
 
     private val runner = StageRunner(attempts, activity, storage, parallelFetches, readDispatcher)
@@ -297,11 +254,6 @@ class PreviewProcessor(
                 }
         }
 
-    /**
-     * Downloads up to [parallelFetches] originals at once through the [StageRunner];
-     * claims, budget checks and recording stay on the caller's coroutine, in the items'
-     * order. An item another fetch holds is left for that fetch to record.
-     */
     private suspend fun fetch(
         sources: (sourceId: Long) -> MediaSource,
         budget: DownloadBudget?,
@@ -342,10 +294,6 @@ class PreviewProcessor(
         return report.copy(stop = run.stop)
     }
 
-    /**
-     * Whether [item] needs a download, and of about how many bytes. Mirrors a master kept
-     * before the catalog knew.
-     */
     private fun planOf(item: MasterItem): Stage.Plan<Fetched> {
         val existing = kept.master(item.contentKey)
         // A kept row whose file is gone (app data partly cleared) is fetched again, and so
@@ -373,14 +321,13 @@ class PreviewProcessor(
         return Stage.Plan.Read(expected) { source, work -> download(read, source, work) }
     }
 
-    /** Reads the original and makes its master; touches no database, so downloads can run side by side. */
+    /** Touches no database, so downloads can run side by side. */
     private fun download(read: MasterRead, source: MediaSource, work: Activity.Work): Stage.Fetched<Fetched> {
         val result =
             when (read.kind) {
                 MediaKind.Image -> photoMaster(read, source, work)
                 MediaKind.Video -> streamedMaster(read, source, work)
             }
-        if (result !is MasterResult.SourceFailed) work.mark("decoded")
         val bytesRead = work.bytesRead
         return when (result) {
             is MasterResult.SourceFailed -> Stage.Fetched.Failed(result.error, result.detail)
@@ -389,18 +336,10 @@ class PreviewProcessor(
         }
     }
 
-    /**
-     * A photo's master: from its embedded full-size preview when it has one, reading
-     * only that range; otherwise from the whole photo, read into memory in one range per
-     * gap between kept blocks, or streamed when larger than [maxPrefetchBytes]. [source]
-     * is already metered within the read's reservation.
-     */
     private fun photoMaster(step: MasterRead, source: MediaSource, work: Activity.Work): MasterResult {
         source.open(step.item.locator, ReadPattern.Ranges).use { opened ->
-            work.mark("open")
             val file = BlockFile(opened.size, step.keptBlocks, HOLD_BYTES, passLargeReads = true) { opened }
             LargePreview.read(file)?.let { jpeg ->
-                work.mark("downloaded")
                 val master = codec.master(MasterInput.Preview(jpeg, step.item.orientation?.toInt()))
                 // A preview this device cannot decode still leaves the photo itself to try.
                 if (master !is MasterResult.Undecodable) return master
@@ -412,7 +351,6 @@ class PreviewProcessor(
                 prefetchMemory.acquire(kib)
                 try {
                     val whole = file.readWhole()
-                    work.mark("downloaded")
                     return codec.master(MasterInput.Original(InMemoryFile(whole), MediaKind.Image))
                 } finally {
                     prefetchMemory.release(kib)
@@ -424,7 +362,6 @@ class PreviewProcessor(
 
     private fun streamedMaster(step: MasterRead, source: MediaSource, work: Activity.Work): MasterResult =
         source.open(step.item.locator, ReadPattern.Sequential).use { opened ->
-            work.mark("open")
             val file = BlockFile(opened.size, step.keptBlocks, HOLD_BYTES, passLargeReads = true) { opened }
             if (step.kind == MediaKind.Image) {
                 work.expect(work.bytesRead + file.size - step.keptBlocks.values.sumOf { it.size })
@@ -432,7 +369,6 @@ class PreviewProcessor(
             codec.master(MasterInput.Original(file, step.kind))
         }
 
-    /** Keeps and records a download's master; on the caller's coroutine. */
     private fun keptMaster(item: MasterItem, image: EncodedImage, bytesRead: Long): Fetched {
         // The file first, replacing any old one in one rename; the request is done before
         // the row, so a crash between them never downloads it twice.
@@ -444,7 +380,6 @@ class PreviewProcessor(
         return Fetched.Kept(bytesRead)
     }
 
-    /** Records that no master can be made from this original, with this decoder. */
     private fun undecodable(item: MasterItem, reason: String, bytesRead: Long): Fetched {
         attempts.finish(WorkAttempts.Stage.Master, item.contentKey, item.assetId)
         // Asked for again, but undecodable now: the master kept before stays (it cost a
@@ -474,22 +409,11 @@ class PreviewProcessor(
         )
     }
 
-    /**
-     * Derives and records one thumbnail now (after a master was kept).
-     * [masterWebp]: the master just written, so it is not read back from disk.
-     */
     private fun deriveThumbnail(contentKey: String, orientation: Long?, masterWebp: ByteArray? = null) {
         record(listOf(planThumbnail(contentKey, orientation, masterWebp)))
     }
 
-    /**
-     * What deriving one thumbnail decided, with its new file already written; the
-     * catalog changes are applied separately by [record].
-     *
-     * @property master the kept master's state to mirror into `preview_state.master`,
-     *   when [mirrorMaster] (null there means "fetch again").
-     * @property superseded the item's previous thumbnail file, deleted once recorded.
-     */
+    /** @property master null when [mirrorMaster] means "fetch again". */
     private class ThumbnailPlan(
         val contentKey: String,
         val from: ThumbnailFrom,
@@ -500,11 +424,7 @@ class PreviewProcessor(
         val superseded: File?,
     )
 
-    /**
-     * Renders the thumbnail for [contentKey] from the best kept input: its master, else
-     * its embedded preview. Reads and decodes only; writes no catalog rows. Every plan
-     * leaves the item not pending once recorded, so a pass cannot loop on it.
-     */
+    /** Every plan leaves the item not pending once recorded, so a pass cannot loop on it. */
     private fun planThumbnail(contentKey: String, orientation: Long?, masterWebp: ByteArray? = null): ThumbnailPlan {
         val master = kept.master(contentKey)
         var mirrorMaster = false
@@ -555,13 +475,11 @@ class PreviewProcessor(
         return ThumbnailPlan(contentKey, from, tier, rendered, mirrorMaster, master, old.takeIf { it != new })
     }
 
-    /** Records [plans] in one transaction, then deletes the thumbnail files they superseded. */
     private fun record(plans: List<ThumbnailPlan>) {
         if (plans.isEmpty()) return
         catalog.writing {
             for (plan in plans) {
                 if (plan.mirrorMaster) catalog.previewQueries.setMaster(plan.contentKey, plan.master)
-                val rendered = plan.rendered
                 catalog.previewQueries.setThumbnail(
                     plan.contentKey,
                     derivations.thumbnails,
@@ -572,7 +490,6 @@ class PreviewProcessor(
         plans.forEach { it.superseded?.delete() }
     }
 
-    /** Writes the thumbnail file; null when [input] cannot be decoded. */
     private fun render(contentKey: String, tier: String, input: ThumbnailInput): ThumbnailResult.Encoded? =
         when (val result = codec.thumbnail(input)) {
             is ThumbnailResult.Undecodable -> {
@@ -586,7 +503,6 @@ class PreviewProcessor(
             }
         }
 
-    /** The embedded preview's bytes, from kept header blocks only; null when there are none. */
     private fun embeddedPreview(contentKey: String, orientation: Long?): ThumbnailInput.Embedded? {
         val dump = kept.dump(contentKey) ?: return null
         val preview = EmbeddedPreview.locate(RawTags.decode(dump.tags)) ?: return null
@@ -621,7 +537,6 @@ class PreviewProcessor(
         /** A 543 MB test video's frame took under 1 MB; a few times that covers an index at the far end. */
         const val VIDEO_RESERVATION_BYTES = 8L shl 20
 
-        /** Keys per `IN` list, well under SQLite's variable limit. */
         const val CHUNK = 500
         const val MASTER_KEPT = "kept"
         const val MASTER_UNDECODABLE = "undecodable"
@@ -632,21 +547,17 @@ class PreviewProcessor(
     }
 }
 
-/** Outcome of [PreviewProcessor.deriveThumbnails]. */
 data class ThumbnailReport(
     val fromMasters: Int = 0,
     val fromEmbedded: Int = 0,
     val waitingForMaster: Int = 0,
     /** False when stopped by `shouldContinue` or [storageFull] with thumbnails still pending. */
     val finished: Boolean = true,
-    /** Set when local storage was low or full; see [LocalStorage]. */
     val storageFull: StorageFull? = null,
 )
 
-/** Outcome of [PreviewProcessor.fetchMasters]. */
 data class MasterReport(
     val kept: Int = 0,
-    /** Masters found already kept, e.g. after a catalog rebuild; no download. */
     val alreadyKept: Int = 0,
     val bytesRead: Long = 0,
     val undecodable: Int = 0,
@@ -654,7 +565,6 @@ data class MasterReport(
     val stop: StopReason = StopReason.Done,
 )
 
-/** Outcome of [PreviewProcessor.openMaster]. */
 sealed interface OpenedMaster {
     data class Ready(val file: File, val width: Int, val height: Int) : OpenedMaster
 
@@ -666,18 +576,12 @@ sealed interface OpenedMaster {
     data object Gone : OpenedMaster
 }
 
-/**
- * The whole file, read before decoding.
- *
- * @throws SourceException with [SourceError.Changed] when it ends before its listed size.
- */
 private fun SourceFile.readWhole(): ByteArray {
     val bytes = readUpTo(0, size.toInt())
     if (bytes.size.toLong() != size) throw SourceException(SourceError.Changed, "Original shorter than its listed size")
     return bytes
 }
 
-/** An original already read into memory. */
 internal class InMemoryFile(private val bytes: ByteArray) : SourceFile {
     override val size: Long get() = bytes.size.toLong()
 

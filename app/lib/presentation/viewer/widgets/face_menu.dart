@@ -10,12 +10,6 @@ import '../../../ui/typography.dart';
 import '../../people/people_actions.dart';
 import 'viewer_top_bar.dart';
 
-/// The selected face's actions on the photo: a small menu
-/// card just under the face at [faceRect] on the page it fills, above it when there is no room
-/// below, kept on screen and clear of the top bar. A quiet line names a named face; then Open,
-/// Someone else (Assign for a face not named, which has no name line) and, after a divider,
-/// Remove. [faces] are the
-/// photo's, which the picker leaves out.
 class FaceMenu extends ConsumerWidget {
   const FaceMenu({super.key, required this.face, required this.faces, required this.faceRect});
 
@@ -86,10 +80,8 @@ class FaceMenu extends ConsumerWidget {
   }
 }
 
-/// Places the menu a little under [face], or above it when it would leave the page at the
-/// bottom; with room for neither, as above would reach under the top bar (which ends at
-/// [top]), beside the face, and failing that over it at the page's bottom edge. Kept inside the
-/// page.
+/// Under [face], else above it, clear of the top bar (which ends at [top]); with room for
+/// neither, beside it, and failing that at the page's bottom edge. Always inside the page.
 class _Below extends SingleChildLayoutDelegate {
   const _Below(this.face, this.top);
 

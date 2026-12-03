@@ -53,8 +53,7 @@ class PickedFileMessage {
 
 sealed class RestoreFileMessage {}
 
-/// A backup this app can restore: [made] in epoch ms, by [device] running Light View
-/// [appVersion]; [folders] by name; [marks] its choices (operations), [contents] files' data.
+/// [made] in epoch ms.
 class BackupFileMessage extends RestoreFileMessage {
   BackupFileMessage({
     required this.made,
@@ -83,13 +82,11 @@ class LockedFileMessage extends RestoreFileMessage {
 
 enum BackupRefusalMessage { notABackup, madeByNewer, madeEarlier, damaged, incomplete }
 
-/// Not a backup this app restores, for [refusal].
 class RefusedFileMessage extends RestoreFileMessage {
   RefusedFileMessage({required this.refusal});
   BackupRefusalMessage refusal;
 }
 
-/// The file couldn't be read, for [cause].
 class UnreadableFileMessage extends RestoreFileMessage {
   UnreadableFileMessage({required this.cause});
   CauseMessage cause;
@@ -177,9 +174,7 @@ abstract class BackupApi {
 /// At most four times a second. One listener per stream.
 @EventChannelApi()
 abstract class BackupEvents {
-  /// How far the backup being written is.
   BackupProgressMessage backupProgress();
 
-  /// How far the restore being merged is: [BackupProgressMessage.written] bytes of the file read.
   BackupProgressMessage restoreProgress();
 }

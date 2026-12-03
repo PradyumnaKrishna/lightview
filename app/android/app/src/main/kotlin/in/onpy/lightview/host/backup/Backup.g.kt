@@ -495,8 +495,7 @@ data class PickedFileMessage (
  */
 sealed class RestoreFileMessage 
 /**
- * A backup this app can restore: [made] in epoch ms, by [device] running Light View
- * [appVersion]; [folders] by name; [marks] its choices (operations), [contents] files' data.
+ * [made] in epoch ms.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -601,11 +600,7 @@ data class LockedFileMessage (
   }
 }
 
-/**
- * Not a backup this app restores, for [refusal].
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
+/** Generated class from Pigeon that represents data sent in messages. */
 data class RefusedFileMessage (
   val refusal: BackupRefusalMessage
 ) : RestoreFileMessage()
@@ -642,11 +637,7 @@ data class RefusedFileMessage (
   }
 }
 
-/**
- * The file couldn't be read, for [cause].
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
+/** Generated class from Pigeon that represents data sent in messages. */
 data class UnreadableFileMessage (
   val cause: CauseMessage
 ) : RestoreFileMessage()

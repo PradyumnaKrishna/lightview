@@ -17,13 +17,7 @@ import java.time.Duration
  *   when the content failed while the source works, [refund] when the attempt says nothing
  *   about the content (the source went down, the pass stopped).
  *
- * Rows live in the catalog (`work_attempt`), which is rebuildable; losing them only
- * means set-aside content is tried again.
- *
- * @param maxAttempts attempts after which content is parked until the user retries
- *   it or it changes.
- * @param firstBackoff wait after the first attempt; it doubles with each attempt, up
- *   to [maxBackoff].
+ * @param firstBackoff doubles with each attempt, up to [maxBackoff].
  */
 class WorkAttempts(
     private val db: CatalogDatabase,
@@ -43,11 +37,7 @@ class WorkAttempts(
         }
     }
 
-    /**
-     * Counts an attempt at [contentKey] of [assetId] and defers it until its backoff passes.
-     * Returns false, counting nothing, when [assetId] is gone (its folder was removed since
-     * the item was found due).
-     */
+    /** False, counting nothing, when [assetId] is gone (its folder was removed since it was found due). */
     fun begin(stage: Stage, contentKey: String, assetId: String): Boolean {
         val now = clock.millis()
         return db.writing {
@@ -58,12 +48,10 @@ class WorkAttempts(
         }
     }
 
-    /** The attempt ended with a recorded outcome; the content, and [assetId], no longer need this stage. */
     fun finish(stage: Stage, contentKey: String, assetId: String) {
         db.workQueries.finishAttempt(stage.dbValue, contentKey, assetId)
     }
 
-    /** The content failed on its own; parked once it has used up [maxAttempts]. */
     fun fail(stage: Stage, contentKey: String, error: SourceError, detail: String?) {
         db.writing<Unit> {
             val attempts =
@@ -78,7 +66,6 @@ class WorkAttempts(
         }
     }
 
-    /** The attempt said nothing about the content: undo it and make the content due now. */
     fun refund(stage: Stage, contentKey: String) {
         db.writing {
             db.workQueries.refundAttempt(clock.millis(), stage.dbValue, contentKey)
@@ -86,11 +73,7 @@ class WorkAttempts(
         }
     }
 
-    /**
-     * Marks attempts left open by a process that died, and sets aside content that has
-     * used up its attempts that way; drops attempts at content files no longer hold.
-     * Call only when the engine opens.
-     */
+    /** Call only when the engine opens: attempts still open then died with their process. */
     fun closeInterrupted() {
         db.transaction {
             db.workQueries.closeInterrupted(maxAttempts.toLong())

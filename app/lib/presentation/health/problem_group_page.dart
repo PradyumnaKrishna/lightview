@@ -164,7 +164,6 @@ String _problem(ProblemFile f) => switch (f.failure) {
   },
 };
 
-/// A problem file's technical details, to copy into a report.
 String _technical(ProblemFile f) => [
   '${f.folder}/${f.name} (${f.bytes} bytes)',
   '${f.kind.name} while ${switch (f.stage) {

@@ -18,13 +18,10 @@ import `in`.onpy.lightview.engine.user.db.UserDatabase
 fun openCatalog(driver: SqlDriver): CatalogDatabase =
     CatalogDatabase(driver).also { ensureSchema(driver, CatalogSchema) }
 
-/** Opens the kept stores (header blocks and tag dumps); see `Kept.sq`. */
 fun openKept(driver: SqlDriver): KeptStore = KeptStore(KeptDatabase(driver).also { ensureSchema(driver, KeptSchema) })
 
-/** Opens the user's choices (marks, albums); see `User.sq` and `UserData`. */
 fun openUser(driver: SqlDriver): UserDatabase = UserDatabase(driver).also { ensureSchema(driver, UserSchema) }
 
-/** Opens what the Analysis stage found in photos; see `Derived.sq` and `DerivedStore`. */
 fun openDerived(driver: SqlDriver): DerivedDatabase =
     DerivedDatabase(driver).also { ensureSchema(driver, DerivedSchema) }
 

@@ -15,12 +15,7 @@ import '../../timeline/timeline_text.dart';
 import 'details_people.dart';
 import 'faces_sheet.dart';
 
-/// The viewer's sheet under the photo, which fits above it:
-/// everything known about item [id], or with [faces] the Faces sheet over its faces. It is part
-/// of the viewer rather than a route over it, so the photo above stays tappable. Dragging takes
-/// it from its rest ([rest], or [facesRest] with [faces]) up to [tallest] of the viewer, or down
-/// to close it; [onExtent] is told how much of the viewer it covers as it moves (0 to 1). A
-/// face tapped, or "+N" (null), goes to [onFace]; Done on the Faces sheet to [onDone].
+/// Part of the viewer rather than a route over it, so the photo above stays tappable.
 class DetailsPanel extends StatelessWidget {
   const DetailsPanel({
     super.key,
@@ -40,7 +35,6 @@ class DetailsPanel extends StatelessWidget {
   final ValueChanged<FaceInItem?> onFace;
   final VoidCallback onDone;
 
-  /// How much of the viewer it covers as it is built: 0 when it is to slide up, its rest when it is built again while up.
   final double initialExtent;
 
   static const rest = 0.42;
@@ -116,7 +110,6 @@ class _DetailsBody extends ConsumerWidget {
     );
   }
 
-  /// Each row only when known.
   static List<Widget> _rows(BuildContext context, ItemDetails d) {
     final text = Theme.of(context).textTheme;
     final taken = d.takenAt;
@@ -182,7 +175,6 @@ class _DetailsBody extends ConsumerWidget {
   }
 }
 
-/// The grab bar at the panel's top.
 class _Handle extends StatelessWidget {
   const _Handle();
 
@@ -200,7 +192,6 @@ class _Handle extends StatelessWidget {
   );
 }
 
-/// One fact: an icon, what it is, and its value, which can be selected and copied.
 class _Row extends StatelessWidget {
   const _Row({required this.icon, required this.title, this.value});
 

@@ -25,31 +25,23 @@ class Palette extends ThemeExtension<Palette> {
     required this.matte,
   });
 
-  /// Behind everything.
   final Color background;
-
-  /// Cards, sheets and rows.
   final Color surface;
 
   final Color raised;
   final Color text;
 
-  /// Secondary text and icons.
   final Color muted;
   final Color accent;
   final Color onAccent;
   final Color danger;
 
-  /// Something done, such as a success toast's check.
   final Color success;
   final Color divider;
-
-  /// A tile with no image yet.
   final Color placeholder;
 
   final Color onMedia;
 
-  /// Secondary text over media, such as the viewer's date under its title.
   final Color onMediaMuted;
 
   final Color mediaBackground;
@@ -58,8 +50,7 @@ class Palette extends ThemeExtension<Palette> {
 
   final Color shade;
 
-  /// The viewer's round buttons over a photo: a solid charcoal, readable over a bright
-  /// photo and still visible over black.
+  /// Solid charcoal: readable over a bright photo and still visible over black.
   final Color matte;
 
   /// Okabe and Ito's set, told apart with any colour vision.
@@ -73,11 +64,6 @@ class Palette extends ThemeExtension<Palette> {
     Color(0xFFF0E442),
   ];
 
-  /// The app's colour scheme for [brightness]: graphite, Material's monochrome scheme, on a
-  /// plain page, black in dark mode (OLED friendly) and white in light. What sits on the page
-  /// (cards, library tiles, the nav pill, sheets, bubbles) is one step of grey, #1C1C1E or
-  /// #F2F2F7, as iOS and Signal do. Colour appears only where it means something: action
-  /// blue, danger red (Material tones 40 on white, 80 on black).
   static ColorScheme scheme(Brightness brightness) {
     final dark = brightness == Brightness.dark;
     final step = dark ? const Color(0xFF1C1C1E) : const Color(0xFFF2F2F7);
@@ -105,7 +91,6 @@ class Palette extends ThemeExtension<Palette> {
     );
   }
 
-  /// The palette for [brightness], from [scheme].
   factory Palette.of(Brightness brightness) {
     final scheme = Palette.scheme(brightness);
     final dark = brightness == Brightness.dark;
@@ -120,8 +105,6 @@ class Palette extends ThemeExtension<Palette> {
       danger: scheme.error,
       success: dark ? const Color(0xFF72DD7F) : const Color(0xFF006E28),
       divider: scheme.outlineVariant,
-      // Tiles still loading show a flat grey, so the grid keeps its
-      // shape on the page.
       placeholder: dark ? const Color(0xFF333333) : const Color(0xFFE0E0E0),
       onMedia: Colors.white,
       onMediaMuted: const Color(0xB3FFFFFF),
@@ -186,7 +169,6 @@ class Palette extends ThemeExtension<Palette> {
   }
 }
 
-/// `context.palette`, for the current theme's colours.
 extension PaletteContext on BuildContext {
   Palette get palette => Theme.of(this).extension<Palette>()!;
 }

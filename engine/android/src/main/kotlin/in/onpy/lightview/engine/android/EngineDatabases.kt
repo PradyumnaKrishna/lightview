@@ -22,19 +22,10 @@ import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.io.File
 
 /**
- * Opens the engine's four databases in no-backup storage: they hold decrypted file
- * names, header bytes and which items are hidden, so they must stay out of device
- * backups (backups to a file and Drive sync carry what matters instead).
- *
- * - `catalog.db` is rebuildable from a listing plus `kept.db` and `user.db`.
- * - `kept.db` holds what cost bandwidth and is never rebuilt; it lives beside the
- *   catalog rather than in the cache, so clearing the cache cannot lose it.
- * - `user.db` holds the user's choices (marks, albums); nothing rebuilds it, but a file from
- *   before the current schema is replaced, as sync and backups carry the choices.
- * - `derived.db` holds what smart features found in photos: rebuilt from kept previews
- *   with no downloads, but hours of work, so it outlives a catalog rebuild.
- *
- * Opening may create schemas or replace an older file, except `kept.db`, which is opened as written; call it off the main thread.
+ * No-backup storage: the databases hold decrypted file names, header bytes and which items are
+ * hidden. `kept.db` holds what cost bandwidth and is never rebuilt, so it is never replaced and
+ * lives outside the cache. `derived.db` is rebuildable but takes hours, so it outlives a catalog
+ * rebuild.
  */
 internal object EngineDatabases {
     class Opened(

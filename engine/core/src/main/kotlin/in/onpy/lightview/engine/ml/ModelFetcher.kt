@@ -48,7 +48,6 @@ class ModelFetcher(
     private val schemes: Set<String> = setOf("https"),
     private val floorBytes: Long = LocalStorage.FLOOR_BYTES,
 ) {
-    /** How a [fetch] ended. */
     sealed interface Outcome {
         data object Installed : Outcome
 
@@ -63,9 +62,7 @@ class ModelFetcher(
         data class HostRefused(val host: String) : Failure
     }
 
-    /** Bytes fetched so far of [total], for the dialog and the notification. */
     data class Progress(val done: Long, val total: Long) {
-        /** How far it is, as a whole percent. */
         val percent: Int get() = if (total > 0) (done * 100 / total).toInt() else 0
     }
 
@@ -113,7 +110,7 @@ class ModelFetcher(
                         fetchEntry(download, File(staged, download.file), onRead)?.let { return it }
                     }
                 }
-                done += download.bytes
+                done += download.fetchedBytes
             }
             return when (models.install(pack, staged)) {
                 Models.Install.Installed -> Outcome.Installed.also { installed = true }
@@ -180,7 +177,6 @@ class ModelFetcher(
         return Got.Hashed(digest.digest().toHex())
     }
 
-    /** Copies [input] to [out], hashing it; [read] hears the bytes so far. */
     private suspend fun copy(input: InputStream, out: OutputStream, digest: MessageDigest, read: (Long) -> Unit) {
         val buffer = ByteArray(1 shl 16)
         var total = 0L

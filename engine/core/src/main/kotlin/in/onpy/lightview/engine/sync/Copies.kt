@@ -108,7 +108,6 @@ object Retention {
     const val DAYS = 7
     const val WEEKS = 4
 
-    /** The seqs of [copies] to keep, as of [now] in [zone]. */
     fun keep(copies: List<CopySummary>, now: Instant, zone: ZoneId): Set<Long> {
         val today = now.atZone(zone).toLocalDate()
         val ranked = copies.sortedByDescending { it.seq }

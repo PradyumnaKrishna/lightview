@@ -43,7 +43,7 @@ class PeopleRunnersTest {
         assumeTrue("Run golden.py from the lab branch first", golden.isFile)
         val expected = JSONObject(golden.readText())
         val image = decode(File(DIR, "face.jpg"))
-        val runtime = OnnxRuntime()
+        val runtime = OnnxRuntime(OnCpu)
         val detector =
             assertIs<Inferred.Done<*>>(
                 runtime.faceDetector(finder, File(DIR, "det_500m.onnx")),
@@ -79,7 +79,7 @@ class PeopleRunnersTest {
         val image = decode(File(DIR, "face.jpg"))
         val embedder =
             assertIs<Inferred.Done<*>>(
-                OnnxRuntime().faceEmbedder(comparer, File(DIR, "w600k_mbf.onnx")),
+                OnnxRuntime(OnCpu).faceEmbedder(comparer, File(DIR, "w600k_mbf.onnx")),
             ).value as ArcFaceEmbedder
         val chip = Align.chip(image, Faces.ARCFACE_112, Faces.ARCFACE_112, 112)
         val other =
@@ -140,7 +140,7 @@ class PeopleRunnersTest {
             assertIs<Inferred.Done<*>>(runtime.faceEmbedder(r50, file)).value.let { embedder ->
                 (embedder as ArcFaceEmbedder).use { assertIs<Inferred.Done<List<FloatArray>>>(it.embed(chips)).value }
             }
-        val cpu = vectors(OnnxRuntime())
+        val cpu = vectors(OnnxRuntime(OnCpu))
         val accelerated = vectors(OnnxRuntime(xnnpack))
 
         assertEquals(listOf("closed"), heard)
@@ -186,6 +186,14 @@ class PeopleRunnersTest {
         profile.delete()
         Log.i("PeopleRunnersTest", "r50 nodes by provider: ${nodes.groupingBy { it }.eachCount()}")
         assertTrue("XnnpackExecutionProvider" in nodes, "providers ${nodes.toSet()}")
+    }
+
+    private object OnCpu : Acceleration {
+        override fun opening(model: Model) = false
+
+        override fun refused(model: Model, why: String) = Unit
+
+        override fun closed(model: Model) = Unit
     }
 
     private fun dot(a: FloatArray, b: FloatArray) = a.indices.sumOf { a[it].toDouble() * b[it] }

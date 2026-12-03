@@ -28,31 +28,16 @@ import 'widgets/asset_page.dart';
 import 'widgets/viewer_bottom_bar.dart';
 import 'widgets/viewer_top_bar.dart';
 
-/// One item at a time, full screen, swiping through the list it was opened from.
-/// Laid out as Immich's asset viewer: this page owns paging, the
-/// marks set here and the bars; [ViewerSwipe] follows the swipes down and up;
-/// [AssetPage] draws one item; the bars and the details sheet are widgets of their own.
-///
-/// The route names the item by [id]; [at] is where its list had it, newest first, and
-/// where paging starts. If the list changes while open (indexing), the viewer stays on
-/// the same item at its new place.
-///
-/// [ViewerPage.single] opens an item named outside any list (a problem file in Library
-/// health): it shows that item alone, built from its details, with nothing to swipe to.
 class ViewerPage extends ConsumerStatefulWidget {
   const ViewerPage({super.key, required this.id, required this.at, Scope this.scope = timelineScope});
 
-  /// Item [id] alone; the viewer shows nothing if the library doesn't have it.
   const ViewerPage.single({super.key, required this.id}) : at = 0, scope = null;
 
   final String id;
   final int at;
 
-  /// The list paged through: the timeline, or the grid it was opened from; null for
-  /// [id] alone.
   final Scope? scope;
 
-  /// The [Hero] tag that flies item [id] between its grid tile and the viewer.
   static Object heroTag(String id) => 'item:$id';
 
   @override
@@ -70,9 +55,8 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   DateTime? _shownAt;
 
   /// The list paged through and its items read so far, by number. It stays ([_holding]) while
-  /// the viewer moves to where a new list has the item shown, and a person's while a change to
-  /// them is asked and while it loads again: the engine may drop a group's photos before the
-  /// change says where they went (merged into someone).
+  /// the viewer moves to where a new list has the item shown, and for a person while their
+  /// list loads again.
   LibraryIndex? _list;
   final _listed = <int, MediaItem>{};
   bool _holding = false;
@@ -92,9 +76,8 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   /// back down from it, so the photo doesn't jump as the details come back.
   double _photoStop = DetailsPanel.rest;
 
-  /// Marks set here, applied when the viewer closes (features 3.12): applied at once, an
-  /// item hidden, archived or unfavorited in Favorites would leave the list and the
-  /// viewer would jump to the next one. The buttons show them at once, with Undo.
+  /// Marks set here, applied when the viewer closes: applied at once, an item hidden,
+  /// archived or unfavorited in Favorites would leave the list and the viewer would jump.
   final Map<(String, Mark), bool> _pending = {};
 
   /// What applying the marks on close changed, by mark and direction, so an Undo after
@@ -191,9 +174,6 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     if (changed != null && changed.contains(item.id)) await _choices.setMark({item.id}, mark, on: !on);
   }
 
-  // --- Bars ---
-
-  /// A tap shows or hides the bars, and the system's with them (immersive while hidden).
   void _toggleBars() {
     setState(() => _bars = !_bars);
     unawaited(SystemChrome.setEnabledSystemUIMode(_bars ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky));
@@ -249,7 +229,6 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     }
   }
 
-  /// Back from the Faces sheet to the details.
   void _closeFaces() {
     ref.read(selectedFaceProvider.notifier).clear();
     setState(() => _faces = false);
@@ -280,7 +259,6 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     _faces ? _closeFaces() : _closeDetails();
   }
 
-  /// Item [number] of what the viewer pages through, once loaded; null until then.
   MediaItem? _itemAt(int number) {
     final scope = widget.scope;
     if (scope == null) return ref.watch(singleItemProvider(widget.id)).value;
@@ -292,8 +270,6 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     return item;
   }
 
-  /// A second finger landed: the pages may have taken the first as a swipe before it,
-  /// and go back to the photo being zoomed.
   void _onPinch() {
     if (_pages.hasClients && _pages.page != _current.toDouble()) {
       unawaited(_pages.animateToPage(_current, duration: Motion.fast, curve: Motion.standard));

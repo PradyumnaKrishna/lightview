@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import `in`.onpy.lightview.engine.ml.Component
 import `in`.onpy.lightview.engine.ml.Inferred
+import `in`.onpy.lightview.engine.ml.Model
 import `in`.onpy.lightview.engine.ml.ModelCatalog
 import `in`.onpy.lightview.engine.ml.Pixels
 import `in`.onpy.lightview.engine.ml.Role
@@ -18,6 +19,7 @@ import kotlin.test.assertIs
 class OnnxModelTest {
     private val context = InstrumentationRegistry.getInstrumentation().context
     private val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+    private val embedder = ModelCatalog.RELEASE.packFor(Component.People).model(Role.FaceEmbedder)
 
     private fun asset(name: String): File =
         File(dir, name).also { file ->
@@ -26,27 +28,35 @@ class OnnxModelTest {
 
     @Test
     fun runsAModelOnTheCpu() {
-        val model = assertIs<Inferred.Done<OnnxModel>>(OnnxModel.open(asset("double.onnx"), Threading.Default)).value
+        val model = assertIs<Inferred.Done<OnnxModel>>(OnnxModel.open(asset("double.onnx"), embedder, OnCpu)).value
 
-        val out = model.use { it.run("x", floatArrayOf(1f, 2f, 3f), longArrayOf(1, 3), listOf("y")) }
+        val out = model.use { it.outputs("x", floatArrayOf(1f, 2f, 3f), longArrayOf(1, 3), listOf("y")) }
 
-        assertContentEquals(floatArrayOf(2f, 4f, 6f), assertIs<Inferred.Done<List<FloatArray>>>(out).value.single())
+        assertContentEquals(floatArrayOf(2f, 4f, 6f), out.single())
     }
 
     @Test
     fun aFileThatIsNoModelIsBroken() {
         val junk = File(dir, "junk.onnx").apply { writeText("not a model") }
 
-        assertIs<Inferred.ModelBroken>(OnnxModel.open(junk, Threading.Default))
+        assertIs<Inferred.ModelBroken>(OnnxModel.open(junk, embedder, OnCpu))
     }
 
     @Test
     fun aRunnerFailingItsContractReportsTheModelBrokenInsteadOfThrowing() {
-        val model = assertIs<Inferred.Done<OnnxModel>>(OnnxModel.open(asset("double.onnx"), Threading.Default)).value
-        val embedder = ArcFaceEmbedder(ModelCatalog.RELEASE.packFor(Component.People).model(Role.FaceEmbedder), model)
+        val model = assertIs<Inferred.Done<OnnxModel>>(OnnxModel.open(asset("double.onnx"), embedder, OnCpu)).value
+        val arcFace = ArcFaceEmbedder(embedder, model)
 
-        val out = embedder.use { it.embed(listOf(Pixels(8, 8, ByteArray(8 * 8 * 3)))) }
+        val out = arcFace.use { it.embed(listOf(Pixels(8, 8, ByteArray(8 * 8 * 3)))) }
 
         assertIs<Inferred.ModelBroken>(out)
+    }
+
+    private object OnCpu : Acceleration {
+        override fun opening(model: Model) = false
+
+        override fun refused(model: Model, why: String) = Unit
+
+        override fun closed(model: Model) = Unit
     }
 }

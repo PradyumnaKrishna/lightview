@@ -27,18 +27,7 @@ class SmartFeatures(
     private val commit: suspend (PeopleMode) -> Unit,
     private val capable: () -> Boolean,
 ) {
-    /**
-     * One component as the user sees it, with the [packs] its committed mode uses, base pack
-     * first. [missing] are the add-ons it keeps (Standard's and the mode's) that aren't usable
-     * now (not installed, or broken): the component works without them, and [download] fetches
-     * them alone. [installedBytes] is what every pack it keeps takes on disk now. [kind] is
-     * what its passes find.
-     *
-     * For People only: [mode] is the committed one; [offered] whether Most accurate is offered
-     * here; [accurateBytes] what Most accurate's own packs download, and [accurateInstalledBytes]
-     * what those installed take on disk (switching back removes them); [modeChange] a change
-     * under way or the last one that failed, else null.
-     */
+    /** [missing] are kept add-ons not usable now: the component works without them. */
     data class Feature(
         val component: Component,
         val kind: AnalysisKind,
@@ -50,16 +39,13 @@ class SmartFeatures(
         val mode: PeopleMode?,
         val offered: Boolean,
         val accurateBytes: Long,
-        val accurateInstalledBytes: Long,
         val modeChange: Changing?,
     ) {
         val pack: ModelPack get() = packs.first()
 
-        /** Bytes to download for every pack. */
         val downloadBytes: Long get() = packs.sumOf { it.downloadBytes }
     }
 
-    /** What a component is now. */
     sealed interface State {
         data object Off : State
 
@@ -70,7 +56,6 @@ class SmartFeatures(
         data class Broken(val reason: String) : State
     }
 
-    /** How a [download] ended. */
     sealed interface Download {
         data object Installed : Download
 
@@ -82,7 +67,6 @@ class SmartFeatures(
     }
 
     sealed interface ModeChange {
-        /** The mode is committed. */
         data object Done : ModeChange
 
         data object NeedsConsent : ModeChange
@@ -165,13 +149,7 @@ class SmartFeatures(
     private fun kept(component: Component): List<ModelPack> =
         (catalog.packsFor(component) + catalog.packsFor(component, mode())).distinct()
 
-    /**
-     * Downloads and installs what [component] still lacks of the packs it keeps, in one
-     * progress: every pack when it is off, else only its broken or missing packs (the add-ons
-     * alone when its base pack is fine), or its base pack again when nothing lacks. A pack installed stays installed when
-     * a later one fails. Cancelling the caller cancels the download and leaves what was
-     * installed before it.
-     */
+    /** A pack installed stays when a later one fails. */
     suspend fun download(component: Component): Download {
         val packs = kept(component)
         if (packs.any { it.licence.needsConsent } && !consented(component)) return Download.NeedsConsent
@@ -249,7 +227,7 @@ class SmartFeatures(
                     val plan = catalog.plan(people, to)
                     store.locked {
                         plan.comparer?.let { store.switchComparer(it.key) }
-                        store.dropComparersBut(comparersOf(plan))
+                        store.dropComparersBut(plan.comparers)
                     }
                     changed()
                 }
@@ -262,12 +240,6 @@ class SmartFeatures(
             refresh()
         }
     }
-
-    private fun comparersOf(plan: Plan): Set<ModelKey> =
-        plan.passes
-            .flatMap { it.models }
-            .filter { it.role == Role.FaceEmbedder }
-            .mapTo(HashSet()) { it.key }
 
     /** Call when the engine opens: a phone whose memory reads lower now must not be left in a mode it can't leave. */
     suspend fun leaveUnofferedMode() {
@@ -331,7 +303,6 @@ class SmartFeatures(
                 mode().takeIf { component == Component.People },
                 component == Component.People && capable(),
                 if (component == Component.People) accurateOnly().sumOf { it.downloadBytes } else 0,
-                if (component == Component.People) accurateOnly().sumOf(models::bytesOnDisk) else 0,
                 if (component == Component.People) changing(packs) else null,
             )
         }

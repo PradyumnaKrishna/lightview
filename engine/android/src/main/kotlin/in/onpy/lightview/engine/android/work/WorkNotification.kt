@@ -20,12 +20,9 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 
 /**
- * The one notification for background work: titled by the pipeline's running stage, naming
- * sync (collections) and backup (details and previews) apart ("Syncing collections",
- * "Backing up details and previews"; the Keys stage deleting Light View's data in Drive
- * says that, with its intent's count), with what is left of its work ("1,160 left", as the stage counted it when its slice began) and a bar
- * without an end (a slice's own count restarted at every slice), a **Pause** action that pauses all background work
- * ([PauseDownloadsReceiver]), and a tap that opens the app.
+ * The one notification for background work: titled by the running stage, with what is left
+ * of it as counted when its slice began, and a bar without an end (a slice's own count would
+ * restart at every slice).
  *
  * Each run (a worker, a job) holds its own handle; the notification shows while any handle
  * is open and goes when the last is [dismiss]ed. Foreground services and user-initiated
@@ -41,7 +38,7 @@ import java.text.NumberFormat
 internal class WorkNotification(private val context: Context) {
     val id = ID
 
-    /** Whether Android requires this run's notification: it backs a foreground service or a user-initiated job. */
+    // It backs a foreground service or a user-initiated job, so Android requires it.
     @Volatile
     var required = false
 
@@ -49,7 +46,6 @@ internal class WorkNotification(private val context: Context) {
         synchronized(open) { open += this }
     }
 
-    /** Shows [status]: the running stage and what is left of it; nothing once this handle is dismissed. */
     fun show(status: PipelineStatus) {
         val running = status.running ?: return
         val (changed, hidden) =
@@ -65,10 +61,8 @@ internal class WorkNotification(private val context: Context) {
         post(force = changed)
     }
 
-    /** The notification as it shows now, for a foreground service or a job to show. */
     fun build(): Notification = notification()
 
-    /** This run ended: the notification goes once no run is left. */
     fun dismiss() {
         val last =
             synchronized(open) {
@@ -88,10 +82,7 @@ internal class WorkNotification(private val context: Context) {
 
     private fun manager() = context.getSystemService(NotificationManager::class.java)
 
-    /**
-     * What the notification says while [stage] runs. Collections (albums, favorites, archive
-     * and hidden) sync; details and previews are backed up: neither is called the other.
-     */
+    /** Collections sync; details and previews are backed up: neither is called the other. */
     private fun title(stage: StageId): String =
         when (stage) {
             StageId.Keys -> {
@@ -142,47 +133,30 @@ internal class WorkNotification(private val context: Context) {
     private fun notification(): Notification {
         val status = synchronized(open) { shown }
         val deleting =
-            status?.intents?.firstOrNull { it.kind == IntentKind.DeleteAll }?.takeIf {
-                status.running ==
-                    StageId.Keys
+            status?.intents?.firstOrNull { it.kind == IntentKind.DeleteAll }?.takeIf { status.running == StageId.Keys }
+        val heading =
+            when {
+                deleting != null -> "Deleting Light View data in Drive"
+                else -> status?.running?.let(::title) ?: "Updating your library"
             }
-        val builder =
-            builder(context)
-                .setContentTitle(
-                    if (deleting !=
-                        null
-                    ) {
-                        "Deleting Light View data in Drive"
-                    } else {
-                        status?.running?.let(::title)
-                            ?: "Updating your library"
-                    },
-                ).setProgress(0, 0, true)
-        (
-            if (deleting !=
-                null
-            ) {
-                deleting.left
-            } else {
-                status?.runningLeft?.takeIf { status.running != StageId.Analysis }
+        val left =
+            when {
+                deleting != null -> deleting.left
+                else -> status?.runningLeft?.takeIf { status.running != StageId.Analysis }
             }
-        )?.let {
-            builder.setContentText("${NumberFormat.getIntegerInstance().format(it)} left")
-        }
+        val builder = builder(context).setContentTitle(heading).setProgress(0, 0, true)
+        left?.let { builder.setContentText("${NumberFormat.getIntegerInstance().format(it)} left") }
         return builder.build()
     }
 
     companion object {
-        /** The notification's ID, shared by every run, job and foreground service. */
         const val ID = Notifications.WORK
 
         private const val CHANNEL = "lightview.work"
 
-        /** Handles open in this process. */
         private val open = LinkedHashSet<WorkNotification>()
         private var lastShown = 0L
 
-        /** The status shown: its running stage, and what is left of it. */
         private var shown: PipelineStatus? = null
 
         /** The tap and Pause intents, made with the channel on first use. */
@@ -209,7 +183,6 @@ internal class WorkNotification(private val context: Context) {
                 .addAction(Notification.Action.Builder(null, "Pause", pause).build())
         }
 
-        /** Creates the channel and returns the tap and Pause intents. */
         private fun setUp(context: Context): Pair<PendingIntent?, PendingIntent> {
             val manager = context.getSystemService(NotificationManager::class.java)
             // Default importance for the status bar icon, but silent: it updates for hours.
@@ -226,24 +199,19 @@ internal class WorkNotification(private val context: Context) {
                     Intent(context, PauseDownloadsReceiver::class.java),
                     PendingIntent.FLAG_IMMUTABLE,
                 )
-            // A tap opens the Activity page, which says what the work is doing.
             val open = Notifications.open(context, NotificationTap.ACTIVITY)
             return open to pause
         }
     }
 }
 
-/** What a tap on the work notification asks the app to open: an extra on its launch intent. */
 object NotificationTap {
     const val EXTRA = "in.onpy.lightview.open"
 
-    /** The Activity page, which says what the work is doing. */
     const val ACTIVITY = "activity"
 
-    /** Library health, where the user signs in again or reconnects a folder. */
     const val HEALTH = "health"
 
-    /** Settings › Backup and sync, where syncing collections and backing up are managed. */
     const val BACKUP = "backup"
 }
 

@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.backup
 
 enum class BackupRefusal {
-    /** Not a Light View backup at all. */
     NotABackup,
 
     MadeByNewer,

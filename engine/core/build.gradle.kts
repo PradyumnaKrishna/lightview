@@ -36,7 +36,7 @@ sqldelight {
             verifyMigrations.set(true)
             dialect(libs.sqldelight.dialect.sqlite324)
         }
-        // What the user chose (marks, albums): never rebuilt, keyed by content fingerprint.
+        // What the user chose: never rebuilt, so it lives apart from the catalog.
         create("UserDatabase") {
             packageName.set("in.onpy.lightview.engine.user.db")
             srcDirs("src/main/sqldelight-user")

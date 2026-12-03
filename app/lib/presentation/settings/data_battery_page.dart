@@ -16,11 +16,6 @@ import '../../ui/tokens.dart';
 import '../common_text.dart';
 import 'settings_text.dart';
 
-/// Settings › Data and battery: when background work runs. The daily
-/// data limit and pausing as value rows, then per kind of work whether it may use mobile
-/// data, and which heavy work waits for the charger. Headings carry the verb and rows are
-/// plain nouns, so each reads as one sentence ("Use mobile data for … Previews").
-///
 /// Syncing collections has no switch: it is a few KB and runs on any network.
 class DataBatteryPage extends ConsumerWidget {
   const DataBatteryPage({super.key});
@@ -93,8 +88,7 @@ class DataBatteryPage extends ConsumerWidget {
     );
   }
 
-  /// The pause options as radios, Off marked while running and the open-ended pause while it
-  /// holds; a timed pause marks none, as its end no longer matches an option's.
+  /// A timed pause marks no option, as its end no longer matches an option's.
   Future<void> _choosePause(BuildContext context, WidgetRef ref, Pause current) async {
     final now = DateTime.now();
     final options = <(String, Pause)>[

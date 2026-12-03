@@ -22,11 +22,6 @@ import '../../domain/models/storage_use.dart';
 import '../../domain/models/sync.dart';
 import '../../domain/models/viewer_item.dart';
 
-// What the UI asks of the engine, one interface per concern, as the Pigeon files split it:
-// queries, commands with typed outcomes and
-// change streams. The Pigeon* classes speak to the engine; [FakeEngine] serves tests.
-
-/// The library as the timeline, grids, albums, folders and search read it, and its state.
 abstract interface class LibraryClient {
   Stream<LibraryStatus> status();
 
@@ -51,7 +46,6 @@ abstract interface class LibraryClient {
   Future<SelectionSummary?> summary(Set<String> ids);
 }
 
-/// Opening items in the viewer, their originals, saving and sharing: the user's reads.
 abstract interface class ViewerClient {
   /// Downloads the original when it isn't cached.
   Future<Opened> viewOriginal(String itemId);
@@ -60,7 +54,6 @@ abstract interface class ViewerClient {
 
   Future<ExportOutcome> share(Set<String> ids, {required bool originals});
 
-  /// Stops the share or save under way, if any.
   Future<void> cancelExport();
 
   Stream<ExportProgress> exportProgress();
@@ -69,7 +62,6 @@ abstract interface class ViewerClient {
   Future<ViewerItem> open(String itemId, {bool fetch = true});
 }
 
-/// The user's marks and albums.
 abstract interface class ChoicesClient {
   /// [changed] is exactly what Undo must reverse; [notReady] items have no details yet and stayed
   /// as they were.
@@ -91,7 +83,6 @@ abstract interface class ChoicesClient {
   Future<AlbumChange> setAlbumCover(String id, String? itemId);
 }
 
-/// The engine's settings.
 abstract interface class SettingsClient {
   Stream<AppSettings> settings();
 
@@ -102,11 +93,9 @@ abstract interface class SettingsClient {
   Future<Set<DataKind>> mobileConsentNeeded(NowAction action);
 }
 
-/// Drive sign-in and the library's folders.
 abstract interface class SourcesClient {
   Future<Outcome<void>> checkNow({bool onMobileData = false});
 
-  /// The signed-in Google account, or null when signed out.
   Future<String?> account();
 
   Future<SignIn> signIn();
@@ -121,7 +110,6 @@ abstract interface class SourcesClient {
 
   Future<Browse> browse(String id, Encryption encryption);
 
-  /// Browses the folder a pasted Drive link names.
   Future<Browse> browseLink(String link, Encryption encryption);
 
   Future<AddFolderResult> addFolder(PickableFolder folder, Encryption encryption);
@@ -129,7 +117,6 @@ abstract interface class SourcesClient {
   /// For a folder that moved: its photos stay, and the next walk matches them at the new place.
   Future<AddFolderResult> reconnectFolder(int sourceId, PickableFolder folder, Encryption encryption);
 
-  /// The library folders, as added.
   Future<List<LibraryFolder>> libraryFolders();
 
   /// Renames it on every device; the folder in Drive keeps its name.
@@ -154,9 +141,7 @@ abstract interface class SourcesClient {
   Future<Outcome<void>> indexFolder(int folderId, {bool onMobileData = false});
 }
 
-/// Library health and repairs.
 abstract interface class HealthClient {
-  /// Library health's top level: checks, held sweeps, unlisted folders, problem counts.
   Future<HealthReport> health();
 
   Future<List<ProblemFile>> problems(ProblemGroup group);
@@ -174,7 +159,6 @@ abstract interface class HealthClient {
 
   Future<Outcome<void>> fixCheck(CheckKind kind, {bool onMobileData = false});
 
-  /// Silences a check, or with [ignored] false alerts again.
   Future<void> ignoreCheck(CheckKind kind, {required bool ignored});
 
   Future<List<RepairOffer>> repairs(RepairTarget target);
@@ -182,21 +166,17 @@ abstract interface class HealthClient {
   Future<int> repair(RepairTarget target, Set<String> ids);
 }
 
-/// The phone and the app's own state: the screen lock, storage, background runs, activity.
 abstract interface class DeviceClient {
   /// Each destination arrives once.
   Stream<Destination> navigation();
 
-  /// What each preview setting would cost.
   Future<List<PreviewEstimate>> previewEstimates();
 
   /// Ignores the charging rule, not the daily limit.
   Future<Outcome<void>> downloadPreviewsNow({bool onMobileData = false});
 
-  /// Space used on the phone, by part.
   Future<StorageUse> storage();
 
-  /// Empties the original cache; returns the bytes freed.
   Future<int> clearOriginalCache();
 
   Future<String> appVersion();
@@ -204,8 +184,7 @@ abstract interface class DeviceClient {
   /// The report names no file, folder or device.
   Future<void> shareDiagnostics(String preface);
 
-  /// What work is doing now, then each change, pushed while listened to. One listener at
-  /// a time (the engine's channel has one): `activityProvider` shares it.
+  /// One listener at a time (the engine's channel has one): `activityProvider` shares it.
   Stream<ActivitySnapshot> activity();
 
   Future<AuthOutcome> authenticate(String reason);
@@ -216,9 +195,7 @@ abstract interface class DeviceClient {
   Future<void> setSecureScreen({required bool on});
 }
 
-/// Backups and restoring them.
 abstract interface class BackupClient {
-  /// Whether the backup passphrase is set: encrypted backups need it.
   Future<bool> hasPassphrase();
 
   /// Kept only once [setPassphrase] is called.
@@ -228,7 +205,7 @@ abstract interface class BackupClient {
   /// after [DeviceClient.authenticate]. False means the key is set but can't be shown here.
   Future<bool> setPassphrase();
 
-  /// Whether this device knows its recovery key, without reading it (no unlock needed).
+  /// Needs no unlock, unlike [passphrase].
   Future<bool> passphraseKnown();
 
   /// Readable only for two minutes after the screen lock passed: call right after
@@ -242,7 +219,6 @@ abstract interface class BackupClient {
   /// failed.
   Stream<BackupEvent> backUp(BackupLevel level, {required bool encrypt});
 
-  /// Lets the user pick a file to restore.
   Future<Outcome<PickedFile>> pickRestoreFile();
 
   /// [passphrase] opens a file this phone has no key for.
@@ -256,11 +232,8 @@ abstract interface class BackupClient {
   Stream<({int read, int total})> restoreProgress();
 }
 
-/// Keeping the user's choices (favorites, archive, hidden, albums) in step across the
-/// library's devices through Light View's hidden folder in Drive.
 abstract interface class SyncClient {
-  /// Whether sync is on, when it last finished, its problem and a run's progress: now,
-  /// then each change, pushed by the engine. One listener at a time: `syncStatusProvider`.
+  /// One listener at a time: `syncStatusProvider`.
   Stream<SyncStatus> syncStatus();
 
   /// Returns once joined; the first sync then runs in the background.
@@ -295,18 +268,13 @@ abstract interface class SyncClient {
   Future<bool?> findDriveData();
 }
 
-/// Where the app is asked to go.
 enum Destination { activity, health, backup }
 
-/// What asking for the device credential gave.
 enum AuthOutcome { passed, failed, unavailable }
 
-/// The user's smart features on this phone.
 abstract interface class SmartFeaturesClient {
-  /// Every feature now, then after each change: a download's progress at each whole percent.
   Stream<List<SmartFeature>> features();
 
-  /// Records that the user accepted [feature]'s model licence on this phone.
   Future<void> acceptLicence(Feature feature);
 
   /// Runs as the user's own work, which goes on when the app leaves; joins one already under way.
@@ -321,8 +289,6 @@ abstract interface class SmartFeaturesClient {
   Future<bool> remove(Feature feature);
 }
 
-/// People: who is in the user's photos, found on the phone, and the
-/// user's changes, which sync and are backed up.
 abstract interface class PeopleClient {
   /// Carries where people moved, so a page opened under an old ID finds its person.
   Stream<PeopleShown> people();
@@ -331,7 +297,6 @@ abstract interface class PeopleClient {
 
   Future<List<Question>> questions();
 
-  /// How many [questions] there are.
   Future<int> questionCount();
 
   Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no});
@@ -357,7 +322,6 @@ abstract interface class PeopleClient {
 
   Future<PersonOutcome> removeItems(String id, Set<String> itemIds);
 
-  /// A new person of [faces], named [name].
   Future<PersonOutcome> newPerson(List<Face> faces, String name);
 
   Future<void> ignoreFace(Face face, {required bool ignored});
@@ -365,7 +329,6 @@ abstract interface class PeopleClient {
   /// [into] keeps its name, else takes the first of [others]'.
   Future<PersonOutcome> merge(String into, List<String> others);
 
-  /// Takes back the merge or Review answer whose [PersonDone.undo] is [undo].
   Future<void> undo(int undo);
 
   Future<ContactsAccess> contactsAccess();

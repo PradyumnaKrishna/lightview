@@ -223,22 +223,18 @@ class PersonMessage {
   }
 }
 
-/// A group, or another person ([person]: "Same person?", where yes is a merge), that may be
-/// a person, for Review: its ID, its faces (least like the person first, so a mistake
-/// shows), and how alike it is on average (0–1).
+/// Faces come least like the person first, so a mistake shows.
 class SuggestionMessage {
-  SuggestionMessage({required this.group, required this.faces, required this.score, required this.person});
+  SuggestionMessage({required this.group, required this.faces, required this.person});
 
   String group;
 
   List<FaceMessage> faces;
 
-  double score;
-
   bool person;
 
   List<Object?> _toList() {
-    return <Object?>[group, faces, score, person];
+    return <Object?>[group, faces, person];
   }
 
   Object encode() {
@@ -250,8 +246,7 @@ class SuggestionMessage {
     return SuggestionMessage(
       group: result[0]! as String,
       faces: (result[1]! as List<Object?>).cast<FaceMessage>(),
-      score: result[2]! as double,
-      person: result[3]! as bool,
+      person: result[2]! as bool,
     );
   }
 
@@ -264,10 +259,7 @@ class SuggestionMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(group, other.group) &&
-        _deepEquals(faces, other.faces) &&
-        _deepEquals(score, other.score) &&
-        _deepEquals(person, other.person);
+    return _deepEquals(group, other.group) && _deepEquals(faces, other.faces) && _deepEquals(person, other.person);
   }
 
   @override
@@ -276,7 +268,7 @@ class SuggestionMessage {
 
   @override
   String toString() {
-    return 'SuggestionMessage(group: $group, faces: $faces, score: $score, person: $person)';
+    return 'SuggestionMessage(group: $group, faces: $faces, person: $person)';
   }
 }
 
@@ -375,7 +367,7 @@ class PeopleMessage {
 
 /// [personId] null: no one yet; [atBack] for a small face nobody named.
 class FaceInItemMessage {
-  FaceInItemMessage({required this.face, this.personId, this.name, required this.personHidden, required this.atBack});
+  FaceInItemMessage({required this.face, this.personId, this.name, required this.atBack});
 
   FaceMessage face;
 
@@ -383,12 +375,10 @@ class FaceInItemMessage {
 
   String? name;
 
-  bool personHidden;
-
   bool atBack;
 
   List<Object?> _toList() {
-    return <Object?>[face, personId, name, personHidden, atBack];
+    return <Object?>[face, personId, name, atBack];
   }
 
   Object encode() {
@@ -401,8 +391,7 @@ class FaceInItemMessage {
       face: result[0]! as FaceMessage,
       personId: result[1] as String?,
       name: result[2] as String?,
-      personHidden: result[3]! as bool,
-      atBack: result[4]! as bool,
+      atBack: result[3]! as bool,
     );
   }
 
@@ -418,7 +407,6 @@ class FaceInItemMessage {
     return _deepEquals(face, other.face) &&
         _deepEquals(personId, other.personId) &&
         _deepEquals(name, other.name) &&
-        _deepEquals(personHidden, other.personHidden) &&
         _deepEquals(atBack, other.atBack);
   }
 
@@ -428,7 +416,7 @@ class FaceInItemMessage {
 
   @override
   String toString() {
-    return 'FaceInItemMessage(face: $face, personId: $personId, name: $name, personHidden: $personHidden, atBack: $atBack)';
+    return 'FaceInItemMessage(face: $face, personId: $personId, name: $name, atBack: $atBack)';
   }
 }
 
@@ -441,7 +429,6 @@ class PersonOutcomeMessage {
 
   int change;
 
-  /// For a merge or an answer: what [PeopleApi.undo] takes, while its toast shows.
   int? undo;
 
   List<Object?> _toList() {
@@ -557,7 +544,7 @@ class _PigeonCodec extends StandardMessageCodec {
 
 const StandardMethodCodec pigeonMethodCodec = StandardMethodCodec(_PigeonCodec());
 
-/// Everyone now, then after each change.
+/// At once after the user's changes, at most once a second after a regroup.
 ///
 /// Returns a broadcast [Stream] of events from the `people` event channel.
 ///
@@ -834,7 +821,6 @@ class PeopleApi {
     return pigeonVar_replyValue! as PersonOutcomeMessage;
   }
 
-  /// A new person of [faceKeys], named [name]; its ID.
   Future<PersonOutcomeMessage> newPerson(List<String> faceKeys, String name) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.PeopleApi.newPerson$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -885,7 +871,6 @@ class PeopleApi {
     return pigeonVar_replyValue! as PersonOutcomeMessage;
   }
 
-  /// Takes back the merge or answer [undo] names.
   Future<void> undo(int undo) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.PeopleApi.undo$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(

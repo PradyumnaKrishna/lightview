@@ -41,15 +41,12 @@ class PersonMessage {
   int photos;
 }
 
-/// A group, or another person ([person]: "Same person?", where yes is a merge), that may be
-/// a person, for Review: its ID, its faces (least like the person first, so a mistake
-/// shows), and how alike it is on average (0–1).
+/// Faces come least like the person first, so a mistake shows.
 class SuggestionMessage {
-  SuggestionMessage({required this.group, required this.faces, required this.score, required this.person});
+  SuggestionMessage({required this.group, required this.faces, required this.person});
 
   String group;
   List<FaceMessage> faces;
-  double score;
   bool person;
 }
 
@@ -75,12 +72,11 @@ class PeopleMessage {
 
 /// [personId] null: no one yet; [atBack] for a small face nobody named.
 class FaceInItemMessage {
-  FaceInItemMessage({required this.face, required this.personHidden, required this.atBack});
+  FaceInItemMessage({required this.face, required this.atBack});
 
   FaceMessage face;
   String? personId;
   String? name;
-  bool personHidden;
   bool atBack;
 }
 
@@ -93,8 +89,6 @@ class PersonOutcomeMessage {
   PersonResult result;
   String? id;
   int change;
-
-  /// For a merge or an answer: what [PeopleApi.undo] takes, while its toast shows.
   int? undo;
 }
 
@@ -103,7 +97,7 @@ enum ContactsAccessMessage { allowed, ask, settings }
 
 @EventChannelApi()
 abstract class PeopleEvents {
-  /// Everyone now, then after each change.
+  /// At once after the user's changes, at most once a second after a regroup.
   PeopleMessage people();
 }
 
@@ -156,7 +150,6 @@ abstract class PeopleApi {
   @async
   PersonOutcomeMessage removeItems(String id, List<String> itemIds);
 
-  /// A new person of [faceKeys], named [name]; its ID.
   @async
   PersonOutcomeMessage newPerson(List<String> faceKeys, String name);
 
@@ -167,7 +160,6 @@ abstract class PeopleApi {
   @async
   PersonOutcomeMessage merge(String into, List<String> others);
 
-  /// Takes back the merge or answer [undo] names.
   @async
   void undo(int undo);
 }

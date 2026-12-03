@@ -85,13 +85,6 @@ WHERE a.pass = :pass
 ORDER BY a.local_date_time DESC, a.content_key
 LIMIT :limit;
 
--- What is left of each pass with any: content open for it, waiting out a backoff included.
-analysisLeftByPass:
-SELECT pass, count(*) FROM analysis_open GROUP BY pass;
-
--- What each target pass has left (content open for it, waiting out a backoff included) and has
--- done under the derivation it has now, in one query. Content set aside or ignored is in
--- neither, so the pass covers left plus done.
 analysisCountsByPass:
 SELECT t.pass,
        (SELECT count(*) FROM analysis_open o WHERE o.pass = t.pass) AS left_count,
@@ -152,18 +145,12 @@ SELECT content_key FROM problem_ignored WHERE stage = 'analysis' AND content_key
 forgetAnalysisPassWith:
 DELETE FROM analysis_state WHERE pass = :pass AND instr(derivation, :model) > 0;
 
--- What a content's analysis was derived from, pass by pass.
-analysisStateOf:
-SELECT pass, derivation FROM analysis_state WHERE content_key = ?;
-
--- The derivations results are kept under now, by pass.
 analysisTargets:
 SELECT pass, kind, derivation, rank, after, gate FROM analysis_target;
 
 replacedAmong:
 SELECT content_key FROM master_again WHERE content_key IN ?;
 
--- Whether any content is due now, not waiting out a backoff.
 anyDueForAnalysis:
 SELECT count(*) > 0 FROM (SELECT 1 FROM analysis_open a
 WHERE NOT EXISTS (SELECT 1 FROM work_attempt w WHERE w.stage = 'analysis' AND w.content_key = a.content_key AND w.next_attempt_at > :now)

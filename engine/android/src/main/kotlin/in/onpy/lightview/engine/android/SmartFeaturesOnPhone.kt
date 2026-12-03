@@ -4,9 +4,7 @@ package `in`.onpy.lightview.engine.android
 import android.content.Context
 import android.os.StatFs
 import android.os.SystemClock
-import android.util.Log
 import app.cash.sqldelight.coroutines.asFlow
-import `in`.onpy.lightview.engine.android.preview.AndroidPreviewCodec
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.ml.Analysis
 import `in`.onpy.lightview.engine.ml.Component
@@ -91,20 +89,15 @@ class SmartFeaturesOnPhone internal constructor(
             capable = capable,
         )
 
-    /** Model downloads as the user's own work, in the foreground with their notification. */
     val downloads = ModelDownloads(features, OwnerTasks(context), scope)
 
-    /**
-     * Who is in which photo, and the user's changes to people: its mirror is made again
-     * whenever faces or choices about people change ([recover]); each change is synced soon.
-     */
     val people =
         People(
             derivedStore,
             database,
             personChoices,
             changed = peopleChanged,
-            timing = { Log.i(AndroidPreviewCodec.PERF_TAG, it) },
+            log = EngineLog,
             models = catalog,
         )
 
@@ -124,12 +117,11 @@ class SmartFeaturesOnPhone internal constructor(
             clock,
             unloadable = features::unloadable,
             phone = phone,
-            timing = { Log.i(AndroidPreviewCodec.PERF_TAG, it) },
+            log = EngineLog,
             mode = { settings().peopleMode },
             work = backgroundThread("lightview-analysis"),
         )
 
-    /** What each pass of analysis has left and has done, for screens: at most every [Analysis.COUNTS_EVERY]. */
     val counts: Flow<Map<PassId, PassCount>> get() = stage.countChanges()
 
     fun accurateSeconds(counts: Map<PassId, PassCount>): Long {
@@ -149,16 +141,13 @@ class SmartFeaturesOnPhone internal constructor(
 
     suspend fun remove(component: Component): Boolean = withContext(Dispatchers.IO) { features.remove(component) }
 
-    /** Records that the user accepted [component]'s model licence on this phone. */
     suspend fun acceptLicence(component: Component) {
         updateSettings { it.copy(licencesAccepted = it.licencesAccepted + component.id) }
     }
 
-    /** Whether People is on: its models are installed and usable. */
     val peopleOn: Boolean
         get() = features.features.value.any { it.component == Component.People && it.state == SmartFeatures.State.On }
 
-    /** [face]'s round picture, cut from its photo's kept preview; null while there is none. */
     suspend fun faceImage(face: FaceKey): File? =
         withContext(Dispatchers.IO) { people.contentOf(face.toString())?.let { crops.crop(face, it) } }
 
@@ -201,7 +190,7 @@ class SmartFeaturesOnPhone internal constructor(
         regroupAfter(derivedStore.facesChanges)
         // A rebuilt or restored catalog comes back item by item after start, and its people with it.
         regroupAfter(database.assetQueries.contentCount().asFlow())
-        // The last faces a run adds wait for no sample: the moment nothing is left, group them.
+        // The last faces a run adds wait for no deadline: the moment nothing is left, group them.
         scope.launch {
             stage.saved
                 .filter { it.settled && it.batches > 0 }
@@ -213,7 +202,7 @@ class SmartFeaturesOnPhone internal constructor(
             for (ask in regroup) {
                 try {
                     val started = SystemClock.elapsedRealtime()
-                    // Until it ends, the last one's duration counts, so one under way holds the sampler.
+                    // Until it ends, the last one's duration counts, so one under way holds the deadline back.
                     lastStarted.set(started)
                     val regrouped = people.refresh()
                     lastTook.set(SystemClock.elapsedRealtime() - started)

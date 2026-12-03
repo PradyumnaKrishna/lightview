@@ -49,9 +49,8 @@ internal class Device(
     override fun threading(model: Model): Threading {
         val placement = Placement.current()
         return Threading.at(placement).also {
-            EngineLog.info(
-                "${model.name} opens with ${it.threads} threads, spin ${it.spin.name.lowercase()}: " +
-                    "cpuset ${placement.cpuset ?: "unknown"}, cores ${placement.cores ?: "unknown"}",
+            EngineLog.debug(
+                "analysis: ${model.name} opens with ${it.threads} threads, spin ${it.spin.name.lowercase()}: $placement",
             )
         }
     }
@@ -62,22 +61,25 @@ internal class Device(
         if (model.name != R50) return false
         val key = model.key.value
         val headroom = phone.memory().headroomBytes
+        val capable = capable()
+        val memoryExits = memoryExits(key)
+        val sentToCpu = cpu(key).exists()
         val xnnpack =
             started &&
-                capable() &&
+                capable &&
                 headroom >= model.sessionBytes + XNNPACK_EXTRA + Analysis.MEMORY_MARGIN &&
-                memoryExits(key) == 0 &&
-                !cpu(key).exists()
+                memoryExits == 0 &&
+                !sentToCpu
         val accelerated = write(open(key), if (xnnpack) XNNPACK else CPU) && xnnpack
-        EngineLog.info(
-            "${model.name} opens on ${if (accelerated) "XNNPACK" else "the CPU"}: headroom ${headroom shr 20} MB, " +
-                "capable ${capable()}, memory exits ${memoryExits(key)}, sent to CPU ${cpu(key).exists()}",
+        EngineLog.debug(
+            "analysis: ${model.name} opens on ${if (accelerated) "XNNPACK" else "the CPU"}: " +
+                "headroom ${headroom shr 20} MB, capable $capable, memory exits $memoryExits, sent to CPU $sentToCpu",
         )
         return accelerated
     }
 
     override fun refused(model: Model, why: String) {
-        EngineLog.info("XNNPACK refused ${model.name}, which runs on the CPU from now on: $why")
+        EngineLog.warn("analysis: XNNPACK refused ${model.name}, which runs on the CPU from now on: $why")
         write(cpu(model.key.value), "")
         write(open(model.key.value), CPU)
     }
@@ -106,7 +108,7 @@ internal class Device(
             file.writeText(text)
             true
         } catch (e: IOException) {
-            EngineLog.info("Could not write ${file.name}: $e")
+            EngineLog.warn("analysis: could not write ${file.name}: $e")
             false
         }
 
@@ -123,7 +125,7 @@ internal class Device(
         private const val CPU = "cpu"
 
         /** What XNNPACK adds to r50's session. */
-        const val XNNPACK_EXTRA = 230L shl 20
+        private const val XNNPACK_EXTRA = 230L shl 20
 
         /**
          * Memory exits in a row with r50 on the CPU that hold r50; a session that closes, or another app

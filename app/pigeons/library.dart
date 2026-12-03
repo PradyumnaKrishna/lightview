@@ -24,8 +24,7 @@ class FolderKeyMessage {
 
 enum MediaTypeMessage { photos, videos, motionPhotos, livePhotos, raw, screenshots, panoramas }
 
-/// What a grid shows: [albumId] for an album, [folder] for a folder, [search] for a search,
-/// [personId] for a person's photos.
+/// [personId] still finds a person by an ID they moved from.
 class ScopeMessage {
   ScopeMessage({required this.kind});
 

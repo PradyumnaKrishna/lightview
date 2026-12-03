@@ -28,21 +28,21 @@ import java.util.UUID
  *
  * A run reads what changed since the last, a page at a time, keeping its place after each
  * ([UserData.syncState]'s page token; a first run lists everything), classifying each file
- * by its tag ([DataKey.kindOf]): device entries
- * are kept in [store] and checked for a rollback, indexes kept, batches merged. Files are
- * downloaded [PARALLEL] at a time and taken in order, entries, then batches, then indexes,
- * so the user's choices come in before the packs' indexes on a first run. Once the
- * library signs, a file whose writer is no member waits, and one not signed by its writer
- * is refused ([DataKey.read]). It then
+ * by its tag ([DataKey.kindOf]): device entries are kept in [store] and checked for a
+ * rollback, indexes kept, batches merged. Files are downloaded [PARALLEL] at a time and
+ * taken in order, entries, then batches, then indexes, so the user's choices come in before
+ * the packs' indexes on a first run. Once the library signs, a file whose writer is no
+ * member waits, and one not signed by its writer is refused ([DataKey.read]). It then
  * publishes this device's unpublished operations as one batch, and writes this device's
- * entry when due ([DeviceEntries]). A mark that the library was deleted ([Deletion]) ends
- * the run before anything is read or published, stops writes ([SyncStore.stop]) and clears
- * what is left of the library ([Deletion.sweep]); while
- * writes are stopped, a run does nothing. A change to the library's keys the Keys stage hasn't read
- * (an epoch or a card) is kept as due ([SyncStore.keysDue]) and ends the run
- * after its page, publishing nothing: another device may have removed this one or rotated
- * the key, and nothing is written under a key that may be superseded until the Keys stage
- * has run. Failures to reach Drive are
+ * entry when due ([DeviceEntries]).
+ *
+ * A mark that the library was deleted ([Deletion]) ends the run before anything is read or
+ * published, stops writes ([SyncStore.stop]) and clears what is left of the library
+ * ([Deletion.sweep]); while writes are stopped, a run does nothing. A change to the
+ * library's keys the Keys stage hasn't read (an epoch or a card) is kept as due
+ * ([SyncStore.keysDue]) and ends the run after its page, publishing nothing: another device
+ * may have removed this one or rotated the key, and nothing is written under a key that may
+ * be superseded until the Keys stage has run. Failures to reach Drive are
  * [in.onpy.lightview.engine.source.SourceException]s; what was done before one stays done.
  */
 class ChoiceSync(
@@ -53,28 +53,11 @@ class ChoiceSync(
     device: DeviceInfo,
     clock: Clock,
     private val signer: DeviceKeys? = null,
-    /**
-     * The members now, once the library signs (the head epoch's, §10.9): what others wrote
-     * is checked against them. Null before, when nothing is signed.
-     */
     private val roster: Roster? = null,
     head: String? = null,
 ) {
     private val entries = DeviceEntries(data, key, user, store, device, clock, signer, head)
 
-    /**
-     * What a run did: operations merged from other devices and published from this one, and
-     * files refused; [stopped] when it was cancelled while reading, and nothing was published.
-     * [rolledBack] names a device whose entry went back to an older state; [newerApp] when a
-     * file (an entry, batch, index or copy) was written by a newer app than this one, which
-     * can't read it: not counted as [damaged]. [stop] is what stops writes to the library
-     * ([SyncStore.stop]): the mark that it was deleted, met in the changes, or a stop in force
-     * before the run, which then read nothing; nothing was published, and nothing may be. [keysDue] when
-     * the library's keys changed in Drive since the Keys stage last ran ([SyncStore.keysDue]):
-     * nothing was published, and the Keys stage is to run before the next run. [read] counts
-     * the files downloaded by what they are (`entry`, `batch`, `index`, `copy`),
-     * so a slow first run shows what it read.
-     */
     data class Report(
         val merged: Int,
         val published: Int,
@@ -93,9 +76,10 @@ class ChoiceSync(
     private var newerApp = false
 
     /**
-     * @param stopped asked before each few files ([PARALLEL]); true ends the run there, and nothing is published.
-     *   What was merged stays, and so does the position in Drive's changes after each page
-     *   taken whole: the next run reads on from the page in hand (merging twice changes nothing).
+     * @param stopped asked before each [PARALLEL] files; true ends the run there, and nothing
+     *   is published. What was merged stays, and so does the position in Drive's changes after
+     *   each page taken whole: the next run reads on from the page in hand (merging twice
+     *   changes nothing).
      */
     fun run(stopped: () -> Boolean = { false }): Report {
         store.stop?.let { return Report(0, 0, 0, 0, stop = it) }
@@ -189,12 +173,12 @@ class ChoiceSync(
 
     /**
      * Takes one page of changes, or a first run's listing: files [changed] read as their tag
-     * says ([DataKey.kindOf]) and files [removed] forgotten. Batches merged before and
-     * indexes read before, by their Drive file ([SyncStore.knowsFile]), aren't read again, so a page or
+     * says ([DataKey.kindOf]) and files [removed] forgotten. Batches merged before and indexes
+     * read before, by their Drive file ([SyncStore.knowsFile]), aren't read again, so a page or
      * listing taken again after a stop costs little. An epoch or card the Keys stage hasn't
      * read is kept as due ([SyncStore.keysDue]) before the page's place is, so the change is
-     * never lost. False when [stopped] part-way, or the library's mark
-     * of deletion is among them ([deleted]), before anything is read.
+     * never lost. False when [stopped] part-way, or the library's mark of deletion is among
+     * them ([deleted]), before anything is read.
      */
     private fun take(
         changed: List<AppDataFile>,
@@ -300,7 +284,6 @@ class ChoiceSync(
 
     private fun stamp(): String = "${key.id}|${roster?.stamp}"
 
-    /** Reads one file of another device's, of [kind]. */
     private fun readFile(file: AppDataFile, kind: FileKind, stream: String, tally: Tally) =
         takeFile(fetch(listOf(file to kind)).single(), stream, tally)
 
@@ -378,11 +361,6 @@ class ChoiceSync(
         store.sawFile(file, FileKind.Ops)
     }
 
-    /**
-     * Counts a document that opened but didn't decode: one a newer app wrote ([DocumentVersion.Newer]
-     * than [version]) needs this app updated, one an earlier app wrote is passed over, and any
-     * other is damaged.
-     */
     private fun unreadable(plain: ByteArray, version: Int, tally: Tally) {
         val judged =
             try {
@@ -454,10 +432,8 @@ class ChoiceSync(
     }
 
     /**
-     * Reads a device's entry, [bytes] of [file] (null when too large), into [store] as [roster] allows; false when it is damaged. One
-     * that waits is read again later; while it is sealed under a generation not held, it is
-     * unreadable, so nothing is expired meanwhile. This device's own entry ahead of its count means another install
-     * writes the same stream (this one was copied): this one then starts a new stream.
+     * This device's own entry ahead of its count means another install writes the same stream (this
+     * one was copied): this one then starts a new stream.
      */
     private fun readEntry(file: AppDataFile, bytes: ByteArray?, stream: String, roster: Roster?): Boolean {
         val read = bytes?.let { key.read(FileKind.Device, file, it, roster) }

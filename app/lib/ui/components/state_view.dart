@@ -65,7 +65,6 @@ class StateView extends StatelessWidget {
   }
 }
 
-/// A spinner that appears only after a short wait.
 class _LateSpinner extends StatefulWidget {
   const _LateSpinner();
 

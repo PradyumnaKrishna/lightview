@@ -59,16 +59,10 @@ internal fun State.likeness(at: Int, who: Who): Float {
 }
 
 /**
- * What may be [id] (a person or a group), most alike first, at most [SUGGESTIONS]: groups no one
- * has, and other persons, none under [profile]'s floors. A candidate is scored by the mean
- * [likeness] of its faces to [id] (at most [SAMPLE] of its clearest), after a cheap first cut by
- * its centre ([SHORTLIST] kept). Left out:
- * - groups someone has, and groups with no good face;
- * - what [id] refused: [REFUSED] or more of its faces, or half of them, rejected for [id];
- * - what shares more than a tenth of its photos with [id] (someone beside them);
- * - other persons under the same-person floor, and hidden ones.
+ * Scored by mean [likeness] after a cheap first cut by centre. Leaves out what [id] refused, and what
+ * shares more than a tenth of its photos with [id] (someone beside them).
  */
-internal fun State.suggest(id: String, profile: FaceProfile): List<Suggestion> {
+internal fun State.suggest(id: String): List<Suggestion> {
     val who = Who.of(id) ?: return emptyList()
     val floor = profile.suggestFloor
     val refs = references[who] ?: return emptyList()
@@ -130,15 +124,11 @@ internal fun State.suggest(id: String, profile: FaceProfile): List<Suggestion> {
 /** How often the user answers yes to a suggestion: 97% when its score is under 0.40, 99.8% from there. */
 private fun yesRate(score: Float) = if (score < 0.40f) 0.97 else 0.998
 
-/**
- * [suggest] for every named, shown person in one list, by faces a yes is expected to place
- * ([Suggestion.places] × the rate of yes at its score) first, then score, then IDs. Each group and
- * each pair of persons is kept once, as its best question, so one yes leaves no other card stale.
- */
-internal fun State.questions(profile: FaceProfile): List<People.Question> =
+/** Each group and pair of persons once, as its best question, so one yes leaves no other card stale. */
+internal fun State.questions(): List<People.Question> =
     chosen.persons.values
         .filter { it.name != null && !it.hidden }
-        .flatMap { p -> suggest(p.id, profile).map { People.Question(p.id, it) } }
+        .flatMap { p -> suggest(p.id).map { People.Question(p.id, it) } }
         .sortedWith(
             compareByDescending<People.Question> { it.suggestion.places * yesRate(it.suggestion.score) }
                 .thenByDescending { it.suggestion.score }

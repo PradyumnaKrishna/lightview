@@ -64,21 +64,7 @@ class PeopleChangesTest {
         }
 
     @Test
-    fun `naming a group and undoing it show before any regroup`() =
-        runTest {
-            val (h, library) = library(mapOf("a" to 8))
-            val group = library.people().single().id
-
-            val named = assertIs<People.Undoable.Done>(h.people.rename(group, AlbumName.parse("Asha")))
-            val shown = library.people().single()
-            h.people.undo(named.undo)
-
-            assertEquals(Triple(named.id, "Asha", 8), Triple(shown.id, shown.name, shown.photos))
-            assertEquals(Triple(group, null, 8), library.people().single().let { Triple(it.id, it.name, it.photos) })
-        }
-
-    @Test
-    fun `people come with where a named group went, and its undo takes that back`() =
+    fun `naming a group and undoing it show before any regroup, with where the group went`() =
         runTest {
             val (h, library) = library(mapOf("a" to 8))
             val group = library.people().single().id
@@ -88,8 +74,23 @@ class PeopleChangesTest {
             h.people.undo(named.undo)
             val undone = library.peopleShown().first()
 
-            assertEquals(listOf(named.id) to mapOf(group to named.id), shown.people.map { it.id } to shown.moves)
-            assertEquals(listOf(group) to emptyMap(), undone.people.map { it.id } to undone.moves)
+            assertEquals(Triple(named.id, "Asha", 8), shown.people.single().let { Triple(it.id, it.name, it.photos) })
+            assertEquals(mapOf(group to named.id), shown.moves)
+            assertEquals(Triple(group, null, 8), undone.people.single().let { Triple(it.id, it.name, it.photos) })
+            assertEquals(emptyMap(), undone.moves)
+        }
+
+    @Test
+    fun `removing photos from a named group under its old ID removes its faces`() =
+        runTest {
+            val (h, library) = library(mapOf("a" to 8))
+            val group = library.people().single().id
+            assertIs<People.Undoable.Done>(h.people.rename(group, AlbumName.parse("Asha")))
+
+            h.people.removeItems(group, listOf(h.catalog.assetAt("a0.jpg")!!.id))
+            h.people.refresh()
+
+            assertEquals(7, library.people().single().photos)
         }
 
     @Test

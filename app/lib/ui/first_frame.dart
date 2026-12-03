@@ -3,9 +3,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-/// Keeps Android's launch window up until the first screen has its content (the timeline's
-/// first thumbnails, or a page with nothing to load), as other galleries open straight onto
-/// their grid; at most [_longest], so a slow start still shows the app.
+/// Keeps Android's launch window up until the first screen has its content, at most
+/// [_longest], so a slow start still shows the app.
 void holdFirstFrame() {
   WidgetsBinding.instance.deferFirstFrame();
   _held = Timer(_longest, showFirstFrame);

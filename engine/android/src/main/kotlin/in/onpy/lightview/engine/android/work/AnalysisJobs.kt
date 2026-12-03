@@ -19,24 +19,16 @@ import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * The one way the Analysis stage runs: a JobScheduler job of its own, so the system starts
- * it, never a run inside an already running process. Samsung's freezer stops long work
- * started that way, and WorkManager may run a worker in-process when the app is alive, so
- * no worker counts ([StageId.Analysis] needs a system job). The job needs the charger when
- * the user's switch says so, and the battery not low; it needs no network.
+ * Away from the app, the Analysis stage runs only in a job the system starts. Some OEM freezers
+ * stop long work started inside an already running process, and WorkManager may run a worker
+ * in-process.
  */
 object AnalysisJobs {
     // Two, as a start queues its next under the other: scheduling under the ID of a start the system
     // still holds (until its jobFinished) would stop that start.
     internal val JOB_IDS = listOf(TransferJobs.JOB_ID + 1, TransferJobs.JOB_ID + 2)
 
-    /**
-     * Queues the job a run that ended in [outcome] leaves the Analysis stage ([jobDelay]),
-     * under the user's [charging] switch. A start under way stays, and so does a job waiting
-     * with the same switch that is due no later. A start [finishing] (its job ID) queues its own
-     * next start under the other ID, replacing whatever waits there. Safe to call with the app in
-     * front: being started by the system is all analysis needs. Blocks; call on an IO thread.
-     */
+    // Blocks; call on an IO thread.
     fun after(context: Context, outcome: RunOutcome, charging: Boolean, now: Instant, finishing: Int? = null) {
         val delay = jobDelay(StageId.Analysis, outcome, now) ?: return
         val due = now.plus(delay)
@@ -97,24 +89,17 @@ object AnalysisJobs {
                     }
                 }.build()
         val result = scheduler.schedule(job)
-        EngineLog.info(
-            "analysis job in ${delay.seconds} s, charger $charging: ${result == JobScheduler.RESULT_SUCCESS}",
-        )
+        val line = "analysis job in ${delay.seconds} s, charger $charging"
+        if (result == JobScheduler.RESULT_SUCCESS) EngineLog.debug(line) else EngineLog.warn("$line: not queued")
     }
 
-    /** Wait before a job a failure cut short runs again, doubling. */
     private val BACKOFF: Duration = Duration.ofMinutes(1)
 
     private const val DUE = "due"
 }
 
-/**
- * Runs the [AnalysisJobs] job: the pipeline for up to [JOB_PASS] as a system job, so the
- * Analysis stage may run, waiting for a run that holds the pipeline to end. Only a failure
- * asks the system to reschedule it (with backoff); what a pass left, more analysis included,
- * is queued afresh as this start finishes ([AnalysisJobs.after]), under the other job ID, so a
- * long first pass never backs off and the new job never stops the one running.
- */
+// Only a failure asks for a reschedule: what a pass left is queued afresh under the other ID, so
+// a long first pass never backs off and the new job never stops the one running.
 class AnalysisJobService :
     PipelineJobService(RunTrigger.Analysis, foreground = false, JOB_PASS, Pipeline.Turn.Await, systemJob = true) {
     override fun executing(job: Int, running: Boolean) {

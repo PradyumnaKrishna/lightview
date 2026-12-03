@@ -80,7 +80,7 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
     override suspend fun facesIn(itemId: String): List<FaceInItemMessage> =
         io {
             engine().library.facesIn(itemId).map {
-                FaceInItemMessage(it.face.toMessage(), it.personId, it.name, it.personHidden, it.atBack)
+                FaceInItemMessage(it.face.toMessage(), it.personId, it.name, it.atBack)
             }
         }
 
@@ -171,7 +171,7 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: () -> Light
 
 // Translations only: Pigeon files can't share the engine's types.
 private fun People.Suggestion.toMessage(shown: (List<FaceKey>) -> List<FaceMessage>?) =
-    shown(faces)?.let { SuggestionMessage(group, it, score.toDouble(), person) }
+    shown(faces)?.let { SuggestionMessage(group, it, person) }
 
 private fun ItemFace.toMessage() = FaceMessage(itemId, key, x0, y0, x1, y1)
 

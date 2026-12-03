@@ -7,7 +7,6 @@ import '../domain/models/health.dart';
 import '../domain/models/scope.dart';
 import '../domain/models/smart_features.dart';
 
-/// Every path in the app, so links are written once.
 abstract final class Routes {
   static const photos = '/photos';
   static const library = '/library';
@@ -25,14 +24,12 @@ abstract final class Routes {
   static String cloudSubfolder(int id, String path) =>
       Uri(path: '/cloud-folders/folder/$id/sub', queryParameters: {'path': path}).toString();
 
-  /// Reconnecting library folder [id], named [name], to its place in Drive.
   static String reconnectFolder(int id, String name) =>
       Uri(path: '/cloud-folders/reconnect/$id', queryParameters: {'name': name}).toString();
   static const health = '/health';
   static const healthChecks = '/health/checks';
   static String healthGroup(ProblemGroup group) => '/health/${group.name}';
 
-  /// The files gone from Drive, in library folder [folderId] or in all.
   static String gone({int? folderId}) =>
       Uri(path: '/health/gone', queryParameters: {'folder': ?folderId?.toString()}).toString();
   static const settings = '/settings';
@@ -51,7 +48,7 @@ abstract final class Routes {
   /// Every group nobody named, from 2 photos: People's Show all.
   static const allPeople = '/people/all';
 
-  /// Picking people to merge, from People: they go into the first picked.
+  /// Merged people go into the first picked.
   static const mergePeople = '/people/merge';
   static String person(String id) => '/person/${Uri.encodeComponent(id)}';
   static String mergeWith(String id) => '${person(id)}/merge';

@@ -3,9 +3,7 @@ import '../../domain/models/smart_features.dart';
 import 'clients.dart';
 import 'pigeon/analysis.g.dart' as pigeon;
 
-/// Smart features over contract v2: the only code that imports the analysis Pigeon file.
 class PigeonSmartFeatures implements SmartFeaturesClient {
-  /// [api] is the generated one.
   PigeonSmartFeatures([pigeon.AnalysisApi? api]) : _api = api ?? pigeon.AnalysisApi();
 
   final pigeon.AnalysisApi _api;
@@ -69,8 +67,7 @@ SmartFeature _feature(pigeon.FeatureMessage m) => (
     pigeon.FeatureStateMessage.off => const FeatureOff(),
     pigeon.FeatureStateMessage.downloading => FeatureDownloading(m.downloadedBytes, m.downloadBytes),
     pigeon.FeatureStateMessage.on => const FeatureOn(),
-    // The host sends a reason with every feature that can't load.
-    pigeon.FeatureStateMessage.cantLoad => FeatureCantLoad(m.cantLoadReason!),
+    pigeon.FeatureStateMessage.cantLoad => const FeatureCantLoad(),
   },
   downloadBytes: m.downloadBytes,
   installedBytes: m.installedBytes,
@@ -93,7 +90,6 @@ SmartFeature _feature(pigeon.FeatureMessage m) => (
   },
   offered: m.offered,
   accurateBytes: m.accurateBytes,
-  accurateInstalledBytes: m.accurateInstalledBytes,
   accurateSeconds: m.accurateSeconds,
   modeChange: switch (m.modeChange) {
     final change? => _modeChange(change),

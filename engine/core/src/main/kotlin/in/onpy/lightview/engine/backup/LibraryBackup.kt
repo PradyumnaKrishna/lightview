@@ -26,21 +26,9 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * Backs up the library on this phone in the backup format and
- * restores such backups by merging them in.
- *
- * A backup holds the user's choices and, by level, each content's kept data keyed by
- * fingerprint; never the catalog, which listing the folders rebuilds. A restore merges:
- * the choices into the log, and each content's data, unless this phone already keeps
- * that content, under the key of the file the record names. A file listed at the same
- * place then finds it with no read at all; a moved file finds it by fingerprint after
- * its first-block read (MetadataProcessor). Restored data no listed file takes is
- * dropped once the library has been walked in full ([dropUnmatched]).
- *
- * Items, the copies devices keep in Drive's app data (§10.5), carry the same content
- * records and merge the same way ([items], [mergeItems]).
- *
- * None of this touches the cloud: the caller supplies the streams and moves the packs.
+ * A backup never holds the catalog, which listing the folders rebuilds. A restore keeps each
+ * content's data under the key of the file its record names, so a file listed at the same place
+ * finds it with no read, and a moved one finds it by fingerprint after its first-block read.
  */
 class LibraryBackup(
     private val catalog: CatalogDatabase,
@@ -185,15 +173,12 @@ class LibraryBackup(
         return previewFile != null
     }
 
-    /** What [inspect] found at the start of a file. */
     sealed interface Inspected {
         data class Backup(val manifest: BackupManifest) : Inspected
 
-        /** Not a backup this app can restore, for [refusal]. */
         data class Invalid(val refusal: BackupRefusal) : Inspected
     }
 
-    /** The result of a [restore]. */
     sealed interface Restored {
         data class Merged(
             val manifest: BackupManifest,
@@ -202,7 +187,6 @@ class LibraryBackup(
             val skipped: Int,
         ) : Restored
 
-        /** Not a backup this app can restore, for [refusal]; nothing changed. */
         data class Invalid(val refusal: BackupRefusal) : Restored
     }
 
@@ -324,7 +308,6 @@ class LibraryBackup(
 
     fun items(): Items = Items()
 
-    /** See [items]. */
     inner class Items internal constructor() {
         // Thumbnails made from a preview always go with the details: a device that takes no
         // previews could not make them.
@@ -345,10 +328,6 @@ class LibraryBackup(
                 }
             }
 
-        /**
-         * [source]'s details item: its record, header blocks, tag dump and, when it was made
-         * from a preview, its thumbnail, as a ZIP in the backup's content layout (§4).
-         */
         fun details(source: ItemSource): ByteArray {
             val data = kept.keptOf(listOf(source.key)).getValue(source.key)
             return zipOf { writeContent(it, source.key, source.fingerprint, data, plan) }
@@ -540,7 +519,6 @@ class LibraryBackup(
             it.content_key to ContentRecord.File(sourceOf(it.kind), it.locator, it.name, it.parent_path, it.modified_at)
         }
 
-    /** The library's folders, as a backup names them. */
     fun folders(): List<BackupFolder> =
         catalog.librarySourceQueries.all().executeAsList().map {
             BackupFolder(
@@ -551,7 +529,6 @@ class LibraryBackup(
             )
         }
 
-    /** The versions of thumbnails rendered from a master, by content key. */
     private fun masterThumbnails(): Map<String, Long> =
         catalog.backupQueries
             .masterThumbnails()

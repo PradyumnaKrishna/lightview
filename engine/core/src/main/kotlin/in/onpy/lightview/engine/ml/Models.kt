@@ -12,7 +12,6 @@ import java.security.MessageDigest
  */
 class Models(private val root: File, private val catalog: ModelCatalog) {
     sealed interface State {
-        /** Not installed. */
         data object Off : State
 
         /** [installedAt] tells installs apart: downloading again gives a new one. */
@@ -21,7 +20,6 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
         data class Broken(val pack: ModelPack, val reason: String) : State
     }
 
-    /** How an [install] ended. */
     sealed interface Install {
         data object Installed : Install
 
@@ -30,10 +28,8 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
         data class HashMismatch(val file: String) : Install
     }
 
-    /** [component]'s state now, from the files on disk. */
     fun state(component: Component): State = state(catalog.packFor(component))
 
-    /** [pack]'s state now, from the files on disk. */
     fun state(pack: ModelPack): State {
         val dir = folderOf(pack)
         if (!dir.isDirectory) return State.Off
@@ -57,12 +53,6 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
             check(mkdirs()) { "Cannot create $this" }
         }
 
-    /**
-     * Checks every file of [pack] in [staged] against its pinned hash and, when all match,
-     * moves the folder into place in one rename, replacing any installed copy of the same
-     * pack id (a broken one, or an older version); other packs stay. On any other outcome [staged] is deleted and nothing
-     * installed changes.
-     */
     fun install(pack: ModelPack, staged: File): Install {
         val outcome =
             pack.models.firstNotNullOfOrNull { model ->
@@ -109,7 +99,6 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
         return true
     }
 
-    /** Bytes [pack]'s folder takes on disk: 0 when it isn't installed. */
     fun bytesOnDisk(pack: ModelPack): Long = folderOf(pack).walk().filter { it.isFile }.sumOf { it.length() }
 
     /** Its analysis is the caller's to forget. */
@@ -122,9 +111,6 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
         )
 
     fun remove(pack: ModelPack) = removeFolders(setOf(pack.id))
-
-    /** What [component]'s passes write; the same under every mode. */
-    fun kindOf(component: Component): AnalysisKind = catalog.kindOf(component)
 
     fun intact(pack: ModelPack): Boolean =
         pack.models.all { File(folderOf(pack), it.file).let { f -> f.isFile && sha256(f) == it.sha256 } }
@@ -161,7 +147,6 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
 
         private const val MAX_REASON = 300
 
-        /** The SHA-256 of [file], as lowercase hex. */
         fun sha256(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->

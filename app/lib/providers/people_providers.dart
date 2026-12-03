@@ -13,7 +13,6 @@ final peopleOnProvider = Provider.autoDispose<bool?>(
   (ref) => ref.watch(smartFeaturesProvider).value?.any((f) => f.feature == Feature.people && f.state is FeatureOn),
 );
 
-/// People as a smart feature, for its analysis progress; null until the features are known.
 final peopleFeatureProvider = Provider.autoDispose<SmartFeature?>(
   (ref) => ref.watch(
     smartFeaturesProvider.select((all) => all.value?.where((f) => f.feature == Feature.people).firstOrNull),
@@ -47,7 +46,6 @@ class _VisiblePeople extends Notifier<List<Person>?> {
   bool updateShouldNotify(List<Person>? previous, List<Person>? next) => !listEquals(previous, next);
 }
 
-/// The named people People shows: the picker lists them, and a typed name is checked against them.
 final namedPeopleProvider = Provider.autoDispose<List<Person>>(
   (ref) => [
     for (final p in ref.watch(visiblePeopleProvider) ?? const <Person>[])
@@ -75,20 +73,17 @@ final questionsProvider = FutureProvider.autoDispose<List<Question>>(
   (ref) => ref.watch(peopleClientProvider).questions(),
 );
 
-/// How many questions Review all would ask now, asked again whenever people change and
-/// after each answer in Review (a No changes no one).
+/// Review invalidates it after each answer too: a No changes no one.
 final questionCountProvider = FutureProvider.autoDispose<int>((ref) async {
   ref.watch(peopleProvider.select((p) => p.value));
   return ref.watch(peopleClientProvider).questionCount();
 });
 
-/// Person [id]'s faces in Choose cover's order.
 final personFacesProvider = FutureProvider.autoDispose.family<List<Face>, String>(
   (ref, id) => ref.watch(peopleClientProvider).personFaces(id),
 );
 
-/// The picture of [Face] as a file path, or null while its photo has none. Kept while
-/// anything shows that face, so a grid rebuilding asks only once.
+/// Kept while anything shows that face, so a grid rebuilding asks only once.
 final faceImageProvider = FutureProvider.autoDispose.family<String?, Face>(
   (ref, face) => ref.watch(peopleClientProvider).faceImage(face),
 );

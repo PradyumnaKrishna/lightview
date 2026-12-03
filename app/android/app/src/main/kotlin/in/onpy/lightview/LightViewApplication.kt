@@ -40,7 +40,7 @@ class LightViewApplication :
         if (level >= TRIM_MEMORY_BACKGROUND && opened.isInitialized()) engine.smartFeatures.trimMemory()
     }
 
-    // Every pass runs under its JobScheduler job. The greedy scheduler would run it
+    // Every worker runs under its JobScheduler job. The greedy scheduler would run it
     // in-process instead and cancel the job, so once the app leaves the screen the
     // process is an idle cached one: Samsung's memory manager killed it mid-pass on
     // a Samsung tablet, and with the job cancelled nothing restarted the pass.

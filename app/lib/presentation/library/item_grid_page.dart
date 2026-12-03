@@ -4,9 +4,6 @@ import 'package:flutter/material.dart';
 import '../../domain/models/scope.dart';
 import '../timeline/timeline_view.dart';
 
-/// A grid of a scope's items, pushed over the tabs: the timeline's component with the
-/// page's title, its own empty text, and [actions] in the app bar. [header], when given,
-/// stays above the grid, such as a person's face and name.
 class ItemGridPage extends StatelessWidget {
   const ItemGridPage({
     super.key,

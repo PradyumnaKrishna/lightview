@@ -14,6 +14,7 @@ import okhttp3.OkHttpClient
 import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 
 class ComparerSwitchTest {
@@ -82,7 +83,7 @@ class ComparerSwitchTest {
             val lib = library(mapOf("a" to 4))
             lib.compare(faces = 2)
 
-            assertEquals(DerivedStore.Switch.NotComplete(2), lib.h.store.switchComparer(r50.key))
+            assertFalse(lib.h.store.switchComparer(r50.key))
             assertEquals(mbf.key, lib.h.store.activeComparer())
 
             lib.compare()
@@ -100,7 +101,7 @@ class ComparerSwitchTest {
             val runtime = FakeRuntime().apply { faceIn = { null } }
             h.analysis(runtime, batch = 1, mode = PeopleMode.MostAccurate).slice { runtime.detected < 1 }
 
-            assertIs<DerivedStore.Switch.NotComplete>(h.store.switchComparer(r50.key))
+            assertFalse(h.store.switchComparer(r50.key))
             assertEquals(mbf.key, h.store.activeComparer())
         }
 
@@ -112,7 +113,7 @@ class ComparerSwitchTest {
 
             lib.h.analysis(lib.runtime, lib.decoder).pending()
 
-            assertEquals(DerivedStore.Switch.NotComplete(4), lib.h.store.switchComparer(r50.key))
+            assertEquals(4, lib.h.store.facesLacking(r50.key))
         }
 
     @Test

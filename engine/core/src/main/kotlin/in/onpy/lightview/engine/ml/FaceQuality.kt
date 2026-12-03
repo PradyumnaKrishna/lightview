@@ -6,18 +6,9 @@ import kotlin.math.exp
 import kotlin.math.ln
 
 /**
- * How well a face can be told apart from others, from what analysis saw:
- * - [size]: the longer side of its box, in pixels of the master it was cut from;
- * - [score]: the detector's;
- * - [sharpness]: variance of the Laplacian over its grey chip, leaving out the side it is
- *   turned away from (background there says nothing about the face);
- * - [yaw]: how far it is turned aside, signed, 0 facing the camera and about ±1 in profile;
- * - [pitch]: how far it looks up or down, 0 as ArcFace's template;
- * - [norm]: the matcher's vector length before it is made unit length, low for faces the
- *   model sees poorly (ArcFace-trained models learn this; a floor, not a ranking); null for a
- *   face the comparer hasn't embedded yet, which the norm bars then leave alone.
- *
- * Kept with each face, so [tier]'s bars can change without analysing again.
+ * Kept with each face, so [tier]'s bars can change without analysing again. [size] is in pixels of the
+ * master; [yaw] runs from 0 facing the camera to about ±1 in profile; [norm] (the comparer's vector
+ * length, low for faces it sees poorly) is null until the comparer embeds the face.
  */
 data class FaceQuality(
     val size: Int,
@@ -95,11 +86,6 @@ data class FaceQuality(
         /** Keeps a signal at 0 from zeroing [cover]'s product, so the others still order such faces. */
         private const val E = 1e-3
 
-        /**
-         * The quality of a face whose five [points] (in pixels of the master its chip came from)
-         * the detector scored [score], with its box's longer side [size], its aligned [chip]
-         * (fitted to [template]) and the matcher's [norm].
-         */
         fun of(
             points: List<DetectedFace.Point>,
             template: List<DetectedFace.Point>,

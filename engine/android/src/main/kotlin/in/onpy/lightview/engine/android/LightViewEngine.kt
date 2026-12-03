@@ -11,7 +11,6 @@ import android.os.Build
 import android.os.StatFs
 import android.os.storage.StorageManager
 import android.provider.Settings
-import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -34,7 +33,6 @@ import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
-import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport
 import `in`.onpy.lightview.engine.diagnostics.LogFile
 import `in`.onpy.lightview.engine.io.LocalFiles
 import `in`.onpy.lightview.engine.io.LocalStorage
@@ -134,20 +132,16 @@ class LightViewEngine internal constructor(
     private val resolver: ContentResolver = context.contentResolver,
     val drive: DriveAccess = SignedOut,
     sources: (kind: String, root: String) -> MediaSource? = { _, _ -> null },
-    /** Drive's API root; tests point it at a fake Drive. */
     driveApi: String = DRIVE_API,
     // Timestamps only; calendar days follow the device's zone at the time of use.
     private val clock: Clock = Clock.systemUTC(),
     // Masters are kept, as they cost a download; thumbnails are rebuildable.
     private val files: PreviewFiles =
         LocalFiles(context.noBackupFilesDir).let { PreviewFiles(it.masters, it.thumbnails) },
-    /** The models smart features may download; tests offer fake packs from a local server. */
     modelCatalog: ModelCatalog = ModelCatalog.RELEASE,
-    /** Hosts and schemes model files may come from; tests add their local server. */
     modelHosts: Set<String> = ModelCatalog.HOSTS,
     modelSchemes: Set<String> = setOf("https"),
     capable: () -> Boolean = lazy { capable(context) }::value,
-    /** What the phone allows the models; the runtime and [phone] default to it. */
     private val device: Device =
         Device(
             File(context.noBackupFilesDir, "xnnpack"),
@@ -155,15 +149,12 @@ class LightViewEngine internal constructor(
             context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode,
             capable,
         ),
-    /** Runs smart features' models; tests run fakes. */
     modelRuntime: ModelRuntime = OnnxRuntime(device),
     pixels: PixelDecoder = AndroidPixels,
     phone: PhoneLoad = device,
 ) {
-    /** What smart features found in photos, with its mirror in the catalog. */
-    private val derivedStore = DerivedStore(derived, database, clock) { Log.i(AndroidPreviewCodec.PERF_TAG, it) }
+    private val derivedStore = DerivedStore(derived, database, clock, EngineLog)
 
-    /** The user's choices; [recover] brings its copy in the catalog up to date. */
     private val userData = UserData(user, database, clock)
 
     private val storagePause = MutableStateFlow<StorageFull?>(null)
@@ -172,14 +163,11 @@ class LightViewEngine internal constructor(
 
     private val attempts = WorkAttempts(database, clock)
 
-    /** The volume the kept stores, previews and catalog live on; background work pauses when it runs low. */
     private val storage = LocalStorage({ StatFs(context.noBackupFilesDir.path).availableBytes })
 
-    /** Background runs and how the process ended, and the device's facts. */
     val reliability = Reliability(context, database, clock)
 
-    /** What the pipeline is doing now, file by file, for the app's Activity page. */
-    val activity = Activity(clock) { Log.i(AndroidPreviewCodec.PERF_TAG, it) }
+    val activity = Activity(clock)
 
     private val originals =
         Originals(
@@ -209,7 +197,6 @@ class LightViewEngine internal constructor(
 
     private val phoneStorage = PhoneStorage(context.noBackupFilesDir, originals)
 
-    /** Downloads the user started, each followed in a notification with Stop. */
     val downloads = OwnerDownloads(context)
 
     val reads =
@@ -243,20 +230,17 @@ class LightViewEngine internal constructor(
 
     private val requests = PipelineRequests(File(context.noBackupFilesDir, "pipeline.json"))
 
-    /** What this device knows of the library's files in Drive's hidden folder. */
     private val syncStore = SyncStore(user)
 
-    /** What the user is told once, in the Finished channel: sync's milestones, backups to a file. */
     private val milestones = Milestones(context, syncStore)
 
-    /** The user's choices kept in step with the library's other devices, through Drive's hidden folder. */
     val sync: LibrarySync =
         LibrarySync(
             context,
             DriveAppData(
                 drive.appData,
                 driveApi,
-                log = EngineLog::debug,
+                log = EngineLog,
             ),
             userData,
             syncStore,
@@ -278,10 +262,8 @@ class LightViewEngine internal constructor(
             walkedInFull = { database.scanRunQueries.walkedInFull().executeAsOne() },
         )
 
-    /** The user's marks and albums; each change is synced soon. */
     val choices = Choices(database, userData, sync::requestSoon)
 
-    /** Each change to people is synced soon. */
     val smartFeatures =
         SmartFeaturesOnPhone(
             context,
@@ -327,14 +309,8 @@ class LightViewEngine internal constructor(
     @Volatile private var started = false
 
     /**
-     * Readies the engine for work; every caller that runs work awaits it first, and it
-     * succeeds once per process, whoever asks first. The constructor does no I/O, so building
-     * the engine never blocks on it; this loads the user's settings into [live] (work must
-     * follow the saved settings, never the defaults: it would otherwise queue copies needing
-     * the charger, or spend under the default limit), brings the stores back to a
-     * consistent state ([recover]) and puts the schedule in step with the settings.
-     *
-     * @throws Exception what stopped it (a full disk, for one); the next call tries again.
+     * The constructor does no I/O; this loads the saved settings, as work must never follow the
+     * defaults. The next call tries again after a failure.
      */
     suspend fun start() {
         if (started) return
@@ -357,7 +333,7 @@ class LightViewEngine internal constructor(
 
     // Anything open when a process dies is closed here, before any work runs.
     private fun recover() {
-        // The catalog's copy of the user's choices, which a rebuild or a restore leaves behind.
+        // A rebuild or a restore leaves the catalog's copy of the user's choices behind.
         userData.syncMirror()
         // Checks for crypt folders kept before the library held them, for other devices' configs.
         onDemand.launch { folders.recordCryptChecks() }
@@ -401,7 +377,6 @@ class LightViewEngine internal constructor(
             withContext(Dispatchers.IO) { workAgain() }
         }
 
-    /** Repairs the user starts: what each would cost, and running it. */
     val maintenance =
         Maintenance(
             database,
@@ -437,7 +412,6 @@ class LightViewEngine internal constructor(
 
     suspend fun libraryFolders(): List<FolderStatus> = withContext(Dispatchers.IO) { statusFeed.folders() }
 
-    /** Library health: checks, held sweeps, unlisted folders and problem files. */
     val health =
         Health(
             database,
@@ -485,7 +459,6 @@ class LightViewEngine internal constructor(
             alert = { alerts.check() },
         )
 
-    /** The pipeline's stages, in [StageId] order. */
     private val pipelineStages =
         listOf(
             sync.keysStage,
@@ -501,7 +474,6 @@ class LightViewEngine internal constructor(
             smartFeatures.stage,
         )
 
-    /** All background work, one stage at a time; see [Pipeline]. */
     val pipeline: Pipeline =
         Pipeline(
             pipelineStages,
@@ -559,7 +531,6 @@ class LightViewEngine internal constructor(
         wake.trySend(Unit)
     }
 
-    /** The network and power, as Android's callbacks report them: read before every file. */
     private val signals by lazy { PhoneSignals(context) }
 
     private fun conditions(): Conditions {
@@ -793,16 +764,11 @@ class LightViewEngine internal constructor(
     private suspend fun resumed() = updateSettings { it.copy(downloadsPaused = false, pausedUntil = null) }
 
     /**
-     * Runs the pipeline as background work until [deadline], showing its progress in
-     * [notification]: a worker's run, or the user's job's. While another run holds the
-     * pipeline, it does as [turn] says: quits, waits for that run to end, or (the user's
-     * job) takes its turn, and the run holding it yields. Logs each slice to logcat, as it
-     * ends (a frozen process never reaches the end), and how the run ended in [log], a pause
-     * never as a failure, and queues the follow-up the outcome calls for ([queueFollowUp]),
-     * except a retry: both callers, a worker and the job, retry themselves with backoff.
-     * Ending, it wakes the app's loop, which found the pipeline busy. [systemJob]: the
-     * analysis job's run ([AnalysisJobs]); analysis also runs here while the app is in front,
-     * as the gate sees it for the status and the app's loop alike.
+     * Runs the pipeline as background work until [deadline]. While another run holds the
+     * pipeline, it does as [turn] says. Each slice is logged as it ends (a frozen process
+     * never reaches the end), and the outcome in [log]. The follow-up is queued
+     * ([queueFollowUp]) except after a retry: both callers retry themselves with backoff.
+     * [systemJob]: the analysis job's run ([AnalysisJobs]).
      */
     internal suspend fun runInBackground(
         deadline: Instant,
@@ -821,7 +787,7 @@ class LightViewEngine internal constructor(
                         pipeline.run(deadline, turn, systemJob, inFront = { inFront }) { stage, slice ->
                             val note = note(stage, slice)
                             slices += note
-                            EngineLog.info("background: $note")
+                            EngineLog.debug("background: $note")
                         }
                     }
             } finally {
@@ -874,7 +840,7 @@ class LightViewEngine internal constructor(
             AnalysisJobs.after(context, outcome, rules(live.value).analysisWhileCharging, clock.instant(), finishing)
         }
 
-    /** A slice in the run log and logcat: the stage and how it ended, never a file's name. */
+    /** A slice for the logs: the stage and how it ended, never a file's name. */
     private fun note(stage: StageId, slice: Pipeline.Slice): String =
         when (slice) {
             Pipeline.Slice.Done -> "${stage.name} done"
@@ -883,7 +849,6 @@ class LightViewEngine internal constructor(
             is Pipeline.Slice.Problem -> "${stage.name}: ${slice.note}"
         }
 
-    /** What a run left waiting, for the run log. */
     private fun waits(outcome: RunOutcome): String? =
         when (outcome) {
             // Only a run that awaits its turn gets this far busy (a worker in front quits before).
@@ -904,13 +869,9 @@ class LightViewEngine internal constructor(
         }
 
     /**
-     * Runs the pipeline while the app is on screen, in one run for as long as it has work,
-     * and waits for something to be asked for, the network to change ([wake]), or a minute,
-     * when nothing can run: the open app has no job quota, so it is the surest window
-     * Android gives. The user's job takes
-     * its turn at once: the app's run yields to it ([Pipeline.run]), and finds it busy until
-     * it ends. It runs while the app is in front ([followTheApp]) and is cancelled when it
-     * leaves; a background run is then queued for what is left ([followTheApp]).
+     * Runs the pipeline while the app is on screen, and when nothing can run waits for
+     * [wake] or a minute: the open app has no job quota, so it is the surest window Android
+     * gives. The user's job takes its turn at once; this run yields to it ([Pipeline.run]).
      */
     private suspend fun workWhileOpen() {
         // The same notification background runs show, kept across back-to-back runs so it
@@ -926,7 +887,7 @@ class LightViewEngine internal constructor(
                         try {
                             pipeline.run(Instant.MAX, inFront = { inFront }) { stage, slice ->
                                 sliced = true
-                                EngineLog.info("app: ${note(stage, slice)}")
+                                EngineLog.debug("app: ${note(stage, slice)}")
                             }
                         } catch (e: CancellationException) {
                             throw e
@@ -939,8 +900,7 @@ class LightViewEngine internal constructor(
                             showing.cancel()
                         }
                     }
-                // Only a run that did something: the loop looks again every minute while idle.
-                if (sliced) EngineLog.info("app run ended: $outcome")
+                if (sliced) EngineLog.debug("app run ended: $outcome")
                 // Analysis runs here only while the app is in front: what is left goes to its own job.
                 try {
                     queueAnalysisAfter(outcome)
@@ -1005,18 +965,9 @@ class LightViewEngine internal constructor(
         }
     }
 
-    /** The user's settings now, read from the store, so current even at startup. */
     suspend fun settings(): EngineSettings = settingsStore.current()
 
-    /**
-     * Changes the user's settings with [change], then applies what changed to the work
-     * (see [applySettingsChange]). Every writer goes through here, so no change skips its
-     * effects.
-     *
-     * @return the settings now in force.
-     * @throws IllegalArgumentException for values [EngineSettings] refuses (negative columns);
-     *   the boundary validates the user's input first.
-     */
+    /** Every settings writer goes through here, so no change skips its effects on the work. */
     suspend fun updateSettings(change: (EngineSettings) -> EngineSettings): EngineSettings =
         settingsLock.withLock {
             val before = settingsStore.current()
@@ -1076,20 +1027,11 @@ class LightViewEngine internal constructor(
             }
         }
 
-    /** Space the app takes on the phone, by what it holds; see [PhoneStorage.use]. */
     suspend fun storage(): StorageUse = phoneStorage.use()
 
-    /** Empties the original cache, which costs only downloads again; the bytes it freed. */
     suspend fun clearOriginalCache(): Long = phoneStorage.clearOriginalCache()
 
-    /**
-     * The diagnostics the user shares, as one text file ready for the share sheet: [preface]
-     * (the app's own summary), the report of the library's and the device's state, then the
-     * engine's log ([EngineLog]). None of it names a file, folder or device ([DiagnosticsReport]).
-     * A file, not text: the log is too long for a share's text.
-     *
-     * @throws java.io.IOException when the file can't be written (the phone is full).
-     */
+    // A file, not text: the log is too long for a share's text.
     suspend fun diagnostics(preface: String): File {
         val settings = settingsStore.current()
         val report =
@@ -1132,10 +1074,8 @@ class LightViewEngine internal constructor(
 
     fun status(): Flow<EngineStatus> = statusFlows.status
 
-    /** The settings now, then each change, for the app (contract v2). */
     fun settingsChanges(): Flow<EngineSettings> = settingsStore.settings.distinctUntilChanged()
 
-    /** The library's state as the app shows it; see [EngineStatusFlows.libraryStatus]. */
     fun libraryStatus(): Flow<LibraryStatus> = statusFlows.libraryStatus()
 
     private val statusFlows by lazy {
@@ -1151,10 +1091,8 @@ class LightViewEngine internal constructor(
     }
 
     companion object {
-        /** How long the open app waits for something to be asked before looking for work again. */
         private val OPEN_IDLE = Duration.ofMinutes(1)
 
-        /** How long the open app waits to look again after finding the pipeline busy with another run. */
         private val BUSY_RETRY = Duration.ofSeconds(5)
 
         /** Download estimate per file's metadata: measured about 130 KB on the fixtures. */
@@ -1203,14 +1141,12 @@ class LightViewEngine internal constructor(
  */
 internal val START_GRACE = 3.seconds
 
-/** This app's version name, as backups name it. */
 private fun appVersion(context: Context): String =
     context.packageManager
         .getPackageInfo(context.packageName, 0)
         .versionName
         .orEmpty()
 
-/** Who this device is, as its entry in Drive tells the library's other devices: the name the user gave it, else its model. */
 private fun deviceInfo(context: Context): DeviceInfo {
     val model = Build.MODEL.orEmpty()
     val name = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
@@ -1247,5 +1183,4 @@ private fun intentSecrets(context: Context): IntentSecrets {
 
 private const val SECRET = ".enc"
 
-/** The logcat tag of the engine's run log and failures. */
 internal const val TAG = "LightView"

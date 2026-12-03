@@ -28,9 +28,6 @@ import '../people/faces.dart';
 import '../settings/backup_text.dart';
 import '../settings/settings_text.dart';
 
-/// The Library tab: a card while something needs
-/// the user (paused, a sync problem, storage low, syncing), then the collections as one
-/// block of tiles.
 class LibraryPage extends ConsumerWidget {
   const LibraryPage({super.key});
 
@@ -38,7 +35,7 @@ class LibraryPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Everything here reads the engine's state: a spinner until its first status, and why
     // when it gave none. Once it has one, only the fields shown are watched: the status
-    // changes every second while work runs.
+    // changes up to once a second while work runs.
     if (!ref.watch(statusProvider.select((s) => s.hasValue))) {
       final status = ref.watch(statusProvider);
       return PageScaffold(
@@ -59,7 +56,6 @@ class LibraryPage extends ConsumerWidget {
       GridTileItem(icon: Icons.favorite_border, label: 'Favorites', onTap: () => context.push(Routes.favorites)),
       GridTileItem(icon: Icons.archive_outlined, label: 'Archive', onTap: () => context.push(Routes.archive)),
       GridTileItem(icon: Icons.lock_outline, label: 'Hidden', onTap: () => context.push(Routes.hidden)),
-      // The library's folders, each with its subfolders and photos.
       GridTileItem(
         icon: Icons.cloud_outlined,
         label: 'Cloud folders',
@@ -132,8 +128,6 @@ class LibraryPage extends ConsumerWidget {
   }
 }
 
-/// The People tile, once People is on: how many people, and the first four, named first and
-/// then by most photos; a face opens that person, anywhere else People. Hidden people are left out.
 class _PeopleTile extends ConsumerWidget {
   const _PeopleTile();
 
@@ -182,7 +176,6 @@ class _PeopleTile extends ConsumerWidget {
   }
 }
 
-/// "Background data is paused until today 18:00".
 String _paused(Pause pause) => switch (pause) {
   PausedUntil(:final until) => 'Background data is paused until ${formatWhen(until)}',
   _ => 'Background data is paused until you resume',

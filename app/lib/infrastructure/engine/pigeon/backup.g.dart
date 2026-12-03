@@ -346,8 +346,7 @@ class PickedFileMessage {
 
 sealed class RestoreFileMessage {}
 
-/// A backup this app can restore: [made] in epoch ms, by [device] running Light View
-/// [appVersion]; [folders] by name; [marks] its choices (operations), [contents] files' data.
+/// [made] in epoch ms.
 class BackupFileMessage extends RestoreFileMessage {
   BackupFileMessage({
     required this.made,
@@ -467,7 +466,6 @@ class LockedFileMessage extends RestoreFileMessage {
   }
 }
 
-/// Not a backup this app restores, for [refusal].
 class RefusedFileMessage extends RestoreFileMessage {
   RefusedFileMessage({required this.refusal});
 
@@ -508,7 +506,6 @@ class RefusedFileMessage extends RestoreFileMessage {
   }
 }
 
-/// The file couldn't be read, for [cause].
 class UnreadableFileMessage extends RestoreFileMessage {
   UnreadableFileMessage({required this.cause});
 
@@ -1097,10 +1094,7 @@ class BackupApi {
   }
 }
 
-/// Progress pushed as it moves, at most four times a second; nothing while nothing is
-/// under way. One listener per stream.
-/// How far the backup being written is.
-///
+/// At most four times a second. One listener per stream.
 /// Returns a broadcast [Stream] of events from the `backupProgress` event channel.
 ///
 /// Each call to this method creates a new [EventChannel], so it should
@@ -1120,8 +1114,6 @@ Stream<BackupProgressMessage> backupProgress({String instanceName = ''}) {
   });
 }
 
-/// How far the restore being merged is: [BackupProgressMessage.written] bytes of the file read.
-///
 /// Returns a broadcast [Stream] of events from the `restoreProgress` event channel.
 ///
 /// Each call to this method creates a new [EventChannel], so it should

@@ -63,7 +63,6 @@ class _Body extends ConsumerWidget {
       if (status.tilesWaiting > 0)
         _tilesWaiting(status.tilesWaiting, onlyOpened: settings.previewScope == PreviewScope.openedOnly),
     ];
-    // Sync's stages with work, one line each with what holds it; the card's title names the one running.
     final sync = status.stages.where((s) => s.stage.isSync).toList();
     final analysis = ref.watch(analysisStageProvider);
     final running = status.running;

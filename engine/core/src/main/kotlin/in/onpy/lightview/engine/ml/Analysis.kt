@@ -3,8 +3,10 @@ package `in`.onpy.lightview.engine.ml
 
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
+import `in`.onpy.lightview.engine.catalog.db.AnalysisCountsByPass
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.DueForPass
+import `in`.onpy.lightview.engine.diagnostics.Logger
 import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.StageId
 import `in`.onpy.lightview.engine.pipeline.Wait
@@ -37,60 +39,16 @@ import kotlin.coroutines.EmptyCoroutineContext
  * Runs each component's [Plan] over kept masters only, never downloading: a photo is due for a pass when
  * its result is missing or came from another [Pass.derivation], so a bump re-derives offline.
  *
- * - **Reads kept masters only:** it never downloads. A photo is due
- *   for a pass when its master is kept and its result for the pass is missing or was derived
- *   from anything but the current [Pass.derivation]: other model files or another
- *   pre-processing version. A bump therefore re-derives from kept masters with no Drive reads.
- *   What is due follows `analysis_due` (a deeper find pass runs only where the pass before it
- *   gated the photo in, and covers that pass; a compare pass runs where the deepest find found
- *   faces, after every find, and embeds the faces it kept again).
- * - **Targets** are the passes whose models are all installed and which the [runtime] runs,
- *   less any held back in this process; they are written to the catalog before work, as
- *   other stages record theirs, and only when they changed.
- * - **Pass by pass:** a slice runs the lowest-ranked pass with photos due, newest first, and
- *   looks again after each batch, so a new photo's first pass comes before any old photo's
- *   deeper one. It opens only that pass's models and closes them before another pass.
- *   A slice stopped with work left ([Pipeline.Slice.More]) keeps them open for the next, as
- *   opening costs about half a second in a background job, until another pass needs others,
- *   the pipeline moves on to another stage or ends the run ([movedOn]), or memory is short
- *   ([release]). A session's threads are set at its open from where the process runs, so ports
- *   opened in front are reopened once it runs in the background, and the other way round.
- * - **Batches** of [batch] photos kept in one transaction each: a stop loses at most the
- *   batch in hand, which is due again for that pass only.
- * - **Outcomes, not retries, for photos:** a master that won't decode, or that a model
- *   refuses or answers with nonsense (non-finite values, a vector per face missing), is
- *   recorded as failed for that derivation and not tried again until it changes.
- *   **Attempts are for crashes:** each photo's attempt is counted before its models run, so
- *   a photo that keeps killing the process is set aside after [WorkAttempts.maxAttempts].
- * - **A model that won't load or run** holds back that pass for this process, and [unloadable]
- *   hears its pack (which marks it broken when its files are damaged); the other passes go
- *   on, so a deeper finder's trouble leaves the first pass and People as they were.
- * - **The comparer switch:** while People groups with another comparer than the mode's, the
- *   stage asks the store to switch ([DerivedStore.switchComparer]) whenever it finds no work, at
- *   the start of each slice and after each pass a slice ran; the store allows it once no pass of
- *   faces has a photo open. A comparer neither active nor run by the mode's plans is dropped
- *   after a switch, when the targets change (a mode left before its switch) and once per process.
- *   A slice runs the mode it started under: a mode changed meanwhile ends it before its next
- *   photo, and what its batch found is not kept.
- *
- * **Memory and heat:** before each photo the stage reads the [phone] once. When memory is low, or
- * its headroom is under what the pass's sessions not open yet need ([Model.sessionBytes]) plus
- * [MEMORY_MARGIN] (open ones are already out of it), or the phone [PhoneLoad.holds] one of those
- * models, or the phone is hot, it closes its ports and
- * ends the slice as [Pipeline.Slice.Waiting] for [Wait.Memory] or [Wait.Hot]; it then rests for
- * [REST] (a slice started meanwhile ends the same way, and [later] says when to come back), so a
- * stage that keeps failing the check doesn't spin.
- *
- * Hidden photos are analysed like any other: hiding them from people and search is the
- * queries' job.
- *
- * @param plans what each component runs.
- * @param mode People's committed mode, read whenever the targets are.
- * @param unloadable hears a pack whose model won't load or run, with why
- *   ([SmartFeatures.unloadable]).
- * @param phone its memory and heat, read before each photo.
- * @param timing told one [PassReport] line for each pass a slice ran, for the log.
- * @param placement where the process runs now, read as a slice takes up the ports kept open.
+ * - The lowest-ranked pass with photos due runs first, so a new photo's first pass comes before any old
+ *   photo's deeper one.
+ * - A pass's models stay open between slices, as opening costs about half a second in a background job.
+ *   Threads are set when a session opens, so ports reopen when the process moves between front and
+ *   background.
+ * - Each photo's attempt is counted before its models run, so a photo that keeps killing the process is
+ *   set aside. A photo a model refuses is recorded as failed, not retried.
+ * - A model that won't load holds back only its pass, for this process.
+ * - Low memory or heat ends a slice and the stage rests for [REST], so it doesn't spin.
+ * - A mode change ends a slice before its next photo, and its batch is not kept.
  */
 class Analysis(
     private val catalog: CatalogDatabase,
@@ -105,7 +63,7 @@ class Analysis(
     private val clock: Clock,
     private val unloadable: (ModelPack, String) -> Unit,
     private val phone: PhoneLoad = PhoneLoad.Idle,
-    private val timing: (String) -> Unit = {},
+    private val log: Logger = Logger.None,
     private val batch: Int = BATCH,
     private val placement: () -> Placement = Placement::current,
     private val mode: () -> PeopleMode,
@@ -113,13 +71,11 @@ class Analysis(
 ) : Pipeline.Stage {
     override val id = StageId.Analysis
 
-    /** A pass to run: the installed file of each of its models, and when they were installed. */
     private class Target(val pass: Pass, val files: Map<Model, File>, val installs: List<Long>)
 
     /** With the installs that failed: retried by the next process, or after any of them is downloaded again. */
     private val heldBack = ConcurrentHashMap<PassId, List<Long>>()
 
-    /** A rest after a stop for memory or heat: why, and until when. */
     private class Rest(val why: Wait, val until: Instant)
 
     @Volatile
@@ -144,10 +100,8 @@ class Analysis(
     @Volatile
     private var released = false
 
-    /** How a batch of one pass ended. */
     private enum class Batch { Kept, Held, Stopped, Strained, Empty }
 
-    /** What this process's slices have kept: [batches] so far, and whether the last slice found nothing left. */
     data class Saved(val batches: Long, val settled: Boolean)
 
     private val savedNow = MutableStateFlow(Saved(0, settled = false))
@@ -165,37 +119,16 @@ class Analysis(
             switchComparer()
             return null
         }
-        val left = left()
-        val photos =
-            AnalysisKind.entries.sumOf { kind ->
-                val passes = PassId.entries.filter { it.kind == kind }
-                left[passes.first()]?.takeIf { it > 0 } ?: passes.drop(1).sumOf { left[it] ?: 0 }
-            }
+        val counts = counts()
+        val photos = AnalysisKind.entries.sumOf { progress(counts, it).left }
         if (photos > 0) return Pipeline.Pending(photos)
         switchComparer()
         return null
     }
 
-    /** What is left of each pass that has any, waiting out a backoff included. */
-    fun left(): Map<PassId, Int> =
-        catalog.analysisQueries
-            .analysisLeftByPass()
-            .executeAsList()
-            .associate { row -> passOf(row.pass) to row.count.toInt() }
+    fun counts(): Map<PassId, PassCount> = byPass(catalog.analysisQueries.analysisCountsByPass().executeAsList())
 
-    /** What each target pass has left and has done, from one query. */
-    fun counts(): Map<PassId, PassCount> =
-        catalog.analysisQueries
-            .analysisCountsByPass()
-            .executeAsList()
-            .associate { passOf(it.pass) to PassCount(it.left_count.toInt(), it.done_count.toInt()) }
-
-    /**
-     * [counts] now, then again after changes that could alter it, at most once per [every],
-     * ending on the latest: for screens. The query reads every photo's due passes; run after each
-     * write, as analysis saves photo by photo, it kept a core busy. Work that only follows
-     * analysis follows [saved].
-     */
+    /** Paced: the query reads every photo's due passes and attempts, so run on every change it kept a core busy. */
     fun countChanges(every: Duration = COUNTS_EVERY): Flow<Map<PassId, PassCount>> =
         catalog.analysisQueries
             .analysisCountsByPass()
@@ -206,9 +139,11 @@ class Analysis(
                 emit(it)
                 delay(every.toMillis())
             }.mapToList(Dispatchers.IO)
-            .map { rows ->
-                rows.associate { passOf(it.pass) to PassCount(it.left_count.toInt(), it.done_count.toInt()) }
-            }.distinctUntilChanged()
+            .map(::byPass)
+            .distinctUntilChanged()
+
+    private fun byPass(rows: List<AnalysisCountsByPass>): Map<PassId, PassCount> =
+        rows.associate { passOf(it.pass) to PassCount(it.left_count.toInt(), it.done_count.toInt()) }
 
     override suspend fun later(): Instant? {
         val backoff =
@@ -280,7 +215,7 @@ class Analysis(
                     }
                     switchComparer()
                 } finally {
-                    timing(report.line(open.ports))
+                    log.debug(report.line(open.ports))
                 }
             }
         } finally {
@@ -310,9 +245,9 @@ class Analysis(
         val comparer = plans.plan(Component.People, mode()).comparer?.key ?: return
         val active = store.activeComparer() ?: return
         val first = plans.plan(Component.People, PeopleMode.Standard).comparer?.key
-        val switched = store.switchComparer(comparer, fallback = first) == DerivedStore.Switch.Done
+        val switched = store.switchComparer(comparer, fallback = first)
         val now = store.activeComparer()
-        if (now != active) timing("people comparer ${now?.value}")
+        if (now != active) log.info("people: comparer ${now?.value}")
         if (switched && now == comparer && active != comparer) dropUnusedComparers()
     }
 
@@ -320,15 +255,8 @@ class Analysis(
     @Volatile
     private var comparersDropped = false
 
-    /** Drops every comparer but the active one and those the mode's plans run. */
     private fun dropUnusedComparers() {
-        val kept =
-            Component.entries
-                .flatMap { plans.plan(it, mode()).passes }
-                .flatMap { it.models }
-                .filter { it.role == Role.FaceEmbedder }
-                .mapTo(HashSet()) { it.key }
-        store.dropComparersBut(kept)
+        store.dropComparersBut(Component.entries.flatMapTo(HashSet()) { plans.plan(it, mode()).comparers })
         comparersDropped = true
     }
 
@@ -430,7 +358,6 @@ class Analysis(
         return why
     }
 
-    /** Runs [pass] on [contentKey]'s master with the ports a pass holds open. */
     private fun analyse(pass: Pass, contentKey: String, ports: PassPorts, report: PassReport): PassResult {
         val pixels =
             report.time(Step.Decode) { decoder.decode(files.master(contentKey), PassRunner.decodeSide(pass)) }
@@ -553,7 +480,6 @@ class Analysis(
             return Progress(deeper.sumOf { it.left }, deeper.sumOf { it.total }, firstPassDone = true)
         }
 
-        /** How long the stage rests after a stop for memory or heat. */
         val REST: Duration = Duration.ofMinutes(1)
 
         const val BATCH = 32

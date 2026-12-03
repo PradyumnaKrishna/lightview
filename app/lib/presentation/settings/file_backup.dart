@@ -14,13 +14,9 @@ import 'backup_level_sheet.dart';
 import 'backup_text.dart';
 import 'passphrase_flow.dart';
 
-// Backup and sync's backup files: exporting one and restoring one.
-// Both ask for the credential first, as the files hold hidden items; a phone with no
-// screen lock proceeds.
+// Exporting and restoring backup files. Both ask for the credential
+// first, as the files hold hidden items; a phone with no screen lock proceeds.
 
-/// Exports a backup file: the level and whether it is encrypted picked in a sheet, its
-/// progress, then a dialog saying where it went (the Finished notification says it too). An
-/// encrypted backup the engine finds no passphrase for makes one first, then starts again.
 Future<void> backUpToFile(
   BuildContext context,
   DeviceClient device,
@@ -46,7 +42,6 @@ Future<void> backUpToFile(
     );
     if (!context.mounted) return;
     if (end case BackupSaved(:final path)) {
-      // Where it went is said once, here at the end.
       await tell(context, title: 'Backup exported', message: 'In $path');
       return;
     }
@@ -56,8 +51,6 @@ Future<void> backUpToFile(
 
 const _cantRestore = 'Couldn\'t restore';
 
-/// Restores a backup file the user picks: asked for its passphrase when this phone has
-/// none for it, described, and merged once the user agrees; whatever stops it, said.
 Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupClient backup) async {
   if (!await unlocked(device, 'Restore a backup')) return;
   final picked = await backup.pickRestoreFile();
@@ -120,7 +113,6 @@ Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupCl
   }
 }
 
-/// Why a file isn't a backup this app restores.
 String _refused(BackupRefusal refusal) => switch (refusal) {
   BackupRefusal.notABackup => 'This isn\'t a Light View backup.',
   BackupRefusal.madeByNewer => 'This backup was made by a newer version of Light View. Update the app first.',
@@ -130,7 +122,6 @@ String _refused(BackupRefusal refusal) => switch (refusal) {
   BackupRefusal.incomplete => 'This backup is incomplete: its collections are missing.',
 };
 
-/// Describes [file] and asks before merging it.
 Future<bool> _confirmRestore(BuildContext context, BackupFile file) => confirm(
   context,
   title: 'Restore this backup?',
@@ -142,8 +133,7 @@ Future<bool> _confirmRestore(BuildContext context, BackupFile file) => confirm(
   action: 'Restore',
 );
 
-/// Follows one backup: progress, then closes once with how it ended when it was saved or
-/// needs a passphrase, or shows why it failed with Close. Subscribes once, so a rebuild never starts another backup.
+/// Subscribes once, so a rebuild never starts another backup.
 class _BackupDialog extends StatefulWidget {
   const _BackupDialog({required this.events});
 
@@ -198,8 +188,6 @@ class _BackupDialogState extends State<_BackupDialog> {
   };
 }
 
-/// Shows a restore being merged: bytes of the file read, as the engine pushes them, and
-/// closes itself once merging ends, whatever its outcome (the page then says it).
 class _RestoreDialog extends StatefulWidget {
   const _RestoreDialog({required this.merging, required this.progress});
 
@@ -241,7 +229,6 @@ class _RestoreDialogState extends State<_RestoreDialog> {
   }
 }
 
-/// The library folders a backup was made of, listed under its description.
 String _backupFolders(List<String> folders) => ['Of the library folders:', for (final f in folders) '· $f'].join('\n');
 
 String _restoringProgress(int read, int total) =>
@@ -254,11 +241,9 @@ String _failed(Cause cause) => switch (cause) {
   Cause.offline || Cause.signedOut || Cause.unknown => 'Something went wrong; nothing changed.',
 };
 
-/// What a backup is, for the user to recognise it before restoring.
 String _describe(BackupFile b) =>
     'Made ${formatDay(b.made)} on ${b.device} · ${backupLevelName(b.level)} · ${formatBytes(b.bytes)}';
 
-/// What restoring [l] adds; never a replacement.
 String _merges(BackupLevel l) => switch (l) {
   BackupLevel.data => 'Adds its collections. Nothing here is replaced.',
   BackupLevel.details => 'Adds its collections and photo details. Nothing here is replaced.',

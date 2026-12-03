@@ -14,46 +14,33 @@ import java.nio.ByteBuffer
 import java.time.Duration
 import java.time.Instant
 
-/** Drive's REST API root. */
 const val DRIVE_API = "https://www.googleapis.com/drive/v3"
 
-/** Access tokens for Drive, from the user's sign-in (Android) or a fake (tests). */
 interface TokenProvider {
-    /** A current access token, or why there is none. Blocks: call off the main thread. */
+    /** Blocks: call off the main thread. */
     fun token(): Token
 
     /** The next [token] fetches a new one. */
     fun invalidate(token: String)
 }
 
-/** What asking for a Drive token gave. */
 sealed interface Token {
     data class Granted(val value: String) : Token
 
-    /** Only the user can let Light View read Drive again: they sign in. */
     data object SignInNeeded : Token
 
     data class Unavailable(val error: SourceError) : Token
 }
 
 /**
- * One Drive folder, read through the Drive REST API (v3) with GET requests only: it can
- * list, read byte ranges and check that a file exists, and nothing else. Locators are
- * Drive file IDs, so a moved or renamed file keeps its locator.
+ * One Drive folder, read with GET requests only. Locators are Drive file IDs, so a moved or
+ * renamed file keeps its locator.
  *
  * Requests go through OkHttp: one shared connection pool (HTTP/2 to Drive), a refused
  * token replaced once ([Authenticator]), and one [DrivePacer] for the process, which
  * slows every request down when Drive asks, as rclone does.
  *
- * Every failure that remains is classified here, once: no network is
- * [SourceError.Offline], 401 is [SourceError.AuthExpired], 403 for rate or quota reasons
- * and 429 are [SourceError.RateLimited], other 403s [SourceError.PermissionRevoked], 404
- * [SourceError.NotFound], 5xx [SourceError.Unavailable], and the rest [SourceError.Unknown].
- *
- * @param folderId the library folder.
- * @param api Drive's API root; tests point it at a fake server.
- * @param client shared by every Drive source, so they share connections.
- * @param pacer shared by every Drive source; tests give one that does not wait.
+ * Every failure that remains is classified here, once ([classify]).
  */
 class DriveSource(
     folderId: String,
@@ -73,11 +60,7 @@ class DriveSource(
 
     override fun list(dir: SourceDir): Listing = listing(dir, foldersOnly = false)
 
-    /**
-     * The subfolders of Drive folder [id], as [Listing.Listed] dirs whose path is the
-     * folder's name; no files. Shortcuts to folders count, as their targets, as rclone
-     * follows them. For browsing, where listing every file would be waste.
-     */
+    /** Shortcuts to folders count, as their targets, as rclone follows them. */
     fun folders(id: String): Listing =
         when (val listing = listing(SourceDir(id, ""), foldersOnly = true)) {
             is Listing.Listed -> listing.copy(files = emptyList())
@@ -180,7 +163,6 @@ class DriveSource(
             if (e.error == SourceError.NotFound) Presence.Gone else Presence.Unknown(e.error)
         }
 
-    /** File [id]'s trashed flag and parents; null when Drive has no such file. */
     private fun parentsOf(id: String): JSONObject? =
         try {
             json("files/$id?fields=trashed,parents&supportsAllDrives=true")
@@ -188,10 +170,7 @@ class DriveSource(
             if (e.error == SourceError.NotFound) null else throw e
         }
 
-    /**
-     * The email of the account the token reads Drive as, or null when Drive can't say now
-     * (offline, signed out): it only labels the account.
-     */
+    /** Null when Drive can't say now: it only labels the account. */
     fun accountEmail(): String? =
         try {
             json("about?fields=user(emailAddress)").optJSONObject("user")?.optString("emailAddress")?.ifEmpty { null }
@@ -213,7 +192,6 @@ class DriveSource(
         private var streamEnd = -1L
         private var received = 0L
 
-        /** Bytes the network delivered, which is what the daily budget counts. */
         override val bytesReceived: Long get() = received
 
         @Synchronized
@@ -272,7 +250,6 @@ class DriveSource(
         }
     }
 
-    /** The JSON answer to a GET of [path], below the API root. */
     private fun json(path: String): JSONObject {
         val body =
             try {
@@ -284,11 +261,9 @@ class DriveSource(
     }
 
     /**
-     * A GET of [url], optionally of [range], with the user's token. The body is the
-     * caller's to close; reading it may still throw [IOException], which callers report
-     * as [SourceError.Offline] (an interrupted wait for the pacer is one too). An answer
-     * that does not come within the read timeout is [timedOut]: for a file's bytes,
-     * that file's [SourceError.ReadFailed].
+     * The body is the caller's to close; reading it may still throw [IOException], which
+     * callers report as [SourceError.Offline] (an interrupted wait for the pacer is one too).
+     * An answer that does not come within the read timeout is [timedOut].
      */
     private fun get(url: String, range: LongRange? = null, timedOut: SourceError = SourceError.Offline): InputStream {
         val request =
@@ -342,11 +317,9 @@ class DriveSource(
 
         const val MAX_DEPTH = 32
 
-        /** Bytes one sequential request asks for; see [DriveFile]. */
         const val CHUNK = 8L shl 20
         val STALLED = "Received nothing for ${STALL_LIMIT.toSeconds()} s"
 
-        /** One client for every Drive source: a shared pool and dispatcher. */
         val SHARED: OkHttpClient =
             OkHttpClient
                 .Builder()
@@ -363,7 +336,6 @@ class DriveSource(
 
         val FILE_REASONS = listOf("downloadQuotaExceeded", "cannotDownloadAbusiveFile")
 
-        /** Drive's error answer [status] with [body], as a [SourceError]: the one classification every Drive client shares. */
         internal fun classify(status: Int, body: String): SourceError =
             when (status) {
                 401 -> {
@@ -372,7 +344,8 @@ class DriveSource(
 
                 403 -> {
                     when {
-                        // A full Drive refuses only writes, which only app data makes (sync's DriveFull).
+                        // storageQuotaExceeded (a full Drive) refuses only writes, which only app
+                        // data makes; sync handles it as DriveFull.
                         FILE_REASONS.any { it in body } -> SourceError.ReadFailed
 
                         RATE_REASONS.any { it in body } -> SourceError.RateLimited

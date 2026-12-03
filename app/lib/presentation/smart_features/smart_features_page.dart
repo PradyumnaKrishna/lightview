@@ -13,6 +13,7 @@ import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/switch_row.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
@@ -20,10 +21,6 @@ import '../common_text.dart';
 import 'download_dialog.dart';
 import 'smart_features_text.dart';
 
-/// Settings › Smart features: People and Photo search, each
-/// with its state and what it is doing, and the charging switch; Off opens its licence (People) and download, a download under way
-/// reopens its progress, On or Can't load opens the feature's page. A feature turning on
-/// is told here, whether its dialog is open or hidden.
 class SmartFeaturesPage extends ConsumerWidget {
   const SmartFeaturesPage({super.key});
 
@@ -70,7 +67,7 @@ class SmartFeaturesPage extends ConsumerWidget {
                   Feature.photoSearch => Icons.image_search,
                 },
                 title: featureText(f.feature).title,
-                subtitle: featureStatus(f),
+                subtitle: _featureStatus(f),
                 progress: f.state is FeatureOn ? f.firstPassFraction : null,
                 trailing: switch (f.state) {
                   FeatureOff() => Icon(Icons.download_outlined, color: context.palette.muted),
@@ -118,3 +115,11 @@ class SmartFeaturesPage extends ConsumerWidget {
     );
   }
 }
+
+/// The size shows only where it helps: before a download.
+String _featureStatus(SmartFeature f) => switch (f.state) {
+  FeatureOff() => 'Off · ${formatBytes(f.downloadBytes)} download',
+  FeatureDownloading(:final fraction) => 'Downloading ${percentText(fraction)}',
+  FeatureOn() => ['On', if (f.left > 0) analysisLine(f).toLowerCase()].join(' · '),
+  FeatureCantLoad() => 'Can\'t load · download again',
+};

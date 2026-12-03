@@ -24,19 +24,13 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
 interface Stage<I, R> {
-    /** What the items' attempts count against. */
     val attempts: WorkAttempts.Stage
 
-    /** How the items show on the Activity page. */
     val activity: Activity.Stage
 
-    /** Who [item] is, for attempts and Activity. */
     fun about(item: I): About
 
-    /**
-     * What [item] needs, from kept data and the catalog alone: a result now, or a read.
-     * Called again when the item had to wait for the budget.
-     */
+    /** Called again when the item had to wait for the budget. */
     fun plan(item: I): Plan<R>
 
     /** Runs once per batch, after its kept data is written. */
@@ -45,25 +39,19 @@ interface Stage<I, R> {
     /** False when another fetch holds [item]; it is left to that one. */
     fun claim(item: I): Boolean = true
 
-    /** Gives [item] back after [claim]; whatever happened to it. */
     fun release(item: I) = Unit
 
-    /** How a result shows on the Activity page. */
     fun shown(result: R): Pair<Activity.Outcome, Activity.Why?> = Activity.Outcome.Done to null
 
-    /** An item's identity: the content its attempt is for, its asset, and its name for the user. */
     data class About(val contentKey: String, val assetId: String, val name: String)
 
-    /** What one item needs; see [plan]. */
     sealed interface Plan<out R> {
-        /** Settled from kept data: no read. */
         class Ready<R>(val result: R) : Plan<R>
 
         /** [read] runs on the read dispatcher, so it must touch no database. */
         class Read<R>(val bytes: Long, val read: (source: MediaSource, work: Activity.Work) -> Fetched<R>) : Plan<R>
     }
 
-    /** What a read gave, before anything is kept. */
     sealed interface Fetched<out R> {
         /** [keep] runs on the runner's coroutine, in item order. */
         class Got<R>(val keep: () -> R) : Fetched<R>
@@ -92,10 +80,8 @@ class StageRunner(
     /**
      * A null [budget] reads without limit or count.
      *
-     * @param due the next items, leaving out [due]'s argument: assets claimed elsewhere in
-     *   this run. Items already tried in this run must not come back (attempts defer them).
-     * @param sourceOf the source an item is read from.
-     * @param onSettled called after each item with its result, or null for a failure of its own.
+     * @param due must not return items already tried in this run, nor the assets passed in.
+     * @param onSettled null for an item's own failure.
      */
     suspend fun <I, R> run(
         stage: Stage<I, R>,
@@ -299,10 +285,7 @@ class StageRunner(
         )
     }
 
-    /**
-     * Runs [plan]'s read over [source] on this thread, metered within [reservation] when
-     * there is one: the one way any stage's read is made, the user's own reads included.
-     */
+    /** The one way any read is made, the user's own included. Runs on the caller's thread. */
     fun <R> read(
         plan: Stage.Plan.Read<R>,
         source: MediaSource,
@@ -321,11 +304,7 @@ class StageRunner(
         }
     }
 
-    /**
-     * Whether a source failure is the item's own: a per-file error while the source still
-     * answers [MediaSource.check] is recorded against the file, which then waits out its
-     * backoff. Returns the source's error when the source is at fault.
-     */
+    /** The source's error when the source is at fault; null when the failure was recorded against the file. */
     private suspend fun blame(
         stage: Stage<*, *>,
         about: Stage.About,
@@ -366,8 +345,4 @@ class StageRunner(
     }
 }
 
-/**
- * What a [StageRunner.run] did: every result, how many items failed on their own (they
- * wait out a backoff), and why it stopped.
- */
 data class StageReport<R>(val results: List<R>, val failed: Int, val stop: StopReason)

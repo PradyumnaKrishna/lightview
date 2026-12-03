@@ -12,16 +12,9 @@ import java.util.UUID
 import `in`.onpy.lightview.engine.user.db.Person as PersonRow
 
 /**
- * The user's choices about people, kept in the choice log ([UserData]) so they sync and are
- * backed up like albums: persons with a name, hidden or not, a cover; faces confirmed as a
- * person or rejected from one; merges; boxes that are not a face. Faces are named by
- * [FaceKey], never by a detector's row, so every choice outlives regrouping and new models.
- *
- * Owns the people fields of the log: what each holds ([isWellFormed], checked when merged), what "no choice" is
- * ([cleared]) and how they fold into `user.db`'s people tables ([fold]). Owns too the invariants
- * of the choices themselves: a person exists only once made ([create]); a merged person's faces
- * and name go to the person it was merged into, and a choice that arrives later for it lands
- * there too ([Folded.resolve]). Who is in which photo is `ml/People`'s.
+ * Kept in the choice log so they sync and are backed up like albums. Faces are named by [FaceKey], never
+ * a detector's row, so every choice outlives regrouping and new models. A choice arriving later for a
+ * merged person lands on the person it was merged into ([Folded.resolve]).
  */
 class PersonChoices internal constructor(private val data: UserData, private val rows: PeopleQueries) {
     /** [name] null until named; [cover] null for People's pick. */
@@ -59,7 +52,7 @@ class PersonChoices internal constructor(private val data: UserData, private val
         }
     }
 
-    /** What a change ([merge], [answer]) wrote, for [undo]: each key it wrote, with its value before and the operation written there. */
+    /** Each key a change wrote, with its value before and the operation that wrote it. */
     class Undo internal constructor(internal val keys: List<Pair<Op, String>>) {
         /** A key both wrote goes back to its value before the creation, guarded by this undo's later operation. */
         internal fun then(creations: List<Undo>): Undo {
@@ -160,9 +153,8 @@ class PersonChoices internal constructor(private val data: UserData, private val
         data.writeChoices(listOf(Op(face.fingerprint.hex, FACE_IGNORED, face.box.toString(), if (ignored) ON else OFF)))
 
     /**
-     * Merges [others] into person [into]: their confirmed and rejected faces become [into]'s
-     * (where [into] has not decided that face itself), and they are gone. [into] keeps its
-     * name, else takes the first of theirs. Null, writing nothing, when [into] or any of [others] is not a person, or [others] holds [into].
+     * [into]'s own decisions on a face win over [others]'; it keeps its name, else takes the first of theirs.
+     * Null, writing nothing, when any is not a person or [others] holds [into].
      */
     fun merge(into: String, others: Collection<String>): Undo? =
         data.locked {
@@ -201,10 +193,7 @@ class PersonChoices internal constructor(private val data: UserData, private val
         return Undo(before.zip(written.map { it.id!! }))
     }
 
-    /**
-     * Takes back a [merge], [answer], [rename] or [createUndoable]: each key it wrote goes back to what it was, as a
-     * new choice; a key changed since (here or on another device) keeps that newer change.
-     */
+    /** Writes the old values as new choices; a key changed since, here or elsewhere, keeps that newer change. */
     fun undo(undo: Undo) =
         data.locked {
             data.writeChoices(

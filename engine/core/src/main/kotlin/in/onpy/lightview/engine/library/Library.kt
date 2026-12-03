@@ -39,7 +39,6 @@ class Library(
     private val moves: PersonMoves = PersonMoves(),
 ) {
     private companion object {
-        /** Items per page: a few screens of tiles. */
         const val PAGE = 256L
 
         /** Keys per `IN` list, well under SQLite's variable limit. */
@@ -50,7 +49,6 @@ class Library(
         const val SMALL_FACE = 40
     }
 
-    /** Days that contain media, newest first, with how many items each holds. */
     suspend fun days(query: ItemQuery = ItemQuery.Timeline): List<DayBucket> =
         withContext(Dispatchers.IO) {
             when (query) {
@@ -136,7 +134,7 @@ class Library(
                 }
         }
 
-    /** [query]'s items captured on the days from [from] up to but not including [until], newest first. */
+    /** [until] is excluded. */
     suspend fun between(from: LocalDate, until: LocalDate, query: ItemQuery = ItemQuery.Timeline): List<TimelineItem> =
         withContext(Dispatchers.IO) {
             when (query) {
@@ -162,7 +160,6 @@ class Library(
             }
         }
 
-    /** What the items [ids] hold, for the selection sheet. */
     suspend fun summary(ids: Collection<String>): SelectionSummary =
         withContext(Dispatchers.IO) {
             ids.chunked(500).map { db.browseQueries.summaryOf(it).executeAsOne() }.let { parts ->
@@ -177,7 +174,6 @@ class Library(
             }
         }
 
-    /** Years with visible items, newest first. */
     suspend fun years(): List<Int> =
         withContext(Dispatchers.IO) {
             db.browseQueries
@@ -186,11 +182,6 @@ class Library(
                 .mapNotNull { it?.toInt() }
         }
 
-    /**
-     * One page of [query]'s items, newest first: [limit] items from [offset]. Hidden items
-     * appear only in [ItemQuery.Hidden]; archived ones leave the timeline but stay in
-     * folders, albums and search.
-     */
     suspend fun items(query: ItemQuery, offset: Long = 0, limit: Long = PAGE): List<TimelineItem> =
         withContext(Dispatchers.IO) {
             when (query) {
@@ -209,7 +200,6 @@ class Library(
             }
         }
 
-    /** How many items [query] holds. */
     suspend fun count(query: ItemQuery): Long =
         withContext(Dispatchers.IO) {
             when (query) {
@@ -225,7 +215,6 @@ class Library(
             }
         }
 
-    /** The scoped queries' parameters: a mark (none is ""), a folder, an album or a person. */
     private data class ScopeArgs(
         val mark: String,
         val folder: Pair<Long, String>? = null,
@@ -244,7 +233,6 @@ class Library(
             is ItemQuery.Person -> moves.read { moved, _ -> read(ScopeArgs("", person = moved[query.id] ?: query.id)) }
         }
 
-    /** Albums, most recently changed first, each with its cover item. */
     suspend fun albums(): List<AlbumSummary> =
         withContext(Dispatchers.IO) {
             db.browseQueries.albums().executeAsList().map { album ->
@@ -261,13 +249,6 @@ class Library(
             }
         }
 
-    /**
-     * Everyone People shows (`ml/People`), hidden people included and marked: each with the
-     * photos they are in, the faces waiting for "Same person?", and their cover face, the
-     * user's choice while its photo is shown, else their clearest face. Named people come
-     * first, then the rest, each by most photos. Hidden photos count for no one, and a person
-     * left with no photo is left out.
-     */
     suspend fun people(): List<PersonSummary> = withContext(Dispatchers.IO) { peopleNow() }
 
     private fun peopleNow(): List<PersonSummary> {
@@ -295,7 +276,6 @@ class Library(
             }.sortedWith(compareBy({ it.name == null }, { -it.photos }, { it.name.orEmpty() }, { it.id }))
     }
 
-    /** [personId]'s faces, clearest first, for choosing a cover; photos hidden left out. */
     suspend fun personFaces(personId: String): List<ItemFace> =
         withContext(Dispatchers.IO) {
             db.peopleQueries
@@ -305,7 +285,6 @@ class Library(
                 .map { ItemFace(it.item_id!!, it.face_key, it.x0, it.y0, it.x1, it.y1) }
         }
 
-    /** Faces [keys] that are in photos shown (not hidden, present), in the order given; others left out. */
     suspend fun facesWithKeys(keys: List<String>): List<ItemFace> =
         withContext(Dispatchers.IO) {
             val found =
@@ -388,7 +367,6 @@ class Library(
             .toList()
     }
 
-    /** Places of visible items, most photographed first (at most 200), for the location filter. */
     suspend fun places(): List<PlaceCount> =
         withContext(Dispatchers.IO) {
             db.browseQueries
@@ -397,7 +375,6 @@ class Library(
                 .map { PlaceCount(it.city!!, it.region, it.country, it.count) }
         }
 
-    /** Cameras that took visible items, for the search filter. */
     suspend fun cameras(): List<CameraCount> =
         withContext(
             Dispatchers.IO,
@@ -408,7 +385,6 @@ class Library(
                 .map { CameraCount(it.camera, it.count) }
         }
 
-    /** Everything known about one item, or null if it is gone. */
     suspend fun details(assetId: String): ItemDetails? =
         withContext(Dispatchers.IO) {
             db.browseQueries.details(assetId).executeAsOneOrNull()?.let { row ->
@@ -495,7 +471,6 @@ class Library(
             fingerprint,
         )
 
-    /** One browsing row as an item; both row types carry these columns. */
     private fun item(
         id: String,
         kind: String,
@@ -528,7 +503,6 @@ class Library(
         markable = fingerprint != null,
     )
 
-    /** Makes [word] match itself literally in a LIKE pattern escaped with `\`. */
     private fun escapeLike(word: String) = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     private fun wallClock(millis: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneOffset.UTC)
@@ -540,12 +514,10 @@ class Library(
 /** [signature] moves when anything the day's tiles show changes; a collision is about one in a million. */
 data class DayBucket(val day: LocalDate, val count: Long, val signature: Long)
 
-/** What a selection holds: items, how many are videos, their bytes, and their first and last days. */
 data class SelectionSummary(
     val items: Long,
     val videos: Long,
     val bytes: Long,
-    /** How many are favorites: all of them, and the selection's Favorite unfavorites. */
     val favorites: Long,
     val first: LocalDate?,
     val last: LocalDate?,
@@ -553,7 +525,6 @@ data class SelectionSummary(
 
 private fun turned(orientation: Long?): Boolean = (orientation ?: 1) in 5..8
 
-/** One tile in the timeline. Metadata fields are null until extraction has run. */
 data class TimelineItem(
     val id: String,
     val isVideo: Boolean,
@@ -562,21 +533,17 @@ data class TimelineItem(
     val durationMs: Long?,
     val width: Long?,
     val height: Long?,
-    /** EXIF orientation 1–8; 5–8 mean width and height display swapped. */
     val orientation: Long?,
     val isMotionPhoto: Boolean,
     val isLivePhoto: Boolean,
-    /** The grid thumbnail file, once one exists. */
     val thumbnailPath: String?,
     val isFavorite: Boolean,
     val markable: Boolean,
 ) {
     val turned: Boolean get() = turned(orientation)
 
-    /** Width as shown, after [orientation]; null until extraction has run. */
     val shownWidth: Long? get() = if (turned) height else width
 
-    /** Height as shown, after [orientation]. */
     val shownHeight: Long? get() = if (turned) width else height
 }
 
@@ -597,7 +564,6 @@ data class FaceInItem(
     val atBack: Boolean,
 )
 
-/** A town and how many visible items were taken there. */
 data class PlaceCount(val city: String, val region: String?, val country: String?, val count: Long)
 
 /** A camera as search names it ("Google Pixel 9a"), with how many visible items it took. */
@@ -615,7 +581,6 @@ data class SearchQuery(
     val to: LocalDate? = null,
     /** Empty matches every item. */
     val types: Set<MediaType> = emptySet(),
-    /** As [Library.cameras] lists it. */
     val camera: String? = null,
     val place: PlaceFilter? = null,
     val people: Set<String> = emptySet(),
@@ -623,7 +588,6 @@ data class SearchQuery(
     val words: List<String> get() = text.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
 }
 
-/** Everything known about one item, for the viewer's details; read from the catalog, no download. */
 data class ItemDetails(
     val item: TimelineItem,
     val folderPath: String,
@@ -656,15 +620,12 @@ data class ItemDetails(
     /** The camera as search names it ([Library.cameras]): "Google Pixel 9a"; null when neither is known. */
     val camera: String? get() = listOfNotNull(make, model).joinToString(" ").trim().ifEmpty { null }
 
-    /** No date was found in the file, so its modification time stands in. */
     val dateFromFile: Boolean get() = dateSource == "FileModified"
 }
 
 sealed interface ItemQuery {
-    /** A query answered by one SQL scope rather than a search. */
     sealed interface Scope : ItemQuery
 
-    /** Every visible item, archived and hidden ones left out. */
     data object Timeline : Scope
 
     data class Folder(val sourceId: Long, val path: String) : Scope

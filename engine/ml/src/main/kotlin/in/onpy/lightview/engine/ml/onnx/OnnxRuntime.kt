@@ -20,16 +20,12 @@ import `in`.onpy.lightview.engine.work.Placement
 import java.io.File
 import java.nio.FloatBuffer
 
-/**
- * The core's [ModelRuntime] on ONNX Runtime: People's detector and matcher run here, on the CPU
- * unless [acceleration] asks for XNNPACK. The image encoder arrives with Photo search; until then
- * [roles] leaves it out, and the Analysis stage doesn't analyse for it.
- */
-class OnnxRuntime(private val acceleration: Acceleration = Acceleration.Never) : ModelRuntime {
+// No image encoder yet: roles leaves it out, so the Analysis stage doesn't analyse for it.
+class OnnxRuntime(private val acceleration: Acceleration) : ModelRuntime {
     override val roles: Set<Role> = setOf(Role.FaceDetector, Role.FaceEmbedder)
 
     override fun faceDetector(model: Model, file: File): Inferred<FaceDetector> =
-        OnnxModel.open(file, acceleration.threading(model)).map { ScrfdDetector(model, it) }
+        OnnxModel.open(file, model, acceleration).map { ScrfdDetector(model, it) }
 
     override fun faceEmbedder(model: Model, file: File): Inferred<FaceEmbedder> =
         OnnxModel.open(file, model, acceleration).map { ArcFaceEmbedder(model, it) }
@@ -40,7 +36,7 @@ class OnnxRuntime(private val acceleration: Acceleration = Acceleration.Never) :
 
 internal class ScrfdDetector(override val model: Model, private val session: OnnxModel) : FaceDetector {
     private val contract = model.contract
-    private val scrfd = Scrfd(contract, Scrfd.FLOOR)
+    private val scrfd = Scrfd(contract)
 
     override fun detect(image: Pixels): Inferred<Detection> =
         broken {
@@ -81,7 +77,7 @@ internal class ArcFaceEmbedder(override val model: Model, private val session: O
 
 /**
  * How a model's sessions use the phone: their [threading], and whether they run under XNNPACK
- * and how that went. XNNPACK is never asked for a detector: it was slower and aborted loading
+ * and how that went. XNNPACK must never be given a detector: it was slower and aborted loading
  * SCRFD on a Pixel.
  */
 interface Acceleration {
@@ -94,19 +90,7 @@ interface Acceleration {
     /** XNNPACK failed to open or run [model] ([why]); the session runs on the CPU from now on. */
     fun refused(model: Model, why: String)
 
-    /** The session [opening] heard of has closed. */
     fun closed(model: Model)
-
-    companion object {
-        val Never =
-            object : Acceleration {
-                override fun opening(model: Model) = false
-
-                override fun refused(model: Model, why: String) = Unit
-
-                override fun closed(model: Model) = Unit
-            }
-    }
 }
 
 /**
@@ -134,7 +118,7 @@ data class Threading(val threads: Int, val spin: Spin) {
         /** For a session opening where [placement] says the process runs: no more threads than its cores. */
         fun at(placement: Placement) =
             Threading(
-                minOf(Default.threads, placement.cores ?: Default.threads),
+                placement.threads(Default.threads),
                 if (placement.inFront) Spin.Short else Spin.Off,
             )
     }
@@ -151,13 +135,6 @@ class OnnxModel private constructor(
     private val threading: Threading,
 ) : AutoCloseable {
     private class Heard(val model: Model, val acceleration: Acceleration, var xnnpack: Boolean)
-
-    /**
-     * Runs the model on [data] as float input [input] of [shape] (NCHW), giving each of
-     * [outputs] flattened, in order.
-     */
-    fun run(input: String, data: FloatArray, shape: LongArray, outputs: List<String>): Inferred<List<FloatArray>> =
-        broken { outputs(input, data, shape, outputs) }
 
     internal fun outputs(input: String, data: FloatArray, shape: LongArray, outputs: List<String>): List<FloatArray> {
         val heard = heard
@@ -197,16 +174,6 @@ class OnnxModel private constructor(
     companion object {
         // ONNX Runtime's telemetry is off: inference stays on the phone, and so does what it learns.
         private val ENV: OrtEnvironment by lazy { OrtEnvironment.getEnvironment().apply { setTelemetry(false) } }
-
-        fun open(file: File, threading: Threading): Inferred<OnnxModel> =
-            broken {
-                OnnxModel(
-                    file,
-                    ENV.createSession(file.path, options(xnnpack = false, threading)),
-                    null,
-                    threading,
-                )
-            }
 
         internal fun open(file: File, model: Model, acceleration: Acceleration): Inferred<OnnxModel> {
             val threading = acceleration.threading(model)

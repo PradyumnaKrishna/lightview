@@ -21,7 +21,6 @@ class FilterPill extends StatelessWidget {
 
   final Widget? leading;
 
-  /// With it, a selected pill shows ✕ to clear itself (the Material input-chip way).
   final VoidCallback? onDeleted;
 
   @override

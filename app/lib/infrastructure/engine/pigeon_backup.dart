@@ -9,10 +9,7 @@ import 'cause.dart';
 import 'clients.dart';
 import 'pigeon/backup.g.dart' as pigeon;
 
-/// Backups and restoring them over contract v2: the only code that imports the
-/// backup Pigeon file.
 class PigeonBackup implements BackupClient {
-  /// [api] is the generated one; tests pass a fake.
   PigeonBackup([pigeon.BackupApi? api]) : _api = api ?? pigeon.BackupApi();
 
   final pigeon.BackupApi _api;
@@ -42,7 +39,6 @@ class PigeonBackup implements BackupClient {
     return {BackupLevel.data: m.data, BackupLevel.details: m.details, BackupLevel.complete: m.complete};
   }
 
-  /// Listens to the engine's pushed progress, starts the backup, and ends with its outcome.
   @override
   Stream<BackupEvent> backUp(BackupLevel level, {required bool encrypt}) {
     final events = StreamController<BackupEvent>();
@@ -57,8 +53,7 @@ class PigeonBackup implements BackupClient {
     return events.stream;
   }
 
-  /// Runs the backup and adds its outcome to [events] as the last event, once
-  /// [stopProgress] stopped the progress before it, then closes them.
+  /// Adds the outcome as the last event only after [stopProgress], so no progress follows it.
   Future<void> _end(
     BackupLevel level,
     bool encrypt,

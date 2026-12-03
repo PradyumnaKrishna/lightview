@@ -44,10 +44,7 @@ class TimelineView extends ConsumerStatefulWidget {
     this.emptyMessage = 'Add a folder on the Library tab to see your photos here.',
   });
 
-  /// Whose items: the timeline, or a grid's scope.
   final Scope scope;
-
-  /// What an empty scope says.
   final String emptyTitle;
   final String? emptyMessage;
 
@@ -73,7 +70,6 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   /// selection before it, which each move recomputes the range on top of.
   ({int anchor, bool select, Set<String> base})? _drag;
 
-  /// The item the drag reached last.
   int _dragTo = 0;
 
   /// Counts drags, so a range finished late never overwrites a newer drag's.
@@ -127,7 +123,6 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     }
   }
 
-  /// Tells the thumbnail queue which items are on screen.
   void _trackVisible() {
     final layout = _layout;
     if (layout == null || layout.itemCount == 0 || !_scroll.hasClients) return;
@@ -144,10 +139,9 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     return (fewest, max(fewest, ((width + Space.gap) / (48 + Space.gap)).floor()));
   }
 
-  /// The layout for [index] at [width], made again only when something it depends on
-  /// changes. Columns are those pinched this session, else those kept in [settings], else
-  /// as many as keep tiles at most [TimelineView.defaultTile] (four on a phone, eight on a
-  /// tablet).
+  /// Made again only when something it depends on changes. Columns are those pinched this
+  /// session, else those kept in [settings], else as many as keep tiles at most
+  /// [TimelineView.defaultTile].
   TimelineLayout _layoutFor(
     LibraryIndex index,
     double width,
@@ -202,7 +196,6 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     _lastOffset = position.pixels;
     _trackVisible();
     setState(() => _columns = columns);
-    // Kept across launches.
     unawaited(ref.read(settingsClientProvider).updateSettings(SetTimelineColumns(columns)));
   }
 
@@ -277,11 +270,9 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   /// Drops selected items that left the scope when its days reload: an item archived or
   /// hidden elsewhere must not stay selected.
   ///
-  /// Only a day whose signature moved, or which went, can have lost items, so only the
-  /// months holding such days are read again, and only when a selected item was in one.
-  /// The months' items before the change come from their loaded chunks; an item can only
-  /// be selected from a loaded chunk, though one dropped from the cache since is not
-  /// checked.
+  /// Only months holding a day whose signature moved or went are read again, and only
+  /// when their loaded chunk held a selected item; one dropped from the cache since is
+  /// not checked.
   Future<void> _pruneSelection(List<LibraryDay> before, List<LibraryDay> after) async {
     final selected = ref.read(selectionProvider(scope));
     if (selected.isEmpty) return;
@@ -332,7 +323,6 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         final selecting = ref.watch(selectionProvider(scope)).isNotEmpty;
         final sheet = selecting ? ActionSheet.heightFor(media.textScaler) : 0.0;
         return PopScope(
-          // Back clears a selection before it leaves.
           canPop: !selecting,
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop) ref.read(selectionProvider(scope).notifier).clear();
@@ -406,9 +396,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   Widget _loading() => const StateView.loading();
 }
 
-/// The timeline's menu, at the end of the date pill's row:
-/// grouping by date or not. Not modal: a touch anywhere else closes it and still scrolls,
-/// where a popup route's barrier would hold the timeline still.
+/// Not modal: a touch anywhere else closes it and still scrolls, where a popup route's
+/// barrier would hold the timeline still.
 class _TimelineMenu extends ConsumerWidget {
   const _TimelineMenu({required this.groupByDate});
 

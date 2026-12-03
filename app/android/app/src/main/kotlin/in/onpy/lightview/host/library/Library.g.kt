@@ -279,8 +279,7 @@ data class FolderKeyMessage (
 }
 
 /**
- * What a grid shows: [albumId] for an album, [folder] for a folder, [search] for a search,
- * [personId] for a person's photos.
+ * [personId] still finds a person by an ID they moved from.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */

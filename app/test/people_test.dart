@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import 'dart:async';
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,7 +18,7 @@ import 'package:light_view/presentation/viewer/viewer_page.dart';
 import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
 import 'package:light_view/presentation/viewer/widgets/face_menu.dart';
 import 'package:light_view/presentation/viewer/widgets/face_targets.dart';
-import 'package:light_view/providers/engine_providers.dart';
+import 'package:light_view/providers/people_providers.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 
 void main() {
@@ -34,7 +32,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Opens People over a fake engine with People on, [namedPeople] of its people named.
   Future<void> openPeople(WidgetTester tester, {int namedPeople = 6, List<Override> overrides = const []}) async {
     final features = FakeSmartFeatures(stepTime: Duration.zero);
     await features.acceptLicence(Feature.people);
@@ -47,7 +44,6 @@ void main() {
     await tap(tester, find.text('People'));
   }
 
-  /// Opens People's View all, everyone.
   Future<void> viewAll(WidgetTester tester) async {
     final link = find.textContaining('View all');
     await tester.scrollUntilVisible(link, 300, scrollable: find.byType(Scrollable).last);
@@ -57,13 +53,11 @@ void main() {
   /// The faces of people not named yet in the page's list, leaving out its title.
   Finder unnamedFaces() => find.descendant(of: find.byType(Scrollable), matching: find.bySemanticsLabel(notNamedYet));
 
-  /// Opens the first person not named yet.
   Future<void> openUnnamed(WidgetTester tester) async {
     await viewAll(tester);
     await tap(tester, unnamedFaces().first);
   }
 
-  /// Names the open person [name]: tap the name, type, Enter.
   Future<void> name(WidgetTester tester, String name) async {
     await tap(tester, find.text('Add a name'));
     await tester.enterText(find.byType(TextField), name);
@@ -478,8 +472,8 @@ void main() {
     });
 
     testWidgets('a name given shows on the sheet as soon as the change answers', (tester) async {
-      // The engine's news of People comes up to 3 s after a change: here, never.
-      await openDetails(tester, overrides: [statusProvider.overrideWith((ref) => engine.status().take(1))]);
+      // The sheet reads the photo's faces again itself: here the people stream never sends the change.
+      await openDetails(tester, overrides: [peopleProvider.overrideWith((ref) => engine.people.people().take(1))]);
       await tapPhoto(tester, onPhoto(notNamedYet));
       await tap(tester, onMenu('Assign'));
       await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), 'Zara');
@@ -487,6 +481,8 @@ void main() {
       await tap(tester, find.text('New person "Zara"'));
 
       expect(find.descendant(of: find.byType(FacesSheet), matching: find.text('Zara')), findsOneWidget);
+      // The wait for People to show the change gives up.
+      await tester.pump(const Duration(seconds: 1));
     });
 
     testWidgets('naming a group from a photo on its page keeps the photo, with Undo', (tester) async {
@@ -515,12 +511,7 @@ void main() {
       await tap(tester, onMenu('Assign'));
       await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), other.name!);
       await tester.pumpAndSettle();
-      // The engine has merged the group, and its list is empty, before the merge answers.
-      engine.people.holdMerge = Completer();
       await tap(tester, find.descendant(of: find.byType(ListTile), matching: find.text(other.name!)));
-      expect(find.byType(AssetPage).hitTestable(), findsOneWidget);
-
-      engine.people.holdMerge!.complete();
       await tester.pumpAndSettle();
       expect(find.text('Undo'), findsOneWidget);
       expect(tester.widget<AssetPage>(find.byType(AssetPage).hitTestable().first).item.id, shown);

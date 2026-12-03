@@ -24,9 +24,8 @@ String backupChoiceName(BackupLevel l) => switch (l) {
   BackupLevel.complete => 'Details and previews',
 };
 
-/// A sync [stage]'s work, as the work notification titles it, with what is [left] of it when counted.
-///
-/// [stage] must be one of sync's ([Stage.isSync]); any other throws an [ArgumentError].
+/// A sync [stage]'s work, as the work notification titles it; [stage] must be one of sync's
+/// ([Stage.isSync]).
 String syncWorkText(Stage stage, int? left) {
   final what = switch (stage) {
     Stage.keys => 'Checking the library\'s keys',
@@ -44,7 +43,6 @@ String syncWorkText(Stage stage, int? left) {
   return left != null ? '$what · ${formatCount(left)} left' : what;
 }
 
-/// What a stage with work waits for.
 String stageWaitText(StageWait w) => switch (w) {
   StageWait.paused => 'Paused',
   StageWait.signedOut => 'Signed out of Google',

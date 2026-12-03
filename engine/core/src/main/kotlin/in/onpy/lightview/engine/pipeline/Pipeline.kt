@@ -32,30 +32,8 @@ import kotlin.time.toKotlinDuration
  * from a stage becomes a [Slice.Problem] and holds it back with a doubling backoff across runs, so
  * one bug neither crashes the app nor takes every run's time.
  *
- * A stage that ends a slice with nothing more it can do now ([Slice.Done]), or that found
- * a reason to wait or a problem, is set aside: its pending count may stay above zero (items
- * waiting out a backoff), and running it again would only spin. It is taken again when it is
- * asked for ([request]), when the time its [Stage.later] gave comes, or after [RECHECK], so a
- * run as long as the app is open (one run while it is in front) neither spins on it nor
- * leaves it behind.
- *
- * **A stage's bug stays its own.** An exception from a stage's [Stage.pending] or
- * [Stage.slice] (a bug, or a failure nothing classified) never leaves [run]: the stage
- * ends as a [Slice.Problem] that won't pass by trying again at once, later stages still
- * run, and the stage is held back for a while ([FAILED_BACKOFF], doubling up to
- * [FAILED_BACKOFF_MOST]) across runs, unless it is asked for ([request]), so one bug neither
- * crashes the app nor takes every run's time.
- *
- * @param stages one per [StageId] in use, in [StageId] order.
- * @param rules the user's settings as the gate reads them, read at each step.
- * @param conditions the phone's state, read at each step and before each file.
- * @param awaitLimit the longest a run waits for another to end ([Turn.Await]).
- * @param failed hears each exception a stage threw, for the log.
- * @param intents the user's asks not done yet ([IntentState]), read at each step for [status].
- * @param looked hears each step's stages with work, with what each waits for, and when the
- *   step began (before any stage was asked): what ends a [MobileGrant] once its work is done.
- *   A stage whose count threw is among them, uncounted, as having work: what can't be
- *   counted may not be done.
+ * @param looked a stage whose count threw is passed as having work: what can't be counted may not
+ *   be done.
  */
 class Pipeline(
     private val stages: List<Stage>,
@@ -72,34 +50,22 @@ class Pipeline(
         require(stages.zipWithNext().all { (a, b) -> a.id < b.id }) { "Stages run in StageId order, each once" }
     }
 
-    /** One stage's work: what is left of it, and doing a slice of it. */
     interface Stage {
         val id: StageId
 
-        /**
-         * The stage's work now, from the stores: null when there is none, else how much is
-         * left. Asked at every step of the loop, so it must be cheap.
-         */
+        /** Asked at every step of the loop, so it must be cheap. */
         suspend fun pending(): Pending?
 
-        /**
-         * Does some of the work: one file at a time, asking [keepGoing] before each and
-         * stopping (with [Slice.More]) once it gives false.
-         */
+        /** Asks [keepGoing] before each file and returns [Slice.More] once it is false. */
         suspend fun slice(keepGoing: () -> Boolean): Slice
 
         /** When work waiting out a backoff may be tried again. Asked with [pending], so it must be cheap. */
         suspend fun later(): Instant? = null
 
-        /**
-         * The pipeline moved on from the stage: another stage's slice is next, or the run ended.
-         * What a slice kept open for the stage's next (models) goes.
-         */
         fun movedOn() {}
     }
 
     enum class Turn {
-        /** Returns [RunOutcome.Busy] at once: the running loop sees what it asked for ([request]). */
         Skip,
 
         /**
@@ -112,60 +78,44 @@ class Pipeline(
         Take,
     }
 
-    /** A stage's work left: [left] items, or null when it can't be counted (folders to list). */
+    /** [left] is null when the work can't be counted (folders to list). */
     data class Pending(val left: Int?)
 
-    /** How a slice ended. */
     sealed interface Slice {
         data object Done : Slice
 
-        /** Stopped with work left: its time ran out, or `keepGoing` gave false. */
         data object More : Slice
 
         data class Waiting(val why: Wait) : Slice
 
-        /** Stopped by a failure; [passes] when trying later may work (a dropped connection). */
+        /** [passes] when trying later may work (a dropped connection). */
         data class Problem(val passes: Boolean, val note: String) : Slice
     }
 
     private val state = MutableStateFlow(PipelineStatus(running = null, stages = emptyList()))
 
-    /** What the pipeline does now and what each stage with work waits for; as of the last step of a run. */
     val status: StateFlow<PipelineStatus> = state.asStateFlow()
 
     private val lock = Mutex()
 
-    /** Whether a run holds the pipeline now: a run started now would wait, or be [RunOutcome.Busy] ([Turn]). */
     val busy: Boolean get() = lock.isLocked
 
-    /** What a run ending at the loop's last step would have left; see [left]. */
     @Volatile private var lastLook: RunOutcome = RunOutcome.Idle
 
-    /** Stages asked for since the loop last looked. */
     private val requested = AtomicReference<Set<StageId>>(emptySet())
 
     /** Asked since the loop last looked: a run ending now runs again. */
     private val asked = AtomicBoolean()
 
-    /** Runs waiting to take their turn ([Turn.Take]): the run holding the pipeline yields to them. */
     private val waiters = AtomicInteger()
 
-    /** Stages whose last try threw: how many times in a row, and until when they are held back. */
     private val failing = ConcurrentHashMap<StageId, Backoff>()
 
     private class Backoff(val times: Int, val until: Instant)
 
-    /**
-     * A stage set aside in a run until [until], with the [wait] its slice found, or [retry]
-     * when it stopped on a problem that may pass.
-     */
     private data class SetAside(val until: Instant, val wait: Wait? = null, val retry: Boolean = false)
 
-    /**
-     * Asks for [stage]'s work to be looked at: its stores changed (choices made, a walk asked
-     * for, sync turned on). A running slice of a later stage yields to it within one file.
-     * Starting a run, if none runs, is the caller's.
-     */
+    /** A running slice of a later stage yields within one file. Starting a run is the caller's job. */
     fun request(stage: StageId) {
         failing.remove(stage)
         requested.updateAndGet { it + stage }
@@ -203,15 +153,11 @@ class Pipeline(
     }
 
     /**
-     * Runs the loop until nothing can run or [deadline]; [onSlice] hears how each slice ended
-     * (for the run log). While another run holds the pipeline, does as [turn] says: returns
-     * [RunOutcome.Busy] at once, waits a while for that run to end (Busy if it hasn't),
-     * or takes its turn, and the run holding it ends within one file (as [RunOutcome.More]).
-     * Anything asked for while the loop was ending is looked at before returning, or, past
-     * [deadline], ends the run as [RunOutcome.More]. Cancelling the caller ends the run
-     * within one file, releasing the pipeline. [systemJob]: the caller is the system-started
-     * job that stages needing one ([Needs.systemJob]) run in. [inFront]: whether the app is on
-     * screen, asked at every look: the app's own run does those stages while it is.
+     * Runs the loop until nothing can run or [deadline]. Anything asked for while the loop was
+     * ending is looked at before returning, or, past [deadline], ends the run as
+     * [RunOutcome.More]. Cancelling the caller ends the run within one file, releasing the
+     * pipeline. [Needs.systemJob] stages run when [systemJob], or while [inFront], asked at
+     * every look.
      */
     suspend fun run(
         deadline: Instant,
@@ -267,7 +213,6 @@ class Pipeline(
         inFront: () -> Boolean,
         onSlice: (StageId, Slice) -> Unit,
     ): RunOutcome {
-        // The phone's state as this run's gate sees it: whether a system job runs it, and the app is in front.
         val phone = { conditions().copy(systemJob = systemJob, inFront = inFront()) }
         val settled = mutableMapOf<StageId, SetAside>()
         // Stages held back until a time: a run ending with them must come back then.
@@ -385,16 +330,13 @@ class Pipeline(
     }
 
     companion object {
-        /** A slice's longest run before the loop looks again from the first stage. */
         val SLICE: Duration = Duration.ofSeconds(60)
 
         /** A stage set aside is looked at again this often, as its wait or failure may have passed. */
         val RECHECK: Duration = Duration.ofMinutes(5)
 
-        /** How long a stage that threw is held back the first time; doubled each time in a row. */
         val FAILED_BACKOFF: Duration = Duration.ofMinutes(5)
 
-        /** The longest a stage that keeps throwing is held back between tries. */
         val FAILED_BACKOFF_MOST: Duration = Duration.ofHours(6)
 
         /**
@@ -407,7 +349,6 @@ class Pipeline(
     }
 }
 
-/** How a [Pipeline.run] ended. */
 sealed interface RunOutcome {
     data object Idle : RunOutcome
 
@@ -416,32 +357,20 @@ sealed interface RunOutcome {
     /** [later]: stages held back until a time, so a run comes back then, not at the next periodic run. */
     data class WaitFor(val waits: Map<StageId, Wait>, val later: Map<StageId, Instant> = emptyMap()) : RunOutcome
 
-    /** A stage failed for a reason that may pass: try again after a while. */
     data object Retry : RunOutcome
 
-    /** The user paused background work, until [until] or until they resume. */
     data class Paused(val until: Instant?) : RunOutcome
 
     data object Busy : RunOutcome
 }
 
-/** A stage with work: [left] items (null when uncounted), and what it waits for, if anything. */
 data class StageState(val id: StageId, val left: Int?, val waiting: Wait?)
 
-/**
- * What the pipeline is doing: the stage [running], if any, every stage with work
- * ([stages], in order) with what holds it, and the user's asks it hasn't done yet
- * ([intents]: a device being removed, a new recovery key not yet published).
- */
 data class PipelineStatus(
     val running: StageId?,
     val stages: List<StageState>,
     val intents: List<IntentState> = emptyList(),
 ) {
-    /**
-     * What is left of the [running] stage's work, as counted when its slice began: it never
-     * restarts with a slice or a run, as a slice's own count would. Null when nothing runs or
-     * the stage's work isn't counted.
-     */
+    /** As counted when its slice began, so it doesn't restart with each slice. */
     val runningLeft: Int? get() = stages.firstOrNull { it.id == running }?.left
 }

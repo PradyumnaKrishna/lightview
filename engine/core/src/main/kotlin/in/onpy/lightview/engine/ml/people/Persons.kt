@@ -30,7 +30,6 @@ internal sealed interface Who {
 
 internal enum class How(val dbValue: String) { Confirmed("confirmed"), Grouped("grouped") }
 
-/** Where a face ended up: [who] it is and [how], and its group. */
 internal class Placed(val face: Face, val who: Who?, val how: How?, val group: Long?)
 
 /**
@@ -88,7 +87,6 @@ internal fun persons(
     // Votes count only neighbours at the floor or nearer (the lists run nearest first), and only
     // the faces placed above: one vote never brings another.
     val vote = profile.vote
-    val at = HashMap<Long, Face>(faces.size * 2).apply { faces.forEach { put(it.id, it) } }
     val voted = HashMap<Long, String>()
     for (f in faces) {
         if (f.tier == FaceQuality.Tier.Poor || f.id in confirmed) continue
@@ -102,7 +100,6 @@ internal fun persons(
         for (e in 0 until near.size) {
             if (votes.size == vote.k || near.scores[e] < floor) break
             val other = near.ids[e]
-            if (other !in at) continue
             val p = (placed[other]?.first as? Who.Person)?.id ?: continue
             votes += p to near.scores[e]
         }

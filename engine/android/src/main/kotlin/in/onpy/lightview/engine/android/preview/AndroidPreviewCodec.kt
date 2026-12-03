@@ -5,8 +5,6 @@ import android.content.res.AssetFileDescriptor
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
-import android.os.SystemClock
-import android.util.Log
 import android.util.Size
 import `in`.onpy.lightview.engine.preview.EmbeddedPreview
 import `in`.onpy.lightview.engine.preview.EncodedImage
@@ -55,10 +53,8 @@ internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors, p
     }
 
     private fun original(file: SourceFile, kind: MediaKind): MasterResult {
-        val asked = SystemClock.elapsedRealtime()
         val slot = if (kind == MediaKind.Video) videoSlot else decodeSlot
         slot.acquire()
-        val started = SystemClock.elapsedRealtime()
         try {
             if (kind == MediaKind.Video) {
                 return when (val frame = videoFrames.frame(file, Previews.MASTER_LONG_EDGE)) {
@@ -100,10 +96,6 @@ internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors, p
             }
         } finally {
             slot.release()
-            // Time waiting for the slot, and holding it: for a video that includes reading
-            // the frame from the source, since the decoder reads as it decodes.
-            val now = SystemClock.elapsedRealtime()
-            Log.i(PERF_TAG, "decode $kind ${file.size}B waited=${started - asked}ms held=${now - started}ms")
         }
     }
 
@@ -218,10 +210,6 @@ internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors, p
             ?: MasterResult.Undecodable("The ${bitmap.width}×${bitmap.height} image could not be encoded as WebP")
 
     internal companion object {
-        /** Logcat tag of timing lines, for measuring where download time goes. */
-        const val PERF_TAG = "LightViewPerf"
-
-        /** One heavy decode at a time across the process, shared with [in.onpy.lightview.engine.android.Originals]. */
         val decodeSlot = Semaphore(1)
         val videoSlot = Semaphore(1)
 

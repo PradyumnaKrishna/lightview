@@ -104,7 +104,6 @@ enum SyncBackupMessage { data, details, complete }
 
 enum BackupEveryMessage { daily, weekly }
 
-/// The user's settings as the engine holds them.
 class SettingsMessage {
   SettingsMessage({
     required this.dailyLimit,
@@ -144,7 +143,6 @@ class SettingsMessage {
 
   int originalCacheBytes;
 
-  /// The timeline groups under day and month headings.
   bool groupByDate;
 
   /// Null for the default at the screen's width.
@@ -154,7 +152,6 @@ class SettingsMessage {
 
   BackupEveryMessage backupEvery;
 
-  /// Smart features analyse photos only while charging.
   bool analysisWhileChargingOnly;
 
   List<Object?> _toList() {
@@ -235,7 +232,6 @@ class SettingsMessage {
   }
 }
 
-/// One setting changed, with its new value.
 sealed class SettingChangeMessage {}
 
 class SetDailyLimitMessage extends SettingChangeMessage {

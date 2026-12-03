@@ -3,16 +3,11 @@ package `in`.onpy.lightview.engine.android
 
 import android.util.Log
 import `in`.onpy.lightview.engine.diagnostics.LogFile
+import `in`.onpy.lightview.engine.diagnostics.Logger
 
-/**
- * The engine's log: each line to logcat under [TAG] and to the [LogFile] the diagnostics
- * share, once [keepIn] has named it (lines before go to logcat only). One per process, as
- * logcat is. Lines name no file, folder or device ([LogFile]).
- *
- * [debug] lines (one per Drive request) go to the file and to logcat at debug level, so a
- * slow sync can be read back without filling logcat at info.
- */
-internal object EngineLog {
+// Lines name no file, folder or device. Debug lines go to logcat only, after
+// `adb shell setprop log.tag.LightView DEBUG`.
+internal object EngineLog : Logger {
     @Volatile private var file: LogFile? = null
 
     // A crash's lines are kept too, then Android's own handler runs.
@@ -27,18 +22,22 @@ internal object EngineLog {
 
     fun text(): String = file?.text().orEmpty()
 
-    fun debug(message: String) {
-        Log.d(TAG, message)
-        file?.write('D', message)
+    override fun debug(message: String) {
+        if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, message)
     }
 
-    fun info(message: String) {
+    override fun info(message: String) {
         Log.i(TAG, message)
         file?.write('I', message)
     }
 
-    /** A failure: logcat gets its whole stack, the file only its classes and frames. */
-    fun error(message: String, error: Throwable) {
+    override fun warn(message: String) {
+        Log.w(TAG, message)
+        file?.write('W', message)
+    }
+
+    // Logcat gets the whole stack; the file only classes and frames, as messages may quote names.
+    override fun error(message: String, error: Throwable) {
         Log.e(TAG, message, error)
         file?.write('E', message, error)
     }

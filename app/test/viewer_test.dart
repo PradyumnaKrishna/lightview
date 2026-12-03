@@ -289,5 +289,4 @@ String _idAt(WidgetTester tester, int index) =>
 
 String _firstId(WidgetTester tester) => _idAt(tester, 0);
 
-/// The item on the viewer's page in front.
 String _shown(WidgetTester tester) => tester.widget<AssetPage>(find.byType(AssetPage).hitTestable().first).item.id;

@@ -10,10 +10,8 @@ import 'clients.dart';
 import 'pigeon/library.g.dart' as pigeon;
 import 'pigeon/status.g.dart' as pigeon;
 
-/// The library over contract v2: the timeline, grids, albums, folders and search, and the
-/// status stream. Each stream is one channel the host serves to one listener: a provider.
+/// Each stream is one channel the host serves to one listener: a provider.
 class PigeonLibrary implements LibraryClient {
-  /// [api] is the generated one; tests pass a fake.
   PigeonLibrary([pigeon.LibraryApi? api]) : _library = api ?? pigeon.LibraryApi();
 
   final pigeon.LibraryApi _library;

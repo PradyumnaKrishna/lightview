@@ -79,10 +79,7 @@ class UserData(
 
     val people = PersonChoices(this, personRows)
 
-    /**
-     * Counts up after every write that touched a choice about people, here or merged from
-     * elsewhere (and after a refold), so `ml/People` regroups; its first value is no change.
-     */
+    /** Counts up after every write touching people's choices, here or merged, so `ml/People` regroups. */
     val peopleChanges: StateFlow<Long> = peopleChanged.asStateFlow()
 
     /**
@@ -124,7 +121,6 @@ class UserData(
         return true
     }
 
-    /** Sets or clears [mark] on [fingerprints]. */
     fun mark(fingerprints: Set<Fingerprint>, mark: Mark, on: Boolean) {
         if (fingerprints.isEmpty()) return
         val hexes = fingerprints.map { it.hex }
@@ -139,7 +135,6 @@ class UserData(
         )
     }
 
-    /** Which of [fingerprints] carry [mark] now. */
     fun marked(fingerprints: Set<Fingerprint>, mark: Mark): Set<Fingerprint> =
         fingerprints
             .map { it.hex }
@@ -148,7 +143,6 @@ class UserData(
             .filter { it.kind == mark.dbValue }
             .mapTo(mutableSetOf()) { Fingerprint(it.fingerprint) }
 
-    /** Creates an empty album and returns its ID. */
     fun createAlbum(name: AlbumName): String {
         val id = UUID.randomUUID().toString()
         write(listOf(Op(id, ALBUM, value = ON), Op(id, NAME, value = name.value)), copy = { copyAlbum(id) })
@@ -356,7 +350,6 @@ class UserData(
             }
         }
 
-    /** Merges well-formed operations [valid] now. */
     private fun mergeValid(valid: List<LoggedOp>, synced: Boolean): MergeReport =
         merged(
             valid.map {
@@ -568,7 +561,6 @@ class UserData(
      */
     fun revertTo(target: List<LoggedOp>, asOf: ClockTime): Int =
         synchronized(lock) {
-            // The folder list is left as it is: a revert is about marks, albums and people.
             fun winners(ops: List<LoggedOp>) =
                 ops
                     .filter { it.field in CHOICE_FIELDS || it.field in PersonChoices.FIELDS }
@@ -598,22 +590,6 @@ class UserData(
             ops.size
         }
 
-    /** Folds the whole log into the tables of current state again: what each write keeps. */
-    fun refold() =
-        synchronized(lock) {
-            val generation =
-                user.transactionWithResult {
-                    fold(choices.keys().executeAsList().map { it.subject to it.field_ })
-                    choices.bumpGeneration()
-                    choices.generation().executeAsOne()
-                }
-            catalog.transaction {
-                copyAll()
-                mirror.setGeneration(generation)
-            }
-            peopleChanged.value++
-        }
-
     private fun albumWrite(id: String, ops: List<Op>): AlbumResult =
         synchronized(lock) {
             if (choices.album(id).executeAsOneOrNull() == null) return AlbumResult.NotFound
@@ -639,14 +615,11 @@ class UserData(
             if (ops.any { it.field in PersonChoices.FIELDS }) peopleChanged.value++
         }
 
-    /** Logs [ops] as the user's, now, and folds them. */
     internal fun writeChoices(ops: List<Op>) = write(ops, copy = {})
 
-    /** One key's winning operation, or null when the log holds none. */
     internal fun winner(subject: String, field: String, item: String = ""): LoggedOp? =
         choices.winner(subject, field, item).executeAsOneOrNull()?.toLogged()
 
-    /** The winning operation of each item of one subject's [field]. */
     internal fun itemWinners(subject: String, field: String): List<LoggedOp> =
         choices.itemWinners(subject, field).executeAsList().map { it.toLogged() }
 
@@ -952,13 +925,8 @@ class UserData(
         }
 
     /**
-     * Projects the folded folders ([folded]) onto the catalog: its folders become the ones
-     * shown here, with their names, kinds and hidden folders. A catalog folder the fold says
-     * is not shown here goes, with its files, unless it moved to a place shown here, which
-     * then keeps its files to be matched by the next walk. "Not shown" only ever comes from
-     * an operation (taken out of the library, moved) or the user's choice
-     * here, never from something missing. A folder the log has never named stays (no
-     * decision is known about it). Idempotent: running it again changes nothing.
+     * "Not shown" only comes from an operation or the user's choice here, never from something missing, so a
+     * folder the log never named stays. One that moved to a place shown here keeps its files. Idempotent.
      */
     private fun copyFolders() {
         val folders = catalog.librarySourceQueries

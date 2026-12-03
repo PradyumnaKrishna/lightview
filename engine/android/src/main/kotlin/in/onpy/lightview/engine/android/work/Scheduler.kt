@@ -79,7 +79,8 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
                     run,
                     notification,
                     Pipeline.Turn.Await,
-                    // WorkManager may run a worker in-process: analysis waits for its own job (AnalysisJobs).
+                    // WorkManager may run a worker in-process: away from the app, analysis waits
+                    // for its own job (AnalysisJobs).
                     systemJob = false,
                 )
             if (outcome == RunOutcome.Retry) Result.retry() else Result.success()
@@ -131,7 +132,6 @@ internal object Scheduler {
     const val PERIODIC = "lightview.pipeline.periodic"
     const val CHARGING = "lightview.pipeline.charging"
 
-    /** Waits before retrying a run a failure cut short, doubling each time. */
     private val RETRY_BACKOFF_MINUTES = RETRY_AFTER.toMinutes()
     private val EVERY: Duration = Duration.ofHours(6)
     private val FLEX: Duration = Duration.ofHours(2)
@@ -195,11 +195,11 @@ internal object Scheduler {
      */
     fun after(workManager: WorkManager, next: Next, replaceWaiting: Boolean = true) {
         if (next !is Next.FollowUps) {
-            EngineLog.info("no follow-up")
+            EngineLog.debug("no follow-up")
             return
         }
         for (run in next.runs) {
-            EngineLog.info("follow-up in ${run.delay.seconds} s, network ${run.network}, charger ${run.charging}")
+            EngineLog.debug("follow-up in ${run.delay.seconds} s, network ${run.network}, charger ${run.charging}")
             once(workManager, RunTrigger.FollowUp, run.network, run.charging, batteryNotLow = true, replaceWaiting) {
                 if (!run.delay.isZero) setInitialDelay(run.delay.toMillis(), TimeUnit.MILLISECONDS)
             }
@@ -258,7 +258,6 @@ internal object Scheduler {
             .build()
 }
 
-/** Tags a request with what started it, for the run log. */
 internal fun trigger(trigger: RunTrigger) = "$TRIGGER${trigger.dbValue}"
 
 private fun triggerOf(tags: Set<String>) = RunTrigger.entries.firstOrNull { trigger(it) in tags } ?: RunTrigger.Other

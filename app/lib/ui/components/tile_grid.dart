@@ -4,8 +4,6 @@ import 'package:flutter/material.dart';
 import '../palette.dart';
 import '../tokens.dart';
 
-/// One tile of a [TileGrid]: a quiet icon and a label, with an optional line under
-/// the label ([detail]) and a count at the end ([badge]).
 class GridTileItem {
   const GridTileItem({required this.icon, required this.label, required this.onTap, this.detail, this.badge});
 
@@ -18,10 +16,6 @@ class GridTileItem {
   final int? badge;
 }
 
-/// Links laid out as Google Photos lays out its collections: [columns] of rounded
-/// tiles, each an icon and a label, the group's outer corners rounder than the inner
-/// ones so the tiles read as one block. [top], when given, is a wide tile across the
-/// block's first row, in the tiles' grey, holding what it is given.
 class TileGrid extends StatelessWidget {
   const TileGrid({super.key, required this.items, this.columns = 2, this.top});
 

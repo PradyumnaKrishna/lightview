@@ -36,19 +36,8 @@ class ModeChangeMessage {
   DownloadFailureMessage? failure;
 }
 
-/// One smart feature on this phone: its state ([downloadedBytes] of [downloadBytes] while
-/// downloading, [cantLoadReason] while it can't load), what it takes (every file it needs, one
-/// download), its licence, and whether the user accepted that licence here. [missingBytes]: what
-/// the add-on files still to fetch take while the feature is on and works without them, else 0, and
-/// [missingFiles] how many they are; downloading again fetches them alone. [left]: photos left of
-/// the pass its analysis is on (the first alone while it runs, then the deeper ones), [total]: what
-/// that pass covers, done and left, and [firstPassDone]: its first pass has nothing left, only
-/// deeper ones. [lastFailure]: the last download's, until the next one starts. People only: [mode],
-/// the committed one; [offered], whether Most accurate is offered on this phone; [accurateBytes],
-/// what Most accurate's own files download, and [accurateInstalledBytes], what those installed take
-/// on disk (going back to Standard removes them); [accurateSeconds], its first full run on this
-/// library as busy seconds, an estimate (0 where it isn't offered); [modeChange], a change under
-/// way or the last one that failed.
+/// [missingBytes]/[missingFiles]: optional add-on files not fetched yet (0 otherwise). [left] of [total]
+/// count the current pass. [accurateSeconds]: Most accurate's estimated first run in busy seconds, 0 where not offered.
 class FeatureMessage {
   FeatureMessage({
     required this.component,
@@ -67,7 +56,6 @@ class FeatureMessage {
     required this.consented,
     required this.offered,
     required this.accurateBytes,
-    required this.accurateInstalledBytes,
     required this.accurateSeconds,
   });
   ComponentMessage component;
@@ -80,7 +68,6 @@ class FeatureMessage {
   int left;
   int total;
   bool firstPassDone;
-  String? cantLoadReason;
   String licenceName;
   String licenceText;
   bool needsConsent;
@@ -89,7 +76,6 @@ class FeatureMessage {
   PeopleModeMessage? mode;
   bool offered;
   int accurateBytes;
-  int accurateInstalledBytes;
   int accurateSeconds;
   ModeChangeMessage? modeChange;
 }

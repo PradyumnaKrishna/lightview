@@ -16,11 +16,6 @@ import '../folders/folders_text.dart';
 import '../folders/sign_in.dart';
 import '../timeline/timeline_view.dart';
 
-/// The Photos tab: the timeline, which draws under the status bar and keeps its own
-/// insets. It shows as soon as the library has items, from the catalog alone; signed out,
-/// under a banner (timeline.md). Before there are items it leads to Sign in, the first run
-/// (the library's data in Drive), then Add a folder, which only then needs the account and folders.
-/// With no app bar, it picks status-bar icons that read on its background.
 class PhotosPage extends ConsumerWidget {
   const PhotosPage({super.key});
 
@@ -46,7 +41,6 @@ class PhotosPage extends ConsumerWidget {
   }
 }
 
-/// The library has no items yet: Sign in, Add a folder, or the empty timeline once it has folders.
 class _NoItems extends ConsumerWidget {
   const _NoItems();
 

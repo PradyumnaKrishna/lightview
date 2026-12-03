@@ -107,7 +107,6 @@ enum NotExportedMessage {
 
 enum UnreadableCauseMessage { headersTooLarge, unknownFormat, damaged }
 
-/// What opening an item gave.
 sealed class OpenedMessage {}
 
 /// [originalBytes]: what viewing the original downloads (for a motion photo, only the still's).

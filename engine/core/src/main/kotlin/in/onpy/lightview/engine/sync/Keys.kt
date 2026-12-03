@@ -43,8 +43,8 @@ interface LocalKeys {
  *    new library starts in their place.
  * 2. A library marked deleted stops this device ([SyncProblem.LibraryDeleted]): nothing is
  *    put back or written, and its choices stay.
- * 3. The head is computed ([EpochTree]) and taken (its key from this device's
- *    box, or the recovery key), this device signs in (its card at the head, its earlier
+ * 3. The head is computed ([EpochTree]) and taken (its key from this device's box, or the
+ *    recovery key), this device signs in (its card at the head, its earlier
  *    files signed), and each key intent not yet done in the head's chain is published as one
  *    epoch on the head; an epoch of this device's that lost a fork is published again on
  *    the winner, under the same recovery key. Nothing in Drive is ever rewritten: an intent
@@ -67,14 +67,6 @@ class Keys(
     private val intents: KeyIntents,
     private val derive: (Passphrase, ByteArray) -> BackupKey = { p, salt -> BackupKey.derive(p, salt) },
 ) {
-    /**
-     * What a run left: this device's [membership] (null when sync is off), the [problem] that
-     * keeps it from syncing as it should (one that [SyncProblem.stopsWrites]: nothing may be written),
-     * how turning on settled when it was asked ([turnOn]), whether the recovery key kept
-     * here gave way to a newer one the user asked for on another device ([keyReplaced]): the
-     * user is told once, as this device now shows that one; and the files a deletion of
-     * Drive's data stopped part-way left ([deleting]), null when none is under way.
-     */
     data class Report(
         val membership: Membership?,
         val problem: SyncProblem?,
@@ -89,17 +81,9 @@ class Keys(
     private val unreadable = mutableMapOf<String, TurnOnRefusal>()
 
     /**
-     * One run of the stage. A problem that [SyncProblem.stopsWrites] is kept as the write
-     * stop ([SyncStore.stop]), and the stop is cleared once a run takes the library's head in
-     * Drive. A change to the keys a sync of choices
-     * met ([SyncStore.keysDue]) is taken then too; otherwise (the head can't be taken, a
-     * failure) it stays due, and nothing is written meanwhile.
-     *
-     * @param join whether a turn-on intent is tried: false while the user is still to give
-     *   a recovery key the last try asked for.
-     * @param keepGoing asked between deletes of Drive's data: once false, the deletion stops
-     *   ([Report.deleting]) and goes on in a later run. The rest of a run is never cut.
-     * @throws SourceException when Drive can't be reached for now; the change stays due.
+     * A stop ([SyncProblem.stopsWrites]) is kept as [SyncStore.stop] and cleared, with
+     * [SyncStore.keysDue], once a run takes the head. Only deleting Drive's data stops at
+     * [keepGoing]; the rest of a run is never cut.
      */
     fun run(join: Boolean = true, keepGoing: () -> Boolean = { true }): Report =
         runOnce(join, keepGoing).also {
@@ -183,7 +167,6 @@ class Keys(
 
     private class Joining(val membership: Membership?, val state: Unlock.State)
 
-    /** Joins the library with [given], or the recovery key kept here, or starts one ([start]); [m] stays unless it opens. */
     private fun join(m: Membership?, given: Passphrase?): Joining {
         val kept = local.passphraseKey()
         val tried = given ?: local.passphrase()
@@ -237,10 +220,8 @@ class Keys(
     }
 
     /**
-     * Joins a library on epochs, as [view] shows them: finds an epoch [kept] or [tried] opens (the newest first,
-     * deriving a key for at most [MOST_DERIVED] salts), trusts it as written by a holder of
-     * the recovery key, follows the tree from the oldest of its parents to the head, and
-     * takes the head's keys with the recovery key.
+     * The epoch a recovery key opens is trusted as written by a holder of that key; the tree is
+     * followed from its oldest parent to the head.
      */
     private fun joinEpochs(m: Membership?, view: View, kept: BackupKey?, tried: Passphrase?, typed: Boolean): Joining {
         val epochs = view.epochs.values
@@ -367,9 +348,8 @@ class Keys(
     }
 
     /**
-     * Epochs deleted that nothing collects yet: this device's
-     * head, put back by [refresh] from what it read ([putBack]), or the head a device seen in
-     * the last [GRACE] says it took, gone from Drive with nothing built on it.
+     * A rollback: this device's head put back by [refresh], or the head a recently seen device says
+     * it took, gone with nothing built on it.
      */
     private fun rollback(view: View, head: String): SyncProblem? {
         if (putBack) {
@@ -684,15 +664,9 @@ class Keys(
     )
 
     /**
-     * Lists the epochs and cards in Drive and reads what is new: every epoch (each read once),
-     * and the cards [key] opens (each kept once checked). What is gone from Drive is
-     * forgotten, but what nothing may collect yet ([kept]), which goes back up: an epoch's
-     * file is its bytes, so the same file. Whether [head] went back up is [putBack].
-     *
-     * Epochs of libraries marked deleted ([marks]) are passed over, and their cards with
-     * them. When none of [key]'s library's epochs is listed (another library's counts for
-     * nothing), the library is gone from Drive ([vanished]):
-     * nothing goes back up, and nothing is forgotten.
+     * What nothing may collect yet goes back up (an epoch's file is its bytes, so the same file).
+     * With none of [key]'s library's epochs listed, the library is gone ([vanished]) and nothing is
+     * forgotten.
      */
     private fun refresh(key: DataKey?, head: String? = null): View {
         listed = data.list(Epoch.PREFIX)

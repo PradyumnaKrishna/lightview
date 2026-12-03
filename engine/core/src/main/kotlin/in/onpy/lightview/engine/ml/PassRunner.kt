@@ -5,9 +5,7 @@ import java.io.File
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** What one pass on one photo gave. */
 internal sealed interface PassResult {
-    /** Something to keep. */
     data class Kept(val result: DerivedStore.Result) : PassResult
 
     data class PhotoFailed(val detail: String) : PassResult
@@ -15,17 +13,11 @@ internal sealed interface PassResult {
     data class Unloadable(val model: Model, val detail: String) : PassResult
 }
 
-/**
- * The ports a pass runs on, opened from [runtime] by model the first time each is asked for and
- * kept until [close]. Used from one thread at a time.
- *
- * @param files the installed file of each model the pass uses.
- */
+/** Used from one thread at a time. */
 internal class PassPorts(private val runtime: ModelRuntime, private val files: Map<Model, File>) : AutoCloseable {
     private val opened = mutableMapOf<Model, Inferred<ModelPort>>()
     private val openNanos = mutableMapOf<Model, Long>()
 
-    /** [pass]'s models whose sessions aren't open yet. */
     fun unopened(pass: Pass): List<Model> = pass.models.filter { it !in opened }
 
     /** Since this was last asked: ports outlive a slice. */
@@ -99,7 +91,6 @@ internal object PassRunner {
         val points = found.map { Align.pointsIn(whole, it) }
         val chips = report.time(Step.Chips) { points.map { Align.chip(whole, it, template, side) } }
         val raw = report.time(Step.Embed) { embedder.embedAll(chips) }.orElse { return failure(pass.comparer, it) }
-        if (raw.size != found.size) return PassResult.PhotoFailed("${raw.size} vectors for ${found.size} faces")
         val faces =
             found.indices.map { i ->
                 val (vector, norm) = unit(raw[i]) ?: return PassResult.PhotoFailed(NOT_FINITE)
@@ -150,7 +141,6 @@ internal object PassRunner {
         return if (vector.all(Float::isFinite)) vector to norm else null
     }
 
-    /** One vector for the whole photo. */
     private fun image(pass: Pass.Encode, ports: PassPorts, image: Pixels, report: PassReport): PassResult {
         val encoder = ports.encoder(pass.encoder).orElse { return failure(pass.encoder, it) }
         val vector = report.time(Step.Encode) { encoder.encode(image) }.orElse { return failure(pass.encoder, it) }
@@ -173,7 +163,7 @@ internal object PassRunner {
             listOf(face.left, face.top, face.right, face.bottom, face.score) +
                 face.keypoints.flatMap { listOf(it.x, it.y) }
         val measures = listOf(quality.sharpness, quality.yaw, quality.pitch)
-        if (!(values + measures).all(Float::isFinite) || !vector.all(Float::isFinite)) return null
+        if (!(values + measures).all(Float::isFinite)) return null
 
         fun t(v: Float) = (v * DerivedStore.Face.THOUSANDTHS).roundToInt().coerceIn(0, DerivedStore.Face.THOUSANDTHS)
         return DerivedStore.Face(

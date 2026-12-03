@@ -12,11 +12,7 @@ import '../../people/faces.dart';
 import '../../people/people_text.dart';
 import 'details_people.dart';
 
-/// The Faces sheet's body: every face in item [itemId],
-/// the named under "In this photo", the rest under "Not named yet" marked "?", and those at the
-/// back ([FaceInItem.atBack]), which the details leave out, folded into one row until it is
-/// tapped. The selected face is ringed; a tap on a face goes to [onFace], and Done to [onDone].
-/// Built afresh for each item, so paging folds them again.
+/// Keyed by item, so paging folds the faces at the back again.
 class FacesSheet extends ConsumerStatefulWidget {
   FacesSheet({required this.itemId, required this.onFace, required this.onDone}) : super(key: ValueKey(itemId));
 

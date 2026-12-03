@@ -4,23 +4,21 @@ import 'package:flutter/material.dart';
 import '../../domain/models/smart_features.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import 'smart_features_text.dart';
 
-/// Shows [feature]'s model licence as the consent dialog before its download: Cancel or
-/// Accept, true when accepted.
 Future<bool> showLicence(BuildContext context, SmartFeature feature) => showDialog<bool>(
   context: context,
   builder: (context) {
     final text = Theme.of(context).textTheme;
-    final consent = featureText(feature.feature).consent;
     return AlertDialog(
-      title: Text(consent?.title ?? feature.licenceName),
+      title: const Text('InsightFace\'s licence'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: Space.m,
         children: [
-          if (consent != null) Text(consent.intro),
+          const Text(
+            'People uses face models from InsightFace. Their licence allows non-commercial research use only:',
+          ),
           // The licence alone scrolls, between the lines around it.
           Flexible(
             child: DecoratedBox(
@@ -31,7 +29,7 @@ Future<bool> showLicence(BuildContext context, SmartFeature feature) => showDial
               ),
             ),
           ),
-          if (consent != null) Text(consent.outro),
+          const Text('You accept it for this phone. The models come from InsightFace\'s own release.'),
         ],
       ),
       actions: [

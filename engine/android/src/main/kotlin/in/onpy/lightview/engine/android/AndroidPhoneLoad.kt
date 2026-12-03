@@ -8,7 +8,6 @@ import android.os.PowerManager
 import `in`.onpy.lightview.engine.ml.Memory
 import `in`.onpy.lightview.engine.ml.PhoneLoad
 
-/** Android's own reads of the phone's memory and heat. */
 internal class AndroidPhoneLoad(private val context: Context) : PhoneLoad {
     override fun memory(): Memory {
         val info = ActivityManager.MemoryInfo()
@@ -21,11 +20,8 @@ internal class AndroidPhoneLoad(private val context: Context) : PhoneLoad {
             PowerManager.THERMAL_STATUS_SEVERE
 }
 
-/**
- * Whether this phone can take r50, so Most accurate is offered and r50 may run under XNNPACK:
- * Android's 6 GB memory tier or above, and not a low-RAM device. On API 34+ the retail size (`advertisedMem`) decides; below it `totalMem` at
- * 4800 MiB, the Memory Limiter's own 6 GB floor.
- */
+// Android's 6 GB memory tier: on API 34+ the retail size decides; below it totalMem at 4800 MiB,
+// the floor Android's memory tiers use for 6 GB.
 internal fun capable(context: Context): Boolean {
     val manager = context.getSystemService(ActivityManager::class.java)
     if (manager.isLowRamDevice) return false

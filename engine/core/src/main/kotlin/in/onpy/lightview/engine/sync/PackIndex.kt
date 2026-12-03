@@ -15,10 +15,8 @@ enum class ItemKind(val wire: String, val version: Long) {
 }
 
 /**
- * One item in a pack: its [id] ([DataKey.itemId]), the content's [fingerprint], its [kind]
- * and [version], where it lies in the pack ([offset], [length], sealed), the [month] it was
- * taken, and the [hint] a device listing the same file matches with no read (its content
- * key: file ID, size, modified time; null when the writer had no listed file for it).
+ * [hint] is the content key (file ID, size, modified time) by which a device listing the same file
+ * matches it with no read; null when the writer listed none.
  */
 data class IndexedItem(
     val id: String,

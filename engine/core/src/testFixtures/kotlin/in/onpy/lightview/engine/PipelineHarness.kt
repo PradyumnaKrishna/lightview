@@ -81,18 +81,15 @@ class PipelineHarness(
         val bytesRead: Long = 0,
     )
 
-    /** What deriving thumbnails used. */
     data class ThumbnailResult(val fromPreviews: Int, val fromEmbedded: Int)
 
     fun rebuilt(): PipelineHarness =
         PipelineHarness(source, TestCatalog(), kept, user, codec, clock, files, derived, models)
 
-    /** What the Analysis stage found, over this catalog's mirror. */
     val store: DerivedStore by lazy { DerivedStore(derived, catalog.db, clock) }
 
     val choices: UserData by lazy { UserData(user, catalog.db, clock).also { it.syncMirror() } }
 
-    /** People over what analysis kept and the user's choices. */
     val people: People by lazy { People(store, catalog.db, choices.people, models = fakeCatalog()) }
 
     fun faces(decoder: PixelDecoder, who: Map<String, FloatArray>): (Pixels) -> FloatArray? {

@@ -31,7 +31,6 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
             .map(::packOf)
             .distinct()
 
-    /** The pack that gives [model]. */
     fun packOf(model: Model): ModelPack = packs.first { model in it.models }
 
     /** By model name: a profile belongs to the network, so a file re-hosted or superseded since keeps it. */
@@ -98,9 +97,9 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
             )
 
         /**
-         * `w600k_r50`'s middle setting: its cosines run
-         * higher than MobileFaceNet's, so the norm Good bar, link, join and the vote floor move up;
-         * its norms are lower, and telling faces apart levels off from 21.
+         * `w600k_r50`'s middle setting: its cosines run higher than MobileFaceNet's, so the norm
+         * Good bar, link, join and the vote floor move up; its norms are lower, and telling faces
+         * apart levels off from 21.
          */
         private val ARCFACE_R50 =
             MOBILEFACENET.copy(
@@ -112,9 +111,10 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
 
         private const val MB = 1L shl 20
 
-        // PSS a session adds on a mid-range tablet: det_500m 58, det_2.5g 47, mbf 41 with
-        // up to 4 faces and 93 with a batch of 16 (PassRunner's EMBED_BATCH). The others: architecture
-        // §8.2 (r50 about 460 MB on CPU); Photo search's has no measure: twice its file.
+        // PSS a session adds, measured on a mid-range tablet: det_500m 58, det_2.5g 47, mbf 41 with up to 4
+        // faces and 93 with a batch of 16 (PassRunner's EMBED_BATCH). r50: about 460 MB on CPU, the
+        // Most accurate level's. Photo search's has no
+        // measure: twice its file.
         private const val SCRFD_500M_BYTES = 70 * MB
         private const val SCRFD_2_5G_BYTES = 60 * MB
         private const val SCRFD_10G_BYTES = 125 * MB

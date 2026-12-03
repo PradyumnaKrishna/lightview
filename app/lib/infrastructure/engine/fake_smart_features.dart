@@ -21,12 +21,7 @@ class FakeSmartFeatures implements SmartFeaturesClient {
   /// once, then clears.
   DownloadFailure? failAddOnNext;
 
-  /// Features that are on without their add-on file, as a test sets them ([loseAddOn]).
   final _lacking = <Feature>{};
-
-  final _left = <Feature, int>{};
-  final _total = <Feature, int>{};
-  final _firstPassDone = <Feature>{};
 
   final _states = <Feature, FeatureState>{for (final f in Feature.values) f: const FeatureOff()};
   final _consented = <Feature>{};
@@ -38,23 +33,7 @@ class FakeSmartFeatures implements SmartFeaturesClient {
   ModeChange? _modeChange;
   var _modeCancelled = false;
 
-  /// The features now, as [features] gives them.
   List<SmartFeature> get now => [for (final f in Feature.values) _feature(f)];
-
-  /// Leaves [feature], when on, working without its add-on file: the page offers to download it.
-  void loseAddOn(Feature feature) {
-    if (_addOnBytes.containsKey(feature) && _states[feature] is FeatureOn) _lacking.add(feature);
-    _changed();
-  }
-
-  /// Sets what is left of [feature]'s analysis: [left] photos of [total] (by default [left]), with
-  /// its first pass [firstPassDone] or not.
-  void analysing(Feature feature, {required int left, int? total, bool firstPassDone = false}) {
-    _left[feature] = left;
-    _total[feature] = total ?? left;
-    firstPassDone ? _firstPassDone.add(feature) : _firstPassDone.remove(feature);
-    _changed();
-  }
 
   bool get peopleOn => _states[Feature.people] is FeatureOn;
 
@@ -179,9 +158,9 @@ class FakeSmartFeatures implements SmartFeaturesClient {
     installedBytes: _installed(f),
     missingBytes: _lacking.contains(f) ? _addOnBytes[f]! : 0,
     missingFiles: _lacking.contains(f) ? 1 : 0,
-    left: _left[f] ?? 0,
-    total: _total[f] ?? 0,
-    firstPassDone: _left[f] == null || _firstPassDone.contains(f),
+    left: 0,
+    total: 0,
+    firstPassDone: true,
     licenceName: _licences[f]!.name,
     licenceText: _licences[f]!.text,
     needsConsent: _licences[f]!.needsConsent,
@@ -190,14 +169,11 @@ class FakeSmartFeatures implements SmartFeaturesClient {
     mode: f == Feature.people ? _mode : null,
     offered: f == Feature.people && offered,
     accurateBytes: f == Feature.people ? _accurateBytes : 0,
-    accurateInstalledBytes: f == Feature.people && _mode == PeopleMode.mostAccurate ? _accurateInstalledBytes : 0,
     accurateSeconds: f == Feature.people && offered ? _accurateSeconds : 0,
     modeChange: f == Feature.people ? _modeChange : null,
   );
 }
 
-/// The release's own sizes and licences, as the engine's catalog pins them: People is
-/// buffalo_sc and the refining finder's file (3,051,684 bytes of download).
 const _sizes = {
   Feature.people: (download: 18021066, installed: 19432925),
   Feature.photoSearch: (download: 94098316, installed: 94098316),

@@ -7,14 +7,10 @@ import 'package:flutter/material.dart';
 import 'palette.dart';
 import 'tokens.dart';
 
-/// The corner radius of a face [size] across: faces are circles.
 double faceRadius(double size) => size / 2;
 
 double faceMarkRadius(double size) => math.max(size * Radii.faceMark, Radii.s);
 
-/// A person's face as a circle [size] across: the square crop at [path], or the photo
-/// placeholder's grey while there is none (still loading, or no kept preview yet), so a
-/// grid of faces keeps its shape. [ringed] rings it in the action colour.
 class FaceAvatar extends StatelessWidget {
   const FaceAvatar({super.key, required this.path, required this.size, this.ringed = false});
 

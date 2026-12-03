@@ -22,7 +22,6 @@ void main() {
 
   Finder row(String title) => find.widgetWithText(ListTile, title);
 
-  /// Opens Settings › Smart features over a fake engine.
   Future<void> openSmartFeatures(WidgetTester tester, {Duration stepTime = Duration.zero, bool offered = true}) async {
     features = FakeSmartFeatures(stepTime: stepTime, offered: offered);
     final engine = FakeEngine(itemCount: 200, smartFeatures: features);
@@ -38,7 +37,6 @@ void main() {
 
   SmartFeature people() => features.now.firstWhere((x) => x.feature == Feature.people);
 
-  /// Turns People on and opens its page.
   Future<void> openPeople(WidgetTester tester) async {
     await tap(tester, row('People'));
     await tap(tester, inDialog('Accept'));
@@ -48,7 +46,6 @@ void main() {
     await tap(tester, row('People'));
   }
 
-  /// Picks Most accurate on People's page.
   Future<void> chooseMostAccurate(WidgetTester tester) async {
     await tester.ensureVisible(find.text('Most accurate'));
     await tester.tap(find.text('Most accurate'));

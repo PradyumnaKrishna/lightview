@@ -33,7 +33,6 @@ void main() {
       LicenseEntryWithLineBreaks(['ONNX Runtime'], _onnxRuntimeLicence),
     ]),
   );
-  // The real engine, or with --dart-define=ENGINE=fake the generated library.
   runApp(
     ProviderScope(
       overrides: const String.fromEnvironment('ENGINE') == 'fake' ? FakeEngine().overrides : const [],
@@ -42,7 +41,6 @@ void main() {
   );
 }
 
-/// Light View: the theme for each brightness, and one router for the app's lifetime.
 class LightViewApp extends ConsumerStatefulWidget {
   const LightViewApp({super.key});
 
@@ -90,7 +88,6 @@ class _LightViewAppState extends ConsumerState<LightViewApp> {
   }
 }
 
-/// ONNX Runtime's licence, which runs the smart features' models.
 const _onnxRuntimeLicence = '''MIT License
 
 Copyright (c) Microsoft Corporation

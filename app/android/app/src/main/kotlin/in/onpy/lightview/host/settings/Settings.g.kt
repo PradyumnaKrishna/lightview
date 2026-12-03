@@ -289,11 +289,7 @@ enum class BackupEveryMessage(val raw: Int) {
   }
 }
 
-/**
- * The user's settings as the engine holds them.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
+/** Generated class from Pigeon that represents data sent in messages. */
 data class SettingsMessage (
   val dailyLimit: DailyLimitMessage,
   /** Hotspots and metered Wi-Fi count as mobile data. */
@@ -307,13 +303,11 @@ data class SettingsMessage (
   val pausedUntil: Long? = null,
   val workInForeground: Boolean,
   val originalCacheBytes: Long,
-  /** The timeline groups under day and month headings. */
   val groupByDate: Boolean,
   /** Null for the default at the screen's width. */
   val timelineColumns: Long? = null,
   val syncBackup: SyncBackupMessage,
   val backupEvery: BackupEveryMessage,
-  /** Smart features analyse photos only while charging. */
   val analysisWhileChargingOnly: Boolean
 )
  {
@@ -389,8 +383,6 @@ data class SettingsMessage (
 }
 
 /**
- * One setting changed, with its new value.
- *
  * Generated class from Pigeon that represents data sent in messages.
  * This class should not be extended by any user class outside of the generated file.
  */

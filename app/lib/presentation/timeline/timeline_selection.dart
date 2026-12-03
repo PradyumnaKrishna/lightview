@@ -17,10 +17,7 @@ import '../people/people_actions.dart';
 import '../people/people_text.dart';
 import '../repair/repair_sheet.dart';
 
-/// The timeline's selection chrome while [selecting]: the count at the top left and the
-/// action sheet at the bottom, which slide in as selecting starts and out after (the
-/// sliding selection bar). Fills the timeline's area; only the two take
-/// touches.
+/// Fills the timeline's area; only the count and the sheet take touches.
 class TimelineSelectionBars extends StatelessWidget {
   const TimelineSelectionBars({super.key, required this.scope, required this.selecting});
 
@@ -55,8 +52,6 @@ class TimelineSelectionBars extends StatelessWidget {
   );
 }
 
-/// "✕ N" floating at the top left while selecting, level with the date pill, as the
-/// selection's count; tapping it clears the selection.
 class _SelectionCount extends ConsumerWidget {
   const _SelectionCount({required this.scope});
 
@@ -100,8 +95,6 @@ class _SelectionCount extends ConsumerWidget {
   }
 }
 
-/// The selection sheet: every action in one row, and a line
-/// on what the selection holds. Each action applies to the whole selection, then clears it.
 class _SelectionSheet extends ConsumerWidget {
   const _SelectionSheet({required this.scope});
 
@@ -113,7 +106,6 @@ class _SelectionSheet extends ConsumerWidget {
     final hidden = scope.kind == ScopeKind.hidden;
     final archived = scope.kind == ScopeKind.archived;
     final allFavorites = summary != null && summary.count > 0 && summary.favorites == summary.count;
-    // Applies to what is selected now, then clears the selection.
     VoidCallback act(Future<void> Function(Set<String> ids) action) => () async {
       final selection = ref.read(selectionProvider(scope).notifier);
       await action(ref.read(selectionProvider(scope)));
@@ -155,7 +147,6 @@ class _SelectionSheet extends ConsumerWidget {
           label: hidden ? 'Unhide' : 'Hide',
           onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.hidden, on: !hidden)),
         ),
-        // Last but Repair, as in Google Photos.
         if (!hidden)
           (
             icon: archived ? Icons.unarchive_outlined : Icons.archive_outlined,

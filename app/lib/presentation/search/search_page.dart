@@ -19,8 +19,6 @@ import '../people/people_text.dart';
 import '../timeline/timeline_view.dart';
 import 'search_filters.dart';
 
-/// Search: words and filters over the catalog on the phone, the
-/// results in the timeline's grid. Before any search, quick links.
 class SearchPage extends ConsumerStatefulWidget {
   const SearchPage({super.key});
 
@@ -34,7 +32,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   /// Null before any search: the quick links show.
   SearchQuery? _query;
 
-  /// How the date chip names the chosen range.
   String? _dateLabel;
 
   @override
@@ -166,7 +163,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         if (ids.contains(p.id)) p,
   ];
 
-  /// Quick links before any search, then the results.
   Widget _body(SearchQuery? query) => query == null
       ? ListView(
           children: [
@@ -186,8 +182,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       : _Results(scope: searchScope(query));
 }
 
-/// Search's People row: the faces of people not chosen yet,
-/// or, while a name is being typed, those it matches; nothing while People is off.
 class _PeopleRow extends ConsumerWidget {
   const _PeopleRow({required this.typed, required this.chosen, required this.onPicked});
 
@@ -270,6 +264,5 @@ String _types(Set<SearchType> types) {
   return types.length == 1 ? searchTypeName(first) : '${searchTypeName(first)} +${types.length - 1}';
 }
 
-/// "Still reading 1,204 photos' details: places and cameras may be missing".
 String _incomplete(int left) =>
     'Still reading ${formatCount(left)} photos\' details: places and cameras may be missing';

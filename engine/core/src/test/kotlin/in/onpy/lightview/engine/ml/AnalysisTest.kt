@@ -748,3 +748,5 @@ class AnalysisTest {
             assertTrue(photos.all { h.store.faces(h.contentKey(it)).size == 1 })
         }
 }
+
+internal fun Analysis.left(): Map<PassId, Int> = counts().filterValues { it.left > 0 }.mapValues { it.value.left }

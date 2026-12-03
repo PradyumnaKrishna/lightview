@@ -7,8 +7,6 @@ typedef WorkNow = ({WorkStage stage, String? itemId, String name, int bytes, int
 
 enum WorkResult { done, failed, stopped }
 
-/// Why work failed or stopped: the source's causes (as [Cause]'s), today's data limit,
-/// details that couldn't be read from the file, or a file this phone can't decode.
 enum WorkWhy {
   offline,
   signedOut,
@@ -21,7 +19,6 @@ enum WorkWhy {
   undecodable,
 }
 
-/// A piece of work that ended, newest first; [why] it failed or stopped, when known.
 typedef WorkDone = ({String name, WorkResult result, DateTime at, WorkWhy? why});
 
 /// Pushed only while watched, at most four times a second.

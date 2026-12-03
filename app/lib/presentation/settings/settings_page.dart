@@ -9,9 +9,6 @@ import '../../ui/components/link_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/tokens.dart';
 
-/// Settings, laid out as Signal's: one row per page, an icon and
-/// a title alone, with no state under them: Backup and sync, Data and battery, Storage,
-/// Devices, Smart features, then About. Share diagnostics is the app bar's bug icon.
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 

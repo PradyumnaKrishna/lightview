@@ -47,10 +47,6 @@ class OwnerReads internal constructor(
         }
     }
 
-    /**
-     * Waits, at most a minute, while the user waits for a read of their own; background work calls it before
-     * each file.
-     */
     suspend fun awaitIdle() {
         withTimeoutOrNull(OWNER_YIELD) { waiting.first { it == 0 } }
     }
@@ -64,8 +60,8 @@ class OwnerReads internal constructor(
             val content =
                 database.previewQueries.contentOf(assetId).executeAsOneOrNull()
                     ?: return@withContext OpenResult.Gone
-            // "Never" on mobile data covers the user's own reads too: playing streams the
-            // original, and a photo without a kept master would be downloaded now.
+            // With opened photos not allowed on mobile data, playing would stream the original, and a
+            // photo without a kept master would be downloaded now.
             val video = MediaKind.fromDb(content.kind) == MediaKind.Video
             if (!fetch && !video && !files.master(content.content_key).isFile) return@withContext OpenResult.NotKept
             val noMobileData = noMobileData()
@@ -287,17 +283,8 @@ class OwnerReads internal constructor(
         }
     }
 
-    /** The user's hidden items among [assetIds]: never shared or saved (features 4.8). Call on IO. */
     private fun hiddenAmong(assetIds: List<String>): Set<String> =
         assetIds.chunked(CHUNK).flatMapTo(mutableSetOf()) { database.userMirrorQueries.hiddenAmong(it).executeAsList() }
-
-    /** Empties the original cache, returning the bytes freed; viewing an original again downloads it again. */
-    suspend fun clearOriginals(): Long =
-        withContext(Dispatchers.IO) {
-            val bytes = originals.cachedBytes()
-            originals.clear()
-            bytes
-        }
 
     private fun originalFile(content: Asset_content) =
         OriginalFile(
@@ -320,7 +307,6 @@ class OwnerReads internal constructor(
     }
 }
 
-/** Outcome of [LightViewEngine.viewOriginal]. */
 sealed interface OriginalResult {
     data class Ready(val path: String, val width: Int, val height: Int) : OriginalResult
 
@@ -337,7 +323,6 @@ sealed interface OriginalResult {
 
 data class ExportRun(val results: List<ItemExport>, val stopped: Boolean = false)
 
-/** Outcome of [LightViewEngine.open]. */
 sealed interface OpenResult {
     data class Photo(
         val masterPath: String,

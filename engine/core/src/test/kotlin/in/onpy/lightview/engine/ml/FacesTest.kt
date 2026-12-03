@@ -18,7 +18,6 @@ class FacesTest {
                 .packFor(Component.People)
                 .model(Role.FaceDetector)
                 .contract,
-            Scrfd.FLOOR,
         )
 
     private fun outputs(hit: (List<FloatArray>) -> Unit): List<FloatArray> {

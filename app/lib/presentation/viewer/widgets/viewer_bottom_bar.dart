@@ -14,8 +14,6 @@ import '../../choices/choice_actions.dart';
 import '../viewer_state.dart';
 import 'viewer_top_bar.dart';
 
-/// Share (not for a hidden item), Hide or Unhide, Archive or Unarchive (not for a hidden
-/// item) and, for photos, Original, solid once the original shows.
 class ViewerBottomBar extends ConsumerWidget {
   const ViewerBottomBar({super.key, required this.item, required this.marked, required this.onMark});
 

@@ -5,14 +5,8 @@ import 'dart:math';
 import '../../domain/models/people.dart';
 import 'clients.dart';
 
-/// People for tests and `ENGINE=fake`, over the fake library's [itemIds]: [named] people,
-/// then groups of 10 photos or more and smaller ones. The newest photo holds everyone, the
-/// smallest groups as small faces at the back, and the next one only people nobody named. The
-/// first named person is also suggested the last one ("Same person?"); no face has a picture,
-/// so faces show as the placeholder grey. [onChanged] follows every change. Contacts start
-/// not allowed ([contacts]), and asking allows them.
 class FakePeople implements PeopleClient {
-  FakePeople(List<String> itemIds, {int named = 6, this.onChanged, this.contacts = ContactsAccess.ask}) {
+  FakePeople(List<String> itemIds, {int named = 6, this.onChanged}) {
     const names = ['Asha', 'Ravi', 'Maa', 'Papa', 'Kabir', 'Meera', 'Dev', 'Nani'];
     final scale = max(1, itemIds.length ~/ 400);
     final sizes = [
@@ -43,13 +37,12 @@ class FakePeople implements PeopleClient {
   }
 
   final void Function()? onChanged;
-  ContactsAccess contacts;
+  var _contacts = ContactsAccess.ask;
   final _people = <String, _FakePerson>{};
   final _changes = StreamController<PeopleShown>.broadcast();
 
   final _moves = <String, String>{};
 
-  /// What each undo handle takes back.
   final _undos = <int, void Function()>{};
 
   final _refused = <String, Set<String>>{};
@@ -67,6 +60,8 @@ class FakePeople implements PeopleClient {
   };
 
   _FakePerson? _find(String id) => _people[_resolve(id)];
+
+  bool isHidden(String? personId) => personId != null && (_find(personId)?.hidden ?? false);
 
   List<Person> get now {
     final shown = [
@@ -109,10 +104,9 @@ class FakePeople implements PeopleClient {
       for (final g in _people.values)
         if (g.name == null && g.id != personId && !g.hidden && g.slot % every == person.slot % every)
           if (facesOf(g) case final faces when faces.isNotEmpty)
-            (group: g.id, faces: faces.reversed.toList(), score: 0.9 - g.slot / 100, person: false),
+            (group: g.id, faces: faces.reversed.toList(), person: false),
       if (alike != null && !alike.hidden)
-        if (facesOf(alike) case final faces when faces.isNotEmpty)
-          (group: alike.id, faces: faces, score: 0.6, person: true),
+        if (facesOf(alike) case final faces when faces.isNotEmpty) (group: alike.id, faces: faces, person: true),
     ];
   }
 
@@ -125,16 +119,6 @@ class FakePeople implements PeopleClient {
         asked.add((personId: p.id, suggestion: s));
       }
     }
-    // As the engine orders them: faces a yes places times how often it is a yes, then score, then IDs.
-    double gain(Question q) => q.suggestion.faces.length * (q.suggestion.score < 0.4 ? 0.97 : 0.998);
-    asked.sort((a, b) {
-      final byGain = gain(b).compareTo(gain(a));
-      if (byGain != 0) return byGain;
-      final byScore = b.suggestion.score.compareTo(a.suggestion.score);
-      if (byScore != 0) return byScore;
-      final byGroup = a.suggestion.group.compareTo(b.suggestion.group);
-      return byGroup != 0 ? byGroup : a.personId.compareTo(b.personId);
-    });
     final seen = <String>{};
     return [
       for (final q in asked)
@@ -210,21 +194,14 @@ class FakePeople implements PeopleClient {
     final found = [
       for (final p in _people.values)
         if (p.items.contains(itemId) && !_ignored.contains(_faceOf(itemId, p.slot).key))
-          (face: _faceOf(itemId, p.slot), id: p.id, name: p.name, hidden: p.hidden),
+          (face: _faceOf(itemId, p.slot), id: p.id, name: p.name),
       for (final f in _loose.values)
-        if (f.itemId == itemId && _owner(f) == null && !_ignored.contains(f.key))
-          (face: f, id: null, name: null, hidden: false),
+        if (f.itemId == itemId && _owner(f) == null && !_ignored.contains(f.key)) (face: f, id: null, name: null),
     ];
     final widest = found.fold(0, (w, f) => max(w, f.face.x1 - f.face.x0));
     return [
       for (final f in found)
-        (
-          face: f.face,
-          personId: f.id,
-          name: f.name,
-          personHidden: f.hidden,
-          atBack: f.name == null && (f.face.x1 - f.face.x0) * 2 < widest,
-        ),
+        (face: f.face, personId: f.id, name: f.name, atBack: f.name == null && (f.face.x1 - f.face.x0) * 2 < widest),
     ];
   }
 
@@ -237,7 +214,7 @@ class FakePeople implements PeopleClient {
     if (trimmed.length > 100) return const PersonBadName();
     final person = _find(id);
     if (person == null) return const PersonNotFound();
-    final group = isGroupId(person.id) ? person.id : null;
+    final group = _isGroupId(person.id) ? person.id : null;
     final before = person.name;
     final owner = _own(person);
     owner.name = trimmed.isEmpty ? null : trimmed;
@@ -311,9 +288,6 @@ class FakePeople implements PeopleClient {
     _changed();
   }
 
-  /// Holds a merge's answer once it is made, as the engine answers after writing it, for tests.
-  Completer<void>? holdMerge;
-
   @override
   Future<PersonOutcome> merge(String into, List<String> others) async {
     final target = _find(into);
@@ -340,7 +314,6 @@ class FakePeople implements PeopleClient {
       }
     };
     _changed();
-    await holdMerge?.future;
     return PersonDone(target.id, undo: undo, change: _version);
   }
 
@@ -360,7 +333,7 @@ class FakePeople implements PeopleClient {
 
   /// A group the user changes becomes a person with a new ID, as the engine's do.
   _FakePerson _own(_FakePerson p) {
-    if (!isGroupId(p.id)) return p;
+    if (!_isGroupId(p.id)) return p;
     final id = 'person-new-${_nextId++}';
     final entries = [for (final e in _people.entries) e.key == p.id ? MapEntry(id, p) : e];
     _people
@@ -387,14 +360,14 @@ class FakePeople implements PeopleClient {
   }
 
   @override
-  Future<ContactsAccess> contactsAccess() async => contacts;
+  Future<ContactsAccess> contactsAccess() async => _contacts;
 
   @override
-  Future<ContactsAccess> askForContacts() async => contacts = ContactsAccess.allowed;
+  Future<ContactsAccess> askForContacts() async => _contacts = ContactsAccess.allowed;
 
   @override
   Future<List<String>> contactNames(String query, int limit) async {
-    if (contacts != ContactsAccess.allowed) return [];
+    if (_contacts != ContactsAccess.allowed) return [];
     const names = ['Kabir Singh', 'Meera Iyer', 'Rahul Sharma', 'Rani Masi', 'Ravi', 'Zoya Ali'];
     final words = query.trim().toLowerCase();
     return [
@@ -420,3 +393,5 @@ class _FakePerson {
   Face cover;
   final int slot;
 }
+
+bool _isGroupId(String id) => id.startsWith('group:');

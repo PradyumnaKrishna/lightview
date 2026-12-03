@@ -60,8 +60,6 @@ CREATE TABLE face_group (
     group_id INTEGER NOT NULL
 );
 
-CREATE INDEX face_group_group ON face_group(group_id);
-
 -- next_group is never reused, so a gone group's ID never names another.
 CREATE TABLE grouping_state (
     id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
@@ -108,7 +106,6 @@ DELETE FROM face_near WHERE face_id = ?;
 dropFaceVector:
 DELETE FROM face_vector WHERE face_id = ? AND comparer = ?;
 
--- The comparers with a vector or list of a face.
 comparersOf:
 SELECT comparer FROM face_vector WHERE face_id = :id UNION SELECT comparer FROM face_near WHERE face_id = :id;
 
@@ -118,14 +115,12 @@ INSERT OR REPLACE INTO face_vector(face_id, comparer, vector, scale, norm) VALUE
 vectorIds:
 SELECT face_id FROM face_vector WHERE comparer = ?;
 
--- Every face that has a vector of the comparer: its vector, for FaceGraph.
 faceVectors:
 SELECT face_id, vector, scale FROM face_vector WHERE comparer = ? ORDER BY face_id;
 
 vectorsOf:
 SELECT face_id, vector, scale FROM face_vector WHERE comparer = :comparer AND face_id IN :ids;
 
--- Every face, with its length before by the comparer when it has that comparer's vector, for grouping.
 faceRows:
 SELECT f.id, f.content_key, f.x0, f.y0, f.x1, f.y1, f.score, f.size, f.sharpness, f.yaw, f.pitch, v.norm
 FROM face f LEFT JOIN face_vector v ON v.face_id = f.id AND v.comparer = ?
@@ -134,7 +129,6 @@ ORDER BY f.id;
 nearLists:
 SELECT face_id, near FROM face_near WHERE comparer = ?;
 
--- Every comparer with vectors or lists kept, each kept up to date on its own.
 comparers:
 SELECT comparer FROM face_vector UNION SELECT comparer FROM face_near;
 
@@ -177,7 +171,6 @@ INSERT OR IGNORE INTO grouping_state(id, next_group, comparer) VALUES (1, 1, ?);
 switchComparer:
 UPDATE grouping_state SET comparer = ? WHERE id = 1;
 
--- Faces without a vector of the comparer.
 facesLacking:
 SELECT count(*) FROM face f
 WHERE NOT EXISTS (SELECT 1 FROM face_vector v WHERE v.face_id = f.id AND v.comparer = ?);
@@ -185,13 +178,9 @@ WHERE NOT EXISTS (SELECT 1 FROM face_vector v WHERE v.face_id = f.id AND v.compa
 faceCount:
 SELECT count(*) FROM face;
 
--- The content of faces without a vector of the comparer.
 contentLacking:
 SELECT DISTINCT content_key FROM face f
 WHERE NOT EXISTS (SELECT 1 FROM face_vector v WHERE v.face_id = f.id AND v.comparer = ?);
-
-facesIn:
-SELECT count(*) FROM face WHERE content_key IN ?;
 
 dropComparerVectors:
 DELETE FROM face_vector WHERE comparer = ?;
@@ -208,7 +197,6 @@ INSERT OR REPLACE INTO image_vector(content_key, vector, scale) VALUES (?, ?, ?)
 dropImageVector:
 DELETE FROM image_vector WHERE content_key = ?;
 
--- A content's faces with their vector of the comparer, top to bottom.
 facesOf:
 SELECT f.x0, f.y0, f.x1, f.y1, f.keypoints, f.score, f.size, f.sharpness, f.yaw, f.pitch, v.vector, v.scale, v.norm
 FROM face f JOIN face_vector v ON v.face_id = f.id AND v.comparer = :comparer
@@ -217,21 +205,18 @@ WHERE f.content_key = :contentKey ORDER BY f.y0, f.x0;
 boxesOf:
 SELECT id, x0, y0, x1, y1 FROM face WHERE content_key = ?;
 
--- A content's faces by ID with their keypoints, for another comparer to embed.
 pointsOf:
 SELECT id, keypoints FROM face WHERE content_key = ? ORDER BY id;
 
 imageVectorOf:
 SELECT vector, scale FROM image_vector WHERE content_key = ?;
 
--- Everything recorded, for the catalog's mirror (AnalysisState).
 analyses:
 SELECT content_key, pass, derivation, best, found FROM analysis;
 
 analysisCount:
 SELECT count(*) FROM analysis;
 
--- The results of passes, when their component is removed.
 forgetPasses:
 DELETE FROM analysis WHERE pass IN ?;
 
@@ -250,7 +235,6 @@ DELETE FROM face_group;
 forgetImageVectors:
 DELETE FROM image_vector;
 
--- A content's results, when it leaves the phone.
 forgetContentAnalysis:
 DELETE FROM analysis WHERE content_key IN ?;
 

@@ -69,11 +69,9 @@ data class BackupManifest(
             ).put("bytes", bytes)
             .toString(1)
 
-    /** What [decode] made of a manifest. */
     sealed interface Decoded {
         data class Valid(val manifest: BackupManifest) : Decoded
 
-        /** Not a backup this app can restore, for [refusal]. */
         data class Invalid(val refusal: BackupRefusal) : Decoded
     }
 
@@ -88,7 +86,6 @@ data class BackupManifest(
         /** The oldest backup file version restored; Drive app data takes only [VERSION]. */
         const val OLDEST_FILE = 2
 
-        /** A new backup's manifest, with a fresh ID. */
         fun new(
             createdAt: Instant,
             appVersion: String,
@@ -100,9 +97,8 @@ data class BackupManifest(
         ) = BackupManifest(UUID.randomUUID().toString(), createdAt, appVersion, device, level, folders, counts, bytes)
 
         /**
-         * Reads a manifest and checks, by its versions, that this
-         * app can restore the backup, reading versions [oldest] to [VERSION]. Fields this app
-         * doesn't know are ignored.
+         * Reads a manifest and checks by its versions that this app can restore the backup,
+         * reading versions [oldest] to [VERSION]. Fields this app doesn't know are ignored.
          */
         fun decode(text: String, oldest: Int = VERSION): Decoded {
             try {

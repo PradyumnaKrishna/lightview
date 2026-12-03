@@ -48,7 +48,6 @@ abstract class PipelineJobService(
         val run = AtomicReference<Reliability.Run?>()
     }
 
-    /** Whether a start of [job] (its ID) the system has not stopped runs: set as it begins, cleared as it ends or is stopped. */
     protected open fun executing(job: Int, running: Boolean) {}
 
     // The system still holds the start here, and the service may be unbound right after.

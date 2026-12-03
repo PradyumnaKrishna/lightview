@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-/// What opening an item in the viewer gave.
 sealed class Opened {
   const Opened();
 }
@@ -22,7 +21,6 @@ final class OpenedPhoto extends Opened {
   final int originalBytes;
 }
 
-/// A video, played from [uri]; [posterPath] is its frame once one is kept.
 final class OpenedVideo extends Opened {
   const OpenedVideo({required this.uri, this.posterPath});
   final String uri;

@@ -48,7 +48,7 @@ import kotlin.test.assertNull
 /**
  * A smart feature end to end on the device: a fake component downloads from a local server,
  * and the Analysis stage analyses kept previews only in a run the system's scheduler
- * started, reading nothing from the source.
+ * started (or with the app in front), reading nothing from the source.
  */
 @RunWith(AndroidJUnit4::class)
 class SmartFeaturesTest {
@@ -137,14 +137,12 @@ class SmartFeaturesTest {
             source.put("b.jpg", photo(Color.BLUE))
             engine.addFolder("test", "root", "Test")
 
-            // The open app's run indexes and keeps previews; analysis waits for a scheduled run.
-            // Off the charger, analysis waits for one, as it does by default; the others go on.
             engine.pipeline.run(Instant.MAX, systemJob = true)
             assertEquals(Wait.Charger, analysisWait())
             assertEquals(0, runtime.detected)
 
-            // On the charger, the open app's run still leaves it to analysis's own job. The
-            // phone's state follows the battery broadcast, which arrives a moment later.
+            // On the charger, a run that is neither a system job nor in front still leaves it to
+            // analysis's own job. The phone's state follows the battery broadcast a moment later.
             shell("dumpsys battery set ac 1")
             withTimeout(10_000) {
                 while (analysisWait() != Wait.SystemJob) {

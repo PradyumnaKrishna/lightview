@@ -252,8 +252,6 @@ enum class UnreadableCauseMessage(val raw: Int) {
 }
 
 /**
- * What opening an item gave.
- *
  * Generated class from Pigeon that represents data sent in messages.
  * This class should not be extended by any user class outside of the generated file.
  */

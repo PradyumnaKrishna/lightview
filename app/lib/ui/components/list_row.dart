@@ -6,11 +6,6 @@ import '../tokens.dart';
 import '../typography.dart';
 import 'progress_line.dart';
 
-/// A plain row for settings and lists, after Signal: an optional [icon], a [title], an
-/// optional [subtitle] and [trailing] widget; a [progress] (0 to 1) draws a bar under the
-/// subtitle. [destructive] rows read in the danger colour, and a [failed] row's subtitle does.
-/// In a list whose rows can be selected, [onLongPress] starts selecting and [selected]
-/// marks a chosen row.
 class ListRow extends StatelessWidget {
   const ListRow({
     super.key,

@@ -3,9 +3,7 @@ import '../../domain/models/people.dart';
 import 'clients.dart';
 import 'pigeon/people.g.dart' as pigeon;
 
-/// People over contract v4: the only code that imports the people Pigeon file.
 class PigeonPeople implements PeopleClient {
-  /// [api] and [contacts] are the generated ones.
   PigeonPeople([pigeon.PeopleApi? api, pigeon.ContactsApi? contacts])
     : _api = api ?? pigeon.PeopleApi(),
       _contacts = contacts ?? pigeon.ContactsApi();
@@ -43,7 +41,7 @@ class PigeonPeople implements PeopleClient {
   @override
   Future<List<FaceInItem>> facesIn(String itemId) async => [
     for (final f in await _api.facesIn(itemId))
-      (face: _face(f.face), personId: f.personId, name: f.name, personHidden: f.personHidden, atBack: f.atBack),
+      (face: _face(f.face), personId: f.personId, name: f.name, atBack: f.atBack),
   ];
 
   @override
@@ -98,7 +96,7 @@ ContactsAccess _access(pigeon.ContactsAccessMessage m) => switch (m) {
 Face _face(pigeon.FaceMessage m) => (itemId: m.itemId, key: m.key, x0: m.x0, y0: m.y0, x1: m.x1, y1: m.y1);
 
 Suggestion _suggestion(pigeon.SuggestionMessage m) =>
-    (group: m.group, faces: [for (final f in m.faces) _face(f)], score: m.score, person: m.person);
+    (group: m.group, faces: [for (final f in m.faces) _face(f)], person: m.person);
 
 Person _person(pigeon.PersonMessage m) =>
     (id: m.id, name: m.name, hidden: m.hidden, cover: _face(m.cover), photos: m.photos);

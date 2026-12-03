@@ -18,19 +18,12 @@ import `in`.onpy.lightview.engine.pipeline.Pipeline
  * be scheduled while the app is visible.
  */
 object TransferJobs {
-    /** Job IDs well clear of WorkManager's, which uses JobScheduler from 0 upwards. */
+    // Well clear of WorkManager's job IDs, which count from 0 upwards.
     private const val JOB_ID_BASE = 0x4c560000
 
-    /** The one job's ID. */
     internal const val JOB_ID = JOB_ID_BASE
 
-    /**
-     * Schedules the job on any network, or only an unmetered one when [unmetered] (none of
-     * its work may use mobile data now), with [estimatedBytes] to transfer (the system sizes
-     * the job's time from it).
-     *
-     * @return false below Android 14 or when the system refuses; the caller falls back.
-     */
+    // False below Android 14 or when the system refuses; the caller falls back.
     fun schedule(context: Context, unmetered: Boolean, estimatedBytes: Long): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
         val network =
@@ -51,15 +44,13 @@ object TransferJobs {
     }
 }
 
-/** Schedules the [TransferJobs] job ([TransferJobs.schedule]); false when it cannot be one, so the caller falls back. */
 fun interface UserJobs {
     fun schedule(unmetered: Boolean, estimatedBytes: Long): Boolean
 }
 
 /**
- * Runs the [TransferJobs] job: the pipeline, for up to [TRANSFER_JOB_PASS], taking its turn
- * from a run that holds it; then the job ends, its follow-up queued. The user's job does the
- * user's work: analysis waits for its own job ([AnalysisJobs]).
+ * Runs the pipeline for up to [TRANSFER_JOB_PASS], taking its turn from a run that holds it.
+ * Not a system job for the gate: away from the app, analysis waits for its own ([AnalysisJobs]).
  */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class TransferJobService :

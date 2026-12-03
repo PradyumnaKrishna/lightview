@@ -15,7 +15,6 @@ import `in`.onpy.lightview.engine.pipeline.StageRunner
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.UserData
@@ -35,62 +34,13 @@ import java.time.ZoneOffset
  * A file whose reads always stall fails as its own, so it is finally set aside instead of
  * holding up every pass.
  *
- * For each asset, in order of preference:
- * 1. a kept tag dump from the current extractor → apply [MediaRules] only (no reads);
- * 2. kept header blocks → re-parse locally, fetching only blocks a new extractor
- *    needs beyond them;
- * 3. the original → read headers through [source], keeping the blocks and dump.
- *
- * Newest files go first. Each item that may download first reserves its header
- * blocks in the [budget] and reads within that reservation (see [DownloadBudget]),
- * so reads side by side never overshoot it; an item that does not fit waits for the
- * reads in flight to settle, and the run stops when it still does not. Outcomes per
- * item:
- * - derived: metadata written;
- * - unreadable: recorded for this extractor version, falling back to the file time;
- *   blocks are kept, so a future extractor retries without downloading;
- * - a per-file source failure ([SourceError.perFile], e.g. deleted since the scan)
- *   while [MediaSource.check] says the source still answers: the failure is recorded
- *   in [WorkAttempts], which defers the file with a growing backoff and finally sets
- *   it aside; the run continues with other files;
- * - a source-wide failure, or a per-file one while the source does not answer: the
- *   run stops and the attempt is refunded, so nothing is recorded against the file;
- * - a read that receives nothing for the source's stall limit: a per-file
- *   failure like any other, so a file whose reads always stall is finally set aside
- *   instead of holding up every pass until the system stops it (which refunds it);
- * - a read the budget refused part-way: refunded, and the run stops for the day;
- * - local storage below its floor, or a write that found it full ([LocalStorage]):
- *   the run stops with [StopReason.LocalResource], and every attempt in progress is
- *   refunded, so the pause costs no item anything.
- *
- * Kept data is written before catalog data, so a crash between them costs no
- * re-download. Content already kept under another key (see [KeptStore]) is found by
- * its fingerprint after the header read, and the asset takes that key, so its master
- * is reused.
- *
- * Each processed asset also gets its [Fingerprint], from kept header block 0. When a
- * file's content changed in place (same locator, new size or time), the new content
- * inherits the user's choices: [UserData.carryOver] before the catalog commit, and
- * [UserData.releaseUnreferenced] for the old fingerprint after it.
- *
- * @param zoneAt the time zone at a GPS position (`Places.zoneAt`); the place table
- *   it reads is loaded only when a file with a position needs a zone.
- * @param maxReadBytes header bytes one file may cost (see [TagReader.read]).
- * @param activity reports each read, with its bytes as they arrive, for the app's
- *   Activity page.
- * @param attempts counts each read before it starts, so a file that keeps failing,
- *   or kills the process, waits and is finally set aside instead of being first on
- *   every pass.
- * @param parallelReads files whose headers are read at once. A header read is mostly
- *   waiting on round trips, so a few at once fill the connection; Drive's per-user
- *   rate limit (about ten requests a second, which rclone paces) caps the useful number.
- * @param readDispatcher where header reads run; they block on the network.
+ * @param parallelReads a header read is mostly waiting on round trips, so a few at once fill the
+ *   connection; Drive's per-user rate limit (about ten requests a second) caps the useful number.
  */
 class MetadataProcessor(
     private val catalog: CatalogDatabase,
     private val kept: KeptStore,
     private val user: UserData,
-    /** The time zone at a position; see [MediaRules]. */
     private val zoneAt: (GeoPoint) -> ZoneId?,
     private val clock: Clock = Clock.systemUTC(),
     private val attempts: WorkAttempts = WorkAttempts(catalog, clock),
@@ -205,10 +155,10 @@ class MetadataProcessor(
         // Even with kept blocks, a newer extractor may need more of the file. Most
         // headers sit in the first block; a read that needs more grows the reservation.
         val unkept = item.size - cached.values.sumOf { it.size.toLong() }
-        return Stage.Plan.Read(minOf(unkept, BlockFile.BLOCK.toLong())) { source, work ->
-            val file = BlockFile(item.size, cached) { source.open(item.locator).also { work.mark("open") } }
+        return Stage.Plan.Read(minOf(unkept, BlockFile.BLOCK.toLong())) { source, _ ->
+            val file = BlockFile(item.size, cached) { source.open(item.locator) }
             val read = readTags(file, item.size)
-            Stage.Fetched.Got { keep(item, file, work, read) }
+            Stage.Fetched.Got { keep(item, file, read) }
         }
     }
 
@@ -224,9 +174,8 @@ class MetadataProcessor(
             TagRead(tags, error, if (size == 0L) ByteArray(0) else it.block(0))
         }
 
-    /** Keeps what [file] fetched, then derives; on the runner's coroutine. */
-    private fun keep(item: Pending, file: BlockFile, work: Activity.Work, read: TagRead): Result {
-        work.mark("read")
+    /** On the runner's coroutine. */
+    private fun keep(item: Pending, file: BlockFile, read: TagRead): Result {
         val fingerprint = Fingerprint.of(item.size, read.firstBlock)
         val id =
             kept.putRead(

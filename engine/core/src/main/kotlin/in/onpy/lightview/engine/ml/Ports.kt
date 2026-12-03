@@ -116,7 +116,7 @@ sealed interface Inferred<out T> {
         val detail: String
     }
 
-    /** The model can't load or run at all: nothing more is analysed with it until it is downloaded again. */
+    /** Its pass is held back for the rest of the process. */
     data class ModelBroken(override val detail: String) : Failure
 
     /** That photo is recorded as failed for this derivation. */
@@ -165,6 +165,6 @@ interface ModelRuntime {
 }
 
 fun interface PixelDecoder {
-    /** [master] (a kept preview, upright) with its longer side at most [longSide], never enlarged; null when undecodable. Faces ask for it whole. */
+    /** Null when undecodable; never enlarges. */
     fun decode(master: File, longSide: Int): Pixels?
 }

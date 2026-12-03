@@ -45,7 +45,6 @@ class FakeEngine
         DeviceClient,
         BackupClient,
         SyncClient {
-  /// Puts this fake in place of every client, as tests and ENGINE=fake do.
   List<Override> get overrides => [
     libraryClientProvider.overrideWithValue(this),
     viewerClientProvider.overrideWithValue(this),
@@ -60,10 +59,8 @@ class FakeEngine
     peopleClientProvider.overrideWithValue(people),
   ];
 
-  /// Smart features, faked on their own.
   final FakeSmartFeatures smartFeatures;
 
-  /// People in the fake library's items, faked on their own: [namedPeople] of them named.
   late final FakePeople people = FakePeople(
     [for (final f in _items) f.item.id],
     named: namedPeople,
@@ -115,7 +112,6 @@ class FakeEngine
 
   final int itemCount;
 
-  /// What asking for the credential gives: for tests.
   AuthOutcome auth;
 
   /// As the engine's Keystore entry, the recovery key's text is kept only within two minutes
@@ -131,10 +127,8 @@ class FakeEngine
 
   int _secureScreens = 0;
 
-  /// Whether screenshots are blocked now, for tests.
   bool get secureScreen => _secureScreens > 0;
 
-  /// Every item, newest first.
   final List<_Fake> _items = [];
   final Map<Scope, List<LibraryDay>> _days = {};
 
@@ -143,7 +137,6 @@ class FakeEngine
   ];
   var _created = 0;
 
-  /// Which items [scope] holds.
   bool Function(_Fake) _filter(Scope scope) => switch (scope.kind) {
     ScopeKind.timeline => (f) => !f.hidden && !f.archived,
     ScopeKind.favorites => (f) => !f.hidden && f.item.isFavorite,
@@ -202,7 +195,6 @@ class FakeEngine
   int _originalCache = 640000000;
   static const _analysisBytes = 30000000;
 
-  /// What [repair] was last asked to run, for tests.
   Set<String> repaired = const {};
 
   @override
@@ -290,7 +282,6 @@ class FakeEngine
     ];
   }
 
-  /// Each Download previews now's `onMobileData`, for tests.
   final previewsNowOnMobileData = <bool>[];
 
   @override
@@ -329,7 +320,6 @@ class FakeEngine
   @override
   Future<String> appVersion() async => '1.0.0 (1)';
 
-  /// The preface of every diagnostics share asked for, for tests.
   final List<String> sharedDiagnostics = [];
 
   @override
@@ -339,7 +329,6 @@ class FakeEngine
   String? _crypt;
   final List<LibraryFolder> _folders = [];
 
-  /// What signing in and importing a config give, for tests.
   SignIn signInGives = const SignedIn('user@example.com');
   CryptImport importGives = const CryptImported('gcrypt:Library');
 
@@ -372,7 +361,6 @@ class FakeEngine
   @override
   Future<String?> cryptRemote() async => _crypt;
 
-  /// How many times a config was imported, for tests.
   int cryptImports = 0;
 
   @override
@@ -431,7 +419,6 @@ class FakeEngine
   @override
   Future<List<LibraryFolder>> libraryFolders() async => List.unmodifiable(_folders);
 
-  /// Puts library folder [id] in [scan], with [awaitingDetails] files still to read: for tests.
   void setFolderScan(int id, ScanState scan, {int awaitingDetails = 0}) {
     final i = _folders.indexWhere((f) => f.id == id);
     final f = _folders[i];
@@ -470,12 +457,10 @@ class FakeEngine
 
   final Map<int, Set<String>> hiddenSubfolders = {};
 
-  /// Folders hidden on every device, by library folder, as paths; tests may read it.
   final Map<int, Set<String>> hiddenEverywhere = {};
 
   final List<LibraryOnlyFolder> notShown = [];
 
-  /// Whether the crypt config imported here opens the library's encrypted folders, for tests.
   bool cryptFits = true;
 
   @override
@@ -544,7 +529,6 @@ class FakeEngine
     ];
   }
 
-  /// Subfolder paths gone from Drive since they were listed, for tests.
   final goneSubfolders = <String>{};
 
   @override
@@ -608,7 +592,6 @@ class FakeEngine
     return RemoveFolderResult.removed;
   }
 
-  /// Library health's state, changed by the user's answers; tests may read it.
   final Set<CheckKind> _ignoredChecks = {};
   final Map<int, int> heldSweeps = {1: 3};
   final Set<String> unlisted = {'2017/Old phone'};
@@ -831,7 +814,6 @@ class FakeEngine
     return pushes.stream;
   }
 
-  /// What the backup and restore calls give, for tests.
   RestoreFile restoreFile = BackupFile(
     made: DateTime(2026, 10, 1),
     bytes: 1400000000,
@@ -844,10 +826,8 @@ class FakeEngine
   );
   Outcome<PickedFile> picked = const Done((uri: 'content://fake/backup.lvbackup', name: 'lightview-backup.lvbackup'));
 
-  /// Whether a restore was merged, for tests.
   bool restored = false;
 
-  /// The passphrase kept, for tests; null until set.
   String? keptPassphrase;
 
   bool knowsPassphrase = true;
@@ -888,7 +868,6 @@ class FakeEngine
     BackupLevel.complete: 3200000000,
   };
 
-  /// Whether the last backup was encrypted, for tests; null before any.
   bool? encrypted;
 
   @override
@@ -906,7 +885,6 @@ class FakeEngine
     yield backupEnd;
   }
 
-  /// How the next backup ends, for tests.
   BackupEvent backupEnd = const BackupSaved('Downloads/Light View/lightview-backup.lvbackup');
 
   @override
@@ -935,16 +913,11 @@ class FakeEngine
 
   bool driveAccess = false;
 
-  /// Why the library's data on Drive can't be joined, for tests; null when it can.
   TurnOnRefusal? driveDataRefusal;
 
   /// When a sync here finishes: fixed, so screenshots are stable.
   static final syncedAt = DateTime(2026, 11, 11, 18, 40);
 
-  /// Joins the library's data with this phone's passphrase or [passphrase], or starts it
-  /// with this phone's, as the engine does, once a deletion under way is done; Google's consent always passes. The first
-  /// sync "runs in the background": it is pushed done at once.
-  /// While set, turning sync on waits for it, for tests.
   Completer<void>? holdTurnOn;
 
   @override
@@ -986,7 +959,6 @@ class FakeEngine
   @override
   Future<void> turnOff() async => pushSyncStatus(SyncStatus.off);
 
-  /// Each Sync now's `onMobileData`, for tests.
   final syncNowOnMobileData = <bool>[];
 
   @override
@@ -1008,7 +980,6 @@ class FakeEngine
     return choiceSync;
   }
 
-  /// Whether [cancelSync] was called, for tests.
   bool syncCancelled = false;
 
   @override
@@ -1034,7 +1005,6 @@ class FakeEngine
         ])
       : const DevicesNeedKey();
 
-  /// The devices removed, for tests.
   final removedDevices = <String>[];
 
   static const removalPassphrase = 'R3M0VEDKEYQXAH4TB0WZ1R8C';
@@ -1077,10 +1047,8 @@ class FakeEngine
     ]);
   }
 
-  /// Whether deleting Light View's data in Drive was asked, for tests.
   bool driveDataDeleted = false;
 
-  /// How long a deletion of Drive's data takes in the background; tests may change it.
   Duration deleteTakes = const Duration(seconds: 2);
 
   int? _deletingId;
@@ -1096,13 +1064,8 @@ class FakeEngine
   @override
   Future<bool?> driveDataExists() async => driveAccess ? libraryPassphrase != null || choiceSync.on : null;
 
-  /// Whether Drive answers [findDriveData], for tests.
   bool driveReachable = true;
 
-  /// As the engine answers: the leave for Light View's Drive folder comes without asking
-  /// once a device started the library's data there; null while Drive can't be reached.
-  /// What Light View's data in Drive takes, as [driveSpace] gives it while Drive is
-  /// reachable ([driveReachable]); tests may change it.
   DriveSpace driveSpaceGives = (
     total: 412 << 20,
     choices: 2 << 20,
@@ -1122,9 +1085,6 @@ class FakeEngine
     return libraryPassphrase != null;
   }
 
-  /// Asks to delete the library's data on Drive and turns sync off here, as the engine does;
-  /// Google's consent always passes. The deletion is pending for [deleteTakes], then done;
-  /// asked again meanwhile, the one under way stands.
   @override
   Future<DeleteDriveData> deleteDriveData() async {
     if (_deletingId != null) return const DeleteDriveDataStarted();
@@ -1246,7 +1206,7 @@ class FakeEngine
     final faces = smartFeatures.peopleOn
         ? [
             for (final f in await people.facesIn(itemId))
-              if (!f.personHidden) f,
+              if (!people.isHidden(f.personId)) f,
           ]
         : null;
     final opened = this.opened[itemId] ?? (fetch ? await Completer<Opened>().future : const NotKept());
@@ -1255,13 +1215,11 @@ class FakeEngine
 
   final _taps = StreamController<Destination>.broadcast();
 
-  /// Taps a notification that opens [to], for tests.
   void tapNotification(Destination to) => _taps.add(to);
 
   @override
   Stream<Destination> navigation() => _taps.stream;
 
-  /// The items whose originals [viewOriginal] was asked for, for tests.
   final List<String> originalsAsked = [];
 
   @override
@@ -1270,7 +1228,6 @@ class FakeEngine
     return Completer<Opened>().future;
   }
 
-  /// While set, saves and shares wait for it, as a download does, for tests.
   Completer<void>? holdExports;
 
   @override
@@ -1290,10 +1247,8 @@ class FakeEngine
     return ExportOutcome(done: ids.length - hidden, notDone: List.filled(hidden, NotExported.hidden));
   }
 
-  /// What [exportProgress] pushes, for tests.
   ExportProgress? exporting;
 
-  /// Whether [cancelExport] was called, for tests.
   bool exportCancelled = false;
 
   @override
@@ -1399,7 +1354,6 @@ class FakeEngine
     return AlbumChange.done;
   }
 
-  /// A choice changed the library or its people: the generations move, so pages read them again.
   void _libraryChanged() {
     _days.clear();
     setStatus(
@@ -1463,7 +1417,6 @@ class FakeEngine
   @override
   Future<void> setSecureScreen({required bool on}) async => _secureScreens = max(0, _secureScreens + (on ? 1 : -1));
 
-  /// The last secret copied, for tests.
   String? copied;
 
   @override

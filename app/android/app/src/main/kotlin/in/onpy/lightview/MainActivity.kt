@@ -74,11 +74,7 @@ class MainActivity : FlutterFragmentActivity() {
         lifecycleScope.launch { askForNotificationsOnceThereIsALibrary() }
     }
 
-    /**
-     * Asks for the notification permission (Android 13+) in context:
-     * once the library has a folder, so background passes can show they are working,
-     * with their Pause action. Asked at most once; system settings change it afterwards.
-     */
+    /** Asked once the library has a folder, so background passes can show their Pause action; at most once. */
     private suspend fun askForNotificationsOnceThereIsALibrary() {
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         val prefs = getPreferences(MODE_PRIVATE)

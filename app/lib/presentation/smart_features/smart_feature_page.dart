@@ -19,12 +19,9 @@ import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../common_text.dart';
-import 'download_dialog.dart';
 import 'licence_dialog.dart';
 import 'smart_features_text.dart';
 
-/// One smart feature's page: what its analysis is doing, People's
-/// Accuracy as two radio rows, its models with any download they need, and Remove.
 class SmartFeaturePage extends ConsumerWidget {
   const SmartFeaturePage({super.key, required this.feature});
 
@@ -102,14 +99,11 @@ class _Analysis extends StatelessWidget {
     final (String subtitle, double? progress) = switch (f.modeChange) {
       _ when paused => ('Paused until the file is back', null),
       ModeSwitching(:final to, :final facesLeft, :final faces, :final updating) => (
-        '${updating ? '${modeName(to)} · updating' : 'Switching to ${modeName(to)}'} · '
+        '${updating ? '${_modeName(to)} · updating' : 'Switching to ${_modeName(to)}'} · '
             '${percentText(fractionDone(facesLeft, faces))}',
         fractionDone(facesLeft, faces),
       ),
-      _ when f.left > 0 => (
-        '${analysisTitle(f)} · ${percentText(fractionDone(f.left, f.total))}',
-        fractionDone(f.left, f.total),
-      ),
+      _ when f.left > 0 => (analysisLine(f), fractionDone(f.left, f.total)),
       _ => ('All photos analysed', null),
     };
     return ListRow(title: 'Analysis', subtitle: subtitle, progress: progress, failed: paused);
@@ -195,7 +189,7 @@ class _AccuracyState extends ConsumerState<_Accuracy> {
     try {
       outcome = await client.setMode(mode);
     } on Object {
-      if (mounted) showToast(context, 'Couldn\'t switch to ${modeName(mode)}', kind: ToastKind.error);
+      if (mounted) showToast(context, 'Couldn\'t switch to ${_modeName(mode)}', kind: ToastKind.error);
       return;
     }
     if (!mounted) return;
@@ -217,7 +211,6 @@ class _AccuracyState extends ConsumerState<_Accuracy> {
   }
 }
 
-/// One mode's radio row, with a text button at the end for its download's [action].
 class _ModeRow extends StatelessWidget {
   const _ModeRow({required this.mode, required this.subtitle, this.progress, this.failed = false, this.action});
 
@@ -234,7 +227,7 @@ class _ModeRow extends StatelessWidget {
     return RadioListTile<PeopleMode>(
       value: mode,
       contentPadding: const EdgeInsets.symmetric(horizontal: Space.l),
-      title: Text(modeName(mode)),
+      title: Text(_modeName(mode)),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: Space.s,
@@ -248,8 +241,6 @@ class _ModeRow extends StatelessWidget {
   }
 }
 
-/// The feature's models and licence with what they take, or what they need downloaded: tapping
-/// the row then downloads it, with its progress and Cancel in the row.
 class _Models extends ConsumerWidget {
   const _Models(this.f);
 
@@ -323,4 +314,9 @@ String _hoursText(int? hours) => switch (hours) {
   null => 'under an hour',
   1 => 'about 1 hour',
   _ => 'about $hours hours',
+};
+
+String _modeName(PeopleMode mode) => switch (mode) {
+  PeopleMode.standard => 'Standard',
+  PeopleMode.mostAccurate => 'Most accurate',
 };

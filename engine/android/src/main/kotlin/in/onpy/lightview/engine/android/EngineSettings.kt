@@ -36,7 +36,6 @@ import java.time.ZoneOffset
  *   while charging. Opened items are not affected.
  * @property backupsWhileChargingOnly copy kept data to and from Drive's app data (sync's
  *   copies) only while charging. Choices sync, a few kilobytes, is not affected.
- * @property previewScope which items get a master preview without being opened.
  * @property downloadsPaused the user paused background downloads, metadata and master
  *   previews alike (from a notification or the app). Opening an item still reads it.
  * @property pausedUntil when a timed pause ends by itself; null while not paused, or
@@ -54,8 +53,6 @@ import java.time.ZoneOffset
  *   page still lists them.
  * @property syncBackup what this device copies to Drive's app data beside its choices while
  *   sync is on: nothing more ([BackupLevel.Data]), photo details, or details and previews.
- * @property backupEvery how often a dated copy of the library is saved to Drive while sync is on.
- * @property analysisWhileChargingOnly smart features analyse photos only while charging.
  * @property licencesAccepted the smart features whose model licence the user accepted on
  *   this phone (`Component.id`); per device, never synced or backed up.
  * @property peopleMode People's committed mode on this phone; per device, never synced or

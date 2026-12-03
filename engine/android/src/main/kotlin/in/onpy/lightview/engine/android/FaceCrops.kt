@@ -17,7 +17,6 @@ import kotlin.math.roundToInt
 
 // Made once per face key and preview, so a preview made again gets new crops.
 internal class FaceCrops(private val dir: File, private val files: PreviewFiles) {
-    /** [face]'s crop from the preview of [contentKey], made now if needed; null when there is no preview to cut it from. */
     fun crop(face: FaceKey, contentKey: String): File? {
         val master = files.master(contentKey)
         if (!master.isFile) return null
@@ -82,7 +81,7 @@ internal class FaceCrops(private val dir: File, private val files: PreviewFiles)
         val size = (2 * half).roundToInt().coerceAtLeast(1)
         val rect = Rect(left, top, min(w, left + size), min(h, top + size))
         val sample = sampleSize(rect.width(), SIDE)
-        val decoder = BitmapRegionDecoder.newInstance(master.path) ?: return null
+        val decoder = BitmapRegionDecoder.newInstance(master.path)
         val region =
             try {
                 decoder.decodeRegion(rect, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null

@@ -8,14 +8,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/**
- * The face pipeline's pure parts, around the two models People runs:
- * - [Scrfd]: the detector's input from a photo, and its outputs decoded into faces;
- * - [Align]: each face fitted to the matcher's 5-point template and cut out as a chip.
- *
- * Written from InsightFace's published model layouts and ArcFace's published template; checked
- * against the reference implementation's measurements.
- */
+/** Written from InsightFace's published model layouts and ArcFace's published template. */
 object Faces {
     /** ArcFace's published 5-point template in its 112 px chip. */
     val ARCFACE_112: List<DetectedFace.Point> =
@@ -27,14 +20,12 @@ object Faces {
             DetectedFace.Point(70.7299f, 92.2041f),
         )
 
-    /** [ARCFACE_112] for a chip of [side] pixels. */
     fun arcface(side: Int): List<DetectedFace.Point> =
         ARCFACE_112.map { DetectedFace.Point(it.x * side / 112f, it.y * side / 112f) }
 
     /** The overlap at which a face found now is one found before, or one the user chose. */
     const val SAME_FACE = 0.5f
 
-    /** Intersection over union of boxes [a] and [b], each `x0, y0, x1, y1`: 1 for the same box, 0 for boxes apart. */
     fun iou(a: FloatArray, b: FloatArray): Float {
         val w = max(0f, min(a[2], b[2]) - max(a[0], b[0]))
         val h = max(0f, min(a[3], b[3]) - max(a[1], b[1]))
@@ -48,13 +39,10 @@ object Faces {
 val FaceBox.edges: FloatArray get() = floatArrayOf(x0.toFloat(), y0.toFloat(), x1.toFloat(), y1.toFloat())
 
 /**
- * InsightFace's SCRFD detectors: a square input of [contract]'s side, fed as its mean and std;
- * strides 8, 16 and 32, two anchors per cell, a score, four box distances and five keypoints
- * per anchor, distances in stride units. Scores under [floor] are dropped ([FLOOR] as measured
- * for People's faces), boxes overlapping a better one by [OVERLAP] or more are dropped, and
- * at most [MAX_FACES] stay.
+ * InsightFace's SCRFD layout: strides 8, 16 and 32, two anchors per cell, each with a score, four box
+ * distances and five keypoints in stride units.
  */
-class Scrfd(private val contract: ModelPack.Contract, private val floor: Float) {
+class Scrfd(private val contract: ModelPack.Contract) {
     private val side = contract.width
 
     /** At the top left of a black square, channels first. */
@@ -92,7 +80,7 @@ class Scrfd(private val contract: ModelPack.Contract, private val floor: Float) 
             ) { "Stride $stride: ${scores.size} scores for $cells² cells" }
             for (a in scores.indices) {
                 if (scores[a] > best) best = scores[a]
-                if (scores[a] < floor) continue
+                if (scores[a] < FLOOR) continue
                 val cell = a / ANCHORS
                 val cx = (cell % cells) * stride.toFloat()
                 val cy = (cell / cells) * stride.toFloat()
@@ -138,7 +126,7 @@ class Scrfd(private val contract: ModelPack.Contract, private val floor: Float) 
     private class Candidate(val box: FloatArray, val points: List<FloatArray>, val score: Float)
 
     companion object {
-        const val FLOOR = 0.5f
+        private const val FLOOR = 0.5f
         const val MAX_FACES = 100
         private const val OVERLAP = 0.4f
         private val STRIDES = intArrayOf(8, 16, 32)
@@ -218,10 +206,8 @@ object Align {
         return Pixels(side, side, out)
     }
 
-    /** Samples per side of a chip pixel at most, when shrinking. */
     private const val MAX_SAMPLES = 8
 
-    /** [face]'s keypoints in [image]'s pixels. */
     fun pointsIn(image: Pixels, face: DetectedFace): List<DetectedFace.Point> =
         face.keypoints.map { DetectedFace.Point(it.x * image.width, it.y * image.height) }
 

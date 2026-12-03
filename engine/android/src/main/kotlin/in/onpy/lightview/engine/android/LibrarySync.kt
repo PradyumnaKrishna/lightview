@@ -543,7 +543,7 @@ class LibrarySync internal constructor(
                     // What a run read, so a slow first sync shows on what (counts only, no names).
                     ran?.takeIf { it.read.isNotEmpty() }?.let {
                         val took = (System.nanoTime() - started) / 1_000_000
-                        EngineLog.info(
+                        EngineLog.debug(
                             "choices read ${it.read.entries.joinToString { (k, n) ->
                                 "$n $k"
                             }} in $took ms, merged ${it.merged}",

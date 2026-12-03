@@ -53,7 +53,6 @@ class ThumbnailQueue {
     return (ahead ? 1 << 30 : 1 << 40) + distance;
   }
 
-  /// Tile [order] shows its thumbnail.
   void shown(int order) {
     if (onScreenReady == null || !(_shown?.add(order) ?? false)) return;
     _checkScreen();

@@ -7,7 +7,7 @@ CREATE TABLE person (
     id TEXT NOT NULL PRIMARY KEY,      -- UUID
     name TEXT,                         -- null: not named yet
     hidden INTEGER NOT NULL,
-    cover TEXT                         -- a face key; null: People picks the clearest face
+    cover TEXT                         -- a face key; null: People picks the best cover
 );
 
 -- Faces the user said are (confirmed 1) or are not (0) a person, merged or not.
@@ -27,7 +27,6 @@ CREATE TABLE person_merged (
     into_id TEXT NOT NULL
 );
 
--- Boxes the user said are not a face.
 CREATE TABLE face_ignored (
     fingerprint TEXT NOT NULL,
     box TEXT NOT NULL,

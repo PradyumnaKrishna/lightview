@@ -14,6 +14,10 @@ data class Placement(val cpuset: String?, val cores: Int? = null) {
     val inFront: Boolean
         get() = cpuset == null || cpuset == "/" || cpuset.endsWith("top-app") || cpuset.endsWith("foreground")
 
+    fun threads(most: Int): Int = minOf(most, cores ?: most)
+
+    override fun toString() = "cpuset ${cpuset ?: "unknown"}, cores ${cores ?: "unknown"}"
+
     companion object {
         fun current(): Placement =
             Placement(
@@ -24,7 +28,7 @@ data class Placement(val cpuset: String?, val cores: Int? = null) {
                     ?.let { cpuCount(it.removePrefix(ALLOWED)) },
             )
 
-        /** How many CPUs a kernel CPU list (`0-3`, `0-4,6-7`) names; null when it isn't one. */
+        /** Counts a kernel CPU list (`0-4,6-7`); null when it isn't one. */
         fun cpuCount(list: String): Int? {
             var count = 0
             for (part in list.trim().split(',')) {
@@ -38,9 +42,6 @@ data class Placement(val cpuset: String?, val cores: Int? = null) {
             }
             return count
         }
-
-        /** At most as many threads as the cores the process may use now, and [most]. */
-        fun threads(most: Int): Int = minOf(most, current().cores ?: most)
 
         private const val ALLOWED = "Cpus_allowed_list:"
 

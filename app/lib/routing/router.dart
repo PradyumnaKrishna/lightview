@@ -41,7 +41,6 @@ import '../presentation/smart_features/smart_features_page.dart';
 import '../presentation/viewer/viewer_page.dart';
 import 'routes.dart';
 
-/// The app's routes: the home tabs in a shell that keeps each tab's state, and pages pushed over them.
 GoRouter appRouter() => GoRouter(
   initialLocation: Routes.photos,
   routes: [

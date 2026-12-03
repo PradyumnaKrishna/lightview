@@ -11,10 +11,7 @@ import '../../../ui/tokens.dart';
 import '../../../ui/typography.dart';
 import 'viewer_notice.dart';
 
-/// A video streamed from Drive through the engine's byte-range provider, so seeking
-/// reads only nearby blocks. It gets ready as its page opens;
-/// its poster shows until then. The controls sit above the bottom bar and fade with the
-/// bars ([controlsVisible]); a tap elsewhere toggles the bars, as on a photo.
+/// Streamed through the engine's byte-range provider, so seeking reads only nearby blocks.
 class VideoView extends StatefulWidget {
   const VideoView({super.key, required this.uri, this.posterPath, required this.controlsVisible});
 
@@ -108,7 +105,6 @@ class _VideoViewState extends State<VideoView> {
   }
 }
 
-/// Play or pause, where the video is with a slider to seek, how long it is, and mute.
 class _VideoControls extends StatelessWidget {
   const _VideoControls({required this.controller, required this.value});
 

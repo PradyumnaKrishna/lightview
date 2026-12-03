@@ -14,9 +14,6 @@ import '../../ui/typography.dart';
 import 'licence_dialog.dart';
 import 'smart_features_text.dart';
 
-/// Turns [feature] on: its licence first where it needs the user's consent on this phone
-/// and hasn't had it, then the download dialog. Reopens the dialog on a download under
-/// way, with its progress.
 Future<void> turnOn(BuildContext context, WidgetRef ref, SmartFeature feature) async {
   if (feature.needsConsent && !feature.consented) {
     if (!await showLicence(context, feature)) return;
@@ -26,10 +23,7 @@ Future<void> turnOn(BuildContext context, WidgetRef ref, SmartFeature feature) a
   await showDialog<void>(context: context, builder: (_) => _DownloadDialog(feature.feature));
 }
 
-/// The download dialog: what it downloads, then its progress
-/// with Cancel and Hide, or why it failed with Try again. It follows the feature's state
-/// in the engine, so it shows a download under way however it was opened, and closes once
-/// the feature is on (the page says so).
+/// Follows the engine's state, so it shows a download under way however it was opened.
 class _DownloadDialog extends ConsumerWidget {
   const _DownloadDialog(this.feature);
 
@@ -108,13 +102,3 @@ class _DownloadDialog extends ConsumerWidget {
     );
   }
 }
-
-/// Why [f]'s download of [bytes] failed, for the user; [title] names what was downloaded,
-/// when it isn't the feature itself.
-String failureText(Feature f, DownloadFailure failure, int bytes, {String? title}) => switch (failure) {
-  DownloadFailure.noSpace => 'Not enough space: ${title ?? featureText(f).title} needs ${formatBytes(bytes)}.',
-  DownloadFailure.mismatch => 'The download didn\'t match the expected file. Nothing was installed.',
-  DownloadFailure.unreachable => 'Couldn\'t reach ${featureText(f).source}. Check the connection and try again.',
-  DownloadFailure.hostRefused =>
-    'The download was sent somewhere Light View doesn\'t download from. Nothing was installed.',
-};

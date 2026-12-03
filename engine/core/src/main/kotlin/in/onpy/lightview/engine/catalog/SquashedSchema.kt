@@ -53,19 +53,15 @@ abstract class SquashedSchema(
         /** Its `.sq` files changed at 2001 after the squash, so a 2001 or 2002 file may have an older shape. */
         const val CATALOG_SQUASHED = 2002L
 
-        /** `kept.db` is opened as written since its squash. */
+        /** `kept.db` is never replaced: it migrates from its squash. */
         const val KEPT_SQUASHED = 1000L
     }
 }
 
-/** The catalog's schema, squashed twice. */
 object CatalogSchema : SquashedSchema(CatalogDatabase.Schema, "catalog.db", CATALOG_SQUASHED, replacesOlder = true)
 
-/** The kept stores' schema, from its squash point. */
 object KeptSchema : SquashedSchema(KeptDatabase.Schema, "kept.db", KEPT_SQUASHED, replacesOlder = false)
 
-/** The user's choices' schema, from its squash point. */
 object UserSchema : SquashedSchema(UserDatabase.Schema, "user.db", SQUASHED, replacesOlder = true)
 
-/** What the Analysis stage found in photos, from its squash point. */
 object DerivedSchema : SquashedSchema(DerivedDatabase.Schema, "derived.db", SQUASHED, replacesOlder = true)

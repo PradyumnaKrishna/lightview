@@ -70,7 +70,6 @@ INSERT OR REPLACE INTO processing_state VALUES ?;
 referencedFingerprints:
 SELECT DISTINCT fingerprint FROM processing_state WHERE fingerprint IN ?;
 
--- The fingerprint of each given asset that has one.
 fingerprintsOf:
 SELECT asset_id, fingerprint FROM processing_state WHERE asset_id IN ? AND fingerprint IS NOT NULL;
 

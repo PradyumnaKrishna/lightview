@@ -1,8 +1,6 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- User data: what the user chose. Never rebuilt and never touched by scans; one starting
--- schema, edited directly until the next release (an older file is replaced). Keyed by content fingerprint (see
--- Fingerprint), not by catalog IDs, so it outlives moves, catalog rebuilds and reinstalls. A row may name a
--- fingerprint no catalog asset has (yet): it attaches when that file is indexed.
+-- Keyed by content fingerprint, not catalog IDs, so it outlives moves, catalog rebuilds and
+-- reinstalls. A row may name a fingerprint no catalog asset has yet.
 
 CREATE TABLE mark (
     fingerprint TEXT NOT NULL,
@@ -36,14 +34,9 @@ CREATE TABLE generation (
 
 INSERT INTO generation VALUES (0, 0);
 
--- The user's choices as operations: never deleted, so export, import, sync and
--- undo all come from one place. For each (subject, field, item) the operation with
--- the largest (at, n, id) wins; the tables above hold the winners, written in the same
--- transaction. subject: a fingerprint (marks), an album ID or a folder's key. field:
--- 'favorite', 'archived', 'hidden', 'album', 'name', 'cover', 'item' (albums), 'folder',
--- 'folderName', 'cryptCheck', 'excluded' (folders) (validated in UserData, so later fields
--- need no schema change). item: an album item's fingerprint, an excluded folder's Drive ID,
--- else ''. value: '1' or '0', a name, a cover fingerprint, a folder's kind, a check, or NULL.
+-- Never deleted, so export, import, sync and undo all come from one place. Per (subject, field,
+-- item) the largest (at, n, id) wins; the tables above hold the winners, written in the same
+-- transaction. Fields are validated in UserData, so new ones need no schema change.
 CREATE TABLE choice_op (
     id TEXT NOT NULL PRIMARY KEY,
     at INTEGER NOT NULL,               -- hybrid logical clock: wall millis
@@ -176,7 +169,6 @@ SELECT album_id, fingerprint, added_at FROM album_item;
 itemsOfAlbum:
 SELECT album_id, fingerprint, added_at FROM album_item WHERE album_id = ?;
 
--- Whether any choice names this fingerprint.
 hasChoices:
 SELECT EXISTS (SELECT 1 FROM mark WHERE fingerprint = :fingerprint)
     OR EXISTS (SELECT 1 FROM album_item WHERE fingerprint = :fingerprint)
@@ -207,7 +199,6 @@ albumSpan:
 SELECT (SELECT min(at) FROM choice_op WHERE subject = :id AND field = 'album') AS first,
        (SELECT max(at) FROM choice_op WHERE subject = :id) AS last;
 
--- Every key the log holds, for a full fold.
 keys:
 SELECT DISTINCT subject, field, item FROM choice_op;
 
@@ -270,7 +261,6 @@ UPDATE sync_state SET page_token = :token WHERE id = 0;
 batchesGoneBefore:
 UPDATE sync_state SET batches_from = :seq WHERE id = 0;
 
--- Counts this device's entry up before it is uploaded; the count is then read back.
 nextEntrySeq:
 UPDATE sync_state SET entry_seq = entry_seq + 1 WHERE id = 0;
 
@@ -328,10 +318,6 @@ removeLibraryFolder {
     DELETE FROM folder_excluded WHERE folder = :folder;
 }
 
--- Every folder the log names, in the library or removed from it.
-folderKeys:
-SELECT DISTINCT subject FROM choice_op WHERE field = 'folder';
-
 fieldWinners:
 SELECT o.subject, o.value FROM choice_op o
 WHERE o.field = :field AND o.item = ''
@@ -356,9 +342,6 @@ INSERT OR REPLACE INTO folder_shown(folder, shown) VALUES (?, 0);
 
 shownChoices:
 SELECT * FROM folder_shown;
-
-hasShownChoice:
-SELECT EXISTS (SELECT 1 FROM folder_shown WHERE folder = ?);
 
 skipHere:
 INSERT OR IGNORE INTO folder_skipped(folder, path) VALUES (?, ?);

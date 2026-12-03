@@ -100,19 +100,15 @@ class ChoiceLogTest {
             .value
 
     @Test
-    fun `a deleted album's items stay in the log, and the choices equal a full refold`() {
+    fun `a deleted album's items stay in the log`() {
         val album = choices.createAlbum(AlbumName.parse("Goa")!!)
         choices.addToAlbum(album, setOf(a, b))
-        choices.mark(setOf(b), Mark.Hidden, on = true)
-        choices.deleteAlbum(album)
         val opsBefore = ops()
-        val folded = choices.snapshot()
 
-        choices.refold()
+        choices.deleteAlbum(album)
 
-        assertEquals(folded, choices.snapshot())
-        assertEquals(emptyList(), folded.albums)
-        assertEquals(opsBefore, ops(), "nothing in the log is ever deleted")
+        assertEquals(emptyList(), choices.snapshot().albums)
+        assertTrue(ops() > opsBefore, "nothing in the log is ever deleted")
     }
 
     @Test

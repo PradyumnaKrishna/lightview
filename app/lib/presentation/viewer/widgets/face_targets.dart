@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/people.dart';
 import '../../../providers/viewer_providers.dart';
+import '../../../ui/components/highlight_ring.dart';
 import '../../people/faces.dart';
 import '../../people/people_text.dart';
 
@@ -23,12 +24,7 @@ class FaceTargets extends ConsumerWidget {
         children: [
           for (final f in faces)
             Positioned.fromRect(
-              rect: Rect.fromLTRB(
-                f.face.box.left / 1000 * space.maxWidth,
-                f.face.box.top / 1000 * space.maxHeight,
-                f.face.box.right / 1000 * space.maxWidth,
-                f.face.box.bottom / 1000 * space.maxHeight,
-              ),
+              rect: f.face.box.onPhoto(space.biggest),
               child: Semantics(
                 button: true,
                 label: f.name ?? notNamedYet,

@@ -32,9 +32,6 @@ import 'viewer_notice.dart';
 import 'viewer_pill.dart';
 import 'zoomable_image.dart';
 
-/// One page of the viewer: [item] fitted to the screen, the timeline's thumbnail at once
-/// under the preview the engine opens, or under why it can't be shown.
-///
 /// The [settled] page and its neighbours ([prepared]) open their item, without downloading,
 /// so a swipe lands on a page already drawn; a fling builds every page it passes, and those
 /// open nothing. Only the settled page downloads a preview not kept yet, and only it flies
@@ -63,7 +60,6 @@ class AssetPage extends ConsumerStatefulWidget {
   final ValueChanged<FaceInItem>? onFace;
   final ValueChanged<bool> onZoomChanged;
 
-  /// Opens the details panel, offered when the item can't be displayed.
   final VoidCallback onInfo;
 
   @override
@@ -276,13 +272,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     final aspect = width > 0 && height > 0 ? width / height : 1.0;
     final w = math.min(page.width, page.height * aspect);
     final h = w / aspect;
-    final origin = Offset((page.width - w) / 2, (page.height - h) / 2);
-    return Rect.fromLTRB(
-      origin.dx + box.left / 1000 * w,
-      origin.dy + box.top / 1000 * h,
-      origin.dx + box.right / 1000 * w,
-      origin.dy + box.bottom / 1000 * h,
-    );
+    return box.onPhoto(Size(w, h), Offset((page.width - w) / 2, (page.height - h) / 2));
   }
 
   Widget _framed(MediaItem item, int width, int height, List<Widget> layers) {
@@ -335,7 +325,6 @@ class _AssetPageState extends ConsumerState<AssetPage> {
   );
 }
 
-/// Why an item or its original isn't shown.
 String _notOpened(NotOpenedReason reason) => switch (reason) {
   NotOpenedReason.waitingForWifi =>
     'Photos you open are set to Wi-Fi only. Connect to Wi-Fi, or change it in Settings › Data and battery.',

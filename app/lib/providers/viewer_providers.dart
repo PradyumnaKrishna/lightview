@@ -13,11 +13,8 @@ import 'people_providers.dart';
 /// How long an item outlives its viewer page, so swiping back to it is instant.
 const viewerItemKeep = Duration(seconds: 30);
 
-/// Item [id] as its viewer page shows it ([ViewerItem]): the photo, its details and faces from
-/// one engine call, so they show together. It opens without downloading, as the viewer does for
-/// the photos either side of the one shown; [ViewerItemOpener.fetch] downloads a preview not
-/// kept yet once its page is shown. As People changes, its details and faces are read again
-/// and the photo stays: People sends a change made here at once, after it is written.
+/// The photo, details and faces come from one engine call, so they show together. It opens without
+/// downloading; [ViewerItemOpener.fetch] downloads a missing preview once its page shows.
 final viewerItemProvider = AsyncNotifierProvider.autoDispose.family<ViewerItemOpener, ViewerItem, String>(
   ViewerItemOpener.new,
 );
@@ -36,7 +33,6 @@ class ViewerItemOpener extends AsyncNotifier<ViewerItem> {
   /// Counts reads again: an answer is shown only while no newer read was asked.
   int _reads = 0;
 
-  /// The named faces' pictures, asked for with the item.
   final _faceImages = <ProviderSubscription<Object?>>[];
 
   @override
@@ -52,7 +48,6 @@ class ViewerItemOpener extends AsyncNotifier<ViewerItem> {
     return item;
   }
 
-  /// Downloads the photo's preview when none is kept: the user's read, asked for by the page shown.
   Future<void> fetch() async {
     if (_fetching || state.value?.opened is! NotKept) return;
     _fetching = true;
@@ -101,9 +96,8 @@ class ViewerItemOpener extends AsyncNotifier<ViewerItem> {
   }
 }
 
-/// Reads item [itemId]'s details and faces again now, while its viewer page is open: a change
-/// asked from its Faces sheet shows without waiting for the people stream, which reads all of
-/// People (about 100 ms on the emulator's 529 people).
+/// A change asked from the Faces sheet shows without waiting for the people stream, which
+/// reads all of People.
 void readFacesAgain(ProviderContainer container, String itemId) {
   if (container.exists(viewerItemProvider(itemId))) {
     unawaited(container.read(viewerItemProvider(itemId).notifier).readAgain());

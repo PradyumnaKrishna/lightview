@@ -18,21 +18,11 @@ import javax.crypto.spec.SecretKeySpec
 class Member(val stream: String, val signKey: ByteArray, val boxKey: ByteArray)
 
 /**
- * One key epoch of the library: an immutable file in app
- * data named `epoch-<id>`, where [id] is the SHA-256 of its bytes, so it can't change
- * without its name changing, and writing it twice gives the same file.
- *
- * Its body holds the [parent] epoch, its author's stream ([by]), the streams it [removed],
- * its [members] with their public keys, the key it adds ([keyId]) and every key its author
- * held, wrapped by the recovery key's passphrase key (whose salt it records, for future
- * joiners), when the user asked for that recovery key ([at], the tap's hybrid-logical-clock
- * time, so the newest ask wins on every device), and one box per member but the author
- * holding that passphrase key. The author
- * signs the body with its device key; nothing in it is trusted before the signature is
- * checked against the parent's roster ([EpochTree]).
- *
- * The **genesis** has no parent, author, members, boxes or signature: the device that starts
- * the library makes it, and every member signs in at it with a card.
+ * Named by the SHA-256 of its bytes, so it can't change without its name changing, and writing it
+ * twice gives the same file. Nothing in it is trusted before its signature is checked against the
+ * parent's roster ([EpochTree]). [at] is the hybrid-logical-clock time of the recovery key's ask,
+ * so the newest ask wins on every device. The genesis has no parent, author, members, boxes or
+ * signature.
  */
 class Epoch private constructor(
     val id: String,
@@ -50,10 +40,8 @@ class Epoch private constructor(
     private val wraps: List<Pair<String, ByteArray>>,
     private val boxes: List<ByteArray>,
 ) {
-    /** Its name in app data. */
     val name: String get() = PREFIX + id
 
-    /** The IDs of every key it wraps. */
     val keyIds: Set<String> get() = wraps.mapTo(mutableSetOf()) { it.first }
 
     fun signedBy(signKey: ByteArray): Boolean =

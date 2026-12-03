@@ -17,16 +17,7 @@ import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 
-/**
- * The diagnostics report the user shares from the app: the catalog's sections
- * ([DiagnosticsReport.catalog]) plus the app and device, settings, storage, health
- * checks and recent background runs.
- *
- * Like the rest of the report, nothing here names a file or folder. Free text is
- * left out wherever it could hold a name: the listing check's folder names, a failed
- * run's exception and an exit's
- * description. A stopped run keeps its stop reason, which is the engine's own words.
- */
+// Nothing in the report names a file or folder: free text that could hold a name is left out.
 internal suspend fun diagnosticsReport(
     context: Context,
     db: CatalogDatabase,
@@ -130,5 +121,4 @@ private fun appVersion(context: Context): String {
     return "${info.versionName} (${info.longVersionCode})"
 }
 
-/** Checks whose detail holds no names: the listing check names folders. */
 private const val RUNS = 40L

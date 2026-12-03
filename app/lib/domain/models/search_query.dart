@@ -3,7 +3,6 @@
 /// An item matches when it is any of the chosen.
 enum SearchType { photos, videos, motionPhotos, livePhotos, raw, screenshots, panoramas }
 
-/// A place or camera to filter by, with how many visible items it has.
 typedef Facet = ({String name, int count});
 
 /// Empty, it matches every visible item. It travels as text in a [Scope] key and a route, so
@@ -31,7 +30,6 @@ class SearchQuery {
 
   bool get hasFilters => place != null || camera != null || from != null || types.isNotEmpty || people.isNotEmpty;
 
-  /// Asks for nothing: no words, no filters.
   bool get isEmpty => words.isEmpty && !hasFilters;
 
   SearchQuery copyWith({

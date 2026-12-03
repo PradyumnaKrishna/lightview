@@ -33,7 +33,6 @@ class TimelineScrubber extends StatefulWidget {
   final TimelineLayout layout;
   final ScrollController controller;
 
-  /// True while the thumb is held.
   final ValueNotifier<bool> scrubbing;
 
   final ValueNotifier<bool> skipping;
@@ -44,13 +43,12 @@ class TimelineScrubber extends StatefulWidget {
 
   static const fadeAfter = Duration(milliseconds: 2500);
 
-  /// The date pill's row, with [trailing] at its end; the thumb's track starts below it,
-  /// so the thumb never covers what is there.
+  /// The thumb's track starts below the date pill's row, so the thumb never covers it.
   static const double topRow = Space.s + ControlSizes.compact + Space.s;
   static const thumbHeight = minTouchTarget;
 
   /// Scrolling faster than this many screens a second, the thumb skips: rows it passes
-  /// show placeholders and load nothing. Slower, they load as they pass, as in Google Photos.
+  /// show placeholders and load nothing. Slower, they load as they pass.
   static const skipAbove = 15.0;
 
   /// A skipping thumb resting this long counts as stopped: rows there load. Long enough
@@ -110,7 +108,6 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
     return false;
   }
 
-  /// The height the thumb travels: the view, less the insets and the thumb itself.
   double _track(BoxConstraints constraints, EdgeInsets padding) =>
       constraints.maxHeight - padding.top - TimelineScrubber.topRow - padding.bottom - TimelineScrubber.thumbHeight;
 
@@ -135,7 +132,6 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
     if (skipping) _rest = Timer(TimelineScrubber.restAfter, () => widget.skipping.value = false);
   }
 
-  /// Folds a move of [screens] at time [at] into [_speed].
   void _measure(double screens, Duration? at) {
     final last = _movedAt;
     _movedAt = at;

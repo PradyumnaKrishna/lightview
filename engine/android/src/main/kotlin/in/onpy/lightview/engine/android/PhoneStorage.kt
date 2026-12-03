@@ -6,19 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/**
- * Space Light View takes on the phone, measured from its files in no-backup storage
- * ([root]) and the original cache ([originals]), for Settings › Storage and the
- * diagnostics report.
- */
+/** Space Light View takes on the phone, measured from its files. */
 internal class PhoneStorage(private val root: File, private val originals: Originals) {
-    /**
-     * Space the app takes on the phone, by what it holds: kept master previews,
-     * thumbnails, the photo details downloaded from the cloud (header blocks and tag
-     * dumps, in the kept store), the catalog built from them, smart features' models and
-     * what they found, everything else (the user's choices, settings), and the original
-     * cache. Measured from the files.
-     */
     suspend fun use(): StorageUse =
         withContext(Dispatchers.IO) {
             val previews = sizeOf(LocalFiles(root).masters)
@@ -48,25 +37,23 @@ internal class PhoneStorage(private val root: File, private val originals: Origi
 
     private fun sizeOf(dir: File): Long = dir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
 
-    /** Empties the original cache, which costs only downloads again; the bytes it freed. */
+    /** @return the bytes freed. */
     suspend fun clearOriginalCache(): Long =
         withContext(Dispatchers.IO) {
             originals.cachedBytes().also { originals.clear() }
         }
 }
 
-/** What [PhoneStorage.use] measured, in bytes. */
 data class StorageUse(
     val previewBytes: Long,
     val thumbnailBytes: Long,
     val detailBytes: Long,
     val catalogBytes: Long,
-    /** Smart features' downloaded model files. */
     val modelBytes: Long,
     val analysisBytes: Long,
     val otherBytes: Long,
     val originalCacheBytes: Long,
 )
 
-/** The folder in no-backup storage that holds smart features' model files. */
+/** In no-backup storage. */
 internal const val MODELS = "models"

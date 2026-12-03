@@ -6,9 +6,7 @@ import '../../domain/models/viewer_item.dart';
 import 'clients.dart';
 import 'pigeon/viewer.g.dart' as pigeon;
 
-/// Opening items over contract v2.
 class PigeonViewer implements ViewerClient {
-  /// [api] is the generated one; tests pass a fake.
   PigeonViewer([pigeon.ViewerApi? api]) : _viewer = api ?? pigeon.ViewerApi();
 
   final pigeon.ViewerApi _viewer;
@@ -46,7 +44,6 @@ class PigeonViewer implements ViewerClient {
                   face: (itemId: itemId, key: f.key, x0: f.x0, y0: f.y0, x1: f.x1, y1: f.y1),
                   personId: f.personId,
                   name: f.name,
-                  personHidden: false,
                   atBack: f.atBack,
                 ),
             ],

@@ -15,7 +15,6 @@ import 'package:pigeon/pigeon.dart';
 /// fetching, and no preview is on the phone yet.
 enum NotOpenedReason { waitingForWifi, undecodable, noAccess, unavailable, gone, stopped, notKept }
 
-/// What opening an item gave.
 sealed class OpenedMessage {}
 
 /// [originalBytes]: what viewing the original downloads (for a motion photo, only the still's).

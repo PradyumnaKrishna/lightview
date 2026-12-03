@@ -20,12 +20,7 @@ class HighlightRing extends StatelessWidget {
         builder: (context, space) => CustomPaint(
           size: space.biggest,
           painter: _RingPainter(
-            Rect.fromLTRB(
-              box.left / 1000 * space.maxWidth,
-              box.top / 1000 * space.maxHeight,
-              box.right / 1000 * space.maxWidth,
-              box.bottom / 1000 * space.maxHeight,
-            ),
+            box.onPhoto(space.biggest),
             dim: palette.scrim,
             ring: palette.onMedia,
             edge: palette.mediaBackground,
@@ -34,6 +29,15 @@ class HighlightRing extends StatelessWidget {
       ),
     );
   }
+}
+
+extension PhotoPart on Rect {
+  Rect onPhoto(Size size, [Offset origin = Offset.zero]) => Rect.fromLTRB(
+    origin.dx + left / 1000 * size.width,
+    origin.dy + top / 1000 * size.height,
+    origin.dx + right / 1000 * size.width,
+    origin.dy + bottom / 1000 * size.height,
+  );
 }
 
 class _RingPainter extends CustomPainter {

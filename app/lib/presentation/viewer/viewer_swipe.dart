@@ -7,21 +7,11 @@ import 'package:flutter/material.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 
-/// What a [ViewerSwipe] tells the page it wraps: whether the pages must hold still (two
-/// fingers pinch, or one swipes down or up), and whether a swipe is being followed, which
-/// hides the bars.
 typedef SwipeState = ({bool holdPages, bool dragging});
 
-/// The viewer's vertical swipes over its pages: down closes it, the page following the
-/// finger and shrinking as the grid shows through behind; up opens the details. Neither
-/// happens while [vertical] is off (a details sheet is up). A tap calls [onTap].
-///
-/// Swipes are followed from raw pointer events, not a drag recognizer: a recognizer
-/// claimed the first finger as soon as it moved, and a pinch whose second finger landed a
-/// moment later never reached the photo's zoom. Pointers take no part in that contest, so
-/// the zoom always sees both fingers. While [zoomed], one finger pans the photo instead.
-///
-/// [pages] builds what is swiped; [overlay] builds what stays put above it (the bars).
+/// Followed from raw pointer events, not a drag recognizer: a recognizer claimed the first
+/// finger as soon as it moved, and a pinch whose second finger landed a moment later never
+/// reached the photo's zoom. Pointers take no part in that contest.
 class ViewerSwipe extends StatefulWidget {
   const ViewerSwipe({
     super.key,
@@ -43,7 +33,6 @@ class ViewerSwipe extends StatefulWidget {
   /// photo flies back to the grid from there.
   final VoidCallback onClose;
 
-  /// A swipe up went past [distance].
   final VoidCallback onDetails;
 
   /// A second finger landed: the pages may have taken the first as a swipe sideways, and
@@ -52,10 +41,8 @@ class ViewerSwipe extends StatefulWidget {
   final Widget Function(BuildContext context, SwipeState state) pages;
   final Widget Function(BuildContext context, SwipeState state) overlay;
 
-  /// How far a vertical swipe goes before it closes the viewer or opens the details.
   static const double distance = 75;
 
-  /// The most a page pulled down shrinks by: a fifth.
   static const double _maxShrink = 0.2;
 
   @override
@@ -159,7 +146,6 @@ class _ViewerSwipeState extends State<ViewerSwipe> {
               duration: settle,
               curve: Motion.standard,
               transformAlignment: Alignment.center,
-              // Pulled down, the page follows the finger and shrinks.
               transform: Matrix4.translationValues(0, down, 0)..scaleByDouble(1 - shrink, 1 - shrink, 1, 1),
               child: widget.pages(context, state),
             ),

@@ -1,8 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- People's mirror (ml/People): who is in which photo, made from the faces analysis kept
--- (derived.db) and the user's choices about people (user.db), again whenever either
--- changes. Rebuildable, like the rest of the catalog. Hidden photos stay in it; every query
--- that shows people leaves them out.
+-- Rebuildable. Hidden photos stay in it; every query that shows people leaves them out.
 
 -- Groups nobody named yet show once they hold faces from two photos ('group:' and the group's ID).
 CREATE TABLE people_person (
@@ -98,7 +95,6 @@ JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.id = :itemId AND t.
 LEFT JOIN people_person p ON p.id = f.person_id
 ORDER BY f.x0, f.y0;
 
--- One person's or group's faces, clearest first.
 facesOf:
 SELECT * FROM people_face WHERE person_id = :personId
 ORDER BY score DESC, face_key;
@@ -115,11 +111,9 @@ SELECT DISTINCT f.face_key FROM people_face f
 JOIN processing_state ps ON ps.fingerprint = f.fingerprint
 WHERE f.person_id = :personId AND ps.asset_id IN :itemIds;
 
--- The photo a face was found in, by its content key, for its crop.
 contentOfFace:
 SELECT content_key FROM people_face WHERE face_key = ?;
 
--- Read for its tables only (Library.peopleChanges): People's mirror, and the photos' marks, as
--- hiding a photo changes who People shows. One query, so a write to several is one change.
+-- One query over the mirror and the photos' marks, so a write to several is one change.
 changes:
 SELECT 1 FROM people_person, people_face, user_mark WHERE 0;

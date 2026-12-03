@@ -4,9 +4,7 @@ import 'package:flutter/material.dart';
 import '../tokens.dart';
 import '../typography.dart';
 
-/// A setting that is on or off: [title], an optional [subtitle] saying what it does, and a
-/// switch at the end, laid out as a [ListRow]. Tapping anywhere on the row flips it.
-/// Disabled while [onChanged] is null. [leading], when given, comes first, such as a face.
+/// Disabled while [onChanged] is null.
 class SwitchRow extends StatelessWidget {
   const SwitchRow({
     super.key,

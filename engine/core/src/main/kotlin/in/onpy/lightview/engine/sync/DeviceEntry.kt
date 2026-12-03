@@ -9,7 +9,6 @@ import org.json.JSONObject
 import java.time.Instant
 import java.time.format.DateTimeParseException
 
-/** Who this device is, as its entry tells the library's other devices. */
 data class DeviceInfo(val name: String, val model: String, val appVersion: String)
 
 /** The copy's choices cover every batch before [opsNext]. */
@@ -18,14 +17,8 @@ data class CopySummary(val seq: Long, val at: Instant, val level: BackupLevel, v
 data class Condemned(val pack: String, val since: Instant)
 
 /**
- * A device's entry, `dev/<stream>`: sealed, and rewritten in
- * place by its device only.
- *
- * [seq] rises with every write, and the writer counts it up on the phone before uploading;
- * [opsNext] is its next batch of choices; [copies] the dated copies it keeps; [condemned]
- * its packs no copy needs, which it deletes after a wait; [head] the key epoch it last took
- * (§10.9). Readers keep each device's highest [seq], [opsNext], newest copy and head: any of them going backwards is a rollback ([wentBack],
- * [SyncStore.sawEntry]).
+ * [seq] is counted up on the phone before uploading. Readers keep each device's highest [seq],
+ * [opsNext], newest copy and head: any going backwards is a rollback.
  */
 data class DeviceEntry(
     val stream: String,
@@ -46,7 +39,6 @@ data class DeviceEntry(
     fun wentBack(top: Top): Boolean =
         seq < top.seq || opsNext < top.opsNext || (copies.isNotEmpty() && newestCopy < top.newestCopy)
 
-    /** The highest values seen of a device's entry, so far. */
     data class Top(val seq: Long, val opsNext: Long, val newestCopy: Long) {
         fun max(entry: DeviceEntry) =
             Top(maxOf(seq, entry.seq), maxOf(opsNext, entry.opsNext), maxOf(newestCopy, entry.newestCopy))
@@ -84,7 +76,6 @@ data class DeviceEntry(
                 JSONArray(condemned.map { JSONObject().put("pack", it.pack).put("since", it.since.toString()) }),
             )
 
-    /** What [decode] made of an entry. */
     sealed interface Decoded {
         data class Valid(val entry: DeviceEntry) : Decoded
 

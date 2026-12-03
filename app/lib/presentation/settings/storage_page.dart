@@ -26,9 +26,6 @@ import '../common_text.dart';
 import '../repair/repair_sheet.dart';
 import 'settings_text.dart';
 
-/// Settings › Storage: what Light View keeps on the phone, with Free
-/// space; which photos keep a preview ahead of being opened (with what each choice costs,
-/// as the engine reckons it) and downloading the missing ones now; and the original cache.
 class StoragePage extends ConsumerWidget {
   const StoragePage({super.key});
 
@@ -73,8 +70,6 @@ class StoragePage extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: Space.s),
-              // The ring's key: each part with its colour and its size; smart features' parts
-              // only while a feature's models are on the phone.
               for (final (i, part) in StoragePart.values.indexed)
                 if (!_smart.contains(part) || (use[StoragePart.models] ?? 0) > 0)
                   ListTile(
@@ -121,7 +116,6 @@ class StoragePage extends ConsumerWidget {
     );
   }
 
-  /// The preview scopes with what each would download and keep, the kept one marked.
   Future<void> _choosePreviews(
     BuildContext context,
     WidgetRef ref,
@@ -144,9 +138,7 @@ class StoragePage extends ConsumerWidget {
   }
 }
 
-/// Download N previews now: downloads [pending]'s previews, ignoring the charging rule but
-/// keeping the daily limit, after asking whether they may use mobile data. It takes no tap
-/// from the first until the engine answered, then counts what is left afresh.
+/// Downloads [pending]'s previews now, ignoring the charging rule but keeping the daily limit.
 class _DownloadNow extends ConsumerStatefulWidget {
   const _DownloadNow({required this.pending});
 
@@ -196,8 +188,6 @@ class _Dot extends StatelessWidget {
   );
 }
 
-/// The parts as arcs of one ring, drawn in clockwise from the top when the page
-/// opens, with the total inside, as phones' and messengers' storage screens show it.
 class _Ring extends StatelessWidget {
   const _Ring({required this.use});
 
@@ -288,5 +278,4 @@ String _scope(PreviewScope s) => switch (s) {
   PreviewScope.openedOnly => 'Only ones I open',
 };
 
-/// Smart features' parts, kept off the key while no feature's models are on the phone.
 const _smart = {StoragePart.models, StoragePart.analysis};

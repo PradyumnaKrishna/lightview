@@ -5,14 +5,8 @@ import '../palette.dart';
 import '../tokens.dart';
 import '../typography.dart';
 
-/// A title edited where it is shown: tapping it turns it into a text field. Enter or tapping
-/// away calls [onSave] with the trimmed text (an empty one takes the value away), which shows
-/// until [onSave] ends: by then [value] has it, or it was refused. Back cancels. Text left
-/// unchanged saves nothing.
-///
-/// [below], given what is typed, may show a widget under the field while it is edited, floating
-/// over the page as suggestions do, so nothing on it moves as the text changes; taps in it don't
-/// count as tapping away, and its `use` saves a value picked there.
+/// The saving text shows until [onSave] ends: by then [value] has it, or it was refused.
+/// [below] floats so nothing on the page moves as the text changes.
 class EditableTitle extends StatefulWidget {
   const EditableTitle({
     super.key,
@@ -40,7 +34,6 @@ class _EditableTitleState extends State<EditableTitle> {
   final _below = OverlayPortalController();
   bool _editing = false;
 
-  /// What [EditableTitle.onSave] is saving.
   String? _saving;
 
   @override
