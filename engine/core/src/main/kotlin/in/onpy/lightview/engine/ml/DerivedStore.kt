@@ -293,14 +293,9 @@ class DerivedStore(
     fun faceCount(): Int = q.faceCount().executeAsOne().toInt()
 
     /**
-     * Makes [comparer] the active one, all or nothing: only once a target pass runs it, no
-     * target pass of its kind has a photo open (`analysis_open`), so a find still to run can't
-     * leave it faces to embed, and every face lacking its vector is on a photo the catalog has
-     * finished for it or set aside, so an empty catalog being rebuilt isn't taken for a finished
-     * one. A comparer every face has, which every target find pass embeds with (the first
-     * pass's), is complete whatever is open, so going back to it is at once. Its lists are kept
-     * up to date already, so nothing is rebuilt. The comparer left behind stays until
-     * [dropComparersBut]. Returns whether [comparer] is active (true with no face kept yet).
+     * All or nothing: [comparer] becomes active only once no target pass of its kind has a photo open and
+     * every face lacking its vector is on a photo finished for it, so an empty catalog being rebuilt
+     * isn't taken for a finished one. Returns whether [comparer] is active.
      *
      * [fallback] takes over while an active [comparer] lacks most faces' vectors, so People isn't left
      * empty.
@@ -311,7 +306,7 @@ class DerivedStore(
         if (active == comparer) {
             if (fallback == null || fallback == comparer) return true
             val lacking = facesLacking(comparer)
-            if (lacking * 2 <= faceCount() || facesLacking(fallback) >= lacking) return true
+            if (lacking * 2 <= faceCount() || facesLacking(fallback) >= lacking || complete(comparer)) return true
             make(fallback)
             return false
         }

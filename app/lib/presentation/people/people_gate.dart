@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
-import '../../domain/models/smart_features.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
@@ -28,7 +27,7 @@ class PeopleGate extends ConsumerWidget {
           icon: Icons.people_outline,
           title: 'People is off',
           message: 'Turn it on to find the people in your photos, on this phone.',
-          action: AppButton(onPressed: () => context.push(Routes.smartFeature(Feature.people)), label: 'Turn on'),
+          action: AppButton(onPressed: () => context.push(Routes.settingsSmartFeatures), label: 'Turn on'),
         );
       case true:
         return switch (ref.watch(peopleProvider)) {

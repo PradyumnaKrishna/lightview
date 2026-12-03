@@ -131,16 +131,30 @@ SELECT count(*) > 0 FROM analysis_target
 WHERE kind IN (SELECT kind FROM analysis_target WHERE instr(derivation, :model) > 0)
 AND pass != :compare AND instr(derivation, :model) = 0;
 
--- Of the content [keys], what the catalog has finished for a target pass that runs a model (by its
--- key in the derivation), or set aside or ignored for analysis: a face there lacking the model's
--- vector won't get one. Content it doesn't know yet (a catalog still being rebuilt) isn't finished.
+-- A face in finished content lacking the model's vector won't get one. Content the catalog
+-- doesn't know yet (a catalog still being rebuilt) isn't finished.
 finishedWith:
 SELECT s.content_key FROM analysis_state s JOIN analysis_target t ON t.pass = s.pass AND t.derivation = s.derivation
 WHERE instr(t.derivation, :model) > 0 AND s.content_key IN :keys
 UNION
 SELECT content_key FROM work_attempt WHERE stage = 'analysis' AND parked AND content_key IN :keys
 UNION
-SELECT content_key FROM problem_ignored WHERE stage = 'analysis' AND content_key IN :keys;
+SELECT content_key FROM problem_ignored WHERE stage = 'analysis' AND content_key IN :keys
+UNION
+SELECT k.content_key FROM (
+    SELECT ps.content_key FROM processing_state ps
+    JOIN asset a ON a.id = ps.asset_id
+    JOIN source_object so ON so.id = a.source_object_id
+    WHERE so.missing_since IS NOT NULL AND ps.content_key IN :keys
+    UNION
+    SELECT ac.content_key FROM asset_content ac
+    WHERE ac.content_key IN :keys
+      AND ac.asset_id IN (SELECT a.id FROM asset a JOIN skipped_object s ON s.id = a.source_object_id)
+) k
+WHERE k.content_key NOT IN (
+    SELECT ac.content_key FROM asset_content ac
+    WHERE ac.asset_id NOT IN (SELECT a.id FROM asset a JOIN skipped_object s ON s.id = a.source_object_id)
+);
 
 forgetAnalysisPassWith:
 DELETE FROM analysis_state WHERE pass = :pass AND instr(derivation, :model) > 0;

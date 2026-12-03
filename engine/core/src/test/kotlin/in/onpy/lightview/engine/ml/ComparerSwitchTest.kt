@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.pipeline.Pipeline
+import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.user.AlbumName
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.WorkAttempts
@@ -32,10 +33,10 @@ class ComparerSwitchTest {
         val decoder: PixelDecoder,
     )
 
-    /** Photos `a0…` of one person and `b0…` of another by the first comparer, analysed and grouped under Standard. */
     private suspend fun library(of: Map<String, Int>): Analysed {
         val h = PipelineHarness()
-        val photos = of.flatMap { (who, count) -> (0 until count).map { "$who$it.jpg" } }
+        val people = of.flatMap { (who, count) -> (0 until count).map { "$who$it.jpg" to who } }
+        val photos = people.map { it.first }
         h.indexed(*photos.toTypedArray())
         // The harness's masters share their bytes: each photo's pixels are made from its name instead.
         val decoder =
@@ -49,7 +50,7 @@ class ComparerSwitchTest {
         h.models.installFake(fakeCatalog().comparerAddOn)
         val centres = of.keys.associateWith { fake.person() }
         var id = 0L
-        val who = photos.associateWith { fake.face(++id, centres.getValue(it.take(1))) }
+        val who = people.associate { (photo, person) -> photo to fake.face(++id, centres.getValue(person)) }
         val runtime =
             FakeRuntime().apply {
                 faceIn = h.faces(decoder, who)
@@ -207,6 +208,58 @@ class ComparerSwitchTest {
             }
 
             lib.compare()
+
+            assertEquals(r50.key, lib.h.store.activeComparer())
+        }
+
+    @Test
+    fun `a missing photo doesn't hold back the switch`() =
+        runTest {
+            val lib = library(mapOf("a" to 4))
+            // The last photo: the decoder looks up the content key of every photo before it.
+            lib.h.source.remove("a3.jpg")
+            lib.h.list()
+
+            lib.compare()
+
+            assertEquals(r50.key, lib.h.store.activeComparer())
+        }
+
+    @Test
+    fun `a photo in a hidden folder doesn't hold back the switch`() =
+        runTest {
+            val lib = library(mapOf("a" to 4, "trip/a" to 1))
+            Scanner(lib.h.catalog.db, lib.h.clock).skipFolder(lib.h.catalog.sourceId, "trip", skipped = true)
+
+            lib.compare()
+
+            assertEquals(r50.key, lib.h.store.activeComparer())
+        }
+
+    @Test
+    fun `a catalog rebuilt as far as listing doesn't make the switch`() =
+        runTest {
+            val lib = library(mapOf("a" to 4))
+            lib.compare(faces = 2)
+            val rebuilt = lib.h.rebuilt()
+            rebuilt.list()
+            rebuilt.store.mirror()
+
+            rebuilt.analysis(lib.runtime, lib.decoder, mode = PeopleMode.MostAccurate).pending()
+
+            assertEquals(mbf.key, rebuilt.store.activeComparer())
+        }
+
+    @Test
+    fun `a complete comparer lacking most faces stays active`() =
+        runTest {
+            val lib = library(mapOf("a" to 4))
+            listOf("a1.jpg", "a2.jpg", "a3.jpg").forEach(lib.h.source::remove)
+            lib.h.list()
+            lib.compare()
+
+            lib.h.store.switchComparer(r50.key, mbf.key)
+            lib.h.store.switchComparer(r50.key, mbf.key)
 
             assertEquals(r50.key, lib.h.store.activeComparer())
         }

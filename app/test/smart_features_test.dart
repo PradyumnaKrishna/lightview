@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:light_view/domain/models/smart_features.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/infrastructure/engine/fake_smart_features.dart';
 import 'package:light_view/main.dart';
 import 'package:light_view/presentation/smart_features/smart_feature_page.dart';
+import 'package:light_view/routing/routes.dart';
 
 void main() {
   late FakeSmartFeatures features;
@@ -51,6 +55,20 @@ void main() {
     await tester.tap(find.text('Most accurate'));
     await tester.pump();
   }
+
+  testWidgets('Turn on from People while it is off leads to where People turns on', (tester) async {
+    features = FakeSmartFeatures();
+    final engine = FakeEngine(itemCount: 200, smartFeatures: features);
+    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await tester.pumpAndSettle();
+    unawaited(GoRouter.of(tester.element(find.byType(Navigator).first)).push(Routes.people));
+    await tester.pumpAndSettle();
+
+    await tap(tester, find.text('Turn on'));
+    await tap(tester, row('People'));
+
+    expect(inDialog('InsightFace\'s licence'), findsOneWidget);
+  });
 
   testWidgets('People asks for its licence before anything is downloaded', (tester) async {
     await openSmartFeatures(tester);
