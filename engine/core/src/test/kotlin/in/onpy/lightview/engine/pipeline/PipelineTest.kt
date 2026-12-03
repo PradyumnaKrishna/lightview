@@ -75,6 +75,21 @@ class PipelineTest {
     private val forever = Instant.MAX
 
     @Test
+    fun `stages tell the open app's own run from a background run`() =
+        runBlocking<Unit> {
+            lateinit var pipeline: Pipeline
+            val seen = mutableListOf<Boolean>()
+            val walk = Items(StageId.Walk, 1) { seen += pipeline.appRun }
+            pipeline = pipeline(walk)
+
+            pipeline.run(forever, appRun = true)
+            walk.items = 1
+            pipeline.run(forever)
+
+            assertEquals(listOf(true, false), seen)
+        }
+
+    @Test
     fun `an app run in front runs analysis, and one that is not in front leaves it to its job`() =
         runBlocking<Unit> {
             val analysis = Items(StageId.Analysis, 2)

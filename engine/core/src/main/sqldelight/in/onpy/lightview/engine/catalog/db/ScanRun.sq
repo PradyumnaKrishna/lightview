@@ -42,6 +42,9 @@ SELECT id, started_at FROM scan_run WHERE source_id = ? AND status = 'running' O
 latest:
 SELECT * FROM scan_run WHERE source_id = ? ORDER BY id DESC LIMIT 1;
 
+lastComplete:
+SELECT started_at FROM scan_run WHERE source_id = ? AND status = 'complete' ORDER BY id DESC LIMIT 1;
+
 -- Committed with the folder, so status shows progress as the walk goes.
 addProgress:
 UPDATE scan_run

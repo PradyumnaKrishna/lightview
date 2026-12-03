@@ -16,16 +16,12 @@ class TableChanges(vararg queries: Query<*>) {
     val count: Long get() = changes.get()
 }
 
-/**
- * The last value [compute] gave, kept while it is asked for with an equal key: for counts
- * asked at every step of the pipeline, keyed by the [TableChanges] they read. Two threads
- * asking at once may both compute; either answer is right.
- */
-class Memo<K, V>(private val compute: (K) -> V) {
+/** Two threads asking at once may both compute; either answer is right. */
+class Memo<K, V>(private val stale: (V) -> Boolean = { false }, private val compute: (K) -> V) {
     @Volatile private var last: Pair<K, V>? = null
 
     operator fun get(key: K): V {
-        last?.let { (k, v) -> if (k == key) return v }
+        last?.let { (k, v) -> if (k == key && !stale(v)) return v }
         return compute(key).also { last = key to it }
     }
 }

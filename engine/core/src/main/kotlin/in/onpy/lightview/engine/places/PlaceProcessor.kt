@@ -10,6 +10,12 @@ class PlaceProcessor(
     private val loadPlaces: () -> Places,
     private val batchSize: Long = 500,
 ) {
+    fun anyPending(): Boolean =
+        catalog.placeQueries
+            .pendingPlaces(Places.VERSION, 1)
+            .executeAsList()
+            .isNotEmpty()
+
     /** Names everything pending and returns how many assets were named. */
     fun process(shouldContinue: () -> Boolean = { true }): Int {
         val queries = catalog.placeQueries

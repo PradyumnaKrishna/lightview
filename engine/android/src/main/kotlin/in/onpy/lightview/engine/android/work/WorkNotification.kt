@@ -28,9 +28,10 @@ import java.text.NumberFormat
  * is open and goes when the last is [dismiss]ed. Foreground services and user-initiated
  * jobs show it under the same ID ([build]), and mark their handle [required].
  *
- * Analysis shows none unless a handle is [required]: it is routine work the user didn't start,
- * which photo apps keep out of the shade, showing its progress in the app. A required one says
- * "Analysing photos" with no count.
+ * Analysis shows none: it is routine work the user didn't start, which photo apps keep out
+ * of the shade, showing its progress in the app. Runs with a [required] handle never analyse
+ * ([LightViewEngine.runInBackground]), but one waiting for its turn while another run analyses
+ * must still show something: the generic title, with no count.
  *
  * Shown only if notifications are allowed, and updated at most once a second (Android
  * drops faster updates) unless the stage changed.
@@ -64,11 +65,13 @@ internal class WorkNotification(private val context: Context) {
     fun build(): Notification = notification()
 
     fun dismiss() {
-        val last =
+        val gone =
             synchronized(open) {
-                (open.remove(this) && open.isEmpty()).also { if (it) shown = null }
+                if (!open.remove(this)) return
+                if (open.isEmpty()) shown = null
+                open.isEmpty() || (shown?.running == StageId.Analysis && open.none { it.required })
             }
-        if (last) manager().cancel(ID)
+        if (gone) manager().cancel(ID)
     }
 
     private fun post(force: Boolean) {
@@ -82,8 +85,7 @@ internal class WorkNotification(private val context: Context) {
 
     private fun manager() = context.getSystemService(NotificationManager::class.java)
 
-    /** Collections sync; details and previews are backed up: neither is called the other. */
-    private fun title(stage: StageId): String =
+    private fun title(stage: StageId): String? =
         when (stage) {
             StageId.Keys -> {
                 "Checking the library's keys"
@@ -126,7 +128,7 @@ internal class WorkNotification(private val context: Context) {
             }
 
             StageId.Analysis -> {
-                "Analysing photos"
+                null
             }
         }
 

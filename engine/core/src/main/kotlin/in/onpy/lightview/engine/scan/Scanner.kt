@@ -42,8 +42,11 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * @param maxWalkAge a walk older than this is abandoned and started afresh: one
  *   stitched together over many days says little about any one moment.
- * @param freshAfter a complete walk is repeated once it is this old.
- * @param retryIncompleteAfter an incomplete walk is repeated once it is this old.
+ * @param freshAfter a complete walk is repeated once it is this old, and so is an incomplete
+ *   one whose folders failed for reasons that won't pass on their own ([SourceError.passes]).
+ * @param retryIncompleteAfter any other incomplete walk is repeated once it is this old.
+ * @param overdueAfter a walk due by age starts in any run, not only a background one, once
+ *   the last complete walk is this old ([needsWalk]).
  * @param activity reports each folder as it is listed, for the app's Activity page.
  * @param sweepGuard how large a sweep may be before it waits for the user.
  */
@@ -55,6 +58,7 @@ class Scanner(
     // Under a day, so a periodic run lands on a due walk daily; each walk lists every folder.
     private val freshAfter: Duration = Duration.ofHours(20),
     private val retryIncompleteAfter: Duration = Duration.ofHours(6),
+    private val overdueAfter: Duration = Duration.ofDays(3),
     private val activity: Activity = Activity(clock),
     private val sweepGuard: SweepGuard = SweepGuard(),
 ) {
@@ -66,24 +70,44 @@ class Scanner(
      * everything again. A folder with folders hidden everywhere that no walk has placed yet
      * (an upgraded or rebuilt catalog) is walked at once, so their files leave the timeline
      * and their reads.
+     *
+     * A walk due by age alone starts only in a [background] run, so the user rarely sees one,
+     * unless it is [overdueAfter]: an app kept open through every background run still walks.
      */
-    fun needsWalk(sourceId: Long, freshSince: Long? = null): Boolean {
+    fun needsWalk(sourceId: Long, freshSince: Long? = null, background: Boolean = true): Boolean {
         val last = db.scanRunQueries.latest(sourceId).executeAsOneOrNull() ?: return true
         if (db.librarySourceQueries.exclusionsUnplaced(sourceId).executeAsOne()) return true
         val now = clock.millis()
-        return when (ScanStatus.fromDb(last.status)) {
-            ScanStatus.Running -> {
-                true
-            }
+        val status = ScanStatus.fromDb(last.status)
+        if (status == ScanStatus.Running) return true
+        if (freshSince != null && (status != ScanStatus.Complete || last.started_at < freshSince)) return true
+        val due =
+            when (status) {
+                ScanStatus.Complete -> {
+                    last.started_at < now - freshAfter.toMillis()
+                }
 
-            ScanStatus.Complete -> {
-                (freshSince != null && last.started_at < freshSince) || last.started_at < now - freshAfter.toMillis()
-            }
+                ScanStatus.Incomplete -> {
+                    // A folder that can't be decrypted or reached fails again until the user acts.
+                    val passes =
+                        db.walkQueries.failed(last.id).executeAsList().any {
+                            it.error?.let(SourceError::of)?.passes
+                                ?: true
+                        }
+                    if (passes) {
+                        (last.finished_at ?: 0) < now - retryIncompleteAfter.toMillis()
+                    } else {
+                        last.started_at < now - freshAfter.toMillis()
+                    }
+                }
 
-            else -> {
-                freshSince != null || (last.finished_at ?: 0) < now - retryIncompleteAfter.toMillis()
+                else -> {
+                    (last.finished_at ?: 0) < now - retryIncompleteAfter.toMillis()
+                }
             }
-        }
+        if (!due || background) return due
+        val complete = db.scanRunQueries.lastComplete(sourceId).executeAsOneOrNull() ?: return true
+        return complete < now - overdueAfter.toMillis()
     }
 
     /**
@@ -593,7 +617,9 @@ data class ScanReport(
     val failedDirs: List<String>,
     val cause: SourceError?,
     val error: String?,
-)
+) {
+    val changedFiles: Boolean get() = added + changed + moved + missing + reappeared > 0
+}
 
 enum class ScanStatus(val dbValue: String) {
     Running("running"),

@@ -19,8 +19,9 @@ import java.util.concurrent.atomic.AtomicLong
 class FakeMediaSource(private val ids: String = "") : MediaSource {
     private val files = sortedMapOf<String, FakeFile>()
 
-    /** Folders whose listing fails on their own while the rest of the source answers. */
     val unreadableDirs = mutableSetOf<String>()
+
+    var dirError = SourceError.Unknown
 
     var failListing: Throwable? = null
 
@@ -78,13 +79,12 @@ class FakeMediaSource(private val ids: String = "") : MediaSource {
 
     override val root = SourceDir(id = "", path = "")
 
-    /** Folders come from the files' paths; an [unreadableDirs] folder fails with [down] or Offline. */
     override fun list(dir: SourceDir): Listing {
         failListing?.let { throw it }
         step()
         down?.let { return Listing.Failed(it) }
         if (unreadableDirs.any { dir.path == it || dir.path.startsWith("$it/") }) {
-            return Listing.Failed(SourceError.Unknown)
+            return Listing.Failed(dirError)
         }
         listed += dir.path
         val prefix = if (dir.path.isEmpty()) "" else "${dir.path}/"

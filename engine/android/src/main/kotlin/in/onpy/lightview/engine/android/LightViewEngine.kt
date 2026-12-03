@@ -450,6 +450,7 @@ class LightViewEngine internal constructor(
             storage,
             clock,
             requests,
+            appRun = { pipeline.appRun },
             loadPlaces = { context.bundledPlaces() },
             previewsSince = { previewsSince(live.value) },
             dailyLimit = ::dailyLimit,
@@ -769,6 +770,10 @@ class LightViewEngine internal constructor(
      * never reaches the end), and the outcome in [log]. The follow-up is queued
      * ([queueFollowUp]) except after a retry: both callers retry themselves with backoff.
      * [systemJob]: the analysis job's run ([AnalysisJobs]).
+     *
+     * A run whose [notification] is [WorkNotification.required] never analyses, even with the
+     * app in front, as analysis would keep that notification up: it ends with analysis left,
+     * and the app's loop, woken as it ends, analyses with none.
      */
     internal suspend fun runInBackground(
         deadline: Instant,
@@ -784,7 +789,12 @@ class LightViewEngine internal constructor(
             try {
                 outcome =
                     withContext(Dispatchers.IO) {
-                        pipeline.run(deadline, turn, systemJob, inFront = { inFront }) { stage, slice ->
+                        pipeline.run(
+                            deadline,
+                            turn,
+                            systemJob,
+                            inFront = { inFront && !notification.required },
+                        ) { stage, slice ->
                             val note = note(stage, slice)
                             slices += note
                             EngineLog.debug("background: $note")
@@ -885,7 +895,7 @@ class LightViewEngine internal constructor(
                     coroutineScope {
                         val showing = launch { pipeline.status.collect(shown::show) }
                         try {
-                            pipeline.run(Instant.MAX, inFront = { inFront }) { stage, slice ->
+                            pipeline.run(Instant.MAX, inFront = { inFront }, appRun = true) { stage, slice ->
                                 sliced = true
                                 EngineLog.debug("app: ${note(stage, slice)}")
                             }

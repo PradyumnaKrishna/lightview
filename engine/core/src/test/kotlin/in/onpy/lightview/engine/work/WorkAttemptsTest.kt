@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.source.SourceError
 import kotlinx.coroutines.test.runTest
 import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -73,9 +74,30 @@ class WorkAttemptsTest {
             assertEquals(
                 1,
                 catalog.db.workQueries
-                    .pipelineCounts(0)
+                    .pipelineCounts(now = System.currentTimeMillis(), since = 0)
                     .executeAsOne()
                     .details,
             )
+        }
+
+    @Test
+    fun `details waiting out a backoff are no work left until it ends`() =
+        runTest {
+            source.put("a.jpg")
+            source.put("b.jpg")
+            Scanner(catalog.db).scan(catalog.sourceId, source)
+            val now = Instant.parse("2026-11-13T08:00:00Z")
+            val attempts = WorkAttempts(catalog.db, Clock.fixed(now, ZoneOffset.UTC))
+            attempts.begin(WorkAttempts.Stage.Metadata, contentKey(), catalog.assetAt("a.jpg")!!.id)
+            attempts.fail(WorkAttempts.Stage.Metadata, contentKey(), SourceError.ReadFailed, "Connection reset")
+
+            fun counts(at: Long) =
+                catalog.db.workQueries
+                    .pipelineCounts(now = at, since = 0)
+                    .executeAsOne()
+            val retryAt = counts(now.toEpochMilli()).details_retry_at!!
+
+            assertEquals(1, counts(now.toEpochMilli()).details)
+            assertEquals(2, counts(retryAt).details)
         }
 }

@@ -48,10 +48,7 @@ fun interface UserJobs {
     fun schedule(unmetered: Boolean, estimatedBytes: Long): Boolean
 }
 
-/**
- * Runs the pipeline for up to [TRANSFER_JOB_PASS], taking its turn from a run that holds it.
- * Not a system job for the gate: away from the app, analysis waits for its own ([AnalysisJobs]).
- */
+// Never analyses, as its notification is required.
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class TransferJobService :
     PipelineJobService(RunTrigger.Job, foreground = true, TRANSFER_JOB_PASS, Pipeline.Turn.Take, systemJob = false)

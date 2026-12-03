@@ -174,9 +174,14 @@ class Maintenance(
     /** A file whose content an unread present file of the same size may hold waits until it is read. */
     suspend fun deleteLongGone(): Int =
         withContext(Dispatchers.IO) {
-            val ids = db.sourceObjectQueries.goneBefore(clock.instant().minus(GONE_FOR).toEpochMilli()).executeAsList()
+            val ids = goneBefore()
             if (ids.isEmpty()) 0 else (forgetGone(ids, waitForMaybe = true) as? GoneDeletion.Deleted)?.files ?: 0
         }
+
+    fun anyLongGone(): Boolean = goneBefore().isNotEmpty()
+
+    private fun goneBefore() =
+        db.sourceObjectQueries.goneBefore(clock.instant().minus(GONE_FOR).toEpochMilli()).executeAsList()
 
     private fun forgetGone(ids: List<Long>, waitForMaybe: Boolean): GoneDeletion {
         // The catalog first, in one transaction with the check that no walk runs: a crash

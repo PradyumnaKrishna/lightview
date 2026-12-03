@@ -29,6 +29,8 @@ import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import java.lang.ref.SoftReference
 import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 import java.time.ZoneId
 
 /**
@@ -52,7 +54,7 @@ internal class LibraryStages(
     private val storage: LocalStorage,
     private val clock: Clock,
     private val requests: PipelineRequests,
-    /** The bundled place table; loaded at most once while memory allows. */
+    private val appRun: () -> Boolean,
     private val loadPlaces: () -> Places,
     private val previewsSince: () -> Long,
     private val dailyLimit: () -> Wait.DailyLimit,
@@ -62,8 +64,9 @@ internal class LibraryStages(
     private val storagePaused: (StorageFull) -> Unit,
     private val alert: suspend () -> Unit,
 ) {
-    /** Local work is due: something new was listed or read since it last finished. */
-    @Volatile private var localDue = true
+    @Volatile private var localDue = false
+
+    @Volatile private var lookedAt: Instant? = null
 
     private var placeTable: SoftReference<Places>? = null
 
@@ -72,25 +75,27 @@ internal class LibraryStages(
     private fun sources() = database.librarySourceQueries.all().executeAsList()
 
     private val catalogChanges =
-        TableChanges(database.workQueries.pipelineCounts(0), database.workQueries.workableDetailKeys())
+        TableChanges(database.workQueries.pipelineCounts(0, 0), database.workQueries.workableDetailKeys(0))
 
+    /** Also stale once a detail's backoff ends, as that file is due again. */
     private val counts =
-        Memo<Pair<Long, Long>, PipelineCounts> { (_, since) ->
-            database.workQueries.pipelineCounts(since).executeAsOne()
+        Memo<Pair<Long, Long>, PipelineCounts>(
+            stale = { c -> c.details_retry_at?.let { clock.millis() >= it } ?: false },
+        ) { (_, since) ->
+            database.workQueries.pipelineCounts(now = clock.millis(), since = since).executeAsOne()
         }
 
     /** Asked at every step, so memoised. */
     private fun counts(): PipelineCounts = counts[catalogChanges.count to previewsSince()]
 
-    /** Details due, less those an index in Drive covers (the set's identity changes when it does). */
     private val detailsLeft =
-        Memo<Pair<Long, Set<String>>, Int> { (_, leave) ->
+        Memo<Triple<Long, Long?, Set<String>>, Int> { (_, _, leave) ->
             val due = counts().details.toInt()
             if (due == 0 || leave.isEmpty()) {
                 due
             } else {
                 database.workQueries
-                    .workableDetailKeys()
+                    .workableDetailKeys(clock.millis())
                     .executeAsList()
                     .count { it !in leave }
             }
@@ -99,24 +104,32 @@ internal class LibraryStages(
     /** A folder may be removed while a slice runs; removing it does not wait for the slice. */
     private fun stillPresent(sourceId: Long) = database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() != null
 
-    /** Listing folders: those due a walk, and every folder not listed since a walk was asked for. */
+    /**
+     * Listing folders: those due a walk, and every folder not listed since a walk was asked for.
+     * In the open app's run a walk due by age waits ([Scanner.needsWalk]); the stage's [later]
+     * then makes the app's leaving queue a background run for it at once.
+     */
     val walk =
         object : Pipeline.Stage {
             override val id = StageId.Walk
 
-            private fun due(): List<Long> {
+            private fun due(background: Boolean = !appRun()): List<Long> {
                 val since = requests.get().walkSince?.toEpochMilli()
                 val scanner = Scanner(database, clock)
-                return sources().map { it.id }.filter { scanner.needsWalk(it, since) }
+                return sources().map { it.id }.filter { scanner.needsWalk(it, since, background) }
             }
 
             override suspend fun pending() = due().size.takeIf { it > 0 }?.let { Pipeline.Pending(it) }
+
+            override suspend fun later(): Instant? =
+                if (appRun() && due(background = true).size > due(background = false).size) clock.instant() else null
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                 val asked = requests.get().walkSince
                 val due = due()
                 val scanner = Scanner(database, clock, activity = activity)
                 var failed: SourceError? = null
+                var changed = false
                 for (sourceId in due) {
                     if (!keepGoing()) return Pipeline.Slice.More
                     if (!stillPresent(sourceId)) continue
@@ -125,13 +138,15 @@ internal class LibraryStages(
                             reads.awaitIdle()
                             keepGoing()
                         }
+                    changed = changed || report.changedFiles
                     if (report.status == ScanStatus.Running) {
                         // Stopped by keepGoing: the walk resumes where it stopped.
                         if (report.cause == null) return Pipeline.Slice.More
                         failed = report.cause
                     }
                 }
-                localDue = true
+                // Restored data waits for walks to settle whether any file takes it (dropUnmatched).
+                if (changed || kept.restoredSince() != null) localDue = true
                 // Every folder asked for was walked, or failed in a way its folder shows.
                 if (asked != null) requests.update { if (it.walkSince == asked) it.copy(walkSince = null) else it }
                 alert()
@@ -145,9 +160,11 @@ internal class LibraryStages(
         object : Pipeline.Stage {
             override val id = StageId.Details
 
-            private fun left(): Int = detailsLeft[catalogChanges.count to covered()]
+            private fun left(): Int = detailsLeft[Triple(catalogChanges.count, counts().details_retry_at, covered())]
 
             override suspend fun pending() = left().takeIf { it > 0 }?.let { Pipeline.Pending(it) }
+
+            override suspend fun later(): Instant? = counts().details_retry_at?.let(Instant::ofEpochMilli)
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                 if (freshen()) return Pipeline.Slice.More
@@ -209,13 +226,31 @@ internal class LibraryStages(
 
             override suspend fun pending(): Pipeline.Pending? {
                 val left = thumbnailsLeft()
-                return if (localDue || left > 0) Pipeline.Pending(left) else null
+                return if (left > 0 || localDue || lookForLocal()) Pipeline.Pending(left) else null
+            }
+
+            /** Local work no walk or read marks due, such as places left by a slice the process died in. */
+            private fun lookForLocal(): Boolean {
+                val now = clock.instant()
+                if (lookedAt?.let { now < it + LOOK_AGAIN } == true) return false
+                lookedAt = now
+                val found =
+                    PlaceProcessor(database, loadPlaces = ::places).anyPending() ||
+                        maintenance.anyLongGone() ||
+                        kept.restoredSince() != null
+                if (found) localDue = true
+                return found
             }
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                 localDue = false
                 maintenance.deleteLongGone()
                 PlaceProcessor(database, loadPlaces = ::places).process(keepGoing)
+                if (!keepGoing()) {
+                    // Places may be left; thumbnails left are counted.
+                    localDue = true
+                    return Pipeline.Slice.More
+                }
                 backup.dropUnmatched()
                 for (source in sources()) {
                     val report = previewProcessor.deriveThumbnails(source.id, keepGoing)
@@ -275,6 +310,10 @@ internal class LibraryStages(
                 return Pipeline.Slice.Done
             }
         }
+
+    private companion object {
+        val LOOK_AGAIN: Duration = Duration.ofDays(1)
+    }
 
     private fun storageFull(cause: StorageFull): Pipeline.Slice {
         storagePaused(cause)

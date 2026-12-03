@@ -58,6 +58,38 @@ class ScannerTest {
         }
 
     @Test
+    fun `a walk due by age starts in the open app only once the last complete walk is overdue`() =
+        runTest {
+            source.put("2024/a.jpg")
+            val walked = Instant.parse("2026-11-13T08:00:00Z")
+            Scanner(catalog.db, Clock.fixed(walked, ZoneOffset.UTC)).scan(catalog.sourceId, source)
+
+            fun dueAfter(hours: Long, background: Boolean) =
+                Scanner(catalog.db, Clock.fixed(walked.plus(Duration.ofHours(hours)), ZoneOffset.UTC))
+                    .needsWalk(catalog.sourceId, background = background)
+            assertTrue(dueAfter(21, background = true))
+            assertFalse(dueAfter(21, background = false))
+            assertTrue(dueAfter(73, background = false))
+        }
+
+    @Test
+    fun `a first walk, an asked walk and an unfinished walk start in the open app too`() =
+        runTest {
+            source.put("2024/a.jpg")
+            source.put("2025/b.jpg")
+            val firstDue = scanner.needsWalk(catalog.sourceId, background = false)
+            var folders = 0
+            scanner.scan(catalog.sourceId, source) { folders++ < 1 }
+            val unfinishedDue = scanner.needsWalk(catalog.sourceId, background = false)
+            scan()
+
+            assertTrue(firstDue)
+            assertTrue(unfinishedDue)
+            assertFalse(scanner.needsWalk(catalog.sourceId, background = false))
+            assertTrue(scanner.needsWalk(catalog.sourceId, System.currentTimeMillis() + 1, background = false))
+        }
+
+    @Test
     fun `a folder hidden everywhere that no walk placed yet is walked at once, and its files leave`() =
         runTest {
             source.put("home/a.jpg")
@@ -260,6 +292,35 @@ class ScannerTest {
             assertEquals(0, report.missing)
             assertNull(catalog.assetAt("flaky/b.jpg")!!.missing_since)
             assertEquals(3, catalog.visibleAssets())
+        }
+
+    @Test
+    fun `an incomplete walk is repeated within hours only when its failure may pass on its own`() =
+        runTest {
+            source.put("kept/a.jpg")
+            source.put("locked/b.jpg")
+            source.unreadableDirs += "locked"
+            val walked = Instant.parse("2026-11-13T08:00:00Z")
+
+            fun dueAfter(hours: Long) =
+                Scanner(catalog.db, Clock.fixed(walked.plus(Duration.ofHours(hours)), ZoneOffset.UTC))
+                    .needsWalk(catalog.sourceId)
+            Scanner(catalog.db, Clock.fixed(walked, ZoneOffset.UTC)).scan(catalog.sourceId, source)
+            val lasting = dueAfter(7) to dueAfter(21)
+            source.dirError = SourceError.Offline
+            Scanner(catalog.db, Clock.fixed(walked, ZoneOffset.UTC)).scan(catalog.sourceId, source)
+
+            assertEquals(false to true, lasting)
+            assertTrue(dueAfter(7))
+        }
+
+    @Test
+    fun `a walk that finds nothing new reports no change`() =
+        runTest {
+            source.put("a.jpg")
+            scan()
+
+            assertFalse(scan().changedFiles)
         }
 
     @Test

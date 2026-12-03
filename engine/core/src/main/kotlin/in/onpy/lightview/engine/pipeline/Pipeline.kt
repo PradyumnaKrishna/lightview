@@ -100,6 +100,10 @@ class Pipeline(
 
     val busy: Boolean get() = lock.isLocked
 
+    /** Work the user need not watch (a walk due by age) waits for a run that isn't the app's own. */
+    @Volatile var appRun: Boolean = false
+        private set
+
     @Volatile private var lastLook: RunOutcome = RunOutcome.Idle
 
     private val requested = AtomicReference<Set<StageId>>(emptySet())
@@ -153,17 +157,15 @@ class Pipeline(
     }
 
     /**
-     * Runs the loop until nothing can run or [deadline]. Anything asked for while the loop was
-     * ending is looked at before returning, or, past [deadline], ends the run as
-     * [RunOutcome.More]. Cancelling the caller ends the run within one file, releasing the
-     * pipeline. [Needs.systemJob] stages run when [systemJob], or while [inFront], asked at
-     * every look.
+     * Anything asked for while the loop was ending is looked at before returning, or past [deadline]
+     * ends the run as [RunOutcome.More]. Cancelling ends the run within one file.
      */
     suspend fun run(
         deadline: Instant,
         turn: Turn = Turn.Skip,
         systemJob: Boolean = false,
         inFront: () -> Boolean = { false },
+        appRun: Boolean = false,
         onSlice: (StageId, Slice) -> Unit = { _, _ -> },
     ): RunOutcome {
         when (turn) {
@@ -188,8 +190,10 @@ class Pipeline(
         var outcome: RunOutcome
         while (true) {
             try {
+                this.appRun = appRun
                 outcome = loop(deadline, systemJob, inFront, onSlice)
             } finally {
+                this.appRun = false
                 state.update { it.copy(running = null) }
                 stages.forEach(::moveOn)
                 lock.unlock()

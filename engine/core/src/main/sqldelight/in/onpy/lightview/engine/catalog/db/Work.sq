@@ -222,14 +222,15 @@ FROM problem GROUP BY grp;
 problemCount:
 SELECT count(DISTINCT asset_id) FROM problem WHERE ignored = 0;
 
--- What the pipeline's library stages have left, in one pass: details due but for those set
--- aside (they wait for the user, not for a run), thumbnails to make, and masters within
--- the preview scope (taken from :since, or asked for again) but for those set aside.
 pipelineCounts:
 SELECT
     (SELECT count(*) FROM metadata_due d WHERE NOT EXISTS (
-        SELECT 1 FROM work_attempt w WHERE w.stage = 'metadata' AND w.content_key = d.content_key AND w.parked
+        SELECT 1 FROM work_attempt w WHERE w.stage = 'metadata' AND w.content_key = d.content_key
+            AND (w.parked OR w.next_attempt_at > :now)
     )) AS details,
+    (SELECT min(w.next_attempt_at) FROM metadata_due d
+     JOIN work_attempt w ON w.stage = 'metadata' AND w.content_key = d.content_key
+     WHERE w.parked = 0 AND w.next_attempt_at > :now) AS details_retry_at,
     (SELECT count(*) FROM thumbnail_due) AS thumbnails,
     (SELECT count(*) FROM master_due m
      WHERE (m.local_date_time >= :since OR m.content_key IN (SELECT content_key FROM master_again))
@@ -258,9 +259,8 @@ LEFT JOIN (
     GROUP BY ac.source_id
 ) d ON d.source_id = s.id;
 
--- The content keys of details due but not set aside: Details leaves those an index in Drive
--- covers to Fetch.
 workableDetailKeys:
 SELECT d.content_key FROM metadata_due d WHERE NOT EXISTS (
-    SELECT 1 FROM work_attempt w WHERE w.stage = 'metadata' AND w.content_key = d.content_key AND w.parked
+    SELECT 1 FROM work_attempt w WHERE w.stage = 'metadata' AND w.content_key = d.content_key
+        AND (w.parked OR w.next_attempt_at > :now)
 );
