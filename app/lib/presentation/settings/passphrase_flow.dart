@@ -1,52 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:math';
 
-import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../infrastructure/engine/clients.dart';
 import '../../l10n/l10n.dart';
+import '../../providers/backup_providers.dart';
+import '../../providers/device_providers.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 
-/// Asks for the phone's credential with [reason]; true once given, or when the phone has no
-/// screen lock (the user chose none, so nothing is guarded).
-Future<bool> unlocked(DeviceClient device, String reason) async {
-  final outcome = await device.authenticate(reason);
-  if (outcome == AuthOutcome.passed) _unlockedAt[device] = clock.now();
-  return outcome != AuthOutcome.failed;
-}
-
-final _unlockedAt = Expando<DateTime>();
-
-/// The credential right before the engine keeps a recovery key (setting one, or joining
-/// with one): the phone keeps its text, to show again, only within two minutes of an
-/// unlock, and a flow's dialogs can outlast that. One given in the last minute counts, so
-/// a flow that has just asked doesn't ask twice, and the minute left covers the engine's
-/// work. True as [unlocked].
-Future<bool> unlockedToKeep(DeviceClient device, String reason) async {
-  if (_unlockedAt[device] case final at? when clock.now().difference(at) < const Duration(minutes: 1)) return true;
-  return unlocked(device, reason);
-}
-
 final _crockford = RegExp(r'^[0-9A-HJKMNP-TV-Z]{24}$');
 
-/// Whether [text] is a whole passphrase, read as the engine's `Passphrase.parse` reads it:
-/// 24 characters of Crockford's base32 (case, spaces and dashes don't matter, and O, I and
-/// L read as 0, 1 and 1). Anything else would come back wrong.
+/// Read as the engine's `Passphrase.parse` reads it; anything else would come back wrong.
 bool isPassphrase(String text) {
   final bare = text.replaceAll(RegExp('[ -]'), '');
   final normal = bare.toUpperCase().replaceAll('O', '0').replaceAll(RegExp('[IL]'), '1');
   return _crockford.hasMatch(normal);
 }
 
-/// True once kept; false when the user cancelled or the credential failed, and nothing changed.
-Future<bool> makePassphrase(BuildContext context, {required DeviceClient device, required BackupClient backup}) async {
-  final passphrase = await backup.newPassphrase();
+/// Only Got it, then the credential, keeps it. It can be seen again on Backup, so it isn't typed
+/// back; should this phone fail to keep its text, the user is told to keep their copy.
+Future<bool> makePassphrase(BuildContext context, {required Device device, required Passphrase backup}) async {
+  final passphrase = await backup.make();
   if (!context.mounted) return false;
   final l10n = context.l10n;
   final keep = await _showSecret(
@@ -57,8 +36,8 @@ Future<bool> makePassphrase(BuildContext context, {required DeviceClient device,
     message: l10n.backupKeySaveSafe,
     cancellable: true,
   );
-  if (!keep || !await unlockedToKeep(device, l10n.backupKeyKeepReason)) return false;
-  if (!await backup.setPassphrase() && context.mounted) {
+  if (!keep || !await device.unlockToKeep(l10n.backupKeyKeepReason)) return false;
+  if (!await backup.keep() && context.mounted) {
     await tell(context, title: l10n.backupKeyKeepCopyTitle, message: l10n.backupKeyKeepCopyMessage);
   }
   return true;
@@ -66,7 +45,7 @@ Future<bool> makePassphrase(BuildContext context, {required DeviceClient device,
 
 Future<void> showPassphrase(
   BuildContext context, {
-  required DeviceClient device,
+  required Device device,
   required String passphrase,
   String? title,
   String? message,
@@ -81,13 +60,12 @@ Future<void> showPassphrase(
 
 Future<bool> _showSecret(
   BuildContext context,
-  DeviceClient device,
+  Device device,
   String passphrase, {
   required String title,
   String? message,
   required bool cancellable,
 }) async {
-  // Out of screenshots and the recent apps list while the passphrase shows.
   await device.setSecureScreen(on: true);
   try {
     if (!context.mounted) return false;
@@ -125,7 +103,7 @@ Future<bool> _showSecret(
 /// Null when cancelled, or when [onForgot] closed the prompt.
 Future<String?> askPassphrase(
   BuildContext context, {
-  required DeviceClient device,
+  required Device device,
   required String message,
   required String action,
   String? error,
@@ -160,13 +138,13 @@ class _UpperCase extends TextInputFormatter {
       newValue.copyWith(text: newValue.text.toUpperCase());
 }
 
-/// Not selectable, so the passphrase reaches the clipboard only through
-/// [DeviceClient.copySecret], which clears it after a minute.
+/// Not selectable, so it reaches the clipboard only through [Device.copySecret], which clears
+/// it after a minute.
 class PassphraseBlock extends StatelessWidget {
   const PassphraseBlock(this.passphrase, {super.key, required this.device});
 
   final String passphrase;
-  final DeviceClient device;
+  final Device device;
 
   @override
   Widget build(BuildContext context) {

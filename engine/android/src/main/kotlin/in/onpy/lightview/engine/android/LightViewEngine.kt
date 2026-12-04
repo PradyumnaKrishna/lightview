@@ -10,23 +10,14 @@ import android.os.Build
 import android.os.StatFs
 import android.os.storage.StorageManager
 import android.provider.Settings
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.ProcessLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.WorkManager
 import `in`.onpy.lightview.engine.android.preview.AndroidPreviewCodec
 import `in`.onpy.lightview.engine.android.preview.PlayableOriginal
 import `in`.onpy.lightview.engine.android.preview.Playback
 import `in`.onpy.lightview.engine.android.preview.SourceDescriptors
 import `in`.onpy.lightview.engine.android.preview.VideoFrames
-import `in`.onpy.lightview.engine.android.work.AnalysisJobs
-import `in`.onpy.lightview.engine.android.work.ResumeWork
-import `in`.onpy.lightview.engine.android.work.Scheduler
-import `in`.onpy.lightview.engine.android.work.TransferJobs
-import `in`.onpy.lightview.engine.android.work.UserJobs
+import `in`.onpy.lightview.engine.android.work.Schedule
 import `in`.onpy.lightview.engine.android.work.WorkNotification
+import `in`.onpy.lightview.engine.backup.BackupKeys
 import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
@@ -35,14 +26,25 @@ import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
 import `in`.onpy.lightview.engine.diagnostics.LogFile
 import `in`.onpy.lightview.engine.io.LocalFiles
 import `in`.onpy.lightview.engine.io.LocalStorage
+import `in`.onpy.lightview.engine.io.PhoneStorage
+import `in`.onpy.lightview.engine.io.ShareFolder
 import `in`.onpy.lightview.engine.io.StorageFull
+import `in`.onpy.lightview.engine.io.StorageUse
+import `in`.onpy.lightview.engine.library.AddFolderResult
 import `in`.onpy.lightview.engine.library.CheckKind
+import `in`.onpy.lightview.engine.library.Encryption
+import `in`.onpy.lightview.engine.library.EngineStatus
+import `in`.onpy.lightview.engine.library.EngineStatusFlows
 import `in`.onpy.lightview.engine.library.FaceInItem
+import `in`.onpy.lightview.engine.library.FolderStatus
+import `in`.onpy.lightview.engine.library.Folders
 import `in`.onpy.lightview.engine.library.Health
 import `in`.onpy.lightview.engine.library.Issues
 import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.library.LibraryStatus
+import `in`.onpy.lightview.engine.library.ShowFolderResult
 import `in`.onpy.lightview.engine.ml.DerivedStore
+import `in`.onpy.lightview.engine.ml.Device
 import `in`.onpy.lightview.engine.ml.ModelCatalog
 import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.PhoneLoad
@@ -51,21 +53,21 @@ import `in`.onpy.lightview.engine.ml.onnx.OnnxRuntime
 import `in`.onpy.lightview.engine.pipeline.Conditions
 import `in`.onpy.lightview.engine.pipeline.DataKind
 import `in`.onpy.lightview.engine.pipeline.GoneDeletion
+import `in`.onpy.lightview.engine.pipeline.LibraryStages
 import `in`.onpy.lightview.engine.pipeline.Maintenance
-import `in`.onpy.lightview.engine.pipeline.MobileGrant
 import `in`.onpy.lightview.engine.pipeline.NowAction
 import `in`.onpy.lightview.engine.pipeline.Pipeline
+import `in`.onpy.lightview.engine.pipeline.PipelineRequests
 import `in`.onpy.lightview.engine.pipeline.RepairKind
 import `in`.onpy.lightview.engine.pipeline.RepairTarget
 import `in`.onpy.lightview.engine.pipeline.Rules
-import `in`.onpy.lightview.engine.pipeline.RunOutcome
 import `in`.onpy.lightview.engine.pipeline.StageId
-import `in`.onpy.lightview.engine.pipeline.StageState
 import `in`.onpy.lightview.engine.pipeline.Wait
-import `in`.onpy.lightview.engine.pipeline.nextRequest
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.preview.PreviewProcessor
 import `in`.onpy.lightview.engine.scan.Scanner
+import `in`.onpy.lightview.engine.settings.EngineSettings
+import `in`.onpy.lightview.engine.settings.PreviewScope
 import `in`.onpy.lightview.engine.source.DRIVE_API
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
@@ -75,7 +77,10 @@ import `in`.onpy.lightview.engine.sync.DriveAppData
 import `in`.onpy.lightview.engine.sync.DriveSpace
 import `in`.onpy.lightview.engine.sync.IntentSecrets
 import `in`.onpy.lightview.engine.sync.Intents
+import `in`.onpy.lightview.engine.sync.LibrarySync
+import `in`.onpy.lightview.engine.sync.SyncStatus
 import `in`.onpy.lightview.engine.sync.SyncStore
+import `in`.onpy.lightview.engine.user.Choices
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
@@ -85,28 +90,20 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.time.Clock
 import java.time.Duration
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -125,9 +122,7 @@ class LightViewEngine internal constructor(
     user: UserDatabase,
     derived: DerivedDatabase,
     private val settingsStore: SettingsStore,
-    private val workManager: WorkManager,
-    /** Schedules the user's job; tests pass one that declines, so WorkManager runs the work. */
-    private val userJobs: UserJobs = UserJobs { unmetered, bytes -> TransferJobs.schedule(context, unmetered, bytes) },
+    private val schedule: Schedule,
     private val resolver: ContentResolver = context.contentResolver,
     val drive: DriveAccess = SignedOut,
     sources: (kind: String, root: String) -> MediaSource? = { _, _ -> null },
@@ -147,6 +142,7 @@ class LightViewEngine internal constructor(
             AndroidPhoneLoad(context),
             context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode,
             capable,
+            EngineLog,
         ),
     modelRuntime: ModelRuntime = OnnxRuntime(device),
     pixels: PixelDecoder = AndroidPixels,
@@ -221,8 +217,8 @@ class LightViewEngine internal constructor(
 
     private val backupKeys =
         BackupKeys(
-            SecretStore(File(context.noBackupFilesDir, "backup.key.enc")),
-            UnlockedSecretStore(context, File(context.noBackupFilesDir, "backup.passphrase.enc")),
+            KeystoreSecretStore(File(context.noBackupFilesDir, "backup.key.enc")),
+            KeystoreUnlockedSecretStore(context, File(context.noBackupFilesDir, "backup.passphrase.enc")),
         )
 
     private val libraryBackup = LibraryBackup(database, kept, userData, files, clock, derivedStore::forget)
@@ -231,11 +227,10 @@ class LightViewEngine internal constructor(
 
     private val syncStore = SyncStore(user)
 
-    private val milestones = Milestones(context, syncStore)
+    private val milestones = Milestones(context)
 
     val sync: LibrarySync =
         LibrarySync(
-            context,
             DriveAppData(
                 drive.appData,
                 driveApi,
@@ -245,7 +240,7 @@ class LightViewEngine internal constructor(
             syncStore,
             device = { deviceInfo(context) },
             backupKeys,
-            SecretStore(File(context.noBackupFilesDir, "sync.key.enc")),
+            KeystoreSecretStore(File(context.noBackupFilesDir, "sync.key.enc")),
             clock,
             settings = { live.value },
             backup = libraryBackup,
@@ -253,12 +248,13 @@ class LightViewEngine internal constructor(
             previewsSince = { previewsSince(live.value) },
             requests = requests,
             intents = Intents(user, intentSecrets(context), clock),
-            ask = ::ask,
-            askLater = ::askLater,
+            ask = { work.ask(it) },
+            askLater = { stage, after -> work.askLater(stage, after) },
             pipeline = { pipeline.status },
             dailyLimit = ::dailyLimit,
-            milestones = milestones,
+            notices = SyncNotifications(context, milestones),
             walkedInFull = { database.scanRunQueries.walkedInFull().executeAsOne() },
+            log = EngineLog,
         )
 
     val choices = Choices(database, userData, sync::requestSoon)
@@ -283,9 +279,9 @@ class LightViewEngine internal constructor(
             clock,
             settings = { live.value },
             updateSettings = ::updateSettings,
-            askAnalysis = { ask(StageId.Analysis) },
+            askAnalysis = { work.ask(StageId.Analysis) },
             peopleChanged = sync::requestSoon,
-            inFront = { inFront },
+            inFront = { work.inFront },
             scope = onDemand,
         )
 
@@ -296,7 +292,7 @@ class LightViewEngine internal constructor(
             resolver,
             clock,
             appVersion(context),
-            OwnerTasks(context),
+            ForegroundOwnerTasks(context),
             milestones,
             sync::keyChanged,
             sync::keyShown,
@@ -350,12 +346,11 @@ class LightViewEngine internal constructor(
         // its effects: periodic runs with the current rules, and a timed pause's resume.
         onDemand.launch {
             val settings = live.value
-            // UPDATE, so the work already scheduled takes the current period and network.
-            Scheduler.schedulePeriodic(workManager, settings.onMobile, ExistingPeriodicWorkPolicy.UPDATE)
+            schedule.followSettings(settings.onMobile)
             val until = settings.pausedUntil ?: return@launch
             // A timed pause whose resume job did not run (the app was closed, Doze) ends now.
             if (until.isAfter(clock.instant())) {
-                ResumeWork.schedule(workManager, Duration.between(clock.instant(), until))
+                schedule.resumeAfter(Duration.between(clock.instant(), until))
             } else {
                 updateSettings { it.copy(downloadsPaused = false, pausedUntil = null) }
             }
@@ -398,10 +393,10 @@ class LightViewEngine internal constructor(
     }
 
     private fun workAgain() {
-        ask(StageId.Details)
-        ask(StageId.Local)
-        ask(StageId.Previews)
-        ask(StageId.Analysis)
+        work.ask(StageId.Details)
+        work.ask(StageId.Local)
+        work.ask(StageId.Previews)
+        work.ask(StageId.Analysis)
     }
 
     /** Never deletes anything in Drive, nor the user's choices. */
@@ -429,7 +424,7 @@ class LightViewEngine internal constructor(
             database,
             userData,
             sync::requestSoon,
-            SecretStore(File(context.noBackupFilesDir, "crypt.conf.enc")),
+            KeystoreSecretStore(File(context.noBackupFilesDir, "crypt.conf.enc")),
             drive,
             sources,
             driveApi,
@@ -445,7 +440,7 @@ class LightViewEngine internal constructor(
             maintenance,
             libraryBackup,
             { budget },
-            reads,
+            reads::awaitIdle,
             attempts,
             activity,
             storage,
@@ -484,7 +479,7 @@ class LightViewEngine internal constructor(
             clock = clock,
             failed = { stage, e -> EngineLog.error("stage $stage failed", e) },
             intents = sync::intentStates,
-            looked = ::endGrant,
+            looked = { stages, at -> nowActions.endGrant(stages, at) },
         )
 
     private val statusFeed =
@@ -492,7 +487,7 @@ class LightViewEngine internal constructor(
             database,
             kept,
             settingsStore,
-            workManager,
+            schedule::nextPeriodicRun,
             pipeline.status,
             ::previewsSince,
             storagePause.map { it != null },
@@ -520,19 +515,6 @@ class LightViewEngine internal constructor(
         )
     }
 
-    /**
-     * Ends what of the user's one-off mobile-data grant a pipeline step begun at [at] found
-     * done ([MobileGrant.after]), from the [stages] with work it saw. A grant ended wakes the
-     * app's loop, so the next step, and the status, show what waits for Wi-Fi now.
-     */
-    private fun endGrant(stages: List<StageState>, at: Instant) {
-        val grant = requests.get().mobileOnce ?: return
-        val left = grant.after(stages, at)
-        if (left == grant) return
-        requests.update { it.copy(mobileOnce = it.mobileOnce?.after(stages, at)) }
-        wake.trySend(Unit)
-    }
-
     private val signals by lazy { PhoneSignals(context) }
 
     private fun conditions(): Conditions {
@@ -551,6 +533,41 @@ class LightViewEngine internal constructor(
         )
     }
 
+    internal val work =
+        WorkLoop(
+            context,
+            pipeline,
+            schedule,
+            rules = { rules(live.value) },
+            network = { signals.now.map { it.network } },
+            clock,
+            start = ::start,
+            opened = sync::opened,
+            scope = onDemand,
+        )
+
+    private val nowActions =
+        NowActions(
+            database,
+            pipeline,
+            pipelineStages,
+            requests,
+            sync,
+            folders,
+            drive,
+            schedule,
+            work,
+            phone = { signals.now.value },
+            rules = ::rules,
+            settings = { live.value },
+            resume = ::resumed,
+            budget = { budget },
+            dailyLimit = ::dailyLimit,
+            previewsSince = ::previewsSince,
+            previewEstimates = ::previewEstimates,
+            clock = clock,
+        )
+
     private fun dailyLimit(): Wait.DailyLimit {
         val zone = ZoneId.systemDefault()
         return Wait.DailyLimit(
@@ -560,46 +577,6 @@ class LightViewEngine internal constructor(
                 .atStartOfDay(zone)
                 .toInstant(),
         )
-    }
-
-    /** Wakes the app's loop ([workWhileOpen]) when something is asked for, or the network changes ([followTheApp]). */
-    private val wake = Channel<Unit>(Channel.CONFLATED)
-
-    /**
-     * Whether the app is in front, where its own loop runs the pipeline ([followTheApp]): as
-     * Android reports it the moment it comes and goes, not when its loop starts or ends, a
-     * file later.
-     */
-    internal val inFront: Boolean
-        get() =
-            ProcessLifecycleOwner
-                .get()
-                .lifecycle.currentState
-                .isAtLeast(Lifecycle.State.STARTED)
-
-    /**
-     * Asks for [stage]'s work: a running slice of a later stage yields to it, the app's loop
-     * wakes, and with the app closed a background run is queued.
-     */
-    private fun ask(stage: StageId) {
-        pipeline.request(stage)
-        wake.trySend(Unit)
-        if (!inFront) onDemand.launch { Scheduler.runNow(workManager) }
-    }
-
-    /**
-     * Asks for [stage]'s work once [after] has passed: choices soon after a change. Then it
-     * is asked for ([ask]), with the app in front or not by then; closed now, a background
-     * run is queued for then too, in case the process is frozen meanwhile. A run ending, or
-     * the app leaving, before then queues a follow-up for it (the stage's
-     * [Pipeline.Stage.later], which [Pipeline.left] asks afresh), so nothing is lost.
-     */
-    private fun askLater(stage: StageId, after: Duration) {
-        onDemand.launch {
-            if (!inFront) Scheduler.runNow(workManager, delay = after)
-            delay(after.toMillis())
-            ask(stage)
-        }
     }
 
     suspend fun signIn(consent: suspend (IntentSender) -> Intent?): SignInResult {
@@ -612,21 +589,21 @@ class LightViewEngine internal constructor(
             drive.signOut()
             return SignInResult.OtherAccount(expected)
         }
-        if (hasDriveFolders) walkNow()
+        if (hasDriveFolders) nowActions.walkNow()
         return result
     }
 
     suspend fun addDriveFolder(folderId: String, name: String, encryption: Encryption): AddFolderResult =
         withContext(Dispatchers.IO) { folders.addDrive(folderId, name, encryption) }
-            .also { if (it is AddFolderResult.Added) walkNow() }
+            .also { if (it is AddFolderResult.Added) nowActions.walkNow() }
 
     suspend fun reconnectFolder(sourceId: Long, folderId: String, encryption: Encryption): AddFolderResult =
         withContext(Dispatchers.IO) { folders.reconnect(sourceId, folderId, encryption) }
-            .also { if (it is AddFolderResult.Added) walkNow() }
+            .also { if (it is AddFolderResult.Added) nowActions.walkNow() }
 
     internal suspend fun addFolder(kind: String, root: String, name: String): AddFolderResult =
         withContext(Dispatchers.IO) { folders.add(kind, root, name) }
-            .also { if (it is AddFolderResult.Added) walkNow() }
+            .also { if (it is AddFolderResult.Added) nowActions.walkNow() }
 
     /** Hidden files are never deleted and keep their user data. */
     suspend fun resolveHeldSweep(sourceId: Long, hide: Boolean): Long =
@@ -634,347 +611,23 @@ class LightViewEngine internal constructor(
 
     suspend fun showFolder(key: String): ShowFolderResult =
         withContext(Dispatchers.IO) { folders.show(key) }
-            .also { if (it is ShowFolderResult.Shown) walkNow() }
+            .also { if (it is ShowFolderResult.Shown) nowActions.walkNow() }
 
     suspend fun driveSpace(): DriveSpace? = sync.driveSpace()
 
-    /**
-     * Starts indexing now, as the user's job, which runs until the library is indexed
-     * (Android 14+; an expedited run before): every folder not listed since now is listed,
-     * then details are read. [onMobileData]: the user said yes to "Use mobile data?"
-     * ([mobileConsentNeeded]), so the kinds it named may use mobile data for this work
-     * ([allowOnce]). Call from the visible app.
-     */
-    suspend fun indexNow(onMobileData: Boolean = false): Start =
-        startOwnerJob(NowAction.Check, onMobileData) { it.copy(walkSince = clock.instant()) }
+    /** Call from the visible app: Android schedules a user-initiated job only then. */
+    suspend fun indexNow(onMobileData: Boolean = false): Start = nowActions.indexNow(onMobileData)
 
-    /**
-     * Reads the details of files already listed, without listing folders again: for
-     * files that have waited, when a fresh listing would only delay them. [onMobileData]
-     * as for [indexNow]. Call from the visible app.
-     */
-    suspend fun readDetailsNow(onMobileData: Boolean = false): Start =
-        startOwnerJob(NowAction.ReadDetails, onMobileData) { it }
+    suspend fun readDetailsNow(onMobileData: Boolean = false): Start = nowActions.readDetailsNow(onMobileData)
 
-    /**
-     * Downloads every preview in the user's scope now, whatever the charging setting, as
-     * the user's job (Android 14+; an expedited run before). The daily limit still
-     * applies. [onMobileData] as for [indexNow]. Call from the visible app.
-     */
-    suspend fun downloadPreviewsNow(onMobileData: Boolean = false): Start =
-        startOwnerJob(NowAction.DownloadPreviews, onMobileData) {
-            it.copy(previewsNow = true)
-        }
+    suspend fun downloadPreviewsNow(onMobileData: Boolean = false): Start = nowActions.downloadPreviewsNow(onMobileData)
 
-    /**
-     * Syncs collections now, then what this device backs up and fetches, as the pipeline
-     * runs them ([LibrarySync.syncNow]); [onMobileData] as for [indexNow]. Returns at once
-     * with sync's status now.
-     */
-    suspend fun syncNow(onMobileData: Boolean = false): SyncStatus {
-        val allowing = if (onMobileData) allowOnce(NowAction.Sync) else null
-        return withContext(Dispatchers.IO) {
-            // The work asked for before the grant is written, as for the user's job (startOwnerJob).
-            sync.syncNow().also { allowing?.let(requests::update) }
-        }
-    }
+    suspend fun syncNow(onMobileData: Boolean = false): SyncStatus = nowActions.syncNow(onMobileData)
 
-    /**
-     * The kinds of work [action] would use mobile data for if started now, which the user
-     * hasn't allowed on mobile data ([NowAction.consentNeeded]): the app asks "Use mobile
-     * data?" about these first. A network that is metered but offline asks nothing.
-     */
-    suspend fun mobileConsentNeeded(action: NowAction): Set<DataKind> =
-        withContext(Dispatchers.IO) {
-            val phone = signals.now.value
-            action.consentNeeded(phone.online && phone.metered, rules(live.value).onMobile) { id ->
-                pipelineStages.any { it.id == id && hasWork(it) }
-            }
-        }
-
-    /** Whether [stage] has work now; one whose count fails (a bug, which the pipeline reports) counts as having some, so the user is asked. */
-    private suspend fun hasWork(stage: Pipeline.Stage): Boolean =
-        try {
-            stage.pending() != null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            true
-        }
-
-    /**
-     * What lets the kinds [action] needs consent for now ([mobileConsentNeeded]) use mobile
-     * data for the work there is now, until it is done, waits for the limit or the charger,
-     * or the day ends ([MobileGrant]): applied in the same update that records the work
-     * asked for, and stamped as it is written, so the step that ends the grant has seen it.
-     */
-    private suspend fun allowOnce(action: NowAction): (Asks) -> Asks {
-        val kinds = mobileConsentNeeded(action)
-        if (kinds.isEmpty()) return { it }
-        val until = dailyLimit().resetsAt
-        return { it.copy(mobileOnce = MobileGrant.given(it.mobileOnce, kinds, clock.instant(), until)) }
-    }
-
-    /** A walk of every folder, without the user's job: a folder added, or signing in. */
-    private suspend fun walkNow() {
-        resumed()
-        withContext(Dispatchers.IO) { requests.update { it.copy(walkSince = clock.instant()) } }
-        ask(StageId.Walk)
-    }
-
-    /** Signed out while the library has Drive folders: nothing can be read until the user signs in. */
-    private suspend fun signedOutOfDrive(): Boolean =
-        drive.account.value == null && withContext(Dispatchers.IO) { folders.hasDriveFolders() }
-
-    /**
-     * Records the user's [asks], asks for [action]'s stages, and runs the pipeline as the user's
-     * job, which does [action]'s work; with [onMobileData] the kinds it needs consent for
-     * may use mobile data once ([allowOnce]). The job waits for Wi-Fi only when none of its
-     * kinds may use mobile data. Asking for work is asking for downloads, so it also ends a
-     * pause.
-     */
-    private suspend fun startOwnerJob(action: NowAction, onMobileData: Boolean, asks: (Asks) -> Asks): Start {
-        if (signedOutOfDrive()) return Start.SignedOut
-        val settings = resumed()
-        val allowing = if (onMobileData) allowOnce(action) else { it -> it }
-        withContext(Dispatchers.IO) {
-            // Asked for before the grant is written: a step between them would see the grant
-            // without the work, and end it.
-            action.stages.forEach(pipeline::request)
-            requests.update { allowing(asks(it)) }
-            wake.trySend(Unit)
-            val onMobile = rules(settings).onMobile
-            if (!userJobs.schedule(action.kinds.none { it in onMobile }, ownerJobBytes(settings))) {
-                Scheduler.runNow(workManager, expedited = true)
-            }
-        }
-        return Start.Started
-    }
-
-    /** What the user's job may download, for the system to size it: details left, and previews within the limit. */
-    private suspend fun ownerJobBytes(settings: EngineSettings): Long {
-        val details =
-            database.workQueries
-                .folderProgress(previewsSince(settings))
-                .executeAsList()
-                .sumOf { it.pending }
-        val previews = previewEstimates().first { it.scope == settings.previewScope }.downloadBytes
-        return minOf(details * TYPICAL_HEADER_BYTES + previews, budget.roomToday())
-    }
+    suspend fun mobileConsentNeeded(action: NowAction): Set<DataKind> = nowActions.mobileConsentNeeded(action)
 
     // Asking for work is asking for downloads, so it also ends a pause.
     private suspend fun resumed() = updateSettings { it.copy(downloadsPaused = false, pausedUntil = null) }
-
-    /**
-     * Runs the pipeline as background work until [deadline]. While another run holds the
-     * pipeline, it does as [turn] says. Each slice is logged as it ends (a frozen process
-     * never reaches the end), and the outcome in [log]. The follow-up is queued
-     * ([queueFollowUp]) except after a retry: both callers retry themselves with backoff.
-     * [systemJob]: the analysis job's run ([AnalysisJobs]).
-     *
-     * A run whose [notification] is [WorkNotification.required] never analyses, even with the
-     * app in front, as analysis would keep that notification up: it ends with analysis left,
-     * and the app's loop, woken as it ends, analyses with none.
-     */
-    internal suspend fun runInBackground(
-        deadline: Instant,
-        log: Reliability.Run,
-        notification: WorkNotification,
-        turn: Pipeline.Turn,
-        systemJob: Boolean,
-    ): RunOutcome =
-        coroutineScope {
-            val shown = launch { pipeline.status.collect(notification::show) }
-            val slices = mutableListOf<String>()
-            val outcome: RunOutcome
-            try {
-                outcome =
-                    withContext(Dispatchers.IO) {
-                        pipeline.run(
-                            deadline,
-                            turn,
-                            systemJob,
-                            inFront = { inFront && !notification.required },
-                        ) { stage, slice ->
-                            val note = note(stage, slice)
-                            slices += note
-                            EngineLog.debug("background: $note")
-                        }
-                    }
-            } finally {
-                shown.cancel()
-                wake.trySend(Unit)
-            }
-            log.finish(
-                when (outcome) {
-                    is RunOutcome.Paused -> Reliability.Outcome.Paused
-                    is RunOutcome.More -> Reliability.Outcome.More
-                    RunOutcome.Retry -> Reliability.Outcome.Waiting
-                    else -> Reliability.Outcome.Done
-                },
-                (slices.distinct() + listOfNotNull(waits(outcome))).joinToString(" · ").ifEmpty { null },
-            )
-            withContext(Dispatchers.IO) {
-                // The analysis job queues its own next start once it has finished.
-                if (outcome != RunOutcome.Retry) queueFollowUp(outcome, queueAnalysis = !systemJob)
-            }
-            outcome
-        }
-
-    /**
-     * Queues the follow-up a run that ended in [outcome] calls for ([nextRequest]). None while
-     * the app is in front: its loop goes on with the work, and queues the follow-up for what
-     * is left as the app leaves ([followTheApp]), so a worker's run neither chains another
-     * nor comes back while the app is open. A [RunOutcome.Busy] one, only a safety net, never
-     * replaces a run already waiting ([Scheduler.after]). Analysis's own job is queued in
-     * front too, with [queueAnalysis] ([AnalysisJobs.after]). Blocks; call on an IO thread.
-     */
-    private fun queueFollowUp(outcome: RunOutcome, queueAnalysis: Boolean = true) {
-        val rules = rules(live.value)
-        // Analysis's own job even with the app in front: the app's loop may leave it unfinished.
-        if (queueAnalysis) AnalysisJobs.after(context, outcome, rules.analysisWhileCharging, clock.instant())
-        if (inFront) return
-        Scheduler.after(
-            workManager,
-            nextRequest(outcome, rules, clock.instant()),
-            replaceWaiting =
-                outcome != RunOutcome.Busy,
-        )
-    }
-
-    /**
-     * Queues the analysis job's next start, if [outcome] leaves analysis to do; a start
-     * [finishing] (its job ID) queues its own next ([AnalysisJobs.after]).
-     */
-    internal suspend fun queueAnalysisAfter(outcome: RunOutcome, finishing: Int? = null) =
-        withContext(Dispatchers.IO) {
-            AnalysisJobs.after(context, outcome, rules(live.value).analysisWhileCharging, clock.instant(), finishing)
-        }
-
-    /** A slice for the logs: the stage and how it ended, never a file's name. */
-    private fun note(stage: StageId, slice: Pipeline.Slice): String =
-        when (slice) {
-            Pipeline.Slice.Done -> "${stage.name} done"
-            Pipeline.Slice.More -> "${stage.name}, more left"
-            is Pipeline.Slice.Waiting -> "${stage.name} waiting: ${slice.why::class.simpleName}"
-            is Pipeline.Slice.Problem -> "${stage.name}: ${slice.note}"
-        }
-
-    private fun waits(outcome: RunOutcome): String? =
-        when (outcome) {
-            // Only a run that awaits its turn gets this far busy (a worker in front quits before).
-            RunOutcome.Busy -> {
-                "waited for the run under way"
-            }
-
-            is RunOutcome.WaitFor -> {
-                (
-                    outcome.waits.map { (stage, wait) -> "${stage.name} waits: ${wait::class.simpleName}" } +
-                        outcome.later.keys.map { "${it.name} held back" }
-                ).joinToString()
-            }
-
-            else -> {
-                null
-            }
-        }
-
-    /**
-     * Runs the pipeline while the app is on screen, and when nothing can run waits for
-     * [wake] or a minute: the open app has no job quota, so it is the surest window Android
-     * gives. The user's job takes its turn at once; this run yields to it ([Pipeline.run]).
-     */
-    private suspend fun workWhileOpen() {
-        // The same notification background runs show, kept across back-to-back runs so it
-        // doesn't flicker, and gone once the loop has nothing it can run.
-        var notification: WorkNotification? = null
-        try {
-            while (true) {
-                val shown = notification ?: WorkNotification(context).also { notification = it }
-                var sliced = false
-                val outcome =
-                    coroutineScope {
-                        val showing = launch { pipeline.status.collect(shown::show) }
-                        try {
-                            pipeline.run(Instant.MAX, inFront = { inFront }, appRun = true) { stage, slice ->
-                                sliced = true
-                                EngineLog.debug("app: ${note(stage, slice)}")
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            // Stages' own failures stay in the pipeline; this is the loop's (the
-                            // phone's state unreadable): the loop waits and looks again.
-                            EngineLog.error("app's run failed", e)
-                            RunOutcome.Retry
-                        } finally {
-                            showing.cancel()
-                        }
-                    }
-                if (sliced) EngineLog.debug("app run ended: $outcome")
-                // Analysis runs here only while the app is in front: what is left goes to its own job.
-                try {
-                    queueAnalysisAfter(outcome)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    EngineLog.error("analysis job not queued", e)
-                }
-                if (outcome !is RunOutcome.More) {
-                    shown.dismiss()
-                    notification = null
-                    // A worker holding the pipeline wakes the loop as it ends; looking soon covers one that doesn't.
-                    val rest = if (outcome == RunOutcome.Busy) BUSY_RETRY else OPEN_IDLE
-                    withTimeoutOrNull(rest.toMillis()) { wake.receive() }
-                }
-            }
-        } finally {
-            notification?.dismiss()
-        }
-    }
-
-    /**
-     * Works while any of the app's screens is started, as Android reports it, so neither
-     * the UI nor the contract starts or stops it.
-     *
-     * As the app leaves, a background run is queued for what is left ([Pipeline.left]), under
-     * what it waits for, as after a worker's run, and none when nothing is: then, not when
-     * the loop ends, as a cancelled run finishes its file first and the process may be frozen
-     * before then, still holding the pipeline. A background run queued then waits for it to
-     * end ([Pipeline.Turn.Await]), in the foreground with its notification when allowed; its
-     * job unfreezes the process, so the file ends.
-     * Coming back meanwhile, the loop starts again once the old one has ended, as
-     * [repeatOnLifecycle] runs one block at a time. The first loop waits [START_GRACE].
-     */
-    private fun followTheApp() {
-        onDemand.launch(Dispatchers.Main) {
-            start()
-            val lifecycle = ProcessLifecycleOwner.get().lifecycle
-            lifecycle.addObserver(
-                LifecycleEventObserver { _, event ->
-                    if (event == Lifecycle.Event.ON_STOP) onDemand.launch { queueFollowUp(pipeline.left()) }
-                },
-            )
-            delay(START_GRACE)
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                withContext(Dispatchers.IO) {
-                    sync.opened()
-                    coroutineScope {
-                        // A new network changes what may run and what each stage waits for:
-                        // the loop looks again at once, for the status too, not a minute on.
-                        launch {
-                            signals.now
-                                .map { it.network }
-                                .distinctUntilChanged()
-                                .drop(1)
-                                .collect { wake.trySend(Unit) }
-                        }
-                        workWhileOpen()
-                    }
-                }
-            }
-        }
-    }
 
     suspend fun settings(): EngineSettings = settingsStore.current()
 
@@ -995,9 +648,9 @@ class LightViewEngine internal constructor(
             after.onMobile != before.onMobile ||
                 after.mastersWhileChargingOnly != before.mastersWhileChargingOnly ||
                 after.backupsWhileChargingOnly != before.backupsWhileChargingOnly
-        if (rulesChanged) Scheduler.schedulePeriodic(workManager, after.onMobile, ExistingPeriodicWorkPolicy.UPDATE)
+        if (rulesChanged) schedule.followSettings(after.onMobile)
         if (after.analysisWhileChargingOnly != before.analysisWhileChargingOnly) {
-            AnalysisJobs.chargingChanged(context, after.analysisWhileChargingOnly)
+            schedule.analysisChargingChanged(after.analysisWhileChargingOnly)
         }
         val moreWork =
             before.downloadsPaused ||
@@ -1006,12 +659,12 @@ class LightViewEngine internal constructor(
                 after.previewScope != before.previewScope ||
                 after.syncBackup > before.syncBackup
         if (!after.downloadsPaused && moreWork) {
-            wake.trySend(Unit)
-            if (!inFront) Scheduler.runNow(workManager)
+            work.wakeUp()
+            if (!work.inFront) schedule.runNow()
         }
         if (after.pausedUntil != before.pausedUntil) {
-            after.pausedUntil?.let { ResumeWork.schedule(workManager, Duration.between(clock.instant(), it)) }
-                ?: ResumeWork.cancel(workManager)
+            after.pausedUntil?.let { schedule.resumeAfter(Duration.between(clock.instant(), it)) }
+                ?: schedule.cancelResume()
         }
     }
 
@@ -1088,35 +741,24 @@ class LightViewEngine internal constructor(
 
     private val statusFlows by lazy {
         EngineStatusFlows(
-            statusFeed,
+            statusFeed.flow(),
             library,
-            drive,
+            drive.account,
             health,
-            signals.now,
+            signals.now.map { it.network },
             onDemand,
             clock,
         )
     }
 
     companion object {
-        private val OPEN_IDLE = Duration.ofMinutes(1)
-
-        private val BUSY_RETRY = Duration.ofSeconds(5)
-
-        /** Download estimate per file's metadata: measured about 130 KB on the fixtures. */
-        private const val TYPICAL_HEADER_BYTES = 150_000L
-
-        /** Storage estimate per master before any is kept; measured about 90 KB on the fixtures. */
+        /** Measured about 90 KB per master on the fixtures. */
         private const val TYPICAL_MASTER_BYTES = 100_000.0
 
         /** A 543 MB fixture video read under 1 MB for its frame. */
         private const val TYPICAL_VIDEO_FRAME_BYTES = 2_000_000L
 
-        /**
-         * Creates the engine. Call once per process, from the app's [EngineHost], and
-         * off the main thread: it opens and may migrate the databases. It then starts
-         * ([start]) and works while the app is in front ([followTheApp]).
-         */
+        /** Call once per process, off the main thread: it opens and may migrate the databases. */
         fun create(context: Context): LightViewEngine {
             val app = context.applicationContext
             EngineLog.keepIn(LogFile(File(app.filesDir, "logs")))
@@ -1129,10 +771,10 @@ class LightViewEngine internal constructor(
                 user = databases.user,
                 derived = databases.derived,
                 settingsStore = SettingsStore(app),
-                workManager = WorkManager.getInstance(app),
+                schedule = Schedule(app),
                 drive = if (fake != null) FakeDriveAccess else DriveAuth(app),
                 driveApi = fake ?: DRIVE_API,
-            ).apply { followTheApp() }
+            ).apply { work.followTheApp() }
         }
 
         // Never in a release build.
@@ -1165,7 +807,7 @@ private fun deviceInfo(context: Context): DeviceInfo {
 private fun intentSecrets(context: Context): IntentSecrets {
     val dir = File(context.noBackupFilesDir, "sync.intents")
 
-    fun store(name: String) = SecretStore(File(dir, "$name$SECRET"))
+    fun store(name: String) = KeystoreSecretStore(File(dir, "$name$SECRET"))
     return object : IntentSecrets {
         override fun load(name: String) = store(name).load()
 

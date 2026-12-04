@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/device_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/link_row.dart';
 import '../../ui/components/page_scaffold.dart';
@@ -20,11 +20,10 @@ class SettingsPage extends ConsumerWidget {
     return PageScaffold(
       title: l10n.settingsTitle,
       actions: [
-        // Counts and states for asking for help; no photos or file names.
         IconButton(
           icon: const Icon(Icons.bug_report_outlined),
           tooltip: l10n.settingsShareDiagnostics,
-          onPressed: () => ref.read(deviceClientProvider).shareDiagnostics(''),
+          onPressed: () => ref.read(deviceProvider.notifier).shareDiagnostics(''),
         ),
       ],
       body: ListView(

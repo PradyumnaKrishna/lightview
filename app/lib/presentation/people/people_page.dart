@@ -89,7 +89,7 @@ class PeoplePage extends ConsumerWidget {
                     items: strangers,
                     face: (p) => p.cover,
                     label: context.l10n.peopleNotNamedYet,
-                    onTap: (p) => _whoIs(context, p),
+                    onTap: (p) => _whoIs(context, ref, p),
                   ),
                 ],
                 if (shown.length > named.length + strangers.length)
@@ -111,13 +111,13 @@ class PeoplePage extends ConsumerWidget {
     );
   }
 
-  Future<void> _whoIs(BuildContext context, Person group) async {
+  Future<void> _whoIs(BuildContext context, WidgetRef ref, Person group) async {
     final pick = await pickPerson(
       context,
       face: group.cover,
-      onDontKnow: () => hidePerson(context, group, close: false),
+      onDontKnow: () => hidePerson(context, ref, group, close: false),
     );
-    if (pick != null && context.mounted) await nameGroup(context, group.id, pick);
+    if (pick != null && context.mounted) await nameGroup(context, ref, group.id, pick);
   }
 }
 

@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.android
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import `in`.onpy.lightview.engine.io.SecretStore
 import java.io.File
 import java.security.GeneralSecurityException
 import java.security.KeyStore
@@ -12,15 +13,11 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * One secret (the crypt section with its passwords), kept encrypted with AES-GCM under a
- * key in the Android Keystore, which never leaves the device. The key needs no screen
- * lock, so background indexing can read while the phone is locked. The file is in
- * no-backup storage; only memory ever holds the readable text.
- *
+ * The key needs no screen lock, so background indexing can read while the phone is locked.
  * File layout: 12-byte IV, then ciphertext with its 16-byte tag.
  */
-internal class SecretStore(private val file: File) {
-    fun save(text: String) {
+internal class KeystoreSecretStore(private val file: File) : SecretStore {
+    override fun save(text: String) {
         val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
         val sealed = cipher.iv + cipher.doFinal(text.toByteArray())
         // Write then rename, so a crash never leaves half a secret.
@@ -29,8 +26,7 @@ internal class SecretStore(private val file: File) {
         check(temp.renameTo(file)) { "Could not replace ${file.name}" }
     }
 
-    /** The secret, or null when none is kept or it can no longer be read (the Keystore key was lost). */
-    fun load(): String? {
+    override fun load(): String? {
         if (!file.isFile) return null
         val sealed = file.readBytes()
         return try {
@@ -44,7 +40,7 @@ internal class SecretStore(private val file: File) {
         }
     }
 
-    fun delete() {
+    override fun delete() {
         file.delete()
     }
 

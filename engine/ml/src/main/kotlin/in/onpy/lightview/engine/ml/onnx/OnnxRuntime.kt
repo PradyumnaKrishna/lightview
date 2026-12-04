@@ -5,6 +5,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtException
 import ai.onnxruntime.OrtSession
+import `in`.onpy.lightview.engine.ml.Acceleration
 import `in`.onpy.lightview.engine.ml.Detection
 import `in`.onpy.lightview.engine.ml.FaceDetector
 import `in`.onpy.lightview.engine.ml.FaceEmbedder
@@ -15,8 +16,8 @@ import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.Pixels
 import `in`.onpy.lightview.engine.ml.Role
 import `in`.onpy.lightview.engine.ml.Scrfd
+import `in`.onpy.lightview.engine.ml.Threading
 import `in`.onpy.lightview.engine.ml.map
-import `in`.onpy.lightview.engine.work.Placement
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -75,55 +76,6 @@ internal class ArcFaceEmbedder(override val model: Model, private val session: O
         }
 
     override fun close() = session.close()
-}
-
-/**
- * How a model's sessions use the phone: their [threading], and whether they run under XNNPACK
- * and how that went. XNNPACK must never be given a detector: it was slower and aborted loading
- * SCRFD on a test phone.
- */
-interface Acceleration {
-    /** The threads a session of [model] opening now runs with; asked once per session. */
-    fun threading(model: Model): Threading = Threading.Default
-
-    /** A session of [model] is opening: whether it adds XNNPACK. [closed] follows once it closes. */
-    fun opening(model: Model): Boolean
-
-    /** XNNPACK failed to open or run [model] ([why]); the session runs on the CPU from now on. */
-    fun refused(model: Model, why: String)
-
-    fun closed(model: Model)
-}
-
-/**
- * How a session's threads use the cores: [threads] of them, and how they wait for work ([spin]).
- * Results are the same either way.
- */
-data class Threading(val threads: Int, val spin: Spin) {
-    /**
-     * How long an idle pool thread spins before it sleeps. On a mid-range phone, on battery and on
-     * the charger: in a background job held to four little cores, [Off] was fastest and cheapest (any
-     * spinning thread takes the time the others need: 35–50 % slower spinning without limit); in
-     * front, [Short] kept spinning's speed with det_500m and beat it with det_10g, for 10–25 % less
-     * CPU, while [Off] was 40 % slower with det_500m.
-     */
-    enum class Spin {
-        /** Spin at most 1 ms, backing off: ONNX Runtime's best in its own benchmark. */
-        Short,
-        Off,
-    }
-
-    companion object {
-        /** The phones' big and middle cores, measured best on both, as on screen. */
-        val Default = Threading(4, Spin.Short)
-
-        /** For a session opening where [placement] says the process runs: no more threads than its cores. */
-        fun at(placement: Placement) =
-            Threading(
-                placement.threads(Default.threads),
-                if (placement.inFront) Spin.Short else Spin.Off,
-            )
-    }
 }
 
 /**

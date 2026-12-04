@@ -10,7 +10,8 @@ import '../../domain/models/repair.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/storage_use.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/device_providers.dart';
+import '../../providers/settings_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
@@ -31,10 +32,8 @@ class StoragePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final device = ref.read(deviceClientProvider);
-    final settingsClient = ref.read(settingsClientProvider);
-    // Kept for after awaits, when this page may be gone.
-    final container = ProviderScope.containerOf(context);
+    final settingsNotifier = ref.read(settingsProvider.notifier);
+    final storageNotifier = ref.read(storageProvider.notifier);
     final settings = ref.watch(settingsProvider);
     final storage = ref.watch(storageProvider);
     final estimates = ref.watch(previewEstimatesProvider);
@@ -62,8 +61,12 @@ class StoragePage extends ConsumerWidget {
                 child: AppButton(
                   emphasis: ButtonEmphasis.tonal,
                   onPressed: () async {
-                    await showRepairSheet(context, target: const LibraryTarget(), title: l10n.settingsStorageFreeSpace);
-                    container.invalidate(storageProvider);
+                    await showRepairSheet(
+                      context,
+                      ref,
+                      target: const LibraryTarget(),
+                      title: l10n.settingsStorageFreeSpace,
+                    );
                   },
                   label: l10n.settingsStorageFreeSpace,
                 ),
@@ -97,14 +100,13 @@ class StoragePage extends ConsumerWidget {
                     current: cacheBytes,
                     label: (bytes) => bytes == 0 ? l10n.settingsOff : gbText(l10n, bytes),
                   );
-                  if (picked != null) await settingsClient.updateSettings(SetOriginalCache(picked));
+                  if (picked != null) await settingsNotifier.change(SetOriginalCache(picked));
                 },
               ),
               ListRow(
                 title: l10n.settingsStorageClearCache,
                 onTap: () async {
-                  final freed = await device.clearOriginalCache();
-                  container.invalidate(storageProvider);
+                  final freed = await storageNotifier.clearOriginalCache();
                   if (context.mounted) showToast(context, l10n.settingsStorageCleared(formatBytes(l10n, freed)));
                 },
               ),
@@ -133,8 +135,7 @@ class StoragePage extends ConsumerWidget {
           : l10n.settingsStorageToDownload(e.toDownload, formatBytes(l10n, e.onPhoneBytes)),
     );
     if (picked == null || picked.scope == current) return;
-    await ref.read(settingsClientProvider).updateSettings(SetPreviewScope(picked.scope));
-    ref.invalidate(previewEstimatesProvider);
+    await ref.read(previewEstimatesProvider.notifier).keep(picked.scope);
   }
 }
 
@@ -163,8 +164,7 @@ class _DownloadNowState extends ConsumerState<_DownloadNow> {
     try {
       final onMobileData = await askMobileData(context, ref, NowAction.downloadPreviews);
       if (onMobileData == null || !mounted) return;
-      final outcome = await ref.read(deviceClientProvider).downloadPreviewsNow(onMobileData: onMobileData);
-      ref.invalidate(previewEstimatesProvider);
+      final outcome = await ref.read(previewEstimatesProvider.notifier).downloadNow(onMobileData: onMobileData);
       if (outcome is Failed && mounted) showToast(context, context.l10n.commonNotNow, kind: ToastKind.error);
     } finally {
       if (mounted) setState(() => _starting = false);

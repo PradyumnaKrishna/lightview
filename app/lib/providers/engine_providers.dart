@@ -6,15 +6,12 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../domain/library_index.dart';
 import '../domain/models/activity.dart';
-import '../domain/models/album.dart';
 import '../domain/models/export.dart';
-import '../domain/models/health.dart';
 import '../domain/models/library_day.dart';
 import '../domain/models/library_status.dart';
 import '../domain/models/media_item.dart';
 import '../domain/models/opened.dart';
 import '../domain/models/scope.dart';
-import '../domain/models/sync.dart';
 import '../infrastructure/engine/clients.dart';
 import '../infrastructure/engine/fake_engine.dart';
 import '../infrastructure/engine/pigeon_backup.dart';
@@ -140,18 +137,12 @@ extension on Ref {
     ScopeKind.timeline => keepAlive(),
     _ => keepFor(scopeCache),
   };
-
-  /// Rebuilds on sync turned on or off, not on the status's first value or a run's progress.
-  void refreshOnSyncToggle() => listen(syncStatusProvider.select((s) => s.value?.on), (before, now) {
-    if (before != null && before != now) invalidateSelf();
-  });
 }
 
 final originalProvider = FutureProvider.autoDispose.family<Opened, String>(
   (ref, id) => ref.watch(viewerClientProvider).viewOriginal(id),
 );
 
-/// Rebuilds its watchers only when the bytes move.
 final readProgressProvider = Provider.autoDispose.family<ReadProgress?, String>(
   (ref, id) => ref.watch(
     activityProvider.select((activity) {
@@ -161,10 +152,6 @@ final readProgressProvider = Provider.autoDispose.family<ReadProgress?, String>(
       return null;
     }),
   ),
-);
-
-final albumsProvider = FutureProvider.autoDispose<List<AlbumSummary>>(
-  (ref) => ref.watch(libraryClientProvider).albums(),
 );
 
 final libraryGenerationProvider = Provider(
@@ -179,108 +166,19 @@ final statusProvider = StreamProvider((ref) async* {
   yield* library.status();
 });
 
-final settingsProvider = StreamProvider((ref) => ref.watch(settingsClientProvider).settings());
-
-final previewEstimatesProvider = FutureProvider.autoDispose(
-  (ref) => ref.watch(deviceClientProvider).previewEstimates(),
-);
-final storageProvider = FutureProvider.autoDispose((ref) => ref.watch(deviceClientProvider).storage());
-
 /// Pushed only while watched; the one listener of the engine's activity channel.
 final activityProvider = StreamProvider.autoDispose((ref) => ref.watch(deviceClientProvider).activity());
-final backupSizesProvider = FutureProvider.autoDispose((ref) => ref.watch(backupClientProvider).backupSizes());
-
-/// The one listener of its channel.
-final syncStatusProvider = StreamProvider.autoDispose((ref) => ref.watch(syncClientProvider).syncStatus());
-
-/// The one listener of their channel.
-final smartFeaturesProvider = StreamProvider.autoDispose((ref) => ref.watch(smartFeaturesClientProvider).features());
 
 final analysisStageProvider = Provider.autoDispose<StageStatus?>(
   (ref) => ref.watch(statusProvider.select((s) => s.value?.stages.where((s) => s.stage == Stage.analysis).firstOrNull)),
 );
 
-/// Moves only as the problem changes, not with a run's progress.
-final syncProblemProvider = Provider.autoDispose<SyncTrouble?>(
-  (ref) => ref.watch(
-    syncStatusProvider.select(
-      (s) => switch (s.value) {
-        SyncStatus(on: true, problem: final problem?, :final problemDevice) when problem.needsOwner => (
-          problem: problem,
-          device: problemDevice,
-        ),
-        _ => null,
-      },
-    ),
-  ),
-);
-
-final syncDriveDataProvider = FutureProvider.autoDispose((ref) {
-  ref.refreshOnSyncToggle();
-  return ref.watch(syncClientProvider).driveDataExists();
-});
-
-final driveSpaceProvider = FutureProvider.autoDispose((ref) {
-  ref.refreshOnSyncToggle();
-  return ref.watch(syncClientProvider).driveSpace();
-});
-
-final syncDevicesProvider = FutureProvider.autoDispose((ref) {
-  ref.refreshOnSyncToggle();
-  return ref.watch(syncClientProvider).devices();
-});
-
-/// Only whether the passphrase is set and known is kept, never the passphrase itself.
-final passphraseStateProvider = FutureProvider.autoDispose<PassphraseState>((ref) async {
-  final backup = ref.watch(backupClientProvider);
-  if (!await backup.hasPassphrase()) return PassphraseState.none;
-  return await backup.passphraseKnown() ? PassphraseState.known : PassphraseState.unknown;
-});
-
-/// [unknown]: set before passphrases were kept, so it can't be shown.
-enum PassphraseState { none, unknown, known }
-
-final healthProvider = FutureProvider.autoDispose((ref) => ref.watch(healthClientProvider).health());
-final problemsProvider = FutureProvider.autoDispose.family<List<ProblemFile>, ProblemGroup>(
-  (ref, group) => ref.watch(healthClientProvider).problems(group),
-);
-
-/// In one library folder, or (null) in all.
-final goneProvider = FutureProvider.autoDispose.family((ref, int? folderId) {
-  ref.watch(libraryGenerationProvider);
-  return ref.watch(healthClientProvider).gone(folderId: folderId);
-});
-
-/// Asked again when the engine signs out on its own (access withdrawn).
-final accountProvider = FutureProvider((ref) {
-  ref.watch(statusProvider.select((s) => s.value?.state == SyncState.signedOut));
-  return ref.watch(sourcesClientProvider).account();
-});
-final libraryFoldersProvider = FutureProvider.autoDispose((ref) {
-  // Counts and listing state move as indexing runs.
-  ref.watch(statusProvider.select((s) => (s.value?.libraryGeneration, s.value?.state)));
-  return ref.watch(sourcesClientProvider).libraryFolders();
-});
-final cryptRemoteProvider = FutureProvider.autoDispose((ref) => ref.watch(sourcesClientProvider).cryptRemote());
-
-/// Asked again as syncs bring in another device's folders, and as this phone's change.
-final notShownFoldersProvider = FutureProvider.autoDispose((ref) {
-  ref.watch(syncStatusProvider.select((s) => s.value?.lastSynced));
-  ref.watch(libraryGenerationProvider);
-  return ref.watch(sourcesClientProvider).notShownFolders();
-});
-
-/// `path` "" is the library folder itself.
-final subfoldersProvider = FutureProvider.autoDispose.family(
-  (ref, ({int folderId, String path}) at) => ref.watch(sourcesClientProvider).subfolders(at.folderId, at.path),
-);
 final appVersionProvider = FutureProvider((ref) => ref.watch(deviceClientProvider).appVersion());
 
 final placesProvider = FutureProvider.autoDispose((ref) => ref.watch(libraryClientProvider).places());
 final camerasProvider = FutureProvider.autoDispose((ref) => ref.watch(libraryClientProvider).cameras());
 final yearsProvider = FutureProvider.autoDispose((ref) => ref.watch(libraryClientProvider).years());
 
-/// Blocks screenshots and the recent-apps preview while anything watches it (Hidden).
 final secureScreenProvider = Provider.autoDispose<void>((ref) {
   final device = ref.watch(deviceClientProvider);
   unawaited(device.setSecureScreen(on: true));

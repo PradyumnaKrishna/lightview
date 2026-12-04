@@ -72,7 +72,7 @@ abstract class PipelineJobService(
                     val engine = applicationContext.startedEngine()
                     val log = engine.reliability.begin(Reliability.Work.Pipeline, trigger, foreground)
                     execution.run.set(log)
-                    outcome = engine.runInBackground(Instant.now().plus(pass), log, shown, turn, systemJob)
+                    outcome = engine.work.runInBackground(Instant.now().plus(pass), log, shown, turn, systemJob)
                     execution.run.set(null)
                     reschedule = outcome == RunOutcome.Retry
                 } catch (e: CancellationException) {

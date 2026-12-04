@@ -6,7 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/models/people.dart';
 import '../domain/models/smart_features.dart';
+import 'command.dart';
 import 'engine_providers.dart';
+import 'smart_features_providers.dart';
+import 'viewer_providers.dart';
 
 /// null until the features are known.
 final peopleOnProvider = Provider.autoDispose<bool?>(
@@ -19,20 +22,81 @@ final peopleFeatureProvider = Provider.autoDispose<SmartFeature?>(
   ),
 );
 
-final peopleProvider = StreamProvider.autoDispose<PeopleShown>((ref) => ref.watch(peopleClientProvider).people());
+final peopleProvider = StreamNotifierProvider.autoDispose<People, PeopleShown>(People.new);
 
-/// Waits until People shows the change [done] made, so a page closing after it uncovers the
-/// change, not the people as they were. Gives up after a second: the stream may have failed.
-Future<void> peopleShowing(ProviderContainer container, PersonDone done) async {
-  final shown = Completer<void>();
-  final watching = container.listen(peopleProvider, (_, now) {
-    if ((now.value?.changes ?? -1) >= done.change && !shown.isCompleted) shown.complete();
-  }, fireImmediately: true);
-  try {
-    await shown.future.timeout(const Duration(seconds: 1), onTimeout: () {});
-  } finally {
-    watching.close();
+class People extends StreamNotifier<PeopleShown> {
+  @override
+  Stream<PeopleShown> build() => ref.watch(peopleClientProvider).people();
+
+  /// So a page closing after a change uncovers it, not the people as they were. Gives up after a second: the
+  /// stream may have failed.
+  Future<void> showing(PersonDone done) async {
+    final shown = Completer<void>();
+    final watching = ref.container.listen(peopleProvider, (_, now) {
+      if ((now.value?.changes ?? -1) >= done.change && !shown.isCompleted) shown.complete();
+    }, fireImmediately: true);
+    try {
+      await shown.future.timeout(const Duration(seconds: 1), onTimeout: () {});
+    } finally {
+      watching.close();
+    }
   }
+
+  Person? person(String id) => ref.container.read(personProvider(id));
+
+  /// So the faces show without waiting for this stream, which reads all of People.
+  void facesChanged(String itemId) {
+    final container = ref.container;
+    if (container.exists(viewerItemProvider(itemId))) {
+      unawaited(container.read(viewerItemProvider(itemId).notifier).readAgain());
+    }
+  }
+
+  /// A No changes no one, so the questions left are counted again.
+  Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no}) => ref.command(
+    (read) => read(peopleClientProvider).answer(id, yes: yes, no: no),
+    refresh: [questionCountProvider],
+  );
+
+  Future<List<String>> candidates(Face face) => ref.command((read) => read(peopleClientProvider).candidates(face));
+
+  Future<List<FaceInItem>> facesIn(String itemId) => ref.command((read) => read(peopleClientProvider).facesIn(itemId));
+
+  /// An empty [name] takes the name away.
+  Future<PersonOutcome> rename(String id, String name) =>
+      ref.command((read) => read(peopleClientProvider).rename(id, name));
+
+  Future<PersonOutcome> setHidden(String id, {required bool hidden}) =>
+      ref.command((read) => read(peopleClientProvider).setHidden(id, hidden));
+
+  Future<PersonOutcome> setCover(String id, Face face) =>
+      ref.command((read) => read(peopleClientProvider).setCover(id, face));
+
+  Future<PersonOutcome> decide(String id, List<Face> faces, {required bool confirmed}) =>
+      ref.command((read) => read(peopleClientProvider).decide(id, faces, confirmed: confirmed));
+
+  Future<PersonOutcome> removeItems(String id, Set<String> itemIds) =>
+      ref.command((read) => read(peopleClientProvider).removeItems(id, itemIds));
+
+  Future<PersonOutcome> newPerson(List<Face> faces, String name) =>
+      ref.command((read) => read(peopleClientProvider).newPerson(faces, name));
+
+  Future<void> ignoreFace(Face face, {required bool ignored}) =>
+      ref.command((read) => read(peopleClientProvider).ignoreFace(face, ignored: ignored));
+
+  Future<PersonOutcome> merge(String into, List<String> others) =>
+      ref.command((read) => read(peopleClientProvider).merge(into, others));
+
+  /// Also takes back a Review answer, so the questions left are counted again.
+  Future<void> undo(int undo) =>
+      ref.command((read) => read(peopleClientProvider).undo(undo), refresh: [questionCountProvider]);
+
+  Future<ContactsAccess> contactsAccess() => ref.command((read) => read(peopleClientProvider).contactsAccess());
+
+  Future<ContactsAccess> askForContacts() => ref.command((read) => read(peopleClientProvider).askForContacts());
+
+  Future<List<String>> contactNames(String query, int limit) =>
+      ref.command((read) => read(peopleClientProvider).contactNames(query, limit));
 }
 
 /// Hidden people left out; null until people first arrive.
@@ -73,7 +137,7 @@ final questionsProvider = FutureProvider.autoDispose<List<Question>>(
   (ref) => ref.watch(peopleClientProvider).questions(),
 );
 
-/// Review invalidates it after each answer too: a No changes no one.
+/// Counted again after each answer too ([People.answer]): a No changes no one.
 final questionCountProvider = FutureProvider.autoDispose<int>((ref) async {
   ref.watch(peopleProvider.select((p) => p.value));
   return ref.watch(peopleClientProvider).questionCount();

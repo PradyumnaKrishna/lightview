@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/drive_folders.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
+import '../../providers/folders_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
@@ -25,15 +26,12 @@ class CloudFoldersPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sources = ref.read(sourcesClientProvider);
-    final container = ProviderScope.containerOf(context);
     final l10n = context.l10n;
     // Only whether the status came: it changes up to once a second, which the header alone follows.
     final status = ref.watch(statusProvider.select((s) => s.whenData((_) {})));
     final folders = ref.watch(libraryFoldersProvider);
     final account = ref.watch(accountProvider);
     final crypt = ref.watch(cryptRemoteProvider).value;
-    // The library's other folders follow once they load; the page never waits for them.
     final notShown = ref.watch(notShownFoldersProvider).value ?? const <LibraryOnlyFolder>[];
     return PageScaffold(
       title: l10n.foldersCloudTitle,
@@ -63,7 +61,7 @@ class CloudFoldersPage extends ConsumerWidget {
             ],
             GroupTitle(l10n.foldersDrive),
             switch (account.requireValue) {
-              null => ListRow(title: l10n.commonSignIn, onTap: () => signIn(context)),
+              null => ListRow(title: l10n.commonSignIn, onTap: () => signIn(context, ref)),
               final email => ListRow(
                 title: email,
                 subtitle: l10n.foldersReadOnly,
@@ -76,9 +74,7 @@ class CloudFoldersPage extends ConsumerWidget {
                       message: l10n.foldersSignOutMessage,
                       action: l10n.foldersSignOut,
                     );
-                    if (!sure) return;
-                    await sources.signOut();
-                    container.invalidate(accountProvider);
+                    if (sure) await ref.read(accountProvider.notifier).signOut();
                   },
                   label: l10n.foldersSignOut,
                 ),
@@ -90,8 +86,7 @@ class CloudFoldersPage extends ConsumerWidget {
               trailing: AppButton(
                 emphasis: ButtonEmphasis.plain,
                 onPressed: () async {
-                  final result = await sources.importCrypt();
-                  container.invalidate(cryptRemoteProvider);
+                  final result = await ref.read(cryptRemoteProvider.notifier).import();
                   if (result case final CryptUnusable unusable when context.mounted) {
                     showToast(context, cryptUnusableText(l10n, unusable), kind: ToastKind.error);
                   }

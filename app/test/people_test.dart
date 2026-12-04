@@ -355,7 +355,6 @@ void main() {
       matching: find.byWidgetPredicate((w) => w is FaceTile && w.mark == FaceMark.unknown),
     );
 
-    /// The newest photo has everyone in it.
     Future<void> openDetails(WidgetTester tester, {List<Override> overrides = const []}) async {
       // Tall, so the photo above the sheet is clear of the top bar.
       tester.view
@@ -473,7 +472,7 @@ void main() {
 
     testWidgets('a name given shows on the sheet as soon as the change answers', (tester) async {
       // The sheet reads the photo's faces again itself: here the people stream never sends the change.
-      await openDetails(tester, overrides: [peopleProvider.overrideWith((ref) => engine.people.people().take(1))]);
+      await openDetails(tester, overrides: [peopleProvider.overrideWith(_FirstPeopleOnly.new)]);
       await tapPhoto(tester, onPhoto('Not named yet'));
       await tap(tester, onMenu('Assign'));
       await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), 'Zara');
@@ -529,4 +528,9 @@ void main() {
       expect(engine.people.now.where((p) => p.name == 'Rahul Sharma'), hasLength(1));
     });
   });
+}
+
+class _FirstPeopleOnly extends People {
+  @override
+  Stream<PeopleShown> build() => super.build().take(1);
 }

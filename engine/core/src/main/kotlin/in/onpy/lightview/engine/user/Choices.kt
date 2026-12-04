@@ -1,33 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.android
+package `in`.onpy.lightview.engine.user
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.user.AlbumName
-import `in`.onpy.lightview.engine.user.AlbumResult
-import `in`.onpy.lightview.engine.user.Fingerprint
-import `in`.onpy.lightview.engine.user.Mark
-import `in`.onpy.lightview.engine.user.UserData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The user's choices about items, as the app makes them: marks and albums (backups
- * carry them; see [Backups]). Items arrive as asset IDs and are resolved here to the
- * [Fingerprint]s choices are kept under; an item still waiting for metadata has
- * none yet and is reported back as not ready rather than failing the request.
- *
- * Nothing here writes to the library: choices live in `user.db`.
+ * An item still waiting for metadata has no [Fingerprint] to key choices by yet, so it is reported
+ * back as not ready rather than failing the request.
  */
-class Choices internal constructor(
-    private val db: CatalogDatabase,
-    private val userData: UserData,
-    /** Called after each change of choices: Drive sync sends it soon. */
-    private val changed: () -> Unit = {},
-) {
-    /**
-     * Sets or clears [mark] on the items; [ItemsChange.changed] names the ones whose mark
-     * moved, so undoing touches exactly those (a favorite already set stays one).
-     */
+class Choices(private val db: CatalogDatabase, private val userData: UserData, private val changed: () -> Unit = {}) {
+    /** [ItemsChange.changed] names only the items whose mark moved, so undoing touches exactly those. */
     suspend fun setMark(assetIds: List<String>, mark: Mark, on: Boolean): ItemsChange =
         withContext(Dispatchers.IO) {
             val (found, notReady) = fingerprintsOf(assetIds)

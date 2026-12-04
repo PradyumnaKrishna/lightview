@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import `in`.onpy.lightview.engine.android.preview.AndroidPreviewCodec
+import `in`.onpy.lightview.engine.io.OriginalCache
+import `in`.onpy.lightview.engine.io.ShareFolder
 import `in`.onpy.lightview.engine.io.toHex
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.MediaSource
@@ -39,7 +41,7 @@ class Originals internal constructor(
     private val resolver: ContentResolver,
     private val activity: Activity,
     private val limitBytes: suspend () -> Long,
-) {
+) : OriginalCache {
     private val shares = ShareFolder(shareDir)
 
     // Striped by key, so memory stays bounded.
@@ -144,14 +146,10 @@ class Originals internal constructor(
 
     fun hasView(contentKey: String): Boolean = File(dir, "${keyName(contentKey)}.view.jpg").isFile
 
-    /** Bytes the cache takes now, shares included. */
-    fun cachedBytes(): Long = (dir.listFiles()?.sumOf { it.length() } ?: 0) + shares.bytes()
+    override fun cachedBytes(): Long = (dir.listFiles()?.sumOf { it.length() } ?: 0) + shares.bytes()
 
-    /**
-     * Empties the cache and every share; it costs only downloads again. A download in progress keeps its
-     * `.tmp` file, so it still lands; a view being opened right now may need reading again.
-     */
-    fun clear() {
+    // A download in progress keeps its `.tmp` file, so it still lands.
+    override fun clear() {
         dir.listFiles()?.filterNot { it.name.endsWith(".tmp") }?.forEach { it.delete() }
         shares.clear()
     }

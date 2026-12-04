@@ -2,7 +2,7 @@
 -- A copy of user.db's library_folder and folder_shown, so a rebuilt catalog gets its folders back.
 CREATE TABLE library_source (
     id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL,          -- today 'drive' | 'drive-crypt'; more sources later
+    kind TEXT NOT NULL,
     root TEXT NOT NULL,          -- path, tree URI, or remote:path, depending on kind
     display_name TEXT NOT NULL,
     -- Reconnected: files listed there take over the old ones until the next complete walk.

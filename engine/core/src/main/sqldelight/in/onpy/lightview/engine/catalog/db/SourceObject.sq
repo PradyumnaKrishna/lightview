@@ -8,7 +8,7 @@ CREATE TABLE source_object (
     locator TEXT NOT NULL,
     name TEXT NOT NULL,
     parent_path TEXT NOT NULL,
-    kind TEXT AS MediaKind NOT NULL,              -- 'image' | 'video'
+    kind TEXT AS MediaKind NOT NULL,
     size INTEGER NOT NULL,
     modified_at INTEGER NOT NULL,    -- epoch millis
     first_seen_scan INTEGER NOT NULL,

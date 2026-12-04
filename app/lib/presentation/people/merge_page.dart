@@ -96,7 +96,7 @@ class _MergePageState extends ConsumerState<MergePage> {
         if (id != into) id,
     ];
     setState(() => _merging = true);
-    final outcome = await mergePeople(context, into: into, others: others);
+    final outcome = await mergePeople(context, ref, into: into, others: others);
     if (!mounted) return;
     setState(() => _merging = false);
     if (outcome is PersonDone) context.pop();

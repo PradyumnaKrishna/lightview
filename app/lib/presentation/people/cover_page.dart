@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
@@ -63,7 +62,8 @@ class _CoverPageState extends ConsumerState<CoverPage> {
   }
 
   Future<void> _choose(Face face) async {
-    final outcome = await changePerson(context, ref.read(peopleClientProvider).setCover(widget.id, face));
+    final people = ref.read(peopleProvider.notifier);
+    final outcome = await changePerson(context, people, people.setCover(widget.id, face));
     if (outcome is PersonDone && mounted) context.pop();
   }
 }

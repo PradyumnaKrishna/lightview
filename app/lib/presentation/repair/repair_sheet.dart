@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/repair.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/health_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/state_view.dart';
@@ -12,14 +12,20 @@ import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 
-Future<void> showRepairSheet(BuildContext context, {required RepairTarget target, required String title}) async {
-  final healthClient = ProviderScope.containerOf(context).read(healthClientProvider);
+/// A kind this app version doesn't know shows with the engine's label.
+Future<void> showRepairSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  required RepairTarget target,
+  required String title,
+}) async {
+  final repairs = ref.read(repairsProvider.notifier);
   final ids = await showSheet<Set<String>>(
     context,
-    builder: (_) => _RepairSheet(offers: healthClient.repairs(target), title: title),
+    builder: (_) => _RepairSheet(offers: repairs.offers(target), title: title),
   );
   if (ids == null || ids.isEmpty) return;
-  final touched = await healthClient.repair(target, ids);
+  final touched = await repairs.run(target, ids);
   if (context.mounted) {
     showToast(context, touched > 0 ? context.l10n.repairStarted : context.l10n.repairNothingNeeded);
   }

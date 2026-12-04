@@ -6,7 +6,8 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/smart_features.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/settings_providers.dart';
+import '../../providers/smart_features_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/group_title.dart';
@@ -82,7 +83,7 @@ class SmartFeaturesPage extends ConsumerWidget {
             SwitchRow(
               title: l10n.settingsDataChargingTitle,
               value: settings.requireValue.analysisWhileChargingOnly,
-              onChanged: (on) => ref.read(settingsClientProvider).updateSettings(SetAnalysisWhileChargingOnly(on)),
+              onChanged: (on) => ref.read(settingsProvider.notifier).change(SetAnalysisWhileChargingOnly(on)),
             ),
             InkWell(
               onTap: () => context.push(Routes.settingsData),

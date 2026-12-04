@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.host
 
-import `in`.onpy.lightview.engine.android.ModelDownloads
 import `in`.onpy.lightview.engine.ml.Analysis
 import `in`.onpy.lightview.engine.ml.Component
+import `in`.onpy.lightview.engine.ml.ModelDownloads
 import `in`.onpy.lightview.engine.ml.ModelFetcher
 import `in`.onpy.lightview.engine.ml.PassCount
 import `in`.onpy.lightview.engine.ml.PassId

@@ -1,47 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.android
+package `in`.onpy.lightview.engine.sync
 
-import android.content.Context
 import `in`.onpy.lightview.engine.backup.BackupKey
+import `in`.onpy.lightview.engine.backup.BackupKeys
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.backup.Passphrase
+import `in`.onpy.lightview.engine.backup.PassphraseRead
 import `in`.onpy.lightview.engine.budget.DownloadBudget
+import `in`.onpy.lightview.engine.diagnostics.Logger
+import `in`.onpy.lightview.engine.io.SecretStore
 import `in`.onpy.lightview.engine.pipeline.Pipeline
+import `in`.onpy.lightview.engine.pipeline.PipelineRequests
 import `in`.onpy.lightview.engine.pipeline.PipelineStatus
 import `in`.onpy.lightview.engine.pipeline.StageId
 import `in`.onpy.lightview.engine.pipeline.Wait
+import `in`.onpy.lightview.engine.settings.EngineSettings
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.store.Memo
-import `in`.onpy.lightview.engine.sync.AppData
-import `in`.onpy.lightview.engine.sync.ChoiceSync
-import `in`.onpy.lightview.engine.sync.ContentSync
-import `in`.onpy.lightview.engine.sync.CopyIntent
-import `in`.onpy.lightview.engine.sync.CopySync
-import `in`.onpy.lightview.engine.sync.Deletion
-import `in`.onpy.lightview.engine.sync.DeviceInfo
-import `in`.onpy.lightview.engine.sync.DriveFull
-import `in`.onpy.lightview.engine.sync.DriveSpace
-import `in`.onpy.lightview.engine.sync.FileKind
-import `in`.onpy.lightview.engine.sync.IntentKind
-import `in`.onpy.lightview.engine.sync.IntentState
-import `in`.onpy.lightview.engine.sync.Intents
-import `in`.onpy.lightview.engine.sync.ItemKind
-import `in`.onpy.lightview.engine.sync.KeyIntent
-import `in`.onpy.lightview.engine.sync.Keys
-import `in`.onpy.lightview.engine.sync.LocalKeys
-import `in`.onpy.lightview.engine.sync.Logical
-import `in`.onpy.lightview.engine.sync.Membership
-import `in`.onpy.lightview.engine.sync.Milestone
-import `in`.onpy.lightview.engine.sync.NewPassphrase
-import `in`.onpy.lightview.engine.sync.PackView
-import `in`.onpy.lightview.engine.sync.RecordedAppData
-import `in`.onpy.lightview.engine.sync.Roster
-import `in`.onpy.lightview.engine.sync.SyncProblem
-import `in`.onpy.lightview.engine.sync.SyncStore
-import `in`.onpy.lightview.engine.sync.TurnOnRefusal
-import `in`.onpy.lightview.engine.sync.Unlock
 import `in`.onpy.lightview.engine.user.UserData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,8 +43,7 @@ import java.util.concurrent.atomic.AtomicLong
  * that stop ([SyncStore.stop]) and its writers check it; the stages here only skip work it stops.
  * Failures never stop browsing.
  */
-class LibrarySync internal constructor(
-    private val context: Context,
+class LibrarySync(
     private val appData: AppData,
     private val user: UserData,
     private val known: SyncStore,
@@ -84,23 +60,16 @@ class LibrarySync internal constructor(
     private val requests: PipelineRequests,
     /** Each user action writes an intent and asks for the stage that publishes it; none talks to Drive. */
     private val intents: Intents,
-    /** Asks the pipeline for a stage's work, and for a run; see [LightViewEngine]. */
     private val ask: (StageId) -> Unit,
     /** Choices are asked later so a burst of changes goes in one batch. */
     private val askLater: (StageId, Duration) -> Unit,
     private val pipeline: () -> StateFlow<PipelineStatus>,
     private val dailyLimit: () -> Wait.DailyLimit,
-    /** What the user is told once, as the library reaches it. */
-    private val milestones: Milestones,
-    /** Whether every library folder was walked in full at least once here: all its files are listed. */
+    private val notices: SyncNotices,
     private val walkedInFull: () -> Boolean,
+    private val log: Logger = Logger.None,
 ) {
-    private val notifications = SyncNotifications(context)
-
-    /**
-     * [appData] for what the Keys and Choices stages read: not counted against the daily
-     * limit, but recorded in today's use, as every download is.
-     */
+    /** Not counted against the daily limit, but recorded in today's use. */
     private val recorded = RecordedAppData(appData) { budget().record(it) }
 
     /** One sync slice, turn-on or delete at a time. */
@@ -114,8 +83,8 @@ class LibrarySync internal constructor(
     /** Off until [start] reads what this phone keeps: building it does no I/O. */
     private val state = MutableStateFlow(SyncStatus(on = false, lastSynced = null, problem = null))
 
-    /** Reads whether sync is on here and when it last finished; once, as the engine starts. Call on IO. */
-    internal fun start() {
+    /** Once, as the engine starts. Call on IO. */
+    fun start() {
         // A deletion of Drive's data asked before the process ended, sync not yet off: off now.
         if (intents.states().any { it.kind == IntentKind.DeleteAll } && joining() != null) {
             switchOff(clearLastSynced = true)
@@ -195,7 +164,7 @@ class LibrarySync internal constructor(
             )
         }
         save()
-        notifications.problem(null)
+        notices.problem(null)
     }
 
     private val turningOn = Unlock()
@@ -203,18 +172,8 @@ class LibrarySync internal constructor(
     private fun showTurningOn() = state.update { it.copy(turningOn = turningOn.state.value) }
 
     /**
-     * Asks to join this device to the library's data on Drive, or to start it, and returns
-     * at once: the pipeline's Keys stage ([keysStage]) reads the library's keys and derives the
-     * passphrase's key, which takes seconds, and [status] says how it goes
-     * ([SyncStatus.turningOn]); [turnOnOutcome] waits for it. Needs the user's leave for
-     * the hidden folder first ([DriveAccess.allowAppData]); the boundary checked the
-     * passphrase's form.
-     *
-     * A library is started only with a passphrase the user was shown and is kept here
-     * ([BackupKeys.passphrase]); otherwise the outcome asks the app to make one first.
-     * Joining uses this phone's key when the head's epoch opens with it, else [passphrase]
-     * or the one kept here. The passphrase that opens the library becomes this phone's,
-     * so it is the one shown and used for backups from now on.
+     * Returns at once, as deriving the passphrase's key takes seconds. A library is started only
+     * with a passphrase the user was shown and is kept here.
      */
     fun turnOn(passphrase: Passphrase?): TurnOn {
         intents.turnOn(passphrase)
@@ -338,7 +297,7 @@ class LibrarySync internal constructor(
                     }
                     report.problem?.let { problem ->
                         state.update { it.copy(problem = known.stop ?: problem) }
-                        notifications.problem(state.value.problem)
+                        notices.problem(state.value.problem)
                     }
                     deleteLeft = report.deleting
                     // The deletion's intent goes once Drive holds nothing of Light View's: once.
@@ -346,7 +305,7 @@ class LibrarySync internal constructor(
                     if (deleting && report.deleting == null &&
                         intents.states().none { it.kind == IntentKind.DeleteAll }
                     ) {
-                        milestones.deletedFromDrive()
+                        notices.deletedFromDrive()
                     }
                     when {
                         // Stopped part-way: goes on from a new listing.
@@ -542,7 +501,7 @@ class LibrarySync internal constructor(
                     // What a run read, so a slow first sync shows on what (counts only, no names).
                     ran?.takeIf { it.read.isNotEmpty() }?.let {
                         val took = (System.nanoTime() - started) / 1_000_000
-                        EngineLog.debug(
+                        log.debug(
                             "choices read ${it.read.entries.joinToString { (k, n) ->
                                 "$n $k"
                             }} in $took ms, merged ${it.merged}",
@@ -563,11 +522,11 @@ class LibrarySync internal constructor(
                         }
                     }
                     save()
-                    notifications.problem(state.value.problem)
+                    notices.problem(state.value.problem)
                     // Only a full run that met no problem: the collections are all here then. What
                     // the backup holds for this device is on its way from then (the fetch stages).
                     if (ran != null && !stopped && problem == null) {
-                        if (milestones.reached(joining.key.libraryId, Milestone.CollectionsReady)) {
+                        if (reached(joining.key.libraryId, Milestone.CollectionsReady)) {
                             known.await(joining.key.libraryId, listOf(Milestone.ContentsRestored))
                         }
                         // Fetch may have nothing left to do once the last walk ends: settled here then.
@@ -630,15 +589,16 @@ class LibrarySync internal constructor(
                 }
         }
 
-    /**
-     * A run that fetches content ended in [library] ([Milestones.fetchedContents]), [fetched]
-     * when it had content to fetch: the library is complete here once every folder was
-     * walked in full and nothing of any kind is left to fetch.
-     */
-    private fun fetchEnded(library: String, contents: ContentSync, fetched: Boolean) =
-        milestones.fetchedContents(library, fetched) {
-            walkedInFull() && contents.wanted(previewsSince(), restoring()).isEmpty()
-        }
+    private fun fetchEnded(library: String, contents: ContentSync, fetched: Boolean) {
+        val restored =
+            known.fetchedContents(library, fetched) {
+                walkedInFull() && contents.wanted(previewsSince(), restoring()).isEmpty()
+            }
+        if (restored) notices.reached(Milestone.ContentsRestored)
+    }
+
+    private fun reached(library: String, milestone: Milestone): Boolean =
+        known.reached(library, milestone).also { if (it) notices.reached(milestone) }
 
     private fun restoreFetched(contents: ContentSync) {
         val asked = requests.get().restoreCopies
@@ -745,7 +705,7 @@ class LibrarySync internal constructor(
                     } else {
                         contents.upload(level, keepCopying).also {
                             if (it.sent > 0 && !it.stopped && contents.toUpload(level) == 0) {
-                                milestones.reached(library, Milestone.BackedUp)
+                                reached(library, Milestone.BackedUp)
                             }
                         }
                     }
@@ -827,7 +787,7 @@ class LibrarySync internal constructor(
                             SyncProblem.DriveFull
                         }
                     state.update { it.copy(problem = known.stop ?: problem ?: it.problem) }
-                    notifications.problem(state.value.problem)
+                    notices.problem(state.value.problem)
                     sliceOf(problem)
                 }
         }
@@ -879,7 +839,7 @@ class LibrarySync internal constructor(
                 }
             // A problem found here stands until the next sync finds none; one that stops writes, until it ends.
             state.update { it.copy(on = joining() != null, problem = known.stop ?: problem ?: it.problem) }
-            notifications.problem(state.value.problem)
+            notices.problem(state.value.problem)
             val copied = report
             when {
                 copied?.stopped == true -> if (cancelledUpTo >= run) Pipeline.Slice.Done else Pipeline.Slice.More
@@ -973,10 +933,6 @@ class LibrarySync internal constructor(
     }
 }
 
-/**
- * Whether sync is [on], when it last finished ([lastSynced]), what went wrong in the last
- * sync. The run under way and how far it is are the pipeline's ([LightViewEngine.pipeline]).
- */
 data class SyncStatus(
     val on: Boolean,
     val lastSynced: Instant?,

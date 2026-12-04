@@ -7,6 +7,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.UserNotAuthenticatedException
+import `in`.onpy.lightview.engine.io.UnlockedSecretStore
+import `in`.onpy.lightview.engine.io.UnlockedSecretStore.Read
 import java.io.File
 import java.security.GeneralSecurityException
 import java.security.KeyStore
@@ -16,33 +18,15 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * One secret that only reads and writes for [UNLOCK_SECONDS] after the user unlocked with
- * their screen lock or a strong biometric (the app's credential prompt counts): AES-GCM
- * under a Keystore key bound to user authentication. Unlike [SecretStore], background work
- * can't read it, which is the point: it holds the recovery key's text, which nothing in the
- * background needs.
- *
- * A phone without a screen lock has nothing to bind to: the secret is kept as [SecretStore]
- * keeps its own. Removing the screen lock invalidates the bound key, and the secret is then
- * [Read.None] (the user makes a new recovery key).
- *
- * File layout: 12-byte IV, then ciphertext with its 16-byte tag.
+ * Bound to user authentication so background work can't read it: it holds the recovery key, which
+ * nothing in the background needs. A phone without a screen lock has nothing to bind to, so the
+ * secret is kept as [KeystoreSecretStore] keeps its own. File layout: 12-byte IV, then ciphertext
+ * with its 16-byte tag.
  */
-internal class UnlockedSecretStore(context: Context, private val file: File) {
+internal class KeystoreUnlockedSecretStore(context: Context, private val file: File) : UnlockedSecretStore {
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
 
-    /** What [load] found. */
-    sealed interface Read {
-        data class Value(val text: String) : Read
-
-        data object None : Read
-
-        /** Kept, but the user hasn't unlocked recently: ask for the screen lock, then read again. */
-        data object Locked : Read
-    }
-
-    /** Keeps [text]; false when the user hasn't unlocked recently, and then nothing changed. */
-    fun save(text: String): Boolean =
+    override fun save(text: String): Boolean =
         try {
             val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
             val sealed = cipher.iv + cipher.doFinal(text.toByteArray())
@@ -58,7 +42,7 @@ internal class UnlockedSecretStore(context: Context, private val file: File) {
             save(text)
         }
 
-    fun load(): Read {
+    override fun load(): Read {
         if (!file.isFile) return Read.None
         val sealed = file.readBytes()
         return try {
@@ -120,7 +104,7 @@ internal class UnlockedSecretStore(context: Context, private val file: File) {
         const val IV_BYTES = 12
         const val TAG_BITS = 128
 
-        /** Long enough for the turn-on and change flows after their credential prompt. */
+        // Long enough for the turn-on and change flows after their credential prompt.
         const val UNLOCK_SECONDS = 120
     }
 }

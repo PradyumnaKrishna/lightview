@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/album.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/albums_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/dialogs.dart';
@@ -24,8 +24,7 @@ class AlbumsPage extends ConsumerWidget {
       onPressed: () async {
         final name = await askAlbumName(context, title: context.l10n.commonNewAlbum, action: context.l10n.commonCreate);
         if (name == null) return;
-        final id = await ref.read(choicesClientProvider).createAlbum(name);
-        ref.invalidate(albumsProvider);
+        final id = await ref.read(albumsProvider.notifier).create(name);
         if (id == null && context.mounted) {
           showToast(context, albumNotChangedText(context.l10n, AlbumChange.invalidName), kind: ToastKind.error);
         }
@@ -33,7 +32,6 @@ class AlbumsPage extends ConsumerWidget {
       icon: const Icon(Icons.add),
       label: Text(context.l10n.commonNewAlbum),
     ),
-    // A refresh keeps the albums shown; the loading and error views come only before the first.
     body: switch (ref.watch(albumsProvider)) {
       AsyncValue(value: final albums?) when albums.isEmpty => StateView.empty(
         icon: Icons.photo_album_outlined,
@@ -75,7 +73,6 @@ class _AlbumCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // A placeholder where a cover would go: album covers aren't made yet.
           Expanded(
             child: DecoratedBox(
               decoration: BoxDecoration(

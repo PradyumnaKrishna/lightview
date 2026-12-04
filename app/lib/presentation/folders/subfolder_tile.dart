@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/drive_folders.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/folders_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/toast.dart';
@@ -54,11 +54,10 @@ class _SubfolderTileState extends ConsumerState<SubfolderTile> {
       _asked = shown;
       _busy = true;
     });
-    final container = ProviderScope.containerOf(context);
     final ShowSubfolderResult result;
     try {
       result = await ref
-          .read(sourcesClientProvider)
+          .read(libraryFoldersProvider.notifier)
           .showSubfolder(widget.folderId, widget.subfolder.path, shown: shown, everywhere: everywhere);
     } on PlatformException {
       if (!mounted) return;
@@ -69,7 +68,6 @@ class _SubfolderTileState extends ConsumerState<SubfolderTile> {
       showToast(context, shown ? l10n.foldersCouldntShow : l10n.foldersCouldntHide, kind: ToastKind.error);
       return;
     }
-    // Gone since it was listed: nothing changed, and the listings below drop it.
     if (result != ShowSubfolderResult.done && mounted) {
       setState(() => _asked = null);
       showToast(
@@ -78,11 +76,6 @@ class _SubfolderTileState extends ConsumerState<SubfolderTile> {
         kind: ToastKind.error,
       );
     }
-    // Every listing, as the folders above it fill in part or in full; the library's
-    // grids follow on their own: the change moves the library generation.
-    container
-      ..invalidate(subfoldersProvider)
-      ..invalidate(libraryFoldersProvider);
     if (mounted) setState(() => _busy = false);
   }
 
@@ -102,7 +95,6 @@ class _SubfolderTileState extends ConsumerState<SubfolderTile> {
       contentPadding: const EdgeInsets.only(left: Space.xs, right: Space.l),
       leading: Checkbox(
         tristate: true,
-        // Shown with a hidden folder inside.
         value: shown ? (s.hiddenBelow ? null : true) : false,
         onChanged: _busy ? null : (_) => _show(!shown),
       ),

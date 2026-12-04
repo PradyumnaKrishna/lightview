@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.host
 
-import `in`.onpy.lightview.engine.android.EngineSettings
-import `in`.onpy.lightview.engine.android.PreviewScope
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.budget.DailyLimit
 import `in`.onpy.lightview.engine.pipeline.DataKind
 import `in`.onpy.lightview.engine.pipeline.NowAction
+import `in`.onpy.lightview.engine.settings.EngineSettings
+import `in`.onpy.lightview.engine.settings.PreviewScope
 import `in`.onpy.lightview.engine.sync.BackupEvery
 import `in`.onpy.lightview.host.settings.BackupEveryMessage
 import `in`.onpy.lightview.host.settings.DailyLimitMessage

@@ -7,7 +7,10 @@ import '../../domain/models/health.dart';
 import '../../domain/models/outcome.dart';
 import '../../domain/models/settings.dart';
 import '../../l10n/l10n.dart';
+import '../../providers/device_providers.dart';
 import '../../providers/engine_providers.dart';
+import '../../providers/health_providers.dart';
+import '../../providers/sync_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
@@ -27,42 +30,11 @@ class HealthPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final healthClient = ref.read(healthClientProvider);
-    final sources = ref.read(sourcesClientProvider);
-    final container = ProviderScope.containerOf(context);
     final health = ref.watch(healthProvider);
     final l10n = context.l10n;
     final syncProblem = ref.watch(syncProblemProvider);
     final needsOwner =
         ref.watch(statusProvider.select((s) => s.value?.needsOwner ?? 0)) + (syncProblem == null ? 0 : 1);
-    Future<void> act(Future<Object?> action) async {
-      final outcome = await action;
-      container.invalidate(healthProvider);
-      if (outcome case Failed(:final cause) when context.mounted) {
-        // Signed out or offline passes; anything else (no settings screen for it on this phone) is said as it is.
-        showToast(
-          context,
-          cause == Cause.offline || cause == Cause.signedOut ? l10n.commonNotNow : l10n.healthCause(cause.name),
-          kind: ToastKind.error,
-        );
-      }
-    }
-
-    Future<void> runNow(NowAction action, Future<Object?> Function(bool onMobileData) start) async {
-      final onMobileData = await askMobileData(context, ref, action);
-      if (onMobileData != null) await act(start(onMobileData));
-    }
-
-    Future<void> fix(CheckKind kind, CheckAction action) {
-      Future<Object?> start(bool onMobileData) => healthClient.fixCheck(kind, onMobileData: onMobileData);
-      return switch (action) {
-        CheckAction.indexNow => runNow(NowAction.check, start),
-        CheckAction.readNow => runNow(NowAction.readDetails, start),
-        CheckAction.allow || CheckAction.openSettings => act(start(false)),
-      };
-    }
-
-    final device = ref.read(deviceClientProvider);
     final shown = health.value;
     return PageScaffold(
       title: l10n.healthTitle,
@@ -70,8 +42,9 @@ class HealthPage extends ConsumerWidget {
         IconButton(
           icon: const Icon(Icons.share_outlined),
           tooltip: l10n.healthShareReport,
-          // The page's summary ahead of the diagnostics: neither names a file or folder.
-          onPressed: shown == null ? null : () => device.shareDiagnostics(_report(l10n, shown)),
+          onPressed: shown == null
+              ? null
+              : () => ref.read(deviceProvider.notifier).shareDiagnostics(_report(l10n, shown)),
         ),
       ],
       body: AsyncBody(
@@ -119,14 +92,15 @@ class HealthPage extends ConsumerWidget {
                     trailing: switch (c.action) {
                       final action? => AppButton(
                         emphasis: ButtonEmphasis.plain,
-                        onPressed: () => fix(c.kind, action),
+                        onPressed: () => _fix(context, ref, c.kind, action),
                         label: l10n.healthCheckAction(action.name),
                       ),
                       null => null,
                     },
                     onTap: () => _choose(context, checkName(l10n, c), {
-                      if (c.action case final action?) l10n.healthCheckAction(action.name): () => fix(c.kind, action),
-                      l10n.healthIgnore: () => act(healthClient.ignoreCheck(c.kind, ignored: true)),
+                      if (c.action case final action?)
+                        l10n.healthCheckAction(action.name): () => _fix(context, ref, c.kind, action),
+                      l10n.healthIgnore: () => ref.read(healthProvider.notifier).ignoreCheck(c.kind, ignored: true),
                     }),
                   ),
                 for (final s in report.heldSweeps)
@@ -136,8 +110,10 @@ class HealthPage extends ConsumerWidget {
                     trailing: AppButton(
                       emphasis: ButtonEmphasis.plain,
                       onPressed: () => _choose(context, l10n.healthSweep(s.missing, s.name), {
-                        l10n.commonHide: () => act(sources.resolveHeldSweep(s.folderId, hide: true)),
-                        l10n.healthKeep: () => act(sources.resolveHeldSweep(s.folderId, hide: false)),
+                        l10n.commonHide: () =>
+                            ref.read(healthProvider.notifier).resolveHeldSweep(s.folderId, hide: true),
+                        l10n.healthKeep: () =>
+                            ref.read(healthProvider.notifier).resolveHeldSweep(s.folderId, hide: false),
                       }),
                       label: l10n.healthReview,
                     ),
@@ -148,10 +124,15 @@ class HealthPage extends ConsumerWidget {
                     subtitle: l10n.healthCause(u.cause.name),
                     trailing: AppButton(
                       emphasis: ButtonEmphasis.plain,
-                      onPressed: () => runNow(
-                        NowAction.check,
-                        (onMobileData) => sources.indexFolder(u.folderId, onMobileData: onMobileData),
-                      ),
+                      onPressed: () {
+                        final health = ref.read(healthProvider.notifier);
+                        _runNow(
+                          context,
+                          ref,
+                          NowAction.check,
+                          (onMobileData) => health.indexFolder(u.folderId, onMobileData: onMobileData),
+                        );
+                      },
                       label: l10n.healthRetry,
                     ),
                   ),
@@ -187,6 +168,41 @@ class HealthPage extends ConsumerWidget {
         },
       ),
     );
+  }
+
+  static Future<void> _fix(BuildContext context, WidgetRef ref, CheckKind kind, CheckAction action) {
+    final health = ref.read(healthProvider.notifier);
+    Future<Outcome<void>> start(bool onMobileData) => health.fixCheck(kind, onMobileData: onMobileData);
+    return switch (action) {
+      CheckAction.indexNow => _runNow(context, ref, NowAction.check, start),
+      CheckAction.readNow => _runNow(context, ref, NowAction.readDetails, start),
+      CheckAction.allow || CheckAction.openSettings => _said(context, start(false)),
+    };
+  }
+
+  static Future<void> _runNow(
+    BuildContext context,
+    WidgetRef ref,
+    NowAction action,
+    Future<Outcome<void>> Function(bool onMobileData) start,
+  ) async {
+    final onMobileData = await askMobileData(context, ref, action);
+    if (onMobileData == null) return;
+    final started = start(onMobileData);
+    if (context.mounted) await _said(context, started);
+  }
+
+  static Future<void> _said(BuildContext context, Future<Outcome<void>> started) async {
+    final outcome = await started;
+    if (outcome case Failed(:final cause) when context.mounted) {
+      final l10n = context.l10n;
+      // Signed out or offline passes; anything else has no settings screen on this phone.
+      showToast(
+        context,
+        cause == Cause.offline || cause == Cause.signedOut ? l10n.commonNotNow : l10n.healthCause(cause.name),
+        kind: ToastKind.error,
+      );
+    }
   }
 
   static IconData _icon(ProblemGroup g) => switch (g) {

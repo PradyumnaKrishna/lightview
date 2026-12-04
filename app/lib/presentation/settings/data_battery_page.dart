@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/settings.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/settings_providers.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
@@ -22,7 +22,6 @@ class DataBatteryPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final client = ref.read(settingsClientProvider);
     final settings = ref.watch(settingsProvider);
     final l10n = context.l10n;
     return PageScaffold(
@@ -36,7 +35,7 @@ class DataBatteryPage extends ConsumerWidget {
           Widget mobile(String title, DataKind kind) => SwitchRow(
             title: title,
             value: s.onMobile.contains(kind),
-            onChanged: (on) => client.updateSettings(SetOnMobile(kind, on: on)),
+            onChanged: (on) => ref.read(settingsProvider.notifier).change(SetOnMobile(kind, on: on)),
           );
           return ListView(
             padding: const EdgeInsets.only(bottom: Space.xl),
@@ -68,17 +67,17 @@ class DataBatteryPage extends ConsumerWidget {
               SwitchRow(
                 title: l10n.settingsDataPreviews,
                 value: s.previewsWhileChargingOnly,
-                onChanged: (on) => client.updateSettings(SetPreviewsWhileChargingOnly(on)),
+                onChanged: (on) => ref.read(settingsProvider.notifier).change(SetPreviewsWhileChargingOnly(on)),
               ),
               SwitchRow(
                 title: l10n.settingsDataBackup,
                 value: s.backupsWhileChargingOnly,
-                onChanged: (on) => client.updateSettings(SetBackupsWhileChargingOnly(on)),
+                onChanged: (on) => ref.read(settingsProvider.notifier).change(SetBackupsWhileChargingOnly(on)),
               ),
               SwitchRow(
                 title: l10n.smartFeaturesTitle,
                 value: s.analysisWhileChargingOnly,
-                onChanged: (on) => client.updateSettings(SetAnalysisWhileChargingOnly(on)),
+                onChanged: (on) => ref.read(settingsProvider.notifier).change(SetAnalysisWhileChargingOnly(on)),
               ),
             ],
           );
@@ -108,7 +107,7 @@ class DataBatteryPage extends ConsumerWidget {
       },
       label: (o) => o.$1,
     );
-    if (picked != null) await ref.read(settingsClientProvider).updateSettings(SetPause(picked.$2));
+    if (picked != null) await ref.read(settingsProvider.notifier).change(SetPause(picked.$2));
   }
 
   Future<void> _chooseLimit(BuildContext context, WidgetRef ref, DailyLimit current) async {
@@ -119,7 +118,7 @@ class DataBatteryPage extends ConsumerWidget {
       current: current,
       label: (limit) => _limitText(context.l10n, limit),
     );
-    if (picked != null) await ref.read(settingsClientProvider).updateSettings(SetDailyLimit(picked));
+    if (picked != null) await ref.read(settingsProvider.notifier).change(SetDailyLimit(picked));
   }
 }
 

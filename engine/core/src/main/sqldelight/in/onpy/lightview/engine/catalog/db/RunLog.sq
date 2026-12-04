@@ -2,17 +2,17 @@
 -- Lets the user tell "Android never ran it" from "it ran and was stopped" or "the app was killed".
 CREATE TABLE run_log (
     id INTEGER PRIMARY KEY,
-    work TEXT NOT NULL,              -- 'index' | 'previews' | 'sync' | 'exit' (the process ended)
-    trigger TEXT NOT NULL,           -- what started it: 'daily' | 'charger' | 'continue' | 'now' | 'resume' ...;
+    work TEXT NOT NULL,              -- 'exit': the process ended
+    trigger TEXT NOT NULL,           -- for 'exit', Android's reason (low memory, crash ...)
     started_at INTEGER NOT NULL,
     finished_at INTEGER,
-    outcome TEXT,                    -- 'done' | 'more' | 'waiting' | 'stopped' | 'failed'; NULL: still running, or killed
+    outcome TEXT,                    -- NULL: still running, or killed
     detail TEXT,                     -- the system's stop reason, or an exit's description
-    standby_bucket INTEGER,          -- UsageStatsManager bucket when it started
+    standby_bucket INTEGER,
     battery_exempt INTEGER,
     charging INTEGER,
     metered INTEGER,
-    foreground INTEGER               -- ran as a foreground service or user-initiated job
+    foreground INTEGER
 );
 
 begin:

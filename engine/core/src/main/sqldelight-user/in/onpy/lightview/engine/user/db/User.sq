@@ -10,7 +10,7 @@ CREATE TABLE mark (
 );
 
 CREATE TABLE album (
-    id TEXT NOT NULL PRIMARY KEY,      -- UUID
+    id TEXT NOT NULL PRIMARY KEY,
     name TEXT NOT NULL,
     cover TEXT,                        -- fingerprint of the cover item; null: the newest item
     created_at INTEGER NOT NULL,

@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/health.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/health_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/list_row.dart';
@@ -16,8 +16,6 @@ class ChecksPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final healthClient = ref.read(healthClientProvider);
-    final container = ProviderScope.containerOf(context);
     final health = ref.watch(healthProvider);
     final l10n = context.l10n;
     return PageScaffold(
@@ -41,10 +39,7 @@ class ChecksPage extends ConsumerWidget {
                 trailing: c.ignored
                     ? AppButton(
                         emphasis: ButtonEmphasis.plain,
-                        onPressed: () async {
-                          await healthClient.ignoreCheck(c.kind, ignored: false);
-                          container.invalidate(healthProvider);
-                        },
+                        onPressed: () => ref.read(healthProvider.notifier).ignoreCheck(c.kind, ignored: false),
                         label: l10n.healthAlertAgain,
                       )
                     : null,

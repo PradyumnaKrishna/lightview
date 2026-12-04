@@ -7,22 +7,16 @@ import android.app.PendingIntent
 import android.content.Context
 import `in`.onpy.lightview.engine.android.work.NotificationTap
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.sync.Milestone
+import `in`.onpy.lightview.engine.sync.SyncNotices
 import `in`.onpy.lightview.engine.sync.SyncProblem
 
-/**
- * What the user sees of sync outside the app beside background work's progress (one
- * notification, WorkNotification): a notification for a problem only they can fix,
- * posted once and removed once it is. A tap opens Settings › Backup and sync.
- *
- * Worded as the app's Backup and sync page words them: "sync" only for collections
- * (albums, favorites, archive and hidden), "backup" only for details and previews.
- */
-internal class SyncNotifications(private val context: Context) {
+// Wording: "sync" only for collections, "backup" only for details and previews.
+internal class SyncNotifications(private val context: Context, private val finished: Milestones) : SyncNotices {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
-    /** Posts the notification [problem] calls for, unless already posted, or clears the last one. */
-    fun problem(problem: SyncProblem?) {
+    override fun problem(problem: SyncProblem?) {
         val text = problem?.let(::words)
         if (text == null) {
             manager.cancel(Notifications.SYNC_PROBLEM)
@@ -47,6 +41,10 @@ internal class SyncNotifications(private val context: Context) {
             )
         if (posted) prefs.edit().putString(POSTED, text.first).apply()
     }
+
+    override fun reached(milestone: Milestone) = finished.reached(milestone)
+
+    override fun deletedFromDrive() = finished.deletedFromDrive()
 
     private fun words(problem: SyncProblem): Pair<String, String>? =
         when (problem) {

@@ -7,8 +7,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/smart_features.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
+import '../../providers/smart_features_providers.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
@@ -72,7 +72,7 @@ class SmartFeaturePage extends ConsumerWidget {
       destructive: true,
     );
     if (!sure || !context.mounted) return;
-    final removed = await ref.read(smartFeaturesClientProvider).remove(feature);
+    final removed = await ref.read(smartFeaturesProvider.notifier).remove(feature);
     if (!context.mounted) return;
     if (!removed) {
       showToast(context, l10n.smartFeaturesStillDownloading(title));
@@ -90,7 +90,6 @@ class _Analysis extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Without a file analysis waits; a lacking add-on holds the deeper passes alone.
     final l10n = context.l10n;
     final paused = f.state is FeatureCantLoad || f.missingBytes > 0 && f.firstPassDone && f.left > 0;
     final (String subtitle, double? progress) = switch (f.modeChange) {
@@ -124,7 +123,7 @@ class _AccuracyState extends ConsumerState<_Accuracy> {
   Widget build(BuildContext context) {
     final f = widget.f;
     final change = f.modeChange;
-    final client = ref.read(smartFeaturesClientProvider);
+    final features = ref.read(smartFeaturesProvider.notifier);
     final mode = f.mode ?? PeopleMode.standard;
     final l10n = context.l10n;
     return RadioGroup<PeopleMode>(
@@ -148,7 +147,7 @@ class _AccuracyState extends ConsumerState<_Accuracy> {
               progress: fraction,
               action: (
                 MaterialLocalizations.of(context).cancelButtonLabel,
-                () => unawaited(client.cancelDownload(Feature.people)),
+                () => unawaited(features.cancelDownload(Feature.people)),
               ),
             ),
             ModeFailed(:final failure) => _ModeRow(
@@ -182,7 +181,6 @@ class _AccuracyState extends ConsumerState<_Accuracy> {
     );
   }
 
-  /// Most accurate returns only once its download ends; taps are ignored until then.
   Future<void> _choose(PeopleMode mode) async {
     if (_choosing) return;
     _choosing = true;
@@ -194,10 +192,10 @@ class _AccuracyState extends ConsumerState<_Accuracy> {
   }
 
   Future<void> _request(PeopleMode mode) async {
-    final client = ref.read(smartFeaturesClientProvider);
+    final features = ref.read(smartFeaturesProvider.notifier);
     final ModeOutcome outcome;
     try {
-      outcome = await client.setMode(mode);
+      outcome = await features.setMode(mode);
     } on Object {
       if (mounted) {
         showToast(
@@ -221,7 +219,7 @@ class _AccuracyState extends ConsumerState<_Accuracy> {
       case ModeOutcome.needsConsent:
         final people = ref.read(peopleFeatureProvider);
         if (people == null || !await showLicence(context, people)) return;
-        await client.acceptLicence(Feature.people);
+        await features.acceptLicence(Feature.people);
         if (mounted) await _request(mode);
     }
   }
@@ -264,10 +262,10 @@ class _Models extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final client = ref.read(smartFeaturesClientProvider);
+    final features = ref.read(smartFeaturesProvider.notifier);
     final l10n = context.l10n;
-    // How it went shows in the stream the row follows; a call that failed outright leaves it to tap again.
-    void download() => unawaited(client.download(f.feature).catchError((Object _) {}));
+    // A call that failed outright leaves the row as it was, to tap again.
+    void download() => unawaited(features.download(f.feature).catchError((Object _) {}));
     final lacking = f.state is FeatureCantLoad || f.missingBytes > 0;
     final (String subtitle, bool failed) = switch (f.state) {
       FeatureDownloading(:final done, :final total) => (
@@ -303,7 +301,7 @@ class _Models extends ConsumerWidget {
       },
       trailing: switch (f.state) {
         FeatureDownloading() => TextButton(
-          onPressed: () => unawaited(client.cancelDownload(f.feature)),
+          onPressed: () => unawaited(features.cancelDownload(f.feature)),
           child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
         ),
         _ when lacking => null,

@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
@@ -97,7 +96,6 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         (false, null, _) => l10n.peopleAreTheseSamePerson,
       },
       caption: group.person ? l10n.peopleAnotherPerson(other?.photos ?? photos) : l10n.peoplePhotos(photos),
-      // A merge takes the whole person, so no face of theirs can be marked.
       hint: switch ((group.person, _marked.length)) {
         (true, _) => null,
         (false, 0) => l10n.peopleHoldToSelect(called(l10n, person)),
@@ -112,7 +110,6 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           _ => 100,
         },
         mark: (f) => _marked.contains(f.key) ? FaceMark.notThem : FaceMark.none,
-        // The viewer goes over Review, so Back returns to this question as it was.
         onTap: _marked.isEmpty ? (f) => context.push(Routes.viewerOfItem(f.itemId)) : _toggle,
         onLongPress: group.person ? null : _toggle,
       ),
@@ -149,7 +146,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     }
     final id = _queue![_at].personId;
     return _record(
-      () => ref.read(peopleClientProvider).answer(id, yes: yes, no: no),
+      () => ref.read(peopleProvider.notifier).answer(id, yes: yes, no: no),
       done: yes.isEmpty
           ? context.l10n.peopleNot(called(context.l10n, ref.read(personProvider(id))))
           : context.l10n.peopleAddedTo(called(context.l10n, ref.read(personProvider(id)))),
@@ -159,7 +156,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   Future<void> _merge(String other) {
     final id = _queue![_at].personId;
     return _record(
-      () => ref.read(peopleClientProvider).merge(id, [other]),
+      () => ref.read(peopleProvider.notifier).merge(id, [other]),
       done: context.l10n.peopleMerged,
       merged: other,
     );
@@ -169,9 +166,10 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     setState(() => _answering = true);
     final asked = _at;
     final before = _queue!;
-    final people = ref.read(peopleClientProvider);
+    final people = ref.read(peopleProvider.notifier);
     final outcome = await changePerson(
       context,
+      people,
       change(),
       untilShown: false,
       done: done,
@@ -179,7 +177,6 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         final handle? => () async {
           await people.undo(handle);
           if (mounted) {
-            ref.invalidate(questionCountProvider);
             setState(() {
               _queue = before;
               _ask(asked);
@@ -200,7 +197,6 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
               if (q.personId != merged && !(q.suggestion.person && q.suggestion.group == merged)) q,
           ];
         }
-        ref.invalidate(questionCountProvider);
         _ask(_at + 1);
       }
     });

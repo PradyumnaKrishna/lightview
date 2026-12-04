@@ -5,7 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/backup.dart';
 import '../../domain/models/settings.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/backup_providers.dart';
+import '../../providers/settings_providers.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/format.dart';
 
@@ -17,7 +18,7 @@ Future<BackupLevel?> chooseBackupLevel(BuildContext context, WidgetRef ref, {boo
   final current = ref.read(settingsProvider).value?.syncBackup;
   final level = await askBackupLevel(context, ref, firstTime: firstTime);
   if (level != null && level != current) {
-    await ref.read(settingsClientProvider).updateSettings(SetSyncBackup(level));
+    await ref.read(settingsProvider.notifier).change(SetSyncBackup(level));
   }
   return level;
 }

@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/drive_folders.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/folders_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/toast.dart';
@@ -23,11 +23,7 @@ class _NotShownEntryState extends ConsumerState<NotShownEntry> {
 
   Future<void> _show() async {
     setState(() => _busy = true);
-    final container = ProviderScope.containerOf(context);
-    final result = await ref.read(sourcesClientProvider).showFolder(widget.folder.key);
-    container
-      ..invalidate(libraryFoldersProvider)
-      ..invalidate(notShownFoldersProvider);
+    final result = await ref.read(libraryFoldersProvider.notifier).show(widget.folder.key);
     if (!mounted) return;
     setState(() => _busy = false);
     final l10n = context.l10n;

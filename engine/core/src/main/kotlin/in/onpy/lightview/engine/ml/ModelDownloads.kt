@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.android
+package `in`.onpy.lightview.engine.ml
 
-import `in`.onpy.lightview.engine.ml.Component
-import `in`.onpy.lightview.engine.ml.ModelFetcher
-import `in`.onpy.lightview.engine.ml.PeopleMode
-import `in`.onpy.lightview.engine.ml.SmartFeatures
+import `in`.onpy.lightview.engine.work.OwnerTasks
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -18,7 +15,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * Held in the foreground ([OwnerTasks]) on the engine's scope, so downloads go on when the app leaves;
  * cancelled only by the user.
  */
-class ModelDownloads internal constructor(
+class ModelDownloads(
     private val features: SmartFeatures,
     private val tasks: OwnerTasks,
     private val scope: CoroutineScope,

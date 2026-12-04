@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.android
+package `in`.onpy.lightview.engine.library
 
-import `in`.onpy.lightview.engine.library.Health
-import `in`.onpy.lightview.engine.library.Library
-import `in`.onpy.lightview.engine.library.LibraryStatus
-import `in`.onpy.lightview.engine.library.Severity
-import `in`.onpy.lightview.engine.library.StatusFacts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
@@ -22,18 +16,13 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 
-/**
- * The engine's status as the app follows it: the status feed shared by every collector
- * ([status]), and the library's state judged from it, the device and the budget
- * ([libraryStatus]).
- */
-internal class EngineStatusFlows(
-    statusFeed: StatusFeed,
+/** @param network may emit on any change of the phone's state, not only the network's. */
+class EngineStatusFlows(
+    statusFeed: Flow<EngineStatus>,
     private val library: Library,
-    private val drive: DriveAccess,
+    private val account: Flow<String?>,
     private val health: Health,
-    /** The network and power, as Android reports them. */
-    private val phone: StateFlow<PhoneSignals.State>,
+    private val network: Flow<NetworkClass>,
     scope: CoroutineScope,
     private val clock: Clock,
 ) {
@@ -53,10 +42,10 @@ internal class EngineStatusFlows(
             status,
             // The first emission is generation 0, not a change, so a page opening loads once.
             library.changes(LIBRARY_EVERY).map { changes++ },
-            drive.account,
-            phone,
+            account,
+            network,
             ticks,
-        ) { s, generation, account, phone, _ ->
+        ) { s, generation, account, network, _ ->
             if (Duration.between(checkedAt, clock.instant()) >= CHECKS_EVERY) {
                 failingChecks = health.checks().count { it.severity == Severity.NeedsYou && !it.ignored }
                 checkedAt = clock.instant()
@@ -73,7 +62,7 @@ internal class EngineStatusFlows(
                         previewsLeft = s.folders.sumOf { it.pendingMasters },
                         thumbnailsLeft = s.folders.sumOf { it.pendingThumbnails },
                         tilesWaiting = s.folders.sumOf { it.tilesWaitingForMaster },
-                        network = phone.network,
+                        network = network,
                         lastCheck = s.folders.mapNotNull { it.lastScan?.finishedAt }.maxOrNull(),
                         nextCheck = s.nextDailyRunAt,
                         usedTodayBytes = s.downloadedTodayBytes,
@@ -90,7 +79,7 @@ internal class EngineStatusFlows(
         flow {
             // Waiting here instead of conflating holds the status queries back too: each
             // catalog flow coalesces its notifications until the next status is wanted.
-            statusFeed.flow().distinctUntilChanged().collect {
+            statusFeed.distinctUntilChanged().collect {
                 emit(it)
                 delay(1_000)
             }

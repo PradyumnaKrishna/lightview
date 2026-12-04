@@ -9,6 +9,7 @@ import '../../domain/models/library_status.dart';
 import '../../domain/models/settings.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
+import '../../providers/settings_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/list_row.dart';
@@ -96,7 +97,7 @@ class _Body extends ConsumerWidget {
                     if (paused)
                       AppButton(
                         emphasis: ButtonEmphasis.plain,
-                        onPressed: () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running())),
+                        onPressed: () => ref.read(settingsProvider.notifier).change(const SetPause(Running())),
                         label: l10n.commonResume,
                       ),
                   ],
@@ -157,9 +158,8 @@ class _Body extends ConsumerWidget {
   }
 }
 
-/// The elapsed time counts up on a one-second clock of its
-/// own: the engine pushes only when the work moves, and a folder being listed reads
-/// nothing for a while.
+/// Counts up on a one-second clock of its own: the engine pushes only when the work moves,
+/// and a folder being listed reads nothing for a while.
 class _Working extends StatefulWidget {
   const _Working({required this.work});
 

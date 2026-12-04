@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
@@ -64,22 +63,21 @@ class _HidePeoplePageState extends ConsumerState<HidePeoplePage> {
 
   Future<void> _save() async {
     setState(() => _saving = true);
-    final people = ref.read(peopleClientProvider);
+    final people = ref.read(peopleProvider.notifier);
     final everyone = {for (final p in ref.read(peopleProvider).value?.people ?? const <Person>[]) p.id: p};
     var missed = false;
     PersonDone? last;
     for (final MapEntry(key: id, value: hide) in _hide.entries) {
-      // Someone regrouping took away meanwhile has nothing to hide.
       final person = everyone[id];
       if (person?.hidden == hide) continue;
-      switch (person == null ? const PersonNotFound() : await people.setHidden(id, hide)) {
+      switch (person == null ? const PersonNotFound() : await people.setHidden(id, hidden: hide)) {
         case final PersonDone done:
           last = done;
         case _:
           missed = true;
       }
     }
-    if (last != null && mounted) await peopleShowing(ProviderScope.containerOf(context, listen: false), last);
+    if (last != null && mounted) await people.showing(last);
     if (!mounted) return;
     if (missed) showToast(context, context.l10n.peopleNotFound, kind: ToastKind.error);
     context.pop();

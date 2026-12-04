@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import `in`.onpy.lightview.engine.ml.Acceleration
 import `in`.onpy.lightview.engine.ml.Align
 import `in`.onpy.lightview.engine.ml.Component
 import `in`.onpy.lightview.engine.ml.DetectedFace
@@ -17,6 +18,7 @@ import `in`.onpy.lightview.engine.ml.Model
 import `in`.onpy.lightview.engine.ml.ModelCatalog
 import `in`.onpy.lightview.engine.ml.Pixels
 import `in`.onpy.lightview.engine.ml.Role
+import `in`.onpy.lightview.engine.ml.Threading
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue

@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-library;
 
 import '../../domain/models/library_status.dart';
 import '../../domain/models/settings.dart';

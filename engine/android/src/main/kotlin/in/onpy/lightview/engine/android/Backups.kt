@@ -6,14 +6,17 @@ import android.net.Uri
 import android.os.Build
 import `in`.onpy.lightview.engine.backup.BackupCipher
 import `in`.onpy.lightview.engine.backup.BackupKey
+import `in`.onpy.lightview.engine.backup.BackupKeys
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.backup.BackupManifest
 import `in`.onpy.lightview.engine.backup.BackupRefusal
 import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.backup.Passphrase
+import `in`.onpy.lightview.engine.backup.PassphraseRead
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.sync.NewPassphrase
 import `in`.onpy.lightview.engine.user.UserData
+import `in`.onpy.lightview.engine.work.OwnerTasks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -104,7 +107,7 @@ class Backups internal constructor(
             read(file, resolver, { it }) { input ->
                 when (val plain = keys.open(input, passphrase)) {
                     is BackupKeys.Plain.Shut -> {
-                        plain.refusal
+                        refusalOf(plain.why)
                     }
 
                     is BackupKeys.Plain.Open -> {
@@ -134,7 +137,7 @@ class Backups internal constructor(
             val input = Counting(raw) { read -> restoring.value = BackupProgress(read, total) }
             when (val plain = keys.open(input, passphrase)) {
                 is BackupKeys.Plain.Shut -> {
-                    plain.refusal
+                    refusalOf(plain.why)
                 }
 
                 is BackupKeys.Plain.Open -> {
@@ -151,6 +154,13 @@ class Backups internal constructor(
                     }
                 }
             }
+        }
+
+    private fun refusalOf(why: BackupKeys.Plain.Why): Refusal =
+        when (why) {
+            BackupKeys.Plain.Why.Locked -> Refusal.Locked
+            BackupKeys.Plain.Why.WrongPassphrase -> Refusal.WrongPassphrase
+            BackupKeys.Plain.Why.Damaged -> Refusal.Invalid(BackupRefusal.Damaged)
         }
 
     private fun percent(progress: BackupProgress): String =

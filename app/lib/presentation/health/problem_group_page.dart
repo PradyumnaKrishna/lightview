@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/health.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/health_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
@@ -25,27 +25,18 @@ class ProblemGroupPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final healthClient = ref.read(healthClientProvider);
-    final container = ProviderScope.containerOf(context);
     final files = ref.watch(problemsProvider(group));
     final hidden = ref.watch(healthProvider).value?.groups[group]?.hidden ?? 0;
     final ignoredGroup = group == ProblemGroup.ignored;
     final l10n = context.l10n;
 
     Future<void> retry({Set<String>? ids}) async {
-      final retried = await healthClient.retryProblems(group, ids: ids);
-      container
-        ..invalidate(problemsProvider(group))
-        ..invalidate(healthProvider);
+      final retried = await ref.read(problemsProvider(group).notifier).retry(ids: ids);
       if (context.mounted) showToast(context, retried > 0 ? l10n.healthTryingAgain : l10n.healthNothingToRetry);
     }
 
-    Future<void> ignore({Set<String>? ids}) async {
-      await healthClient.ignoreProblems(group, ids: ids, ignored: !ignoredGroup);
-      container
-        ..invalidate(problemsProvider(group))
-        ..invalidate(healthProvider);
-    }
+    Future<void> ignore({Set<String>? ids}) =>
+        ref.read(problemsProvider(group).notifier).ignore(ids: ids, ignored: !ignoredGroup);
 
     return PageScaffold(
       title: l10n.healthProblemGroup(group.name),

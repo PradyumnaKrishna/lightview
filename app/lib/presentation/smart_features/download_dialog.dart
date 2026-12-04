@@ -6,7 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/smart_features.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/settings_providers.dart';
+import '../../providers/smart_features_providers.dart';
 import '../../ui/components/progress_line.dart';
 import '../../ui/components/spinner.dart';
 import '../../ui/format.dart';
@@ -18,13 +19,12 @@ import 'smart_features_text.dart';
 Future<void> turnOn(BuildContext context, WidgetRef ref, SmartFeature feature) async {
   if (feature.needsConsent && !feature.consented) {
     if (!await showLicence(context, feature)) return;
-    await ref.read(smartFeaturesClientProvider).acceptLicence(feature.feature);
+    await ref.read(smartFeaturesProvider.notifier).acceptLicence(feature.feature);
     if (!context.mounted) return;
   }
   await showDialog<void>(context: context, builder: (_) => _DownloadDialog(feature.feature));
 }
 
-/// Follows the engine's state, so it shows a download under way however it was opened.
 class _DownloadDialog extends ConsumerWidget {
   const _DownloadDialog(this.feature);
 
@@ -32,7 +32,7 @@ class _DownloadDialog extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final client = ref.read(smartFeaturesClientProvider);
+    final features = ref.read(smartFeaturesProvider.notifier);
     final l10n = context.l10n;
     final title = l10n.smartFeaturesName(feature.name);
     SmartFeature? of(AsyncValue<List<SmartFeature>> all) => all.value?.firstWhere((f) => f.feature == feature);
@@ -42,11 +42,9 @@ class _DownloadDialog extends ConsumerWidget {
       if (ended && after?.lastFailure == null && ModalRoute.of(context)?.isCurrent == true) Navigator.pop(context);
     });
     final now = of(ref.watch(smartFeaturesProvider));
-    // A feature that is on and lacks a file downloads that alone.
     final bytes = now == null ? 0 : (now.missingBytes > 0 ? now.missingBytes : now.downloadBytes);
-    // How it went comes through the stream the dialog follows; a call that failed outright
-    // leaves the dialog as it was, to try again.
-    void start() => unawaited(client.download(feature).catchError((Object _) {}));
+    // A call that failed outright leaves the dialog as it was, to try again.
+    void start() => unawaited(features.download(feature).catchError((Object _) {}));
     final close = TextButton(
       onPressed: () => Navigator.pop(context),
       child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
@@ -73,7 +71,7 @@ class _DownloadDialog extends ConsumerWidget {
         ),
         actions: [
           TextButton(
-            onPressed: () => unawaited(client.cancelDownload(feature)),
+            onPressed: () => unawaited(features.cancelDownload(feature)),
             child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
           ),
           FilledButton(onPressed: () => Navigator.pop(context), child: Text(l10n.commonHide)),

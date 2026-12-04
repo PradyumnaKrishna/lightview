@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/scope.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
+import '../../providers/folders_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/state_view.dart';
@@ -23,13 +24,16 @@ class PhotosPage extends ConsumerWidget {
     final index = ref.watch(libraryIndexProvider(timelineScope));
     final loading = !index.hasValue && !index.hasError;
     final hasItems = (index.value?.itemCount ?? 0) > 0;
-    // With items, the timeline shows the first frame once its thumbnails are decoded; otherwise nothing is worth waiting for.
     if (!loading && !hasItems) WidgetsBinding.instance.addPostFrameCallback((_) => showFirstFrame());
     final Widget body;
     if (loading) {
       body = const StateView.loading();
     } else if (index.hasError || hasItems) {
-      body = _timeline(context, signedOut: ref.watch(accountProvider.select((a) => a.hasValue && a.value == null)));
+      body = _timeline(
+        context,
+        ref,
+        signedOut: ref.watch(accountProvider.select((a) => a.hasValue && a.value == null)),
+      );
     } else {
       body = const _NoItems();
     }
@@ -66,7 +70,7 @@ class _NoItems extends ConsumerWidget {
         message: context.l10n.foldersSignInMessage,
         action: AppButton(
           onPressed: () async {
-            if (await signIn(context) && context.mounted) await context.push(Routes.firstRun);
+            if (await signIn(context, ref) && context.mounted) await context.push(Routes.firstRun);
           },
           label: context.l10n.commonSignIn,
         ),
@@ -77,13 +81,13 @@ class _NoItems extends ConsumerWidget {
         message: context.l10n.photosNoFolderMessage,
         action: AppButton(onPressed: () => context.push(Routes.addFolder), label: context.l10n.foldersAddTitle),
       ),
-      (final signedIn, true) => _timeline(context, signedOut: !signedIn),
+      (final signedIn, true) => _timeline(context, ref, signedOut: !signedIn),
     };
   }
 }
 
-/// One shape whether signed out or not, so the timeline keeps its place and decodes when the account answers after it shows.
-Widget _timeline(BuildContext context, {required bool signedOut}) => Column(
+/// One shape signed in or out, so the timeline keeps its place and decodes when the account answers.
+Widget _timeline(BuildContext context, WidgetRef ref, {required bool signedOut}) => Column(
   children: [
     if (signedOut)
       SafeArea(
@@ -94,7 +98,7 @@ Widget _timeline(BuildContext context, {required bool signedOut}) => Column(
           actions: [
             AppButton(
               emphasis: ButtonEmphasis.plain,
-              onPressed: () => signIn(context),
+              onPressed: () => signIn(context, ref),
               label: context.l10n.commonSignIn,
             ),
           ],

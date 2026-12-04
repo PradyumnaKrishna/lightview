@@ -8,6 +8,7 @@ import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.FakeMediaSource
+import `in`.onpy.lightview.engine.android.work.Schedule
 import `in`.onpy.lightview.engine.catalog.CatalogSchema
 import `in`.onpy.lightview.engine.catalog.DerivedSchema
 import `in`.onpy.lightview.engine.catalog.KeptSchema
@@ -55,9 +56,7 @@ class LightViewEngineTest {
                             produceFile = { settingsFile },
                         ),
                     ),
-                workManager = WorkManager.getInstance(context),
-                // Index now runs through WorkManager here; the test process hosts no engine for jobs.
-                userJobs = { _, _ -> false },
+                schedule = Schedule(context, WorkManager.getInstance(context), userJobs = { _, _ -> false }),
                 sources = { _, _ -> source },
             )
         runBlocking { engine.start() }
@@ -90,33 +89,6 @@ class LightViewEngineTest {
         engine.indexNow()
         engine.pipeline.run(Instant.MAX)
     }
-
-    @Test
-    fun aRemovedFolderLeavesTheLibrary() =
-        runTest {
-            val id = (engine.addFolder("test", "root", "Test") as AddFolderResult.Added).sourceId
-
-            engine.folders.remove(id, fromLibrary = false)
-
-            assertEquals(emptyList(), engine.status().first().folders)
-        }
-
-    @Test
-    fun addingAFolderTwiceKeepsOneCopy() =
-        runTest {
-            val first = engine.addFolder("test", "root", "Test") as AddFolderResult.Added
-
-            val second = engine.addFolder("test", "root", "Test")
-
-            assertEquals(AddFolderResult.AlreadyAdded(first.sourceId), second)
-            assertEquals(
-                1,
-                engine
-                    .status()
-                    .first()
-                    .folders.size,
-            )
-        }
 
     // The asset packager unpacks assets named .gz, which left the engine without its place table.
     @Test

@@ -10,7 +10,10 @@ import '../../domain/models/settings.dart';
 import '../../domain/models/smart_features.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
+import '../../providers/folders_providers.dart';
 import '../../providers/people_providers.dart';
+import '../../providers/settings_providers.dart';
+import '../../providers/sync_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/list_row.dart';
@@ -32,9 +35,7 @@ class LibraryPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Everything here reads the engine's state: a spinner until its first status, and why
-    // when it gave none. Once it has one, only the fields shown are watched: the status
-    // changes up to once a second while work runs.
+    // Only the fields shown are watched: the status changes up to once a second while work runs.
     if (!ref.watch(statusProvider.select((s) => s.hasValue))) {
       final status = ref.watch(statusProvider);
       return PageScaffold(
@@ -119,7 +120,7 @@ class _Card extends ConsumerWidget {
         text: _paused(context.l10n, settings.pause),
         action: AppButton(
           emphasis: ButtonEmphasis.plain,
-          onPressed: () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running())),
+          onPressed: () => ref.read(settingsProvider.notifier).change(const SetPause(Running())),
           label: context.l10n.commonResume,
         ),
       );
@@ -135,7 +136,6 @@ class _Card extends ConsumerWidget {
       SyncState.storageLow => StatusCard(icon: Icons.sd_card_alert_outlined, text: context.l10n.libraryStorageLow),
       SyncState.checking || SyncState.readingDetails || SyncState.downloadingPreviews => StatusCard(
         icon: Icons.sync,
-        // Its progress, so the whole status, only while it shows.
         text: syncStateText(context.l10n, ref.watch(statusProvider).requireValue),
         onTap: () => context.push(Routes.activity),
       ),

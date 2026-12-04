@@ -12,6 +12,7 @@ import '../../domain/models/settings.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/selection_provider.dart';
+import '../../providers/settings_providers.dart';
 import '../../ui/components/action_sheet.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/floating_icon_button.dart';
@@ -154,9 +155,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     );
   }
 
-  /// Switches to [columns], keeping the item under [focalPoint] where it is on screen: the
-  /// new layout is made here and the scroll position corrected to it before the frame,
-  /// so no frame shows the new columns at the old place.
+  /// The new layout is made here and the scroll corrected before the frame, so no frame shows
+  /// the new columns at the old place.
   void _zoom(int columns, Offset focalPoint) {
     final layout = _layout;
     if (layout == null || !_scroll.hasClients || _scrubbing.value) return;
@@ -176,7 +176,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     _lastOffset = position.pixels;
     _trackVisible();
     setState(() => _columns = columns);
-    unawaited(ref.read(settingsClientProvider).updateSettings(SetTimelineColumns(columns)));
+    unawaited(ref.read(settingsProvider.notifier).change(SetTimelineColumns(columns)));
   }
 
   String? _idOf(TimelineLayout layout, int number) {
@@ -190,7 +190,6 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 
   bool _dragStart(Offset point) {
     final layout = _layout;
-    // Two fingers pinch and the thumb scrubs: neither selects.
     if (layout == null || _hold != null || _scrubbing.value) return false;
     final item = _itemAt(layout, point);
     final id = _idOf(layout, item);
@@ -237,7 +236,6 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     final drag = _drag;
     _drag = null;
     if (drag == null) return;
-    // A range still loading from this drag must not land afterwards.
     _drags++;
     ref.read(selectionProvider(scope).notifier).drag(const [], select: drag.select);
   }
@@ -248,9 +246,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     _hold = pinching && _scroll.hasClients ? _scroll.position.hold(() => _hold = null) : null;
   }
 
-  // Once shown, the grid stays: a refresh (the library changed) or a failed one keeps the
-  // index shown until the next arrives, so the loading and error views come only before
-  // the first.
+  // Once shown, the grid stays through a refresh or a failed one; the loading and error views
+  // come only before the first.
   @override
   Widget build(BuildContext context) => switch (ref.watch(libraryIndexProvider(scope))) {
     // The first layout waits for the user's columns, so the grid is never laid out twice.
@@ -273,12 +270,10 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     _ => _loading(),
   };
 
-  /// Watches here, not in the [LayoutBuilder], whose builder runs after this build: only
-  /// the settings fields the layout uses, and only whether anything is selected, so a
-  /// drag-select doesn't rebuild the grid.
+  /// Watches here, not in the [LayoutBuilder], whose builder runs after this build; only what
+  /// the layout uses, so a drag-select doesn't rebuild the grid.
   Widget _grid(LibraryIndex index) {
     final kept = ref.watch(settingsProvider.select((s) => s.value?.timelineColumns));
-    // Only the timeline groups as the user chose; other grids always do.
     final groupByDate =
         scope != timelineScope || ref.watch(settingsProvider.select((s) => s.value?.groupByDate ?? true));
     final selecting = ref.watch(selectionProvider(scope).select((s) => s.isNotEmpty));
@@ -371,7 +366,7 @@ class _TimelineMenu extends ConsumerWidget {
     menuChildren: [
       CheckboxMenuButton(
         value: groupByDate,
-        onChanged: (on) => unawaited(ref.read(settingsClientProvider).updateSettings(SetGroupByDate(on ?? false))),
+        onChanged: (on) => unawaited(ref.read(settingsProvider.notifier).change(SetGroupByDate(on ?? false))),
         child: Text(context.l10n.timelineGroupByDate),
       ),
     ],

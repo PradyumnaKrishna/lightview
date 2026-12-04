@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.android
+package `in`.onpy.lightview.engine.library
 
 import `in`.onpy.lightview.engine.pipeline.PipelineStatus
 import `in`.onpy.lightview.engine.scan.ScanStatus
+import `in`.onpy.lightview.engine.settings.EngineSettings
 import `in`.onpy.lightview.engine.source.SourceError
 import java.time.Instant
 
@@ -35,10 +36,6 @@ data class FolderStatus(
     val pendingThumbnails: Long,
     val pendingMasters: Long,
     val tilesWaitingForMaster: Long,
-    /**
-     * Files a complete walk would have hidden, more than the sweep guard allows, held
-     * until the user approves or discards it ([LightViewEngine.resolveHeldSweep]); 0 when none.
-     */
     val heldMissing: Long,
     val lastScan: ScanSummary?,
 ) {

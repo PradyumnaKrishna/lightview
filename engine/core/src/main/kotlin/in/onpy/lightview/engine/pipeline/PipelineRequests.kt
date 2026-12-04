@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.android
+package `in`.onpy.lightview.engine.pipeline
 
-import android.util.AtomicFile
-import `in`.onpy.lightview.engine.pipeline.DataKind
-import `in`.onpy.lightview.engine.pipeline.MobileGrant
+import `in`.onpy.lightview.engine.io.AtomicFile
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -18,7 +16,7 @@ import java.time.Instant
  * @property choicesAt soon after a change, so a burst of changes syncs in one batch.
  * @property restoreCopies each stays until nothing of it is left to fetch, so restores add up.
  */
-internal data class Asks(
+data class Asks(
     val walkSince: Instant? = null,
     val choicesAt: Instant? = null,
     val previewsNow: Boolean = false,
@@ -27,12 +25,8 @@ internal data class Asks(
     val mobileOnce: MobileGrant? = null,
 )
 
-/**
- * The pipeline's [Asks], in [file]; read on first use, so call it on an IO thread. Each change
- * is written whole and synced before it replaces the file ([AtomicFile]), so a crash leaves
- * the asks before or after it, never a torn file.
- */
-internal class PipelineRequests(file: File) {
+/** Read on first use, so call it on an IO thread. */
+class PipelineRequests(file: File) {
     private val file = AtomicFile(file)
 
     @Volatile private var asks: Asks? = null
@@ -54,7 +48,7 @@ internal class PipelineRequests(file: File) {
 
     private fun load(): Asks =
         try {
-            val json = JSONObject(file.readFully().decodeToString())
+            val json = JSONObject(file.read().decodeToString())
             Asks(
                 walkSince = json.optLong("walkSince", -1).takeIf { it >= 0 }?.let(Instant::ofEpochMilli),
                 choicesAt = json.optLong("choicesAt", -1).takeIf { it >= 0 }?.let(Instant::ofEpochMilli),
@@ -99,13 +93,6 @@ internal class PipelineRequests(file: File) {
                 .putOpt("mobileOnce", asks.mobileOnce?.let { g -> JSONArray(g.kinds.map { it.name }) })
                 .putOpt("mobileOnceAt", asks.mobileOnce?.at?.toEpochMilli())
                 .putOpt("mobileOnceUntil", asks.mobileOnce?.until?.toEpochMilli())
-        val out = file.startWrite()
-        try {
-            out.write(json.toString().toByteArray())
-            file.finishWrite(out)
-        } catch (e: IOException) {
-            file.failWrite(out)
-            throw e
-        }
+        file.write(json.toString().toByteArray())
     }
 }

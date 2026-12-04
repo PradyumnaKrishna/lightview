@@ -7,6 +7,7 @@ import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
 import '../../../domain/models/repair.dart';
 import '../../../l10n/l10n.dart';
+import '../../../providers/choices_providers.dart';
 import '../../../providers/viewer_providers.dart';
 import '../../../ui/components/progress_line.dart';
 import '../../../ui/format.dart';
@@ -206,7 +207,7 @@ class _More extends ConsumerWidget {
         entry(
           Icons.build_outlined,
           l10n.commonRepairMenu,
-          () => showRepairSheet(context, target: ItemsTarget({item.id}), title: l10n.viewerRepair),
+          () => showRepairSheet(context, ref, target: ItemsTarget({item.id}), title: l10n.viewerRepair),
         ),
       ],
     );

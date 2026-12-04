@@ -6,10 +6,12 @@ import android.os.StatFs
 import android.os.SystemClock
 import app.cash.sqldelight.coroutines.asFlow
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.io.MODELS
 import `in`.onpy.lightview.engine.ml.Analysis
 import `in`.onpy.lightview.engine.ml.Component
 import `in`.onpy.lightview.engine.ml.DerivedStore
 import `in`.onpy.lightview.engine.ml.ModelCatalog
+import `in`.onpy.lightview.engine.ml.ModelDownloads
 import `in`.onpy.lightview.engine.ml.ModelFetcher
 import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.Models
@@ -20,6 +22,7 @@ import `in`.onpy.lightview.engine.ml.PhoneLoad
 import `in`.onpy.lightview.engine.ml.PixelDecoder
 import `in`.onpy.lightview.engine.ml.SmartFeatures
 import `in`.onpy.lightview.engine.preview.PreviewFiles
+import `in`.onpy.lightview.engine.settings.EngineSettings
 import `in`.onpy.lightview.engine.user.FaceKey
 import `in`.onpy.lightview.engine.user.PersonChoices
 import `in`.onpy.lightview.engine.work.Activity
@@ -89,7 +92,7 @@ class SmartFeaturesOnPhone internal constructor(
             capable = capable,
         )
 
-    val downloads = ModelDownloads(features, OwnerTasks(context), scope)
+    val downloads = ModelDownloads(features, ForegroundOwnerTasks(context), scope)
 
     val people =
         People(

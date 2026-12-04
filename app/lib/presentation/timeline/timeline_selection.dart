@@ -18,7 +18,6 @@ import '../people/people_actions.dart';
 import '../people/people_text.dart';
 import '../repair/repair_sheet.dart';
 
-/// Fills the timeline's area; only the count and the sheet take touches.
 class TimelineSelectionBars extends StatelessWidget {
   const TimelineSelectionBars({super.key, required this.scope, required this.selecting});
 
@@ -123,7 +122,7 @@ class _SelectionSheet extends ConsumerWidget {
           (
             icon: Icons.person_remove_outlined,
             label: l10n.timelineSelectionNotPerson(called(l10n, ref.watch(personProvider(scope.key!)))),
-            onPressed: act((ids) => notThisPerson(context, scope.key!, ids)),
+            onPressed: act((ids) => notThisPerson(context, ref, scope.key!, ids)),
           ),
         // Hidden items are neither shared nor saved to Downloads, which other apps can read.
         if (!hidden) ...[
@@ -170,6 +169,7 @@ class _SelectionSheet extends ConsumerWidget {
             final selection = ref.read(selectionProvider(scope).notifier);
             await showRepairSheet(
               context,
+              ref,
               target: ItemsTarget(ref.read(selectionProvider(scope))),
               title: l10n.timelineSelectionRepairTitle,
             );

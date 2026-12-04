@@ -65,17 +65,17 @@ class FaceMenu extends ConsumerWidget {
                     style: text.labelLarge?.merge(context.textStyles.muted),
                   ),
                 ),
-              row(Icons.person_outline, context.l10n.commonOpen, openable ? () => openFace(context, face) : null),
+              row(Icons.person_outline, context.l10n.commonOpen, openable ? () => openFace(context, ref, face) : null),
               row(
                 name == null ? Icons.person_add_alt : Icons.swap_horiz,
                 name == null ? context.l10n.viewerAssign : context.l10n.viewerSomeoneElse,
-                () => pickWhoIs(context, face, faces),
+                () => pickWhoIs(context, ref, face, faces),
               ),
               const Divider(height: 1),
               row(
                 Icons.remove_circle_outline,
                 context.l10n.commonRemove,
-                () => removeFace(context, face),
+                () => removeFace(context, ref, face),
                 color: palette.danger,
               ),
             ],
@@ -86,8 +86,6 @@ class FaceMenu extends ConsumerWidget {
   }
 }
 
-/// Under [face], else above it, clear of the top bar (which ends at [top]); with room for
-/// neither, beside it, and failing that at the page's bottom edge. Always inside the page.
 class _Below extends SingleChildLayoutDelegate {
   const _Below(this.face, this.top);
 

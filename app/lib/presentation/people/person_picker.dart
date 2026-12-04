@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/people.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../ui/components/section_header.dart';
 import '../../ui/palette.dart';
@@ -64,7 +63,7 @@ class _Picker extends ConsumerStatefulWidget {
 class _PickerState extends ConsumerState<_Picker> {
   final _search = TextEditingController();
   final _scroll = ScrollController();
-  late final Future<List<String>> _looksLike = ref.read(peopleClientProvider).candidates(widget.face);
+  late final Future<List<String>> _looksLike = ref.read(peopleProvider.notifier).candidates(widget.face);
 
   @override
   void dispose() {

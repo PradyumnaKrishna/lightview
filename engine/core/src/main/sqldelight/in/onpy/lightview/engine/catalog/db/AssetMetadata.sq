@@ -3,7 +3,7 @@
 CREATE TABLE asset_metadata (
     asset_id TEXT NOT NULL PRIMARY KEY REFERENCES asset(id) ON DELETE CASCADE,
     utc_offset_minutes INTEGER,
-    date_source TEXT NOT NULL,             -- rule that produced the date
+    date_source TEXT NOT NULL,
     width INTEGER,
     height INTEGER,
     orientation INTEGER,

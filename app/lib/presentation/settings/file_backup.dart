@@ -2,11 +2,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/backup.dart';
 import '../../domain/models/outcome.dart';
-import '../../infrastructure/engine/clients.dart';
 import '../../l10n/l10n.dart';
+import '../../providers/backup_providers.dart';
+import '../../providers/device_providers.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/progress_dialog.dart';
 import '../../ui/components/sheet.dart';
@@ -14,16 +16,13 @@ import '../../ui/format.dart';
 import 'backup_level_sheet.dart';
 import 'passphrase_flow.dart';
 
-// Exporting and restoring backup files. Both ask for the credential
-// first, as the files hold hidden items; a phone with no screen lock proceeds.
+// Exports and restores ask for the credential first, as backup files hold hidden items.
 
-Future<void> backUpToFile(
-  BuildContext context,
-  DeviceClient device,
-  BackupClient backup,
-  Map<BackupLevel, int> sizes,
-) async {
-  if (!await unlocked(device, context.l10n.backupExportReason) || !context.mounted) return;
+Future<void> backUpToFile(BuildContext context, WidgetRef ref, Map<BackupLevel, int> sizes) async {
+  final device = ref.read(deviceProvider.notifier);
+  final files = ref.read(backupSizesProvider.notifier);
+  final passphrase = ref.read(passphraseStateProvider.notifier);
+  if (!await device.unlock(context.l10n.backupExportReason) || !context.mounted) return;
   final choice = await showSheet<({BackupLevel level, bool encrypt})>(
     context,
     builder: (context) => BackupLevelSheet(sizes: sizes),
@@ -37,7 +36,7 @@ Future<void> backUpToFile(
       // Back would leave the backup running unseen; it ends on its own, saved or failed.
       builder: (_) => PopScope(
         canPop: false,
-        child: _BackupDialog(events: backup.backUp(choice.level, encrypt: choice.encrypt)),
+        child: _BackupDialog(events: files.backUp(choice.level, encrypt: choice.encrypt)),
       ),
     );
     if (!context.mounted) return;
@@ -45,13 +44,15 @@ Future<void> backUpToFile(
       await tell(context, title: context.l10n.backupExported, message: context.l10n.backupExportedIn(path));
       return;
     }
-    if (end is! BackupNeedsPassphrase || !await makePassphrase(context, device: device, backup: backup)) return;
+    if (end is! BackupNeedsPassphrase || !await makePassphrase(context, device: device, backup: passphrase)) return;
   }
 }
 
-Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupClient backup) async {
+Future<void> restoreFromFile(BuildContext context, WidgetRef ref) async {
+  final device = ref.read(deviceProvider.notifier);
+  final backup = ref.read(backupSizesProvider.notifier);
   final l10n = context.l10n;
-  if (!await unlocked(device, l10n.backupRestoreReason)) return;
+  if (!await device.unlock(l10n.backupRestoreReason)) return;
   final picked = await backup.pickRestoreFile();
   if (picked is! Done<PickedFile>) {
     if (picked case Failed(:final cause) when context.mounted) {
@@ -86,7 +87,7 @@ Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupCl
       if (!await _confirmRestore(context, described) || !context.mounted) return;
       // A recovery key typed for the file becomes this phone's once merged, when it has
       // none: its text is kept only shortly after an unlock.
-      if (passphrase != null && (!await unlockedToKeep(device, l10n.backupRestoreReason) || !context.mounted)) return;
+      if (passphrase != null && (!await device.unlockToKeep(l10n.backupRestoreReason) || !context.mounted)) return;
       final merging = backup.restore(file, passphrase: passphrase);
       await showDialog<void>(
         context: context,
@@ -105,7 +106,6 @@ Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupCl
           Restored(:final report) => _report(l10n, report),
           RestoreRefused(file: RefusedFile(:final refusal)) => l10n.backupRefused(refusal.name),
           RestoreRefused(file: UnreadableFile(:final cause)) => l10n.backupFailed(cause.name),
-          // Opened a moment ago with the same key: it changed meanwhile.
           RestoreRefused() => l10n.backupFailed(Cause.unreadable.name),
         },
       );
@@ -204,7 +204,6 @@ class _RestoreDialogState extends State<_RestoreDialog> {
   void initState() {
     super.initState();
     _progress = widget.progress().listen((now) => setState(() => _last = now));
-    // Only closes: restoreFromFile awaits the outcome, a failure included, and says it.
     widget.merging.whenComplete(() {
       if (mounted) Navigator.pop(context);
     }).ignore();

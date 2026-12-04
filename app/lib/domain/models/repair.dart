@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+/// Kinds this version doesn't know arrive as [other], with the engine's label.
 enum RepairKind { rederive, previewAgain, extraPreviews, other }
 
 sealed class RepairTarget {

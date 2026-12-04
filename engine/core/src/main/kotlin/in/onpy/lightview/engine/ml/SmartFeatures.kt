@@ -9,13 +9,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * The one place a component changes, so what the user sees ([features]) and what analysis uses never
- * disagree. Packs neither Standard nor the committed mode runs are removed ([tidy]); Standard's stay
- * while People is on, so going back to it downloads nothing.
- *
- * @param commit keeps People's mode; [mode] gives it from when it returns.
- */
+/** The one place a component changes, so what the user sees ([features]) and what analysis uses never disagree. */
 class SmartFeatures(
     private val catalog: ModelCatalog,
     private val models: Models,
@@ -144,7 +138,6 @@ class SmartFeatures(
     private fun kept(component: Component): List<ModelPack> =
         (catalog.packsFor(component) + catalog.packsFor(component, mode())).distinct()
 
-    /** A pack installed stays when a later one fails. */
     suspend fun download(component: Component): Download {
         val packs = kept(component)
         if (packs.any { it.licence.needsConsent } && !consented(component)) return Download.NeedsConsent
@@ -189,12 +182,12 @@ class SmartFeatures(
     }
 
     /**
-     * Most accurate is committed only once every pack is on, so a failed or cancelled download leaves the
-     * mode as it was. Once downloaded, cancelling no longer stops the change.
+     * Most accurate is committed only once every pack is on, so a failed or cancelled download leaves
+     * the mode as it was. Standard is committed at once: its comparer is one every face has.
      */
     suspend fun setMode(
         to: PeopleMode,
-        fetching: suspend (suspend () -> ModelFetcher.Outcome.Failure?) -> ModelFetcher.Outcome.Failure? = { it() },
+        fetching: (suspend (suspend () -> ModelFetcher.Outcome.Failure?) -> ModelFetcher.Outcome.Failure?)? = null,
     ): ModeChange {
         val people = Component.People
         if (to == PeopleMode.MostAccurate && !capable()) return ModeChange.NotOffered
@@ -204,10 +197,15 @@ class SmartFeatures(
         try {
             if (to == PeopleMode.MostAccurate && !usable(packs.first())) return ModeChange.NotOn
             modeFailure = null
-            // Going back to Standard fetches nothing: its packs stay while People is on.
             val wanted = if (to == PeopleMode.Standard || to == mode()) emptyList() else packs.filterNot(::usable)
             val shown = { progress: ModelFetcher.Progress -> modeDownload = Changing.Downloading(to, progress) }
-            val failure = if (wanted.isEmpty()) null else fetching { fetch(wanted, shown) }
+            val download: suspend () -> ModelFetcher.Outcome.Failure? = { fetch(wanted, shown) }
+            val failure =
+                when {
+                    wanted.isEmpty() -> null
+                    fetching == null -> download()
+                    else -> fetching(download)
+                }
             modeDownload = null
             if (failure != null) {
                 modeFailure = Changing.Failed(to, failure)
@@ -236,7 +234,7 @@ class SmartFeatures(
         }
     }
 
-    /** Call when the engine opens: a phone whose memory reads lower now must not be left in a mode it can't leave. */
+    /** A phone whose memory reads lower now must not be left in a mode it can't leave. */
     suspend fun leaveUnofferedMode() {
         if (mode() == PeopleMode.MostAccurate && !capable()) setMode(PeopleMode.Standard)
     }

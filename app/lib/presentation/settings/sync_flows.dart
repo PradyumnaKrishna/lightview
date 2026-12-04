@@ -5,7 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/backup_providers.dart';
+import '../../providers/device_providers.dart';
+import '../../providers/settings_providers.dart';
+import '../../providers/sync_providers.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/toast.dart';
 import 'backup_level_dialog.dart';
@@ -19,7 +22,7 @@ import 'sync_join.dart';
 /// The Backup level picked is kept only once sync is on.
 Future<bool?> turnSyncOn(BuildContext context, WidgetRef ref) async {
   final l10n = context.l10n;
-  if (!await unlocked(ref.read(deviceClientProvider), l10n.syncUnlockReason) ||
+  if (!await ref.read(deviceProvider.notifier).unlock(l10n.syncUnlockReason) ||
       !context.mounted ||
       !await confirm(
         context,
@@ -32,10 +35,9 @@ Future<bool?> turnSyncOn(BuildContext context, WidgetRef ref) async {
   }
   final level = await askBackupLevel(context, ref, firstTime: true);
   if (level == null || !context.mounted) return null;
-  // Read now: the page that asked may be gone once joined.
-  final settings = ref.read(settingsClientProvider);
+  final settings = ref.read(settingsProvider.notifier);
   final on = await joinLibrary(context, ref);
-  if (on == true) await settings.updateSettings(SetSyncBackup(level));
+  if (on == true) await settings.change(SetSyncBackup(level));
   return on;
 }
 
@@ -49,7 +51,7 @@ Future<bool?> turnSyncOff(BuildContext context, WidgetRef ref) async {
       !context.mounted) {
     return null;
   }
-  await ref.read(syncClientProvider).turnOff();
+  await ref.read(syncStatusProvider.notifier).turnOff();
   return false;
 }
 
@@ -89,7 +91,11 @@ Future<bool?> forgotRecoveryKey(BuildContext context, WidgetRef ref) async {
         action: context.l10n.commonTurnOn,
       ) ||
       !context.mounted ||
-      !await makePassphrase(context, device: ref.read(deviceClientProvider), backup: ref.read(backupClientProvider)) ||
+      !await makePassphrase(
+        context,
+        device: ref.read(deviceProvider.notifier),
+        backup: ref.read(passphraseStateProvider.notifier),
+      ) ||
       !context.mounted) {
     return false;
   }
@@ -98,7 +104,8 @@ Future<bool?> forgotRecoveryKey(BuildContext context, WidgetRef ref) async {
 
 Future<bool> deleteDriveData(BuildContext context, WidgetRef ref) async {
   final l10n = context.l10n;
-  if (!await unlocked(ref.read(deviceClientProvider), l10n.syncDeleteReason) ||
+  final sync = ref.read(syncStatusProvider.notifier);
+  if (!await ref.read(deviceProvider.notifier).unlock(l10n.syncDeleteReason) ||
       !context.mounted ||
       !await confirm(
         context,
@@ -110,7 +117,7 @@ Future<bool> deleteDriveData(BuildContext context, WidgetRef ref) async {
     return false;
   }
   if (!context.mounted) return false;
-  final outcome = await ref.read(syncClientProvider).deleteDriveData();
+  final outcome = await sync.deleteDriveData();
   if (!context.mounted) return false;
   switch (outcome) {
     case DeleteDriveDataStarted():
@@ -124,8 +131,9 @@ Future<bool> deleteDriveData(BuildContext context, WidgetRef ref) async {
 }
 
 Future<void> _offerKnownPassphrase(BuildContext context, WidgetRef ref) async {
-  final backup = ref.read(backupClientProvider);
-  if (await backup.passphraseKnown() || !context.mounted) return;
+  final backup = ref.read(passphraseStateProvider.notifier);
+  final device = ref.read(deviceProvider.notifier);
+  if (await backup.known() || !context.mounted) return;
   if (await confirm(
         context,
         title: context.l10n.syncMakeNewKeyTitle,
@@ -133,6 +141,6 @@ Future<void> _offerKnownPassphrase(BuildContext context, WidgetRef ref) async {
         action: context.l10n.backupKeyMakeNew,
       ) &&
       context.mounted) {
-    await makePassphrase(context, device: ref.read(deviceClientProvider), backup: backup);
+    await makePassphrase(context, device: device, backup: backup);
   }
 }

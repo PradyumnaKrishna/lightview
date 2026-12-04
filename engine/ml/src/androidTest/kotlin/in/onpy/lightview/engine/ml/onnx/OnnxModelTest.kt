@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.ml.onnx
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import `in`.onpy.lightview.engine.ml.Acceleration
 import `in`.onpy.lightview.engine.ml.Component
 import `in`.onpy.lightview.engine.ml.Inferred
 import `in`.onpy.lightview.engine.ml.Model

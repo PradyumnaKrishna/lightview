@@ -12,6 +12,7 @@ import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import `in`.onpy.lightview.engine.android.work.NotificationTap
+import `in`.onpy.lightview.engine.work.OwnerTasks
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -20,13 +21,8 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 
-/**
- * Holds the app in the foreground while a long task the user started runs (a backup to a
- * file, a restore), so Android doesn't reclaim the process partway; Samsung phones kill
- * cached processes freely. The task itself runs where it always did ([OwnerTasks.during]);
- * this only shows its notification as a `dataSync` foreground service, started and stopped
- * by [OwnerTasks].
- */
+// A foreground service so Android doesn't reclaim the process partway; some OEM memory managers
+// kill cached processes freely.
 class OwnerTaskService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Always enter the foreground, even when the task already ended: a service started
@@ -35,7 +31,7 @@ class OwnerTaskService : Service() {
             ServiceCompat.startForeground(
                 this,
                 Notifications.OWNER_TASK,
-                OwnerTasks.shown,
+                ForegroundOwnerTasks.shown,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
             )
         } catch (_: ForegroundServiceStartNotAllowedException) {
@@ -64,7 +60,7 @@ class OwnerTaskService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun stopIfIdle() {
-        if (OwnerTasks.running.get() == 0) stopSelf()
+        if (ForegroundOwnerTasks.running.get() == 0) stopSelf()
     }
 
     internal companion object {
@@ -76,17 +72,11 @@ class OwnerTaskService : Service() {
     }
 }
 
-/** Runs user-started tasks with [OwnerTaskService] holding the foreground. */
-internal class OwnerTasks(context: Context) {
+internal class ForegroundOwnerTasks(context: Context) : OwnerTasks {
     private val app = context.applicationContext
     private val manager = app.getSystemService(NotificationManager::class.java)
 
-    /**
-     * Runs [block] in the foreground, its notification titled [title] and its line following
-     * [progress] ([line] words it). When Android refuses a foreground service (the app is not
-     * in front, which a user's tap rules out), the task still runs, unprotected.
-     */
-    suspend fun <P : Any, T> during(
+    override suspend fun <P : Any, T> during(
         title: String,
         progress: Flow<P?>,
         line: (P) -> String,

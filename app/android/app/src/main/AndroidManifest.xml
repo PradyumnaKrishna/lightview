@@ -7,8 +7,8 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <!--
-      No backups: the app holds decrypted file names and, later, thumbnails of an
-      encrypted library. User data gets an explicit export instead.
+      No backups: the app holds decrypted file names and thumbnails of an encrypted
+      library. User data gets an explicit export instead.
     -->
     <application
         android:label="Light View"

@@ -10,13 +10,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
 @RunWith(AndroidJUnit4::class)
-class SecretStoreTest {
-    // The secret is the crypt section, with its passwords.
+class KeystoreSecretStoreTest {
     @Test
     fun theSecretComesBackWhileTheFileNeverHoldsItReadably() {
         val file =
             File(InstrumentationRegistry.getInstrumentation().targetContext.noBackupFilesDir, "test-secret.enc")
-        val store = SecretStore(file)
+        val store = KeystoreSecretStore(file)
         val config = "[gcrypt]\ntype = crypt\npassword = secret-password\n"
 
         store.save(config)

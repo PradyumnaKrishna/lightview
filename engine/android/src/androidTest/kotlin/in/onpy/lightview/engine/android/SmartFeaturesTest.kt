@@ -15,6 +15,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.android.work.AnalysisJobs
+import `in`.onpy.lightview.engine.android.work.Schedule
 import `in`.onpy.lightview.engine.android.work.WorkNotification
 import `in`.onpy.lightview.engine.catalog.CatalogSchema
 import `in`.onpy.lightview.engine.catalog.DerivedSchema
@@ -26,6 +27,7 @@ import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.catalog.openUser
 import `in`.onpy.lightview.engine.ml.Component
 import `in`.onpy.lightview.engine.ml.FakeRuntime
+import `in`.onpy.lightview.engine.ml.ModelDownloads
 import `in`.onpy.lightview.engine.ml.PhoneLoad
 import `in`.onpy.lightview.engine.ml.SmartFeatures
 import `in`.onpy.lightview.engine.ml.fakeCatalog
@@ -102,8 +104,7 @@ class SmartFeaturesTest {
                             produceFile = { File(noBackup, "settings.preferences_pb") },
                         ),
                     ),
-                workManager = WorkManager.getInstance(context),
-                userJobs = { _, _ -> false },
+                schedule = Schedule(context, WorkManager.getInstance(context), userJobs = { _, _ -> false }),
                 sources = { _, _ -> source },
                 modelCatalog = catalog,
                 modelHosts = setOf("127.0.0.1"),
@@ -200,7 +201,7 @@ class SmartFeaturesTest {
 
     private suspend fun runInBackground(notification: WorkNotification): RunOutcome =
         try {
-            engine.runInBackground(
+            engine.work.runInBackground(
                 Instant.MAX,
                 engine.reliability.begin(Reliability.Work.Pipeline, RunTrigger.Job, foreground = notification.required),
                 notification,

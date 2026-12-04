@@ -6,7 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/backup_providers.dart';
+import '../../providers/device_providers.dart';
+import '../../providers/folders_providers.dart';
+import '../../providers/settings_providers.dart';
+import '../../providers/sync_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/page_scaffold.dart';
@@ -14,7 +18,6 @@ import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/tokens.dart';
 import '../settings/backup_level_dialog.dart';
-import '../settings/passphrase_flow.dart';
 import '../settings/sync_join.dart';
 
 class FirstRunPage extends ConsumerStatefulWidget {
@@ -31,7 +34,6 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
 
   bool _gathering = false;
 
-  /// The library's folders still come after this, in Cloud folders.
   static const _syncWait = Duration(seconds: 20);
 
   @override
@@ -41,7 +43,7 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
   }
 
   Future<void> _look() async {
-    final found = await ref.read(syncClientProvider).findDriveData();
+    final found = await ref.read(syncStatusProvider.notifier).findDriveData();
     if (!mounted) return;
     switch (found) {
       case true:
@@ -58,7 +60,7 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
     setState(() => _joining = true);
     final l10n = context.l10n;
     try {
-      if (!await unlocked(ref.read(deviceClientProvider), l10n.syncUnlockReason) || !mounted) return;
+      if (!await ref.read(deviceProvider.notifier).unlock(l10n.syncUnlockReason) || !mounted) return;
       // No "Forgot recovery key?" here: its way out deletes the library's data, which
       // belongs in Backup, not in a first run.
       if (await joinSync(context, ref, offerForgot: false) != Joined.on || !mounted) return;
@@ -67,11 +69,10 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
       showToast(context, l10n.syncIsOn);
       setState(() => _gathering = true);
       await _firstSync();
-      final notShown = await ref.read(sourcesClientProvider).notShownFolders();
+      final notShown = await ref.read(libraryFoldersProvider.notifier).notShown();
       if (!mounted) return;
       context.pushReplacement(notShown.isEmpty ? Routes.addFolder : Routes.cloudFolders);
     } catch (_) {
-      // Back to the buttons rather than a spinner with no way on.
       if (mounted) setState(() => _gathering = false);
       rethrow;
     } finally {

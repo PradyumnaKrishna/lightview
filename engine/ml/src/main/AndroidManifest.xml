@@ -4,9 +4,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <application>
-        <!-- ONNX Runtime's Android package starts a telemetry client with the app. Smart
-             features run on the phone and send nothing anywhere: it is removed here, and
-             OnnxModel turns the runtime's telemetry events off. -->
+        <!-- ONNX Runtime starts a telemetry client with the app; nothing may leave the phone. -->
         <provider
             android:name="ai.onnxruntime.TelemetryInitializer"
             android:authorities="${applicationId}.onnxruntime_telemetry_initializer"

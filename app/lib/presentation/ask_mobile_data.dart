@@ -4,13 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/models/settings.dart';
 import '../l10n/l10n.dart';
-import '../providers/engine_providers.dart';
+import '../providers/settings_providers.dart';
 import '../ui/components/dialogs.dart';
 
 /// Returns true to allow mobile data until the work is done, false to keep to Wi-Fi (also
 /// when nothing needed asking), or null when the user dismissed it and nothing starts.
 Future<bool?> askMobileData(BuildContext context, WidgetRef ref, NowAction action) async {
-  final kinds = await ref.read(settingsClientProvider).mobileConsentNeeded(action);
+  final kinds = await ref.read(settingsProvider.notifier).mobileConsentNeeded(action);
   if (kinds.isEmpty) return false;
   if (!context.mounted) return null;
   return askEither(

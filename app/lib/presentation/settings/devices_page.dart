@@ -5,7 +5,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/sync.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/device_providers.dart';
+import '../../providers/sync_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
@@ -20,8 +21,7 @@ import '../../ui/typography.dart';
 import 'backup_text.dart';
 import 'passphrase_flow.dart';
 
-/// A device unseen for months is only marked; nothing is removed on its own. Entries are
-/// sealed in Drive, so nothing can be listed before the recovery key is entered here.
+/// Entries are sealed in Drive, so nothing can be listed before the recovery key is entered here.
 class DevicesPage extends ConsumerWidget {
   const DevicesPage({super.key});
 
@@ -32,15 +32,6 @@ class DevicesPage extends ConsumerWidget {
       for (final i in ref.watch(syncStatusProvider).value?.intents ?? const <SyncIntent>[])
         if (i.kind == SyncIntentKind.remove && i.target != null) i.target!: i,
     };
-    ref.listen(
-      syncStatusProvider.select(
-        (s) => [
-          for (final i in s.value?.intents ?? const <SyncIntent>[])
-            if (i.kind == SyncIntentKind.remove) i.id,
-        ].join(','),
-      ),
-      (_, _) => ref.invalidate(syncDevicesProvider),
-    );
     final l10n = context.l10n;
     return PageScaffold(
       title: l10n.settingsDevices,
@@ -68,7 +59,7 @@ class DevicesPage extends ConsumerWidget {
                     // Only once it failed for good: a removal under way already changed the key here.
                     final removal? when removal.failed => AppButton(
                       emphasis: ButtonEmphasis.plain,
-                      onPressed: () => ref.read(syncClientProvider).cancelIntent(removal.id),
+                      onPressed: () => ref.read(syncStatusProvider.notifier).cancelIntent(removal.id),
                       label: l10n.settingsDevicesCancel,
                     ),
                     null when d.stale => AppButton(
@@ -95,10 +86,10 @@ class DevicesPage extends ConsumerWidget {
     );
   }
 
-  /// Removing a device draws a new recovery key, kept and shown at once. The credential comes
-  /// right before, as this phone keeps a key's text only shortly after an unlock.
+  /// The credential comes right before, as this phone keeps a key's text only shortly after an unlock.
   Future<void> _remove(BuildContext context, WidgetRef ref, SyncDevice device) async {
-    final phone = ref.read(deviceClientProvider);
+    final phone = ref.read(deviceProvider.notifier);
+    final sync = ref.read(syncStatusProvider.notifier);
     final l10n = context.l10n;
     if (!await confirm(
           context,
@@ -108,15 +99,12 @@ class DevicesPage extends ConsumerWidget {
           destructive: true,
         ) ||
         !context.mounted ||
-        !await unlocked(phone, l10n.settingsDevicesRemoveReason(device.name)) ||
+        !await phone.unlock(l10n.settingsDevicesRemoveReason(device.name)) ||
         !context.mounted) {
       return;
     }
-    final removed = await ref.read(syncClientProvider).removeDevice(device.stream);
+    final removed = await sync.removeDevice(device.stream);
     if (!context.mounted) return;
-    ref
-      ..invalidate(syncDevicesProvider)
-      ..invalidate(passphraseStateProvider);
     switch (removed) {
       case DeviceRemoved():
         break;

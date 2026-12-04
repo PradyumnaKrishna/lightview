@@ -54,14 +54,14 @@ WHERE (p.master IS NULL OR d.content_key IN (SELECT content_key FROM master_agai
 -- An attempt counts when it starts, so content that kills the process still uses up its
 -- attempts; running still set when the engine opens means the attempt died with the process.
 CREATE TABLE work_attempt (
-    stage TEXT AS WorkAttempts.Stage NOT NULL,              -- 'metadata' | 'master' | 'analysis'
+    stage TEXT AS WorkAttempts.Stage NOT NULL,
     content_key TEXT NOT NULL,
     asset_id TEXT NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
     attempts INTEGER NOT NULL,
     last_attempt_at INTEGER NOT NULL,
     next_attempt_at INTEGER NOT NULL,
     error TEXT,                       -- SourceError name, or 'Interrupted'
-    detail TEXT,                      -- the technical message, for the problem list
+    detail TEXT,
     parked INTEGER NOT NULL DEFAULT 0,
     running INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (stage, content_key)

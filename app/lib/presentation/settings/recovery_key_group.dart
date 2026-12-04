@@ -3,9 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/backup.dart';
-import '../../infrastructure/engine/clients.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/backup_providers.dart';
+import '../../providers/device_providers.dart';
+import '../../providers/sync_providers.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/toast.dart';
@@ -20,7 +21,7 @@ class RecoveryKeyGroup extends ConsumerStatefulWidget {
 }
 
 class _RecoveryKeyGroupState extends ConsumerState<RecoveryKeyGroup> {
-  late final DeviceClient _device = ref.read(deviceClientProvider);
+  late final Device _device = ref.read(deviceProvider.notifier);
 
   @override
   Widget build(BuildContext context) {
@@ -52,8 +53,9 @@ class _RecoveryKeyGroupState extends ConsumerState<RecoveryKeyGroup> {
   }
 
   Future<void> _show() async {
-    if (!await unlocked(_device, context.l10n.backupKeyShowReason)) return;
-    final read = await ref.read(backupClientProvider).passphrase();
+    final passphrase = ref.read(passphraseStateProvider.notifier);
+    if (!await _device.unlock(context.l10n.backupKeyShowReason)) return;
+    final read = await passphrase.read();
     if (!mounted) return;
     switch (read) {
       case PassphraseShown(:final text):
@@ -61,9 +63,7 @@ class _RecoveryKeyGroupState extends ConsumerState<RecoveryKeyGroup> {
       // The unlock expired before it was read (it lasts two minutes): ask again.
       case PassphraseLocked():
         showToast(context, context.l10n.backupKeyUnlockAgain);
-      // Forgotten since the page loaded (the screen lock was removed): say so as on a fresh load.
       case PassphraseUnknown():
-        ref.invalidate(passphraseStateProvider);
     }
   }
 
@@ -81,8 +81,6 @@ class _RecoveryKeyGroupState extends ConsumerState<RecoveryKeyGroup> {
   }
 
   Future<void> _make() async {
-    if (await makePassphrase(context, device: _device, backup: ref.read(backupClientProvider)) && mounted) {
-      ref.invalidate(passphraseStateProvider);
-    }
+    await makePassphrase(context, device: _device, backup: ref.read(passphraseStateProvider.notifier));
   }
 }

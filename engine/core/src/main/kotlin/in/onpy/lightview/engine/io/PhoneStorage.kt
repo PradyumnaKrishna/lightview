@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.android
+package `in`.onpy.lightview.engine.io
 
-import `in`.onpy.lightview.engine.io.LocalFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Space Light View takes on the phone, measured from its files. */
-internal class PhoneStorage(private val root: File, private val originals: Originals) {
+class PhoneStorage(private val root: File, private val originals: OriginalCache) {
     suspend fun use(): StorageUse =
         withContext(Dispatchers.IO) {
             val previews = sizeOf(LocalFiles(root).masters)
@@ -55,5 +53,10 @@ data class StorageUse(
     val originalCacheBytes: Long,
 )
 
-/** In no-backup storage. */
-internal const val MODELS = "models"
+interface OriginalCache {
+    fun cachedBytes(): Long
+
+    fun clear()
+}
+
+const val MODELS = "models"

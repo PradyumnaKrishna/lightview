@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.android
+package `in`.onpy.lightview.engine.pipeline
 
 import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.budget.DownloadBudget
@@ -10,10 +10,6 @@ import `in`.onpy.lightview.engine.io.StorageFull
 import `in`.onpy.lightview.engine.metadata.GeoPoint
 import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.StopReason
-import `in`.onpy.lightview.engine.pipeline.Maintenance
-import `in`.onpy.lightview.engine.pipeline.Pipeline
-import `in`.onpy.lightview.engine.pipeline.StageId
-import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.places.PlaceProcessor
 import `in`.onpy.lightview.engine.places.Places
 import `in`.onpy.lightview.engine.preview.PreviewProcessor
@@ -34,13 +30,8 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 
-/**
- * The pipeline's stages over the library's own folders: [walk], [details], [local] and
- * [previews]. Each finds its work in the catalog (and a walk asked for in [requests]), so a
- * slice that stops leaves its work for the next. Every slice runs on an IO thread, and
- * yields to the user's own reads ([OwnerReads.awaitIdle]) before each file.
- */
-internal class LibraryStages(
+/** Every slice runs on an IO thread and yields to the user's own reads ([ownerIdle]) before each file. */
+class LibraryStages(
     private val database: CatalogDatabase,
     private val kept: KeptStore,
     private val userData: UserData,
@@ -49,7 +40,7 @@ internal class LibraryStages(
     private val maintenance: Maintenance,
     private val backup: LibraryBackup,
     private val budget: () -> DownloadBudget,
-    private val reads: OwnerReads,
+    private val ownerIdle: suspend () -> Unit,
     private val attempts: WorkAttempts,
     private val activity: Activity,
     private val storage: LocalStorage,
@@ -60,7 +51,6 @@ internal class LibraryStages(
     private val previewsSince: () -> Long,
     private val dailyLimit: () -> Wait.DailyLimit,
     private val covered: () -> Set<String>,
-    /** Asks for the Choices stage first when [covered] may be old; true when it asked ([LibrarySync.freshen]). */
     private val freshen: () -> Boolean,
     private val storagePaused: (StorageFull) -> Unit,
     private val alert: suspend () -> Unit,
@@ -158,7 +148,7 @@ internal class LibraryStages(
                     if (!stillPresent(sourceId)) continue
                     val report =
                         scanner.scan(sourceId, sourceOf(sourceId)) {
-                            reads.awaitIdle()
+                            ownerIdle()
                             keepGoing()
                         }
                     changed = changed || report.changedFiles
@@ -209,7 +199,7 @@ internal class LibraryStages(
                     for (source in sources()) {
                         val report =
                             processor.process(source.id, sourceOf(source.id), budget(), leave) {
-                                reads.awaitIdle()
+                                ownerIdle()
                                 keepGoing()
                             }
                         localDue = localDue || report.processed > 0
@@ -303,7 +293,7 @@ internal class LibraryStages(
                             since = since,
                             // A narrower scope stops the slice at once; the next takes the new one.
                             keepGoing = {
-                                reads.awaitIdle()
+                                ownerIdle()
                                 keepGoing() && previewsSince() == since
                             },
                         )
@@ -343,3 +333,7 @@ internal class LibraryStages(
         return Pipeline.Slice.Waiting(Wait.StorageLow)
     }
 }
+
+/** Lost access or an expired sign-in waits for the user, so retrying it would only spend battery. */
+private val SourceError.mayPassOnItsOwn: Boolean
+    get() = this != SourceError.PermissionRevoked && this != SourceError.AuthExpired

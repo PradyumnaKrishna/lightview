@@ -8,7 +8,8 @@ import '../../domain/models/album.dart';
 import '../../domain/models/export.dart';
 import '../../domain/models/mark.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/albums_providers.dart';
+import '../../providers/choices_providers.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/toast.dart';
@@ -17,8 +18,8 @@ import '../library/albums_page.dart';
 
 /// Undo reverses only the items whose mark moved; items without details yet stay as they were.
 Future<void> markWithUndo(BuildContext context, WidgetRef ref, Set<String> ids, Mark mark, {required bool on}) async {
-  final choices = ref.read(choicesClientProvider);
-  final (:changed, :notReady) = await choices.setMark(ids, mark, on: on);
+  final marks = ref.read(marksProvider.notifier);
+  final (:changed, :notReady) = await marks.set(ids, mark, on: on);
   if (!context.mounted) return;
   final l10n = context.l10n;
   if (notReady.length == ids.length) return showToast(context, l10n.choicesNotReady(notReady.length));
@@ -26,7 +27,7 @@ Future<void> markWithUndo(BuildContext context, WidgetRef ref, Set<String> ids, 
     context,
     _withNotReady(l10n, markedText(l10n, mark, on: on, count: ids.length - notReady.length), notReady.length),
     kind: ToastKind.success,
-    action: changed.isEmpty ? null : (l10n.commonUndo, () => choices.setMark(changed, mark, on: !on)),
+    action: changed.isEmpty ? null : (l10n.commonUndo, () => marks.set(changed, mark, on: !on)),
   );
 }
 
@@ -67,18 +68,16 @@ Future<bool> addToAlbum(BuildContext context, WidgetRef ref, Set<String> ids) as
     ),
   );
   if (picked == null || !context.mounted) return false;
-  final choices = ref.read(choicesClientProvider);
+  final albumsNotifier = ref.read(albumsProvider.notifier);
   var album = picked;
-  // The first row stands for a new album: named now, then filled.
   if (album.id.isEmpty) {
     final name = await askAlbumName(context, title: context.l10n.commonNewAlbum, action: context.l10n.commonCreate);
     if (name == null) return false;
-    final id = await choices.createAlbum(name);
+    final id = await albumsNotifier.create(name);
     if (id == null) return false;
     album = AlbumSummary(id: id, name: name.trim(), count: 0);
   }
-  final (:change, :notReady) = await choices.addToAlbum(album.id, ids);
-  ref.invalidate(albumsProvider);
+  final (:change, :notReady) = await albumsNotifier.add(album.id, ids);
   if (!context.mounted) return true;
   final l10n = context.l10n;
   if (change != AlbumChange.done) {
@@ -95,8 +94,7 @@ Future<bool> addToAlbum(BuildContext context, WidgetRef ref, Set<String> ids) as
   return true;
 }
 
-/// The viewer gets no toast as originals start downloading: its pill ([showsProgress])
-/// already shows that download.
+/// The viewer gets no toast as originals download: its pill ([showsProgress]) shows it.
 Future<void> shareItems(
   BuildContext context,
   WidgetRef ref,
@@ -128,21 +126,11 @@ Future<void> shareItems(
     ),
   );
   if (originals == null || !context.mounted) return;
-  final viewer = ref.read(viewerClientProvider);
   final exporting = ref.read(exportingProvider.notifier);
-  final sharing = viewer.share(ids, originals: originals);
-  if (originals) {
-    // Stays while the originals download: the share sheet can take a while to come.
-    if (!showsProgress) _showExporting(context, ref, Export.share, ids.length, sharing);
-    exporting.start(ids, Export.share);
-  }
-  final ExportOutcome outcome;
-  try {
-    outcome = await sharing;
-  } finally {
-    if (originals) exporting.end(ids);
-  }
-  // Done shows as the share sheet; only what didn't go needs saying.
+  final sharing = exporting.share(ids, originals: originals);
+  // Stays while the originals download: the share sheet can take a while to come.
+  if (originals && !showsProgress) _showExporting(context, exporting, Export.share, ids.length, sharing);
+  final outcome = await sharing;
   if (outcome.cancelled || outcome.notDone.isEmpty || !context.mounted) return;
   final l10n = context.l10n;
   final (count, reason) = _missed(l10n, outcome.notDone);
@@ -150,18 +138,10 @@ Future<void> shareItems(
 }
 
 Future<void> saveItems(BuildContext context, WidgetRef ref, Set<String> ids, {bool showsProgress = false}) async {
-  final viewer = ref.read(viewerClientProvider);
   final exporting = ref.read(exportingProvider.notifier);
-  final saving = viewer.save(ids);
-  if (!showsProgress) _showExporting(context, ref, Export.save, ids.length, saving);
-  exporting.start(ids, Export.save);
-  final ExportOutcome outcome;
-  try {
-    outcome = await saving;
-  } finally {
-    exporting.end(ids);
-  }
-  // Stopped by the user: the toast already went with the tap.
+  final saving = exporting.save(ids);
+  if (!showsProgress) _showExporting(context, exporting, Export.save, ids.length, saving);
+  final outcome = await saving;
   if (outcome.cancelled || !context.mounted) return;
   showToast(
     context,
@@ -190,20 +170,13 @@ String _savedText(AppLocalizations l10n, ExportOutcome outcome) {
   return (reasons.length, l10n.choicesNotExportedReason(reason.name));
 }
 
-void _showExporting(BuildContext context, WidgetRef ref, Export export, int count, Future<void> work) {
+void _showExporting(BuildContext context, Exporting exporting, Export export, int count, Future<void> work) {
   final l10n = context.l10n;
-  final viewer = ref.read(viewerClientProvider);
   final message = l10n.choicesPreparing(export.name, count);
   final line = ValueNotifier(message);
-  final progress = viewer.exportProgress().listen((p) => line.value = _exportingText(l10n, p));
+  final progress = exporting.progress().listen((p) => line.value = _exportingText(l10n, p));
   work.whenComplete(progress.cancel).ignore();
-  showToast(
-    context,
-    message,
-    until: work,
-    live: line,
-    action: (l10n.choicesStop, () => unawaited(viewer.cancelExport())),
-  );
+  showToast(context, message, until: work, live: line, action: (l10n.choicesStop, () => unawaited(exporting.cancel())));
 }
 
 String _exportingText(AppLocalizations l10n, ExportProgress p) {
@@ -215,26 +188,9 @@ String _exportingText(AppLocalizations l10n, ExportProgress p) {
       : l10n.choicesExporting(action, bytes, total);
 }
 
-enum Export { share, save }
-
-final exportingProvider = NotifierProvider<Exporting, Map<String, Export>>(Exporting.new);
-
-class Exporting extends Notifier<Map<String, Export>> {
-  @override
-  Map<String, Export> build() => const {};
-
-  void start(Set<String> ids, Export export) => state = {...state, for (final id in ids) id: export};
-
-  void end(Set<String> ids) => state = {
-    for (final MapEntry(:key, :value) in state.entries)
-      if (!ids.contains(key)) key: value,
-  };
-}
-
 Future<void> removeFromAlbum(BuildContext context, WidgetRef ref, String albumId, Set<String> ids) async {
-  final choices = ref.read(choicesClientProvider);
-  final change = await choices.removeFromAlbum(albumId, ids);
-  ref.invalidate(albumsProvider);
+  final albums = ref.read(albumsProvider.notifier);
+  final change = await albums.remove(albumId, ids);
   if (!context.mounted) return;
   final l10n = context.l10n;
   if (change != AlbumChange.done) {
@@ -243,12 +199,6 @@ Future<void> removeFromAlbum(BuildContext context, WidgetRef ref, String albumId
   showToast(
     context,
     l10n.choicesRemovedFromAlbum(ids.length),
-    action: (
-      l10n.commonUndo,
-      () async {
-        await choices.addToAlbum(albumId, ids);
-        ref.invalidate(albumsProvider);
-      },
-    ),
+    action: (l10n.commonUndo, () => albums.add(albumId, ids)),
   );
 }

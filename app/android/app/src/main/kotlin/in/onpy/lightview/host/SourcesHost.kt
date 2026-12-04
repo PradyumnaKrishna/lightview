@@ -2,17 +2,17 @@
 package `in`.onpy.lightview.host
 
 import android.content.ContentResolver
-import `in`.onpy.lightview.engine.android.AddFolderResult
-import `in`.onpy.lightview.engine.android.Encryption
-import `in`.onpy.lightview.engine.android.FolderStatus
-import `in`.onpy.lightview.engine.android.Folders
-import `in`.onpy.lightview.engine.android.RemoveFolderResult
-import `in`.onpy.lightview.engine.android.ShowFolderResult
 import `in`.onpy.lightview.engine.android.SignInResult
 import `in`.onpy.lightview.engine.android.Start
 import `in`.onpy.lightview.engine.crypt.CryptConfig
 import `in`.onpy.lightview.engine.crypt.CryptProblem
 import `in`.onpy.lightview.engine.io.readBytesUpTo
+import `in`.onpy.lightview.engine.library.AddFolderResult
+import `in`.onpy.lightview.engine.library.Encryption
+import `in`.onpy.lightview.engine.library.FolderStatus
+import `in`.onpy.lightview.engine.library.Folders
+import `in`.onpy.lightview.engine.library.RemoveFolderResult
+import `in`.onpy.lightview.engine.library.ShowFolderResult
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.Browse
 import `in`.onpy.lightview.engine.source.Cause

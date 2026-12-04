@@ -3,8 +3,8 @@
 -- One row per pass whose models load. A pass that follows another (after) runs on a photo when
 -- that one's raw score reaches its gate; one with no gate works on faces already found.
 CREATE TABLE analysis_target (
-    pass TEXT NOT NULL PRIMARY KEY,  -- 'faces' | 'faces.refine' | 'faces.compare' | 'image'
-    kind TEXT NOT NULL,              -- 'faces' | 'image'
+    pass TEXT NOT NULL PRIMARY KEY,
+    kind TEXT NOT NULL,
     derivation TEXT NOT NULL,
     rank INTEGER NOT NULL,
     after TEXT,

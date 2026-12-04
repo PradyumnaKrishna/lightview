@@ -5,9 +5,9 @@
 -- floor included, and the face count: what says whether a deeper pass is worth running.
 CREATE TABLE analysis (
     content_key TEXT NOT NULL,
-    pass TEXT NOT NULL,              -- 'faces' | 'faces.refine' | 'faces.compare' | 'image'
+    pass TEXT NOT NULL,
     derivation TEXT NOT NULL,
-    outcome TEXT NOT NULL,           -- 'done' | 'failed'
+    outcome TEXT NOT NULL,
     analysed_at INTEGER NOT NULL,
     best REAL,
     found INTEGER,
@@ -29,14 +29,14 @@ CREATE TABLE face (
     sharpness REAL NOT NULL,
     yaw REAL NOT NULL,
     pitch REAL NOT NULL,
-    finder TEXT NOT NULL,            -- the ModelKey of the detector that found it
+    finder TEXT NOT NULL,
     UNIQUE (content_key, x0, y0, x1, y1)
 );
 
 -- Unit length as int8 with its scale, and its length before.
 CREATE TABLE face_vector (
     face_id INTEGER NOT NULL,
-    comparer TEXT NOT NULL,          -- ModelKey
+    comparer TEXT NOT NULL,
     vector BLOB NOT NULL,
     scale REAL NOT NULL,
     norm REAL NOT NULL,

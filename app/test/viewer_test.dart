@@ -115,6 +115,11 @@ void main() {
 
     await favoriteThenClose(undo: false);
     expect(await favorite(), !was);
+
+    // Applied as the viewer closed, the mark is taken back there.
+    await tester.tap(find.text('Undo').last);
+    await tester.pumpAndSettle();
+    expect(await favorite(), was);
   });
 
   test('a photo zooms on to 1.5 screen pixels per image pixel, and at least 2.5×', () {

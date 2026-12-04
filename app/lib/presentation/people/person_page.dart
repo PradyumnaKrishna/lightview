@@ -9,7 +9,6 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/people.dart';
 import '../../domain/models/scope.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/editable_title.dart';
@@ -91,7 +90,7 @@ class _Header extends ConsumerWidget {
                         exclude: {person.id},
                         personSubtitle: context.l10n.peopleSamePersonMerge,
                         padding: Space.l,
-                        onPerson: (same) => _merge(context, same),
+                        onPerson: (same) => _merge(context, ref, same),
                         onContact: use,
                       ),
                     ),
@@ -117,7 +116,7 @@ class _Header extends ConsumerWidget {
                 avatar: Icon(Icons.visibility_off_outlined, size: IconSizes.small, color: context.palette.muted),
                 label: Text(context.l10n.commonHide),
                 onPressed: () async {
-                  if (await hidePerson(context, person) is PersonDone && context.mounted) context.pop();
+                  if (await hidePerson(context, ref, person) is PersonDone && context.mounted) context.pop();
                 },
               ),
               ActionChip(
@@ -132,11 +131,16 @@ class _Header extends ConsumerWidget {
     );
   }
 
-  Future<void> _rename(BuildContext context, WidgetRef ref, String name) => changePerson(
-    context,
-    ref.read(peopleClientProvider).rename(person.id, name),
-    done: name.isEmpty ? context.l10n.peopleNameRemoved : context.l10n.peopleNamed(name),
-  );
+  Future<void> _rename(BuildContext context, WidgetRef ref, String name) {
+    final people = ref.read(peopleProvider.notifier);
+    return changePerson(
+      context,
+      people,
+      people.rename(person.id, name),
+      done: name.isEmpty ? context.l10n.peopleNameRemoved : context.l10n.peopleNamed(name),
+    );
+  }
 
-  void _merge(BuildContext context, Person same) => mergePeople(context, into: same.id, others: [person.id]);
+  void _merge(BuildContext context, WidgetRef ref, Person same) =>
+      mergePeople(context, ref, into: same.id, others: [person.id]);
 }

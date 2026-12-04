@@ -7,7 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/drive_folders.dart';
 import '../../domain/models/scope.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/folders_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
@@ -26,7 +26,7 @@ class CloudFolderPage extends ConsumerWidget {
   /// Null when the link named none, which shows as a folder no longer in the library.
   final int? id;
 
-  /// Below the library folder's root, as [Subfolder.path] has it; "" for the root.
+  /// "" for the library folder's root.
   final String path;
 
   @override
@@ -38,7 +38,6 @@ class CloudFolderPage extends ConsumerWidget {
     final top = path.isEmpty;
     final at = (folderId: id ?? -1, path: path);
     final subfolders = id == null ? const AsyncData(<Subfolder>[]) : ref.watch(subfoldersProvider(at));
-    // Whether this folder is hidden is its parent's to say; the library folder never is.
     final parent = (folderId: at.folderId, path: path.contains('/') ? path.substring(0, path.lastIndexOf('/')) : '');
     final self = top || id == null
         ? null
@@ -55,10 +54,10 @@ class CloudFolderPage extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.edit_outlined),
             tooltip: l10n.foldersRename,
-            onPressed: () => _rename(context, folder),
+            onPressed: () => _rename(context, ref, folder),
           ),
           PopupMenuButton<bool>(
-            onSelected: (fromLibrary) => _remove(context, folder, fromLibrary: fromLibrary),
+            onSelected: (fromLibrary) => _remove(context, ref, folder, fromLibrary: fromLibrary),
             itemBuilder: (_) => [
               PopupMenuItem(value: false, child: Text(l10n.foldersRemoveHere)),
               PopupMenuItem(value: true, child: Text(l10n.foldersRemoveFromLibrary)),
@@ -93,8 +92,8 @@ class CloudFolderPage extends ConsumerWidget {
     );
   }
 
-  Future<void> _rename(BuildContext context, LibraryFolder folder) async {
-    final container = ProviderScope.containerOf(context);
+  Future<void> _rename(BuildContext context, WidgetRef ref, LibraryFolder folder) async {
+    final folders = ref.read(libraryFoldersProvider.notifier);
     final l10n = context.l10n;
     final name = await askText(
       context,
@@ -102,13 +101,11 @@ class CloudFolderPage extends ConsumerWidget {
       message: l10n.foldersRenameMessage,
       action: l10n.foldersRename,
       initial: folder.name,
-      // Limited without a counter: a folder's name is rarely near it.
       inputFormatters: [LengthLimitingTextInputFormatter(100)],
       textCapitalization: TextCapitalization.sentences,
     );
     if (name == null || name == folder.name) return;
-    final renamed = await container.read(sourcesClientProvider).renameFolder(folder.id, name);
-    container.invalidate(libraryFoldersProvider);
+    final renamed = await folders.rename(folder.id, name);
     if (!context.mounted) return;
     switch (renamed) {
       case RenameFolderResult.renamed:
@@ -120,8 +117,8 @@ class CloudFolderPage extends ConsumerWidget {
     }
   }
 
-  Future<void> _remove(BuildContext context, LibraryFolder folder, {required bool fromLibrary}) async {
-    final container = ProviderScope.containerOf(context);
+  Future<void> _remove(BuildContext context, WidgetRef ref, LibraryFolder folder, {required bool fromLibrary}) async {
+    final folders = ref.read(libraryFoldersProvider.notifier);
     final l10n = context.l10n;
     final sure = await confirm(
       context,
@@ -131,10 +128,7 @@ class CloudFolderPage extends ConsumerWidget {
       destructive: true,
     );
     if (!sure) return;
-    await container.read(sourcesClientProvider).removeFolder(folder.id, fromLibrary: fromLibrary);
-    container
-      ..invalidate(libraryFoldersProvider)
-      ..invalidate(notShownFoldersProvider);
+    await folders.remove(folder.id, fromLibrary: fromLibrary);
     if (context.mounted) context.pop();
   }
 }

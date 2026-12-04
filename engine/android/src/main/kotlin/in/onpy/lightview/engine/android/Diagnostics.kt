@@ -8,8 +8,10 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport.Companion.bytes
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport.Companion.time
+import `in`.onpy.lightview.engine.io.StorageUse
 import `in`.onpy.lightview.engine.library.CheckFacts
 import `in`.onpy.lightview.engine.library.Health
+import `in`.onpy.lightview.engine.settings.EngineSettings
 import `in`.onpy.lightview.engine.sync.SyncStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

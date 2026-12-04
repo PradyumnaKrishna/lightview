@@ -107,5 +107,5 @@ class AnalysisJobService :
     }
 
     override suspend fun ranTo(outcome: RunOutcome, job: Int) =
-        applicationContext.startedEngine().queueAnalysisAfter(outcome, finishing = job)
+        applicationContext.startedEngine().work.queueAnalysisAfter(outcome, finishing = job)
 }

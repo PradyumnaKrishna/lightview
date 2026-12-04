@@ -7,10 +7,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Who may write what in Drive's app data and the daily budget,
- * checked in the sources as [ReadOnlyArchitectureTest] checks reads: the key files
- * (epochs, cards) and deletion marks only from the key code, no app-data write
- * from the Android engine, and download budget reserved only where it is metered.
+ * Who may write what in Drive's app data and the daily budget, checked in the sources as
+ * [ReadOnlyArchitectureTest] checks reads: the key files (epochs, cards) and deletion marks
+ * only from the key code, no app-data write from `LibrarySync` or the Android engine, and
+ * download budget reserved only where it is metered.
  */
 class SyncArchitectureTest {
     private val root = File("../..").canonicalFile
@@ -44,10 +44,9 @@ class SyncArchitectureTest {
     }
 
     @Test
-    fun `the Android engine writes nothing to app data itself`() {
-        val files = sources(android)
+    fun `LibrarySync and the Android engine write nothing to app data themselves`() {
+        val files = sources(android) + root.resolve("$main/sync/LibrarySync.kt")
         val text = files.joinToString("\n") { it.readText() }
-        // Every name the Android engine gives an app-data client.
         val clients =
             Regex("""\b(\w+): AppData\b|\bval (\w+) = \w*AppData\(""")
                 .findAll(text)

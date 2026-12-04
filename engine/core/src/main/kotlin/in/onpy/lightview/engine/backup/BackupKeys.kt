@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.android
+package `in`.onpy.lightview.engine.backup
 
-import `in`.onpy.lightview.engine.backup.BackupCipher
-import `in`.onpy.lightview.engine.backup.BackupKey
-import `in`.onpy.lightview.engine.backup.BackupRefusal
-import `in`.onpy.lightview.engine.backup.Passphrase
+import `in`.onpy.lightview.engine.io.SecretStore
+import `in`.onpy.lightview.engine.io.UnlockedSecretStore
 import `in`.onpy.lightview.engine.io.readBytesUpTo
 import `in`.onpy.lightview.engine.sync.NewPassphrase
 import kotlinx.coroutines.Dispatchers
@@ -22,8 +20,7 @@ import java.util.UUID
  * A shared random `id` pairs them. The passphrase is written first, then the key naming it, so
  * a crash in between leaves a passphrase no key names, which reads as unknown, never as another key's.
  */
-internal class BackupKeys(private val store: SecretStore, private val passphrases: UnlockedSecretStore) {
-    /** The kept key, the id of its passphrase, and whether it replaced the user's from another device unseen. */
+class BackupKeys(private val store: SecretStore, private val passphrases: UnlockedSecretStore) {
     private class Kept(val key: BackupKey, val id: String?, val replaced: Boolean)
 
     @Volatile private var cached: Kept? = null
@@ -130,8 +127,13 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
         /** [adopt] keeps the key only when this phone keeps none: a kept key is never swapped silently. */
         class Open(val stream: InputStream, val adopt: () -> Unit = {}) : Plain
 
-        /** Not opened: locked (the user's passphrase is needed), the wrong passphrase, or damaged. */
-        class Shut(val refusal: Refusal) : Plain
+        class Shut(val why: Why) : Plain
+
+        enum class Why {
+            Locked,
+            WrongPassphrase,
+            Damaged,
+        }
     }
 
     fun open(input: InputStream, passphrase: Passphrase?): Plain {
@@ -161,15 +163,15 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
             }
 
             BackupCipher.Opened.Locked -> {
-                Plain.Shut(Refusal.Locked)
+                Plain.Shut(Plain.Why.Locked)
             }
 
             BackupCipher.Opened.WrongPassphrase -> {
-                Plain.Shut(Refusal.WrongPassphrase)
+                Plain.Shut(Plain.Why.WrongPassphrase)
             }
 
             BackupCipher.Opened.Damaged -> {
-                Plain.Shut(Refusal.Invalid(BackupRefusal.Damaged))
+                Plain.Shut(Plain.Why.Damaged)
             }
         }
     }
@@ -179,7 +181,6 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
     }
 }
 
-/** What reading the recovery key found ([Backups.passphrase]). */
 sealed interface PassphraseRead {
     data class Known(val passphrase: Passphrase) : PassphraseRead
 

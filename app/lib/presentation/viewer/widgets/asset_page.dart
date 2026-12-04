@@ -12,6 +12,7 @@ import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
 import '../../../domain/models/people.dart';
 import '../../../l10n/l10n.dart';
+import '../../../providers/choices_providers.dart';
 import '../../../providers/engine_providers.dart';
 import '../../../providers/viewer_providers.dart';
 import '../../../ui/components/highlight_ring.dart';
@@ -20,7 +21,6 @@ import '../../../ui/format.dart';
 import '../../../ui/image_cache.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
-import '../../choices/choice_actions.dart';
 import '../../people/faces.dart';
 import '../../timeline/timeline_text.dart';
 import '../viewer_page.dart';
@@ -34,10 +34,8 @@ import 'viewer_notice.dart';
 import 'viewer_pill.dart';
 import 'zoomable_image.dart';
 
-/// The [settled] page and its neighbours ([prepared]) open their item, without downloading,
-/// so a swipe lands on a page already drawn; a fling builds every page it passes, and those
-/// open nothing. Only the settled page downloads a preview not kept yet, and only it flies
-/// back to the grid.
+/// Only the [settled] page downloads and flies back to the grid; its neighbours ([prepared])
+/// open their item without downloading, so a swipe lands on a page already drawn.
 class AssetPage extends ConsumerStatefulWidget {
   const AssetPage({
     super.key,
@@ -71,7 +69,7 @@ class AssetPage extends ConsumerStatefulWidget {
 class _AssetPageState extends ConsumerState<AssetPage> {
   bool _atLimit = false;
 
-  /// Zoomed in at all: the face's menu steps aside, as it is placed on the fitted photo.
+  /// The face's menu steps aside when zoomed, as it is placed on the fitted photo.
   bool _zoomed = false;
 
   ProviderSubscription<bool>? _fetching;
@@ -137,8 +135,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
             ),
             _ => _photo(item, opened, preview, original?.value),
           },
-          // The viewer's one place for a download. It steps aside while a toast shows there,
-          // so the two never stack.
+          // Steps aside while a toast shows there, so the two never stack.
           Positioned(
             left: 0,
             right: 0,
@@ -167,12 +164,12 @@ class _AssetPageState extends ConsumerState<AssetPage> {
       _ when export == Export.share => DownloadPill(
         itemId: item.id,
         label: (p) => p == null ? l10n.viewerPreparingShare : l10n.viewerSharing(_of(l10n, p)),
-        onTap: () => ref.read(viewerClientProvider).cancelExport(),
+        onTap: () => ref.read(exportingProvider.notifier).cancel(),
       ),
       _ when export == Export.save => DownloadPill(
         itemId: item.id,
         label: (p) => p == null ? l10n.viewerSavingOriginal : l10n.viewerSaving(_of(l10n, p)),
-        onTap: () => ref.read(viewerClientProvider).cancelExport(),
+        onTap: () => ref.read(exportingProvider.notifier).cancel(),
       ),
       AsyncLoading() => DownloadPill(itemId: item.id, label: (p) => _originalProgress(l10n, p)),
       AsyncData(value: NotOpened(:final reason)) => ViewerPill(

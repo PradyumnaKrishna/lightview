@@ -4,7 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/health.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/folders_providers.dart';
+import '../../providers/health_providers.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
@@ -43,12 +44,7 @@ class _GonePageState extends ConsumerState<GonePage> {
       destructive: true,
     );
     if (!sure || !mounted) return;
-    final container = ProviderScope.containerOf(context);
-    final result = await container.read(healthClientProvider).deleteGone(_selected);
-    container
-      ..invalidate(goneProvider(widget.folderId))
-      ..invalidate(healthProvider)
-      ..invalidate(libraryFoldersProvider);
+    final result = await ref.read(goneProvider(widget.folderId).notifier).delete(_selected);
     if (!mounted) return;
     switch (result.outcome) {
       case GoneDeletionOutcome.deleted:

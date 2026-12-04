@@ -4,14 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/drive_folders.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
+import '../../providers/folders_providers.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/toast.dart';
 
-Future<bool> signIn(BuildContext context) async {
-  final container = ProviderScope.containerOf(context);
-  final outcome = await container.read(sourcesClientProvider).signIn();
-  container.invalidate(accountProvider);
+/// True once signed in; a failure says why, a cancel says nothing.
+Future<bool> signIn(BuildContext context, WidgetRef ref) async {
+  final outcome = await ref.read(accountProvider.notifier).signIn();
   if (!context.mounted) return outcome is SignedIn;
   switch (outcome) {
     case SignedIn():

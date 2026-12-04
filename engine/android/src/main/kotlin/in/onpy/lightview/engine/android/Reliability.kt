@@ -12,6 +12,7 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Run_log
 import `in`.onpy.lightview.engine.library.DeviceFacts
 import `in`.onpy.lightview.engine.library.StandbyBucket
+import `in`.onpy.lightview.engine.ml.Device
 import `in`.onpy.lightview.engine.work.Placement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -77,12 +78,7 @@ class Reliability internal constructor(
 
     private fun placement(): String = "${Placement.current()}, thermal ${thermalName(power.currentThermalStatus)}"
 
-    /**
-     * Logs how the app's process ended since the last time; call when the engine opens.
-     *
-     * @return the newest exit's reason: the previous process's, when the system recorded it.
-     */
-    fun recordExits(): String? {
+    fun recordExits(): Device.Exit {
         val since =
             db.runLogQueries
                 .lastExitAt()
@@ -99,7 +95,11 @@ class Reliability internal constructor(
             }
             db.runLogQueries.prune(EXIT, KEEP_RUNS)
         }
-        return exits.maxByOrNull { it.timestamp }?.let(::exitReason)
+        return when (exits.maxByOrNull { it.timestamp }?.let(::exitReason)) {
+            NATIVE_CRASH -> Device.Exit.NativeCrash
+            LOW_MEMORY, MEMORY_LIMIT -> Device.Exit.Memory
+            else -> Device.Exit.Other
+        }
     }
 
     suspend fun recentRuns(limit: Long = 60): List<Run_log> =
@@ -156,9 +156,9 @@ class Reliability internal constructor(
     companion object {
         private const val KEEP_RUNS = 300L
         private const val EXIT = "exit"
-        internal const val NATIVE_CRASH = "native crash"
-        internal const val LOW_MEMORY = "low memory"
-        internal const val MEMORY_LIMIT = "memory limit"
+        private const val NATIVE_CRASH = "native crash"
+        private const val LOW_MEMORY = "low memory"
+        private const val MEMORY_LIMIT = "memory limit"
         private const val MAX_EXITS = 20
 
         private fun thermalName(status: Int) =

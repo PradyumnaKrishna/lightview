@@ -8,6 +8,7 @@ import '../../domain/models/outcome.dart';
 import '../../domain/models/settings.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
+import '../../providers/folders_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/spinner.dart';
@@ -29,7 +30,6 @@ class FolderReadingHeader extends ConsumerWidget {
     final l10n = context.l10n;
     final checking = status.state == SyncState.checking;
     final busy = checking || status.state == SyncState.readingDetails || status.state == SyncState.downloadingPreviews;
-    // Paused or waiting is how the user set it; signed out or short of space needs them.
     final mustAct = status.state == SyncState.signedOut || status.state == SyncState.storageLow;
     return Padding(
       padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.xs, Space.s),
@@ -65,7 +65,8 @@ class FolderReadingHeader extends ConsumerWidget {
                 : () async {
                     final onMobileData = await askMobileData(context, ref, NowAction.check);
                     if (onMobileData == null || !context.mounted) return;
-                    if (await ref.read(sourcesClientProvider).checkNow(onMobileData: onMobileData) is Failed &&
+                    if (await ref.read(libraryFoldersProvider.notifier).checkNow(onMobileData: onMobileData)
+                            is Failed &&
                         context.mounted) {
                       showToast(context, l10n.commonNotNow, kind: ToastKind.error);
                     }

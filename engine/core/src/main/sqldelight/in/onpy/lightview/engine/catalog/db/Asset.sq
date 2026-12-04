@@ -3,7 +3,7 @@ import in.onpy.lightview.engine.source.MediaKind;
 
 -- Outlives renames and moves of its file: a scan relinks it to the new source_object.
 CREATE TABLE asset (
-    id TEXT PRIMARY KEY,                     -- UUID
+    id TEXT PRIMARY KEY,
     source_object_id INTEGER NOT NULL UNIQUE REFERENCES source_object(id),
     kind TEXT AS MediaKind NOT NULL,
     -- Wall-clock capture time stored as if UTC. Provisionally the file's modified time;

@@ -11,6 +11,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.android.work.PipelineWorker
+import `in`.onpy.lightview.engine.android.work.Schedule
 import `in`.onpy.lightview.engine.catalog.CatalogSchema
 import `in`.onpy.lightview.engine.catalog.DerivedSchema
 import `in`.onpy.lightview.engine.catalog.KeptSchema
@@ -19,6 +20,7 @@ import `in`.onpy.lightview.engine.catalog.openCatalog
 import `in`.onpy.lightview.engine.catalog.openDerived
 import `in`.onpy.lightview.engine.catalog.openKept
 import `in`.onpy.lightview.engine.catalog.openUser
+import `in`.onpy.lightview.engine.library.AddFolderResult
 import `in`.onpy.lightview.engine.library.ItemQuery
 import `in`.onpy.lightview.engine.source.SourceError
 import kotlinx.coroutines.CoroutineScope
@@ -56,9 +58,7 @@ class PipelineWorkTest {
                             produceFile = { File(dir, "settings.preferences_pb") },
                         ),
                     ),
-                workManager = WorkManager.getInstance(context),
-                // Index now runs through WorkManager here; the test process hosts no engine for jobs.
-                userJobs = { _, _ -> false },
+                schedule = Schedule(context, WorkManager.getInstance(context), userJobs = { _, _ -> false }),
                 sources = { _, _ -> source },
             )
         runBlocking { engine.start() }

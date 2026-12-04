@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'outcome.dart';
 
+/// Each level holds the one before.
 enum BackupLevel { data, details, complete }
 
 /// A backup's progress, ending in [BackupSaved], [BackupNeedsPassphrase] or [BackupFailed].

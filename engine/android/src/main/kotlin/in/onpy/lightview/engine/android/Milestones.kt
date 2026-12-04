@@ -10,29 +10,13 @@ import android.net.Uri
 import android.text.format.Formatter
 import `in`.onpy.lightview.engine.android.work.NotificationTap
 import `in`.onpy.lightview.engine.sync.Milestone
-import `in`.onpy.lightview.engine.sync.SyncStore
 
 /**
  * Milestones are recorded in sync state, so a restart never tells one again. Posted while the app
  * is in front too: the engine doesn't know which page the app shows.
  */
-internal class Milestones(private val context: Context, private val known: SyncStore) {
-    /** Library [library] reached [milestone]: told the first time only; true then. */
-    fun reached(library: String, milestone: Milestone): Boolean {
-        if (!known.reached(library, milestone)) return false
-        tell(milestone)
-        return true
-    }
-
-    /**
-     * A run that fetches content ended in library [library] ([SyncStore.fetchedContents]):
-     * [Milestone.ContentsRestored] is told if this reached it after content was fetched.
-     */
-    fun fetchedContents(library: String, fetched: Boolean, complete: () -> Boolean) {
-        if (known.fetchedContents(library, fetched, complete)) tell(Milestone.ContentsRestored)
-    }
-
-    private fun tell(milestone: Milestone) {
+internal class Milestones(private val context: Context) {
+    fun reached(milestone: Milestone) {
         val title =
             when (milestone) {
                 Milestone.CollectionsReady -> "Collections are ready on this phone"

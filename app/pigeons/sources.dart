@@ -206,30 +206,11 @@ class LibraryOnlyFolderMessage {
   EncryptionMessage encryption;
 }
 
-enum ShowFolderMessage {
-  shown,
+enum ShowFolderMessage { shown, notFound, needsConfig, configDoesNotFit }
 
-  notFound,
+enum RenameFolderMessage { renamed, notFound, invalidName }
 
-  needsConfig,
-
-  configDoesNotFit,
-}
-
-enum RenameFolderMessage {
-  renamed,
-  notFound,
-
-  invalidName,
-}
-
-enum ShowSubfolderMessage {
-  done,
-
-  notFound,
-
-  noSuchSubfolder,
-}
+enum ShowSubfolderMessage { done, notFound, noSuchSubfolder }
 
 @HostApi()
 abstract class SourcesApi {

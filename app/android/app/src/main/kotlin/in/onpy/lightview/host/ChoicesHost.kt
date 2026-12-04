@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.host
 
-import `in`.onpy.lightview.engine.android.AlbumChange
-import `in`.onpy.lightview.engine.android.AlbumItemsChange
-import `in`.onpy.lightview.engine.android.CreateAlbumResult
+import `in`.onpy.lightview.engine.user.AlbumChange
+import `in`.onpy.lightview.engine.user.AlbumItemsChange
+import `in`.onpy.lightview.engine.user.CreateAlbumResult
 import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.host.choices.AlbumOutcome
 import `in`.onpy.lightview.host.choices.ChoicesApi

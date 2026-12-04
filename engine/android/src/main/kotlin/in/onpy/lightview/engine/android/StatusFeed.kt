@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android
 
-import androidx.work.WorkManager
-import androidx.work.WorkQuery
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import app.cash.sqldelight.coroutines.mapToOne
-import `in`.onpy.lightview.engine.android.work.Scheduler
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.FolderProgress
+import `in`.onpy.lightview.engine.library.EngineStatus
+import `in`.onpy.lightview.engine.library.FolderStatus
+import `in`.onpy.lightview.engine.library.ScanSummary
 import `in`.onpy.lightview.engine.pipeline.PipelineStatus
 import `in`.onpy.lightview.engine.pipeline.StageId
+import `in`.onpy.lightview.engine.settings.EngineSettings
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.store.KeptStore
 import kotlinx.coroutines.Dispatchers
@@ -27,8 +28,7 @@ internal class StatusFeed(
     private val database: CatalogDatabase,
     private val kept: KeptStore,
     private val settingsStore: SettingsStore,
-    private val workManager: WorkManager,
-    /** What the pipeline is doing. */
+    private val nextPeriodicRun: () -> Flow<Instant?>,
     private val pipeline: StateFlow<PipelineStatus>,
     private val previewsSince: (EngineSettings) -> Long,
     private val storagePaused: Flow<Boolean>,
@@ -99,20 +99,13 @@ internal class StatusFeed(
                 .asFlow()
                 .mapToList(Dispatchers.IO),
             settingsStore.settings,
-            workManager.getWorkInfosFlow(
-                WorkQuery.fromUniqueWorkNames(Scheduler.PERIODIC, Scheduler.CHARGING),
-            ),
-        ) { folders, usage, settings, work ->
+            nextPeriodicRun(),
+        ) { folders, usage, settings, nextRun ->
             // Read the zone now, not once per process, so "today" follows a zone change.
             val today = LocalDate.now().toString()
             EngineStatus(
                 folders = folders.map { it.toFolderStatus() },
-                nextDailyRunAt =
-                    work
-                        .filter { it.periodicityInfo != null }
-                        .minOfOrNull { it.nextScheduleTimeMillis }
-                        ?.takeIf { it != Long.MAX_VALUE }
-                        ?.let(Instant::ofEpochMilli),
+                nextDailyRunAt = nextRun,
                 settings = settings,
                 downloadedTodayBytes = usage.firstOrNull { it.day == today }?.bytes ?: 0,
                 keptMasterBytes = 0,

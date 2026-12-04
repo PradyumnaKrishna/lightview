@@ -11,9 +11,7 @@ import '../../domain/models/mark.dart';
 import '../../domain/models/media_item.dart';
 import '../../domain/models/people.dart';
 import '../../domain/models/scope.dart';
-import '../../infrastructure/engine/clients.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
 import '../../providers/viewer_providers.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
@@ -46,21 +44,10 @@ class ViewerPage extends ConsumerStatefulWidget {
 }
 
 class _ViewerPageState extends ConsumerState<ViewerPage> {
+  late final _visit = ViewerVisit(id: widget.id, at: widget.at, scope: widget.scope, onMarksFailed: _marksFailed);
   late final _pages = PageController(initialPage: widget.at);
 
-  late int _current = widget.at;
-
   late int _heading = widget.at;
-
-  late String? _shownId = widget.id;
-  DateTime? _shownAt;
-
-  /// The list paged through and its items read so far, by number. It stays ([_holding]) while
-  /// the viewer moves to where a new list has the item shown, and for a person while their
-  /// list loads again.
-  LibraryIndex? _list;
-  final _listed = <int, MediaItem>{};
-  bool _holding = false;
 
   bool _bars = true;
   bool _zoomed = false;
@@ -77,30 +64,16 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   /// back down from it, so the photo doesn't jump as the details come back.
   double _photoStop = DetailsPanel.rest;
 
-  /// Marks set here, applied when the viewer closes: applied at once, an item hidden,
-  /// archived or unfavorited in Favorites would leave the list and the viewer would jump.
-  final Map<(String, Mark), bool> _pending = {};
-
-  /// What applying the marks on close changed, by mark and direction, so an Undo after
-  /// close reverses exactly the items whose mark moved.
-  final Map<(Mark, bool), Future<Set<String>>> _applied = {};
-
-  /// Read in [initState]: the marks are applied in [dispose], where providers can't be read.
-  late final ChoicesClient _choices;
-
   ModalRoute<void>? _route;
 
   /// The app's root overlay, read while mounted: marks applied on close that fail are said
   /// there, after the viewer has gone.
   late OverlayState _overlay;
 
-  /// The wording for [_overlay]'s toasts, read while mounted for the same reason.
   late AppLocalizations _l10n;
 
-  @override
-  void initState() {
-    super.initState();
-    _choices = ref.read(choicesClientProvider);
+  void _marksFailed() {
+    if (_overlay.mounted) showToastOver(_overlay, _l10n.viewerSaveFailed, kind: ToastKind.error);
   }
 
   @override
@@ -118,21 +91,6 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   @override
   void dispose() {
     _route?.animation?.removeStatusListener(_onRouteStatus);
-    final byChange = <(Mark, bool), Set<String>>{};
-    for (final MapEntry(key: (id, mark), value: on) in _pending.entries) {
-      byChange.putIfAbsent((mark, on), () => {}).add(id);
-    }
-    for (final MapEntry(key: (mark, on), value: ids) in byChange.entries) {
-      _applied[(mark, on)] = _choices
-          .setMark(ids, mark, on: on)
-          .then(
-            (r) => r.changed,
-            onError: (Object _) {
-              if (_overlay.mounted) showToastOver(_overlay, _l10n.viewerSaveFailed, kind: ToastKind.error);
-              return <String>{};
-            },
-          );
-    }
     if (PaintingBinding.instance.imageCache case final SplitImageCache cache) cache.clearViewer();
     _pages.dispose();
     _panel.dispose();
@@ -150,33 +108,27 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     }
   }
 
-  bool _marked(MediaItem item, Mark mark) =>
-      _pending[(item.id, mark)] ??
-      switch (mark) {
-        Mark.favorite => item.isFavorite,
-        Mark.hidden =>
-          ref.read(viewerItemProvider(item.id)).value?.details?.isHidden ?? widget.scope?.kind == ScopeKind.hidden,
-        Mark.archived =>
-          ref.read(viewerItemProvider(item.id)).value?.details?.isArchived ?? widget.scope?.kind == ScopeKind.archived,
-      };
+  int get _current => widget.scope == null ? 0 : ref.read(viewerListingProvider(_visit)).at;
+
+  /// Hidden and archived come from its details once read, and until then from the list.
+  bool _markedBefore(MediaItem item, Mark mark) => switch (mark) {
+    Mark.favorite => item.isFavorite,
+    Mark.hidden =>
+      ref.read(viewerItemProvider(item.id)).value?.details?.isHidden ?? widget.scope?.kind == ScopeKind.hidden,
+    Mark.archived =>
+      ref.read(viewerItemProvider(item.id)).value?.details?.isArchived ?? widget.scope?.kind == ScopeKind.archived,
+  };
 
   void _mark(MediaItem item, Mark mark, {required bool on}) {
     final l10n = context.l10n;
     if (!item.isMarkable) return showToast(context, l10n.choicesNotReady(1));
-    setState(() => _pending[(item.id, mark)] = on);
+    final marks = ref.read(viewerMarksProvider(_visit).notifier)..mark(item.id, mark, on: on);
     showToast(
       context,
       markedText(l10n, mark, on: on, count: 1),
       kind: ToastKind.success,
-      action: (l10n.commonUndo, () => _undo(item, mark, on: on)),
+      action: (l10n.commonUndo, () => unawaited(marks.undo(item.id, mark, on: on))),
     );
-  }
-
-  Future<void> _undo(MediaItem item, Mark mark, {required bool on}) async {
-    if (mounted) return setState(() => _pending[(item.id, mark)] = !on);
-    // Closed meanwhile: the mark went to the engine; reverse it only if it moved.
-    final changed = await _applied[(mark, on)];
-    if (changed != null && changed.contains(item.id)) await _choices.setMark({item.id}, mark, on: !on);
   }
 
   void _toggleBars() {
@@ -185,7 +137,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   }
 
   void _showDetails() {
-    if (_details || _itemAt(_current) == null) return;
+    if (_details || _shownItem() == null) return;
     setState(() => _details = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_panel.isAttached) {
@@ -244,7 +196,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
 
   void _onFace(FaceInItem? face) {
     if (!_faces || face == null) return _showFaces(face);
-    if (ref.read(selectedFaceProvider)?.key == face.face.key) return openFace(context, face);
+    if (ref.read(selectedFaceProvider)?.key == face.face.key) return openFace(context, ref, face);
     ref.read(selectedFaceProvider.notifier).select(face.face);
   }
 
@@ -257,24 +209,25 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   }
 
   void _back() {
-    final shown = _shownId;
+    final shown = widget.scope == null ? widget.id : ref.read(viewerListingProvider(_visit)).shownId;
     if (shown != null && ref.read(selectedFaceInItemProvider(shown)) != null) {
       return ref.read(selectedFaceProvider.notifier).clear();
     }
     _faces ? _closeFaces() : _closeDetails();
   }
 
-  /// Watched through [watcher] when given: a page's builder runs after this build.
-  MediaItem? _itemAt(int number, [WidgetRef? watcher]) {
-    final ref = watcher ?? this.ref;
+  /// Item [number] of [index], watched through [ref]: a page's builder runs after this build.
+  MediaItem? _itemAt(WidgetRef ref, LibraryIndex? index, int number) => switch (widget.scope) {
+    null => ref.watch(singleItemProvider(widget.id)).value,
+    final scope => index == null ? null : ref.watch(listedItemProvider((scope, index, number))),
+  };
+
+  MediaItem? _shownItem() {
     final scope = widget.scope;
-    if (scope == null) return ref.watch(singleItemProvider(widget.id)).value;
-    if (_holding) return _listed[number];
-    final index = _list;
-    if (index == null || !index.contains(number)) return null;
-    final item = viewerItemAt(ref, scope, index, number);
-    if (item != null) _listed[number] = item;
-    return item;
+    if (scope == null) return ref.read(singleItemProvider(widget.id)).value;
+    final listing = ref.read(viewerListingProvider(_visit));
+    final index = listing.index;
+    return index == null ? null : ref.read(listedItemProvider((scope, index, listing.at)));
   }
 
   void _onPinch() {
@@ -283,70 +236,34 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     }
   }
 
-  /// True until the viewer is on the item's new place: while those months load, and while it moves.
-  bool _follow(Scope scope, LibraryIndex index) {
-    final shownId = _shownId;
-    if (shownId == null) return false;
-    if (index.contains(_current) && viewerItemAt(ref, scope, index, _current)?.id == shownId) return false;
-    final at = _shownAt;
-    final chunks = {
-      if (index.contains(_current)) index.chunkOf(_current),
-      if (at != null) ...index.chunks.where((c) => !at.isBefore(c.from) && at.isBefore(c.until)),
-    };
-    var loading = false;
-    for (final chunk in chunks) {
-      final byDay = ref.watch(chunkProvider((scope, chunk))).value;
-      if (byDay == null) {
-        loading = true;
-        continue;
-      }
-      for (final MapEntry(key: day, value: items) in byDay.entries) {
-        final within = items.indexWhere((i) => i.id == shownId);
-        final dayIndex = index.days.indexWhere((d) => d.day == day);
-        if (within < 0 || dayIndex < 0) continue;
-        final moved = index.startOf(dayIndex) + within;
-        if (moved == _current) return false;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          setState(() => _current = moved);
-          // Not jumpToPage: measured against the list still laid out, a place past its end
-          // springs back to its last page.
-          if (_pages.hasClients) _pages.position.correctPixels(moved * _pages.position.viewportDimension);
-        });
-        return true;
-      }
-    }
-    return loading;
-  }
-
   @override
   Widget build(BuildContext context) {
+    // Watched first, as long as the viewer is open: the marks are applied once it closes.
+    final marks = ref.watch(viewerMarksProvider(_visit));
     final scope = widget.scope;
     final int count;
+    final LibraryIndex? index;
+    final int current;
     if (scope == null) {
       final single = ref.watch(singleItemProvider(widget.id));
       if (single.isLoading && !single.hasValue) return const Scaffold(body: StateView.loading());
-      count = single.value == null ? 0 : 1;
+      (index, current, count) = (null, 0, single.value == null ? 0 : 1);
     } else {
-      final listed = ref.watch(libraryIndexProvider(scope));
-      final waiting = _list != null && scope.kind == ScopeKind.person && listed.isLoading;
-      final index = listed.value;
-      if (!waiting && index == null) return const Scaffold(body: StateView.loading());
-      // Until the viewer has moved to the item's new place, the list stays as it was: the new
-      // one may have nothing, or another item, where the viewer is.
-      _holding = waiting || (_follow(scope, index!) && _list != null);
-      if (!_holding && index != _list) {
-        _list = index;
-        _listed.clear();
-      }
-      count = _list!.itemCount;
+      final listing = ref.watch(viewerListingProvider(_visit));
+      // Moved to where a changed list has the item shown: the pages follow. Not jumpToPage:
+      // measured against the list still laid out, a place past its end springs back to its
+      // last page.
+      ref.listen(viewerListingProvider(_visit).select((l) => l.at), (_, at) {
+        if (_pages.hasClients && _pages.page?.round() != at) {
+          _pages.position.correctPixels(at * _pages.position.viewportDimension);
+        }
+      });
+      if (listing.index == null) return const Scaffold(body: StateView.loading());
+      (index, current, count) = (listing.index, listing.at, listing.index!.itemCount);
     }
-    if (_current < 0 || _current >= count) return const Scaffold(body: SizedBox.shrink());
-    final item = _itemAt(_current);
-    if (item != null && (_shownId ?? item.id) == item.id) {
-      _shownId = item.id;
-      _shownAt = item.capturedAt;
-    }
+    if (current < 0 || current >= count) return const Scaffold(body: SizedBox.shrink());
+    bool marked(MediaItem item, Mark mark) => marks[(item.id, mark)] ?? _markedBefore(item, mark);
+    final item = _itemAt(ref, index, current);
     if (item != null) {
       ref.watch(viewerItemProvider(item.id).select((i) => (i.value?.details?.isHidden, i.value?.details?.isArchived)));
     }
@@ -360,12 +277,9 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
       pages: (context, swipe) => NotificationListener<ScrollEndNotification>(
         onNotification: (notification) {
           final page = _pages.page?.round();
-          if (notification.depth == 0 && page != null && page != _current) {
-            setState(() {
-              _current = page;
-              _zoomed = false;
-              _shownId = null;
-            });
+          if (notification.depth == 0 && page != null && page != current) {
+            setState(() => _zoomed = false);
+            ref.read(viewerListingProvider(_visit).notifier).paged(page);
             ref.read(motionPlayingProvider.notifier).stop();
             ref.read(selectedFaceProvider.notifier).clear();
           }
@@ -374,19 +288,18 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
         child: PageView.builder(
           controller: _pages,
           itemCount: count,
-          // The pages either side are built while off screen, so their photos are ready.
           allowImplicitScrolling: true,
           onPageChanged: (page) => setState(() => _heading = page),
           physics: _zoomed || swipe.holdPages ? const NeverScrollableScrollPhysics() : null,
           itemBuilder: (context, n) => Consumer(
             builder: (context, ref, _) {
-              final item = _itemAt(n, ref);
+              final item = _itemAt(ref, index, n);
               if (item == null) return Semantics(label: context.l10n.commonLoading, child: const SizedBox.expand());
               return AssetPage(
                 key: ValueKey(item.id),
                 item: item,
-                settled: n == _current,
-                prepared: (n - _current).abs() == 1 || (n - _heading).abs() == 1,
+                settled: n == current,
+                prepared: (n - current).abs() == 1 || (n - _heading).abs() == 1,
                 barsVisible: _bars && !swipe.dragging,
                 facesOpen: _faces,
                 onFace: _details ? _onFace : null,
@@ -409,8 +322,8 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
               visible: _bars && !swipe.dragging,
               child: ViewerTopBar(
                 item: item,
-                hidden: scope == null ? item != null && _marked(item, Mark.hidden) : scope.kind == ScopeKind.hidden,
-                marked: _marked,
+                hidden: scope == null ? item != null && marked(item, Mark.hidden) : scope.kind == ScopeKind.hidden,
+                marked: marked,
                 onMark: _mark,
                 onInfo: _showDetails,
               ),
@@ -422,7 +335,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
             bottom: 0,
             child: _Fade(
               visible: _bars && !swipe.dragging && !_details,
-              child: ViewerBottomBar(item: item, marked: _marked, onMark: _mark),
+              child: ViewerBottomBar(item: item, marked: marked, onMark: _mark),
             ),
           ),
         ],
@@ -464,7 +377,6 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
                       faces: _faces,
                       onFace: _onFace,
                       onDone: _closeFaces,
-                      // Built again after the list was loading, it stays where it was.
                       initialExtent: _panelUp ? _rest : 0,
                     ),
                   ),

@@ -1,15 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android
 
-import `in`.onpy.lightview.engine.source.SourceError
-
-/**
- * Whether a later attempt may succeed without the user: a dropped connection or a
- * server error may, while lost access or an expired sign-in waits for them (and is
- * shown as such), so retrying it would only spend battery.
- */
-internal val SourceError.mayPassOnItsOwn: Boolean
-    get() = this != SourceError.PermissionRevoked && this != SourceError.AuthExpired
+import `in`.onpy.lightview.engine.settings.PreviewScope
 
 /** [days] is null when no daily limit is set. */
 data class PreviewEstimate(

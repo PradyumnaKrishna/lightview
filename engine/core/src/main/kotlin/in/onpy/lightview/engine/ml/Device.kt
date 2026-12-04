@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.android
+package `in`.onpy.lightview.engine.ml
 
-import `in`.onpy.lightview.engine.ml.Analysis
-import `in`.onpy.lightview.engine.ml.Model
-import `in`.onpy.lightview.engine.ml.PhoneLoad
-import `in`.onpy.lightview.engine.ml.onnx.Acceleration
-import `in`.onpy.lightview.engine.ml.onnx.Threading
+import `in`.onpy.lightview.engine.diagnostics.Logger
 import `in`.onpy.lightview.engine.work.Placement
 import java.io.File
 import java.io.IOException
@@ -16,28 +12,29 @@ import java.io.IOException
  * can tell what the last one died with. Memory exits count for this app [version] only, so an update
  * releases a hold.
  */
-internal class Device(
+class Device(
     private val markers: File,
     private val phone: PhoneLoad,
     private val version: Long,
     private val capable: () -> Boolean,
+    private val log: Logger = Logger.None,
 ) : PhoneLoad by phone,
     Acceleration {
     @Volatile
     private var started = false
 
+    enum class Exit { NativeCrash, Memory, Other }
+
     /**
-     * Settles the markers the previous process left, given how it ended ([exit], from
-     * [Reliability.recordExits]). A native crash or a memory exit with r50 open under XNNPACK sends
-     * r50 to the CPU for good; a memory exit with r50 open on the CPU counts towards holding it.
-     * Until this runs, r50 is held.
+     * A native crash or memory exit with r50 under XNNPACK sends r50 to the CPU for good; a memory exit
+     * on the CPU counts towards holding it. Until this runs, r50 is held.
      */
-    fun started(exit: String?) {
-        val memory = exit == Reliability.LOW_MEMORY || exit == Reliability.MEMORY_LIMIT
+    fun started(exit: Exit) {
+        val memory = exit == Exit.Memory
         markers.listFiles { file -> file.name.endsWith(OPEN) }?.forEach { open ->
             val key = open.name.removeSuffix(OPEN)
             if (read(open) == XNNPACK) {
-                if (memory || exit == Reliability.NATIVE_CRASH) write(cpu(key), "")
+                if (memory || exit == Exit.NativeCrash) write(cpu(key), "")
             } else if (memory) {
                 write(held(key), "${memoryExits(key) + 1} $version")
             }
@@ -49,7 +46,7 @@ internal class Device(
     override fun threading(model: Model): Threading {
         val placement = Placement.current()
         return Threading.at(placement).also {
-            EngineLog.debug(
+            log.debug(
                 "analysis: ${model.name} opens with ${it.threads} threads, spin ${it.spin.name.lowercase()}: $placement",
             )
         }
@@ -71,7 +68,7 @@ internal class Device(
                 memoryExits == 0 &&
                 !sentToCpu
         val accelerated = write(open(key), if (xnnpack) XNNPACK else CPU) && xnnpack
-        EngineLog.debug(
+        log.debug(
             "analysis: ${model.name} opens on ${if (accelerated) "XNNPACK" else "the CPU"}: " +
                 "headroom ${headroom shr 20} MB, capable $capable, memory exits $memoryExits, sent to CPU $sentToCpu",
         )
@@ -79,7 +76,7 @@ internal class Device(
     }
 
     override fun refused(model: Model, why: String) {
-        EngineLog.warn("analysis: XNNPACK refused ${model.name}, which runs on the CPU from now on: $why")
+        log.warn("analysis: XNNPACK refused ${model.name}, which runs on the CPU from now on: $why")
         write(cpu(model.key.value), "")
         write(open(model.key.value), CPU)
     }
@@ -108,7 +105,7 @@ internal class Device(
             file.writeText(text)
             true
         } catch (e: IOException) {
-            EngineLog.warn("analysis: could not write ${file.name}: $e")
+            log.warn("analysis: could not write ${file.name}: $e")
             false
         }
 

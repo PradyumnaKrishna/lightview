@@ -6,24 +6,16 @@
       debug builds, and without it Android refuses every lookup ("no such host").
     -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Progress notification, with a Pause action, while preview downloads run. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Visible-item downloads honour Wi-Fi-only, so the engine checks whether the network is metered. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!--
-      Passes run as a dataSync foreground service when the app is exempt from battery
-      optimisation (the only case Android allows it from the background), and backups and
-      restores the user starts run as one too.
-    -->
+    <!-- dataSync from the background only works when the app is exempt from battery optimisation. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <!-- "Index now" and "Download previews now" as user-initiated data transfer jobs (Android 14+). -->
     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
-    <!-- Analysis's own job is persisted (AnalysisJobs), so a first pass goes on after a reboot. -->
+    <!-- Analysis's own job is persisted, so a first pass goes on after a reboot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application>
-        <!-- Originals for the app's own player; read-only and not exported. -->
         <provider
             android:name="in.onpy.lightview.engine.android.preview.MediaContentProvider"
             android:authorities="${applicationId}.media"
@@ -37,26 +29,23 @@
             android:name="in.onpy.lightview.engine.android.StopDownloadReceiver"
             android:exported="false" />
 
-        <!-- WorkManager's foreground service, declared with the type our passes use. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
-        <!-- Holds the app in front while a backup or restore the user started runs (OwnerTasks). -->
         <service
             android:name="in.onpy.lightview.engine.android.OwnerTaskService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- Only ever scheduled on Android 14+ (TransferJobs); declaring it earlier is harmless. -->
+        <!-- Only ever scheduled on Android 14+; declaring it earlier is harmless. -->
         <service
             android:name="in.onpy.lightview.engine.android.work.TransferJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"
             tools:targetApi="34" />
 
-        <!-- The Analysis stage's own job (AnalysisJobs): only the system starts it. -->
         <service
             android:name="in.onpy.lightview.engine.android.work.AnalysisJobService"
             android:exported="false"

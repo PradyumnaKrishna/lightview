@@ -17,21 +17,9 @@ import `in`.onpy.lightview.engine.sync.IntentKind
 import java.text.NumberFormat
 
 /**
- * The one notification for background work: titled by the running stage, with what is left
- * of it as counted when its slice began, and a bar without an end (a slice's own count would
- * restart at every slice).
- *
- * Each run (a worker, a job) holds its own handle; the notification shows while any handle
- * is open and goes when the last is [dismiss]ed. Foreground services and user-initiated
- * jobs show it under the same ID ([build]), and mark their handle [required].
- *
- * Analysis shows none: it is routine work the user didn't start, which photo apps keep out
- * of the shade, showing its progress in the app. Runs with a [required] handle never analyse
- * ([LightViewEngine.runInBackground]), but one waiting for its turn while another run analyses
- * must still show something: the generic title, with no count.
- *
- * Shown only if notifications are allowed, and updated at most once a second (Android
- * drops faster updates) unless the stage changed.
+ * Its bar has no end, as a slice's own count would restart at every slice. Each run holds its own
+ * handle; the notification goes when the last is dismissed. Analysis shows none: it is routine
+ * work the user didn't start.
  */
 internal class WorkNotification(private val context: Context) {
     val id = ID

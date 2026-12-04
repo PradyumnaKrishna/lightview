@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.android
+package `in`.onpy.lightview.engine.library
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.crypt.ConfigCheck
@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.crypt.CryptKeys
 import `in`.onpy.lightview.engine.crypt.CryptProblem
 import `in`.onpy.lightview.engine.crypt.CryptSource
 import `in`.onpy.lightview.engine.crypt.NameCipher
+import `in`.onpy.lightview.engine.io.SecretStore
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.Browse
 import `in`.onpy.lightview.engine.source.DRIVE_API
@@ -34,7 +35,7 @@ import `in`.onpy.lightview.engine.user.folderKey
  * The folder list is synced with the user's choices; which folders this phone shows, and what it
  * hides inside them, are its own. The catalog holds only the folders shown here.
  */
-class Folders internal constructor(
+class Folders(
     private val database: CatalogDatabase,
     private val userData: UserData,
     private val changed: () -> Unit,
@@ -292,11 +293,7 @@ class Folders internal constructor(
         return true
     }
 
-    /**
-     * Adds a folder of [kind] at [root] to the library as [name], or shows it here when the
-     * library has it; tests add their own kinds this way.
-     */
-    internal fun add(kind: String, root: String, name: String, cryptCheck: String? = null): AddFolderResult {
+    fun add(kind: String, root: String, name: String, cryptCheck: String? = null): AddFolderResult {
         database.librarySourceQueries.byRoot(kind, root).executeAsOneOrNull()?.let {
             return AddFolderResult.AlreadyAdded(it)
         }

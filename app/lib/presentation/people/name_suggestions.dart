@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/people.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../ui/components/section_header.dart';
 import '../../ui/palette.dart';
@@ -27,7 +26,6 @@ class NameSuggestions extends ConsumerStatefulWidget {
 
   final String typed;
 
-  /// People left out of the list, their names still kept from the contacts.
   final Set<String> exclude;
   final ValueChanged<Person> onPerson;
   final ValueChanged<String> onContact;
@@ -41,7 +39,7 @@ class NameSuggestions extends ConsumerStatefulWidget {
 }
 
 class _NameSuggestionsState extends ConsumerState<NameSuggestions> {
-  late final _people = ref.read(peopleClientProvider);
+  late final _people = ref.read(peopleProvider.notifier);
   late final AppLifecycleListener _lifecycle;
   ContactsAccess? _access;
 
@@ -50,7 +48,6 @@ class _NameSuggestionsState extends ConsumerState<NameSuggestions> {
   @override
   void initState() {
     super.initState();
-    // Back from the app's settings page, where contacts may have been allowed.
     _lifecycle = AppLifecycleListener(onResume: () => _setAccess(_people.contactsAccess()));
     _setAccess(_people.contactsAccess());
   }
@@ -86,15 +83,11 @@ class _NameSuggestionsState extends ConsumerState<NameSuggestions> {
   Widget build(BuildContext context) {
     final everyone = ref.watch(namedPeopleProvider);
     final words = widget.typed.toLowerCase();
-    // Contacts with a name someone has are left out: that person is listed above, unless the
-    // list leaves them out, when the name can't be anyone else's either.
     final taken = {for (final p in everyone) p.name!.toLowerCase()};
-    // With the keyboard up, fewer, so what comes after stays in view.
     final shown = MediaQuery.viewInsetsOf(context).bottom > 0 ? 3 : 5;
     final contacts = switch (_access) {
       null => const <Widget>[],
       ContactsAccess.allowed => [
-        // The names last found, narrowed to the text as it is now until its own come.
         for (final n
             in _contacts
                 .where((n) => words.isNotEmpty && n.toLowerCase().contains(words) && !taken.contains(n.toLowerCase()))

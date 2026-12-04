@@ -7,7 +7,10 @@ import '../../domain/models/library_status.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
 import '../../l10n/l10n.dart';
+import '../../providers/backup_providers.dart';
 import '../../providers/engine_providers.dart';
+import '../../providers/settings_providers.dart';
+import '../../providers/sync_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/list_row.dart';
@@ -43,9 +46,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 
   @override
   Widget build(BuildContext context) {
-    final backup = ref.read(backupClientProvider);
-    final device = ref.read(deviceClientProvider);
-    // Watched so the Backup dialog and the export sheet have them at once.
     final sizes = ref.watch(backupSizesProvider).value;
     final status = ref.watch(syncStatusProvider).value;
     final settings = ref.watch(settingsProvider).value;
@@ -53,26 +53,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     final library = ref.watch(statusProvider).value;
     final paused = settings != null && settings.pause is! Running;
     final syncing = library?.running?.isSync ?? false;
-    // Once the pushed status agrees, it alone decides again. Turned on and still joining in
-    // the background (or waiting for the recovery key) shows as on.
+    // Turned on and still joining (or waiting for the recovery key) shows as on.
     ref.listen(syncStatusProvider.select((s) => _switchedOn(s.value)), (_, on) {
       if (on == _switched) setState(() => _switched = null);
     });
     final on = _switched ?? _switchedOn(status) ?? false;
     final deleting = status?.intents.where((i) => i.kind == SyncIntentKind.deleteAll).firstOrNull;
-    ref.listen(syncStatusProvider.select((s) => s.value?.intents.any((i) => i.kind == SyncIntentKind.deleteAll)), (
-      was,
-      now,
-    ) {
-      if (was == true && now == false) {
-        ref
-          ..invalidate(syncDriveDataProvider)
-          ..invalidate(driveSpaceProvider);
-      }
-    });
-    // Delete is offered unless one runs or Drive is known to hold nothing: with no folder
-    // grant yet (a fresh install whose recovery key is lost) it can't be known, and this is
-    // the way out.
+    // Unknown with no folder grant yet (a fresh install whose recovery key is lost): Delete is
+    // then the way out.
     final canDelete = deleting == null && ref.watch(syncDriveDataProvider).value != false;
     final l10n = context.l10n;
     return PageScaffold(
@@ -88,7 +76,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           ),
           if (on && status != null) ...[
             _statusRow(status, library, paused: paused, syncing: syncing),
-            // No end to show: what is left is counted afresh at every slice, in the subtitle.
             if (syncing)
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: Space.l),
@@ -134,9 +121,9 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           const Divider(height: Space.xxl),
           ListRow(
             title: l10n.backupExportToFile,
-            onTap: sizes == null ? null : () => backUpToFile(context, device, backup, sizes),
+            onTap: sizes == null ? null : () => backUpToFile(context, ref, sizes),
           ),
-          ListRow(title: l10n.backupRestoreFromFile, onTap: () => restoreFromFile(context, device, backup)),
+          ListRow(title: l10n.backupRestoreFromFile, onTap: () => restoreFromFile(context, ref)),
           const RecoveryKeyGroup(),
         ],
       ),
@@ -156,17 +143,16 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           children: [
             AppButton(
               emphasis: ButtonEmphasis.tonal,
-              onPressed: () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running())),
+              onPressed: () => ref.read(settingsProvider.notifier).change(const SetPause(Running())),
               label: context.l10n.commonResume,
             ),
             if (needsKey) _enterKey(),
           ],
         ),
         (false, _, true) => _enterKey(),
-        // There is no pause: the next sync goes on from where this one stopped.
         (false, true, false) => AppButton(
           emphasis: ButtonEmphasis.plain,
-          onPressed: ref.read(syncClientProvider).cancelSync,
+          onPressed: ref.read(syncStatusProvider.notifier).cancelSync,
           label: MaterialLocalizations.of(context).cancelButtonLabel,
         ),
         (false, false, false) => AppButton(
@@ -197,8 +183,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         AsyncData() || AsyncError() => l10n.backupSpaceUnknown,
         _ => null,
       },
-      // Still asking Drive, it takes no tap, so the dialog never says it can't tell when it soon
-      // can. Unknown space still opens the dialog while Delete is offered: it is the way out.
+      // Unknown space still opens the dialog while Delete is offered: it is the way out.
       onTap: asked.isLoading || (space == null && onDelete == null)
           ? null
           : () => showDriveSpace(context, space, onDelete: onDelete),
@@ -206,7 +191,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   }
 
   Future<void> _deleteNow() async {
-    final outcome = await ref.read(syncClientProvider).deleteDriveData();
+    final outcome = await ref.read(syncStatusProvider.notifier).deleteDriveData();
     if (outcome is DeleteDriveDataFailed && mounted) {
       showToast(context, syncProblemText(context.l10n, outcome.problem), kind: ToastKind.error);
     }
@@ -222,7 +207,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         !mounted) {
       return;
     }
-    await ref.read(syncClientProvider).cancelIntent(id);
+    await ref.read(syncStatusProvider.notifier).cancelIntent(id);
   }
 
   Future<void> _toggle(bool turnOn) async {
@@ -240,7 +225,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     try {
       final onMobileData = await askMobileData(context, ref, NowAction.sync);
       if (onMobileData == null || !mounted) return;
-      await ref.read(syncClientProvider).syncNow(onMobileData: onMobileData);
+      await ref.read(syncStatusProvider.notifier).syncNow(onMobileData: onMobileData);
     } on PlatformException {
       if (mounted) showToast(context, context.l10n.backupCouldntStart, kind: ToastKind.error);
     } finally {

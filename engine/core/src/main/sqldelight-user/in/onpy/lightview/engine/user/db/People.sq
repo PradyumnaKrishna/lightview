@@ -4,7 +4,7 @@
 
 -- A person merged into another, or removed, has no row; its faces stay in person_face.
 CREATE TABLE person (
-    id TEXT NOT NULL PRIMARY KEY,      -- UUID
+    id TEXT NOT NULL PRIMARY KEY,
     name TEXT,                         -- null: not named yet
     hidden INTEGER NOT NULL,
     cover TEXT                         -- a face key; null: People picks the best cover
