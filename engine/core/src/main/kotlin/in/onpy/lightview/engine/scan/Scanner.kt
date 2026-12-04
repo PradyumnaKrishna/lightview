@@ -4,6 +4,10 @@ package `in`.onpy.lightview.engine.scan
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.KnownForSource
 import `in`.onpy.lightview.engine.catalog.db.SweepCandidates
+import `in`.onpy.lightview.engine.source.Change
+import `in`.onpy.lightview.engine.source.ChangeFeed
+import `in`.onpy.lightview.engine.source.Changes
+import `in`.onpy.lightview.engine.source.FeedCursor
 import `in`.onpy.lightview.engine.source.Listing
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
@@ -34,21 +38,8 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * A [ChangeFeed] shows changes between walks but never hides a file; only a walk does.
  *
- * The sweep that hides unseen files is guarded twice. A sweep larger than
- * [sweepGuard] allows is held, not applied, until the user decides ([resolveHeldSweep]):
- * an empty or truncated listing reported as success looks exactly like that. A sweep
- * within it hides only the files the source confirms gone when asked directly
- * ([MediaSource.probe]); a file it cannot answer about waits for the next walk.
- *
- * @param maxWalkAge a walk older than this is abandoned and started afresh: one
- *   stitched together over many days says little about any one moment.
- * @param freshAfter a complete walk is repeated once it is this old, and so is an incomplete
- *   one whose folders failed for reasons that won't pass on their own ([SourceError.passes]).
- * @param retryIncompleteAfter any other incomplete walk is repeated once it is this old.
- * @param overdueAfter a walk due by age starts in any run, not only a background one, once
- *   the last complete walk is this old ([needsWalk]).
- * @param activity reports each folder as it is listed, for the app's Activity page.
- * @param sweepGuard how large a sweep may be before it waits for the user.
+ * @param maxWalkAge a walk stitched together over longer than this says little about any one
+ *   moment, so it is abandoned and started afresh.
  */
 class Scanner(
     private val db: CatalogDatabase,
@@ -59,17 +50,13 @@ class Scanner(
     private val freshAfter: Duration = Duration.ofHours(20),
     private val retryIncompleteAfter: Duration = Duration.ofHours(6),
     private val overdueAfter: Duration = Duration.ofDays(3),
+    private val feedEvery: Duration = Duration.ofMinutes(15),
     private val activity: Activity = Activity(clock),
     private val sweepGuard: SweepGuard = SweepGuard(),
 ) {
     /**
-     * Whether [sourceId] should be walked now: a walk is in progress, or the last one
-     * is due for repeating, or the user asked to index at [freshSince] (epoch millis)
-     * and no complete walk has started since. So a request the system restarts (after
-     * an app update, say) resumes or skips what it already walked instead of walking
-     * everything again. A folder with folders hidden everywhere that no walk has placed yet
-     * (an upgraded or rebuilt catalog) is walked at once, so their files leave the timeline
-     * and their reads.
+     * [freshSince] (epoch millis) is compared with the last complete walk's start, so a request
+     * the system restarts resumes or skips what it already walked instead of walking again.
      *
      * A walk due by age alone starts only in a [background] run, so the user rarely sees one,
      * unless it is [overdueAfter]: an app kept open through every background run still walks.
@@ -84,7 +71,8 @@ class Scanner(
         val due =
             when (status) {
                 ScanStatus.Complete -> {
-                    last.started_at < now - freshAfter.toMillis()
+                    last.started_at < now - freshAfter.toMillis() ||
+                        db.scanRunQueries.feedExpired(sourceId).executeAsOne()
                 }
 
                 ScanStatus.Incomplete -> {
@@ -126,7 +114,11 @@ class Scanner(
         source: MediaSource,
         shouldContinue: suspend () -> Boolean = { true },
     ): ScanReport {
-        val runId = resumeOrStart(sourceId, source.root)
+        val resumes =
+            db.scanRunQueries.running(sourceId).executeAsOneOrNull()?.let {
+                it.started_at >= clock.millis() - maxWalkAge.toMillis()
+            } == true
+        val runId = resumeOrStart(sourceId, source.root, if (resumes) null else cursorBefore(sourceId, source))
         return try {
             walk(sourceId, runId, source, shouldContinue) ?: finishWalk(sourceId, runId, source, shouldContinue)
         } catch (e: CancellationException) {
@@ -141,7 +133,24 @@ class Scanner(
         }
     }
 
-    private fun resumeOrStart(sourceId: Long, root: SourceDir): Long =
+    /** Taken before the walk starts, so the feed later reads every change made during it. */
+    private suspend fun cursorBefore(sourceId: Long, source: MediaSource): String? =
+        when (val cursor = (source as? ChangeFeed)?.let { withContext(Dispatchers.IO) { it.cursor() } }) {
+            is FeedCursor.At -> {
+                cursor.value
+            }
+
+            is FeedCursor.Failed -> {
+                null
+            }
+
+            FeedCursor.NoFeed, null -> {
+                db.scanRunQueries.noFeed(sourceId)
+                null
+            }
+        }
+
+    private fun resumeOrStart(sourceId: Long, root: SourceDir, cursor: String?): Long =
         db.transactionWithResult {
             val now = clock.millis()
             val running = db.scanRunQueries.running(sourceId).executeAsOneOrNull()
@@ -152,7 +161,7 @@ class Scanner(
             }
             running?.let { db.walkQueries.finished(it.id) }
             db.scanRunQueries.markAbandoned(now = now, sourceId = sourceId)
-            db.scanRunQueries.start(sourceId, now)
+            db.scanRunQueries.start(sourceId, now, cursor)
             db.scanRunQueries
                 .lastInsertedId()
                 .executeAsOne()
@@ -252,11 +261,11 @@ class Scanner(
                 }
             }
             // The root too: it tells a folder listed since source_dir began (exclusionsUnplaced).
-            if (dir.path.isEmpty()) db.librarySourceQueries.putDir(sourceId, dir.folderId, "")
+            if (dir.path.isEmpty()) db.librarySourceQueries.putDir(sourceId, path = "", dirId = dir.folderId)
             for (sub in listing.dirs) {
                 db.walkQueries.addDir(runId, sub.id, sub.path)
                 // By ID, so a folder hidden everywhere (excluded_dir) is found wherever it is now.
-                db.librarySourceQueries.putDir(sourceId, sub.folderId, sub.path)
+                db.librarySourceQueries.putDir(sourceId, path = sub.path, dirId = sub.folderId)
             }
             if (listing.complete) {
                 db.walkQueries.markDone(runId, dir.id)
@@ -332,10 +341,123 @@ class Scanner(
                 cause = null,
                 id = runId,
             )
+            db.scanRunQueries.feedFromWalk(sourceId, clock.millis(), runId)
             db.walkQueries.finished(runId)
         }
         return report(runId, failedDirs = emptyList())
     }
+
+    fun feedDue(sourceId: Long): Boolean =
+        db.scanRunQueries.feedDue(sourceId, clock.millis() - feedEvery.toMillis()).executeAsOne()
+
+    /**
+     * Records what changed since the stored cursor as a walk would, but hides nothing: removals
+     * are left to the next complete walk, which probes before hiding. The cursor is stored in the
+     * same transaction as the changes, so a read cut short is read again harmlessly.
+     *
+     * Call only when no walk is due or under way ([needsWalk]).
+     */
+    suspend fun follow(sourceId: Long, source: MediaSource): FeedReport {
+        val cursor =
+            db.scanRunQueries
+                .storedCursor(sourceId)
+                .executeAsOneOrNull()
+                ?.cursor
+        if (source !is ChangeFeed || cursor == null) return FeedReport.NoFeed
+        val read =
+            when (val changes = withContext(Dispatchers.IO) { source.changesSince(cursor) }) {
+                is Changes.Read -> {
+                    changes
+                }
+
+                Changes.Expired -> {
+                    db.scanRunQueries.feedRead(cursor = null, now = clock.millis(), sourceId = sourceId)
+                    return FeedReport.Expired
+                }
+
+                is Changes.Failed -> {
+                    db.scanRunQueries.feedChecked(clock.millis(), sourceId)
+                    return FeedReport.Failed(changes.error)
+                }
+            }
+        val runId =
+            db.scanRunQueries
+                .latest(sourceId)
+                .executeAsOne()
+                .id
+        val dirs =
+            db.librarySourceQueries
+                .dirs(sourceId)
+                .executeAsList()
+                .associateTo(HashMap()) { it.dir_id to it.path }
+        val tally = Tally()
+        val recorded = HashSet<String>()
+        val folders =
+            ArrayDeque(
+                read.changes.filterIsInstance<Change.Folder>().mapNotNull { folder ->
+                    val parent = folder.parents.firstNotNullOfOrNull(dirs::get) ?: return@mapNotNull null
+                    val path = if (parent.isEmpty()) folder.dir.path else "$parent/${folder.dir.path}"
+                    SourceDir(folder.dir.id, path).takeIf { dirs[it.folderId] != path }
+                },
+            )
+        var listed = 0
+        while (folders.isNotEmpty()) {
+            currentCoroutineContext().ensureActive()
+            if (++listed > MAX_FEED_FOLDERS) {
+                db.scanRunQueries.feedRead(cursor = null, now = clock.millis(), sourceId = sourceId)
+                return FeedReport.Expired
+            }
+            val dir = folders.removeFirst()
+            when (val listing = withContext(Dispatchers.IO) { source.list(dir) }) {
+                is Listing.Failed -> {
+                    db.scanRunQueries.feedChecked(clock.millis(), sourceId)
+                    return FeedReport.Failed(listing.error)
+                }
+
+                is Listing.Listed -> {
+                    db.transaction {
+                        db.librarySourceQueries.putDir(sourceId, path = dir.path, dirId = dir.folderId)
+                        for (entry in listing.files) {
+                            val kind = MediaKind.fromName(entry.name) ?: continue
+                            if (recorded.add(entry.locator)) {
+                                record(sourceId, runId, entry, kind, knownAt(sourceId, entry.locator), tally)
+                            }
+                        }
+                    }
+                    dirs[dir.folderId] = dir.path
+                    folders += listing.dirs
+                }
+            }
+        }
+        db.transaction {
+            for (change in read.changes) {
+                if (change !is Change.File) continue
+                // Outside the library, or moved out of it: the next complete walk settles it.
+                val parent = change.parents.firstNotNullOfOrNull(dirs::get) ?: continue
+                val kind = MediaKind.fromName(change.name) ?: continue
+                if (!recorded.add(change.locator)) continue
+                val entry =
+                    SourceEntry(
+                        change.locator,
+                        change.locator,
+                        change.name,
+                        parent,
+                        change.size,
+                        change.modifiedAt,
+                        change.mimeType,
+                    )
+                record(sourceId, runId, entry, kind, knownAt(sourceId, change.locator), tally)
+            }
+            createAssets(sourceId)
+            db.scanRunQueries.feedRead(read.cursor, clock.millis(), sourceId)
+        }
+        return FeedReport.Read(added = tally.added, changed = tally.changed, moved = tally.moved)
+    }
+
+    private fun knownAt(sourceId: Long, locator: String): KnownForSource? =
+        db.sourceObjectQueries.knownAt(sourceId, locator).executeAsOneOrNull()?.let {
+            KnownForSource(it.id, it.locator, it.name, it.parent_path, it.size, it.modified_at, it.missing_since)
+        }
 
     /**
      * Each answer is committed as it comes, so a pass cut short keeps what it learnt; asking all
@@ -589,6 +711,20 @@ class Scanner(
         var ignored = 0L
         var moved = 0L
     }
+}
+
+private const val MAX_FEED_FOLDERS = 100
+
+sealed interface FeedReport {
+    data class Read(val added: Long, val changed: Long, val moved: Long) : FeedReport {
+        val changedFiles: Boolean get() = added + changed + moved > 0
+    }
+
+    data object NoFeed : FeedReport
+
+    data object Expired : FeedReport
+
+    data class Failed(val error: SourceError) : FeedReport
 }
 
 /**

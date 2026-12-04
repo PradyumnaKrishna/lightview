@@ -64,7 +64,10 @@ internal class StatusFeed(
             status.copy(
                 folders = status.folders.map { it.with(bySource[it.id]) },
                 keptMasterBytes = masterBytes,
-                indexing = pipeline.running in INDEXING,
+                // A walk slice with no folder to walk only reads change feeds: a request each.
+                indexing =
+                    pipeline.running in INDEXING &&
+                        !(pipeline.running == StageId.Walk && pipeline.runningLeft == 0),
                 downloadingPreviews = pipeline.running == StageId.Previews,
                 pipeline = pipeline,
                 problemFiles = problems,

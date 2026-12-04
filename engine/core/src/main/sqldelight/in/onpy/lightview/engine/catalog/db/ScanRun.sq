@@ -18,15 +18,24 @@ CREATE TABLE scan_run (
     ignored INTEGER NOT NULL DEFAULT 0,
     error TEXT,
     cause TEXT,                  -- SourceError name: why it was incomplete, or why a running walk waits
-    -- Set when this complete walk would have hidden more files than the sweep guard
-    -- allows (Scanner): how many, held until the user approves or discards the sweep.
-    held_missing INTEGER
+    -- Held until the user approves or discards a sweep that hides more than the guard allows.
+    held_missing INTEGER,
+    -- Taken before the walk started and stored as the feed's once it completes, so no change made
+    -- during the walk is lost.
+    feed_cursor TEXT
+);
+
+-- cursor NULL: the source no longer took it, so a complete walk is due. No row: walks only.
+CREATE TABLE source_feed (
+    source_id INTEGER PRIMARY KEY REFERENCES library_source(id) ON DELETE CASCADE,
+    cursor TEXT,
+    checked_at INTEGER NOT NULL
 );
 
 CREATE INDEX scan_run_source ON scan_run(source_id, id);
 
 start:
-INSERT INTO scan_run(source_id, started_at, status) VALUES (?, ?, 'running');
+INSERT INTO scan_run(source_id, started_at, status, feed_cursor) VALUES (?, ?, 'running', ?);
 
 lastInsertedId:
 SELECT last_insert_rowid();
@@ -92,3 +101,29 @@ walkedInFull:
 SELECT EXISTS (SELECT 1 FROM library_source)
    AND NOT EXISTS (SELECT 1 FROM library_source s
                    WHERE NOT EXISTS (SELECT 1 FROM scan_run r WHERE r.source_id = s.id AND r.status = 'complete'));
+
+-- A walk that got no cursor still answers an expired one.
+feedFromWalk {
+    DELETE FROM source_feed WHERE source_id = :sourceId AND cursor IS NULL;
+    INSERT OR REPLACE INTO source_feed(source_id, cursor, checked_at)
+    SELECT source_id, feed_cursor, :now FROM scan_run WHERE id = :id AND feed_cursor IS NOT NULL;
+}
+
+noFeed:
+DELETE FROM source_feed WHERE source_id = ?;
+
+storedCursor:
+SELECT cursor FROM source_feed WHERE source_id = ?;
+
+feedDue:
+SELECT EXISTS (SELECT 1 FROM source_feed WHERE source_id = :sourceId AND cursor IS NOT NULL AND checked_at < :before);
+
+feedExpired:
+SELECT EXISTS (SELECT 1 FROM source_feed WHERE source_id = ? AND cursor IS NULL);
+
+-- :cursor NULL: the source no longer took the last.
+feedRead:
+UPDATE source_feed SET cursor = :cursor, checked_at = :now WHERE source_id = :sourceId;
+
+feedChecked:
+UPDATE source_feed SET checked_at = :now WHERE source_id = :sourceId;

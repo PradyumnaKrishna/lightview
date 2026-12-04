@@ -10,13 +10,7 @@ import java.net.InetSocketAddress
 import java.net.URLDecoder
 import java.time.Instant
 
-/**
- * A local stand-in for the Drive REST API (v3), serving [folder] as a Drive tree: enough
- * of `files.list`, `files.get` and `alt=media` with ranges for [DriveSource]. Files and
- * folders get stable IDs; the folder itself is `root`. Requests need [token].
- *
- * @property pageSize entries per page, small to exercise paging.
- */
+/** Enough of the Drive v3 REST API for [DriveSource]; the folder itself is `root`. */
 class FakeDrive(
     private val folder: File,
     val token: String = "token",
@@ -47,6 +41,7 @@ class FakeDrive(
             .sortedBy { it.path }
             .forEachIndexed { i, file -> ids["id$i"] = file }
         server.createContext("/drive/v3/files") { exchange -> exchange.use { serve(it) } }
+        server.createContext("/drive/v3/changes") { exchange -> exchange.use { serveChanges(it) } }
         server.createContext("/drive/v3/about") { exchange ->
             exchange.use {
                 reply(
@@ -68,12 +63,95 @@ class FakeDrive(
         val id = idOf(folder.resolve(from))
         val target = folder.resolve(to).apply { parentFile.mkdirs() }
         check(folder.resolve(from).renameTo(target))
-        target.parentFile.let { dir ->
-            generateSequence(dir) { it.parentFile }.takeWhile { it != folder }.forEach { d ->
-                if (ids.values.none { it == d }) ids["id${ids.size}"] = d
-            }
-        }
+        placeFolders(target.parentFile)
         ids[id] = target
+        changed(id)
+    }
+
+    fun add(path: String, bytes: ByteArray) {
+        val file = folder.resolve(path).apply { parentFile.mkdirs() }
+        file.writeBytes(bytes)
+        placeFolders(file.parentFile)
+        val id = newId()
+        ids[id] = file
+        changed(id)
+    }
+
+    fun remove(path: String) {
+        val id = id(path)
+        check(folder.resolve(path).delete())
+        ids.remove(id)
+        changed(id)
+    }
+
+    fun expireCursors() {
+        oldestCursor = changes.size
+    }
+
+    /** A cursor is a position in this log. */
+    private val changes = mutableListOf<String>()
+
+    private var oldestCursor = 0
+
+    private fun changed(id: String) {
+        changes += id
+    }
+
+    private fun newId() = generateSequence(ids.size) { it + 1 }.map { "id$it" }.first { it !in ids }
+
+    private fun serveChanges(exchange: HttpExchange) {
+        requests++
+        if (exchange.requestHeaders.getFirst("Authorization") != "Bearer $token") return reply(exchange, 401, "{}")
+        failures.removeFirstOrNull()?.let { (status, reason) ->
+            return reply(exchange, status, """{"error":{"errors":[{"reason":"$reason"}]}}""")
+        }
+        if (exchange.requestURI.path.endsWith("/startPageToken")) {
+            return reply(exchange, 200, JSONObject().put("startPageToken", changes.size.toString()).toString())
+        }
+        val start = params(exchange).getValue("pageToken").toInt()
+        if (start < oldestCursor) {
+            return reply(exchange, 400, """{"error":{"errors":[{"reason":"invalid","location":"pageToken"}]}}""")
+        }
+        val page =
+            changes.drop(start).take(pageSize).map { id ->
+                val change = JSONObject().put("fileId", id)
+                val file = ids[id]
+                if (file == null) {
+                    change.put("removed", true)
+                } else {
+                    change.put("removed", false).put(
+                        "file",
+                        describe(file).put("trashed", false).put("parents", JSONArray(listOf(idOf(file.parentFile)))),
+                    )
+                }
+            }
+        val json = JSONObject().put("changes", JSONArray(page))
+        if (start + pageSize < changes.size) {
+            json.put("nextPageToken", (start + pageSize).toString())
+        } else {
+            json.put("newStartPageToken", changes.size.toString())
+        }
+        reply(exchange, 200, json.toString())
+    }
+
+    private fun params(exchange: HttpExchange): Map<String, String> =
+        exchange.requestURI.rawQuery.orEmpty().split('&').filter { it.isNotEmpty() }.associate {
+            URLDecoder.decode(it.substringBefore('='), Charsets.UTF_8) to
+                URLDecoder.decode(it.substringAfter('='), Charsets.UTF_8)
+        }
+
+    private fun placeFolders(dir: File) {
+        generateSequence(dir) { it.parentFile }
+            .takeWhile { it != folder }
+            .toList()
+            .asReversed()
+            .forEach { d ->
+                if (ids.values.none { it == d }) {
+                    val id = newId()
+                    ids[id] = d
+                    changed(id)
+                }
+            }
     }
 
     fun addParent(path: String, parent: String) {
@@ -87,11 +165,7 @@ class FakeDrive(
         failures.removeFirstOrNull()?.let { (status, reason) ->
             return reply(exchange, status, """{"error":{"errors":[{"reason":"$reason"}]}}""")
         }
-        val params =
-            exchange.requestURI.rawQuery.orEmpty().split('&').filter { it.isNotEmpty() }.associate {
-                URLDecoder.decode(it.substringBefore('='), Charsets.UTF_8) to
-                    URLDecoder.decode(it.substringAfter('='), Charsets.UTF_8)
-            }
+        val params = params(exchange)
         val id =
             exchange.requestURI.path
                 .removePrefix("/drive/v3/files")

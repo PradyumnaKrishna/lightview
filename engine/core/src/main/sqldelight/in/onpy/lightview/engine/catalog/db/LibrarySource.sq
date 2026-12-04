@@ -97,6 +97,9 @@ SELECT EXISTS (SELECT 1 FROM excluded_dir WHERE source_id = :sourceId)
 dirAt:
 SELECT dir_id FROM source_dir WHERE source_id = ? AND path = ?;
 
+dirs:
+SELECT dir_id, path FROM source_dir WHERE source_id = ?;
+
 update:
 UPDATE library_source SET kind = :kind, display_name = :name WHERE id = :id;
 

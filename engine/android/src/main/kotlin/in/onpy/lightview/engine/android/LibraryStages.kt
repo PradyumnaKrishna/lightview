@@ -17,6 +17,7 @@ import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.places.PlaceProcessor
 import `in`.onpy.lightview.engine.places.Places
 import `in`.onpy.lightview.engine.preview.PreviewProcessor
+import `in`.onpy.lightview.engine.scan.FeedReport
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.MediaSource
@@ -105,9 +106,8 @@ internal class LibraryStages(
     private fun stillPresent(sourceId: Long) = database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() != null
 
     /**
-     * Listing folders: those due a walk, and every folder not listed since a walk was asked for.
-     * In the open app's run a walk due by age waits ([Scanner.needsWalk]); the stage's [later]
-     * then makes the app's leaving queue a background run for it at once.
+     * In the app's run a walk due by age waits; [later] then makes the app's leaving queue a
+     * background run. Change feeds count as no folder to walk, so the status doesn't call them indexing.
      */
     val walk =
         object : Pipeline.Stage {
@@ -119,7 +119,15 @@ internal class LibraryStages(
                 return sources().map { it.id }.filter { scanner.needsWalk(it, since, background) }
             }
 
-            override suspend fun pending() = due().size.takeIf { it > 0 }?.let { Pipeline.Pending(it) }
+            private fun feeds(walks: List<Long>): List<Long> {
+                val scanner = Scanner(database, clock)
+                return sources().map { it.id }.filter { it !in walks && scanner.feedDue(it) }
+            }
+
+            override suspend fun pending(): Pipeline.Pending? {
+                val walks = due()
+                return if (walks.isNotEmpty() || feeds(walks).isNotEmpty()) Pipeline.Pending(walks.size) else null
+            }
 
             override suspend fun later(): Instant? =
                 if (appRun() && due(background = true).size > due(background = false).size) clock.instant() else null
@@ -130,6 +138,21 @@ internal class LibraryStages(
                 val scanner = Scanner(database, clock, activity = activity)
                 var failed: SourceError? = null
                 var changed = false
+                for (sourceId in feeds(due)) {
+                    if (!keepGoing()) return Pipeline.Slice.More
+                    when (val report = scanner.follow(sourceId, sourceOf(sourceId))) {
+                        is FeedReport.Read -> {
+                            changed = changed || report.changedFiles
+                        }
+
+                        is FeedReport.Failed -> {
+                            failed = report.error
+                        }
+
+                        // A walk is due, which the next look finds.
+                        FeedReport.Expired, FeedReport.NoFeed -> {}
+                    }
+                }
                 for (sourceId in due) {
                     if (!keepGoing()) return Pipeline.Slice.More
                     if (!stillPresent(sourceId)) continue

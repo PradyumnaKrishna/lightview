@@ -1,0 +1,11 @@
+ALTER TABLE scan_run ADD COLUMN feed_cursor TEXT;
+
+CREATE TABLE source_feed (
+    source_id INTEGER PRIMARY KEY REFERENCES library_source(id) ON DELETE CASCADE,
+    cursor TEXT,
+    checked_at INTEGER NOT NULL
+);
+
+-- Walks stored each folder's ID as its path and the path as its ID: the next walk places
+-- them again (a folder hidden everywhere makes it due at once).
+DELETE FROM source_dir;

@@ -32,23 +32,15 @@ sealed interface Token {
     data class Unavailable(val error: SourceError) : Token
 }
 
-/**
- * One Drive folder, read with GET requests only. Locators are Drive file IDs, so a moved or
- * renamed file keeps its locator.
- *
- * Requests go through OkHttp: one shared connection pool (HTTP/2 to Drive), a refused
- * token replaced once ([Authenticator]), and one [DrivePacer] for the process, which
- * slows every request down when Drive asks, as rclone does.
- *
- * Every failure that remains is classified here, once ([classify]).
- */
+/** Locators are Drive file IDs, so a moved or renamed file keeps its locator. */
 class DriveSource(
     folderId: String,
     private val tokens: TokenProvider,
     private val api: String = DRIVE_API,
     client: OkHttpClient = SHARED,
     pacer: DrivePacer = DrivePacer.DRIVE,
-) : MediaSource {
+) : MediaSource,
+    ChangeFeed {
     private val http =
         client
             .newBuilder()
@@ -163,6 +155,73 @@ class DriveSource(
             if (e.error == SourceError.NotFound) Presence.Gone else Presence.Unknown(e.error)
         }
 
+    override fun cursor(): FeedCursor =
+        try {
+            if (json("files/${root.id}?fields=driveId&supportsAllDrives=true").has("driveId")) {
+                FeedCursor.NoFeed
+            } else {
+                json("changes/startPageToken?supportsAllDrives=true")
+                    .optString("startPageToken")
+                    .ifEmpty { null }
+                    ?.let(FeedCursor::At)
+                    ?: FeedCursor.Failed(SourceError.Unknown)
+            }
+        } catch (e: SourceException) {
+            FeedCursor.Failed(e.error)
+        }
+
+    override fun changesSince(cursor: String): Changes {
+        val changes = mutableListOf<Change>()
+        var page = cursor
+        while (true) {
+            val json =
+                try {
+                    json(
+                        "changes?pageToken=${encode(page)}&fields=" +
+                            encode(
+                                "nextPageToken,newStartPageToken,changes(changeType,fileId,removed," +
+                                    "file(id,name,mimeType,size,modifiedTime,parents,trashed))",
+                            ) +
+                            "&pageSize=1000&includeRemoved=true&spaces=drive&supportsAllDrives=true",
+                        cursorAnswer = true,
+                    )
+                } catch (_: CursorExpired) {
+                    return Changes.Expired
+                } catch (e: SourceException) {
+                    return Changes.Failed(e.error)
+                }
+            val items = json.optJSONArray("changes") ?: return Changes.Failed(SourceError.Unknown)
+            try {
+                for (i in 0 until items.length()) items.optJSONObject(i)?.let(::change)?.let(changes::add)
+            } catch (e: SourceException) {
+                return Changes.Failed(e.error)
+            }
+            json.optString("newStartPageToken").ifEmpty { null }?.let { return Changes.Read(changes, it) }
+            page = json.optString("nextPageToken").ifEmpty { null } ?: return Changes.Failed(SourceError.Unknown)
+        }
+    }
+
+    private fun change(item: JSONObject): Change? {
+        if (item.optString("changeType") == "drive") return null
+        val id = item.optString("fileId").ifEmpty { null } ?: return null
+        val file = item.optJSONObject("file")
+        if (item.optBoolean("removed") || file == null || file.optBoolean("trashed")) return Change.Removed(id)
+        val name = file.optString("name").ifEmpty { null } ?: return null
+        val parents =
+            file.optJSONArray("parents")?.let { list ->
+                (0 until list.length()).map { list.optString(it) }.filter { it.isNotEmpty() }.map {
+                    // My Drive by its alias: no parent list names it so.
+                    if (root.id == "root" && it == rootId) "root" else it
+                }
+            } ?: return null
+        val mime = file.optString("mimeType")
+        if (mime == FOLDER) return Change.Folder(SourceDir(id, name), parents)
+        if (!file.has("size")) return null
+        val size = file.optString("size").toLongOrNull() ?: return null
+        val modified = runCatching { Instant.parse(file.optString("modifiedTime")) }.getOrNull() ?: return null
+        return Change.File(id, name, size, modified, mime.ifEmpty { null }, parents)
+    }
+
     private fun parentsOf(id: String): JSONObject? =
         try {
             json("files/$id?fields=trashed,parents&supportsAllDrives=true")
@@ -250,22 +309,23 @@ class DriveSource(
         }
     }
 
-    private fun json(path: String): JSONObject {
+    private fun json(path: String, cursorAnswer: Boolean = false): JSONObject {
         val body =
             try {
-                get("$api/$path").use(InputStream::readBytes)
+                get("$api/$path", cursorAnswer = cursorAnswer).use(InputStream::readBytes)
             } catch (e: IOException) {
                 throw SourceException(SourceError.Offline, e.message ?: "The connection dropped", e)
             }
         return driveJson(body)
     }
 
-    /**
-     * The body is the caller's to close; reading it may still throw [IOException], which
-     * callers report as [SourceError.Offline] (an interrupted wait for the pacer is one too).
-     * An answer that does not come within the read timeout is [timedOut].
-     */
-    private fun get(url: String, range: LongRange? = null, timedOut: SourceError = SourceError.Offline): InputStream {
+    /** The body is the caller's to close; reading it may still throw [IOException]. */
+    private fun get(
+        url: String,
+        range: LongRange? = null,
+        timedOut: SourceError = SourceError.Offline,
+        cursorAnswer: Boolean = false,
+    ): InputStream {
         val request =
             Request
                 .Builder()
@@ -282,7 +342,13 @@ class DriveSource(
             } catch (e: IOException) {
                 throw SourceException(SourceError.Offline, e.message ?: "No connection", e)
             }
-        if (!response.isSuccessful) throw driveFailure(response)
+        if (!response.isSuccessful) {
+            if (cursorAnswer && refusesCursor(response)) {
+                response.close()
+                throw CursorExpired()
+            }
+            throw driveFailure(response)
+        }
         return try {
             response.body.byteStream().also {
                 // A server may ignore the range and send the whole file from its start.
@@ -293,6 +359,20 @@ class DriveSource(
             throw SourceException(SourceError.Offline, e.message ?: "The connection dropped", e)
         }
     }
+
+    /** Drive answers 400 naming the token; 410, as Google's other change feeds answer, is taken too. */
+    private fun refusesCursor(response: Response): Boolean =
+        response.code == 410 ||
+            (
+                response.code == 400 &&
+                    try {
+                        "pageToken" in response.peekBody(REASON_BYTES).string()
+                    } catch (_: IOException) {
+                        false
+                    }
+            )
+
+    private class CursorExpired : RuntimeException("Drive no longer takes this change cursor")
 
     /** Once only: a fresh token refused too means signing in again. */
     internal class TokenRefresh(private val tokens: TokenProvider) : Authenticator {

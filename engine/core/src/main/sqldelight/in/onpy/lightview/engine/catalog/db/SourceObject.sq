@@ -24,6 +24,10 @@ CREATE INDEX source_object_folder ON source_object(source_id, parent_path);
 knownForSource:
 SELECT id, locator, name, parent_path, size, modified_at, missing_since FROM source_object WHERE source_id = ?;
 
+knownAt:
+SELECT id, locator, name, parent_path, size, modified_at, missing_since FROM source_object
+WHERE source_id = ? AND locator = ?;
+
 insert:
 INSERT INTO source_object(
     source_id, locator, name, parent_path, kind, size, modified_at, first_seen_scan, last_seen_scan
